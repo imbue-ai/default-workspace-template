@@ -23,9 +23,13 @@ const mocks = vi.hoisted(() => {
     outgoingAfterOwnTurn: [] as (boolean | undefined)[],
     // Whether the transcript load 404'd, and whether the chat app has sent its chat list yet.
     isConversationNotFound: false,
+    // Whether the latest transcript read said part of the chat's history was deleted.
+    isHistoryMissing: false,
     isTranscriptLoaded: false,
     reportChatOnScreenOnce: vi.fn(),
     isChatListReceived: true,
+    // What the panel last made its scroll engine from.
+    engineConfig: null as { getEndOverlayEl?: () => HTMLElement | null } | null,
     // The ids the account list holds, and the one a new chat would start on.
     accountIds: ["acct-1"] as string[],
     selectedAccountId: "acct-1" as string | null,
@@ -70,6 +74,7 @@ vi.mock("../models/Response", () => ({
   getRenderVersion: () => 0,
   getTotalEventCount: () => 0,
   isConversationNotFound: () => mocks.isConversationNotFound,
+  isHistoryMissing: () => mocks.isHistoryMissing,
   isTranscriptLoaded: () => mocks.isTranscriptLoaded,
   noteLoadedArrivals: mocks.noteLoadedArrivals,
 }));
@@ -84,14 +89,17 @@ vi.mock("../models/StreamingMessage", () => ({
 }));
 vi.mock("../models/ComposerAttachments", () => ({ uploadFilesToComposer: () => undefined }));
 vi.mock("./transcript-scroll-engine", () => ({
-  createTranscriptScrollEngine: () => ({
-    setChat: () => undefined,
-    detach: () => undefined,
-    noteMessageSent: () => undefined,
-    afterRender: () => undefined,
-    computeRenderPlan: () => ({ topPadPx: 0, startIndex: 0, endIndex: 0, bottomPadPx: 0 }),
-    isViewportInSpacer: () => false,
-  }),
+  createTranscriptScrollEngine: (config: { getEndOverlayEl?: () => HTMLElement | null }) => {
+    mocks.engineConfig = config;
+    return {
+      setChat: () => undefined,
+      detach: () => undefined,
+      noteMessageSent: () => undefined,
+      afterRender: () => undefined,
+      computeRenderPlan: () => ({ topPadPx: 0, startIndex: 0, endIndex: 0, bottomPadPx: 0 }),
+      isViewportInSpacer: () => false,
+    };
+  },
 }));
 // The views beside the transcript are not what this file pins; each becomes an inert component
 // (a factory is hoisted, so it cannot share one constant).
@@ -115,7 +123,9 @@ vi.mock("./FastModeNotice", () => ({ FastModeNotice: { view: () => null } }));
 
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { ChatPanel } from "./ChatPanel";
+import { ChatSuggestions } from "./ChatSuggestions";
 import { MESSAGE_LIST_CLASS } from "./conversation-rows";
+import { SuggestionLayer } from "./SuggestionLayer";
 
 type AnyVnode = { tag?: unknown; key?: unknown; attrs?: Record<string, unknown>; children?: unknown };
 
@@ -227,6 +237,7 @@ function bubbleListOf(tree: unknown): AnyVnode | undefined {
 describe("ChatPanel over a provisional chat", () => {
   beforeEach(() => {
     mocks.isConversationNotFound = false;
+    mocks.isHistoryMissing = false;
     mocks.isChatListReceived = true;
     mocks.launchChat.mockReset();
     mocks.launchChat.mockImplementation(async () => ({}));
@@ -262,12 +273,33 @@ describe("ChatPanel over a provisional chat", () => {
     expect(bubbleListOf(started)?.attrs).toEqual(bubbleListOf(starting)?.attrs);
   });
 
+  it("says an empty chat whose history was deleted lost its messages, not that it is ready", () => {
+    mocks.chat = chatSnapshotFixture(AGENT_ID);
+    mocks.isHistoryMissing = true;
+
+    const tree = mountPanel()();
+
+    expect(renderedText(tree)).not.toContain("Your chat is ready.");
+    expect(renderedText(tree)).toContain("no longer available");
+    expect(findByClass(tree, "message-list-history-missing")).toBeTruthy();
+  });
+
   it("shows the status row instead of the ready line in an empty chat whose agent is busy", () => {
     mocks.chat = chatSnapshotFixture(AGENT_ID, { active_agent: { activity_state: "COMPACTING" } });
 
     const tree = mountPanel()();
 
     expect(renderedText(tree)).not.toContain("Your chat is ready.");
+    expect(bubbleListOf(tree)?.children).toEqual([expect.objectContaining({ key: "turn-status" })]);
+  });
+
+  it("keeps saying an empty chat's history was deleted while its agent is busy", () => {
+    mocks.chat = chatSnapshotFixture(AGENT_ID, { active_agent: { activity_state: "COMPACTING" } });
+    mocks.isHistoryMissing = true;
+
+    const tree = mountPanel()();
+
+    expect(renderedText(tree)).toContain("no longer available");
     expect(bubbleListOf(tree)?.children).toEqual([expect.objectContaining({ key: "turn-status" })]);
   });
 
@@ -473,6 +505,7 @@ describe("ChatPanel over a transcript that 404'd", () => {
 describe("ChatPanel over a seeded chat", () => {
   beforeEach(() => {
     mocks.isConversationNotFound = false;
+    mocks.isHistoryMissing = false;
     mocks.isChatListReceived = true;
     mocks.fetchEvents.mockClear();
     mocks.loadSnapshotWithStream.mockClear();
@@ -518,6 +551,17 @@ describe("ChatPanel over a seeded chat", () => {
     );
   });
 
+  it("shows the messages the chat app holds for the seeded chat's agent being created, under its transcript", () => {
+    seeded("creating");
+    mocks.proto = { ...(mocks.proto as object), held_sends: [{ message_id: "m-1", text: "sent from the launcher" }] };
+
+    const tree = mountPanel()();
+
+    expect(findByClass(tree, "message-list-creating")).toBeUndefined();
+    expect(findByClass(tree, "held-send")).toBeTruthy();
+    expect(renderedText(tree)).toContain("sent from the launcher");
+  });
+
   it("reports the chat on screen from each draw of its transcript, with whether the transcript has loaded", () => {
     seeded("awaiting_first_send");
     mocks.reportChatOnScreenOnce.mockClear();
@@ -544,5 +588,57 @@ describe("ChatPanel over a seeded chat", () => {
     expect(findByClass(tree, "message-list-create-failed")).toBeTruthy();
     expect(renderedText(tree)).toContain("mngr create exited with code 3");
     expect(mocks.fetchEvents).not.toHaveBeenCalled();
+  });
+});
+
+describe("where ChatPanel draws a chat's suggestions", () => {
+  beforeEach(() => {
+    mocks.proto = undefined;
+    mocks.chat = chatSnapshotFixture(AGENT_ID);
+    mocks.isConversationNotFound = false;
+  });
+
+  function hasComponent(node: unknown, component: unknown): boolean {
+    return flatten(node).some((vnode) => vnode.tag === component);
+  }
+
+  it("ends the transcript's scroll element with the layer of open pills, and keeps the lines in the footer", () => {
+    const tree = mountPanel()();
+    const scroller = findByClass(tree, "transcript-scroll")!;
+    const footer = findByClass(tree, "app-footer")!;
+    const scrolled = scroller.children as AnyVnode[];
+
+    expect(scrolled[scrolled.length - 1].tag).toBe(SuggestionLayer);
+    expect(hasComponent(scroller.children, ChatSuggestions)).toBe(false);
+    expect(hasComponent(footer.children, ChatSuggestions)).toBe(true);
+    expect(hasComponent(footer.children, SuggestionLayer)).toBe(false);
+  });
+
+  it("lays the scroll element out as a column with no padding at its end, in either layout", () => {
+    for (const isCompact of [false, true]) {
+      const panel = ChatPanel();
+      panel.oninit!({ attrs: { chatId: AGENT_ID } } as never);
+      const tree = panel.view({ attrs: { chatId: AGENT_ID, isCompact } } as never);
+      const attrs = findByClass(tree, "transcript-scroll")!.attrs!;
+      const classes = String(attrs.className ?? attrs.class).split(" ");
+
+      // The layer's `mt-auto` puts it at the column's bottom edge under a short transcript.
+      expect(classes).toEqual(expect.arrayContaining(["flex", "flex-col", "overflow-y-auto", "*:shrink-0"]));
+      expect(classes).toEqual(expect.arrayContaining(isCompact ? ["px-4", "pt-4"] : ["px-6", "pt-6"]));
+      expect(classes.filter((name) => /^p[yb]?-/.test(name))).toEqual([]);
+    }
+  });
+
+  it("hands the scroll engine the layer's element, and null once the layer is gone", () => {
+    const tree = mountPanel()();
+    const scrolled = findByClass(tree, "transcript-scroll")!.children as AnyVnode[];
+    const onElement = scrolled[scrolled.length - 1].attrs!.onElement as (element: HTMLElement | null) => void;
+    const element = document.createElement("div");
+
+    expect(mocks.engineConfig?.getEndOverlayEl?.()).toBeNull();
+    onElement(element);
+    expect(mocks.engineConfig?.getEndOverlayEl?.()).toBe(element);
+    onElement(null);
+    expect(mocks.engineConfig?.getEndOverlayEl?.()).toBeNull();
   });
 });

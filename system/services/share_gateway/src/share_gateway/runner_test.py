@@ -61,6 +61,7 @@ def _stack_tunneling_to(relay_port: int, pinned_cert_pem: str) -> ShareStack:
         connector_url=f"https://connector.{workspace_domain}",
         broker_url=f"https://accounts.{workspace_domain}",
         chrome_origin="",
+        is_chrome_origin_refused=False,
     )
     assignment = RelayAssignment(
         endpoint_by_relay_id={"relay-1": ("127.0.0.1", relay_port)},

@@ -5,10 +5,11 @@
  * there, which the viewer fetches from neko's image route and writes. Local to remote: on paste, while this viewer
  * holds control, the paste event's plain text goes to neko's clipboard route and an image to the service's
  * ``/api/clipboard/image`` as this session, which the service accepts from the session in control alone (a visitor
- * in control included). Nothing reads the local clipboard on its own: a programmatic read makes Safari and Firefox
- * pop a "Paste" button and Chrome a permission prompt on every click into the Screen, while the paste event carries
- * its data with no permission at all. A paste that does not cross says so in the strip. A local write needs a
- * focused document, so one that fails is kept for the next focus.
+ * in control included). Nothing reads the local clipboard: a programmatic read makes Safari and Firefox pop a
+ * "Paste" button and Chrome a permission prompt, while the paste event carries its data with no permission at all;
+ * a phone, which has no paste chord, pastes into its bar's text field instead, which types what it holds on Send. A
+ * paste that does not cross says so in the strip. A local write needs a focused document, so one that fails is kept
+ * for the next focus.
  *
  * neko owns the X clipboard through ``xclip``, which shapes both directions. It writes one target (``text/html``
  * when any HTML is sent, else ``UTF8_STRING``), so only the plain text is sent: a URL bar or a terminal on the

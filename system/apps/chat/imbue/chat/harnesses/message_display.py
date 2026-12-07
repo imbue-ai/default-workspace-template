@@ -40,11 +40,15 @@ from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.pure import pure
 
-# Cross-layer contract: the sentinel an automated in-workspace sender (today the agentic
+# Cross-layer contract: the sentinel an automated in-workspace sender (today the
 # browser fleet's wake-ups) wraps its agent-facing nudges in. The wrapping side is
 # ``system/scripts/message_chat.py --browser-fleet`` (``BROWSER_FLEET_TAG``), which posts through
 # this app's send route; keep the two in sync (``message_display_test.py`` pins them equal).
-BROWSER_FLEET_TAG = "agentic-browser-fleet"
+BROWSER_FLEET_TAG = "use-browser"
+# CLEANUP: the tag those nudges carried while the command was named ``agentic-browser-fleet``. A
+# transcript keeps the text it was sent, so this can go only once no transcript from before the
+# rename needs to show its nudges as chips, which in practice takes a migration rewriting them.
+RETIRED_BROWSER_FLEET_TAG = "agentic-browser-fleet"
 
 # Cross-layer contract: the wrapper ``system/scripts/workspace_bare_scripts/run_in_background.py`` puts around the
 # report it sends an agent's own chat when a command it ran for that agent exits. Only its
@@ -66,6 +70,10 @@ WORKSPACE_UPDATE_OUTCOME_NOT_LANDED = "not-landed"
 # shows only the words, so the block is stripped here and the rest travels as ``display_body``.
 SEED_CONTEXT_TAG = "chat-seed-context"
 
+# The tag around the note the chat app used to start a first-run workspace's first agent with, still in older
+# chats' transcripts: nobody typed it, so the whole message stays hidden.
+FIRST_RUN_KICKOFF_TAG = "first-run-kickoff"
+
 _SKILL_EXPANSION_PREFIX = "Base directory for this skill:"
 _SKILL_NAME_RE = re.compile(r"skills/([^\n/]+)")
 _STOP_HOOK_PREFIX = "Stop hook feedback:\n"
@@ -75,7 +83,7 @@ _TASK_SUMMARY_RE = re.compile(r"<summary>([\s\S]*?)</summary>")
 _ZERO_EXIT_CODE_RE = re.compile(r"\s*\(exit code 0\)")
 # Anchored, DOTALL match of the fleet sentinel wrapping the whole message. We control the
 # format, so an exact match is safe.
-_BROWSER_FLEET_RE = re.compile(rf"^\s*<{BROWSER_FLEET_TAG}>([\s\S]*)</{BROWSER_FLEET_TAG}>\s*$")
+_BROWSER_FLEET_RE = re.compile(rf"^\s*<({BROWSER_FLEET_TAG}|{RETIRED_BROWSER_FLEET_TAG})>([\s\S]*)</\1>\s*$")
 _BACKGROUND_TASK_REPORT_RE = re.compile(
     rf"^\s*<{BACKGROUND_TASK_REPORT_TAG}>\s*<summary>([^\n]*?)</summary>[\s\S]*</{BACKGROUND_TASK_REPORT_TAG}>\s*$"
 )
@@ -100,6 +108,7 @@ _SEED_CONTEXT_RE = re.compile(rf"^\s*<{SEED_CONTEXT_TAG}>[\s\S]*?</{SEED_CONTEXT
 # The composer's model bar drives its harness with /model, /effort, and /fast slash
 # commands; the harness records the command plus a <local-command-stdout> confirmation,
 # and never a model reply -- neither is a conversational turn.
+_FIRST_RUN_KICKOFF_RE = re.compile(rf"^\s*<{FIRST_RUN_KICKOFF_TAG}>[\s\S]*</{FIRST_RUN_KICKOFF_TAG}>\s*$")
 _COMPOSER_COMMAND_RE = re.compile(r"^/(model|fast|effort)\b")
 
 # The slash command the chat app sends a retiring agent for its handoff summary (the
@@ -271,6 +280,13 @@ def _match_seed_context(content: str) -> MessageDisplay | None:
     return MessageDisplay(display=DisplayKind.PROMPT_WITH_CONTEXT, display_body=content[match.end() :].strip())
 
 
+def _match_first_run_kickoff(content: str) -> MessageDisplay | None:
+    """The note first-run chats' first agents used to be started with, still in older chats' transcripts."""
+    if _FIRST_RUN_KICKOFF_RE.match(content) is None:
+        return None
+    return MessageDisplay(display=DisplayKind.HIDDEN)
+
+
 def _match_skill_expansion(content: str) -> MessageDisplay | None:
     """A skill expansion; its body folds into the preceding Skill tool-call block."""
     if not content.startswith(_SKILL_EXPANSION_PREFIX):
@@ -367,7 +383,7 @@ def _match_browser_fleet(content: str) -> MessageDisplay | None:
     match = _BROWSER_FLEET_RE.match(content)
     if match is None:
         return None
-    return MessageDisplay(display=DisplayKind.CHIP, display_label="Browser fleet", display_body=match.group(1).strip())
+    return MessageDisplay(display=DisplayKind.CHIP, display_label="Browser fleet", display_body=match.group(2).strip())
 
 
 def _match_composer_command(content: str) -> MessageDisplay | None:
@@ -469,6 +485,7 @@ def _match_secret_resolution(content: str) -> MessageDisplay | None:
 
 # Most-specific first; classify_user_message takes the first match.
 _DETECTORS = (
+    _match_first_run_kickoff,
     _match_seed_context,
     _match_welcome,
     _match_skill_expansion,

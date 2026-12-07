@@ -3,9 +3,9 @@
 CLEANUP: remove this module, its test, its ``user-package-migration`` entry in this
 project's ``pyproject.toml``, migrate-workspace's ``convert-packages`` (which imports it, and
 is why migrate-workspace depends on ``update-self-skill``) and the "A user app, service or
-lib" section of ``references/python-packaging-migration.md`` once no old template or
-workspace still has a user package under ``system/`` that is a root workspace member (the
-layout before ``docs/system/blueprint/app-environments/``).
+lib" section of ``.agents/shared/references/python-packaging-migration.md`` once no old
+template or workspace still has a user package under ``system/`` that is a root workspace
+member (the layout before ``docs/system/blueprint/app-environments/``).
 
 A user package of the old layout is a member of the root workspace: it has no lock of its
 own, resolves shared code through ``{ workspace = true }`` sources (its own or the root's),
@@ -76,6 +76,7 @@ _COOLDOWN_COMMENT = (
     "# once it has been public this long, so a compromised one can be yanked first.\n"
 )
 _AGENT_FACING_SUFFIXES = (".md", ".toml", ".sh", ".conf", ".py")
+_CONSOLIDATED_CHANGELOGS = frozenset({"CHANGELOG.md", "UNABRIDGED_CHANGELOG.md"})
 _TABLE_HEADER = re.compile(r"^\s*\[")
 # What separates the steps of a program's `bash -c` script, as user_packages splits them.
 _SCRIPT_SEPARATOR = re.compile(r"(&&|\|\||;|\n)")
@@ -616,7 +617,10 @@ def _rewrite_callers(
             _AGENT_FACING_SUFFIXES
         ):
             continue
-        if "changelog" in path.parts or not path.is_file():
+        is_changelog = (
+            "changelog" in path.parts or relative_path in _CONSOLIDATED_CHANGELOGS
+        )
+        if is_changelog or not path.is_file():
             continue
         text = programs.get(path) or path.read_text(errors="replace")
         new = pattern.sub(

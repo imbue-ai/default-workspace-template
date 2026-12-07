@@ -32,6 +32,7 @@ from imbue.chat.harnesses.tool_output import stamp_echoed_requests
 from imbue.chat.harnesses.tool_output import tk_stamp
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.mngr_claude.resources.common_transcript_convert import is_progress_update
 
 logger = _loguru_logger
 
@@ -135,6 +136,21 @@ def _normalize_slash_command(text: str) -> str:
     args_match = _COMMAND_ARGS_PATTERN.search(text)
     args = args_match.group(1).strip() if args_match is not None else ""
     return f"{command} {args}".strip()
+
+
+# Claude Code records a large paste into its input box (how mngr delivers a long message) between a
+# pair of tags that share an id, each on a line of its own, set off from any typed text by a blank
+# line. The tags and those newlines are Claude Code's, not the user's.
+# CLEANUP: mngr_claude's common-transcript converter owns this rule, as it does ``is_progress_update``.
+# Import its ``unwrap_pasted_content`` in place of this copy once the pinned mngr has it.
+_PASTED_CONTENT_PATTERN = re.compile(
+    r'\n{0,2}<pasted_content id="([^"]+)">\n(.*?)\n</pasted_content id="\1">\n{0,2}', re.DOTALL
+)
+
+
+def unwrap_pasted_content(text: str) -> str:
+    """Return a user message as the user entered it, with each paste in place of Claude Code's wrapper around it."""
+    return _PASTED_CONTENT_PATTERN.sub(r"\2", text)
 
 
 _COMPACTION_COMMAND_RE = re.compile(r"^\s*<command-name>\s*/compact\s*</command-name>", re.DOTALL)
@@ -323,6 +339,14 @@ def _parse_assistant_message(
             text = block.get("text", "")
             if text:
                 text_parts.append(text)
+        elif block_type == "thinking":
+            # A progress update is prose for the user that the API carries in a thinking block;
+            # it reads as the assistant's own words at this point of the turn, like a text block.
+            # Reasoning blocks stay hidden. mngr_claude's common-transcript converter owns the rule
+            # that tells the two apart, so the chat and ``mngr transcript`` agree on it.
+            update = block.get("thinking")
+            if isinstance(update, str) and update.strip() and is_progress_update(block):
+                text_parts.append(update.strip())
         elif block_type == "tool_use":
             call_id: str = block.get("id", "")
             tool_name: str = block.get("name", "")
@@ -451,9 +475,13 @@ def _parse_user_message(
     # Emit user text message if there is actual user text
     if not _has_tool_results_only(content):
         raw_text = extract_text_content(content)
-        text = _normalize_slash_command(raw_text)
+        is_meta = bool(raw.get("isMeta"))
+        is_compact_summary = bool(raw.get("isCompactSummary"))
+        # A paste is the user's; what Claude Code injects or summarizes is read as it was written.
+        is_user_input = not is_meta and not is_compact_summary
+        text = _normalize_slash_command(unwrap_pasted_content(raw_text) if is_user_input else raw_text)
 
-        if raw.get("isCompactSummary"):
+        if is_compact_summary:
             event_id = _make_event_id(uuid, "context_compacted")
             if event_id not in existing_event_ids:
                 event = {
@@ -507,7 +535,7 @@ def _parse_user_message(
                         stamp_user_message_display(
                             event,
                             text,
-                            is_meta=bool(raw.get("isMeta")),
+                            is_meta=is_meta,
                         )
                     if session_id is not None:
                         event["session_id"] = session_id
@@ -611,7 +639,7 @@ def _parse_queued_command_attachment(
     # A queued message can itself be a slash command; normalize it the same way
     # a non-queued one is handled in ``_parse_user_message`` so it renders as the
     # typed text and reconciles against its optimistic bubble.
-    prompt = _normalize_slash_command(prompt)
+    prompt = _normalize_slash_command(unwrap_pasted_content(prompt))
 
     event_id = _make_event_id(uuid, "queued")
     if event_id in existing_event_ids:
@@ -625,6 +653,9 @@ def _parse_queued_command_attachment(
         "role": "user",
         "content": prompt,
         "message_uuid": uuid,
+        # Claude writes this attachment only for a message it took into the turn it was
+        # running; one flushed at a turn's end or after an interrupt is a plain ``user`` line.
+        "delivered_mid_turn": True,
     }
     # The queued path emits user messages too, so it stamps the same render decision as
     # the normal path -- a /model parked mid-turn must stay hidden (and non-turn), a fleet
@@ -644,9 +675,11 @@ def parse_line_detail(raw_line: str) -> dict[str, dict[str, Any]]:
 
     The read half of the payload-free wire contract: the resident events carry no tool
     inputs or outputs, so an expand re-reads the source line and reconstructs them here,
-    whole and untruncated. Claude's thinking blocks are deliberately NOT surfaced: they are
-    encrypted and useless to the user, so no claude event ever stamps ``has_thinking`` and
-    nothing loads them. Returns {} for a line that yields no payload-bearing events.
+    whole and untruncated. Claude's reasoning is deliberately NOT surfaced: its blocks are
+    encrypted or hold only a summary, so no claude event ever stamps ``has_thinking`` and nothing
+    loads them (a progress update, the one kind of thinking block meant for the user, is resident
+    event text, see ``is_progress_update`` in mngr_claude). Returns {} for a line that yields no payload-bearing
+    events.
     """
     try:
         raw = json.loads(raw_line.strip())
@@ -807,7 +840,7 @@ def parse_queue_signals(line: str) -> QueueSignal | None:
             kind=QueueSignalKind.ENQUEUE,
             session_id=_record_session_id(raw),
             timestamp=raw.get("timestamp", ""),
-            content=content if isinstance(content, str) else "",
+            content=unwrap_pasted_content(content) if isinstance(content, str) else "",
         )
     if operation in _LEAVE_OPERATIONS:
         return QueueSignal(kind=QueueSignalKind.LEAVE, session_id=_record_session_id(raw))

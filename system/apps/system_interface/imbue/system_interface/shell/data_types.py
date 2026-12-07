@@ -112,6 +112,7 @@ def app_view(entry: AppInventoryEntry, share_domain: str | None, theming_off: fr
         label=row.label,
         url=row.url,
         internal=row.internal,
+        system=row.system,
         program=row.program or "",
         critical=row.critical,
         stop_when_no_windows=row.stop_when_no_windows,
@@ -394,6 +395,10 @@ class ShownWindow(FrozenModel):
         description="The window was pulled out into a desktop window of the embedder's own, so that was raised and "
         "nothing on the desktop moved"
     )
+    raised_at: WindowPath | None = Field(
+        description="For a raise, the path the raised window was at as the client sees it (the shown path or one of "
+        "``showing``); None otherwise"
+    )
 
 
 class ShowChoice(FrozenModel):
@@ -447,6 +452,15 @@ class ClientArrivalOutcome(FrozenModel):
     created_desktop: Desktop | None = Field(description="The desktop seeded for a first-time user, else None")
     replaced_desktop_name: str | None = Field(
         description="The name of the user's earlier desktop when it had been deleted and a fresh one was seeded"
+    )
+
+
+class BrowserArrivalOutcome(FrozenModel):
+    """What a browser's arrival came to: the client it is for the requester, and where that client lands."""
+
+    client_id: ClientId = Field(description="The client the browser is for the requester")
+    landing: ClientArrivalOutcome | None = Field(
+        description="Where the client lands; None while the workspace has no desktop"
     )
 
 

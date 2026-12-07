@@ -32,11 +32,13 @@ import re
 import shlex
 import subprocess
 import tomllib
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 from agents_shared.validate_skill import is_entry_module, third_party_skills
+from app_manifest.primitives import AppName
+from app_manifest.records import AppOrigin, AppRecord, load_all_records, write_record
 from entry_points_testing import (
     BARE_SEARCH_PATHS,
     REPO_ROOT,
@@ -105,23 +107,25 @@ _DELIBERATE_SYNCS: tuple[tuple[str, str], ...] = (
     # The update worker reads footprints and test selections with the app-manifest
     # library as the merge left it, so it syncs that package from the merged lock first.
     (
-        ".agents/skills/update-self/references/update-self-worker.md",
+        ".agents/skills/update-self/references/worker/impact-analysis.md",
+        "uv run --frozen --package app-manifest app-manifest",
+    ),
+    (
+        ".agents/skills/update-self/references/worker/validation.md",
+        "uv run --frozen --package app-manifest app-manifest",
+    ),
+    (
+        ".agents/skills/update-self/references/worker/catch-up.md",
         "uv run --frozen --package app-manifest app-manifest",
     ),
     # The migration reference quotes the forms an existing workspace's files still use.
     (
-        ".agents/skills/update-self/references/python-packaging-migration.md",
+        ".agents/shared/references/python-packaging-migration.md",
         "runs `uv run <name>`",
     ),
     (
-        ".agents/skills/update-self/references/python-packaging-migration.md",
+        ".agents/shared/references/python-packaging-migration.md",
         "a plain `uv run X` becomes",
-    ),
-    # Starts Imbue Studio from a source checkout of the mngr repo on the user's machine, which
-    # keeps no synced venv of its own; nothing about the workspace's venv applies there.
-    (
-        ".agents/skills/imbue-studio/SKILL.md",
-        "uv run minds run --no-browser",
     ),
 )
 
@@ -315,14 +319,30 @@ def _is_scanned(relative: str, suffixes: tuple[str, ...]) -> bool:
     return relative.endswith(suffixes)
 
 
-def _is_in_third_party_skill(relative: str, repo_root: Path) -> bool:
-    """Whether a file belongs to a skill listed as a third party's, kept as it came: not ours to police."""
-    parts = PurePosixPath(relative).parts
-    return (
-        parts[:2] == (".agents", "skills")
-        and len(parts) > 3
-        and parts[2] in third_party_skills(repo_root / ".agents")
-    )
+def _kept_as_it_came(repo_root: Path) -> Callable[[str], bool]:
+    """The check of whether a file belongs to a skill listed as a third party's, or to an app
+    installed from someone else's repository, each kept as it came: not ours to police.
+
+    Reads the skill listing and the app records once, since a scan asks this of every tracked file.
+    """
+    third_party = third_party_skills(repo_root / ".agents")
+    installed_apps = {
+        ("system", "apps", record.package)
+        for record in load_all_records(repo_root)
+        if record.origin is AppOrigin.INSTALLED
+    }
+
+    def is_kept(relative: str) -> bool:
+        parts = PurePosixPath(relative).parts
+        if (
+            parts[:2] == (".agents", "skills")
+            and len(parts) > 3
+            and parts[2] in third_party
+        ):
+            return True
+        return parts[:3] in installed_apps
+
+    return is_kept
 
 
 def _scanned_files(
@@ -341,12 +361,13 @@ def _scanned_files(
         text=True,
         check=True,
     ).stdout.split("\0")
+    is_kept = _kept_as_it_came(repo_root)
     return [
         repo_root / relative
         for relative in tracked
         if relative
         and _is_scanned(relative, suffixes)
-        and not _is_in_third_party_skill(relative, repo_root)
+        and not is_kept(relative)
         and (repo_root / relative).is_file()
         and not resolves_into_vendor(repo_root / relative, repo_root)
     ]
@@ -561,6 +582,7 @@ _PYTHON3_SCRIPT_RE = re.compile(
 _UNDER_UV_RUN_RE = re.compile(r"\buv run(?:\s+--[\w-]+)*\s+$")
 # Spellings of the repo root (and of update-self's staged copy of it) in commands.
 _REPO_ROOT_PREFIXES = (
+    "${CLAUDE_PROJECT_DIR}/",
     "${MNGR_AGENT_WORK_DIR:-.}/",
     "${MNGR_AGENT_WORK_DIR}/",
     "$MNGR_AGENT_WORK_DIR/",
@@ -569,6 +591,15 @@ _REPO_ROOT_PREFIXES = (
     "/home/user/workspace/",
     "data/.tasks/update-self/skill-at-target/",
 )
+
+
+# Claude hook commands quote the project-dir placeholder on its own (`"${CLAUDE_PROJECT_DIR}"/x.py`, escaped in
+# JSON), which would end the path at the quote; reading it unquoted keeps those commands in the scan.
+_QUOTED_PROJECT_DIR_RE = re.compile(r'\\?"\$\{CLAUDE_PROJECT_DIR\}\\?"/')
+
+
+def _unquote_project_dir(line: str) -> str:
+    return _QUOTED_PROJECT_DIR_RE.sub("${CLAUDE_PROJECT_DIR}/", line)
 
 
 def _resolve_written_path(written: str, file_dir: Path, repo_root: Path) -> Path | None:
@@ -595,7 +626,7 @@ def _named_python3_scripts(
 ) -> list[tuple[str, Path | None]]:
     """Every ``(as written, resolved path)`` a ``python3`` in ``text`` runs; None when it cannot be resolved."""
     found: list[tuple[str, Path | None]] = []
-    for line in text.splitlines():
+    for line in map(_unquote_project_dir, text.splitlines()):
         for match in _PYTHON3_SCRIPT_RE.finditer(line):
             if _UNDER_UV_RUN_RE.search(line[: match.start()]):
                 continue
@@ -618,7 +649,9 @@ def _missing_uv_run_scripts(
     """Every ``(file, path as written)`` for a ``uv run <path>.py`` whose script is not in the tree."""
     missing: list[tuple[Path, str]] = []
     for path in files:
-        for line in path.read_text(errors="replace").splitlines():
+        for line in map(
+            _unquote_project_dir, path.read_text(errors="replace").splitlines()
+        ):
             for match in _UV_RUN_SCRIPT_RE.finditer(line):
                 written = match.group(2)
                 if _names_no_tree_file(written):
@@ -663,6 +696,8 @@ def test_the_python3_scan_catches_a_venv_script_and_a_stale_path(
                 "python3 system/scripts/no_such_script.py",
                 "uv run --no-sync python3 .agents/shared/scripts/agents_shared/validate_skill.py skill-dir",
                 'command": "python3 \\"$MNGR_AGENT_WORK_DIR/system/scripts/agent_rewrite_bash_command.py\\""',
+                'command": "python3 \\"${CLAUDE_PROJECT_DIR}\\"/system/scripts/agent_rewrite_bash_command.py"',
+                'command": "python3 \\"${CLAUDE_PROJECT_DIR}\\"/system/scripts/no_such_hook.py"',
             ]
         )
     )
@@ -678,6 +713,7 @@ def test_the_python3_scan_catches_a_venv_script_and_a_stale_path(
     assert offenders == [
         ".agents/shared/scripts/agents_shared/validate_skill.py",
         "system/scripts/no_such_script.py",
+        "${CLAUDE_PROJECT_DIR}/system/scripts/no_such_hook.py",
     ]
 
 
@@ -918,12 +954,13 @@ def _tracked_paths(repo_root: Path, pattern: str) -> list[str]:
         text=True,
         check=True,
     ).stdout.split("\0")
+    is_kept = _kept_as_it_came(repo_root)
     return [
         relative
         for relative in tracked
         if relative
         and "vendor" not in PurePosixPath(relative).parts
-        and not _is_in_third_party_skill(relative, repo_root)
+        and not is_kept(relative)
         and (repo_root / relative).is_file()
     ]
 
@@ -931,7 +968,7 @@ def _tracked_paths(repo_root: Path, pattern: str) -> list[str]:
 def _tracked_python_files(repo_root: Path) -> list[str]:
     """The template's own tracked ``.py`` files, tests included.
 
-    Vendored code and third-party skills are left out, and so is this file,
+    Vendored code, third-party skills and installed apps are left out, and so is this file,
     whose planted cases would count.
     """
     return sorted(
@@ -1078,6 +1115,31 @@ def test_a_listed_third_party_skill_is_not_counted_whatever_its_layout(
         ".agents/skills/ours/scripts/run.py",
         "system/tool.py",
     ]
+
+
+def test_an_installed_app_is_not_counted_whatever_it_holds(tmp_path: Path) -> None:
+    edit = "import sys\nsys.path.insert(0, 'x')\n"
+    for package, origin in (("ours", AppOrigin.LOCAL), ("theirs", AppOrigin.INSTALLED)):
+        skill = tmp_path / "system" / "apps" / package / "skills" / f"{package}-digest"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("uv run python digest.py\n")
+        (tmp_path / "system" / "apps" / package / "tool.py").write_text(edit)
+        write_record(
+            tmp_path,
+            AppRecord(
+                name=AppName(package), package=package, port=8080, origin=origin
+            ),
+        )
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+
+    scanned = {
+        str(path.relative_to(tmp_path)) for path in _scanned_files(repo_root=tmp_path)
+    }
+
+    assert _sys_path_editors(_import_path_sites(tmp_path)) == ["system/apps/ours/tool.py"]
+    assert "system/apps/ours/skills/ours-digest/SKILL.md" in scanned
+    assert not any(path.startswith("system/apps/theirs/") for path in scanned)
 
 
 def test_the_sys_path_scan_sees_each_form_of_edit() -> None:

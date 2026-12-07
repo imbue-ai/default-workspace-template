@@ -1,17 +1,25 @@
 /**
  * The phone layout's controls (docs/system/specs/screen/spec.md section 14): touch on the stage classified into
- * taps, long presses, drags, pinches and two-finger scrolls; a bar with Ctrl, Alt, Shift (latching for the next
+ * taps, long presses, drags, pinches and two-finger scrolls; a bar with Clear field (Ctrl+A, then Backspace, for
+ * the field focused on the Screen), Backspace (repeating while held), Ctrl, Alt, Shift (latching for the next
  * key), Esc, Tab, Scroll Up and Scroll Down; and a keyboard button focusing a hidden input whose ``input`` and
  * ``keydown`` events become neko key events. A tap reaches the Screen as a touch at the mapped point (through neko's
  * input driver), a long press as a right click there (X touch has no second button and a context menu is what the
  * press is for), and a one-finger drag as a touch held and moved on the Screen, so a page scrolls under the finger
  * as on any phone; once the video is pinch-zoomed the drag pans the view instead (the Screen keeps its size).
+ *
+ * Above the keys the bar holds a text field the person can see, with Send. The field is the phone's own: its paste,
+ * its password picker and its autocorrect all work on what it shows, and nothing leaves it until it is submitted
+ * (Send, or the keyboard's Enter), when its text is typed on the Screen as key presses and it is cleared. Submitting
+ * it empty sends Enter. A Send made while keys cannot reach the Screen yet (a socket the browser let die while the
+ * page was away, a lease another of the owner's sessions holds) waits for them to, busy, and keeps its text when
+ * they do not in time; one that typed says so.
  */
 
 import { PHONE_MEDIA_QUERY, TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { GestureClassifier, LONG_PRESS_MS } from "./gestures";
 import type { Gesture, PointerSample } from "./gestures";
-import { ModifierLatch, XK_BACKSPACE, XK_ESCAPE, XK_RETURN, XK_TAB } from "./modifier_latch";
+import { ModifierLatch, XK_A, XK_BACKSPACE, XK_ESCAPE, XK_RETURN, XK_TAB } from "./modifier_latch";
 import type { KeySink, Modifier } from "./modifier_latch";
 import type { Scheduler } from "./scheduler";
 import { IDENTITY_TRANSFORM, panBy, transformToCss, zoomAbout } from "./view_transform";
@@ -29,11 +37,23 @@ export interface MobileActions {
   touchBegin(clientX: number, clientY: number, pressure: number): boolean;
   touchMove(clientX: number, clientY: number, pressure: number): void;
   touchEnd(clientX: number, clientY: number, pressure: number): void;
+  /** Whether keys sent now reach the Screen. */
+  isInputReady(): boolean;
+  /** Make keys reach the Screen (take control, reopen the socket) and answer whether they do, within a bound; a
+   *  false answer has been explained in the strip. */
+  prepareToSend(): Promise<boolean>;
+  /** A line in the strip for a moment: what a Send did. */
+  showStatus(message: string): void;
 }
 
 const X_BUTTON_RIGHT = 3;
 /** How many wheel steps one tap of Scroll Up or Scroll Down sends: about a third of a page in a browser. */
 export const SCROLL_BUTTON_STEPS = 3;
+/** A key held on the bar (Backspace) repeats after this long, then at this interval, as a keyboard's does. */
+export const KEY_REPEAT_DELAY_MS = 400;
+export const KEY_REPEAT_INTERVAL_MS = 50;
+export const TYPED_ON_SCREEN_STATUS = "Typed on the screen";
+export const ENTER_SENT_STATUS = "Pressed Enter on the screen";
 
 /** Whether this viewer is a phone: a phone-sized viewport (the shared query the shell switches on) with a finger as
  *  the primary pointer. A desktop window that is merely small is not one; it reports its size and the Screen fits
@@ -61,6 +81,9 @@ const NAMED_KEYSYMS: Record<string, number> = {
 
 export class MobileControls {
   readonly bar = document.createElement("div");
+  private readonly textRow = document.createElement("form");
+  private readonly textInput = document.createElement("input");
+  private readonly keyRow = document.createElement("div");
   private readonly keyboardInput = document.createElement("input");
   private readonly classifier = new GestureClassifier();
   private readonly latch: ModifierLatch;
@@ -76,11 +99,15 @@ export class MobileControls {
   /** Whether this drag has tried to begin its touch where the finger came down. */
   private isDragStartTried = false;
   private lastInputValue = "";
+  private readonly sendButton = document.createElement("button");
+  /** Whether a Send is waiting for keys to reach the Screen. */
+  private isSending = false;
   isEnabled = false;
 
   constructor(
     private readonly stage: HTMLElement,
-    private readonly video: HTMLElement,
+    /** What the pinch zoom and the pan move: the video, with whatever the viewer draws over it in step. */
+    private readonly picture: HTMLElement,
     private readonly actions: MobileActions,
     keys: KeySink,
     private readonly scheduler: Scheduler,
@@ -88,6 +115,16 @@ export class MobileControls {
     this.latch = new ModifierLatch(keys);
     this.bar.className = "screen-mobile-bar";
     this.bar.dataset.screenMobileBar = "true";
+    this.buildTextRow();
+    this.keyRow.className = "screen-mobile-bar__row screen-mobile-bar__row--keys";
+    this.bar.append(this.textRow, this.keyRow);
+    // Emptying a field and backing over a character are what a sign-in needs most, so they come first.
+    const clear = this.makeButton("Clear field");
+    clear.dataset.screenKey = "clear-field";
+    clear.addEventListener("click", () => this.clearRemoteField());
+    const backspace = this.makeButton("Backspace");
+    backspace.dataset.screenKey = "backspace";
+    this.wireRepeatingKey(backspace, XK_BACKSPACE);
     for (const [label, modifier] of [
       ["Ctrl", "ctrl"],
       ["Alt", "alt"],
@@ -119,7 +156,7 @@ export class MobileControls {
     this.keyboardInput.autocapitalize = "off";
     this.keyboardInput.autocomplete = "off";
     this.keyboardInput.spellcheck = false;
-    this.bar.append(this.keyboardInput);
+    this.keyRow.append(this.keyboardInput);
     this.wireKeyboardInput();
     this.wireStage();
   }
@@ -138,13 +175,125 @@ export class MobileControls {
     return this.transform;
   }
 
+  /** Whether an event's target is the visible text field, whose own paste and keys stay in it until it is sent. */
+  ownsTextEntry(target: EventTarget | null): boolean {
+    return target === this.textInput;
+  }
+
   private makeButton(label: string): HTMLButtonElement {
     const button = document.createElement("button");
+    button.type = "button";
     button.className = "screen-button screen-mobile-bar__key";
     button.textContent = label;
     button.setAttribute("aria-pressed", "false");
-    this.bar.append(button);
+    this.keyRow.append(button);
     return button;
+  }
+
+  private buildTextRow(): void {
+    this.textRow.className = "screen-mobile-bar__row screen-mobile-bar__row--text";
+    this.textRow.dataset.screenTextEntry = "true";
+    this.textRow.noValidate = true;
+    this.textInput.type = "text";
+    this.textInput.className = "screen-mobile-bar__text";
+    this.textInput.dataset.screenTextInput = "true";
+    this.textInput.placeholder = "Type or paste, then Send";
+    this.textInput.setAttribute("aria-label", "Text to type on the Screen");
+    this.textInput.enterKeyHint = "send";
+    // What is typed here is mostly names, passwords and codes: the phone leaves it as typed, and the person
+    // sees and corrects it before any of it is sent.
+    this.textInput.autocapitalize = "off";
+    this.textInput.setAttribute("autocorrect", "off");
+    this.textInput.spellcheck = false;
+    this.sendButton.type = "submit";
+    this.sendButton.className = "screen-button screen-button--primary screen-mobile-bar__action";
+    this.sendButton.dataset.screenTextSend = "true";
+    const spinner = document.createElement("span");
+    spinner.className = "spinner spinner--sm spinner--current";
+    spinner.hidden = true;
+    this.sendButton.append(spinner, "Send");
+    this.textRow.append(this.textInput, this.sendButton);
+    this.textRow.addEventListener("submit", (event) => {
+      event.preventDefault();
+      this.sendText();
+    });
+  }
+
+  /** Type the field's text on the Screen, once keys reach it: at once while they do, else after a bounded wait
+   *  with the button busy, during which a second Send is a repeat of the first. The text stays in the field until
+   *  it has been typed. */
+  private sendText(): void {
+    if (this.isSending) return;
+    if (this.actions.isInputReady()) {
+      this.typeField();
+      return;
+    }
+    this.setSending(true);
+    void this.actions.prepareToSend().then((isReady) => {
+      this.setSending(false);
+      if (isReady) this.typeField();
+    });
+  }
+
+  private setSending(isSending: boolean): void {
+    this.isSending = isSending;
+    this.sendButton.disabled = isSending;
+    this.sendButton.setAttribute("aria-busy", String(isSending));
+    const spinner = this.sendButton.querySelector<HTMLElement>(".spinner");
+    if (spinner) spinner.hidden = !isSending;
+  }
+
+  /** The field's text as key presses, one per character, and the field cleared; an empty field sends Enter. */
+  private typeField(): void {
+    const characters = Array.from(this.textInput.value);
+    if (characters.length === 0) {
+      this.latch.tap(XK_RETURN);
+    } else {
+      for (const character of characters) this.typeCharacter(character);
+    }
+    this.textInput.value = "";
+    this.syncModifierButtons();
+    this.actions.showStatus(characters.length === 0 ? ENTER_SENT_STATUS : TYPED_ON_SCREEN_STATUS);
+  }
+
+  /** Empty the field focused on the Screen: everything in it selected, then deleted. */
+  private clearRemoteField(): void {
+    if (!this.isEnabled) return;
+    this.latch.tapWithControl(XK_A);
+    this.latch.tap(XK_BACKSPACE);
+    this.syncModifierButtons();
+  }
+
+  /** A key that repeats while its button is held: once at the press, then after the repeat delay and at the repeat
+   *  interval until the finger lifts, leaves or is cancelled. The press is the key, so the button takes no focus
+   *  from the field being typed in. */
+  private wireRepeatingKey(button: HTMLButtonElement, keysym: number): void {
+    let timer: number | null = null;
+    const stop = () => {
+      if (timer === null) return;
+      this.scheduler.clearTimeout(timer);
+      timer = null;
+    };
+    const repeat = () => {
+      this.tapKey(keysym);
+      timer = this.scheduler.setTimeout(repeat, KEY_REPEAT_INTERVAL_MS);
+    };
+    button.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      stop();
+      this.tapKey(keysym);
+      timer = this.scheduler.setTimeout(repeat, KEY_REPEAT_DELAY_MS);
+    });
+    for (const type of ["pointerup", "pointercancel", "pointerleave"]) button.addEventListener(type, stop);
+    button.addEventListener("contextmenu", (event) => event.preventDefault());
+  }
+
+  /** One character as a key press: with Shift held when the character sits at the Shift level of the US layout,
+   *  since neko presses the character's key with no modifier and X would otherwise type the unshifted one. */
+  private typeCharacter(character: string): void {
+    const keysym = unicodeKeysym(character);
+    if (isShiftedUsCharacter(character)) this.latch.tapShifted(keysym);
+    else this.latch.tap(keysym);
   }
 
   private tapKey(keysym: number): void {
@@ -176,7 +325,7 @@ export class MobileControls {
         this.latch.tap(XK_BACKSPACE);
       } else {
         for (const character of value.slice(this.lastInputValue.length)) {
-          this.latch.tap(unicodeKeysym(character));
+          this.typeCharacter(character);
         }
       }
       this.lastInputValue = value;
@@ -306,13 +455,22 @@ export class MobileControls {
 
   private setTransform(transform: ViewTransform): void {
     this.transform = transform;
-    this.video.style.transformOrigin = "0 0";
-    this.video.style.transform = transformToCss(transform);
+    this.picture.style.transformOrigin = "0 0";
+    this.picture.style.transform = transformToCss(transform);
   }
 }
 
 function sampleOf(event: PointerEvent): PointerSample {
   return { pointerId: event.pointerId, x: event.clientX, y: event.clientY, timeMs: event.timeStamp };
+}
+
+/** The characters that sit at the Shift level of the US keyboard layout: the capitals, and the symbols over the
+ *  digits and the punctuation keys. Neko turns a keysym into its key's keycode and presses it bare, so each of these
+ *  needs Shift held around it to arrive as itself (docs/system/specs/screen/spec.md section 14). */
+const SHIFTED_US_CHARACTERS: ReadonlySet<string> = new Set([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ~!@#$%^&*()_+{}|:"<>?']);
+
+export function isShiftedUsCharacter(character: string): boolean {
+  return SHIFTED_US_CHARACTERS.has(character);
 }
 
 /** A character as an X keysym: Latin-1 is its code point, anything else the Unicode keysym range. */

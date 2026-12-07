@@ -82,6 +82,15 @@ describe("ChatRail status marks", () => {
     expect(rail.querySelector('[data-chat-id="agent-stopped"]')?.className).toContain("opacity-50");
     expect(rail.querySelector('[data-chat-id="agent-idle"]')?.className).not.toContain("opacity-50");
   });
+
+  it("draws an interrupted chat with the error's red dot, and never dims it", () => {
+    const rail = mount([chatRowFixture("agent-cut-off", { status: "interrupted" })]);
+
+    const row = rail.querySelector('[data-chat-id="agent-cut-off"]')!;
+    expect(row.getAttribute("data-status")).toBe("interrupted");
+    expect(dotClassOf("agent-cut-off")).toContain("bg-danger");
+    expect(row.className).not.toContain("opacity-50");
+  });
 });
 
 describe("ChatRail participant photos", () => {
@@ -187,6 +196,21 @@ describe("ChatRail main chat", () => {
     expect(keysOf(other)).toContain("stop");
   });
 
+  it("offers a restart, not a stop, on a chat whose agent stopped mid-turn, and a stop once it runs again", () => {
+    const interrupted = chatRowFixture("agent-cut-off", { status: "interrupted", isAgentProcessDead: true });
+    const restarted = chatRowFixture("agent-restarted", { status: "interrupted", isAgentProcessDead: false });
+    const context = chatRailAttrsFixture({ rows: [interrupted, restarted] });
+    const keysOf = (row: ChatRow): string[] =>
+      rowMenuRows(context, row).flatMap((menuRow) =>
+        menuRow.kind === "action" && menuRow.key !== undefined ? [menuRow.key] : [],
+      );
+
+    expect(keysOf(interrupted)).toContain("start");
+    expect(keysOf(interrupted)).not.toContain("stop");
+    expect(keysOf(restarted)).toContain("stop");
+    expect(keysOf(restarted)).not.toContain("start");
+  });
+
   it("gives a chat waiting for its first send its verbs, and a chat being created its rename and delete too", () => {
     const waiting = chatRowFixture("agent-waiting", { kind: "provisional", status: "idle" });
     const creating = chatRowFixture("agent-creating", { kind: "provisional", status: "working" });
@@ -205,6 +229,33 @@ describe("ChatRail main chat", () => {
     ).toEqual(["rename", "make-main", "delete"]);
     expect(rail.querySelector('[data-chat-id="agent-waiting"] .chat-rail-rename')).not.toBeNull();
     expect(rail.querySelector('[data-chat-id="agent-creating"] .chat-rail-rename')).not.toBeNull();
+  });
+});
+
+describe("ChatRail rename during an input-method composition", () => {
+  it("keeps the field open until an Enter outside the composition commits the typed name", () => {
+    verbs.renameChat.mockClear();
+    const row = chatRowFixture("agent-1", { title: "Plan" });
+    const rail = mount([row]);
+    const rename = rowMenuRows(chatRailAttrsFixture({ rows: [row] }), row).find(
+      (menuRow) => menuRow.kind === "action" && menuRow.key === "rename",
+    );
+    if (rename?.kind !== "action") throw new Error("no Rename row");
+    rename.onSelect();
+    m.redraw.sync();
+    const input = rail.querySelector<HTMLInputElement>(".chat-rail-rename-input")!;
+
+    input.value = "lv'x'ing";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
+    expect(verbs.renameChat).not.toHaveBeenCalled();
+    expect(rail.querySelector(".chat-rail-rename-input")).not.toBeNull();
+
+    input.value = "lvxing";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(verbs.renameChat).toHaveBeenCalledTimes(1);
+    expect(verbs.renameChat).toHaveBeenCalledWith("agent-1", "lvxing");
   });
 });
 

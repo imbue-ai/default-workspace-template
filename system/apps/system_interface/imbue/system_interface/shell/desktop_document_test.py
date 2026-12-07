@@ -535,7 +535,7 @@ def test_each_app_is_seeded_with_its_default_shortcut_preferring_one_taking_no_t
             ),
             # A preview frame or an isolated test server registers with no program.
             registry_row_toml("preview-1", "http://localhost:3"),
-            registry_row_toml("vm-exec", "http://localhost:4", program="vm-exec", is_internal=True),
+            registry_row_toml("terminal-pty", "http://localhost:4", program="terminal-pty", is_internal=True),
             # With no default declared, the first launch path taking no typed or drafted text and no mention is the
             # shortcut...
             registry_row_toml(
@@ -639,7 +639,7 @@ def test_an_untouched_desktop_seeded_before_a_late_app_registered_is_seeded_agai
         ("browser", "new", 3, 0),
         ("terminal", "new", 4, 0),
     ]
-    assert reconciled.shortcuts[0].mode is ShortcutMode.NEW
+    assert reconciled.shortcuts[0].mode is ShortcutMode.FOCUS
 
 
 def test_a_touched_desktop_gets_a_late_apps_shortcut_at_the_next_free_cell_with_nothing_else_moved(
@@ -654,7 +654,7 @@ def test_a_touched_desktop_gets_a_late_apps_shortcut_at_the_next_free_cell_with_
     assert reconciled.shortcuts[:-1] == touched.shortcuts
     (chat,) = (shortcut for shortcut in reconciled.shortcuts if shortcut.target.app == "chat")
     assert chat == reconciled.shortcuts[-1]
-    assert (chat.target.launch, chat.mode, chat.cell) == ("root", ShortcutMode.NEW, next_shortcut_cell(touched))
+    assert (chat.target.launch, chat.mode, chat.cell) == ("root", ShortcutMode.FOCUS, next_shortcut_cell(touched))
     assert chat.cell == GridCell(column=0, row=0)
 
 
@@ -687,6 +687,35 @@ def test_an_offered_app_an_internal_app_and_an_app_without_a_usable_default_shor
     chat_root = ShortcutTarget(app=AppName("chat"), launch=LaunchPathId("root"))
     assert with_default_shortcuts_offered(emptied, rows, {chat_root}) is emptied
     assert default_shortcut_targets(rows) == {chat_root}
+
+
+def test_an_app_that_keeps_its_shortcuts_off_the_desktop_is_neither_seeded_nor_offered_and_keeps_its_launch(
+    tmp_path: Path,
+) -> None:
+    rows = read_registry(
+        write_registry(
+            tmp_path / "apps.toml",
+            builtin_chat_row_toml(),
+            registry_row_toml(
+                "checklist",
+                "http://localhost:2",
+                program="checklist",
+                launcher_rank=16,
+                default_shortcuts=[("open", "focus")],
+                seeds_shortcuts=False,
+            ),
+            # The same app with no shortcut declared, which the shell would otherwise choose one for.
+            registry_row_toml("bare", "http://localhost:3", program="bare", seeds_shortcuts=False),
+        )
+    )
+    chat_root = ShortcutTarget(app=AppName("chat"), launch=LaunchPathId("root"))
+
+    assert [shortcut.target for shortcut in seed_desktop_shortcuts(rows)] == [chat_root]
+    assert default_shortcut_targets(rows) == {chat_root}
+    seeded = _desktop_with_shortcuts(*seed_desktop_shortcuts(rows))
+    assert with_default_shortcuts_offered(seeded, rows, {chat_root}) is seeded
+    # A bare ``open`` op still runs the launch the app's shortcut names.
+    assert default_launch_path_id(rows[1]) == "open"
 
 
 def test_an_offered_apps_further_default_shortcut_is_added_at_the_next_free_cell(tmp_path: Path) -> None:

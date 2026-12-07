@@ -6,22 +6,21 @@ analysis). This script owns the parts that are *deterministic* and therefore
 belong in tested code rather than agent prose:
 
 ``resolve-target``
-    Resolve the ref to update to. Default is the release the Imbue Studio app driving
-    this workspace was built against -- the ``minds-v*`` tag it names, and only
-    that one; an explicit override may name a specific tag, an upstream branch
-    (qualified to ``upstream/<branch>``), or any other ref, and is reported back
-    as exceeding the ceiling when it cannot be proven to sit at or below it.
+    Resolve the ref to update to. Default is the release the workspace's release
+    channel is on -- the ``minds-v*`` tag it names, and only that one; an explicit
+    override may name a specific tag, an upstream branch (qualified to
+    ``upstream/<branch>``), or any other ref, and is reported back as exceeding
+    the ceiling when it cannot be proven to sit at or below it.
 
-    The ceiling exists because a workspace's template ships the code the outer
-    app talks to (the system interface, ``mngr``), so updating past
-    the app's own release would leave the workspace speaking a protocol its app
-    does not know. It is read from the app itself (``GET /api/v1/app/version``,
-    baseline-allowed through the latchkey gateway, no grant needed); when it
-    cannot be read, or names a release the upstream does not carry, the command
-    **fails** rather than choosing some other release: that pairing was never
-    verified, and which way out is right is the skill's call. Releases above the
-    app's are treated as absent: only an ``--override`` naming one puts it in
-    the output.
+    The ceiling is the newest release the workspace may take. The workspace reads
+    it itself: its update dispatcher asks the release feed for its channel's
+    version at most once an hour, and this command reads what it last read, so no
+    Imbue Studio app has to be running. A pass the workspace or Imbue Studio
+    started names the ceiling in its first message instead (``--ceiling``). When
+    there is none, or it names a release the upstream does not carry, the command
+    **fails** rather than choosing some other release: which way out is right is
+    the skill's call. Releases above the ceiling are treated as absent: only an
+    ``--override`` naming one puts it in the output.
 
     A default target the workspace is **already on** is a refusal too: the command
     asks git whether the chosen ref is already an ancestor of ``HEAD``, rather
@@ -61,8 +60,15 @@ belong in tested code rather than agent prose:
     moved or not).
 
 ``changelog-entries``
-    List ``changelog/`` entries newly added between two refs -- the raw input for
-    the worker's "what's new" report.
+    List the target's root CHANGELOG.md section for each release newer than the base's
+    -- the raw input for the worker's "what's new" report. ``--out`` writes their text
+    to one file.
+
+``retired-names``
+    List the names the tree itself declares that the target no longer has: the
+    ``[project.scripts]`` commands of every ``pyproject.toml`` and the skill
+    directories under ``.agents/skills/``, each renamed skill with its new name.
+    The worker's impact analysis searches the user's creations for each.
 
 ``pending-rollbacks``
     List the rollbacks of earlier updates that nothing has undone yet, newest
@@ -71,17 +77,21 @@ belong in tested code rather than agent prose:
     still carries one, by the same rule.
 
 ``restart-agents``
-    After a successful apply of an update that changes what an agent process loads at
-    start, restart every chat that has ended its turn (not the pass's own, not its
-    worker, not one the pass's resume started after the update landed, not a room), through
-    the chat app, and report as JSON which were restarted, which were left running because they
-    were busy (``busy_with`` says with what), and which failed.
+    After a successful apply, restart every chat that has ended its turn (not the pass's own,
+    not its worker, not one the pass's resume started after the update landed, not a room),
+    through the chat app; with ``--only-out-of-date``, only those whose agent's mngr-written
+    files the update's mngr would rewrite (``mngr upgrade --dry-run``). Unless the update's
+    agent upgrade is off, each restart upgrades those files while the agent is down. Report as
+    JSON which were restarted, which were left running because they were busy (``busy_with``
+    says with what), which failed, which were restarted on the files they had
+    (``not_updated``), and whether the pass's own chat is out of date.
 
 ``restart-self``
-    Detach a helper that restarts the pass's own chat once its last turn ends, then sends
-    it a note (a ``<background-task-report>``, one line to the user) asking it to confirm
-    the restart, or, when the restart does not happen, a note saying so. The helper
-    drops ``MNGR_AGENT_ID`` so the restart's stop does not kill it.
+    Detach a helper that restarts the pass's own chat once its last turn ends, upgrading its
+    agent's files as ``restart-agents`` does, then sends it a note (a
+    ``<background-task-report>``, one line to the user) asking it to confirm the restart, or,
+    when the restart does not happen, a note saying so. The helper drops ``MNGR_AGENT_ID`` so
+    the restart's stop does not kill it.
 
 ``bootstrap-skill``
     Stage the copy of the update-self skill (SKILL.md, references, scripts) that
@@ -98,6 +108,16 @@ belong in tested code rather than agent prose:
     possibly-stale local copy. ``differs`` gates only which SKILL.md prose the
     lead follows, not the path.
 
+``stage-shared-prose``
+    Stage, beside the staged skill, the prose outside the skill's own directory
+    that the flow reads: ``.agents/shared/``. It comes from the same place the
+    staged skill did (the target ref, or the local tree when the ref predates the
+    skill), so the staged flow never reads a shared file from a workspace tree
+    older than itself.
+    It is a command of its own, run from the staged copy, and not a part of
+    ``bootstrap-skill``: that one runs from the workspace's own copy of this
+    skill, which on a workspace older than this command stages the skill alone.
+
 ``bridge-history``
     Give ``HEAD`` a merge base with the target when the workspace predates the
     template's history rewrite: a ``git replace`` graft names the workspace's
@@ -105,6 +125,21 @@ belong in tested code rather than agent prose:
     histories share no commit. A no-op for every other workspace, and the call
     that drops the graft once a merge has landed. ``--drop`` removes the
     recorded graft whatever the histories: the pass's teardown.
+
+``update-machine``
+    Ask the workspace's machine for the doorway the release names, before the
+    update changes anything in the workspace. A release names the version of the
+    machine's doorway it was released with in ``system/config/doorway.toml``, and
+    this reads the target ref's copy of that file, not the checkout's. It asks
+    nothing when the release names no version, when the environment names no
+    gateway, when the gateway does not serve the machine's update (it answers
+    403 or 404), when the gateway is the Imbue Studio app's and does not
+    answer, and when the machine runs that version already. Otherwise it asks the machine to update
+    to exactly that version on the workspace's release channel and waits for
+    the run to end. A machine that updated, or that runs a later version, lets
+    the update go on. Any other answer ends the run: the command records the
+    ``STUCK`` verdict with the reason (the version asked for, what the machine
+    answered, and the end of its log) and exits non-zero with the same reason.
 
 ``apply``
     Land a prepared merge and make the live workspace consistent with it, as
@@ -119,7 +154,10 @@ belong in tested code rather than agent prose:
     ``mngr``. A full-information marker under ``data/.state/update-apply/``
     makes an interruption detectable: written before the merge, updated per
     phase, cleared on every exit path. Exit codes: 0 applied / 2 rolled back /
-    3 emergency / 1 precondition (nothing changed).
+    3 emergency / 1 precondition (nothing changed). An update's landing
+    (``--target-ref``) first asks the machine as ``update-machine`` does, so no
+    release lands on a machine that did not take its doorway; that stop is a
+    precondition too.
 
 ``recover``
     Roll an interrupted apply back from its marker. ``--if-stale`` is the
@@ -134,9 +172,10 @@ belong in tested code rather than agent prose:
     (emergency recorded, marker cleared).
 
 Impact analysis -- which services and skills depend on a changed file -- is
-deliberately NOT scripted here: it requires open-ended exploration (imports,
-shelled-out scripts, API-surface coupling) that a deterministic helper would
-only pretend to cover. The worker reference owns that recipe.
+deliberately NOT scripted here beyond ``retired-names``: it requires open-ended
+exploration (imports, shelled-out scripts, API-surface coupling) that a
+deterministic helper would only pretend to cover. The worker reference owns that
+recipe.
 
 This module is the command line: argument parsing and the git-touching wrappers;
 ``scripts/update_self.py`` is its entry stub, run with the system ``python3`` and
@@ -148,7 +187,10 @@ classes and the apply plan), ``update_apply_contract`` (every path, phase,
 verdict and record the Imbue Studio app, bootstrap and the system interface read),
 ``update_layout``, ``update_banding``, ``update_runtime``,
 ``update_environment``, ``update_probes``, ``update_ledger``,
-``update_history_bridge``, ``update_apply`` (the apply and recover
+``update_history_bridge``, ``update_whats_new`` (what ``changelog-entries``
+lists), ``update_retired_names`` (the commands and skills a release drops),
+``update_machine`` (asking the machine for the doorway a release names),
+``update_apply`` (the apply and recover
 orchestration), ``update_chat_pause`` (``run-status stop-chats`` /
 ``resume-chats``), ``update_app_pause`` (``run-status stop-apps`` /
 ``resume-apps``), ``update_resume_note`` (the note a resumed chat is
@@ -183,6 +225,10 @@ from update_self_skill.update_agent_restarts import (
     restart_self_when_idle,
     start_self_restart,
 )
+from update_self_skill.update_agent_upgrade import (
+    is_agent_upgrade_on,
+    out_of_date_agent_ids,
+)
 from update_self_skill.update_app_pause import start_programs, stop_programs
 from update_self_skill.update_apply import (
     UpdateRollbackHistory,
@@ -197,6 +243,7 @@ from update_self_skill.update_apply import (
 from update_self_skill.update_apply_contract import (
     DEFAULT_RECOVER_GRACE_SECONDS,
     ENV_DRI_AGENT,
+    RUN_VERDICT_STUCK,
     RUN_VERDICTS,
     STARTED_BY_VALUES,
     RunStatus,
@@ -237,6 +284,22 @@ from update_self_skill.update_history_bridge import (
     drop_history_bridge,
 )
 from update_self_skill.update_layout import FRONTEND_BUNDLES, PROVISIONER_SCRIPT
+from update_self_skill.update_machine import (
+    DOORWAY_CONFIG_PATH,
+    MachineGateway,
+    MachineUpdateStoppedError,
+    stop_detail,
+    update_machine_for_release,
+)
+from update_self_skill.update_retired_names import (
+    SKILLS_DIR,
+    EntryPoint,
+    UnreadablePyprojectError,
+    entry_points,
+    is_pyproject,
+    removed_entry_points,
+    retired_skills,
+)
 from update_self_skill.update_runtime import (
     ApplyPreconditionError,
     HttpClient,
@@ -244,18 +307,32 @@ from update_self_skill.update_runtime import (
     Spawner,
 )
 from update_self_skill.update_target import (
-    AppVersionNotReleasedError,
-    AppVersionUnavailableError,
+    CeilingNotReleasedError,
+    ChannelVersionUnavailableError,
+    DesktopVersionUnavailableError,
     NoUpdateTargetError,
     already_current_message,
-    fetch_app_template_ref,
+    fetch_desktop_template_ref,
+    is_workspace_without_update_settings,
+    read_channel_template_ref,
+    read_release_channel,
     resolve_target,
 )
+from update_self_skill.update_whats_new import list_whats_new
 
 # The repo-relative directory holding the update-self skill (SKILL.md,
 # references/, scripts/, python/). Used by ``bootstrap-skill`` to extract the target
 # ref's own copy of the flow.
 SKILL_DIR_REL = ".agents/skills/update-self"
+
+# Where ``bootstrap-skill`` and ``stage-shared-prose`` stage, relative to the repo root.
+STAGING_DIR_REL = "data/.tasks/update-self/skill-at-target"
+
+# The prose outside the skill's own directory that the staged flow reads, staged
+# beside it by ``stage-shared-prose``. A path the skill's markdown names outside
+# these and outside ``SKILL_DIR_REL`` would be read from the workspace's own tree,
+# which may be older than the flow following it.
+STAGED_PROSE_PATHS = (".agents/shared",)
 
 # The runnable entry point beside this package: the module itself cannot be run by path.
 # own-process: outlives-caller -- restart-self's helper restarts the chat that started it, so it must outlive that chat's processes
@@ -322,6 +399,40 @@ def _repo_root(args: argparse.Namespace) -> Path:
     return getattr(args, "repo_root", Path.cwd())
 
 
+def _ceiling(args: argparse.Namespace, repo_root: Path) -> str | None:
+    """The newest release the workspace may take: the one named on the command line, else the one its release
+    channel is on. None only for an override in a workspace that has read no channel: the user named the
+    version, so there being nothing to compare it against is not a fault."""
+    if args.ceiling is not None:
+        return args.ceiling
+    try:
+        return read_channel_template_ref(repo_root)
+    except ChannelVersionUnavailableError as channel_error:
+        try:
+            desktop_ref = _desktop_template_ref(repo_root)
+        except DesktopVersionUnavailableError as desktop_error:
+            if args.override is None:
+                # Opening the workspace in an app that writes no update settings changes nothing, so what
+                # that app answered is the part the user can act on.
+                raise ChannelVersionUnavailableError(
+                    f"{channel_error} The Imbue Studio app was asked instead: {desktop_error}"
+                ) from desktop_error
+            return None
+        if desktop_ref is not None:
+            return desktop_ref
+        if args.override is None:
+            raise
+        return None
+
+
+def _desktop_template_ref(repo_root: Path) -> str | None:
+    """The release a desktop app from before the update settings supports, for a workspace that holds none;
+    None for a workspace that holds settings. ``DesktopVersionUnavailableError`` when no such app answers."""
+    if not is_workspace_without_update_settings(repo_root):
+        return None
+    return fetch_desktop_template_ref()
+
+
 def _cmd_resolve_target(args: argparse.Namespace) -> int:
     repo_root = _repo_root(args)
     tags = _list_names(
@@ -332,9 +443,7 @@ def _cmd_resolve_target(args: argparse.Namespace) -> int:
     if not args.local_tags:
         # ``ls-remote`` lines are ``<sha>\trefs/tags/<tag>``; take the tag.
         tags = [line.rsplit("/", 1)[-1] for line in tags]
-    app_version = (
-        args.app_version if args.app_version is not None else fetch_app_template_ref()
-    )
+    ceiling = _ceiling(args, repo_root)
     # A symref (``<remote>/HEAD``) prints as an empty line and drops out: it is
     # not a branch, and qualifying an override of ``HEAD`` would retarget it.
     remote_branches = _list_names(
@@ -351,7 +460,7 @@ def _cmd_resolve_target(args: argparse.Namespace) -> int:
         args.override,
         tags,
         remote=args.remote,
-        app_version=app_version,
+        ceiling=ceiling,
         remote_branches=remote_branches,
     )
     # Only the default path: an override was asked for by name, and the rule that
@@ -363,7 +472,7 @@ def _cmd_resolve_target(args: argparse.Namespace) -> int:
             {
                 "ref": target.ref,
                 "kind": target.kind,
-                "ceiling": target.app_version,
+                "ceiling": target.ceiling,
                 "exceeds_ceiling": target.exceeds_ceiling,
             }
         )
@@ -624,34 +733,81 @@ def _cmd_footprint_ranges(args: argparse.Namespace) -> int:
 
 
 def _cmd_changelog_entries(args: argparse.Namespace) -> int:
+    print(
+        json.dumps(
+            list_whats_new(args.base, args.target, _repo_root(args), Runner(), args.out)
+        )
+    )
+    return 0
+
+
+def _entry_points_at(ref: str, repo_root: Path) -> tuple[list[EntryPoint], list[str]]:
+    """Every entry point the tree at ``ref`` declares, and the manifests that do not parse."""
+    found: list[EntryPoint] = []
+    unreadable: list[str] = []
+    tracked = _list_names(
+        _git(["ls-tree", "-r", "--full-tree", "--name-only", ref], repo_root)
+    )
+    for path in filter(is_pyproject, tracked):
+        try:
+            found.extend(entry_points(path, _git(["show", f"{ref}:{path}"], repo_root)))
+        except UnreadablePyprojectError:
+            unreadable.append(path)
+    return found, unreadable
+
+
+def _skills_at(ref: str, repo_root: Path) -> list[str]:
+    listed = _git(
+        ["ls-tree", "-d", "--full-tree", "--name-only", ref, f"{SKILLS_DIR}/"],
+        repo_root,
+    )
+    return [Path(path).name for path in _list_names(listed)]
+
+
+def _cmd_retired_names(args: argparse.Namespace) -> int:
     repo_root = _repo_root(args)
-    # Per-PR changelog entries live in a ``changelog/`` dir under each project
-    # bucket -- ``system/changelog/``, ``.agents/changelog/``, and
-    # ``system/{libs,services,apps}/<name>/changelog/`` (see
-    # system/scripts/workspace_scripts/check_changelog_entries.py for the bucket definition).
-    # Match every one of them at any depth with a single glob rather than one
-    # dir alone, or the "what's new" digest silently drops everything landed
-    # under the bucketed layout. Exclude system/vendor, whose snapshots carry
-    # their own changelog systems. ``top`` anchors both pathspecs at the
-    # repository root: a git pathspec is otherwise relative to the cwd, so run
-    # from a subdirectory the glob matched nothing and the digest came back
-    # empty with no error.
-    added = _list_names(
+    base_entries, base_unreadable = _entry_points_at(args.base, repo_root)
+    target_entries, target_unreadable = _entry_points_at(args.target, repo_root)
+    # ``-l0`` lifts the rename limit, so a release that moves many skill files at once
+    # is still traced; ``top`` anchors the pathspec at the repository root.
+    renames = _list_names(
         _git(
             [
                 "diff",
-                "--name-only",
-                "--diff-filter=A",
+                "--name-status",
+                "-M",
+                "-l0",
+                "--diff-filter=R",
                 args.base,
                 args.target,
                 "--",
-                ":(top,glob)**/changelog/*",
-                ":(top,exclude)system/vendor",
+                f":(top){SKILLS_DIR}",
             ],
             repo_root,
         )
     )
-    print(json.dumps({"added": added}))
+    renamed_files = [
+        (old_path, new_path)
+        for _, old_path, new_path in (line.split("\t") for line in renames)
+    ]
+    removed_skills, renamed_skills = retired_skills(
+        _skills_at(args.base, repo_root),
+        _skills_at(args.target, repo_root),
+        renamed_files,
+    )
+    print(
+        json.dumps(
+            {
+                "removed_entry_points": removed_entry_points(
+                    base_entries, target_entries
+                ),
+                "removed_skills": removed_skills,
+                "renamed_skills": renamed_skills,
+                "unreadable_pyprojects": sorted({*base_unreadable, *target_unreadable}),
+            },
+            indent=2,
+        )
+    )
     return 0
 
 
@@ -660,6 +816,100 @@ def _cmd_pending_rollbacks(args: argparse.Namespace) -> int:
         args.target, "HEAD", _repo_root(args), Runner()
     ):
         print(rollback)
+    return 0
+
+
+def _is_in_ref(ref: str, path: str, repo_root: Path) -> bool:
+    return (
+        subprocess.run(
+            ["git", "cat-file", "-e", f"{ref}:{path}"],
+            cwd=repo_root,
+            capture_output=True,
+        ).returncode
+        == 0
+    )
+
+
+def _extract_from_ref(
+    ref: str, paths: Sequence[str], dest_root: Path, repo_root: Path
+) -> None:
+    """Lay ``paths`` as they are at ``ref`` down under ``dest_root``.
+
+    ``git archive`` reads the already-fetched objects: no network, and no change
+    to the working tree.
+    """
+    archive = subprocess.run(
+        ["git", "archive", ref, *paths],
+        cwd=repo_root,
+        check=True,
+        capture_output=True,
+    )
+    with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
+        tar.extractall(dest_root, filter="data")
+
+
+def _staging_root(args: argparse.Namespace, repo_root: Path) -> Path:
+    dest = Path(args.dest)
+    return (dest if dest.is_absolute() else repo_root / dest).resolve()
+
+
+def _cmd_stage_shared_prose(args: argparse.Namespace) -> int:
+    repo_root = _repo_root(args).resolve()
+    dest_root = _staging_root(args, repo_root)
+    if not _names_commit(args.ref, repo_root):
+        print(
+            f"error: {args.ref} does not name a commit in this workspace, so there "
+            "is no release to stage the shared prose of.",
+            file=sys.stderr,
+        )
+        return 1
+
+    # The same choice ``bootstrap-skill`` made for the skill itself: a ref that
+    # predates the skill has the local flow staged, which names the local tree's files.
+    is_from_ref = _is_in_ref(args.ref, SKILL_DIR_REL, repo_root)
+    if is_from_ref:
+        missing = [
+            path
+            for path in STAGED_PROSE_PATHS
+            if not _is_in_ref(args.ref, path, repo_root)
+        ]
+    else:
+        missing = [
+            path for path in STAGED_PROSE_PATHS if not (repo_root / path).is_dir()
+        ]
+    if missing:
+        where = args.ref if is_from_ref else "this workspace's tree"
+        print(
+            f"error: {where} has no {', '.join(missing)}, which the update-self flow "
+            "staged for this pass reads. Nothing was staged.",
+            file=sys.stderr,
+        )
+        return 1
+
+    for path in STAGED_PROSE_PATHS:
+        staged = dest_root / path
+        if staged.exists():
+            shutil.rmtree(staged)
+    if is_from_ref:
+        dest_root.mkdir(parents=True, exist_ok=True)
+        _extract_from_ref(args.ref, STAGED_PROSE_PATHS, dest_root, repo_root)
+    else:
+        for path in STAGED_PROSE_PATHS:
+            shutil.copytree(
+                repo_root / path,
+                dest_root / path,
+                ignore=shutil.ignore_patterns("__pycache__"),
+            )
+    print(
+        json.dumps(
+            {
+                "staged_root": str(dest_root),
+                "paths": list(STAGED_PROSE_PATHS),
+                "source": "ref" if is_from_ref else "local",
+                "ref": args.ref,
+            }
+        )
+    )
     return 0
 
 
@@ -688,9 +938,21 @@ def _cmd_restart_agents(args: argparse.Namespace) -> int:
             if entry.is_started_after_landing
         }
     )
+    runner = Runner()
     try:
         report = restart_idle_agents(
-            repo_root, chat_id, started_after_landing, HttpClient()
+            repo_root,
+            chat_id,
+            started_after_landing,
+            HttpClient(),
+            args.only_out_of_date,
+            (
+                lambda agent_ids: out_of_date_agent_ids(
+                    runner, repo_root, agent_ids, os.environ
+                )
+            )
+            if is_agent_upgrade_on(repo_root)
+            else None,
         )
     except ChatListUnavailableError as exc:
         print(f"error: no agent was restarted: {exc}", file=sys.stderr)
@@ -708,7 +970,13 @@ def _cmd_restart_self(args: argparse.Namespace) -> int:
         # The helper has to outlive the chat it restarts, so it leaves the band of the tool
         # call that started it, which is shed before the agent.
         move_to_runner_oom_band(OWN_OOM_SCORE_ADJ_PATH)
-        return restart_self_when_idle(repo_root, chat_id, HttpClient(), Runner())
+        return restart_self_when_idle(
+            repo_root,
+            chat_id,
+            HttpClient(),
+            Runner(),
+            is_agent_upgrade_on(repo_root),
+        )
     if not args.reason or args.restart_report is None:
         print(
             "error: --reason (what the restart picks up, in one plain line) and --restart-report "
@@ -742,8 +1010,7 @@ def _cmd_restart_self(args: argparse.Namespace) -> int:
 
 def _cmd_bootstrap_skill(args: argparse.Namespace) -> int:
     repo_root = _repo_root(args).resolve()
-    dest = Path(args.dest)
-    dest_root = (dest if dest.is_absolute() else repo_root / dest).resolve()
+    dest_root = _staging_root(args, repo_root)
     staged_skill = dest_root / SKILL_DIR_REL
 
     # Checked first: the skill-dir probe below cannot tell a ref that names
@@ -766,12 +1033,7 @@ def _cmd_bootstrap_skill(args: argparse.Namespace) -> int:
         shutil.rmtree(dest_root)
     dest_root.mkdir(parents=True)
 
-    exists = subprocess.run(
-        ["git", "cat-file", "-e", f"{args.ref}:{SKILL_DIR_REL}"],
-        cwd=repo_root,
-        capture_output=True,
-    )
-    if exists.returncode != 0:
+    if not _is_in_ref(args.ref, SKILL_DIR_REL, repo_root):
         # The target ref predates the skill, so there is no target copy to hand
         # off to: stage the *local* copy at the fixed path (so the worker still
         # finds the flow there) and report ``differs=False`` -- the caller stays
@@ -789,17 +1051,7 @@ def _cmd_bootstrap_skill(args: argparse.Namespace) -> int:
         )
         return 0
 
-    # Extract the ref's own copy of the skill via ``git archive`` (reads the
-    # already-fetched object, no network, no working-tree mutation). The archive
-    # lays the tree down under ``SKILL_DIR_REL``.
-    archive = subprocess.run(
-        ["git", "archive", args.ref, SKILL_DIR_REL],
-        cwd=repo_root,
-        check=True,
-        capture_output=True,
-    )
-    with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
-        tar.extractall(dest_root, filter="data")
+    _extract_from_ref(args.ref, [SKILL_DIR_REL], dest_root, repo_root)
 
     # Whether the ref's skill differs from the local working-tree copy. Let git
     # do the compare: ``git diff`` ignores untracked files, so the ``__pycache__/
@@ -830,6 +1082,52 @@ def _cmd_bridge_history(args: argparse.Namespace) -> int:
         print(drop_history_bridge(repo_root, state).to_json())
         return 0
     print(bridge_history(repo_root, args.ref, state).to_json())
+    return 0
+
+
+def _update_machine_or_stop(ref: str, repo_root: Path) -> str:
+    """Ask this workspace's machine for the doorway ``ref`` names, and say what that came to.
+
+    Asked before the update changes anything in the workspace. A machine that does not take
+    the doorway ends the run: the ``STUCK`` verdict is recorded with the reason, which is
+    where the owner reads it, and the same reason is raised for the agent running the update.
+    """
+    result = update_machine_for_release(
+        _file_at(ref, DOORWAY_CONFIG_PATH, repo_root),
+        read_release_channel(repo_root),
+        MachineGateway.from_environ(os.environ),
+    )
+    if not result.is_stopped:
+        return result.summary
+    reason = f"{result.summary} Nothing in this workspace was changed."
+    _record_run_verdict(
+        repo_root,
+        os.environ.get(ENV_DRI_AGENT, ""),
+        RUN_VERDICT_STUCK,
+        detail=stop_detail(reason, result.log_tail),
+    )
+    log_tail = result.log_tail.strip()
+    raise MachineUpdateStoppedError(
+        f"{reason}\n"
+        "The update stops here, and its STUCK verdict is recorded with this reason: record "
+        "no other, and do not ask the machine again in this pass. What the machine has done "
+        "by itself, and what you and the user decide next, is in this skill's "
+        'references/apply-outcomes.md, "The machine did not take its update".'
+        + (f"\n--- the end of the machine's log ---\n{log_tail}" if log_tail else "")
+    )
+
+
+def _cmd_update_machine(args: argparse.Namespace) -> int:
+    repo_root = _repo_root(args).resolve()
+    if not _names_commit(args.ref, repo_root):
+        print(
+            f"error: {args.ref} does not name a commit in this workspace, so there is no "
+            "release to read the machine's version from. The machine was asked for nothing, "
+            "and no verdict was recorded.",
+            file=sys.stderr,
+        )
+        return 1
+    print(_update_machine_or_stop(args.ref, repo_root))
     return 0
 
 
@@ -885,9 +1183,14 @@ def _cmd_apply(args: argparse.Namespace) -> int:
         )
     except ValueError as exc:
         raise SystemExit(f"error: --pass-scope: {exc}") from exc
+    repo_root = _repo_root(args).resolve()
+
+    def require_machine(target_ref: str) -> None:
+        sys.stderr.write(f"{_update_machine_or_stop(target_ref, repo_root)}\n")
+
     return apply_update(
         args.merge_ref,
-        _repo_root(args).resolve(),
+        repo_root,
         ff_only=args.ff_only,
         worker_bundles=_parse_worker_bundles(args.worker_bundle),
         target_ref=args.target_ref,
@@ -897,6 +1200,7 @@ def _cmd_apply(args: argparse.Namespace) -> int:
         sweep_homes=default_sweep_homes(),
         keep_rollback_point=args.keep_rollback_point,
         pass_scope=pass_scope,
+        require_machine=require_machine,
     )
 
 
@@ -923,11 +1227,7 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
     # nothing else could ever resume them.
     earlier = read_run_status(repo_root)
     still_paused = (
-        [
-            entry
-            for entry in earlier.stopped_agents
-            if not (entry.is_restarted and entry.is_told)
-        ]
+        [entry for entry in earlier.stopped_agents if not entry.is_resume_done]
         if earlier is not None
         else []
     )
@@ -970,17 +1270,24 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_run_status_verdict(args: argparse.Namespace) -> int:
-    repo_root = _repo_root(args).resolve()
+def _record_run_verdict(
+    repo_root: Path,
+    recorder: str,
+    verdict: str,
+    *,
+    detail: str = "",
+    resulting_ref: str = "",
+    in_place_compatible_ref: str = "",
+) -> None:
+    """Record the run's one terminal verdict onto ``recorder``'s record."""
     now = time.time
-    recorder = args.chat or os.environ.get(ENV_DRI_AGENT, "")
     # A verdict with no record of its own start still deserves one: the app
     # can at least report how the run ended, and the env names the agent.
     status = _run_status_for_recorder(repo_root, recorder, now)
-    status.verdict = args.verdict
-    status.detail = args.detail
-    status.resulting_ref = args.resulting_ref
-    status.in_place_compatible_ref = args.in_place_compatible_ref
+    status.verdict = verdict
+    status.detail = detail
+    status.resulting_ref = resulting_ref
+    status.in_place_compatible_ref = in_place_compatible_ref
     status.verdict_at = now()
     # A verdict ends the run, so a hold it was recorded under ends with it,
     # and so does the worker it had delegated to.
@@ -988,6 +1295,17 @@ def _cmd_run_status_verdict(args: argparse.Namespace) -> int:
     status.hold_detail = ""
     status.worker_agent_name = None
     write_run_status(status, repo_root, now)
+
+
+def _cmd_run_status_verdict(args: argparse.Namespace) -> int:
+    _record_run_verdict(
+        _repo_root(args).resolve(),
+        args.chat or os.environ.get(ENV_DRI_AGENT, ""),
+        args.verdict,
+        detail=args.detail,
+        resulting_ref=args.resulting_ref,
+        in_place_compatible_ref=args.in_place_compatible_ref,
+    )
     print(f"Recorded the {args.verdict} verdict.")
     return 0
 
@@ -1163,6 +1481,7 @@ def _cmd_run_status_resume_chats(args: argparse.Namespace) -> int:
     if not status.stopped_agents:
         print("Nothing to resume: this run's record names no paused chat or agent.")
         return 0
+    # An agent left stopped as idle goes through the resume, which names it for the results message.
     if all(entry.is_restarted and entry.is_told for entry in status.stopped_agents):
         print(
             "Nothing to resume: every paused chat is running again and has been told."
@@ -1223,7 +1542,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--override",
         default=None,
         help="A tag, a branch of --remote (qualified to <remote>/<branch>), or "
-        "any other ref to update to (default: the release the Imbue Studio app names).",
+        "any other ref to update to (default: the release the workspace's release "
+        "channel is on).",
     )
     resolve_parser.add_argument(
         "--remote", default="upstream", help="Remote to read tags and branches from."
@@ -1236,11 +1556,12 @@ def build_parser() -> argparse.ArgumentParser:
     resolve_parser.add_argument(
         "--app-version",
         "--ceiling",
-        dest="app_version",
+        dest="ceiling",
         default=None,
-        help="The release to update to, standing in for the running Imbue Studio app's "
-        "own (default: ask the app). A ref that is not a release tag is a fault: "
-        "pass --override to say what to take instead.",
+        help="The newest release the workspace may take, and the one it updates to "
+        "(default: the release its release channel is on, as the workspace last "
+        "read it). A ref that is not a release tag is a fault: pass --override to "
+        "say what to take instead.",
     )
     resolve_parser.set_defaults(func=_cmd_resolve_target)
 
@@ -1295,13 +1616,29 @@ def build_parser() -> argparse.ArgumentParser:
 
     changelog_parser = sub.add_parser(
         "changelog-entries",
-        help="List per-PR changelog entries newly added between two refs "
-        "(across every project bucket, not just the top-level changelog/).",
+        help="List the target's root CHANGELOG.md section for each release newer than "
+        "the base's.",
         parents=[common],
     )
     changelog_parser.add_argument("--base", required=True, help="Base ref.")
     changelog_parser.add_argument("--target", required=True, help="Target ref.")
+    changelog_parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Write the listed sections' text to this file, newest first.",
+    )
     changelog_parser.set_defaults(func=_cmd_changelog_entries)
+
+    retired_parser = sub.add_parser(
+        "retired-names",
+        help="List the commands ([project.scripts] of every pyproject.toml) and the "
+        "skill directories the target no longer has, as JSON. Reads only.",
+        parents=[common],
+    )
+    retired_parser.add_argument("--base", required=True, help="Base ref.")
+    retired_parser.add_argument("--target", required=True, help="Target ref.")
+    retired_parser.set_defaults(func=_cmd_retired_names)
 
     pending_parser = sub.add_parser(
         "pending-rollbacks",
@@ -1319,13 +1656,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Restart every chat that has ended its turn (not this pass's own, not its worker, not "
         "one this pass's resume started after the update landed, not a room) onto what the update "
         "installed, "
-        "and report which were restarted, left running, or failed.",
+        "and report which were restarted, left running, failed, or kept their old agent files.",
         parents=[common],
     )
     restart_agents_parser.add_argument(
         "--chat-id",
         default="",
         help="This pass's own chat, which is left alone (default: $MINDS_CHAT_ID, else $MNGR_AGENT_ID).",
+    )
+    restart_agents_parser.add_argument(
+        "--only-out-of-date",
+        action="store_true",
+        help="Restart only the chats whose agent's mngr-written files the update's mngr would rewrite.",
     )
     restart_agents_parser.set_defaults(func=_cmd_restart_agents)
 
@@ -1371,11 +1713,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     bootstrap_parser.add_argument(
         "--dest",
-        default="data/.tasks/update-self/skill-at-target",
-        help="Staging dir the skill is extracted into (default: "
-        "data/.tasks/update-self/skill-at-target).",
+        default=STAGING_DIR_REL,
+        help=f"Staging dir the skill is extracted into (default: {STAGING_DIR_REL}).",
     )
     bootstrap_parser.set_defaults(func=_cmd_bootstrap_skill)
+
+    stage_prose_parser = sub.add_parser(
+        "stage-shared-prose",
+        help="Stage the prose outside the skill's own directory that the flow "
+        "reads, from the release being updated to, beside the staged skill.",
+        parents=[common],
+    )
+    stage_prose_parser.add_argument(
+        "--ref",
+        required=True,
+        help="The resolved target ref, as given to bootstrap-skill.",
+    )
+    stage_prose_parser.add_argument(
+        "--dest",
+        default=STAGING_DIR_REL,
+        help=f"Staging dir bootstrap-skill staged into (default: {STAGING_DIR_REL}).",
+    )
+    stage_prose_parser.set_defaults(func=_cmd_stage_shared_prose)
 
     bridge_parser = sub.add_parser(
         "bridge-history",
@@ -1396,6 +1755,20 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Where the graft is recorded (default: {DEFAULT_STATE_PATH}).",
     )
     bridge_parser.set_defaults(func=_cmd_bridge_history)
+
+    machine_parser = sub.add_parser(
+        "update-machine",
+        help="Ask the workspace's machine for the doorway the release names, before "
+        "the update changes anything in the workspace; a machine that does not take "
+        "it ends the run, with the reason recorded and printed.",
+        parents=[common],
+    )
+    machine_parser.add_argument(
+        "--ref",
+        required=True,
+        help="The resolved target ref, whose system/config/doorway.toml names the version.",
+    )
+    machine_parser.set_defaults(func=_cmd_update_machine)
 
     apply_parser = sub.add_parser(
         "apply",
@@ -1424,7 +1797,8 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="APP=PATH",
         help="An app's already-built static/ bundle from the worker (the artifact "
         "the worker validated): system_interface=<path>, chat=<path>, "
-        "getting_started=<path>, files=<path>, routines=<path>, style_guide=<path>, or screen=<path>, once per app. "
+        "getting_started=<path>, files=<path>, routines=<path>, style_guide=<path>, onboarding_checklist=<path>, "
+        "or screen=<path>, once per app. "
         "Installed as-is only when every "
         "app's is given and verified; a live build is the fallback.",
     )
@@ -1433,8 +1807,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="The release this update lands (update-self mode, which requires "
         "--ff-only): enables the VERSION_HISTORY.md ledger entry and the post-success "
-        "`env-converge upgrade`, and refuses a merge ref that still carries a "
-        "rollback of an earlier update it has not reverted.",
+        "`env-converge upgrade`, refuses a merge ref that still carries a "
+        "rollback of an earlier update it has not reverted, and first asks the "
+        "workspace's machine for the doorway the release names, as update-machine does.",
     )
     apply_parser.add_argument(
         "--keep-rollback-point",
@@ -1615,7 +1990,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         metavar="NAME",
         help="Pause this chat or background agent whatever it is doing (to free memory); "
-        "repeatable, and refused for the main chat. Without it, every busy one is paused.",
+        "repeatable, and refused for the main chat. One idle when paused stays stopped "
+        "through the resume. Without it, every busy one is paused.",
     )
     stop_chats_parser.add_argument(
         "--chat",
@@ -1626,7 +2002,7 @@ def build_parser() -> argparse.ArgumentParser:
     resume_chats_parser = run_status_sub.add_parser(
         "resume-chats",
         help="Start every agent stop-chats paused again and send each chat concerned the "
-        "resume note; safe to re-run.",
+        "resume note, leaving one that was idle when paused stopped; safe to re-run.",
         parents=[common],
     )
     resume_chats_parser.add_argument(
@@ -1702,8 +2078,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return args.func(args)
     except (
-        AppVersionNotReleasedError,
-        AppVersionUnavailableError,
+        CeilingNotReleasedError,
+        ChannelVersionUnavailableError,
         NoUpdateTargetError,
         ApplyPreconditionError,
         HistoryBridgeError,

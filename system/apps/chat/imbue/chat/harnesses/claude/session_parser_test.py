@@ -10,7 +10,12 @@ from imbue.chat.harnesses.claude.session_parser import _SYNTHETIC_MODEL
 from imbue.chat.harnesses.claude.session_parser import parse_line_detail
 from imbue.chat.harnesses.claude.session_parser import parse_lines
 from imbue.chat.harnesses.events import DisplayKind
+from imbue.chat.harnesses.message_display import FIRST_RUN_KICKOFF_TAG
+from imbue.chat.harnesses.message_display import HANDOFF_PROMPT_LABEL
+from imbue.chat.harnesses.message_display import HANDOFF_PROMPT_PREFIX
+from imbue.chat.harnesses.message_display import SEED_CONTEXT_TAG
 from imbue.chat.harnesses.tool_output import _MAX_ECHOED_REQUEST_PROBES
+from imbue.chat.testing import anthropic_thinking_block_signature
 
 
 def _make_user_line(uuid: str, timestamp: str, content: str) -> str:
@@ -109,6 +114,68 @@ def test_parse_assistant_with_tool_calls() -> None:
     assert events[0]["tool_calls"][0]["tool_call_id"] == "toolu_1"
 
 
+def _make_content_block_line(uuid: str, timestamp: str, block: dict[str, Any]) -> str:
+    """An assistant record holding one content block, the way Claude Code writes each block it receives."""
+    return json.dumps(
+        {
+            "type": "assistant",
+            "uuid": uuid,
+            "timestamp": timestamp,
+            "message": {"role": "assistant", "model": "claude-opus-5-5", "content": [block], "stop_reason": None},
+        }
+    )
+
+
+def _thinking_block(text: str, block_kind: str) -> dict[str, Any]:
+    return {"type": "thinking", "thinking": text, "signature": anthropic_thinking_block_signature(block_kind)}
+
+
+def test_a_progress_update_reads_as_assistant_prose_and_reasoning_stays_hidden() -> None:
+    lines = [
+        _make_content_block_line(
+            "uuid-reason",
+            "2026-01-01T00:00:01Z",
+            _thinking_block("I'm weighing which source to read first.", "thinking"),
+        ),
+        _make_content_block_line(
+            "uuid-update",
+            "2026-01-01T00:00:02Z",
+            _thinking_block("The app is up. Try a search and tell me what to change.\n\n", "narration"),
+        ),
+        _make_content_block_line(
+            "uuid-tool",
+            "2026-01-01T00:00:03Z",
+            {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "ls"}},
+        ),
+    ]
+    events = parse_lines(lines)
+    assert [(event["event_id"], event["text"], len(event["tool_calls"])) for event in events] == [
+        ("uuid-reason-assistant", "", 0),
+        ("uuid-update-assistant", "The app is up. Try a search and tell me what to change.", 0),
+        ("uuid-tool-assistant", "", 1),
+    ]
+
+
+def test_an_empty_progress_update_adds_no_text() -> None:
+    events = parse_lines(
+        [_make_content_block_line("uuid-1", "2026-01-01T00:00:01Z", _thinking_block("", "narration"))]
+    )
+    assert events[0]["text"] == ""
+
+
+def test_a_thinking_block_whose_kind_cannot_be_read_shows_its_text() -> None:
+    block = {"type": "thinking", "thinking": "Checking the skills next.", "signature": "not base64 !!"}
+    events = parse_lines([_make_content_block_line("uuid-1", "2026-01-01T00:00:01Z", block)])
+    assert events[0]["text"] == "Checking the skills next."
+
+
+def test_a_progress_update_line_carries_no_deferred_payload() -> None:
+    line = _make_content_block_line(
+        "uuid-1", "2026-01-01T00:00:01Z", _thinking_block("Reading the data next.", "narration")
+    )
+    assert parse_line_detail(line) == {}
+
+
 def test_parse_tool_result() -> None:
     tool_name_by_call_id: dict[str, str] = {"toolu_1": "Read"}
     lines = [_make_tool_result_line("uuid-3", "2026-01-01T00:00:02Z", "toolu_1", "file contents")]
@@ -175,6 +242,17 @@ def test_queued_command_reconciles_alongside_normal_turns() -> None:
         "assistant_message",
     ]
     assert events[2]["content"] == "actually do gmail instead"
+
+
+def test_only_a_queued_command_is_marked_delivered_mid_turn() -> None:
+    """The chat shows everything the agent says after a message it took into a running turn."""
+    lines = [
+        _make_user_line("uuid-1", "2026-01-01T00:00:00Z", "fetch my slack unreads"),
+        _make_queued_command_line("uuid-2", "2026-01-01T00:00:01Z", "which channel is busiest?"),
+    ]
+    events = parse_lines(lines)
+    assert "delivered_mid_turn" not in events[0]
+    assert events[1]["delivered_mid_turn"] is True
 
 
 def test_queued_task_notification_attachment_not_emitted() -> None:
@@ -274,6 +352,131 @@ def test_non_command_text_with_angle_brackets_untouched() -> None:
     events = parse_lines(lines)
     assert len(events) == 1
     assert events[0]["content"] == text
+
+
+def _pasted(text: str, paste_id: str = "2f88") -> str:
+    """``text`` between the pair of tags Claude Code records a large paste in."""
+    return f'<pasted_content id="{paste_id}">\n{text}\n</pasted_content id="{paste_id}">'
+
+
+def _pasted_while_idle(text: str) -> str:
+    """A whole message pasted into an idle Claude Code, as the ``user`` line records it."""
+    return f"\n\n{_pasted(text)}\n"
+
+
+@pytest.mark.parametrize(
+    ("recorded", "entered"),
+    [
+        pytest.param(_pasted_while_idle("line one\nline two"), "line one\nline two", id="whole-message"),
+        pytest.param(
+            "typed before \n\n" + _pasted("line one\nline two") + "\n\n typed after",
+            "typed before line one\nline two typed after",
+            id="between-typed-text",
+        ),
+        pytest.param(
+            f"\n\n{_pasted('first')}\n\n and \n\n{_pasted('second')}\n",
+            "first and second",
+            id="two-pastes-sharing-an-id",
+        ),
+        pytest.param("line one\nline two", "line one\nline two", id="short-paste-recorded-verbatim"),
+        pytest.param(
+            '\n\n<pasted_content id="2f88">\nline one\n</pasted_content id="9a01">\n',
+            '\n\n<pasted_content id="2f88">\nline one\n</pasted_content id="9a01">\n',
+            id="mismatched-ids",
+        ),
+        pytest.param(
+            'what does <pasted_content id="2f88"> mean?',
+            'what does <pasted_content id="2f88"> mean?',
+            id="tag-quoted-in-typed-text",
+        ),
+    ],
+)
+def test_a_pasted_user_message_reads_as_the_user_entered_it(recorded: str, entered: str) -> None:
+    """mngr delivers a long message as a paste, so every long message sent to a chat is recorded wrapped."""
+    events = parse_lines([_make_user_line("uuid-1", "2026-01-01T00:00:00Z", recorded)])
+    assert [event["content"] for event in events] == [entered]
+
+
+def test_a_paste_sent_mid_turn_reads_as_the_user_entered_it() -> None:
+    lines = [
+        _make_queued_command_line("uuid-q", "2026-01-01T00:00:00Z", _pasted("also add a dark mode\nand a light one"))
+    ]
+    events = parse_lines(lines)
+    assert [event["content"] for event in events] == ["also add a dark mode\nand a light one"]
+
+
+def test_a_long_pasted_message_ends_in_its_attachment_block() -> None:
+    """The bubble finds the composer's attachment block only at the very end of the content."""
+    attachment_block = "See attachment here: ![/code/uploads/3f2a/plan.png](/code/uploads/3f2a/plan.png)"
+    sent = f"{'please review the plan. ' * 50}\n\n{attachment_block}"
+    assert len(sent) >= 1024
+    events = parse_lines([_make_user_line("uuid-1", "2026-01-01T00:00:00Z", _pasted_while_idle(sent))])
+    assert events[0]["content"] == sent
+    assert "display" not in events[0]
+
+
+@pytest.mark.parametrize(
+    ("entered", "expected_display"),
+    [
+        pytest.param(
+            f"<{SEED_CONTEXT_TAG}>\nthe conversation so far\n</{SEED_CONTEXT_TAG}>\n\nand what about Tuesday?",
+            {"display": DisplayKind.PROMPT_WITH_CONTEXT, "display_body": "and what about Tuesday?"},
+            id="seed-context",
+        ),
+        pytest.param(
+            f"<{SEED_CONTEXT_TAG}>\nthe conversation so far\n</{SEED_CONTEXT_TAG}>\n\nand this?"
+            "\n\nSee attachment here: ![/code/uploads/3f2a/plan.png](/code/uploads/3f2a/plan.png)",
+            {
+                "display": DisplayKind.PROMPT_WITH_CONTEXT,
+                "display_body": "and this?"
+                "\n\nSee attachment here: ![/code/uploads/3f2a/plan.png](/code/uploads/3f2a/plan.png)",
+            },
+            id="seed-context-with-an-attachment",
+        ),
+        pytest.param(
+            f"<{FIRST_RUN_KICKOFF_TAG}>\nset the workspace up\n</{FIRST_RUN_KICKOFF_TAG}>",
+            {"display": DisplayKind.HIDDEN},
+            id="first-run-kickoff",
+        ),
+        pytest.param(
+            f'{HANDOFF_PROMPT_PREFIX}Trip planning", which another agent ran until now.',
+            {"display": DisplayKind.CHIP, "display_label": HANDOFF_PROMPT_LABEL},
+            id="handoff-prompt",
+        ),
+        pytest.param(
+            "[from: Bob] please rebase onto main",
+            {
+                "display": DisplayKind.PROMPT_WITH_CONTEXT,
+                "display_body": "please rebase onto main",
+                "author_name": "Bob",
+            },
+            id="another-persons-message",
+        ),
+    ],
+)
+def test_a_pasted_message_is_displayed_by_the_text_the_user_entered(
+    entered: str, expected_display: dict[str, str]
+) -> None:
+    """The display rules match on how a message starts and ends, which the wrapper would hide."""
+    events = parse_lines([_make_user_line("uuid-1", "2026-01-01T00:00:00Z", _pasted_while_idle(entered))])
+    assert len(events) == 1
+    assert {key: events[0].get(key) for key in expected_display} == expected_display
+
+
+def test_a_framework_message_keeps_a_paste_wrapper_it_carries() -> None:
+    """Only what the user entered is unwrapped; an ``isMeta`` message is Claude Code's own text."""
+    injected = _pasted_while_idle("line one")
+    line = json.dumps(
+        {
+            "type": "user",
+            "uuid": "uuid-m",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "isMeta": True,
+            "message": {"role": "user", "content": injected},
+        }
+    )
+    events = parse_lines([line])
+    assert [event["content"] for event in events] == [injected]
 
 
 def test_parse_conversation_sequence() -> None:
@@ -1235,13 +1438,13 @@ def test_queued_command_attachment_carries_the_render_decision() -> None:
     assert events[0]["non_turn_tail"] is True
 
 
-def test_chip_classification_survives_an_attachment_block() -> None:
+# ``agentic-browser-fleet`` is the tag a nudge carried before the skill was renamed ``use-browser``;
+# a transcript from then still holds it.
+@pytest.mark.parametrize("tag", ["use-browser", "agentic-browser-fleet"])
+def test_chip_classification_survives_an_attachment_block(tag: str) -> None:
     """Whole-string-anchored detectors run on the attachment-stripped text, and a chip's
     display body shows the message text rather than the raw attachment markdown."""
-    content = (
-        "<agentic-browser-fleet>Browser foo-1 is free</agentic-browser-fleet>"
-        "\n\nSee attachment here: ![](/uploads/x.png)"
-    )
+    content = f"<{tag}>Browser foo-1 is free</{tag}>\n\nSee attachment here: ![](/uploads/x.png)"
     events = parse_lines([_make_user_line("uuid-att", "2026-01-01T00:00:00Z", content)])
     assert len(events) == 1
     assert events[0]["display"] == "chip"

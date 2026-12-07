@@ -1,7 +1,7 @@
 # The Screen: a streamed Linux desktop as a workspace window
 
 Status: designed 2026-10-17 (Josh + agent); implemented on `mngr/vnc-frame` (this repository and the mngr monorepo's branch of the same name) as of 2026-10-17, with the verified deviations recorded in the implementation notes of section 22.
-Audience: the agent implementing `system/apps/screen`, the shell (`system/apps/system_interface`), `system/libs/workspace_layout`, `system/libs/app_manifest`, the share gateway (`system/services/share_gateway`), `system/services/oom_priority`, the env.d units, the `agentic-browser-fleet` and `manage-desktop` skills, and the deletion of `system/apps/browser`.
+Audience: the agent implementing `system/apps/screen`, the shell (`system/apps/system_interface`), `system/libs/workspace_layout`, `system/libs/app_manifest`, the share gateway (`system/services/share_gateway`), `system/services/oom_priority`, the env.d units, the `use-browser` (named `agentic-browser-fleet` when this was designed) and `manage-desktop` skills, and the deletion of `system/apps/browser`.
 Builds on the desktop interface ([plan](../../blueprint/desktop-interface/plan-desktop-interface.md), [contracts](../../blueprint/desktop-interface/contracts.md), [concepts](../../blueprint/desktop-interface/concepts.md)), [window-bound-resources.md](../window-bound-resources.md), [stop-when-no-windows.md](../stop-when-no-windows.md), and three specs in the mngr monorepo: `specs/published-ports/spec.md`, `specs/turn-relay/spec.md`, and `specs/screen-studio-integration/spec.md` ("the integration spec" below).
 
 ## 1. Purpose and scope
@@ -94,12 +94,14 @@ A strip at the top names who has control: "You", "<name>", "Agent <name>", or "N
 When someone else has control, the strip offers "Take control"; input from a non-controlling viewer is not sent.
 When an agent has control, the Screen is dimmed slightly, the agent's name is shown, and "Take control" is there, as in the browser app's agent overlay; a URL the human asked to open while an agent drives is held and offered as it is today.
 "Give control back" appears for the human who took it from an agent, so the agent can resume (the browser's `return_to_agents`), and for the owner while a handoff waits unclaimed.
+A viewer opened with `?strip=off` (an auth sandbox's sign-in frame in the web client, which draws its own controls; `specs/sign-in-layer-cleanup/spec.md` in the mngr repository) has no strip above the stage but a small banner over the top of it: the screencast alert with "Retry now" (section 5.4), the notices (a refused verb's reason, a drop's result, what a Send did) and the quiet "Reconnecting to the screen" of a dropped picture while they apply, and the mute control only once the browser refused to play with sound (section 8.3).
+That frame is also the viewer's sign-in mode: its picture is anchored to the top of the stage (section 7.2), audio is on from the start (section 8.3), the media is kept while the page is hidden (section 8.2), a return from a hidden page asks for a fresh peer at once (section 5.4), and the session takes control as soon as it exists (section 6.5). A press on the banner never reaches the Screen; a key pressed with one of its buttons focused does, as a key on the stage does. A press or a key on the stage while another human session holds control takes control (in gate mode every session is the owner's); the press itself is not sent.
 
 Several humans may watch at once, each from their own client; the controller's cursor is the remote one, and other viewers' cursors are shown as neko's inactive cursors.
 
 ### 4.3 Audio, clipboard, files
 
-A large mute control in the strip, off by default, toggles audio for this viewer.
+A large mute control in the strip, off by default, toggles audio for this viewer; a viewer opened with `?strip=off` starts with audio on instead, so that a challenge a service speaks during a sign-in is heard without a press, and its banner (section 4.2) shows the control only once the browser refused to play with sound (section 8.3).
 Copy and paste work across the boundary while this viewer holds control: text and HTML both ways, images both ways (section 13).
 Dropping a file onto the viewer saves it in the Screen's desktop folder through the service's own `POST /api/drop`: `data/Desktop` under the workspace, where the Files app shows it, which the service names as the XDG desktop directory in the session's `~/.config/user-dirs.dirs` before each stack start, beside `data/Downloads` as the download directory (Chromium refuses the desktop folder as a download folder, so its downloads land under `data/` in a folder of their own), the file's name kept and a clash given a numeric suffix; the service then shows the folder in a file manager window on the Screen (the one already showing it, else a new one) and the strip says where it landed; a file chooser opened on the Screen is left to the Screen.
 The desktop shows no icons (`xfdesktop`'s icon style is set to none before each stack start): an icon wants a double click, which a phone cannot give, and anything an icon would do belongs in the panel.
@@ -111,7 +113,7 @@ Besides the four placement states, the window menu and the title bar offer "Full
 
 ### 4.5 Mobile
 
-On a phone the Screen stays at its size; the viewer pans and pinch-zooms the video, a tap is a click, a long press is a right click, a two-finger drag scrolls, a modifier bar offers Ctrl, Alt, Shift, Esc and Tab, and a keyboard button raises the soft keyboard (section 14).
+On a phone the Screen stays at its size; the viewer pans and pinch-zooms the video, a tap is a click, a long press is a right click, a two-finger drag scrolls, a key row offers Clear field, Backspace, Ctrl, Alt, Shift, Esc and Tab, a keyboard button raises the soft keyboard, and a text field takes what the person types or pastes and sends it when they submit it (section 14).
 
 ### 4.6 Visitors
 
@@ -129,7 +131,7 @@ The next open starts a fresh stack; Chromium comes back with its profile and tab
 
 | Thing | Where | Notes |
 |---|---|---|
-| Screen service | `127.0.0.1:8090`, registered as the app's URL | HTTP and WebSocket, the viewer's only origin |
+| Screen service | `127.0.0.1:8090`, registered as the app's URL | HTTP and WebSocket, the viewer's only origin; `--host` or `SCREEN_LISTEN_HOST` binds another address, which only gate mode allows (section 6.5) |
 | neko HTTP and WebSocket | `127.0.0.1:8091` | reached only through the service's `/neko/` proxy |
 | neko UDP mux and TCP mux | `0.0.0.0:59000/udp` and `0.0.0.0:59000/tcp` inside the container | the workspace's two published ports, declared by every create template as `publish__extend = ["59000/udp", "59000/tcp"]` (the `modal` template declares `["59000/tcp"]` alone: Modal tunnels carry TCP only, and mngr refuses a UDP declaration before the sandbox exists) |
 | CDP proxy | `127.0.0.1:8083` | unchanged from the browser app |
@@ -137,21 +139,29 @@ The next open starts a fresh stack; Chromium comes back with its profile and tab
 ### 5.2 `GET /api/connect-info`
 
 The viewer's one question: `{"ice_servers": [...], "candidates": [{"host", "port", "protocol"}], "expires_at"}`.
-The service asks, with a two-second bound each and in parallel, the desktop (`$LATCHKEY_GATEWAY/minds-api-proxy/api/v1/agents/<id>/media-endpoints` and `.../ice-servers`, the integration spec section 4, reached as the chat app's notification client reaches the desktop) and the share gateway's loopback route (`GET http://127.0.0.1:8791/connect-info`, section 15), and answers the union, with candidates filtered to guest port 59000 and de-duplicated.
+The service asks, with a two-second bound each and in parallel, the desktop (`$LATCHKEY_GATEWAY/minds-api-proxy/api/v1/agents/<id>/media-endpoints` and `.../ice-servers`, the integration spec section 4, reached as the chat app's notification client reaches the desktop), the share gateway's loopback route (`GET http://127.0.0.1:8791/connect-info`, section 15), and, when `SCREEN_CONNECT_INFO_PATH` names one, a connect-info file read on every request (an auth sandbox's, which its connector writes with the sandbox's TCP tunnel to port 59000), and answers the union, with candidates filtered to guest port 59000 and de-duplicated.
+A candidate a broker names by a hostname (an auth sandbox's Modal tunnel, a relay) is answered as one candidate per IPv4 address the name resolves to, within that broker's bound, because Firefox ignores a remote ICE candidate whose address is not an IP; a name that does not resolve in the container is kept as the name, for a viewer that may resolve it, and a malformed one drops its candidate, never the answer.
 `?relay=1` is the only time the service asks for ICE servers; without it `ice_servers` is empty (the TURN spec's direct-first rule).
-Both brokers may be absent; the answer is then an empty candidate list, which the viewer treats as "try the server's own candidate as given".
+All brokers may be absent; the answer is then an empty candidate list, which the viewer treats as "try the server's own candidate as given".
 The answer is held in memory only.
 
 ### 5.3 Signaling and candidate rewriting
 
-The viewer opens `wss://<origin>/neko/api/ws?token=<session token>` (section 6.3 says how it gets the token), sends `signal/request` with the video id the service last announced and `audio.disabled: true`, receives `signal/provide` with the offer and neko's ICE servers (none), answers, and exchanges candidates.
+The viewer opens `wss://<origin>/neko/api/ws?token=<session token>` (section 6.3 says how it gets the token), sends `signal/request` with the video id the service last announced and `audio.disabled: true` (`false` in a sign-in frame, section 8.3), receives `signal/provide` with the offer and neko's ICE servers (none), answers, and exchanges candidates.
 For every server candidate it receives, the viewer emits one rewritten copy per entry of `candidates` whose protocol matches, replacing the address and port, giving each copy a distinct foundation so the browser treats them as distinct candidates, and keeping everything else; it drops the original unless `candidates` is empty.
 Its own peer connection carries `ice_servers` from `connect-info` and `iceTransportPolicy: "all"`.
 A connection that does not reach `connected` within four seconds, or that fails later, refetches `connect-info?relay=1` and restarts ICE; the viewer records `needs-relay` per client in local storage and fetches with `relay=1` first next time.
+A Screen whose environment sets `SCREEN_ICE_LITE=on` (an auth sandbox, reached on one candidate, its TCP tunnel) runs neko with `webrtc.icelite: true`: neko answers the viewer's connectivity checks and runs none of its own.
 
 ### 5.4 Fallback without WebRTC
 
 A client that cannot establish any pair (no candidate reachable, no relay) shows the Screen through neko's JPEG screencast (`capture.screencast` on at 5 fps, quality 60, proxied at `/neko/api/room/screen/cast.jpg`) with input still over the WebSocket, says so loudly in the strip, and keeps trying WebRTC (15 s after the fall, then 30 s, then every 60 s, and at once on the strip's "Retry now"), each time with fresh `connect-info?relay=1`; the screencast shows until a retry's peer connects.
+A sign-in frame (section 4.2) waits 3 s, then 10 s, then every 30 s.
+
+A picture that was shown and then dropped (the browser's `disconnected`, or neko's `signal/close`) keeps its last frame in view, with "Reconnecting to the screen" on the strip's quiet line (and in the sign-in frame's banner, the one quiet status it shows), until a peer connects again; the opaque "Connecting to the screen" overlay is drawn only while a session has shown no frame yet.
+The frame is kept as a copy: a video element whose track ended goes black in some browsers, and a fresh stream is black until its first keyframe decodes, so the viewer copies the video's frame to a canvas laid out and anchored as the video is (when the page goes hidden, and when a peer whose picture was shown is given up or reported dropped), draws it over the video while the picture is reconnecting, and takes it away on the first frame the fresh stream renders (the video's frame callback, or its `playing` event where there is none); the copy and the video zoom and pan as one on a phone. A copy is taken only when the video has rendered a frame since the last one, since a video that stopped rendering (a transport the phone suspended, a track that ended) still reports a frame but paints black, and that must not replace the good copy taken as the page went away.
+A sign-in frame's phone suspends the transport while the page is away, so when the page is shown again a picture that is not connected (the screencast included) is given up and a fresh peer asked for at once, with 10 s to connect instead of 4, and a drop the browser reports in the moments after is answered the same way, twice at most, rather than escalated through the relay to the screencast; a picture that is connected is left alone, since the browser may yet find it dead and report so.
+A socket whose close the browser has already reported is reopened at once, in place of the reopen delay that follows a close, and its open asks for the peer; one whose close the browser has yet to report cannot be told from a live one, and reopens after that close as any closed socket does.
 
 ## 6. Control
 
@@ -179,16 +189,31 @@ Its own changes (the `give`, `reset` and locking it makes through the REST API) 
 
 Neko runs the `multiuser` member provider with a user password and an admin password the service generates at each stack start and holds in memory and in neko's config file (mode 600, under `data/.state/screen/`).
 Humans never see them: the viewer calls `POST /api/session` on the service, which reads `X-Imbue-Identity`, logs the human in to neko with the user password and a display name from the identity (the email's local part, "Owner" or "Guest" for an identity without one), and answers the neko session token the viewer then uses for `/neko/...`.
-The viewer logs its session out (`POST /neko/api/logout`) on `pagehide`, and neko drops a `multiuser` session on logout, so sessions do not accumulate across page loads; the service also deletes any session that has been disconnected for ten minutes.
+The viewer logs its session out (`POST /neko/api/logout`) on a `pagehide` that unloads the page (not one that puts it into the browser's cache, from which it comes back as it was), taking its socket and stream down with it, and neko drops a `multiuser` session on logout, so sessions do not accumulate across page loads; the service also deletes any session that has been disconnected for ten minutes.
 The service's own admin session and REST calls use `session.api_token`, generated the same way.
 A request with no identity header is the owner: the gateway and the forwarder both stamp one, so a header-less request can only have come over loopback, from an agent or a test.
-But the browser on the Screen is on loopback too, so the request guard every app installs ahead of its routes (`app_schema.request_guard`, over `workspace_layout.identity`) admits a header-less request only from loopback under a loopback `Host` (a page reaching the service through a rebound name names that host instead), and refuses with 403 any request a browser marks as a page of another origin's (`Sec-Fetch-Site`), other than a GET or HEAD navigation, which is how the shell frames the viewer.
+But the browser on the Screen is on loopback too, so the request guard every app installs ahead of its routes (`imbue.app_sdk.request_guard`, over `imbue.app_sdk.identity`) admits a header-less request only from loopback under a loopback `Host` (a page reaching the service through a rebound name names that host instead), and refuses with 403 any request a browser marks as a page of another origin's (`Sec-Fetch-Site`), other than a GET or HEAD navigation, which is how the shell frames the viewer.
 Agents' clients send no fetch metadata and use a loopback host, so nothing changes for them; a present header that does not parse is refused with 400 rather than read as the owner's.
+Gate mode (section 6.5) puts the owner gate in that guard's place.
 
 ### 6.4 Agents
 
 An agent drives the Screen with `DISPLAY=:99` and xdotool, or Chromium through the CDP proxy, after `screen control acquire` (section 17); the lease decides whether a human's input is refused meanwhile, not whether the agent's X input lands (X does not know about leases), so the skill's rule stands: an agent that lost the lease stops and ends its turn.
 Screenshots come from `GET /api/screenshot`, which the service answers from neko's admin screenshot route (`/api/room/screen/shot.jpg`) with the requested quality.
+
+### 6.5 Gate mode
+
+An auth sandbox (a short-lived Modal sandbox that runs the Screen so that a person can sign in to a service in a streamed browser, `system/libs/auth_sandbox`) serves the Screen on every interface over Modal's TLS, with no proxy in front of it to vouch for the requester.
+The request guard cannot decide there: it would refuse every request a tunnel brings, since none carries an identity a proxy stamped, and would admit any request that set the header itself.
+The sandbox's boot script sets `SCREEN_OWNER_TOKEN_SHA256_FILE` (a file that holds the SHA-256 of the Screen token the web client made for the sign-in, once the sandbox is claimed) and `SCREEN_FRAME_ANCESTORS` (the web client's origin), and with the first set the service installs the owner gate in the guard's place, built on the same checks (`workspace_layout.identity`).
+With it unset, as in every workspace, the guard stands and nothing here applies.
+The service reads the file on every request that is not loopback; while it is absent, empty or not a hash, only loopback is admitted.
+In gate mode the sign-in frame's viewer takes control as soon as its session exists and the stack runs (once per session; a lease that moved to another of the owner's sessions, a second tab, is taken back only by a press, as elsewhere; and without the focus a press-backed take gives the stage, since a frame loaded out of sight must not pull the keyboard out of the page around it), so the clipboard works before the first tap on the page; a Send from the phone bar that finds the lease with another of the owner's sessions (this frame's own previous session, after a reload) takes it the same way, and types once it holds it (section 14).
+In gate mode `X-Imbue-Identity` is not read and every admitted request is the owner: a loopback request whose `Host` names loopback (`127.0.0.1`, `localhost` or `[::1]`) is admitted as is, a GET carrying the matching `?owner_token=` sets the owner session cookies and redirects to the same URL without it, and every other request, WebSocket included, needs that session or is refused with 401.
+A request that its browser marks (`Sec-Fetch-Site`) as made by a page of another origin is refused with 403 unless it is a GET or HEAD navigation, since every `*.modal.host` page is same-site with the Screen and so carries its session cookies, and a page the sandbox's sign-in browser shows can reach the Screen over loopback.
+`POST /api/run` answers loopback alone there, and a request that carries the owner session 403: the session belongs to someone outside the sandbox, and nothing in a sandbox runs a command a caller names.
+Every response carries `frame-ancestors` naming the web client's origin, and the access log never shows the token.
+The README's "Gate mode" gives the cookies and their checks.
 
 ## 7. Display and sizing
 
@@ -196,22 +221,27 @@ Screenshots come from `GET /api/screenshot`, which the service answers from neko
 
 Xorg with the dummy driver on `:99`, `xorg.conf` rendered by the service at stack start: `VideoRam` sized for the 1080p cap at 32 bpp with headroom, `Virtual 1920 1080`, a `Modes` list seeded with `1920x1080`, `1600x900`, `1280x720`, neko's `xf86-input-neko` touchscreen as the one configured input device (`Driver "neko"`, its socket under the stack's runtime dir, the layout's `CorePointer`; mouse and keyboard arrive over XTEST), and `-noreset -nolisten tcp`.
 XFCE as neko's image ships it: `startxfce4` with the panel, Thunar and xfwm4 compositing on, PulseAudio with a null sink as the default device.
+A Screen whose environment sets `SCREEN_DESKTOP_PANEL=off` (an auth sandbox, where the person signs in through one browser window) runs the session without the panel: before each stack start the service writes the user's `xfce4-session` channel file (`~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml`, its other properties kept) naming a failsafe session of its own, `ScreenNoPanel`, which runs `xfwm4`, `xfsettingsd` and `xfdesktop` (the system failsafe session less `xfce4-panel` and `Thunar --daemon`), with `/general/SaveOnExit` false so no saved session takes its place; xfconfd reads the user's file over the system one, and with no saved session `xfce4-session` starts the failsafe session that file names (verified with xfce4-session 4.20 on an Xvfb display).
+Unset or `on`, nothing is written.
 The session runs as the workspace user with `HOME` the workspace home, so XFCE and application state ride the persistent volume and the backup.
 
 ### 7.2 Sizing
+
+In a stage taller than the fitted video a workspace's Screen is centred, and a sign-in frame's (section 4.2) sits at the top, under the frame's header; the CSS (`object-position`) and the touch mapping (`fittedVideoRect` with its anchor) place it from one computation, so a tap lands where the eye sees it.
 
 - The controller's viewer reports its stage size in CSS pixels on resize, debounced 300 ms, to `POST /api/screen-size`, and its latest size as soon as its session controls with the stack running; a non-controlling viewer's report is ignored; a phone's is never sent (D7).
   A phone is a phone-sized viewport with a finger as the primary pointer (the shared `PHONE_MEDIA_QUERY` and `TOUCH_MEDIA_QUERY` both); a desktop window that is merely small is not one, and the Screen resizes to fit it.
 - The service rounds width and height down to multiples of 16, clamps to `[640x480, 1920x1080]`, and if the size differs from the current one: adds a mode named `<w>x<h>_60` with `xrandr --newmode` (a `cvt`-computed modeline) and `--addmode` on the dummy output when it is not already there, then `POST /neko/api/room/screen` with it.
   Neko restarts the capture and broadcasts `screen/updated`; viewers letterbox the new aspect.
 - Added modes are kept for the stack's life; they cost nothing.
+- A Screen whose environment fixes its size (`SCREEN_FIXED_SIZE=WxH`, any size within the floor and the cap whose width is a multiple of 8, CVT's cell, and whose height is even, for the encoders' I420, since no report is applied to it; an auth sandbox's 1288x806, exactly latchkey's login window, Playwright's 1280x720 viewport in a 1288x805 window) starts at that mode (`xorg.conf` lists it first and `neko.yaml` names it) and answers every report `{"applied": false, "reason": "fixed size"}` without resizing.
 - Every viewer draws the video at its intrinsic aspect, centred, letterboxed in the stage.
 
 ## 8. Video profiles, visibility and audio
 
 ### 8.1 Profiles
 
-Three pipelines in neko's config, all H.264 constrained baseline from x264 with `tune=zerolatency`, `byte-stream=true`, keyframe interval one second:
+Three pipelines in neko's config, keyframe interval one second, in the codec `SCREEN_VIDEO_CODEC` names: by default H.264 constrained baseline from x264 with `tune=zerolatency`, `byte-stream=true`, and with `vp8` libvpx in realtime CBR at the same rates (an auth sandbox's, section 11):
 
 | id | fps | bitrate | preset | threads |
 |---|---|---|---|---|
@@ -219,7 +249,12 @@ Three pipelines in neko's config, all H.264 constrained baseline from x264 with 
 | `watch` | 20 | 2500 kbps | veryfast | 4 |
 | `control` | 30 | 4000 kbps | veryfast | 4 |
 
+The preset column is x264's; VP8 runs every profile at `cpu-used=8`, with a 1000 ms rate-control buffer (500 initial, 600 optimal) and the quantizer held to 4..48.
+A Screen whose environment sets `SCREEN_VIDEO_QUALITY=high` (`standard`, the default, or `high`, in any case; `high` needs `SCREEN_VIDEO_CODEC=vp8`, and anything else stops the service at start) runs each VP8 profile at twice its bitrate, with a 2000 ms buffer (1000 initial, 1500 optimal) and the quantizer held to 2..48; an auth sandbox sets it, since a sign-in is mostly text, which this keeps as sharp while a page scrolls as when it is still, and sharp at once after a change or a keyframe rather than over the next two seconds.
+The keyframe interval stays one second at either quality: neko does not answer a viewer's picture loss indication with a keyframe, so the interval bounds how long a connecting viewer waits for its first picture.
+
 The service chooses one profile for everyone from aggregate state: `control` while a human holds control and has sent input in the last 10 seconds, `idle` while nobody has sent input for 60 seconds and no agent holds the lease, `watch` otherwise.
+A Screen whose environment sets `SCREEN_VIDEO_PROFILE` to a profile's id (`idle`, `watch` or `control`, in any case; any other value stops the service at start) holds every viewer on that profile whatever the lease and the input, from before the first stack start on; an auth sandbox sets `control`, since it exists for one person actively signing in, who would otherwise see the `idle` picture until their first click.
 It announces the choice on its own WebSocket (section 10.2), and every viewer selects it with `signal/video`, so neko runs one encoder.
 `show_pointer` is off per pipeline; the controller's pointer takes the remote cursor's shape from the image neko sends over the peer's data channel (section 12).
 
@@ -229,12 +264,14 @@ A viewer is visible when its document is not hidden, the shell said `shown` (or 
 Asking is the stream's to finish: it fetches `connect-info` itself, ignores the answer of a fetch a later request or a release superseded, and tries a failed fetch again after a moment, so a viewer that asked once is served or released, never left waiting.
 Hidden for 5 seconds: `signal/close` (the WebSocket stays, the lease is untouched).
 Visible again: `signal/request`.
+A sign-in frame (section 4.2) never releases on hiding: the sandbox lives for minutes and serves one person, who comes back from a password manager to a picture that never left; a page the browser itself discards reloads the frame, which signs in again; a page shown again asks for a fresh peer when its picture is not connected (section 5.4).
 Neko stops the encoder when the last session has closed its media, which is D10's zero-cost state.
 A viewer that holds control and goes hidden keeps the lease; its input is only sent while visible.
 
 ### 8.3 Audio
 
 Every session requests video with `audio.disabled: true`; the mute control sends `signal/audio` with `disabled: false` for this session alone.
+A sign-in frame (section 4.2) starts the other way round, for a captcha that is heard: its first request carries `audio.disabled: false`, the video element is not muted, and the banner hides the mute control; a browser that refuses to play with sound (`play()` rejects) gets the video muted and the control shown, and the next press or key on the stage, a gesture of the person's own, turns the audio on again once.
 Neko starts the audio pipeline when the first session enables audio and stops it when the last disables it; the implementation verifies that in the image and, if the pipeline runs regardless, points `capture.audio.device` at a null sink until any session enables it.
 
 ## 9. Lifecycle and memory
@@ -269,7 +306,7 @@ Nothing stops the group for lack of viewers, windows, or apps (D3).
 
 ### 9.4 Bands
 
-`SERVICE_BANDS` gains `screen = 72`, between `system_interface` and `files` (the `browser` and `xvfb` bands go with the browser app), for the service; the four group members and the watcher sit at `SCREEN_STACK` (850), above every agent (an abandoned chat's ceiling is 800) and below `AGENT_SUBPROCESS`, since the desktop is something an agent or the user launched and ending its X server takes every program on it along.
+`SERVICE_BANDS` gains `screen = 72`, between `system_interface` and `files` (the `browser` and `xvfb` bands go with the browser app), for the service; the four group members and the watcher sit at `SCREEN_STACK` (850), above every worker and every fresh chat (such a chat sits at 560 or below; one left for hours climbs past the stack) and below `AGENT_SUBPROCESS`, since the desktop is something an agent or the user launched and ending its X server takes every program on it along.
 Chromium's processes are re-tagged into the shared-browser band by the migrated `oom_retag` sweep as today, and `screen run` launches land in `AGENT_SUBPROCESS` (900).
 Programs started from the Screen itself (the XFCE menu, a terminal on it) inherit the session's band, so the service runs a raise-only sweep every 10 seconds, the shape of the Chromium retag: every descendant of `screen-session` whose executable is not one of the session's own (`xfce4-session`, `xfwm4`, `xfce4-panel`, `xfdesktop`, `xfsettingsd`, `xfconfd`, and the D-Bus daemon they start) is raised to `AGENT_SUBPROCESS`, and Chromium's to the shared-browser band as today.
 Under pressure the order is therefore: programs on the Screen, then Chromium's renderers, then the stack, then the agents, then the services (the Screen service among them, which starts the stack again on the next open).
@@ -279,7 +316,7 @@ The manifest's `priority = "screen"`; `system/test_app_manifests.py` and the ban
 
 ### 10.1 Routes
 
-All on `127.0.0.1:8090`, identity from `X-Imbue-Identity`:
+All on `127.0.0.1:8090`, identity from `X-Imbue-Identity` (in gate mode, section 6.5, on the listen host, every admitted request the owner):
 
 | Route | Purpose |
 |---|---|
@@ -321,13 +358,14 @@ Chromium profiles stay under `$MNGR_HOST_DIR/browser-profiles/` and the tab mani
 
 ## 11. The viewer
 
-A page in the `workspace_ui` npm workspace, built into the service's static output: the video element, the strip, the overlays (starting, stopped, agent has control, screencast fallback), the mobile controls, and no in-page chat.
+A page in the `workspace_ui` npm workspace, built into the service's static output: the video element, the strip (the banner of section 4.2 when the page's URL carries `strip=off`), the overlays (starting, stopped, agent has control, screencast fallback), the mobile controls, and no in-page chat.
 It imports the app contract and connects with `capabilities: {navigation: false, closeChord: true}`; its location report is `/` with the title from `state`; `onCloseRequest` sends Ctrl+W to the remote as a key chord rather than closing the window.
 It speaks neko's events directly (section 2.3) for signaling, input, cursors, clipboard and screen updates, and the service's `/api/ws` for everything else.
+As the page loads it asks for `/api/state`, `/api/session` and `/api/connect-info` at once: a session asked for before the stack runs is refused and asked for again once the state says it runs, and the first signaling uses the prefetched `connect-info` unless it is older than 30 seconds or was asked without the relay servers the request wants.
 Keys are mapped from `KeyboardEvent.code` to X keysyms with neko's own table, copied under its Apache-2.0 notice into `system/libs/workspace_ui`.
 They are read from a hidden text input inside the stage, which takes the focus the stage is given: a browser extension that binds letters as commands (Vimium and its kin) stands down for an editable element and for nothing else, so keys typed at the stage itself never reached the Screen.
 Input is sent only while this viewer's session is the controller and the viewer is visible.
-Neko's constrained-baseline H.264 decodes natively over WebRTC in every browser Studio supports, so the viewer needs no WebCodecs and nothing of the browser app's decoding path.
+The video decodes natively over WebRTC, so the viewer needs no WebCodecs and nothing of the browser app's decoding path. Neko's constrained-baseline H.264 decodes so in Chromium-based browsers and Safari, and in Firefox only with Cisco's OpenH264 plugin, which Mozilla's builds download on their own but which a build or a profile may lack; without it neko cannot start the video track ("codec is not supported by remote") and no WebRTC picture arrives. A workspace's Screen keeps H.264; an auth sandbox, viewed from whatever browser the person signs in with, sets `SCREEN_VIDEO_CODEC=vp8`, which every browser decodes over WebRTC.
 
 ## 12. The three fullscreen layers
 
@@ -360,12 +398,15 @@ Neko's relative-motion support is verified in the implementation; without it the
 
 - neko owns the X clipboard through `xclip`, and two facts about that pair shape the design (verified against neko 3.2.0 and xclip 0.13): neko's clipboard write sets one target (`text/html` when any HTML is sent, else `UTF8_STRING`), and an `xclip` owner answers a request for any target with its one payload, so neko's read-back of its own write reports HTML equal to the text. neko announces its own write as a `clipboard/updated` like any other, to the host session alone and with text only.
 - Remote to local: on `clipboard/updated` the controller's viewer reads text and HTML from `GET /neko/api/room/clipboard` (host only) and writes them with the Clipboard API, treating HTML equal to the text as no HTML; a read whose text is the text this viewer last sent, with no other remote change since, is the echo of that write and is not written back. When the service's `clipboard` event says an image is present, the viewer fetches `/neko/api/room/clipboard/image.png` and writes it, with the same echo rule by content hash.
-- Local to remote: on paste, while this viewer holds control, the paste event's plain text goes to `POST /neko/api/room/clipboard` (never its HTML: an HTML-only X clipboard gives a URL bar or a terminal nothing to paste), unless the Screen already holds that text (just sent, or just copied there), in which case nothing is sent and the Screen's clipboard, rich flavors included, stays as it is; the viewer then taps V with Ctrl held on the remote. The viewer never reads the local clipboard on its own: a programmatic read pops a "Paste" button or a permission prompt on every click into the Screen. An image goes to `POST /api/clipboard/image` as this session (multipart `session_id` and `image`), which the service accepts from the session in control alone and places on the X clipboard with the migrated `xclipboard` module. A paste that does not cross, and a paste while this viewer does not control, say so in the strip.
+- Local to remote: on paste, while this viewer holds control, the paste event's plain text goes to `POST /neko/api/room/clipboard` (never its HTML: an HTML-only X clipboard gives a URL bar or a terminal nothing to paste), unless the Screen already holds that text (just sent, or just copied there), in which case nothing is sent and the Screen's clipboard, rich flavors included, stays as it is; the viewer then taps V with Ctrl held on the remote. The viewer never reads the local clipboard: a programmatic read pops a "Paste" button or a permission prompt, and on a phone the bar's text field, whose own paste works, is the way to paste (section 14). An image goes to `POST /api/clipboard/image` as this session (multipart `session_id` and `image`), which the service accepts from the session in control alone and places on the X clipboard with the migrated `xclipboard` module. A paste that does not cross, and a paste while this viewer does not control, say so in the strip.
 - The keyboard map: the viewer sends `keyboard/map` once per session from `navigator.language` and the layout it detects, defaulting to `us`.
 
 ## 14. Mobile
 
-Under the phone layout (a phone-sized viewport whose primary pointer is a finger, section 7.2; a small desktop window is not one) the viewer keeps the Screen size and offers: a one-finger drag as a touch held and moved on the Screen (`control/touchbegin`, `touchupdate`, `touchend`), so a page scrolls under the finger as on any phone, and as a pan of the view once the video is pinch-zoomed (a drag that starts in the letterbox band around the video begins its touch where the finger first reaches the video); pinch-zoom of the video; tap as a touch at the touch point mapped into Screen coordinates (`control/touchbegin` and `control/touchend` with the finger's pressure, through neko's `xf86-input-neko` driver, so the Screen sees a touchscreen tap); long press as a right click; two-finger drag as scroll; a modifier bar (Ctrl, Alt, Shift, Esc, Tab, each latching for the next key, and Scroll Up and Scroll Down, three wheel steps each, for programs that ignore touch); a keyboard button focusing a hidden input whose `input` and `keydown` events become neko key events; and the mute and control controls of the strip.
+Under the phone layout (a phone-sized viewport whose primary pointer is a finger, section 7.2; a small desktop window is not one) the viewer keeps the Screen size and offers: a one-finger drag as a touch held and moved on the Screen (`control/touchbegin`, `touchupdate`, `touchend`), so a page scrolls under the finger as on any phone, and as a pan of the view once the video is pinch-zoomed (a drag that starts in the letterbox band around the video begins its touch where the finger first reaches the video); pinch-zoom of the video; tap as a touch at the touch point mapped into Screen coordinates (`control/touchbegin` and `control/touchend` with the finger's pressure, through neko's `xf86-input-neko` driver, so the Screen sees a touchscreen tap); long press as a right click; two-finger drag as scroll; a key row, with Clear field and Backspace first since a sign-in needs them most (Clear field sends Ctrl+A and then Backspace, to empty the field focused on the Screen, letting a latched modifier go first; Backspace repeats after 400 ms and then every 50 ms while held; Ctrl, Alt and Shift each latch for the next key; Esc and Tab; and Scroll Up and Scroll Down send three wheel steps each, for programs that ignore touch); a keyboard button focusing a hidden input whose `input` and `keydown` events become neko key events; a text field with Send (below); and the mute and control controls of the strip.
+The hidden input sends each key as it arrives, so what autocorrect rewrites is already typed, and a field nobody can see or touch has no paste and no password picker.
+A character at the Shift level of the US layout (A to Z, and `~ ! @ # $ % ^ & * ( ) _ + { } | : " < > ?`) is typed with Shift held around it, from either field: neko turns a keysym into its key's keycode and presses it bare, so `A` would otherwise arrive as `a` and `!` as `1`; a Shift latched from the bar is the Shift that is held.
+The stage clips what it draws, so a pinch-zoomed video never paints over the bar. The text field is a visible field of the phone's own, above the keys: its paste, its password picker and its edit menu work in it, and nothing leaves it until the person submits it (Send, or the keyboard's Enter), when its text is typed on the Screen as one key press per character and the field is cleared. Submitted empty, it sends Enter; a latched modifier is held for the first key it sends. A paste into the field stays in the field (the viewer's paste handler leaves it alone), and is the way to paste on a phone: a programmatic read of the clipboard needs the browser's own confirmation at every tap, so there is no Paste button. A Send made while keys cannot reach the Screen (neko's socket closed since the phone put the page away; in a sign-in frame, the lease with another of the owner's sessions) reopens the socket, takes the lease where it may, and waits for both with the button busy, 5 s at most; then it types and says "Typed on the screen" in the strip for a moment ("Pressed Enter on the screen" for an empty field), or keeps its text and says the screen is still reconnecting; a Send while another session holds control that this viewer does not take (a workspace's Screen) keeps its text and says to take control, at once.
 Neko's touch events carry every direct interaction with the Screen (the tap and the drag); the zoom and the zoomed pan are the viewer's own, and the long press stays a right click because X touch has no second button and a context menu is what the press is for; a neko whose `system/init` says `touch_events` is false gets the tap as a click and the drag as a pan.
 
 ## 15. The share gateway
@@ -395,7 +436,7 @@ The viewer-sizing, capture-backend and videopipe tests go with them; the lease, 
 ### 16.3 Names and the skill
 
 Browsers keep their names (`browser-1`), since the profile and the manifest are keyed by them, and the fleet still holds one.
-`agentic-browser-fleet` keeps its verbs and exit codes against the Screen service; its skill text changes where the window-bound rule was: the browser no longer stops when its window closes, `new` opens the Screen window minimized as before, and `handoff` shows it.
+The fleet command (`agentic-browser-fleet` when this was designed, since renamed `browser`) keeps its verbs and exit codes against the Screen service; its skill text changes where the window-bound rule was: the browser no longer stops when its window closes, `new` opens the Screen window minimized as before, and `handoff` shows it.
 The skill says that the browser shares the Screen with everything else the user runs there, so an agent raises its window (`screen activate`) before relying on a screenshot.
 
 ## 17. The agent-facing command and skills
@@ -512,7 +553,7 @@ What the implementers found and verified where the tree departs from the text ab
 - The pointer-lock control is hidden: neko v3 has no relative-motion event, only absolute `control/move`, so the plumbing waits behind `IS_RELATIVE_MOTION_SUPPORTED` (section 12).
 - The share gateway's loopback route is `GET /connect-info` on its loopback port, as section 15 says, and the desktop's `media-endpoints` spells the protocol upper-case where the connector spells it lower-case; the service lowercases (section 5.2).
 - neko stops the audio pipeline on its own while every session has audio disabled (measured: PulseAudio and the encoder at 0% with a muted viewer), so the null-device fallback of section 8.3 is not needed.
-- The bands as prescribed shed Chromium's renderers before the programs on the Screen: `AGENT_SUBPROCESS` (900) sits below the shared-browser band (910 to 1000), so under pressure the order is Chromium's renderers, then programs on the Screen, then the stack at `SCREEN_STACK` (850), then the agents (section 9.4).
+- The bands as prescribed shed Chromium's renderers before the programs on the Screen: `AGENT_SUBPROCESS` (900) sits below the shared-browser band (910 to 960), so under pressure the order is Chromium's renderers, then programs on the Screen, then the stack at `SCREEN_STACK` (850), then the agents (section 9.4).
 - `GET /json/version` and `/json/list` are served by the CDP proxy on `127.0.0.1:8083`, not by the service on 8090 (section 10.1).
 - The acceptance test of section 20 runs on a developer's machine only (`system/apps/screen/test_screen_acceptance.py`, which needs the mngr monorepo for the Imbue Studio app); CI runs the in-image integration suite.
 - The screencast's rate is 5 fps (section 5.4) because each frame is a full JPEG of the display and the workspace is CPU-bound, and the fallback is for seeing the Screen, not for motion; the strip's "Details" toggle names the path in use from the peer's statistics.

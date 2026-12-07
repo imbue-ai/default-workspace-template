@@ -71,9 +71,9 @@ FOLLOW_DEBOUNCE_SECONDS: Final[float] = 0.25
 
 LEASE_LOST_MESSAGE: Final[str] = (
     "browser is not yours right now -- the human took control, or your lease expired. "
-    "Run `uv run --no-sync agentic-browser-fleet ls` to see who holds it."
+    "Run `uv run --no-sync browser ls` to see who holds it."
 )
-NOT_YOURS_MESSAGE: Final[str] = "this browser is not yours -- run `uv run --no-sync agentic-browser-fleet ls`"
+NOT_YOURS_MESSAGE: Final[str] = "this browser is not yours -- run `uv run --no-sync browser ls`"
 
 _DISCOVERY_TIMEOUT_SECONDS: Final[float] = 5.0
 _UPSTREAM_OPEN_TIMEOUT_SECONDS: Final[float] = 10.0
@@ -183,7 +183,7 @@ class BrowserProxy(MutableModel):
                 return LEASE_LOST_MESSAGE
             if is_last_page:
                 return (
-                    f"{method} would close the browser's last page. Use `uv run --no-sync agentic-browser-fleet close` to end the "
+                    f"{method} would close the browser's last page. Use `uv run --no-sync browser close` to end the "
                     "browser instead."
                 )
         return None
@@ -335,6 +335,14 @@ class ProxyServer(MutableModel):
 
     def attach_url(self, name: str, token: str) -> str:
         return f"http://{self.host}:{self.port}/{name}/{token}"
+
+    def parse_attach_url(self, url: str) -> tuple[str, str] | None:
+        """The browser name and token of an attach URL this proxy issued, or None for any other URL."""
+        prefix = f"http://{self.host}:{self.port}/"
+        if not url.startswith(prefix):
+            return None
+        name, token = split_proxy_path(url[len(prefix) - 1 :])
+        return (name, token) if name and token else None
 
     def register(self, proxy: BrowserProxy) -> None:
         with self._lock:

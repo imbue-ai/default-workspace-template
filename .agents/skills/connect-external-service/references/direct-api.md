@@ -41,9 +41,10 @@ python3 .agents/skills/connect-external-service/python/connect_external_service_
 - **Rotating a value** is a new request for the same file and variable; the
   card says which existing variables it replaces. **Removing** one is
   `rm data/.secrets/<file>.env`. You never edit the file.
-- Where there is no chat app (the script says so and exits 1), the last resort
-  is to ask the user to create the file from a terminal: one `NAME='value'` line
-  per variable, then `chmod 600`.
+- Where there is no chat app (an agent created outside Imbue Studio, a headless
+  run; the script says so and exits 1), the last resort is to ask the user to
+  create `data/.secrets/<file>.env` from a terminal themselves: one
+  `NAME='value'` line per variable, then `chmod 600`.
 
 ## Running the SDK or CLI under the wrapper
 
@@ -57,13 +58,13 @@ python3 system/scripts/with_secrets.py data/.secrets/example.env -- uv run --no-
 The wrapper loads the file's variables into the child's environment and execs the
 command; the SDK reads `EXAMPLE_API_KEY` from `os.environ` like any other
 setting. The same prefix goes into a supervisord program's `bash -c` (the
-`build-app` skill's scaffold takes `--secrets-file`), a scheduled job's command,
-and an MCP server command. A guard refuses `cat`, `source`, `sed`, `python3 -c`,
-a redirect, or a `Read` of the file, because a value that lands in a tool call
-lands in the transcript. The guard catches the slips it can recognise; it cannot
-tell what the wrapped command does with its environment, so the rule is yours
-to keep: never run `env`, a debugger, or anything that prints its environment
-under the wrapper.
+`build-app` skill's scaffold takes `--secrets-file`) and a scheduled job's
+command. A guard refuses `cat`, `source`, `sed`, `python3 -c`, a redirect, or
+a `Read` of the file, because a value that lands in a tool call lands in the
+transcript. The guard catches the slips it can recognise; it cannot tell what
+the wrapped command does with its environment, so the rule is yours to keep:
+never run `env`, a debugger, or anything that prints its environment under the
+wrapper.
 
 ## The OAuth-app recipe
 
@@ -78,9 +79,8 @@ When the user takes the OAuth option:
    data/.secrets/example-token.json`, or the SDK's cache-directory setting), so
    the refreshed tokens live where the guard protects them.
 4. The consent screen needs a browser whose `localhost` callback resolves inside
-   this workspace: open the consent URL in a fleet browser (`agentic-browser-fleet
-   new`, then `playwright-cli` to navigate) and `handoff` it to the user to
-   approve.
+   this workspace: open the consent URL in a fleet browser (`browser new`,
+   then `playwright-cli` to navigate) and `handoff` it to the user to approve.
 5. Every later call runs under the wrapper; the SDK refreshes its own tokens from
    the cache.
 

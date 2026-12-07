@@ -11,6 +11,7 @@
 
 import m from "mithril";
 import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu } from "@imbue/workspace-ui/src/components/menu";
 import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
@@ -40,13 +41,16 @@ import type {
   AvatarDesign,
   Desktop,
   DesktopShortcut,
+  ShortcutMode,
   WallpaperListing,
 } from "../model/records";
 import { shortcutKey } from "../model/records";
 import { WORKSPACE_AGENT_KEY } from "../model/Bubbles";
 import { needsYou, workingOn } from "../model/ChatsActivity";
 import { leftBehindDesktops, ownerEntryOf } from "../model/Ownership";
+import { firstRunProvidersUrl } from "../model/firstRunCover";
 import { getOwnIdentity, getOwnParticipant } from "../model/Presence";
+import { isPreviewShell } from "../model/PreviewShell";
 import { getRoster, rosterEntry } from "../model/Roster";
 import type { PixelPoint } from "../geometry/frames";
 import { mostRecentlyFocusedWindowOfApp, placementOf } from "../geometry/stack";
@@ -77,6 +81,7 @@ import { findShortcut } from "../reducers/shortcuts";
 import { PINNED_ENTRY_ATTRIBUTE, SHORTCUT_ATTRIBUTE } from "../gestures/pointerGestures";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
 import { LivePagesLayer, WINDOW_ID_ATTRIBUTE } from "../pages/livePages";
+import { firstRunCoverView } from "./FirstRunCover";
 import type { MountPolicy } from "../pages/livePages";
 import type { DesktopStore } from "../store/DesktopStore";
 import type { TourController } from "../model/tour";
@@ -103,6 +108,7 @@ import { UpdateNoticeBanner } from "./UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "./UpdateStalenessBanner";
 import { WallpaperChooserDialog, isSameWallpaper } from "./WallpaperChooserDialog";
 import {
+  isAppShareable,
   MENU_MIN_WIDTH,
   openShareSettings,
   enableThemingPrompt,
@@ -165,6 +171,13 @@ function withReferenceRows(rows: MenuRow[] | null, referenceRows: readonly MenuR
   return [...rows, { kind: "divider" }, ...referenceRows];
 }
 
+/** What a shortcut does in each mode, as its menu's "Default" submenu lists them. */
+const SHORTCUT_MODE_LABELS: Record<ShortcutMode, string> = {
+  focus: "Open last used",
+  new: "Open new",
+};
+const SHORTCUT_MODES: readonly ShortcutMode[] = ["focus", "new"];
+
 /** Set on the desktop's root while a window is being dragged by its title bar, for as long as the
  *  pointer should hold the closed hand (style.css). Written straight onto the element: the drag
  *  paints without redrawing, and mithril leaves an attribute no vnode carries alone. */
@@ -199,6 +212,8 @@ export interface AppAttrs {
   readonly gestures: GestureSource;
   /** The show-around tour: what it shows, and the row that runs it. */
   readonly tour: TourController;
+  /** Told whether any page the shell frames says an agent is working in it (``shell:agent-working``). */
+  readonly notePagesAgentWorking: (isWorking: boolean) => void;
   /** The shell document's host and protocol, which every page URL derives from. */
   readonly host: string;
   readonly protocol: string;
@@ -315,10 +330,10 @@ export function App(): m.Component<AppAttrs> {
     if (event.key !== "Escape") return;
     // A window drag in progress is cancelled first of all: the window returns to where the drag began, and a
     // tear-out drops the desktop window the chrome was dragging.
-    const gesture = store?.getGesture() ?? null;
-    if (store !== null && gesture !== null && gesture.kind === "move") {
+    const movingWindowId = store?.movingWindowId() ?? null;
+    if (store !== null && movingWindowId !== null) {
       store.cancelGesture();
-      paintWindow(store, gesture.windowId);
+      paintWindow(store, movingWindowId);
       m.redraw();
       return;
     }
@@ -393,7 +408,19 @@ export function App(): m.Component<AppAttrs> {
   /** Build the live-pages layer over ``host`` once the render that made the host is over (the window chrome is
    *  in the DOM), and place the pages now: when every load had already landed no further redraw follows. */
   function startPagesLayer(current: DesktopStore, host: HTMLElement, attrs: AppAttrs): void {
-    pages = new LivePagesLayer(host, current, { host: attrs.host, protocol: attrs.protocol });
+    pages = new LivePagesLayer(host, current, {
+      host: attrs.host,
+      protocol: attrs.protocol,
+      showCoachCard: (text, place) => {
+        // Only the desktop layout draws the tour's box. A card taken anywhere else would ring the chrome's control
+        // with no words beside it and no button to take the ring down.
+        if (current.isPhoneLayout() || current.getSoloWindowId() !== null) return;
+        attrs.tour.showCoachCard(text, place);
+      },
+      notePagesAgentWorking: attrs.notePagesAgentWorking,
+      notePagesFirstConversationPending: (isPending, isSaidByPage) =>
+        attrs.tour.noteFirstConversationPending(isPending, isSaidByPage),
+    });
     // Before the first reconcile: under the desktop's policy a phone's first pass would create a page for every
     // window its layout shows, only for the next pass to destroy them.
     pages.setMountPolicy(mountPolicyOf(current));
@@ -674,7 +701,7 @@ export function App(): m.Component<AppAttrs> {
           ? () => (isImmersive ? current.leaveImmersive(windowId) : current.requestImmersive(windowId))
           : null,
       },
-      share: app === undefined || app.critical ? null : () => openShareSettings(app),
+      share: isAppShareable(app) ? () => openShareSettings(app) : null,
       quit: app !== undefined && current.canStopApp(app) ? () => void current.quitApp(app.name) : null,
       popOut: current.getCanPopOut() ? () => void current.detachWindow(windowId) : null,
       close: () => void current.closeOrMinimizeWindow(windowId),
@@ -703,7 +730,6 @@ export function App(): m.Component<AppAttrs> {
       isMaximized: placement.state === "MAXIMIZED" || placement.state === "FULLSCREEN",
       isDetached: placement.is_detached,
       show: () => current.showDetachedWindow(windowId),
-      showGhost: () => current.showWindowGhost(windowId),
       bringBack: () => void current.reattachWindow(windowId, null),
       restore: () => current.restoreWindow(windowId),
       minimize: () => current.minimizeWindow(windowId),
@@ -732,22 +758,21 @@ export function App(): m.Component<AppAttrs> {
     const app = appByName(state, shortcut.target.app);
     const launchPath = app === undefined ? null : launchPathOf(app, shortcut.target.launch);
     const recent = app === undefined ? null : mostRecentlyFocusedWindowOfApp(state.layout, desktop, app.name);
-    const otherMode = shortcut.mode === "focus" ? "new" : "focus";
     const rows: MenuRow[] = [
       { kind: "action", key: "open", label: "Open", onSelect: () => void current.runShortcut(shortcut) },
     ];
-    if (shortcut.mode === "focus" && launchPath !== null) {
+    if (app !== undefined && shortcut.mode === "focus" && launchPath !== null) {
       rows.push({
         kind: "action",
         key: "open-new",
-        label: launchPath.label,
+        label: "New window",
         onSelect: () => void current.runLaunch(shortcut.target.app, shortcut.target.launch, "new"),
       });
-    } else if (shortcut.mode === "new" && app !== undefined) {
+    } else if (app !== undefined && shortcut.mode === "new") {
       rows.push({
         kind: "action",
         key: "focus-last",
-        label: `Focus last ${app.display_name}`,
+        label: SHORTCUT_MODE_LABELS.focus,
         isDisabled: recent === null,
         onSelect: () => {
           if (recent !== null) current.raiseWindow(recent.id);
@@ -755,11 +780,22 @@ export function App(): m.Component<AppAttrs> {
       });
     }
     rows.push(
+      { kind: "divider" },
       {
-        kind: "action",
-        key: "change-mode",
-        label: otherMode === "new" ? "Always open a new window" : "Focus the last window instead",
-        onSelect: () => void current.setShortcut(desktop.id, { ...shortcut, mode: otherMode }),
+        kind: "submenu",
+        key: "default-mode",
+        label: "Default",
+        value: SHORTCUT_MODE_LABELS[shortcut.mode],
+        rows: () =>
+          SHORTCUT_MODES.map((mode) => ({
+            kind: "action" as const,
+            key: `default-mode-${mode}`,
+            label: SHORTCUT_MODE_LABELS[mode],
+            trailing: shortcut.mode === mode ? m.trust(icon("check", { size: 14 })) : null,
+            onSelect: () => {
+              if (shortcut.mode !== mode) void current.setShortcut(desktop.id, { ...shortcut, mode });
+            },
+          })),
       },
       { kind: "divider" },
       removeFromDesktopRow(current, shortcut.target.app, shortcut.target.launch),
@@ -1149,6 +1185,12 @@ export function App(): m.Component<AppAttrs> {
   }
 
   /** Whether the viewer is the workspace's owner, whose alone the gauge's settings are (the warnings notify them). */
+  /** The cover over a first-run workspace's desktop, for its owner, while the chat app says the page is owed. */
+  function firstRunCover(): m.Children {
+    const url = firstRunProvidersUrl();
+    return url === null || !isViewerOwner() || isPreviewShell() ? null : firstRunCoverView(url);
+  }
+
   function isViewerOwner(): boolean {
     const identity = getOwnIdentity();
     return identity === null || identity.owner;
@@ -1249,11 +1291,22 @@ export function App(): m.Component<AppAttrs> {
     return defaultHighlightIndex(rows);
   }
 
-  /** Run a row (plan section 4.3): the menu closes and the field is cleared first, whatever the row does. */
+  /** Run a row (plan section 4.3): the menu closes and the field is cleared first, whatever the row does, but for
+   *  a free-text row, whose text stays in the field until the shell has taken it. No row runs while one is on its
+   *  way: the field holds its text. */
   function runLauncherRow(current: DesktopStore, row: LauncherRow): void {
+    if (current.isLauncherSending()) return;
     closeLauncher();
-    launcherQuery = "";
     launcherHighlight = null;
+    if (row.kind === "text") {
+      void current.sendLauncherText(row.app.name, row.launchPath.id, row.text).then((isSent) => {
+        if (!isSent) return;
+        launcherQuery = "";
+        m.redraw();
+      });
+      return;
+    }
+    launcherQuery = "";
     switch (row.kind) {
       case "launch":
         void current.runLaunchRow(row.app.name, row.launchPath.id);
@@ -1265,16 +1318,13 @@ export function App(): m.Component<AppAttrs> {
           current.restoreWindow(row.window.id);
         }
         return;
-      case "text":
-        void current.runFreeText(row.app.name, row.launchPath.id, row.text);
-        return;
       case "tour":
         tour?.start();
         return;
     }
   }
 
-  /** The tour's card or exit badge over the desktop, while one is shown. */
+  /** The tour's card, its exit badge or pause notice, or a page's coach card over the desktop, while one is shown. */
   function tourCardView(current: DesktopStore, shownTour: TourController): m.Children {
     if (shownTour.getState().phase === "idle") return null;
     return m(TourCard, {
@@ -1295,18 +1345,27 @@ export function App(): m.Component<AppAttrs> {
     if (row !== null) runLauncherRow(current, row);
   }
 
+  /** A press on a control the size menu hangs off acts on the window at once, which moves the window out from under
+   *  the menu: the menu goes with the press rather than staying where the control was, over whatever lands there. */
+  function closeSizeMenuOf(windowId: string): void {
+    if (openMenu?.kind === "size" && openMenu.windowId === windowId) menu.close();
+  }
+
   function onWindowControl(current: DesktopStore, windowId: string, control: WindowControl, event: MouseEvent): void {
     switch (control) {
       case "minimize":
         current.minimizeWindow(windowId);
         return;
       case "maximize":
+        closeSizeMenuOf(windowId);
         current.setWindowState(windowId, "MAXIMIZED");
         return;
       case "fullscreen":
+        closeSizeMenuOf(windowId);
         current.toggleFullscreen(windowId);
         return;
       case "restore":
+        closeSizeMenuOf(windowId);
         current.toggleMaximized(windowId);
         return;
       case "close":
@@ -1318,6 +1377,13 @@ export function App(): m.Component<AppAttrs> {
       case "app-chat":
         void current.openAppChat(windowId);
         return;
+      case "share": {
+        const state = current.getState();
+        const window = activeDesktop(state)?.windows.find((candidate) => candidate.id === windowId);
+        const app = window === undefined ? undefined : appByName(state, window.app);
+        if (isAppShareable(app)) openShareSettings(app);
+        return;
+      }
       case "menu":
         // A press while this menu is up lands on the menu's own sheet and closes it there, so the
         // click that reaches the kebab is almost always the opening one; the toggle stands for the
@@ -1368,8 +1434,7 @@ export function App(): m.Component<AppAttrs> {
       // the dragged window is painted here too, hidden or shown as the store now has it. Its word can also end
       // the gesture, with no release for the pointer source to end it by, so the window it was dragging is
       // painted once more when the gesture is gone: shown again, its page's torn-out mark lifted.
-      const gesture = store?.getGesture() ?? null;
-      const movingWindowId = gesture !== null && gesture.kind === "move" ? gesture.windowId : null;
+      const movingWindowId = store?.movingWindowId() ?? null;
       const windowToPaint = movingWindowId ?? draggedWindowId;
       if (store !== null && windowToPaint !== null) paintWindow(store, windowToPaint);
       draggedWindowId = movingWindowId;
@@ -1393,6 +1458,7 @@ export function App(): m.Component<AppAttrs> {
       uninstallContextMenu?.();
       detachGestures?.();
       resizeObserver?.disconnect();
+      pages?.stop();
       if (travelFrame !== null) cancelAnimationFrame(travelFrame);
       trayCard.dispose();
       stopCardRefresh();
@@ -1405,7 +1471,7 @@ export function App(): m.Component<AppAttrs> {
       const soloWindowId = current.getSoloWindowId();
       if (soloWindowId !== null) {
         // A pulled-out window's own desktop window: that one window edge to edge, and the banners above it.
-        return m("div", { class: "app-layout flex h-dvh flex-col bg-page" }, [
+        return m("div", { class: "app-layout flex h-dvh flex-col overflow-clip bg-page" }, [
           m(UpdateStalenessBanner),
           m(UpdateNoticeBanner, { store: current }),
           m(SoloView, {
@@ -1461,7 +1527,7 @@ export function App(): m.Component<AppAttrs> {
         {
           ...partAttrs("desktop"),
           class:
-            "app-layout relative flex h-dvh flex-col bg-(--desk-backdrop) bg-cover bg-center bg-(image:--desk-default-wallpaper)",
+            "app-layout relative flex h-dvh flex-col overflow-clip bg-(--desk-backdrop) bg-cover bg-center bg-(image:--desk-default-wallpaper)",
           // A fullscreen window paints over the taskbar's band, which the backdrop otherwise clips (style.css).
           [FULLSCREEN_WINDOW_ATTRIBUTE]: current.isFullscreenShown() ? "" : undefined,
           style: wallpaperStyle,
@@ -1474,7 +1540,8 @@ export function App(): m.Component<AppAttrs> {
             "div",
             {
               [BACKDROP_AREA_ATTRIBUTE]: "",
-              class: "backdrop-area relative min-h-0 flex-1 overflow-hidden",
+              // Clipped, not hidden: a hidden box is a scroll container, which a page's scrollIntoView would scroll.
+              class: "backdrop-area relative min-h-0 flex-1 overflow-clip",
               oncreate: (created: m.VnodeDOM) => {
                 backdropArea = created.dom as HTMLElement;
                 observeBackdropSize(current, backdropArea);
@@ -1505,6 +1572,7 @@ export function App(): m.Component<AppAttrs> {
                     onEntryClick,
                     onEntryContextMenu,
                     isOverlayOpen: isShieldingOverlayOpen(),
+                    isAppShareOffered: current.getIsEmbedderPresent() && isViewerOwner(),
                     onSelectShortcut: (key) => {
                       selectedShortcutKey = key;
                     },
@@ -1528,9 +1596,6 @@ export function App(): m.Component<AppAttrs> {
                     overview: overviewTiling === null ? null : overviewAttrs(current, desktop, overviewTiling),
                     letterbox: letterboxAttrs(current, viewing),
                     onWindowControl: (windowId, control, event) => onWindowControl(current, windowId, control, event),
-                    onShowDetachedWindow: (windowId) => current.showDetachedWindow(windowId),
-                    onHideWindowGhost: (windowId) => current.minimizeWindow(windowId),
-                    onBringBackWindow: (windowId) => void current.reattachWindow(windowId, null),
                     onPagesHostCreated: (host) => startPagesLayer(current, host, vnode.attrs),
                   }),
               isLauncherOpen
@@ -1559,6 +1624,7 @@ export function App(): m.Component<AppAttrs> {
             launcher: {
               query: launcherQuery,
               isOpen: isLauncherOpen,
+              isSending: current.isLauncherSending(),
               onOpen: () => current.openLauncher(),
               onClose: closeLauncher,
               onQuery: (query) => {
@@ -1650,6 +1716,7 @@ export function App(): m.Component<AppAttrs> {
           replacedDesktopNotice(current),
           avatarChooser === null ? null : avatarChooserView(current, avatarChooser),
           tourCardView(current, vnode.attrs.tour),
+          firstRunCover(),
           // Viewing somebody else's desktop: their colour all the way round, the taskbar included (the
           // multiplayer spec, section 8.3); it runs into the chip at the bar's corner.
           viewing === null || viewed === null

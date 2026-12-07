@@ -12,6 +12,45 @@ Pick a short kebab-case slug `$NAME` for this dispatch (e.g.
 its branch (`mngr/$NAME`), and the local runtime path
 (`data/.tasks/launch-task/$NAME/`). Names must be unique.
 
+## Guidelines
+
+- After a compaction, re-read `.agents/shared/references/lead-proxy.md` before
+  you handle the worker's next report.
+- Always include clear success criteria in the task description.
+- Background-poll the report file -- never block on it. The reply you
+  need is a file appearing on disk, not the worker process exiting.
+- Do not use `mngr wait` for completion signaling on these workers;
+  it does not interact reliably with stop hooks or with the workers a
+  worker launches. The report file is the contract.
+- If a task fails (stuck report, or 30m poll timeout with no report and
+  the worker wedged, or dead and not brought back by
+  `.agents/shared/references/lead-proxy/dead-worker-recovery.md`), see
+  `.agents/shared/references/lead-proxy/worker-failure.md` -- do not silently
+  retry.
+- If a worker is `STOPPED` with uncommitted work and its `archived_at` label
+  is absent or empty, message it to continue with `create_worker.py reply`,
+  which restarts it -- the worktree is preserved across the restart. One
+  whose `archived_at` is set was stopped on purpose by its lead
+  after a failure; leave it. See
+  `.agents/shared/references/lead-proxy/dead-worker-recovery.md` for the manual
+  salvage fallback when restart isn't viable.
+- If `launch` refuses a taken name, destroy that worker
+  (`create_worker.py destroy --name <name>`) if it is finished with, or pick
+  another name.
+- If the task references gitignored files outside the runtime dir,
+  declare them with `source_artifacts_dir: <dir>` in the task
+  frontmatter -- `create_worker.py launch` pushes that directory automatically.
+- A worker's report is written for you, not the user: say what they can now do,
+  never what was tested, found or fixed.
+
+## Steps
+
+0. Open a single tk step for the whole delegation
+1. Write the task file
+2. Launch the worker
+3. Background-poll for the worker's report
+4. Handle the report
+
 ## 0. Open a single tk step for the whole delegation
 
 The progress view treats each delegation as **one** step in your timeline, regardless of how much work the sub-agent does internally. Before doing anything else, create one step record that names the work in user-facing terms (what gets done, not who does it; "background agent" is the user's word for the worker if it must come up, never "sub-agent" or "worker") and start it. `tk create --step` prints `Created <id>: <title>`; use that id literally in `tk start`/`tk close`:
@@ -24,10 +63,10 @@ tk start cod-step-XXXX
 
 The sub-agent will use its own `.tickets/` for its own internal progress — that work renders in the sub-agent's chat, not yours. Don't try to surface the sub-agent's individual steps in your timeline; the user can open the sub-agent's chat if they want that level of detail.
 
-When the sub-agent finishes (Step 4 below), close your step. The closing summary describes the *work you did* — e.g. "Briefed a sub-agent on the dark-mode toggle fix and reviewed its result." — not the outcome. Save the actual outcome / result for your final assistant message to the user.
+When the sub-agent finishes (Step 4 below), close your step. The closing summary describes the *work you did* — e.g. "Briefed a background agent on the dark-mode toggle fix and reviewed its result." — not the outcome. Save the actual outcome / result for your final assistant message to the user.
 
 ```bash
-tk close cod-step-XXXX "Briefed a sub-agent on the <task> and reviewed its result."
+tk close cod-step-XXXX "Briefed a background agent on the <task> and reviewed its result."
 ```
 
 ## 1. Write the task file
@@ -93,7 +132,10 @@ failed launch surfaces immediately.
 **Commit any pending changes first.** The worker is created from your committed
 HEAD (`mngr create` refuses a dirty tree), so uncommitted work never reaches it.
 Commit -- never stash (stashed work gets lost during multi-agent coordination)
--- then launch.
+-- then launch. Files the user left unsaved (a draft, a note) are pending
+changes too: commit them unchanged, in a commit of their own, which keeps them
+exactly as they are. Never hide a change from git (an excludes file, injected
+git config) to get a launch or a check through.
 
 ```bash
 uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py launch \
@@ -108,7 +150,7 @@ as `lead_agent` into its frontmatter before sending it, and labels the worker
 `lead_agent=<you>` and `runtime_dir=<the runtime dir>`, so the worker knows
 exactly where its task file is and who to report to, and a later `destroy`
 knows where its runtime dir lives. The same steps apply when you are yourself
-a worker: your sub-worker's runtime dir and report land in your worktree, and
+a worker: your worker's runtime dir and report land in your worktree, and
 you are its lead.
 
 If the task references gitignored files outside the runtime dir, set
@@ -161,8 +203,9 @@ report's frontmatter (`type` + `name`), deciding whether to answer a
 gate yourself vs. escalate to the user, re-arming the poll after a gate
 (the report is already archived), and acting on terminal statuses
 (`done` -> merge the worker's branch; `stuck` or 30m timeout without a
-report -> diagnose worker liveness, then surface to the user per
-`references/worker-failure.md` if the worker is genuinely wedged).
+report -> diagnose worker liveness per
+`.agents/shared/references/lead-proxy/liveness.md`, then surface to the user per
+`.agents/shared/references/lead-proxy/worker-failure.md` if the worker is genuinely wedged).
 
 Flow-specific substitutions when reading `lead-proxy.md`:
 
@@ -176,37 +219,11 @@ Flow-specific substitutions when reading `lead-proxy.md`:
 - Milestones dir: `data/.tasks/launch-task/$NAME/reports/milestones/`
 - Gate names: `question` (mid-flight; default-escalate to the user
   unless you can answer from context).
-- Milestone names: any name; non-blocking -- handle per `lead-proxy.md`'s
-  "Milestone reports: provisional merge" (provisionally merge the pinned
-  `commit:` or defer it, then re-arm the poll; `await` has already archived
-  the file either way, and the worker keeps working regardless).
+- Milestone names: any name; non-blocking -- read
+  `.agents/shared/references/lead-proxy/milestones.md` and handle the
+  milestone as it says (provisionally merge the pinned `commit:` or defer it,
+  then re-arm the poll; `await` has already archived the file either way, and
+  the worker keeps working regardless).
 - Terminal statuses: `done` (merge, then `create_worker.py destroy --name
   $NAME`); `stuck` (failure flow, ending in `create_worker.py stop --name
   $NAME`).
-
-## Guidelines
-
-- Always include clear success criteria in the task description.
-- Background-poll the report file -- never block on it. The reply you
-  need is a file appearing on disk, not the worker process exiting.
-- Do not use `mngr wait` for completion signaling on these workers;
-  it does not interact reliably with stop hooks or worker-spawned
-  sub-agents. The report file is the contract.
-- If a task fails (stuck report, or 30m poll timeout with no report and
-  the worker wedged, or dead and not brought back by
-  `references/dead-worker-recovery.md`), see `references/worker-failure.md`
-  -- do not silently retry.
-- If a worker is `STOPPED` with uncommitted work and its `archived_at` label
-  is absent or empty, message it to continue with `create_worker.py reply`,
-  which restarts it -- the worktree is preserved across the restart. One
-  whose `archived_at` is set was stopped on purpose by its lead
-  after a failure; leave it. See `references/dead-worker-recovery.md` for the manual
-  salvage fallback when restart isn't viable.
-- If `launch` refuses a taken name, destroy that worker
-  (`create_worker.py destroy --name <name>`) if it is finished with, or pick
-  another name.
-- If the task references gitignored files outside the runtime dir,
-  declare them with `source_artifacts_dir: <dir>` in the task
-  frontmatter -- `create_worker.py launch` pushes that directory automatically.
-- A worker's report is written for you, not the user: say what they can now do,
-  never what was tested, found or fixed.

@@ -2,6 +2,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from app_registration import forward_port
 from loguru import logger
 
 from app_manifest.errors import AppRegistrationError
@@ -40,12 +41,15 @@ def test_a_manifest_less_row_reads_with_the_documented_defaults(tmp_path: Path) 
     assert row.critical is False
     assert row.stop_when_no_windows is False
     assert row.uses_microphone is False
+    assert row.seeds_shortcuts is True
     assert row.priority == "user"
     assert row.default_shortcuts == ()
     assert row.launch_paths == ()
     assert row.launcher_rank is None
     assert row.pin is None
     assert row.window_closed_path is None
+    assert row.suggestion_settings_path is None
+    assert row.chat_message_path is None
     assert row.message_handlers == ()
     assert row.keybindings == ()
 
@@ -63,12 +67,15 @@ def test_a_manifest_row_reads_every_copied_field(tmp_path: Path) -> None:
         "critical = false\n"
         "stop_when_no_windows = true\n"
         "uses_microphone = true\n"
+        "seeds_shortcuts = false\n"
         'priority = "files"\n'
         'default_shortcuts = [{launch = "new", mode = "focus"}, {launch = "recent", mode = "new"}]\n'
         'launch_paths = [{id = "new", label = "Files", path = "/", params = ["path"], text_param = "path"}, {id = "recent", label = "Recent", path = "/recent"}, {id = "draft", label = "Draft", path = "/api/intake", method = "POST", params = ["message"], presets = {target = "current_chat"}, draft_param = "message"}, {id = "app-chat", label = "Chat about this app", path = "/api/intake", method = "POST", params = ["app", "app_display_name"], presets = {target = "app_chat"}, app_params = {name = "app", display_name = "app_display_name"}}]\n'
         "launcher_rank = 20\n"
         'pin = {path = "/", style = "avatar", scope = "independent", default_mode = "floating"}\n'
         'window_closed_path = "/api/window-closed"\n'
+        'suggestion_settings_path = "/api/settings/suggestions"\n'
+        'chat_message_path = "/api/chats/{chat_id}/message"\n'
         'message_handlers = [{type = "minds:focus-chat", path = "/api/focus-chat"}, '
         '{type = "open:file", show = "{path}?view", showing = ["{path}", "{path}/"]}]\n'
         'keybindings = [{id = "rename", label = "Rename the selected entry", default_chords = ["f2"]}]\n'
@@ -80,8 +87,11 @@ def test_a_manifest_row_reads_every_copied_field(tmp_path: Path) -> None:
     row = rows[0]
     assert row.icon == APP_ICON_MARKUP
     assert row.window_closed_path == "/api/window-closed"
+    assert row.suggestion_settings_path == "/api/settings/suggestions"
+    assert row.chat_message_path == "/api/chats/{chat_id}/message"
     assert row.stop_when_no_windows is True
     assert row.uses_microphone is True
+    assert row.seeds_shortcuts is False
     assert [(handler.type, handler.path, handler.show, handler.showing) for handler in row.message_handlers] == [
         ("minds:focus-chat", "/api/focus-chat", None, ()),
         ("open:file", None, "{path}?view", ("{path}", "{path}/")),
@@ -174,6 +184,21 @@ def test_a_row_that_fails_validation_is_skipped_and_logged(tmp_path: Path) -> No
     assert len(captured) == 2
     assert "bad" in captured[0] and "critical" in captured[0]
     assert "name" in captured[1]
+
+
+def test_the_machine_origins_row_is_left_out_without_a_word(tmp_path: Path) -> None:
+    registry = tmp_path / "apps.toml"
+    forward_port.register(registry, "good", "http://localhost:5000", is_icon_declined=True)
+    forward_port.register_machine_origin(registry, "http://host.docker.internal:1990")
+    captured: list[str] = []
+    sink_id = logger.add(lambda message: captured.append(str(message)), level="WARNING")
+    try:
+        rows = read_registry(registry)
+    finally:
+        logger.remove(sink_id)
+
+    assert [row.name for row in rows] == ["good"]
+    assert captured == []
 
 
 def test_unknown_keys_on_a_row_are_ignored(tmp_path: Path) -> None:

@@ -218,16 +218,17 @@ settings_overrides__extend = {model = "opus[1m]", fastMode = false, skipDangerou
 # process and its subprocesses inherit the band -- so earlyoom sheds an agent's
 # subprocesses, then worker agents, then user agents, before any protected
 # service. Tagging the band at launch sets the score before any subprocess is
-# spawned. ${MNGR_AGENT_WORK_DIR:-.} mirrors
-# the OOM Claude hooks' path form; the "main" type overrides command below so
-# its sleeping window-0 is unaffected.
+# spawned. It names the wrapper through ${MNGR_AGENT_WORK_DIR:-.} because it
+# runs before claude does, so claude's ${CLAUDE_PROJECT_DIR} (which the hooks
+# use) is not set yet; the "main" type overrides command below so its sleeping
+# window-0 is unaffected.
 command = "python3 ${MNGR_AGENT_WORK_DIR:-.}/system/services/oom_priority/bin/agent_oom_launch.py claude"
 # Pin Claude Code to a specific version, checked against the installed binary on
 # every create. Bump this in sync with the CLAUDE_CODE_VERSION default in
 # system/scripts/setup_system.sh. A mismatch only warns: a workspace's binary can
 # drift from the pin, and failing the create would block the very chat (the update
 # run) that repairs it. The same holds for every pinned harness below.
-version = "2.1.323"
+version = "2.1.331"
 version_mismatch = "WARN"
 # Do not provision a per-agent Claude config dir. A claude is bound to a
 # provider account on its `mngr create` by CLAUDE_CONFIG_DIR pointing at that
@@ -364,6 +365,8 @@ model_reasoning_effort = "medium"
 #   to third-party services that bypasses the latchkey gateway (codex's counterpart of
 #   ENABLE_CLAUDEAI_MCP_SERVERS=false above). Plugin skills and hooks are unaffected.
 config_overrides.suppress_unstable_features_warning = true
+# Codex reads at most this many bytes of AGENTS.md and cuts the rest (default 32 KiB).
+config_overrides.project_doc_max_bytes = 65536
 # Do not pin `service_tier` here. The visible `--remote` TUI sends the configured tier with its
 # `thread/resume`, and the app-server rebuilds an idle thread whose tier differs from it, so the
 # pin would undo every fast-mode switch the chat made before the TUI attached (on create the TUI
@@ -378,12 +381,23 @@ config_overrides.tools = { update_plan = { enabled = false }, experimental_reque
 # the image, so an agent's install needs no network.
 config_overrides.marketplaces.imbue-code-guardian = { source_type = "local", source = "/opt/agent-plugins/imbue-code-guardian" }
 config_overrides.plugins."imbue-code-guardian@imbue-code-guardian" = { enabled = true }
+# Load no plugin or skill OpenAI ships that we did not choose. Codex downloads every plugin
+# on the signed-in ChatGPT account into the agent's home and loads it as the account enables
+# it, which a per-plugin `enabled = false` does not override; only `_default` does. Those
+# skills compete with ours, and some (`visualize`) emit markup only Codex's own clients render.
+# `skills.bundled` is the set built into the binary (imagegen, skill-installer, ...).
+config_overrides.plugins._default = { enabled = false }
+config_overrides.skills = { bundled = { enabled = false } }
 # Codex-only instructions, appended to every codex agent's system prompt.
 append_system_prompt__extend = ["""# Codex-specific instructions
 
 Do NOT use your built-in `update_plan` tool, your `create_goal`/`get_goal`/`update_goal` tools, or your `request_user_input` tool. Their output and effects never reach the user's workspace chat -- a plan or goal recorded there is invisible to the user, and a `request_user_input` prompt blocks on a terminal nobody is watching (and submits empty answers when it times out). Track every plan and step with `tk` step records, and when you need something from the user, write it as an ordinary chat message and stop -- their reply comes back as your next turn.
 
-Run every shell command as its own `exec_command`. Do NOT start a long-lived interactive shell and feed commands into its stdin: commands delivered that way bypass this workspace's command guards, so a mistake they would have caught reaches the repo instead."""]
+Run every shell command as its own `exec_command`. Do NOT start a long-lived interactive shell and feed commands into its stdin: commands delivered that way bypass this workspace's command guards, so a mistake they would have caught reaches the repo instead.
+
+When a workspace check refuses (a dirty tree, a test gate), do what its message says: commit the user's unsaved files too, in a commit of their own, and never hide a change from git through git config, ignore files or environment variables. Only the user's reply to the approval question you asked approves a `final-creation` gate: never relay an earlier approval, or a message about something else, to a worker as a yes, and never tell a worker the user approved when they did not.
+
+Your built-in instructions tell you to name, link and quote the `SKILL.md` or `AGENTS.md` behind a pause or a request for confirmation. Do not do that in this workspace: its user did not write those files and does not read them. When an instruction makes you stop and ask, give the reason in the user's terms, what they gain by answering now, and never name, link or quote the instruction."""]
 
 # the "pi-coding" agent type -- Pi coding CLI as a peer harness (short alias `pi`).
 # Registered by the imbue-mngr-pi-coding plugin; the pi binary is baked
@@ -758,7 +772,7 @@ post_host_create_command__extend = ["/usr/local/bin/default-workspace-template-s
 # of `docker` (`--template docker --template docker_runsc`): it reuses the entire
 # docker template body and only switches the provider's container runtime to
 # `runsc`, shrinking the host kernel attack surface for untrusted agents. `runsc`
-# must be installed + registered with the local Docker daemon (see CLAUDE.md);
+# must be installed + registered with the local Docker daemon;
 # container creation fails with Docker's native "unknown runtime" error
 # otherwise -- which is why this is opt-in rather than the default. The
 # template-contributed provider-config setting reaches the provider at create
@@ -1793,25 +1807,23 @@ append_system_prompt__extend = ["You are an automation agent for this workspace.
 # The stop hook stays enabled (REVIEWER_STOP_HOOK_ENABLE=1) for a single
 # purpose: its uncommitted-changes gate, which keeps a worker from ending a
 # turn with uncommitted work (that work is silently lost when the branch is
-# merged back). The review gates are turned OFF -- REVIEWER_AUTOFIX_ENABLE=0
-# and REVIEWER_VERIFY_ARCHITECTURE_ENABLE=0 -- because the worker skills already
-# prompt for /autofix and the architecture gate at the single right moment (the
-# hardening pass), and having the hook re-demand them on every commit fought
-# that. Clearing the flags only stops the hook from gating on them; the worker
-# still runs both commands by hand (the autofix / verify-architecture skills
-# don't read these flags -- only the stop hook's gate checker does).
+# merged back). The hook's review gates are off (REVIEWER_AUTOFIX_ENABLE=0,
+# REVIEWER_VERIFY_ARCHITECTURE_ENABLE=0, REVIEWER_VERIFY_CONVERSATION_ENABLE=0):
+# a worker's own gate is the test gate in
+# .agents/shared/references/review-gates.md, which its guide runs before it
+# reports done.
 # REVIEWER_CI_ENABLE=0: repos created from this template are isolated units --
 # the stop hook must never auto-create PRs or push to origin (the repo-level
 # .reviewer/settings.json likewise disables ci + stop_hook.fetch_and_merge).
 #
 # Nothing worker-specific is installed into the worker's skill tree: the harden
-# worker is followed in place, from the checkout every worker already has at
-# .agents/shared/worker/SKILL.md, because a lead's task file names that path
-# outright.
+# worker is a tracked skill, .agents/skills/harden-worker/, which the checkout
+# every worker already has carries, and a lead's task file invokes it by name.
 #
 # The worker's Claude plugins need no install: .claude/settings.json declares
 # them from local marketplaces under /opt/agent-plugins, which claude loads in
-# place, so a worker's first session has /autofix and /verify-architecture.
+# place, so a worker's first session already has code-guardian's stop hook (the
+# uncommitted-changes gate above).
 [create_templates.worker]
 transfer = "git-worktree"
 extra_window__extend = ["reviewer_settings='system/scripts/create_reviewer_settings.sh $REVIEWER_AUTOFIX_ENABLE $REVIEWER_CI_ENABLE $REVIEWER_VERIFY_CONVERSATION_ENABLE $REVIEWER_AUTOFIX_MINOR $REVIEWER_VERIFY_ARCHITECTURE_ENABLE $REVIEWER_STOP_HOOK_ENABLE'"]

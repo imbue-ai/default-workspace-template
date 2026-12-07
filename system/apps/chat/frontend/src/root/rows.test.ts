@@ -12,6 +12,7 @@ function provisional(chatId: string, phase: ProvisionalChat["phase"], name = "")
     account_id: "",
     kind: "agent",
     phase,
+    message: "",
     error: null,
     is_seeded: false,
     held_sends: [],
@@ -44,6 +45,22 @@ describe("rowsFromSnapshots", () => {
       ["agent-a", ["user:josh-1", "user:bob-2"]],
       ["agent-b", []],
       ["agent-c", []],
+    ]);
+  });
+});
+
+describe("rowsFromSnapshots liveness", () => {
+  it("marks a chat whose agent process is down, and never a chat that is not an agent yet", () => {
+    const rows = rowsFromSnapshots(
+      [chatSnapshotFixture("agent-up"), chatSnapshotFixture("agent-down", { active_agent: { state: "DONE" } })],
+      [provisional("agent-new", "creating")],
+      null,
+    );
+
+    expect(rows.map((row) => [row.chatId, row.isAgentProcessDead])).toEqual([
+      ["agent-up", false],
+      ["agent-down", true],
+      ["agent-new", false],
     ]);
   });
 });

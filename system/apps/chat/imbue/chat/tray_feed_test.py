@@ -32,9 +32,24 @@ def test_a_bubble_shows_the_first_part_of_a_message() -> None:
     assert len(bubble_text("x" * 500)) == BUBBLE_TEXT_LIMIT
 
 
+def test_a_bubble_never_shows_a_messages_dictation_note() -> None:
+    note = "<dictation-note>\nSome of this message was dictated, so read it leniently.\n</dictation-note>"
+
+    assert bubble_text(f"  hi all\n\n{note}") == "hi all"
+    # The note goes before the cut: cut first, a message just short of the limit would keep the note's opening.
+    almost_full = "x" * (BUBBLE_TEXT_LIMIT - 10)
+    assert bubble_text(f"{almost_full}\n\n{note}") == almost_full
+    assert bubble_text(f"{'x' * 500}\n\n{note}") == "x" * BUBBLE_TEXT_LIMIT
+
+
 def test_every_chat_status_and_kind_is_spelled_the_same_on_the_wire() -> None:
-    assert [activity_status_of(status).name for status in ChatStatus] == [status.name for status in ChatStatus]
+    spelled_alike = [status for status in ChatStatus if status is not ChatStatus.INTERRUPTED]
+    assert [activity_status_of(status).name for status in spelled_alike] == [status.name for status in spelled_alike]
     assert [activity_kind_of(kind).name for kind in ChatKind] == [kind.name for kind in ChatKind]
+
+
+def test_the_tray_shows_an_interrupted_chat_as_a_failed_one() -> None:
+    assert activity_status_of(ChatStatus.INTERRUPTED) is ChatActivityStatus.ERROR
 
 
 def test_the_chats_activity_report_lists_every_chat_with_its_status_and_kind() -> None:
@@ -96,6 +111,10 @@ def test_a_post_that_fails_for_a_reason_the_client_does_not_handle_is_logged(log
 
     future = feed.post_bubble(_BOB, _CHAT, "Lounge", "hi", "m-1", (), BubbleKind.MESSAGE)
     assert isinstance(future.exception(timeout=10), RuntimeError)
+    # A future wakes whoever waits on it before it runs its callbacks, and the log is written by one.
+    wait_until_true(
+        lambda: any(record.startswith("WARNING") for record in loguru_records), 10, "the failed post to be logged"
+    )
     feed.shutdown()
 
     assert [record for record in loguru_records if record.startswith("WARNING")] == [

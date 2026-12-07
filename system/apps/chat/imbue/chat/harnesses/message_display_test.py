@@ -18,6 +18,7 @@ from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.message_display import BACKGROUND_TASK_REPORT_TAG
 from imbue.chat.harnesses.message_display import BROWSER_FLEET_TAG
 from imbue.chat.harnesses.message_display import HANDOFF_SUMMARY_COMMAND
+from imbue.chat.harnesses.message_display import RETIRED_BROWSER_FLEET_TAG
 from imbue.chat.harnesses.message_display import SEED_CONTEXT_TAG
 from imbue.chat.harnesses.message_display import SecretResolutionVerdict
 from imbue.chat.harnesses.message_display import WORKSPACE_UPDATE_NOTE_TAG
@@ -43,13 +44,20 @@ def test_stop_hook_feedback_is_a_chip() -> None:
     assert decision.display_label == "Stop hook feedback"
 
 
-def test_browser_fleet_nudge_is_a_chip_with_the_sentinel_stripped() -> None:
+# A transcript keeps the text a nudge was sent with, so one from before the command was renamed
+# still carries the old tag.
+@pytest.mark.parametrize("tag", [BROWSER_FLEET_TAG, RETIRED_BROWSER_FLEET_TAG])
+def test_browser_fleet_nudge_is_a_chip_with_the_sentinel_stripped(tag: str) -> None:
     inner = "Browser foo-1 was handed back to you. Re-run `state foo-1`."
-    decision = classify_user_message(f"<{BROWSER_FLEET_TAG}>{inner}</{BROWSER_FLEET_TAG}>")
+    decision = classify_user_message(f"<{tag}>{inner}</{tag}>")
     assert decision is not None
     assert decision.display is DisplayKind.CHIP
     assert decision.display_label == "Browser fleet"
     assert decision.display_body == inner
+
+
+def test_a_nudge_whose_closing_tag_is_the_other_name_is_not_a_chip() -> None:
+    assert classify_user_message(f"<{BROWSER_FLEET_TAG}>Browser foo-1 is free</{RETIRED_BROWSER_FLEET_TAG}>") is None
 
 
 def test_a_seeded_chats_first_send_shows_the_words_and_hides_the_context_it_carries() -> None:
@@ -164,6 +172,26 @@ def test_seeded_welcome_is_hidden() -> None:
     decision = classify_user_message("/welcome")
     assert decision is not None
     assert decision.display is DisplayKind.HIDDEN
+
+
+def test_a_first_run_kickoff_note_in_an_older_transcript_stays_hidden() -> None:
+    """Nothing writes the note any more, but a chat it started keeps it in its transcript, so the tag is spelled
+    out here as those transcripts hold it."""
+    note = (
+        "<first-run-kickoff>\n"
+        "This chat did not begin with you. The user has just arrived in their new Imbue Studio workspace for the "
+        "first time, and the chat already shows them the welcome this note carries.\n\n"
+        '<conversation>\n<turn speaker="assistant">\nHi, I\'m your Studio agent.\n</turn>\n</conversation>\n\n'
+        "Open with one short, warm sentence saying you are here and ready to help.\n"
+        "</first-run-kickoff>"
+    )
+
+    decision = classify_user_message(note)
+
+    assert decision is not None
+    assert decision.display is DisplayKind.HIDDEN
+    # Only the note itself: a message that merely mentions the tag is a human turn.
+    assert classify_user_message("what does <first-run-kickoff> mean?") is None
 
 
 def test_is_meta_hides_a_framework_message() -> None:

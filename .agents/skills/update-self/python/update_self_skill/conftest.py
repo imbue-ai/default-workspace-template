@@ -7,6 +7,7 @@ import pytest
 
 from update_self_skill.agents_testing import FakeAgents
 from update_self_skill.chat_app_testing import FakeChatAppServer
+from update_self_skill.machine_gateway_testing import FakeMachineGateway
 from update_self_skill.messenger_testing import RecordingMessengers
 from update_self_skill.update_layout import APPS_REGISTRY_PATH
 
@@ -41,6 +42,18 @@ def _isolate_tool_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("TOOL_ENV_HOME", str(tmp_path / "pinned-tool-home"))
 
 
+@pytest.fixture(autouse=True)
+def _isolate_shed_ledger(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep the pre-flight boot's read of the memory guard's shed ledger off the live one.
+
+    A workspace agent's environment pins ``OOM_PRIORITY_RUNTIME_DIR`` to the workspace's own
+    ledger, which a real shed of a pid a fake boot reports would turn into the test's verdict.
+    """
+    monkeypatch.setenv(
+        "OOM_PRIORITY_RUNTIME_DIR", str(tmp_path / "oom-priority-runtime")
+    )
+
+
 @pytest.fixture
 def recording_messengers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -68,6 +81,25 @@ def fake_chat_app(tmp_path: Path) -> Iterator[FakeChatAppServer]:
         f'[[apps]]\nname = "chat"\nurl = "http://127.0.0.1:{server.server_address[1]}"\n'
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+@pytest.fixture
+def fake_machine_gateway() -> Iterator[FakeMachineGateway]:
+    """The agent side of a machine's doorway over loopback, answering its update route from the
+    scripts a test sets (``server.reads``, ``server.starts``) and recording each request
+    (``server.requests``). Until a test scripts an answer it does not serve the route."""
+    server = FakeMachineGateway()
+    # A short poll, so that shutting the server down does not hold each test up.
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
     thread.start()
     try:
         yield server
