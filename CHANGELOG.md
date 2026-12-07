@@ -6,6 +6,10 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+## [minds-v0.11.0] - 2026-12-07
+
+The workspace template released with Imbue Studio 0.11.0, the release that brings Imbue Studio to the browser. A workspace now holds its own settings, sets up its own backups and arms its own updates on the release channel it follows, and its shell serves the routes that the desktop app and the web manage it through, so both act on it the same way. A workspace's update brings its machine's doorway to the version the release names (0.1.0) before it changes anything in the workspace, and the template carries the sign-in sandbox through which the web signs a workspace in to a service that offers only a browser sign-in.
+
 ### Added
 
 - Added: The shell serves workspace routes under `/api/workspace/...` for status, sharing, profile, timezone, updates and update settings, backups, suggestions, apps, wallpaper and `chats/<chat id>/message`, which Imbue Studio on the desktop and on the web call in place of the commands the desktop ran inside the workspace; `workspace_routes_api.json` describes them, and each release's copy is frozen under `workspace_routes_api_frozen/` so that later templates keep serving what released clients call. The share gateway admits the web client's page to them, and serves visiting agents' commands and files itself (`POST /_agent/run`, `/_agent/files/read`, `/_agent/files/write`).
@@ -71,6 +75,8 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: The `datalib` skill is no longer dark-launched: agents use it by default for the user's history in a supported service and for apps over such data, and report datalib problems through Imbue Studio's built-in problem report without the user's data.
 - Changed: `lead-proxy.md`: only the user's reply to a `final-creation` gate's question approves it; an earlier go-ahead or unrelated message is never relayed as a yes.
 - Changed: The `datalib` skill installs datalib v0.59.0 (was v0.58.0): the Library tree holds every source, applet and Manage plus a Home for folders and links; a new Annotations app takes labels, stars, picks and comments (including contacts' labels); people from connected services get cards under People; a Granola source is added; images in messages and documents are saved; and each step reaches the network only with `network = "any"` in its config entry, which the app adds to existing configs. An existing v0.58.0 copy is upgraded in place on first start.
+- Changed: This release names the doorway it was released with: `system/config/doorway.toml` says `version = "0.1.0"`, the doorway's first release. A workspace's update to this release asks its machine for that version before it changes anything in the workspace, and a pool host baked from the release's tag has it installed.
+- Changed: mngr is pinned to its `minds-v0.11.0` release, the one the 0.11.0 desktop app ships.
 
 ### Removed
 
