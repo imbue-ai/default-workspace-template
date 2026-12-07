@@ -8099,8 +8099,12 @@ def _state_wired_for_resident_watchers(manager: AgentManager) -> ChatAppState:
     return state
 
 
-def _codex_details(agent_id: str, state: AgentLifecycleState, name: str = "codex-chat") -> AgentDetails:
-    return _agent_details(name, agent_id=MngrAgentId(agent_id), state=state, agent_type="codex")
+def _codex_details(
+    agent_id: str, state: AgentLifecycleState, name: str = "codex-chat", create_time: datetime | None = None
+) -> AgentDetails:
+    return _agent_details(
+        name, agent_id=MngrAgentId(agent_id), state=state, create_time=create_time, agent_type="codex"
+    )
 
 
 def _status_of(manager: AgentManager, chat_id: str) -> ChatStatus | None:
@@ -8163,13 +8167,14 @@ def test_a_live_codex_chat_released_on_a_stale_dead_reading_gets_its_watcher_bac
 def test_only_a_live_active_codex_agent_keeps_a_watcher_nothing_reads(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
-    """A stopped codex chat, an archived codex member of a running chat, and a running claude chat (whose ``active``
-    marker says when it works) get no watcher until something reads them; the running codex chat does."""
+    """A codex chat listed stopped, an archived codex member of a running chat, and a running claude chat (whose
+    ``active`` marker says when it works) get no watcher until something reads them; the running codex chat does."""
     mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
     manager, _store, archived_id, active_id = _recorded_chat(
         broadcaster, mngr_binary=mngr_binary, archived_state="WAITING"
     )
     stopped_id, claude_id = f"agent-{uuid4().hex}", f"agent-{uuid4().hex}"
+    long_ago = datetime.now(timezone.utc) - UNSEEN_AGENT_DEAD_READING_HOLD - timedelta(seconds=1)
     for agent_id in (archived_id, active_id, stopped_id, claude_id):
         write_codex_rollout(agent_state_dir(manager._host_dir, agent_id), [_codex_rollout_line("task_started")])
     state = _state_wired_for_resident_watchers(manager)
@@ -8179,13 +8184,37 @@ def test_only_a_live_active_codex_agent_keeps_a_watcher_nothing_reads(
                 [
                     _codex_details(archived_id, AgentLifecycleState.WAITING, name=f"archived-1-Chat-1-{archived_id}"),
                     _codex_details(active_id, AgentLifecycleState.WAITING, name="Chat-1"),
-                    _codex_details(stopped_id, AgentLifecycleState.STOPPED),
+                    _codex_details(stopped_id, AgentLifecycleState.STOPPED, create_time=long_ago),
                     _agent_details("claude-chat", agent_id=MngrAgentId(claude_id)),
                 ]
             )
         )
 
         assert set(state.watchers) == {active_id}
+    finally:
+        state.shutdown()
+
+
+def test_a_new_codex_agent_read_dead_before_it_was_seen_alive_gets_its_watcher(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """A dead reading of a new agent never read alive is no evidence that it stopped (it may still be starting), so
+    the chat is watched from then on and reads working once its turn starts."""
+    agent_id = f"agent-{uuid4().hex}"
+    rollout = write_codex_rollout(tmp_path / "agents" / agent_id, [_codex_rollout_line("user_message")])
+    state = _state_wired_for_resident_watchers(agent_manager)
+    try:
+        agent_manager._handle_observe_event(
+            make_full_agent_state_event([_codex_details(agent_id, AgentLifecycleState.DONE)])
+        )
+        assert state.has_watcher(agent_id)
+
+        with rollout.open("a", encoding="utf-8") as rollout_file:
+            rollout_file.write(json.dumps(_codex_rollout_line("task_started")) + "\n")
+
+        wait_until_true(
+            lambda: _status_of(agent_manager, agent_id) is ChatStatus.WORKING, 5.0, "the chat reads working"
+        )
     finally:
         state.shutdown()
 
