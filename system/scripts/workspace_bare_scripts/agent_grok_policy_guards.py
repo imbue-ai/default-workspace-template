@@ -8,8 +8,8 @@
 ``.claude/settings.json`` runs, in its order (``PRETOOLUSE_SCRIPTS``): a shell call as claude's
 ``Bash``, any other tool under its grok name. A refusal exits 2 with the guard's reason as the JSON
 ``permissionDecisionReason`` too: grok shows the model that reason's first ~258 characters, and
-only the first line of a reason on stderr alone. An allowed
-shell call gets ``updatedInput`` with the OOM-band and git-identity prefix in front of its command.
+only the first line of a reason on stderr alone. An allowed shell call gets ``updatedInput`` with
+the OOM-band and git-identity prefix in front of its command.
 The step nudge and the open-steps reminder ride ``additionalContext``.
 
 grok discards an allowing UserPromptSubmit hook's output, so ``user-prompt-submit`` records the turn

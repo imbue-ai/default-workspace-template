@@ -74,7 +74,7 @@ _ENV_ASSIGNMENT_RE = re.compile(r"^[A-Za-z_]\w*=")
 # Tool names whose payload is a shell command: claude and codex ``Bash``, pi's
 # ``bash``, and the empty name the agy shim's synthesised payload may carry.
 _SHELL_TOOL_NAMES = frozenset({"Bash", "bash", ""})
-# claude's file tools, pi's and grok's; codex edits files through apply_patch.
+# File tools that name their target in a path field; codex edits files through apply_patch.
 _PATH_TOOL_NAMES = frozenset(
     {
         "Read",

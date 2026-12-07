@@ -32,8 +32,7 @@ input=$(cat)
 tool_name=$(echo "$input" | jq -r '.tool_name // empty')
 
 # Tools that don't count as "substantive work" -- the agent should be free
-# to read, search, and navigate without declaring steps first. claude's names,
-# then grok's read-only ones (grok's shell tools arrive here as Bash).
+# to read, search, and navigate without declaring steps first.
 case "$tool_name" in
     Read|Glob|Grep|WebFetch|WebSearch|ToolSearch|Skill|\
     TaskCreate|TaskUpdate|TaskGet|TaskList|TaskOutput|TaskStop|\
