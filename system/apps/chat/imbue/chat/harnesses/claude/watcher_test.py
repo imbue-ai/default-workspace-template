@@ -133,8 +133,7 @@ def test_get_all_events_returns_parsed_events(tmp_path: Path) -> None:
 @pytest.mark.parametrize("separator", [" ", " ", "\x85"], ids=["line-sep", "paragraph-sep", "next-line"])
 def test_a_record_holding_a_unicode_line_separator_is_read_whole(tmp_path: Path, separator: str) -> None:
     """Claude Code writes U+2028 and kin unescaped (JSON allows them in strings), so a record whose tool output holds
-    one is still a single line of the file. Its tool result must reach the transcript: without it the call reads as
-    running for the rest of the session."""
+    one is still a single line of the file, and its tool result must reach the transcript whole."""
     tool_use = {
         "type": "assistant",
         "uuid": "uuid-call",
