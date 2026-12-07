@@ -242,10 +242,9 @@ def test_every_tracker_reads_the_active_marker_mngr_writes(harness: HarnessType)
     assert build_tracker(harness).active_marker_filename == "active"
 
 
-def test_only_codexs_marker_is_polled() -> None:
-    """mngr_codex reports no activity event for a turn, so nothing but the marker says one started or ended."""
-    polled = {harness for harness in HarnessType if build_tracker(harness).is_active_marker_polled}
-    assert polled == {HarnessType.CODEX}
+def test_only_codexs_turns_go_unreported_to_observe() -> None:
+    unreported = {harness for harness in HarnessType if not build_tracker(harness).is_turn_reported_to_observe}
+    assert unreported == {HarnessType.CODEX}
 
 
 def _codex_turn_marker(kind: SpecialEventKind, turn_id: str, timestamp: str) -> dict[str, Any]:

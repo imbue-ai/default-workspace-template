@@ -34,8 +34,7 @@ class CodexActivityTracker(HarnessActivityTracker):
     # left open by a killed process is not mistaken for a live one.
     marker_filename: ClassVar[str] = PROCESS_STARTED_MARKER_FILENAME
 
-    # mngr_codex emits no activity event for a turn, so the manager has to poll the marker.
-    is_active_marker_polled: ClassVar[bool] = True
+    is_turn_reported_to_observe: ClassVar[bool] = False
 
     # ``thread/compact/start`` runs the compaction as a turn (task_started .. task_complete).
     is_compaction_run_as_turn: ClassVar[bool] = True

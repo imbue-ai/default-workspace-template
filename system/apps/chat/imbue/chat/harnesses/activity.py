@@ -68,10 +68,12 @@ class HarnessActivityTracker(ABC):
     # Filename of the turn-in-flight marker the harness's mngr plugin maintains.
     active_marker_filename: ClassVar[str] = ACTIVE_MARKER_FILENAME
 
-    # Whether the manager polls the turn-in-flight marker for changes. True for a harness whose
-    # mngr plugin reports no activity event for a turn (codex), so that ``mngr observe`` says
-    # nothing when a turn starts or ends and the marker flipping is the only sign of it.
-    is_active_marker_polled: ClassVar[bool] = False
+    # Whether the harness's mngr plugin reports an activity event for a turn, which makes
+    # ``mngr observe`` read the agent again. False for codex, where two things follow: the marker
+    # flipping is the only sign of a turn starting or ending, so the manager polls it; and a dead
+    # lifecycle can be the reading of an earlier process while a later one runs the marked turn,
+    # so the marker under a dead lifecycle is no proof of a turn cut off.
+    is_turn_reported_to_observe: ClassVar[bool] = True
 
     # Filename of the marker the harness's mngr plugin holds while the agent's context is
     # being compacted, or None when the harness writes none (its compactions show only
