@@ -60,6 +60,8 @@ class CloudConnections(ABC):
     process_started_marker_filename: ClassVar[str]
     # What the harness does when the host's env file does not set the variable at all.
     is_on_when_unset: ClassVar[bool]
+    # What the user calls the account the connectors are kept on.
+    account_name: ClassVar[str]
 
     @abstractmethod
     def list_connected(self, account_dir: Path) -> tuple[CloudConnector, ...]:

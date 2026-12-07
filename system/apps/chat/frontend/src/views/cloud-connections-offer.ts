@@ -1,9 +1,10 @@
 /**
  * The permission card's offer of the account's own cloud connections: whether
  * the backend offers them for the service a request names on this chat, and
- * taking the offer. A request names its service by a scope (a service the
- * gateway's catalog knows) or by a domain (a custom service, with the endpoint
- * of the service's own MCP server when that is what it connects).
+ * taking the offer or turning it down. A request names its service by a scope
+ * (a service the gateway's catalog knows) or by a domain (a custom service,
+ * with the endpoint of the service's own MCP server when that is what it
+ * connects).
  *
  * The first question for a (chat, service) pair kicks off a fetch and returns
  * null; when it lands the answer is cached and the card redrawn. Any answer is
@@ -11,7 +12,8 @@
  * rather than something to retry. Taking the offer restarts the chat's agent,
  * so the request runs for as long as that takes; once it succeeds the chat's
  * agent loads the connections, and every offer this page cached for the chat
- * is dropped.
+ * is dropped. Turning it down is the workspace's answer, not one chat's, so
+ * every offer the page cached is dropped and the backend makes none again.
  */
 import m from "mithril";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
@@ -21,12 +23,22 @@ export interface CloudConnectionsOffer {
   provider_name: string | null;
   /** The connector on the account taken to be for the requested service. */
   connector_name: string | null;
+  /** What the user calls the account the connectors are on (Claude, ChatGPT). */
+  account_name: string | null;
+  /** Every connector on the account, the one for the requested service first. */
+  connector_names: string[];
 }
 
 /** The service a permission request names, as the backend is asked about it. */
 export type RequestedService = { scope: string } | { domain: string; mcpEndpoint: string | null };
 
-const NO_OFFER: CloudConnectionsOffer = { is_offered: false, provider_name: null, connector_name: null };
+const NO_OFFER: CloudConnectionsOffer = {
+  is_offered: false,
+  provider_name: null,
+  connector_name: null,
+  account_name: null,
+  connector_names: [],
+};
 
 type CacheEntry = { state: "loading" } | { state: "ready"; offer: CloudConnectionsOffer };
 
@@ -62,6 +74,10 @@ async function fetchOffer(chatId: string, requested: RequestedService): Promise<
           is_offered: true,
           provider_name: body.provider_name,
           connector_name: typeof body.connector_name === "string" ? body.connector_name : null,
+          account_name: typeof body.account_name === "string" ? body.account_name : null,
+          connector_names: Array.isArray(body.connector_names)
+            ? body.connector_names.filter((name): name is string => typeof name === "string")
+            : [],
         };
       }
     }
@@ -122,6 +138,21 @@ export async function enableCloudConnections(
     return { ok: false, detail };
   } catch {
     return { ok: false, detail: "The chat app could not be reached." };
+  }
+}
+
+/** Turn the offer down for the whole workspace: the user connects services
+ *  through Imbue Studio. The page stops offering at once, whatever the backend
+ *  answers; a backend that did not hear it offers again on the next page load. */
+export async function declineCloudConnections(chatId: string): Promise<void> {
+  for (const key of [...cache.keys()]) cache.set(key, { state: "ready", offer: NO_OFFER });
+  try {
+    const response = await fetch(apiUrl(`/api/chats/${encodeURIComponent(chatId)}/cloud-connections/decline`), {
+      method: "POST",
+    });
+    if (!response.ok) console.warn(`Recording the connector choice answered HTTP ${response.status}`);
+  } catch (error) {
+    console.warn("Recording the connector choice failed", error);
   }
 }
 

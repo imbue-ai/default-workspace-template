@@ -19,6 +19,11 @@ account. Whether an agent already loads them is read off the switch and the agen
 
 Nothing is offered in a shared workspace: the connections are the account owner's, and an agent
 there takes messages from people who are not.
+
+The offer is a question the workspace asks once: a dialog ahead of the request's own review, where
+the user chooses between connecting the service through Imbue Studio and using the account's
+connectors. What they chose is kept (``ConnectorChoiceStore``), and a workspace that chose Imbue
+Studio is never offered the connectors again.
 """
 
 import re
@@ -26,12 +31,14 @@ import threading
 from collections.abc import Sequence
 from datetime import datetime
 from datetime import timezone
+from enum import auto
 from pathlib import Path
 from typing import Final
 from urllib.parse import urlsplit
 
 from loguru import logger as _loguru_logger
 from pydantic import Field
+from pydantic import PrivateAttr
 from pydantic import ValidationError
 from share_grants.agent_grants import AGENT_GRANTS_FILE
 from share_grants.agent_grants import AgentGrantsError
@@ -47,7 +54,9 @@ from imbue.chat.harnesses.cloud_connections import CloudConnectionsError
 from imbue.chat.harnesses.cloud_connections import CloudConnector
 from imbue.chat.harnesses.lanes import get_lane
 from imbue.chat.harnesses.registry import build_cloud_connections
+from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
 from imbue.mngr.utils.file_utils import atomic_write
 
@@ -58,6 +67,18 @@ CONNECTED_FILENAME: Final = ".cloud_connections.json"
 # Relative to the workspace root every supervised program runs from.
 DEFAULT_SHARE_GRANTS_PATH: Final = Path("data/.secrets/share_grants.toml")
 DEFAULT_AGENT_GRANTS_PATH: Final = AGENT_GRANTS_FILE
+# Kept beside the chat app's other state.
+CONNECTOR_CHOICE_FILENAME: Final = "cloud_connections_choice.json"
+
+
+class ConnectorChoice(UpperCaseStrEnum):
+    """What the user answered the workspace's one question with."""
+
+    # Connect services through Imbue Studio, with the permissions granted there.
+    STUDIO = auto()
+    # Use the connectors of their provider account.
+    CLOUD = auto()
+
 
 # A name this short is part of too many others to mean anything by being found in one.
 _MIN_MATCHED_NAME_LENGTH: Final = 3
@@ -75,6 +96,54 @@ class ConnectedConnectors(FrozenModel):
     """The connectors an account had connected on its provider's side when it last signed in."""
 
     connectors: tuple[CloudConnector, ...] = Field(description="The connectors, as the provider lists them")
+
+
+class RecordedConnectorChoice(FrozenModel):
+    """The connector choice as its file holds it."""
+
+    choice: ConnectorChoice = Field(description="What the user chose")
+
+
+class ConnectorChoiceStore(MutableModel):
+    """What the user chose when the workspace asked how to connect services, in one small JSON file.
+
+    ``None`` for the path keeps it in memory only. A file that cannot be read counts as no choice,
+    so the question is asked again.
+    """
+
+    path: Path | None = Field(default=None, frozen=True, description="The file, or None for memory only (tests)")
+    _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+    _choice: ConnectorChoice | None = PrivateAttr(default=None)
+
+    def model_post_init(self, context: object, /) -> None:
+        self._choice = self._load()
+
+    def _load(self) -> ConnectorChoice | None:
+        if self.path is None:
+            return None
+        try:
+            return RecordedConnectorChoice.model_validate_json(self.path.read_text()).choice
+        except FileNotFoundError:
+            return None
+        except (OSError, ValidationError) as e:
+            logger.warning("Ignored an unreadable connector choice at {}: {}", self.path, e)
+            return None
+
+    def read(self) -> ConnectorChoice | None:
+        with self._lock:
+            return self._choice
+
+    def write(self, choice: ConnectorChoice) -> None:
+        """Keep the choice; a file that cannot be written leaves it in memory until the app restarts."""
+        with self._lock:
+            self._choice = choice
+            if self.path is None:
+                return
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                atomic_write(self.path, RecordedConnectorChoice(choice=choice).model_dump_json())
+            except OSError as e:
+                logger.warning("Could not record the connector choice at {}: {}", self.path, e)
 
 
 class RequestedService(FrozenModel):
@@ -106,6 +175,16 @@ class CloudConnectionsOffer(FrozenModel):
         default=None,
         description="The connector on the account taken to be for the requested service, as the provider "
         "spells it; None when nothing is offered",
+    )
+    account_name: str | None = Field(
+        default=None,
+        description="What the user calls the account the connectors are on (Claude, ChatGPT); None when "
+        "nothing is offered",
+    )
+    connector_names: tuple[str, ...] = Field(
+        default=(),
+        description="Every connector on the account, the one for the requested service first; empty when "
+        "nothing is offered",
     )
 
 
@@ -333,7 +412,15 @@ def offer_for(
         return NO_OFFER
     if is_enabled_for(agent_info, connections):
         return NO_OFFER
-    connector_name = find_connector(requested, read_connected(account_id, home))
+    connected = read_connected(account_id, home)
+    connector_name = find_connector(requested, connected)
     if connector_name is None:
         return NO_OFFER
-    return CloudConnectionsOffer(is_offered=True, provider_name=provider_name, connector_name=connector_name)
+    other_names = tuple(connector.name for connector in connected if connector.name != connector_name)
+    return CloudConnectionsOffer(
+        is_offered=True,
+        provider_name=provider_name,
+        connector_name=connector_name,
+        account_name=connections.account_name,
+        connector_names=(connector_name, *other_names),
+    )

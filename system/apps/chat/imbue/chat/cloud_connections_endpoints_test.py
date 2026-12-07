@@ -28,6 +28,13 @@ from imbue.chat.testing import build_test_state
 
 _CHAT = "agent-00000000000000000000000000000001"
 _VISITOR = '{"owner": false, "user_id": "u-2", "email": "visitor@example.com"}'
+_NO_OFFER = {
+    "is_offered": False,
+    "provider_name": None,
+    "connector_name": None,
+    "account_name": None,
+    "connector_names": [],
+}
 _GMAIL_CATALOG = [{"scope": "google-gmail-api", "display_name": "Gmail", "permissions": []}]
 
 
@@ -127,8 +134,15 @@ def test_the_offer_is_made_for_a_scope_whose_service_the_account_has_connected(
     bridge = RecordingCloudConnectionsBridge(agents_by_chat_id={_CHAT: agent_info})
     client = _client(tmp_path, monkeypatch, bridge, [])
 
-    assert _offer(client) == {"is_offered": True, "provider_name": "Anthropic", "connector_name": "Gmail"}
-    assert _offer(client, scope="slack-api") == {"is_offered": False, "provider_name": None, "connector_name": None}
+    # The dialog names every connector on the account, the one for the requested service first.
+    assert _offer(client) == {
+        "is_offered": True,
+        "provider_name": "Anthropic",
+        "connector_name": "Gmail",
+        "account_name": "Claude",
+        "connector_names": ["Gmail", "Slack"],
+    }
+    assert _offer(client, scope="slack-api") == _NO_OFFER
 
 
 def test_the_offer_is_made_for_a_custom_service_by_its_domain_or_its_mcp_endpoint(
@@ -148,9 +162,10 @@ def test_the_offer_is_made_for_a_custom_service_by_its_domain_or_its_mcp_endpoin
     ).get_json()
     unknown = client.get(path, query_string={"domain": "api.example.com"}).get_json()
 
-    assert by_domain == {"is_offered": True, "provider_name": "Anthropic", "connector_name": "ClickUp"}
-    assert by_endpoint == {"is_offered": True, "provider_name": "Anthropic", "connector_name": "Widgets"}
-    assert unknown == {"is_offered": False, "provider_name": None, "connector_name": None}
+    assert (by_domain["is_offered"], by_domain["connector_name"]) == (True, "ClickUp")
+    assert (by_endpoint["is_offered"], by_endpoint["connector_name"]) == (True, "Widgets")
+    assert by_endpoint["connector_names"] == ["Widgets", "ClickUp"]
+    assert unknown == _NO_OFFER
     # A domain is matched as it stands: the gateway's catalog is asked about scopes alone.
     assert gateway_requests == []
 
@@ -285,7 +300,9 @@ def test_a_chat_that_started_before_the_switch_was_turned_on_is_still_offered_it
     _start(agent_info)
     host_env = agent_info.agent_state_dir.parent.parent / "env"
     host_env.write_text("ENABLE_CLAUDEAI_MCP_SERVERS=true\n")
-    switched_at = (agent_info.agent_state_dir / ClaudeCloudConnections.process_started_marker_filename).stat().st_mtime + 60
+    switched_at = (
+        agent_info.agent_state_dir / ClaudeCloudConnections.process_started_marker_filename
+    ).stat().st_mtime + 60
     os.utime(host_env, (switched_at, switched_at))
     bridge = RecordingCloudConnectionsBridge(agents_by_chat_id={_CHAT: agent_info})
     client = _client(tmp_path, monkeypatch, bridge, [])
@@ -296,3 +313,41 @@ def test_a_chat_that_started_before_the_switch_was_turned_on_is_still_offered_it
     assert response.status_code == 200, response.get_json()
     assert bridge.restarted == [_CHAT]
     assert host_env.stat().st_mtime == switched_at
+
+
+def test_turning_the_offer_down_is_kept_and_ends_the_offer_for_the_whole_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The user chose to connect services through Imbue Studio: nothing is switched, withdrawn, or restarted, and
+    no card is offered the connectors again."""
+    agent_info = _claude_agent(tmp_path, ("Gmail",))
+    bridge = RecordingCloudConnectionsBridge(agents_by_chat_id={_CHAT: agent_info})
+    gateway_requests: list[httpx.Request] = []
+    client = _client(tmp_path, monkeypatch, bridge, gateway_requests)
+    assert _offer(client)["is_offered"] is True
+    gateway_requests.clear()
+
+    response = client.post(f"/api/chats/{_CHAT}/cloud-connections/decline")
+
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json() == {"choice": "STUDIO"}
+    assert _offer(client) == _NO_OFFER
+    assert _switch(agent_info) == "ENABLE_CLAUDEAI_MCP_SERVERS=false\n"
+    assert gateway_requests == []
+    assert bridge.restarted == []
+    assert bridge.sent == []
+
+
+def test_turning_the_offer_down_is_refused_to_a_visitor_on_a_preview_and_for_an_unknown_chat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent_info = _claude_agent(tmp_path, ("Gmail",))
+    bridge = RecordingCloudConnectionsBridge(agents_by_chat_id={_CHAT: agent_info})
+    client = _client(tmp_path, monkeypatch, bridge, [])
+    path = f"/api/chats/{_CHAT}/cloud-connections/decline"
+
+    assert client.post(path, headers={IDENTITY_HEADER: _VISITOR}).status_code == 403
+    assert client.post("/api/chats/agent-unknown/cloud-connections/decline").status_code == 404
+    preview = _client(tmp_path / "preview", monkeypatch, bridge, [], is_secondary=True)
+    assert preview.post(path).status_code == 409
+    assert _offer(client)["is_offered"] is True

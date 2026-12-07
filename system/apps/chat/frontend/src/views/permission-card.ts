@@ -2,10 +2,10 @@
  * The agent permission-request card: a self-contained component that renders a
  * latchkey permission request as a human-readable card (what's being requested,
  * the agent's reason, a review button or the user's verdict, and a raw-request
- * disclosure) rather than a generic "Tool: Bash" block. A pending request for a
- * service the user's provider account already has connected also carries a
- * second button, which offers to turn those connections on instead
- * (`cloud-connections-offer.ts`).
+ * disclosure) rather than a generic "Tool: Bash" block. On a pending request for
+ * a service the user's provider account already has connected, the review
+ * button first asks whether to use those connections instead
+ * (`CloudConnectionsDialog.ts`), until the workspace has answered once.
  *
  * The card has one seam: `PermissionCard` is the live component (it parses the
  * request once and looks up the gateway catalog so a scope like `slack-api`
@@ -20,12 +20,9 @@ import type { ContractMessage } from "@minds/embed-contract";
 import { PERMISSION_RESOLUTIONS, sendToEmbedder, setEmbedderMessageHandler } from "@imbue/workspace-ui/src/embed";
 import type { ToolCall, ToolResultEvent } from "../models/Response";
 import { getEventDetailState, requestEventDetail } from "../models/Response";
-import type { CloudConnectionsOffer, RequestedService } from "./cloud-connections-offer";
-import {
-  enableCloudConnections,
-  getCloudConnectionsOffer,
-  isCloudConnectionsOfferTaken,
-} from "./cloud-connections-offer";
+import { openCloudConnectionsDialog } from "./CloudConnectionsDialog";
+import type { RequestedService } from "./cloud-connections-offer";
+import { getCloudConnectionsOffer, isCloudConnectionsOfferTaken } from "./cloud-connections-offer";
 import type { ScopeInfo } from "./latchkey-scope-info";
 import { getScopeInfo } from "./latchkey-scope-info";
 import type { PermissionResolution } from "./message-classification";
@@ -399,114 +396,6 @@ export function requestedServiceOf(details: PermissionRequestDetails | null): Re
   return null;
 }
 
-/** The offer of the account's own cloud connections, as the live component
- *  hands it to the renderer: whose account, which of its connections is taken
- *  to be for the requested service, whether the warning is showing, and the
- *  enable request's progress. */
-export interface CloudConnectionsOfferView {
-  providerName: string;
-  connectorName: string | null;
-  isOpen: boolean;
-  isBusy: boolean;
-  error: string | null;
-  onToggle: () => void;
-  onEnable: () => void;
-}
-
-/** What the offer's button in the actions row says: the connection the account
- *  already has for the requested service, by name when the backend found one. */
-function cloudOfferLabel(offer: CloudConnectionsOfferView): string {
-  return offer.connectorName !== null
-    ? `Use existing ${offer.connectorName} connection`
-    : `Use existing ${offer.providerName} connections`;
-}
-
-/** The offer's button, beside the review button: it opens the offer's detail
- *  (and closes it again), and reads as held down while the detail is open. */
-function renderCloudConnectionsOfferToggle(offer: CloudConnectionsOfferView): m.Vnode {
-  return m(
-    Button,
-    {
-      variant: "secondary",
-      pressed: offer.isOpen,
-      extra: "permission-request-cloud-offer-toggle",
-      "aria-expanded": offer.isOpen ? "true" : "false",
-      onclick(e: Event) {
-        e.preventDefault();
-        e.stopPropagation();
-        offer.onToggle();
-      },
-    },
-    cloudOfferLabel(offer),
-  );
-}
-
-/** The opened offer, under the card's actions: what it is, the warning, and the
- *  button that takes it. */
-function renderCloudConnectionsOfferDetail(offer: CloudConnectionsOfferView): m.Vnode {
-  return m(
-    "div",
-    {
-      class:
-        "permission-request-cloud-offer-detail mt-2.5 flex flex-col items-start gap-2 rounded-md border " +
-        "border-default bg-surface px-3 py-2.5",
-    },
-    [
-      m(
-        "div",
-        {
-          class:
-            "permission-request-cloud-offer-summary text-(length:--font-size-helper) leading-[1.45] text-secondary",
-        },
-        offer.connectorName !== null
-          ? `Your ${offer.providerName} account already has a ${offer.connectorName} connection. Instead of ` +
-              "answering this request, you can enable the existing connections associated with that account."
-          : "Instead of answering this request, you can enable the existing connections associated with your " +
-              `${offer.providerName} account.`,
-      ),
-      m(
-        "div",
-        {
-          class:
-            "permission-request-cloud-offer-warning flex items-start gap-1.5 " +
-            "text-(length:--font-size-helper) leading-[1.45] text-warning",
-        },
-        [
-          m.trust(icon("alert", { size: 13, className: "mt-0.5 shrink-0" })),
-          m(
-            "span",
-            "This circumvents Imbue Studio's permission guarantees: every agent in this workspace will be able to " +
-              `use every service connected on your ${offer.providerName} account, or on whichever account it ` +
-              "runs on, without the permissions you grant here. This chat restarts to apply it; other chats " +
-              "pick it up when they next restart.",
-          ),
-        ],
-      ),
-      m(
-        Button,
-        {
-          variant: "secondary",
-          extra: "permission-request-cloud-offer-enable",
-          disabled: offer.isBusy,
-          onclick(e: Event) {
-            e.preventDefault();
-            e.stopPropagation();
-            offer.onEnable();
-          },
-        },
-        offer.isBusy ? "Restarting the chat\u2026" : "Enable existing cloud connections",
-      ),
-      offer.error !== null
-        ? m(
-            "div",
-            { class: "permission-request-cloud-offer-error text-(length:--font-size-helper) text-warning" },
-            offer.error,
-          )
-        : null,
-    ],
-  );
-}
-
 /**
  * Pure renderer for the permission card, given the already-parsed request
  * `details`, the resolved gateway `scopeInfo` (or null before it lands), the
@@ -521,8 +410,7 @@ function renderCloudConnectionsOfferDetail(offer: CloudConnectionsOfferView): m.
  *   - Resolved (`resolution` non-null): a compact one-line receipt -- badge,
  *     title, and the Approved / Denied / Couldn't-complete verdict.
  *   - Pending and parsed (`details` non-null): badge, title, the agent's
- *     rationale, and a solid "Review & respond" button that opens the modal,
- *     with the offer's button beside it when there is one.
+ *     rationale, and a solid "Review & respond" button that opens the modal.
  *   - Pending and unparsed (`details` null): `hasResult` picks between the two
  *     buttonless status lines -- the result hasn't arrived yet (still
  *     waiting), or it arrived but no request id could be read from it (so the
@@ -536,7 +424,7 @@ export function renderPermissionCard(
   hasResult: boolean,
   rawOpen: boolean,
   onToggleRaw: () => void,
-  cloudOffer: CloudConnectionsOfferView | null = null,
+  onReview: (() => void) | null = null,
 ): m.Vnode {
   const title = permissionTitle(details, scopeInfo);
   const rawToggle = renderRawToggle(rawText, rawOpen, onToggleRaw);
@@ -601,25 +489,21 @@ export function renderPermissionCard(
       ]),
     ]),
     m("div", { class: "permission-request-actions mt-3 flex items-center justify-between gap-2.5" }, [
-      // The two ways to go on sit side by side, and wrap on a card too narrow for both.
-      m("div", { class: "permission-request-choices flex min-w-0 flex-wrap items-center gap-2" }, [
-        m(
-          Button,
-          {
-            variant: "primary",
-            onclick(e: Event) {
-              e.preventDefault();
-              e.stopPropagation();
-              openPermissionRequest(details.requestId);
-            },
+      m(
+        Button,
+        {
+          variant: "primary",
+          onclick(e: Event) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (onReview !== null) onReview();
+            else openPermissionRequest(details.requestId);
           },
-          "Review & respond",
-        ),
-        cloudOffer !== null ? renderCloudConnectionsOfferToggle(cloudOffer) : null,
-      ]),
+        },
+        "Review & respond",
+      ),
       rawToggle,
     ]),
-    cloudOffer !== null && cloudOffer.isOpen ? renderCloudConnectionsOfferDetail(cloudOffer) : null,
     rawBlock,
   ]);
 }
@@ -632,7 +516,9 @@ export function renderPermissionCard(
  * disclosure's open/closed state, and delegates to `renderPermissionCard`.
  * Predefined requests have a scope to resolve; file-sharing requests don't.
  * It also asks whether the backend offers the account's own cloud connections
- * for the service the request names (a scope, or a custom service's domain), and owns the offer's open state and its enable request.
+ * for the service the request names (a scope, or a custom service's domain);
+ * while it does, the review button opens the dialog that puts the choice to
+ * the user, which goes on to the request's modal when they keep to Imbue Studio.
  */
 export function PermissionCard(): m.Component<{
   toolCall: ToolCall;
@@ -643,39 +529,6 @@ export function PermissionCard(): m.Component<{
   assistantEventId: string;
 }> {
   let rawOpen = false;
-  let isOfferOpen = false;
-  let isOfferBusy = false;
-  let offerError: string | null = null;
-
-  async function takeOffer(chatId: string, requestId: string): Promise<void> {
-    isOfferBusy = true;
-    offerError = null;
-    m.redraw();
-    const outcome = await enableCloudConnections(chatId, requestId);
-    isOfferBusy = false;
-    offerError = outcome.ok ? null : outcome.detail;
-    m.redraw();
-  }
-
-  function offerView(
-    chatId: string,
-    details: PermissionRequestDetails,
-    offer: CloudConnectionsOffer,
-  ): CloudConnectionsOfferView {
-    return {
-      providerName: offer.provider_name ?? "provider",
-      connectorName: offer.connector_name,
-      isOpen: isOfferOpen,
-      isBusy: isOfferBusy,
-      error: offerError,
-      onToggle: () => {
-        isOfferOpen = !isOfferOpen;
-      },
-      onEnable: () => {
-        void takeOffer(chatId, details.requestId);
-      },
-    };
-  }
 
   return {
     view(vnode) {
@@ -731,7 +584,12 @@ export function PermissionCard(): m.Component<{
         () => {
           rawOpen = !rawOpen;
         },
-        details !== null && offer !== null ? offerView(chatId, details, offer) : null,
+        details !== null && offer !== null
+          ? () =>
+              openCloudConnectionsDialog(chatId, details.requestId, offer, () =>
+                openPermissionRequest(details.requestId),
+              )
+          : null,
       );
     },
   };

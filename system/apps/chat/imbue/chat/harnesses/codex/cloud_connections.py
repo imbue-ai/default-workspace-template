@@ -111,6 +111,7 @@ class CodexCloudConnections(CloudConnections):
     process_started_marker_filename: ClassVar[str] = PROCESS_STARTED_MARKER_FILENAME
     # codex is started with the apps off unless the variable turns them on.
     is_on_when_unset: ClassVar[bool] = False
+    account_name: ClassVar[str] = "ChatGPT"
 
     def list_connected(self, account_dir: Path) -> tuple[CloudConnector, ...]:
         # A socket of its own rather than the account's: the account's is taken, under its probe

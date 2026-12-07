@@ -80,6 +80,7 @@ class ClaudeCloudConnections(CloudConnections):
     process_started_marker_filename: ClassVar[str] = CLAUDE_PROCESS_STARTED_MARKER_FILENAME
     # Claude Code loads the connectors unless the variable turns them off.
     is_on_when_unset: ClassVar[bool] = True
+    account_name: ClassVar[str] = "Claude"
 
     # What the list is fetched over; None for httpx's own, the network. A test hands in a scripted one.
     _transport: httpx.BaseTransport | None = None

@@ -11,13 +11,20 @@ vi.mock("mithril", () => ({
 }));
 
 import {
+  declineCloudConnections,
   enableCloudConnections,
   getCloudConnectionsOffer,
   isCloudConnectionsOfferTaken,
   resetCloudConnectionsOffersForTesting,
 } from "./cloud-connections-offer";
 
-const OFFERED = { is_offered: true, provider_name: "Anthropic", connector_name: "Gmail" };
+const OFFERED = {
+  is_offered: true,
+  provider_name: "Anthropic",
+  connector_name: "Gmail",
+  account_name: "Claude",
+  connector_names: ["Gmail", "Slack"],
+};
 
 function jsonResponse(status: number, body: unknown): { ok: boolean; status: number; json: () => Promise<unknown> } {
   return { ok: status >= 200 && status < 300, status, json: async () => body };
@@ -144,5 +151,26 @@ describe("enableCloudConnections", () => {
       ok: false,
       detail: "The chat app could not be reached.",
     });
+  });
+});
+
+describe("declineCloudConnections", () => {
+  it("tells the backend and stops offering on every chat of the page, whatever the backend answers", async () => {
+    const fetchMock = vi.fn(async (_path: string, init?: { method?: string }) =>
+      init?.method === "POST" ? jsonResponse(500, { detail: "nope" }) : jsonResponse(200, OFFERED),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    getCloudConnectionsOffer("chat-1", { scope: "slack-api" });
+    getCloudConnectionsOffer("chat-2", { scope: "slack-api" });
+    await flushFetches();
+    expect(getCloudConnectionsOffer("chat-2", { scope: "slack-api" })).toEqual(OFFERED);
+
+    await declineCloudConnections("chat-1");
+
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/chats/chat-1/cloud-connections/decline", { method: "POST" });
+    expect(getCloudConnectionsOffer("chat-1", { scope: "slack-api" })).toBeNull();
+    expect(getCloudConnectionsOffer("chat-2", { scope: "slack-api" })).toBeNull();
+    vi.restoreAllMocks();
   });
 });

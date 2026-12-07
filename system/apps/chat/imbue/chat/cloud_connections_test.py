@@ -11,6 +11,9 @@ import pytest
 from imbue.chat import accounts
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.cloud_connections import CONNECTED_FILENAME
+from imbue.chat.cloud_connections import CONNECTOR_CHOICE_FILENAME
+from imbue.chat.cloud_connections import ConnectorChoice
+from imbue.chat.cloud_connections import ConnectorChoiceStore
 from imbue.chat.cloud_connections import RequestedService
 from imbue.chat.cloud_connections import find_custom_service_connector
 from imbue.chat.cloud_connections import find_service_connector
@@ -241,6 +244,7 @@ def test_the_offer_is_made_for_a_custom_service_the_agents_account_has_connected
     unnamed = offer_for(agent_info, RequestedService(), is_shared=False, home=tmp_path)
 
     assert (offer.is_offered, offer.provider_name, offer.connector_name) == (True, "Anthropic", "ClickUp")
+    assert (offer.account_name, offer.connector_names) == ("Claude", ("ClickUp", "Gmail"))
     assert not other.is_offered
     assert not unnamed.is_offered
 
@@ -311,3 +315,17 @@ def test_a_sign_in_that_left_no_subscription_credential_records_nothing() -> Non
             thread.join(timeout=10.0)
     assert read_connected(account.id) == ()
     assert not (accounts.account_dir(account.id) / CONNECTED_FILENAME).exists()
+
+
+def test_the_connector_choice_is_kept_across_restarts_and_an_unreadable_file_is_no_choice(tmp_path: Path) -> None:
+    path = tmp_path / "state" / CONNECTOR_CHOICE_FILENAME
+    store = ConnectorChoiceStore(path=path)
+    assert store.read() is None
+
+    store.write(ConnectorChoice.STUDIO)
+
+    assert store.read() == ConnectorChoice.STUDIO
+    assert ConnectorChoiceStore(path=path).read() == ConnectorChoice.STUDIO
+    path.write_text('{"choice": "something else"}')
+    assert ConnectorChoiceStore(path=path).read() is None
+    assert ConnectorChoiceStore().read() is None

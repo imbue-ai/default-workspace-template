@@ -1621,8 +1621,10 @@ service (plus `&mcp_endpoint=<url>` when the request signs in to the service's o
 `mcp` login flow). The offer is made when the chat's agent runs claude or codex, does not load its
 account's connections yet, the workspace is not shared (nobody is granted it or one of its apps,
 and no visiting agent is admitted), the request comes from the owner, and one of the account's
-connectors is taken to be for the service. The answer names that connector (`connector_name`),
-and the card's button says so ("Use existing ClickUp connection"), so the user can judge the match.
+connectors is taken to be for the service, and the user has not already chosen to connect services
+through Imbue Studio (below). The answer names that connector (`connector_name`), what the user
+calls the account (`account_name`: Claude, ChatGPT), and every connector on the account, that one
+first (`connector_names`), which is what the dialog lists.
 
 A connector is for a catalog service when it is named like it: its name contains the service's
 catalog key read as words and without a trailing `-mcp` (`google-gmail` as "google gmail"), or the
@@ -1648,17 +1650,27 @@ for a claude agent whatever its own file says: the interactive shell it is launc
 the host's file again (`~/.bashrc`) after mngr has applied the agent's. The variable must stay out
 of the agents' own files, since the codex daemon's shell reads those last.
 
-The offer is a second button beside the card's "Review & respond"; pressing it opens a panel
-under the two that says which connection the account has, warns that taking the offer circumvents
-Imbue Studio's permission guarantees, and holds the button that takes it,
-`POST /api/chats/<chat-id>/cloud-connections/enable` with the request's id. That turns the
+The offer adds nothing to the card. While it stands, the card's "Review & respond" opens a dialog
+of the chat's own first (`CloudConnectionsDialog.ts`) instead of the request's review: "Use your
+Claude connectors?", the services the account already connects to, and two options with one
+Continue button, neither chosen for the user. Closing it without answering answers nothing.
+
+- "Re-connect through Studio" (marked as recommended) is
+  `POST /api/chats/<chat-id>/cloud-connections/decline`: the choice is kept in the chat app's data
+  directory (`cloud_connections_choice.json`), no card of the workspace is offered the connectors
+  again, and the dialog goes on to the request's own review. The route answers 403 to a visitor,
+  404 for an unknown chat and 409 on a preview.
+- "Use existing Claude connectors" is
+  `POST /api/chats/<chat-id>/cloud-connections/enable` with the request's id. That turns the
 workspace's switch on (for every agent that starts from then on: new chats, restarted ones, and
 background agents, each with the connections of the account it runs on), removes the
 permission request from the gateway (`DELETE /permission-requests/<id>`, which Imbue Studio hears
 of), restarts the chat's agent, since both harnesses read the switch as they start, and sends it a
 notice saying what happened. The notice carries the permission-resolution tag with a verdict of
 its own (`cloud_connections`), so the page draws no row for it and the card reads "Cloud
-connections enabled instead". Messages queued for the agent are sent again after the notice. The
+connections enabled instead". Messages queued for the agent are sent again after the notice, and
+the choice is kept in the same file (`CLOUD`), which makes no difference to the offer: a chat that
+was running when the switch was turned on is still asked. The
 route answers 403 to a visitor and in a shared workspace, 409 for a chat that already loads the
 connections, is switching agents, or is a preview, and 500 when the switch cannot be written or
 the agent will not restart; the switch is written before the restart, so a failed restart still

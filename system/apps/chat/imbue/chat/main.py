@@ -34,6 +34,8 @@ from imbue.chat.chat_records import CHAT_RECORDS_DIRNAME
 from imbue.chat.chat_records import FileChatRecordStore
 from imbue.chat.chat_settings import ChatSettingsStore
 from imbue.chat.chat_settings import SETTINGS_FILENAME
+from imbue.chat.cloud_connections import CONNECTOR_CHOICE_FILENAME
+from imbue.chat.cloud_connections import ConnectorChoiceStore
 from imbue.chat.cloud_connections import record_connected_in_background
 from imbue.chat.config import Config
 from imbue.chat.config import load_config
@@ -228,6 +230,7 @@ def build_production_state(
         authors=authors,
         roster=RosterClient(shell=shell),
         mentions=MentionStore(root=data_dir / MENTIONS_DIRNAME),
+        connector_choice=ConnectorChoiceStore(path=data_dir / CONNECTOR_CHOICE_FILENAME),
         tray_feed=tray_feed,
         lounge=lounge,
     )

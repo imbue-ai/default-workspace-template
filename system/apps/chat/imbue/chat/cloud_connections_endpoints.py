@@ -1,5 +1,5 @@
 """HTTP endpoints for `/api/chats/<chat_id>/cloud-connections`: the permission card's offer of the account's own
-cloud connections, and taking it.
+cloud connections, taking it, and turning it down.
 
 The card asks the GET whether to make the offer for the service its request names, by the scope of
 a service the gateway's catalog knows or by the domain of a custom one (``cloud_connections.offer_for``). Taking it is the POST: the workspace's switch for its
@@ -8,6 +8,10 @@ chat's agent is restarted (an agent reads the switch only as it starts), and it 
 happened in a notice the page draws no row for. The switch is written first and stays written
 whatever follows, so a restart that fails here still takes effect on the agent's next start. Every
 other agent in the workspace gets the connections of its own account when it next starts too.
+
+The offer is put to the user once, in a dialog ahead of the request's own review. Turning it down is the other
+POST: the choice to connect services through Imbue Studio is kept (``ConnectorChoiceStore``), and no card of the
+workspace makes the offer again.
 
 Kept out of server.py like the other endpoint modules; what it needs from the router -- a chat's
 agent, restarting it, and sending it a message -- comes through the ``CloudConnectionsChatBridge``
@@ -35,6 +39,7 @@ from pydantic import Field
 from workspace_layout.identity import IDENTITY_HEADER
 
 from imbue.chat.cloud_connections import CloudConnectionsOffer
+from imbue.chat.cloud_connections import ConnectorChoice
 from imbue.chat.cloud_connections import NO_OFFER
 from imbue.chat.cloud_connections import RequestedService
 from imbue.chat.cloud_connections import is_workspace_shared
@@ -57,6 +62,7 @@ logger = _loguru_logger
 
 OFFER_ROUTE: Final[str] = "/api/chats/<chat_id>/cloud-connections"
 ENABLE_ROUTE: Final[str] = "/api/chats/<chat_id>/cloud-connections/enable"
+DECLINE_ROUTE: Final[str] = "/api/chats/<chat_id>/cloud-connections/decline"
 _SCOPE_PARAMETER: Final[str] = "scope"
 _DOMAIN_PARAMETER: Final[str] = "domain"
 _MCP_ENDPOINT_PARAMETER: Final[str] = "mcp_endpoint"
@@ -79,6 +85,12 @@ class EnableCloudConnectionsResponse(FrozenModel):
 
     is_request_withdrawn: bool = Field(description="Whether the permission request was removed from the gateway")
     is_notice_delivered: bool = Field(description="Whether the restarted agent was told what happened")
+
+
+class DeclineCloudConnectionsResponse(FrozenModel):
+    """The choice the workspace now keeps."""
+
+    choice: ConnectorChoice = Field(description="What is recorded as the user's choice")
 
 
 class CloudConnectionsBridgeMissingError(RuntimeError):
@@ -130,12 +142,16 @@ def get_offer(chat_id: str) -> Response:
 
     ``scope`` is what a request for a service the gateway's catalog knows names; ``domain`` is what a request for a
     custom service names, with ``mcp_endpoint`` when it connects the service's own MCP server. Never offered to a
-    visitor, on a secondary chat, or for a scope the gateway's catalog does not know.
+    visitor, on a secondary chat, for a scope the gateway's catalog does not know, or once the user has chosen to
+    connect services through Imbue Studio.
     """
     agent_info = _bridge().find_agent(chat_id)
     if agent_info is None:
         return _chat_not_found(chat_id)
-    if get_state().is_secondary or not is_owner_identity(request.headers.get(IDENTITY_HEADER)):
+    state = get_state()
+    if state.is_secondary or not is_owner_identity(request.headers.get(IDENTITY_HEADER)):
+        return model_response(NO_OFFER)
+    if state.connector_choice.read() == ConnectorChoice.STUDIO:
         return model_response(NO_OFFER)
     requested = _requested_service()
     if requested is None:
@@ -213,6 +229,7 @@ def enable(chat_id: str) -> Response:
     except CloudConnectionsError as e:
         logger.warning("Could not turn on the cloud connections of chat {}: {}", chat_id, e)
         return error_response("The chat's cloud connections could not be turned on.", 500)
+    get_state().connector_choice.write(ConnectorChoice.CLOUD)
     logger.info("Turned on the {} cloud connections of chat {} (agent {})", provider_name, chat_id, agent_info.name)
     is_request_withdrawn = _withdraw_permission_request(body.request_id)
     try:
@@ -230,6 +247,26 @@ def enable(chat_id: str) -> Response:
     )
 
 
+def decline_offer(chat_id: str) -> Response:
+    """POST /api/chats/{chat_id}/cloud-connections/decline -- turn the offer down, for the whole workspace.
+
+    Records that the user chose to connect services through Imbue Studio, after which no card makes the offer.
+    The permission request the offer was made on is left as it is, for the user to review. 403 for a visitor;
+    404 for an unknown chat; 409 for a secondary chat.
+    """
+    forbidden = forbid_unless_owner()
+    if forbidden is not None:
+        return forbidden
+    state = get_state()
+    if state.is_secondary:
+        return error_response("This is a preview of the chat; choose in the live chat.", 409)
+    if _bridge().find_agent(chat_id) is None:
+        return _chat_not_found(chat_id)
+    state.connector_choice.write(ConnectorChoice.STUDIO)
+    logger.info("Recorded the choice to connect services through Imbue Studio (made on chat {})", chat_id)
+    return model_response(DeclineCloudConnectionsResponse(choice=ConnectorChoice.STUDIO))
+
+
 ROUTE_TABLE: Final[RouteTable] = {
     ("GET", "/api/chats/{chat_id}/cloud-connections"): RouteModels(response_model=CloudConnectionsOffer),
     ("POST", "/api/chats/{chat_id}/cloud-connections/enable"): RouteModels(
@@ -237,13 +274,17 @@ ROUTE_TABLE: Final[RouteTable] = {
         response_model=EnableCloudConnectionsResponse,
         alternate_responses=(AlternateResponse(status=409, model=ConvergingResponse),),
     ),
+    ("POST", "/api/chats/{chat_id}/cloud-connections/decline"): RouteModels(
+        response_model=DeclineCloudConnectionsResponse
+    ),
 }
 
 
 def register_routes(application: Flask) -> None:
     """Wire the cloud-connection endpoints onto the Flask application.
 
-    The router attaches its :class:`CloudConnectionsChatBridge` to the app state before either serves a request.
+    The router attaches its :class:`CloudConnectionsChatBridge` to the app state before any serves a request.
     """
     application.add_url_rule(OFFER_ROUTE, view_func=get_offer, methods=["GET"])
     application.add_url_rule(ENABLE_ROUTE, view_func=enable, methods=["POST"])
+    application.add_url_rule(DECLINE_ROUTE, view_func=decline_offer, methods=["POST"])
