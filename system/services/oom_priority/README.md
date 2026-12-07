@@ -458,8 +458,8 @@ itself, and the System Monitor's Stop buttons apply the same rule.
   processes there, not at zero.
 - **Chats and workers**, from the chat app's listing, each whose processes run
   here, with when its chat was last engaged with (the clock the chat's memory
-  band ages on: a message, a turn starting or ending, its page coming into view,
-  or its process starting). How recently is shown so the oldest can be offered
+  band ages on: a message, a key or pointer press in its page, a turn starting
+  or ending, or its process starting). How recently is shown so the oldest can be offered
   first; it never keeps a chat off the list. One the chat app reports busy (a
   turn in flight, or a background task that will start its next one) is listed
   under CAN STOP as `with --force`, since stopping it interrupts that work. The

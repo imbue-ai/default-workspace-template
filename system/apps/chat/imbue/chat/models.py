@@ -139,8 +139,8 @@ class AgentListItem(FrozenModel):
     title: str = Field(description="The name the user sees: the ``display_name`` label, else the mngr name")
     is_main_chat: bool = Field(description="Whether the agent belongs to the workspace's main chat")
     last_engaged_at: float | None = Field(
-        description="Epoch seconds of the latest engagement with the agent's chat (a message to it, a turn starting "
-        "or ending, a page bringing it into view) or of its process starting, whichever is later; None when "
+        description="Epoch seconds of the latest engagement with the agent's chat (a message to it, a key or pointer "
+        "press in its page, a turn starting or ending) or of its process starting, whichever is later; None when "
         "neither is known"
     )
 
