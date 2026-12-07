@@ -32,13 +32,20 @@ export const IDENTITY_TRANSFORM: ViewTransform = { zoom: 1, pan: { x: 0, y: 0 } 
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 5;
 
-/** The video's box inside the stage with no zoom: fitted to the stage at its intrinsic aspect and centred. */
-export function fittedVideoRect(stage: Size, screen: Size): Rect | null {
+/** Where the fitted video sits in a stage taller than it: centred, as a workspace's Screen is, or at the top, as
+ *  a sign-in frame's is so the login page sits under the frame's header. The CSS draws it where this says
+ *  (``object-position``) and the mapping reads it from here, so the two never disagree. */
+export type VerticalAnchor = "center" | "top";
+
+/** The video's box inside the stage with no zoom: fitted to the stage at its intrinsic aspect, centred across, and
+ *  placed down the stage as the anchor says. */
+export function fittedVideoRect(stage: Size, screen: Size, anchor: VerticalAnchor = "center"): Rect | null {
   if (screen.width <= 0 || screen.height <= 0 || stage.width <= 0 || stage.height <= 0) return null;
   const scale = Math.min(stage.width / screen.width, stage.height / screen.height);
   const width = screen.width * scale;
   const height = screen.height * scale;
-  return { left: (stage.width - width) / 2, top: (stage.height - height) / 2, width, height };
+  const top = anchor === "top" ? 0 : (stage.height - height) / 2;
+  return { left: (stage.width - width) / 2, top, width, height };
 }
 
 /** A point in stage coordinates (relative to the stage's top-left) mapped onto the Screen, or null outside it. */
@@ -47,8 +54,9 @@ export function screenPointFromStagePoint(
   stage: Size,
   screen: Size,
   transform: ViewTransform = IDENTITY_TRANSFORM,
+  anchor: VerticalAnchor = "center",
 ): Point | null {
-  const fitted = fittedVideoRect(stage, screen);
+  const fitted = fittedVideoRect(stage, screen, anchor);
   if (fitted === null) return null;
   // Undo the pan and the zoom (both about the stage origin), then the letterbox fit.
   const unzoomedX = (point.x - transform.pan.x) / transform.zoom;
@@ -67,12 +75,14 @@ export function screenPointFromClient(
   stageRect: Rect,
   screen: Size,
   transform: ViewTransform = IDENTITY_TRANSFORM,
+  anchor: VerticalAnchor = "center",
 ): Point | null {
   return screenPointFromStagePoint(
     { x: clientX - stageRect.left, y: clientY - stageRect.top },
     { width: stageRect.width, height: stageRect.height },
     screen,
     transform,
+    anchor,
   );
 }
 

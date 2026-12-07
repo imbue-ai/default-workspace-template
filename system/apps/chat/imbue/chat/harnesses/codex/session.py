@@ -14,7 +14,9 @@ under the manager's own lock without any ordering between the two.
 """
 
 import threading
+import time
 from collections.abc import Callable
+from pathlib import Path
 
 from loguru import logger
 
@@ -22,8 +24,10 @@ from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.harnesses.codex.ledger import CodexMessageLedger
 from imbue.chat.harnesses.codex.live_connection import CodexLiveConnection
+from imbue.chat.harnesses.codex.model import SubscribedCodexClient
 from imbue.chat.harnesses.codex.model import codex_models_to_options
 from imbue.chat.harnesses.codex.model import get_codex_model_options_path
+from imbue.chat.harnesses.codex.model import open_subscribed_codex_client
 from imbue.chat.harnesses.codex.model import read_codex_model_options
 from imbue.chat.harnesses.codex.model import write_codex_model_options
 from imbue.chat.harnesses.interrupt import IsCompactionInFlight
@@ -46,15 +50,25 @@ class CodexHarnessSession(AgentHarnessSession):
     _connection: CodexLiveConnection | None
     _options: tuple[ModelOption, ...] | None
     _is_closed: bool
+    _open_client: Callable[[Path], SubscribedCodexClient]
+    # Why the next connection build happens; it is part of the line each successful build logs.
+    _build_reason: str
 
     @classmethod
-    def build(cls, deps: SessionDeps) -> "CodexHarnessSession":
+    def build(
+        cls,
+        deps: SessionDeps,
+        open_client: Callable[[Path], SubscribedCodexClient] = open_subscribed_codex_client,
+    ) -> "CodexHarnessSession":
+        """``open_client`` is the live connection's connect step (a test seam; production opens the daemon socket)."""
         self = cls.__new__(cls)
         self._deps = deps
         self._lock = threading.Lock()
         self._connection = None
         self._options = None
         self._is_closed = False
+        self._open_client = open_client
+        self._build_reason = "first connection"
         return self
 
     def _live_ledger(self) -> CodexMessageLedger | None:
@@ -75,6 +89,9 @@ class CodexHarnessSession(AgentHarnessSession):
         (a just-created agent still starting) the build yields no connection and this simply
         retries on the next call. The blocking connect runs under this session's own lock,
         which serializes concurrent builds for THIS agent without touching the manager's.
+
+        Each successful build logs one INFO line with why it was built and how long each step
+        took, since a send that has to rebuild waits for all of it; a live connection logs nothing.
         """
         with self._lock:
             if self._is_closed or not self._deps.is_tracked():
@@ -82,7 +99,9 @@ class CodexHarnessSession(AgentHarnessSession):
             existing = self._connection
             if existing is not None and existing.is_alive:
                 return
+            started_at = time.monotonic()
             if existing is not None:
+                self._build_reason = f"previous connection ended: {existing.end_reason or 'reader stopped'}"
                 self._connection = None
                 existing.stop()
             connection = CodexLiveConnection.build(
@@ -90,6 +109,7 @@ class CodexHarnessSession(AgentHarnessSession):
                 on_queue_snapshot=self._deps.on_queue_snapshot,
                 on_user_turn=self._deps.on_user_turn,
                 model_state_path=self._deps.model_state_path,
+                open_client=self._open_client,
             )
             if connection is None:
                 return
@@ -106,6 +126,13 @@ class CodexHarnessSession(AgentHarnessSession):
             if connection.codex_models:
                 self._options = codex_models_to_options(connection.codex_models)
                 write_codex_model_options(get_codex_model_options_path(self._deps.state_dir), connection.codex_models)
+            logger.info(
+                "codex session: built live connection for {} ({}) in {:.3f}s: {}",
+                self._deps.state_dir,
+                self._build_reason,
+                time.monotonic() - started_at,
+                connection.connect_timings.describe(),
+            )
         # Outside the lock (it re-enters the manager): a freshly (re)built connection's agent
         # shows the right dot immediately.
         self._deps.recompute_activity()
@@ -125,6 +152,8 @@ class CodexHarnessSession(AgentHarnessSession):
         with self._lock:
             connection = self._connection
             self._connection = None
+            if connection is not None:
+                self._build_reason = "daemon reported dead"
         if connection is not None:
             connection.stop()
         self._deps.clear_queue_state()

@@ -145,7 +145,7 @@ def test_the_launcher_exits_without_registering_when_the_binary_is_missing(
     reason="no writable /proc/self/oom_score_adj on this host",
 )
 def test_datalib_http_runs_in_the_agent_subprocess_band(tmp_path: Path) -> None:
-    """Guards the dark launch: datalib, and every sync step it starts, is shed before any agent or service."""
+    """A sync resumes where it stopped, so datalib, and every sync step it starts, is shed before any agent or service."""
     executable, record_dir = install_fake_datalib_http(tmp_path / "fake")
 
     result = _run_launcher(tmp_path, executable, record_dir)
