@@ -14173,6 +14173,56 @@ def test_a_turn_a_recurrence_cut_off_is_not_an_interrupted_turn_once_the_recurre
     assert snapshot.status is not ChatStatus.INTERRUPTED
 
 
+def _observe_dead_reading_of_a_new_agent(manager: AgentManager, agent_id: str) -> None:
+    """The observer's reading of an agent made just now that it has never read alive: dead, as a probe that lands
+    before the harness is up reads it."""
+    with manager._lock:
+        agent = manager._agents[agent_id]
+    manager._handle_observe_event(
+        make_agent_state_event(
+            _agent_details(
+                agent.name,
+                agent_id=MngrAgentId(agent_id),
+                state=AgentLifecycleState.DONE,
+                labels=dict(agent.labels),
+                create_time=datetime.now(timezone.utc),
+            )
+        )
+    )
+    manager._recompute_activity_state(agent_id, broadcast_on_change=False)
+
+
+def test_a_recurrences_agent_in_its_first_turn_read_dead_before_it_was_seen_alive_is_listed_working(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A routine's run polls the chat list once its call has answered started, the opening's turn in flight. A dead
+    reading of an agent the observer has never read alive is no evidence yet, so the run sees the chat working, not
+    interrupted, which would fail it."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat_mid_turn(broadcaster, tmp_path, monkeypatch, mngr)
+    try:
+        _observe_dead_reading_of_a_new_agent(chat.manager, chat.chat_id)
+        listed = {snapshot.chat_id: snapshot.status for snapshot in chat.manager.get_chat_snapshots()}
+    finally:
+        chat.manager.stop()
+
+    assert listed[chat.chat_id] is ChatStatus.WORKING
+
+
+def test_a_call_finding_its_chats_agent_in_its_first_turn_read_dead_before_it_was_seen_alive_is_refused_busy(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Busy is the chat's status: a dead reading of an agent the observer has never read alive leaves its turn
+    working, so a call that may not interrupt is refused, as for any working chat."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat_mid_turn(broadcaster, tmp_path, monkeypatch, mngr)
+    _observe_dead_reading_of_a_new_agent(chat.manager, chat.chat_id)
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call())
+
+    assert refusal.reason is RecurrenceRefusalReason.BUSY
+
+
 def test_a_recurrence_waits_for_a_send_on_its_way_to_the_previous_agent_before_it_stops_that_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
