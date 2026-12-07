@@ -919,12 +919,18 @@ def list_tracked_files(repo_root: Path) -> tuple[RepoRelativePath, ...]:
 
 def list_uncommitted_paths(repo_root: Path) -> tuple[RepoRelativePath, ...]:
     """Every path the working tree or index holds a change to that HEAD does not, untracked
-    files included (ignored ones are not)."""
+    files included (ignored ones are not).
+
+    ``core.excludesFile`` is blanked on the command line, which outranks a value set for one
+    command through ``GIT_CONFIG_*``, so an excludes file from outside the repository can never
+    take a file the user left unsaved out of this list."""
     output = _run_git(
         repo_root,
         (
             "-c",
             "core.quotePath=false",
+            "-c",
+            "core.excludesFile=",
             "status",
             "--porcelain=v1",
             "-z",

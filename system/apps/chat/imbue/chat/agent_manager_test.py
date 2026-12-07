@@ -11,6 +11,7 @@ import tomllib
 from collections.abc import Callable
 from collections.abc import Sequence
 from datetime import datetime
+from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
 from typing import Any
@@ -53,6 +54,7 @@ from imbue.chat.agent_manager import HandoffCapabilities
 from imbue.chat.agent_manager import PENDING_COMPACTION_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import ROOM_CREATE_SETTINGS
 from imbue.chat.agent_manager import UNREADABLE_CHAT_BUSY_REASON
+from imbue.chat.agent_manager import UNSEEN_AGENT_DEAD_READING_HOLD
 from imbue.chat.agent_manager import UNWATCHED_PENDING_COMPACTION_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import _AwaitedChat
 from imbue.chat.agent_manager import _FINISHED_TASK_TURN_GRACE_PASSES
@@ -259,6 +261,7 @@ def _agent_details(
     work_dir: str = "/tmp/work",
     host_id: HostId | None = None,
     provider_name: ProviderInstanceName = _PROVIDER,
+    create_time: datetime | None = None,
     agent_type: str = "claude",
 ) -> AgentDetails:
     """Build an ``AgentDetails`` with controllable identity, state, and location.
@@ -274,7 +277,7 @@ def _agent_details(
         command=CommandString(agent_type),
         work_dir=Path(work_dir),
         initial_branch=None,
-        create_time=datetime.now(timezone.utc),
+        create_time=create_time if create_time is not None else datetime.now(timezone.utc),
         start_on_boot=False,
         state=state,
         labels=labels if labels is not None else {},
@@ -9780,6 +9783,59 @@ def test_a_send_waking_an_interrupted_agent_reads_as_connecting(agent_manager: A
         assert snapshot is not None
         assert snapshot.active_agent.is_connecting
         assert snapshot.status is ChatStatus.STOPPED
+
+
+def _observe_lifecycle(
+    manager: AgentManager, agent_id: MngrAgentId, state: AgentLifecycleState, create_time: datetime
+) -> None:
+    manager._handle_observe_event(
+        make_agent_state_event(_agent_details("chat", agent_id=agent_id, state=state, create_time=create_time))
+    )
+
+
+def test_a_new_agent_read_dead_until_it_is_first_read_alive_is_never_listed_stopped(
+    agent_manager: AgentManager,
+) -> None:
+    agent_id = MngrAgentId()
+    created_at = datetime.now(timezone.utc)
+    for state in (AgentLifecycleState.STOPPED, AgentLifecycleState.DONE, AgentLifecycleState.REPLACED):
+        _observe_lifecycle(agent_manager, agent_id, state, created_at)
+        listed = agent_manager.get_agent_info_by_id(str(agent_id))
+        assert listed is not None and listed.state == "UNKNOWN"
+        assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.IDLE
+    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.WAITING, created_at)
+    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.IDLE
+
+
+def test_a_new_agent_still_read_dead_past_the_hold_is_listed_stopped(agent_manager: AgentManager) -> None:
+    agent_id = MngrAgentId()
+    created_at = datetime.now(timezone.utc) - UNSEEN_AGENT_DEAD_READING_HOLD - timedelta(seconds=1)
+    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.DONE, created_at)
+    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.STOPPED
+
+
+def test_a_new_agent_read_alive_once_is_listed_stopped_as_soon_as_it_reads_dead(agent_manager: AgentManager) -> None:
+    agent_id = MngrAgentId()
+    created_at = datetime.now(timezone.utc)
+    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.WAITING, created_at)
+    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.IDLE
+    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.STOPPED, created_at)
+    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.STOPPED
+
+
+def test_a_new_agents_first_turn_under_a_dead_reading_reads_working_until_the_hold_ends(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    agent_id = MngrAgentId()
+    _turn_in_flight(agent_manager, tmp_path, str(agent_id))
+    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.DONE, datetime.now(timezone.utc))
+    agent_manager._recompute_activity_state(str(agent_id), broadcast_on_change=False)
+    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.WORKING
+
+    # The same reading once the agent is past the hold is a process that died in its first turn.
+    long_ago = datetime.now(timezone.utc) - UNSEEN_AGENT_DEAD_READING_HOLD - timedelta(seconds=1)
+    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.DONE, long_ago)
+    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.INTERRUPTED
 
 
 def test_a_new_turn_forgets_the_interrupted_one(agent_manager: AgentManager, tmp_path: Path) -> None:
