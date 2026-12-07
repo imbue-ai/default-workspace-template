@@ -12,6 +12,14 @@ restarts.
 whatever SKILL.md says takes the place of its `--refresh`: `--open` when no
 window is open, a `mock_frame.py` command for an app still framed as a mock.
 
+## Contents
+
+- A dependency or entry-point change to an app
+- A service with no port
+- A change to the program's definition
+- After restarting the whole services agent
+- When the program does not come back
+
 ## A dependency or entry-point change to an app
 
 An app's venv is an editable install of `system/apps/<package>/`. It picks up

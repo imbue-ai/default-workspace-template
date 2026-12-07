@@ -41,8 +41,10 @@ group. Mark every browser test
 `pytest.mark.frontend`: when only the chat app's or the shell's frontend
 changed, the test gate runs just those two kinds of its tests (any other app
 runs whole). Mark a test that runs the real claude binary
-`pytest.mark.real_claude`. The chat app's and the shell's own suites skip their
-browser tests by default, and the chat app its `real_claude` tests too: run
+`pytest.mark.real_claude`, and one that runs the real codex binary
+`pytest.mark.real_codex`. The chat app's and the shell's own suites skip their
+browser tests by default, and the chat app its `real_claude` and `real_codex`
+tests too: run
 them with `-m ''` (everything) or `-m browser --no-cov` (only the browser
 tests; each suite fails a run under its coverage floor, so a partial run needs
 `--no-cov`). Naming a browser test file without `-m ''` or `-m browser`

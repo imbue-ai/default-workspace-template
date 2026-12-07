@@ -26,7 +26,13 @@ from pydantic import Field, JsonValue
 
 from auth_sandbox.environment import sandbox_identity, sign_in_environment
 from auth_sandbox.errors import MissingMaterialError, SessionError, SignInRequestError
-from auth_sandbox.interfaces import LatchkeyRunnerInterface, SignInLatchkeyInterface
+from auth_sandbox.interfaces import (
+    BrowserWindowInterface,
+    ClockInterface,
+    LatchkeyRunnerInterface,
+    SignInLatchkeyInterface,
+)
+from auth_sandbox.page_focus import start_giving_page_the_keyboard
 from auth_sandbox.primitives import (
     DEFAULT_LATCHKEY_BINARY,
     LATCHKEY_BINARY_ENV_VAR,
@@ -65,6 +71,10 @@ class SignInDependencies(FrozenModel):
     environment: Mapping[str, str] = Field(
         description="The environment the queries run under"
     )
+    browser_window: BrowserWindowInterface = Field(
+        description="The browser's window on the display, whose keyboard is moved into the page once it is there"
+    )
+    clock: ClockInterface = Field(description="The clock that wait runs on")
 
 
 # Builds the dependencies from the sandbox's paths, the ``latchkey`` to run, and the sign-in's environment.
@@ -105,6 +115,9 @@ def _sign_in(
         key,
     )
     dependencies = build_dependencies(paths, latchkey_binary, environment)
+    # The sign-in blocks until the browser closes; the keyboard is moved into the page beside it, once the window
+    # is there (``page_focus``).
+    start_giving_page_the_keyboard(dependencies.browser_window, dependencies.clock)
     return run_sign_in(
         request,
         dependencies.latchkey,
