@@ -13,8 +13,9 @@ This is the shared substrate under four service flows:
 - ``build-app`` shows a new app that is still a mock inside the labeled frame,
   around the app's own live program, through ``mock_frame.py``.
 - A hand-built page (a detached prototype, such as an HTML mock) is served by
-  ``python3 -m http.server`` and shown in the same labeled frame, as the
-  interactive-delivery reference gives it.
+  ``python3 -m http.server`` and shown in the same labeled frame, as
+  ``.agents/shared/references/apps/mock-frame.md`` ("A hand-built page")
+  gives it.
 
 The two ``update-app`` flows are the same motion: launch the service on a free
 port, with environment overrides that isolate its writable state, wait until it

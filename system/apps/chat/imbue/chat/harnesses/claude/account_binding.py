@@ -1,8 +1,10 @@
 """Claude's account binding: the `CLAUDE_CONFIG_DIR` line of the agent's env file, and the sessions filed under it."""
 
+import json
 import os
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from typing import Final
 
 from loguru import logger as _loguru_logger
@@ -12,12 +14,17 @@ from imbue.chat.harnesses.account_binding import AccountBinding
 from imbue.chat.harnesses.account_binding import DefaultCreateBinding
 from imbue.chat.harnesses.claude.session_files import claude_session_ids
 from imbue.chat.harnesses.claude.session_files import move_claude_sessions
+from imbue.mngr.utils.file_utils import atomic_write
 from imbue.mngr_claude.claude_config import auto_dismiss_claude_dialogs
 from imbue.mngr_claude.claude_config import ensure_chat_cancel_tap_keybinding
 
 logger = _loguru_logger
 
 _CONFIG_DIR_ENV_VAR: Final = "CLAUDE_CONFIG_DIR"
+
+CLEANUP_PERIOD_DAYS_KEY: Final = "cleanupPeriodDays"
+# Claude Code rejects 0 and documents a large value such as this one for long retention.
+SESSION_RETENTION_DAYS: Final = 3650
 
 # mngr's per-agent env file, sourced into the agent's tmux session on every start.
 AGENT_ENV_FILENAME: Final = "env"
@@ -43,6 +50,25 @@ class ClaudeAccountBinding(AccountBinding):
         # Same story for the meta+q interrupt chord: mngr writes it into the shared dir, so
         # a pinned agent would silently lose its native stop and fall back to a kill.
         ensure_chat_cancel_tap_keybinding(account_dir / "keybindings.json")
+
+    def ensure_account_settings(self, account_dir: Path) -> None:
+        """Keep claude from deleting the chats' session files.
+
+        Every claude that starts under the account (any chat's agent, and any bare `claude -p` a
+        skill or app runs) sweeps the account's `projects/` tree and deletes each session file it
+        has not written to in `cleanupPeriodDays` days, 30 unless set. Those files are the only
+        transcript the chat app reads, and the only thing `claude --resume` can continue, so a chat
+        idle past that period opens empty and its agent restarts with no memory of it. The key goes
+        in the account's own settings.json because that is the one file every one of those
+        processes reads: a bare `claude -p` from outside the workspace sees no project settings.
+        """
+        settings_path = account_dir / "settings.json"
+        settings = _read_settings_object(settings_path)
+        if settings is None or CLEANUP_PERIOD_DAYS_KEY in settings:
+            return
+        settings[CLEANUP_PERIOD_DAYS_KEY] = SESSION_RETENTION_DAYS
+        atomic_write(settings_path, json.dumps(settings, indent=2) + "\n")
+        logger.info("Set {} to {} in {}", CLEANUP_PERIOD_DAYS_KEY, SESSION_RETENTION_DAYS, settings_path)
 
     def create_args(self, account_dir: Path, agent_state_dir: Path) -> list[str]:
         # This export is load-bearing beyond the agent itself. mngr sources an agent's env
@@ -91,6 +117,22 @@ class ClaudeAccountBinding(AccountBinding):
                 )
         if recorded != target_account_dir:
             record_sessions_dir(target_account_dir)
+
+
+def _read_settings_object(settings_path: Path) -> dict[str, Any] | None:
+    """An account's settings.json as a dict (empty when there is none), or None when it cannot be safely rewritten."""
+    if not settings_path.exists():
+        return {}
+    try:
+        settings = json.loads(settings_path.read_text())
+    # ValueError covers both a JSONDecodeError and the UnicodeDecodeError of bytes that are not UTF-8.
+    except (OSError, ValueError) as e:
+        logger.warning("Leaving unreadable settings.json at {} alone: {}", settings_path, e)
+        return None
+    if not isinstance(settings, dict):
+        logger.warning("Leaving non-object settings.json at {} alone", settings_path)
+        return None
+    return settings
 
 
 def _rewrite_env_var(env_path: Path, key: str, value: str) -> None:

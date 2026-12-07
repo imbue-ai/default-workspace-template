@@ -91,6 +91,14 @@ describe("Strip", () => {
     expect(status.textContent).toBe("");
   });
 
+  it("says on the quiet line that a dropped picture is coming back", () => {
+    const { strip, alert, status } = build();
+    strip.update(NOBODY, "s1", false, "reconnecting", null);
+    expect(alert.hidden).toBe(true);
+    expect(status.textContent).toBe("Reconnecting to the screen");
+    expect(status.dataset.screenStreamStatus).toBe("reconnecting");
+  });
+
   it("keeps a refused verb's reason on the quiet line beside the alert", () => {
     const { strip, alert, status } = build();
     strip.update(NOBODY, "s1", false, "screencast", "the human has control");
@@ -198,6 +206,18 @@ describe("Strip as the banner (strip=off)", () => {
     expect(strip.element.classList.contains(QUIET_BANNER_CLASS)).toBe(true);
   });
 
+  it("shows that a dropped picture is coming back, the one quiet status it does not leave to the overlays", () => {
+    const { strip, alert, status } = buildBanner();
+    strip.update(NOBODY, "s1", false, "reconnecting", null);
+    expect(alert.hidden).toBe(true);
+    expect(status.hidden).toBe(false);
+    expect(status.textContent).toBe("Reconnecting to the screen");
+    expect(strip.element.classList.contains(QUIET_BANNER_CLASS)).toBe(false);
+    strip.update(NOBODY, "s1", false, "connected", null);
+    expect(status.hidden).toBe(true);
+    expect(strip.element.classList.contains(QUIET_BANNER_CLASS)).toBe(true);
+  });
+
   it("keeps a press on it from reaching the stage as input, while its buttons still answer", () => {
     const { strip, mute, retry, onRetry, onToggleAudio, reachedStage } = buildBanner();
     strip.update(NOBODY, "s1", false, "screencast", null);
@@ -244,5 +264,17 @@ describe("Strip as the banner (strip=off)", () => {
     document.body.addEventListener("mousedown", (event) => seen.push(event.type), { once: true });
     strip.element.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     expect(seen).toEqual(["mousedown"]);
+  });
+});
+
+describe("the banner's mute control in a sign-in frame", () => {
+  it("is hidden when told, and shown again when the browser refused to play with sound", () => {
+    const { strip, mute } = buildBanner();
+    strip.setMuteControlShown(false);
+    expect(mute.hidden).toBe(true);
+    strip.setMuteControlShown(true);
+    strip.setAudioEnabled(false);
+    expect(mute.hidden).toBe(false);
+    expect(mute.textContent).toBe("Unmute");
   });
 });

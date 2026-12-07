@@ -3,8 +3,6 @@ name: update-app
 description: "Use immediately whenever the user asks to update, change, fix, restyle, extend, restart, or otherwise modify an existing app or background service, before touching its code. Applies to any change to its backend or frontend logic, or to how it runs. Covers apps (a window the user can open) and background services (host-backup, share-gateway, and other supervisord programs with no window), the workspace's own critical apps (the shell, the chat, the terminal) included. For creating a brand-new app use build-app."
 metadata:
   author: imbue
-  exempt-checks: contents
-  exempt-reason: awaiting-restructure
 ---
 
 # Changing an existing app or service
@@ -121,7 +119,8 @@ contained.
 
 The preview takes whichever form is cheaper and still convincing:
 
-- a throwaway mock page, the fastest for a look-and-feel loop;
+- a throwaway mock page, the fastest for a look-and-feel loop, shown as
+  `.agents/shared/references/apps/mock-frame.md` ("A hand-built page") gives;
 - the changed app itself, booted beside the live one as the labeled
   `<name>-preview` app, when a mock page will not convince (a redesign, a
   change that touches data). Read `references/verify-against-a-copy.md` ("A
