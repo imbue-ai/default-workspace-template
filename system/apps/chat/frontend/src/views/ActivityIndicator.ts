@@ -76,9 +76,10 @@ function toolCallById(events: readonly TranscriptEvent[], toolCallId: string): T
   return null;
 }
 
-/** The in-flight tool caption, as labelled by the harness that produced the call. */
-export function labelForToolCall(tc: ToolCall): string {
-  return tc.caption_label || "Running tool…";
+/** The in-flight tool caption, as labelled by the harness that produced the call (a transcript call, or the one the
+ *  backend reports running; null when it names none). */
+export function labelForToolCall(tc: Pick<ToolCall, "caption_label"> | RunningToolCall | null): string {
+  return tc?.caption_label || "Running tool…";
 }
 
 /** The call the agent is running right now, as the backend reports it, when the held events include it. Its chip on a
@@ -129,7 +130,7 @@ export function labelForActivityState(
   if (state === "IDLE") return null;
   if (state === "THINKING") return "Thinking…";
   if (state === COMPACTING_STATE) return compactingLabel(compactionCause, hasQueuedMessages);
-  if (state === "TOOL_RUNNING") return runningCall?.caption_label || "Running tool…";
+  if (state === "TOOL_RUNNING") return labelForToolCall(runningCall);
   return null;
 }
 
