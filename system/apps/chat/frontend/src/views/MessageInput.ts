@@ -35,6 +35,7 @@ import {
 } from "../models/ComposerAttachments";
 import { createDictationDetector, openDictationMicrophone } from "../models/dictationRoot";
 import { isLongPaste, isPastedTextFileName } from "../models/pastedText";
+import { problemAfterAskingChrome } from "../models/microphoneRequest";
 import type { ComposerAttachment } from "../models/ComposerAttachments";
 import { messageTextKey, readComposerDraft, takeComposerDraftChange } from "../models/ComposerDraft";
 import { matchesKeybinding } from "../models/keybindings";
@@ -1002,7 +1003,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           applyDictationSpan();
         },
         onProblem: (problem) => {
-          dictationProblem = problem;
+          dictationProblem = problemAfterAskingChrome(problem);
           m.redraw();
         },
       },
