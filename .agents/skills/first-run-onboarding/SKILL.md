@@ -42,8 +42,8 @@ A message that holds more than the suggestion's words is "anything else".
 A scripted reply is conversation, not work:
 
 - Create no progress steps for it (no `tk create --step`) and send no notification.
-- Use no tools, except the one command path C names and the one file read path B names.
-- Send the text as written here: the same words, headings, bold and list, with nothing before or after it.
+- Use no tools, except the commands and the one file read path C names and the one file read path B names.
+- Send the text as written here, or in the file the path names: the same words, headings, bold and list, with nothing before or after it.
 - Do not mention this skill, or that the reply was prepared.
 
 ## Path A: "Describe what you want to make"
@@ -177,94 +177,7 @@ uv run --no-sync workspace-layout open getting-started
 uv run --no-sync workspace-layout place getting-started --state snapped-left
 ```
 
-Then reply with exactly this message:
-
-```
-Sure! Here is a list of some of the features in Studio:
-
-# Features of Imbue Studio
-
-## The easiest-to-use AI
-
-**Mobile, web, and desktop**: access your entire workspace from your phone or any browser
-
-**Simple secure sharing**: share any app (or your whole workspace) with anyone--without exposing yourself to cyber attackers.
-    You control who has access--no public sharing that could accidentally expose your data.
-
-**24/7 remote agents**: your AI agents and apps are always accessible
-    No more keeping your laptop open or waiting for some task to finish before you can close it
-    This lets your agents react to data and events at all hours of the day
-
-**Batteries-included**: comes pre-configured with skills, templates, apps, and everything you might need.
-    No more spending hours configuring or logging in or messing around--just get straight to work.
-
-**Self-explaining AI**: ask any question to your chat--it understands its own capabilities, and will happily explain how to do anything you want
-
-## The most powerful AI
-
-**More connectors than every other product**: if you can access the data, so can Studio
-    We include every connection method that other products enable, along with other ways of connecting that are practically guaranteed to work with *anything*
-    We believe that your data should be **yours**--and that means being able to use it however you want in Studio
-
-**Use _any_ AI provider--without being locked in**: closed, open, local, Chinese... use whatever models you want.
-    Use any subscriptions or API keys, or a mix of both, and switch whenever you want--even mid conversation!
-
-**AI tuned for *personal* software**: we've spent years honing Studio to be great at building *personal* software
-    Most AI is built for enterprises
-    We make AI work for **you**
-    We believe that AI should "just work"--no software engineering required, and no complex systems to maintain
-
-**Zero-effort AI maintenance**: your agent keeps everything working for you
-    As soon as you build your first app that you keep using, you'll find that it's a lot of work to *keep* it running--security updates, backups, crashes, etc
-    Imbue Studio takes care of all of that for you--the agent is responsible for (and capable of) keeping your apps updated and running without any effort from you
-
-**Benefit from the largest community of personal software creators**: Studio is constantly being updated and improved by everyone who uses it.
-    Join a community of people who build and share their skills, interfaces, and best practices so that everyone benefits--not just some greedy company.
-
-## The most trustworthy AI
-
-**Secure by default**: all workspaces start with **zero** access.
-    Explicitly grant only what you're comfortable with.
-    One-click authorization for exactly what you need.
-    Automatic filtering of requests to minimize private data leaks and attacks.
-    Automatic updates of workspaces and clients to fix security vulnerabilities.
-    Our goal is to default to ZDR (Zero Data Retention) providers as well (they're already available--use a properly configured OpenRouter key)
-
-**Automatic backups**: never lose your work
-    All of your data in workspaces is backed up with encrypted backups that only you can access.
-    Even if your cloud computer is nuked from orbit, you can seamlessly restore it anywhere else and keep working.
-
-**Encrypted everything**: backups, traffic, data at rest--we encrypt everything we can
-
-**Zero trust mode**: run Studio without trusting Imbue or your AI provider
-    Run either fully federated on your own enterprise's compute, or run locally on your own personal compute.
-    You don't need to trust Imbue at all--all of our code for using locally or with 3rd party clouds is open source and auditable.
-    Contact us for details on how to do this!
-
-**SOC2, HIPAA, etc**: coming soon!
-
-# Imbue makes Honest Software
-
-100% of our software is either:
-A) fully open for you (or your agent) to audit
-B) not required for you to use our product
-
-We strive to create **honest software**.
-
-We believe that you should always have full control over your technology.
-
-If you don't want to use any of our services, it is--and always will be--completely possible to use Imbue Studio without any Imbue Account at all.
-
-Our paid tiers will always be about treating your data and privacy with the utmost respect.
-
-We strive to make our free tiers very clear about what data (if any) you are contributing in exchange for that free usage.
-
-# How to learn more
-
-Feel free to ask me for more details about any of them!
-
-I've also opened the **Getting Started** app next to our chat. It has some simple ways to get started, as well as templates and apps other people built that you can get started with immediately or use as a starting point for your own apps and ideas.
-```
+Then read `references/features-reply.md` (beside this file) and reply with exactly the message in its block.
 
 If the `open` command failed, leave out the last paragraph, since nothing was opened, and do not retry it. A `place` command that failed only leaves a window where it was: say nothing about it and do not retry it.
 
