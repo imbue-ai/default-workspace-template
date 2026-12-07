@@ -100,11 +100,11 @@ if [[ "$1" == "steps" ]]; then
 fi
 exit 0
 """
-# A guard stand-in that appends its stdin to $GUARD_RECORD as one JSON line naming itself, then
-# exits with $GUARD_EXIT (default 0), writing $GUARD_STDERR to stderr.
+# A guard stand-in that appends its stdin (null when empty) to $GUARD_RECORD as one JSON line
+# naming itself, then exits with $GUARD_EXIT (default 0), writing $GUARD_STDERR to stderr.
 _RECORDING_GUARD = """#!/usr/bin/env bash
 payload=$(cat)
-printf '{"script": "%s", "payload": %s}\\n' "$(basename "$0")" "$payload" >> "$GUARD_RECORD"
+printf '{"script": "%s", "payload": %s}\\n' "$(basename "$0")" "${payload:-null}" >> "$GUARD_RECORD"
 printf '%s' "${GUARD_STDERR:-}" >&2
 exit "${GUARD_EXIT:-0}"
 """
@@ -626,6 +626,26 @@ def test_a_broken_or_missing_guard_fails_open_and_is_logged(tmp_path: Path) -> N
     log = _log(tmp_path)
     assert f"{hook.GUARD_SCRIPTS[0]} exited 1: guard crashed; failing open" in log
     assert f"{hook.GUARD_SCRIPTS[1]} exited 127" in log
+
+
+def test_a_broken_step_nudge_or_open_steps_reminder_is_logged_and_the_call_goes_ahead(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "state").mkdir()
+    (tmp_path / "state" / hook.TURN_STAMP_FILE_NAME).write_text(
+        json.dumps({"sessionId": _ROOT_SESSION})
+    )
+    run, _ = _run_beside_stand_in_guards(
+        tmp_path,
+        _shell("echo hi"),
+        guards=(hook.STEP_NUDGE_SCRIPT, hook.OPEN_STEPS_REMINDER_SCRIPT),
+        env={"GUARD_EXIT": "1", "GUARD_STDERR": "tk crashed"},
+    )
+    assert run.exit_code == 0
+    assert run.updated_input is not None and run.additional_context is None
+    log = _log(tmp_path)
+    for script in (hook.STEP_NUDGE_SCRIPT, hook.OPEN_STEPS_REMINDER_SCRIPT):
+        assert f"{script} exited 1: tk crashed; failing open" in log
 
 
 class _UnreadableStdin(io.StringIO):

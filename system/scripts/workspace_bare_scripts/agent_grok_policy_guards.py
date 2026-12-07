@@ -136,6 +136,15 @@ def run_script(
         return None
 
 
+def _note_failed_exit(
+    script: str, result: subprocess.CompletedProcess[str], context: DispatchContext
+) -> None:
+    note(
+        context.state_dir,
+        f"{script} exited {result.returncode}: {_first_line(result.stderr)}; failing open",
+    )
+
+
 def guard_payload(
     tool_name: str, tool_input: Mapping[str, object]
 ) -> dict[str, object]:
@@ -166,17 +175,19 @@ def first_refusal(payload_json: str, context: DispatchContext) -> str | None:
         if result.returncode == 2:
             return result.stderr.strip() or DEFAULT_REFUSAL
         if result.returncode != 0:
-            note(
-                context.state_dir,
-                f"{script} exited {result.returncode}: {_first_line(result.stderr)}; failing open",
-            )
+            _note_failed_exit(script, result, context)
     return None
 
 
 def step_nudge(payload_json: str, context: DispatchContext) -> str | None:
     """The require-a-step reminder for this call, or None."""
     result = run_script(STEP_NUDGE_SCRIPT, payload_json, context)
-    if result is None or result.returncode != 0 or not result.stdout.strip():
+    if result is None:
+        return None
+    if result.returncode != 0:
+        _note_failed_exit(STEP_NUDGE_SCRIPT, result, context)
+        return None
+    if not result.stdout.strip():
         return None
     try:
         text = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
@@ -209,6 +220,9 @@ def claim_open_steps_reminder(
         return None
     result = run_script(OPEN_STEPS_REMINDER_SCRIPT, "", context)
     if result is None:
+        return None
+    if result.returncode != 0:
+        _note_failed_exit(OPEN_STEPS_REMINDER_SCRIPT, result, context)
         return None
     return result.stdout.strip() or None
 
