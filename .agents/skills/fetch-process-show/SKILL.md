@@ -166,8 +166,7 @@ When the real processing method is a *metered* automated call (an LLM completion
 a paid API) -- as opposed to you doing it in-context -- follow
 `references/cost-gate.md` before scaling it, here or later in a surface: measure
 cost and runtime on the small sample, report an extrapolation to the full set,
-and scale only after a thumbs-up. It also says what a crystallize run with a
-metered step owes the user at Gate 1.
+and scale only after a thumbs-up.
 
 ## After confirmation: crystallize (background) and start surfaces (foreground)
 
@@ -189,7 +188,8 @@ script-centric **skill**):
    `.agents/shared/references/lead-proxy.md`.
    Do this *before* returning to the user. The poll does not block subsequent
    steps. Without it, Gate 1 / Gate 2 reports never reach the user and the worker
-   deadlocks waiting for approval.
+   deadlocks waiting for approval. When the pipeline has a metered step, read
+   `references/cost-gate.md` before you answer the worker's Gate 1.
 3. **Begin surfaces.** The first surface renders the *confirmed sample data*
    directly -- you do not need to wait for the crystallized pipeline to exist,
    and you must not re-implement the processing a second (cheaper) way to feed
