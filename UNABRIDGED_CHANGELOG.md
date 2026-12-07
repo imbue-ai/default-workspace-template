@@ -4,6 +4,12 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-07
+
+### system
+
+A Codex chat agent that stops to ask the user something because a skill told it to gives the reason in the user's terms. It does not name, link or quote the skill file behind the stop, which Codex's own instructions otherwise have it do.
+
 ## 2026-12-06
 
 ### .agents

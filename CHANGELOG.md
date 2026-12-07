@@ -6,6 +6,10 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed: Codex chats explain a pause a skill causes in the user's terms instead of naming, linking or quoting the `SKILL.md` behind it, which showed the user a dead link.
+
 ## [minds-v0.11.0] - 2026-12-07
 
 The workspace template released with Imbue Studio 0.11.0, the release that brings Imbue Studio to the browser. A workspace now holds its own settings, sets up its own backups and arms its own updates on the release channel it follows, and its shell serves the routes that the desktop app and the web manage it through, so both act on it the same way. A workspace's update brings its machine's doorway to the version the release names (0.1.0) before it changes anything in the workspace, and the template carries the sign-in sandbox through which the web signs a workspace in to a service that offers only a browser sign-in.
