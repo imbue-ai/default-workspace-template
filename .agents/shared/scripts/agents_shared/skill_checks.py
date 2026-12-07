@@ -440,7 +440,8 @@ def cleanup_named_paths(text: str) -> list[frozenset[str]]:
 
     Such a path is one an older release still needs and the section says when to remove, so
     it may name a file this tree no longer holds. A paragraph runs from its ``CLEANUP:`` to a
-    blank line or the next list item.
+    blank line, the next list item or a fence. A ``CLEANUP:`` inside a fenced block is a code
+    comment, not a paragraph.
     """
     lines = text.splitlines()
     headings, _ = _outline(text)
@@ -449,8 +450,14 @@ def cleanup_named_paths(text: str) -> list[frozenset[str]]:
     for start, end in zip(starts, [*starts[1:], len(lines)]):
         named: set[str] = set()
         in_cleanup = False
+        fence: str | None = None
         for line in lines[start:end]:
-            if _CLEANUP.search(line):
+            is_boundary, fence = _fence_boundary(fence, line)
+            if is_boundary:
+                in_cleanup = False
+            elif fence is not None:
+                continue
+            elif _CLEANUP.search(line):
                 in_cleanup = True
             elif not line.strip() or _LIST_ITEM.match(line):
                 in_cleanup = False
@@ -475,6 +482,19 @@ def _missing_paths(tree: SkillTree, markdown: str) -> list[str]:
     return sorted(absent - tree.ignored(absent))
 
 
+def _fence_boundary(fence: str | None, line: str) -> tuple[bool, str | None]:
+    """Whether ``line`` opens or closes a fenced block, and the open fence's marker after it."""
+    fence_match = _FENCE.match(line)
+    if fence_match is None:
+        return False, fence
+    marker, rest = fence_match.groups()
+    if fence is None:
+        return True, marker
+    if marker[0] == fence[0] and len(marker) >= len(fence) and not rest.strip():
+        return True, None
+    return False, fence
+
+
 @dataclass
 class _List:
     start: int
@@ -494,15 +514,10 @@ def _outline(text: str) -> tuple[list[tuple[int, str]], list[_List]]:
     current: _List | None = None
     fence: str | None = None
     for index, line in enumerate(text.splitlines()):
-        fence_match = _FENCE.match(line)
-        if fence_match is not None:
-            marker, rest = fence_match.groups()
-            if fence is None:
-                fence, current = marker, None
-                continue
-            if marker[0] == fence[0] and len(marker) >= len(fence) and not rest.strip():
-                fence, current = None, None
-                continue
+        is_boundary, fence = _fence_boundary(fence, line)
+        if is_boundary:
+            current = None
+            continue
         item = _LIST_ITEM.match(line)
         if item is not None:
             if current is None:
