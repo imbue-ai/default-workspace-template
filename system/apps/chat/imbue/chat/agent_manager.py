@@ -1601,6 +1601,10 @@ class AgentManager:
     # The same poller over every tracked agent's ``compacting`` marker (for the harnesses whose
     # tracker declares one): re-derives the agent's activity when the marker appears or goes.
     _compacting_marker_poller: AgentFilePoller
+    # The same poller over the ``active`` marker of every tracked agent whose tracker asks for it
+    # (``is_active_marker_polled``): re-derives the agent's activity when a turn starts or ends
+    # with nothing else to say so.
+    _active_marker_poller: AgentFilePoller
     # Per agent, the compaction this chat asked for and has not seen finish: when it asked
     # (monotonic) and why. Counts as COMPACTING for at most ``PENDING_COMPACTION_TIMEOUT_SECONDS``.
     _compaction_pending_by_agent: dict[str, tuple[float, CompactionCause]]
@@ -1872,6 +1876,11 @@ class AgentManager:
             on_file_changed=manager._on_compacting_marker_changed,
             thread_name="compacting-marker-poll",
         )
+        manager._active_marker_poller = AgentFilePoller.build(
+            list_paths=manager._list_polled_active_marker_paths,
+            on_file_changed=manager._on_active_marker_changed,
+            thread_name="active-marker-poll",
+        )
         manager._compaction_pending_by_agent = {}
         manager._compaction_cause_by_agent = {}
         manager._compaction_cause_seen_at_by_agent = {}
@@ -1996,6 +2005,7 @@ class AgentManager:
         self._accounts_index_poller.start()
         self._model_state_poller.start()
         self._compacting_marker_poller.start()
+        self._active_marker_poller.start()
         if not self._is_secondary:
             self._autocompactor.start()
         self._start_session_sweep()
@@ -2018,6 +2028,7 @@ class AgentManager:
         self._accounts_index_poller.stop()
         self._model_state_poller.stop()
         self._compacting_marker_poller.stop()
+        self._active_marker_poller.stop()
 
         self._session_sweep_stop.set()
         if self._session_sweep_thread is not None:
@@ -6514,17 +6525,22 @@ class AgentManager:
             self._chat_stream_ender(str(chat.chat_id))
 
     def _is_active_marker_present(self, agent_id: str, tracker: HarnessActivityTracker | None) -> bool:
-        """Whether the agent's turn-in-flight marker is on disk; a filesystem stat, so call it outside the lock.
+        """Whether the agent's turn-in-flight marker is on disk and names a turn its tracker still reads as
+        running; a file read that then takes the lock, so call it outside the lock.
 
-        The tracker declares which file that is; a harness that keeps no marker (codex -- its daemon
-        is the turn authority), or an agent with no tracker, reads False and the lifecycle state
-        stands alone.
+        The tracker declares which file that is; an agent with no tracker reads False and the lifecycle
+        state stands alone.
         """
-        active_marker_filename = tracker.active_marker_filename if tracker is not None else None
-        return (
-            active_marker_filename is not None
-            and (self._get_agent_state_dir(agent_id) / active_marker_filename).exists()
-        )
+        if tracker is None:
+            return False
+        try:
+            marked_turn_id = (self._get_agent_state_dir(agent_id) / tracker.active_marker_filename).read_text(
+                encoding="utf-8", errors="replace"
+            )
+        except OSError:
+            return False
+        with self._lock:
+            return tracker.is_marked_turn_open(marked_turn_id.strip())
 
     def _get_agent_state_dir(self, agent_id: str) -> Path:
         """Return the per-agent state directory under the local mngr host dir.
@@ -7031,6 +7047,21 @@ class AgentManager:
         }
 
     def _on_compacting_marker_changed(self, agent_id: str) -> None:
+        self._recompute_activity_state(agent_id, broadcast_on_change=True)
+
+    def _list_polled_active_marker_paths(self) -> dict[str, Path]:
+        with self._lock:
+            filename_by_agent = {
+                agent_id: tracker.active_marker_filename
+                for agent_id, tracker in self._activity_tracker_by_agent.items()
+                if tracker.is_active_marker_polled
+            }
+        return {
+            agent_id: self._get_agent_state_dir(agent_id) / filename
+            for agent_id, filename in filename_by_agent.items()
+        }
+
+    def _on_active_marker_changed(self, agent_id: str) -> None:
         self._recompute_activity_state(agent_id, broadcast_on_change=True)
 
     # Agent-level: compaction status (``compaction_status.py``).

@@ -138,16 +138,21 @@ one-time and `start`/`connect` never see the screen.
 The daemon must also launch as `codex --dangerously-bypass-hook-trust --enable hooks app-server`
 — hooks are a default-off feature flag, so a bare `app-server` fires none.
 
-### E7. codex — programmatic turns fire no transcript hook
-`codex_transcript_path` is written by mngr rather than derived from a hook, because a
-programmatic `turn/start` does not fire the hook that would otherwise record it.
+### E7. codex — the transcript path does not depend on a turn's hooks
+`codex_transcript_path` is written by mngr at launch as well as by its `UserPromptSubmit` hook,
+and the watcher falls back to the newest rollout when the file is missing, because a programmatic
+`turn/start` has been seen to fire no hook. 0.169 does fire it: mngr's `active` marker, which that
+hook writes, appears within 0.2 s of a turn started through the app-server.
 
-### E8. codex — `turn/started` / `turn/completed` are not emitted by 0.147
-The app-server stopped emitting those notifications; only `thread/status/changed` remains. The
-activity dot therefore follows mngr's authoritative RUNNING state via `CodexActivityTracker` (the
-same lifecycle+transcript path as claude and pi), not the ledger's turn notifications. The ledger
-stays the queue/message-lifecycle authority. Deriving the dot from the ledger's notifications is
-what stuck it on "Thinking".
+### E8. codex — the activity dot does not follow `turn/started` / `turn/completed`
+0.147 stopped emitting those notifications, leaving only `thread/status/changed`, and a dot
+derived from the ledger's notifications stuck on "Thinking". 0.169 sends both to a connection
+subscribed with `thread/resume`, for every turn, a compaction and a stopped turn included. The
+dot still does not depend on them: `CodexActivityTracker` latches the rollout's turn markers and
+reads mngr's `active` marker for a turn the rollout has not shown it (a chat nothing has read,
+streamed or sent to). It does not read the mngr lifecycle either, which the chat app learns only
+from `mngr observe`, and mngr_codex reports no activity event to wake that when a turn starts or
+ends. The ledger stays the queue/message-lifecycle authority.
 
 ### E9. Test-environment quirks (not product bugs)
 - `test_codex_agent_full_lifecycle` is functionally green end-to-end but exits non-zero locally on

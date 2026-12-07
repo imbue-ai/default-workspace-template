@@ -101,9 +101,8 @@ def read_marker_rollout_path(marker_path: Path) -> Path | None:
 def newest_rollout_under(sessions_dir: Path) -> Path | None:
     """The most-recently-modified ``rollout-*.jsonl`` under ``sessions_dir``, or None if none.
 
-    The marker file (``codex_transcript_path``) is written by codex's ``UserPromptSubmit``
-    hook, which the app-server does NOT fire on a programmatic (web/CLI) ``turn/start`` --
-    only on a turn typed into the ``--remote`` TUI. So a web-only codex agent never gets a
+    The marker file (``codex_transcript_path``) is written by mngr at launch and by its
+    ``UserPromptSubmit`` hook at each turn, so an agent whose hooks do not fire has no current
     marker and its transcript would render empty. This is the marker-free fallback: with one
     thread per daemon the live rollout is simply the newest rollout file.
     """

@@ -237,12 +237,85 @@ def test_dead_lifecycle_settles_idle_for_every_harness(harness: HarnessType) -> 
     assert dead == ActivityState.IDLE
 
 
-def test_active_marker_declarations_match_what_mngr_writes() -> None:
-    """claude/pi keep the shared `active` marker their hooks/extension flip; codex declares
-    None (mngr_codex writes no marker -- the daemon is the turn authority)."""
-    assert build_tracker(HarnessType.CLAUDE).active_marker_filename == "active"
-    assert build_tracker(HarnessType.PI_CODING).active_marker_filename == "active"
-    assert build_tracker(HarnessType.CODEX).active_marker_filename is None
+@pytest.mark.parametrize("harness", tuple(HarnessType))
+def test_every_tracker_reads_the_active_marker_mngr_writes(harness: HarnessType) -> None:
+    assert build_tracker(harness).active_marker_filename == "active"
+
+
+def test_only_codexs_marker_is_polled() -> None:
+    """mngr_codex reports no activity event for a turn, so nothing but the marker says one started or ended."""
+    polled = {harness for harness in HarnessType if build_tracker(harness).is_active_marker_polled}
+    assert polled == {HarnessType.CODEX}
+
+
+def _codex_turn_marker(kind: SpecialEventKind, turn_id: str, timestamp: str) -> dict[str, Any]:
+    return {"type": SPECIAL_EVENT_TYPE, "kind": kind.value, "turn_id": turn_id, "timestamp": timestamp}
+
+
+def test_codex_reads_a_turn_its_transcript_has_not_shown_it_from_the_active_marker() -> None:
+    """A tracker nothing has fed (a chat nobody read, streamed or sent to) follows the marker alone."""
+    tracker = build_tracker(HarnessType.CODEX)
+    assert (
+        tracker.derive(lifecycle_state="WAITING", is_active_marker_present=True, process_started_at=None)
+        == ActivityState.THINKING
+    )
+    assert (
+        tracker.derive(lifecycle_state="WAITING", is_active_marker_present=False, process_started_at=None)
+        == ActivityState.IDLE
+    )
+
+
+def test_codex_marker_names_no_open_turn_once_the_transcript_ended_it() -> None:
+    """The marker outlasts the rollout's end of the turn by up to a second; the transcript's reading stands."""
+    tracker = build_tracker(HarnessType.CODEX)
+    assert tracker.is_marked_turn_open("turn-1")
+    tracker.observe([_codex_turn_marker(SpecialEventKind.TURN_STARTED, "turn-1", "2026-07-28T00:00:00Z")])
+    assert tracker.is_marked_turn_open("turn-1")
+
+    tracker.observe([_codex_turn_marker(SpecialEventKind.TURN_COMPLETED, "turn-1", "2026-07-28T00:00:05Z")])
+    assert not tracker.is_marked_turn_open("turn-1")
+    assert tracker.is_marked_turn_open("turn-2")
+
+    tracker.observe([_codex_turn_marker(SpecialEventKind.TURN_ABORTED, "turn-2", "2026-07-28T00:00:09Z")])
+    assert not tracker.is_marked_turn_open("turn-2")
+
+
+@pytest.mark.parametrize("harness", (HarnessType.CLAUDE, HarnessType.PI_CODING))
+def test_a_marker_reads_open_whatever_the_transcript_says_where_the_marker_ends_the_turn(harness: HarnessType) -> None:
+    tracker = build_tracker(harness)
+    tracker.observe([_codex_turn_marker(SpecialEventKind.TURN_COMPLETED, "turn-1", "2026-07-28T00:00:05Z")])
+    assert tracker.is_marked_turn_open("turn-1")
+
+
+def test_codex_marker_beside_a_transcript_an_earlier_process_wrote_reads_thinking() -> None:
+    """A chat read once, whose agent then restarted and took a turn nothing fed the tracker: the cached tail is the
+    dead process's, and the marker, which the launch removed and only the new process can have written, stands."""
+    tracker = build_tracker(HarnessType.CODEX)
+    tracker.observe(
+        [
+            _codex_turn_marker(SpecialEventKind.TURN_STARTED, "turn-1", "2026-07-28T00:00:00Z"),
+            _codex_turn_marker(SpecialEventKind.TURN_COMPLETED, "turn-1", "2026-07-28T00:00:05Z"),
+        ]
+    )
+    # 2100-01-01, comfortably after the tail above.
+    restarted_at = 4102444800.0
+    assert (
+        tracker.derive(lifecycle_state="WAITING", is_active_marker_present=True, process_started_at=restarted_at)
+        == ActivityState.THINKING
+    )
+    assert (
+        tracker.derive(lifecycle_state="WAITING", is_active_marker_present=False, process_started_at=restarted_at)
+        == ActivityState.IDLE
+    )
+
+
+def test_codex_marker_left_by_a_dead_process_reads_idle() -> None:
+    """The marker outlives a process that died mid-turn until the next launch removes it."""
+    tracker = build_tracker(HarnessType.CODEX)
+    assert (
+        tracker.derive(lifecycle_state="DONE", is_active_marker_present=True, process_started_at=None)
+        == ActivityState.IDLE
+    )
 
 
 @pytest.mark.parametrize("harness", _PLACEHOLDER_HARNESSES)
