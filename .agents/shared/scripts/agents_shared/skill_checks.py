@@ -67,7 +67,7 @@ _FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+]|(\d+)[.)])\s+(?:\[[ xX]\]\s+)?(.+)$")
 _MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\(([^)]*)\)")
 _STEP_HEADING = re.compile(r"^step (\d+): ")
-_CLEANUP = re.compile(r"\bCLEANUP:")
+_CLEANUP = re.compile(r"^\s*(?:(?:[-*+]|\d+[.)])\s+)?CLEANUP:")
 _PRUNED_DIR_NAMES = frozenset({".git", ".venv", "__pycache__", "node_modules"})
 
 
@@ -439,9 +439,10 @@ def cleanup_named_paths(text: str) -> list[frozenset[str]]:
     names.
 
     Such a path is one an older release still needs and the section says when to remove, so
-    it may name a file this tree no longer holds. A paragraph runs from its ``CLEANUP:`` to a
-    blank line, the next list item or a fence. A ``CLEANUP:`` inside a fenced block is a code
-    comment, not a paragraph.
+    it may name a file this tree no longer holds. A paragraph opens with ``CLEANUP:`` (after a
+    list marker, if any) and runs to a blank line, the next list item or a fence. A
+    ``CLEANUP:`` later in a line only mentions the convention, and one inside a fenced block is
+    a code comment.
     """
     lines = text.splitlines()
     headings, _ = _outline(text)
@@ -457,7 +458,7 @@ def cleanup_named_paths(text: str) -> list[frozenset[str]]:
                 in_cleanup = False
             elif fence is not None:
                 continue
-            elif _CLEANUP.search(line):
+            elif _CLEANUP.match(line):
                 in_cleanup = True
             elif not line.strip() or _LIST_ITEM.match(line):
                 in_cleanup = False
