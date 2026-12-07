@@ -47,11 +47,10 @@ talking to and the data you have, unless the task clearly implies more. Then a s
 plan, with these data specifics:
 
 When the data comes from a service datalib supports (Slack, Linear, email,
-GitHub, Notion, chat history and more), first decide with the `datalib`
-skill's "When datalib fits" whether to fetch it through datalib's local copy
-instead of the service's API: a copy that is kept current, searched or shown
-in a page usually belongs there. Its sources sign in through the same
-connections, so the auth check below still comes first.
+GitHub, Notion and more), first decide with the `datalib` skill's "When datalib
+fits" whether to fetch it through datalib's local copy instead of the service's
+API. Its sources sign in through the same connections, so the auth check below
+still comes first.
 
 For external services, load the `connect-external-service` skill first (it routes
 you to the user's connected accounts, a new connection, an MCP server, a key on
@@ -224,7 +223,7 @@ crystallized one -- includes a clean, unprompted affordance to view each record'
 raw payload (rendered in its native format -- "view raw email" shows the rendered
 email, not HTML source) and jump to its source (e.g. "open in Gmail"). Build it in
 quietly from the confirmed sample, so the throwaway and crystallized versions
-agree; this depends on the sample carrying the raw payload + source reference.
+agree.
 **If the surface is a web view, use the `build-app` skill** -- it runs its
 own UI-mock confirmation (the data sample confirms the data *shape*, not the UI
 shape) and covers the same raw-data requirement, including rendering untrusted HTML
@@ -256,6 +255,5 @@ uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py reply \
     -m "<short note about what changed>"
 ```
 
-This keeps the crystallized skill up-to-date with the user's requirements. When
-you review crystallization gates, check that the worker incorporated the newer
-requirements.
+When you review crystallization gates, check that the worker incorporated the
+note.
