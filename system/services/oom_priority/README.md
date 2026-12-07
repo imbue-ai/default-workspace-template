@@ -459,14 +459,14 @@ itself, and the System Monitor's Stop buttons apply the same rule.
 - **Chats and workers**, from the chat app's listing, each whose processes run
   here, with when its chat was last engaged with (the clock the chat's memory
   band ages on: a message, a key or pointer press in its page, a turn starting
-  or ending, or its process starting). How recently is shown so the oldest can be offered
-  first; it never keeps a chat off the list. One the chat app reports busy (a
-  turn in flight, or a background task that will start its next one) is listed
-  under CAN STOP as `with --force`, since stopping it interrupts that work. The
-  main chat, the services agent and a room's reader are never candidates: the
-  chat app starts the main chat again as soon as it stops. Its memory is the
-  summed anonymous memory of its processes (see below), less its language
-  servers and test runs.
+  or ending, or its process starting). How recently is shown so the oldest can
+  be offered first; it never keeps a chat off the list. One the chat app reports
+  busy (a turn in flight, or a background task that will start its next one) is
+  listed under CAN STOP as `with --force`, since stopping it interrupts that
+  work. The main chat, the services agent and a room's reader are never
+  candidates: the chat app starts the main chat again as soon as it stops. Its
+  memory is the summed anonymous memory of its processes (see below), less its
+  language servers and test runs.
 - **A chat's code helpers (its language servers), and its test runs and code checks**, as rows of
   KIND `code-helpers` and `checks`, NAMEd by the chat. Code helpers are
   started again when the agent needs them, so they stop as asked; a test run or
