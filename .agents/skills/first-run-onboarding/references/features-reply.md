@@ -2,6 +2,8 @@
 
 Path C of the first-run-onboarding skill sends this reply.
 
+## Contents
+
 - The reply: the message, word for word.
 
 ## The reply
