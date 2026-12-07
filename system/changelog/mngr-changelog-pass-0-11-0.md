@@ -1,1 +1,0 @@
-Edits the `[Unreleased]` section of the root `CHANGELOG.md` ahead of the 0.11.0 release: bullets that described the same change are merged, a commit hash the mngr pin has since moved past is dropped, and each category is ordered with related changes together. Nothing in the workspace changes.

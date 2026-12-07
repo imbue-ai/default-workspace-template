@@ -1,1 +1,0 @@
-The launcher and post-launch-paths blueprints (`docs/system/blueprint/`) describe the launcher field's new send behaviour: a free-text row's text stays in the field until the shell has taken it, and a launch that failed before any app took it is asked again for up to a minute.
