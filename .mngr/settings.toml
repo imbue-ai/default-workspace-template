@@ -381,12 +381,21 @@ config_overrides.tools = { update_plan = { enabled = false }, experimental_reque
 # the image, so an agent's install needs no network.
 config_overrides.marketplaces.imbue-code-guardian = { source_type = "local", source = "/opt/agent-plugins/imbue-code-guardian" }
 config_overrides.plugins."imbue-code-guardian@imbue-code-guardian" = { enabled = true }
+# Load no plugin or skill OpenAI ships that we did not choose. Codex downloads every plugin
+# on the signed-in ChatGPT account into the agent's home and loads it as the account enables
+# it, which a per-plugin `enabled = false` does not override; only `_default` does. Those
+# skills compete with ours, and some (`visualize`) emit markup only Codex's own clients render.
+# `skills.bundled` is the set built into the binary (imagegen, skill-installer, ...).
+config_overrides.plugins._default = { enabled = false }
+config_overrides.skills = { bundled = { enabled = false } }
 # Codex-only instructions, appended to every codex agent's system prompt.
 append_system_prompt__extend = ["""# Codex-specific instructions
 
 Do NOT use your built-in `update_plan` tool, your `create_goal`/`get_goal`/`update_goal` tools, or your `request_user_input` tool. Their output and effects never reach the user's workspace chat -- a plan or goal recorded there is invisible to the user, and a `request_user_input` prompt blocks on a terminal nobody is watching (and submits empty answers when it times out). Track every plan and step with `tk` step records, and when you need something from the user, write it as an ordinary chat message and stop -- their reply comes back as your next turn.
 
-Run every shell command as its own `exec_command`. Do NOT start a long-lived interactive shell and feed commands into its stdin: commands delivered that way bypass this workspace's command guards, so a mistake they would have caught reaches the repo instead."""]
+Run every shell command as its own `exec_command`. Do NOT start a long-lived interactive shell and feed commands into its stdin: commands delivered that way bypass this workspace's command guards, so a mistake they would have caught reaches the repo instead.
+
+When a workspace check refuses (a dirty tree, a test gate), do what its message says: commit the user's unsaved files too, in a commit of their own, and never hide a change from git through git config, ignore files or environment variables. Only the user's reply to the approval question you asked approves a `final-creation` gate: never relay an earlier approval, or a message about something else, to a worker as a yes, and never tell a worker the user approved when they did not."""]
 
 # the "pi-coding" agent type -- Pi coding CLI as a peer harness (short alias `pi`).
 # Registered by the imbue-mngr-pi-coding plugin; the pi binary is baked
@@ -1796,13 +1805,11 @@ append_system_prompt__extend = ["You are an automation agent for this workspace.
 # The stop hook stays enabled (REVIEWER_STOP_HOOK_ENABLE=1) for a single
 # purpose: its uncommitted-changes gate, which keeps a worker from ending a
 # turn with uncommitted work (that work is silently lost when the branch is
-# merged back). The review gates are turned OFF -- REVIEWER_AUTOFIX_ENABLE=0
-# and REVIEWER_VERIFY_ARCHITECTURE_ENABLE=0 -- because the worker skills already
-# prompt for /autofix and the architecture gate at the single right moment (the
-# hardening pass), and having the hook re-demand them on every commit fought
-# that. Clearing the flags only stops the hook from gating on them; the worker
-# still runs both commands by hand (the autofix / verify-architecture skills
-# don't read these flags -- only the stop hook's gate checker does).
+# merged back). The hook's review gates are off (REVIEWER_AUTOFIX_ENABLE=0,
+# REVIEWER_VERIFY_ARCHITECTURE_ENABLE=0, REVIEWER_VERIFY_CONVERSATION_ENABLE=0):
+# a worker's own gate is the test gate in
+# .agents/shared/references/review-gates.md, which its guide runs before it
+# reports done.
 # REVIEWER_CI_ENABLE=0: repos created from this template are isolated units --
 # the stop hook must never auto-create PRs or push to origin (the repo-level
 # .reviewer/settings.json likewise disables ci + stop_hook.fetch_and_merge).
@@ -1813,7 +1820,8 @@ append_system_prompt__extend = ["You are an automation agent for this workspace.
 #
 # The worker's Claude plugins need no install: .claude/settings.json declares
 # them from local marketplaces under /opt/agent-plugins, which claude loads in
-# place, so a worker's first session has /autofix and /verify-architecture.
+# place, so a worker's first session already has code-guardian's stop hook (the
+# uncommitted-changes gate above).
 [create_templates.worker]
 transfer = "git-worktree"
 extra_window__extend = ["reviewer_settings='system/scripts/create_reviewer_settings.sh $REVIEWER_AUTOFIX_ENABLE $REVIEWER_CI_ENABLE $REVIEWER_VERIFY_CONVERSATION_ENABLE $REVIEWER_AUTOFIX_MINOR $REVIEWER_VERIFY_ARCHITECTURE_ENABLE $REVIEWER_STOP_HOOK_ENABLE'"]

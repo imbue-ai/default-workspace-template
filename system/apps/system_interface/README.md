@@ -34,8 +34,8 @@ format. In brief:
 - A **placement** is where one client keeps one window: its frame in fractions
   of the backdrop, whether it is snapped, maximized, or fullscreen, whether it is
   minimized, whether it is pulled out into a desktop window of the Imbue Studio app's
-  own; the order is the stack. A **client** is one browser context,
-  identified by a stored id, with an active desktop. Truth is shared,
+  own; the order is the stack. A **client** is one person's view of the
+  workspace in one browser, with an active desktop. Truth is shared,
   arrangement is scoped.
 - A **shortcut** is an icon on a desktop's backdrop that runs one app's launch
   path, in `focus` mode (raise the app's most recent window, opening one only
@@ -70,8 +70,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   windows (`/api/desktops/<id>/windows`, `.../windows/<window>/close|location`),
   placements (`/api/placements/<desktop>`), wallpapers (`/api/wallpapers`,
   `/wallpapers/<kind>/<name>`), the per-app Stop, Start, and Quit
-  (`/api/apps/<name>/stop|start|quit`), clients (`/api/clients`, and the arrival
-  `/api/clients/<client>/arrive` a page posts first), client activity
+  (`/api/apps/<name>/stop|start|quit`), clients (`/api/clients`, the arrival
+  `/api/browsers/<browser>/arrive` a page posts first, and
+  `/api/browsers/<browser>/client`, which a page whose arrival failed asks
+  which client it is), client activity
   (`/api/client-activity`), the inventory (`/api/inventory`), each client's
   pinned-entry presentation
   (`/api/clients/<client>/entries/<app>`), what a client's phone shows
@@ -114,7 +116,11 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   handed at create (`initial_data`, read from `workspace_initial_data`); a
   client calls a route only for an operation named there. The
   rest are who the workspace is shared with and which of its apps can be
-  shared (`sharing`, `sharing/grants`), the profile snapshot and the user's
+  shared (`sharing`, `sharing/grants`; the read names a `grants_revision`, and
+  a save that names the one it was built on as `expected_revision` is refused
+  with `409 GRANTS_MOVED` and the grants as they now stand when another writer
+  has changed them since, so that one client's save cannot undo another's),
+  the profile snapshot and the user's
   timezone (`profile`, `timezone`), the backups (`backups`, which answers where
   they go, how the workspace's own setup of them stands, how the backup runs
   stand and how often they run;
@@ -278,8 +284,8 @@ shell only writes them; what reads them is each reader's own business.
   stays removed. The same pass drops the shortcuts of an app no registry row
   names (an app a release retired, whose row the update removed), and takes
   those shortcuts off the record so they are offered again if it comes back.
-  A client record holds the client's active desktop, when it was last seen,
-  and the user it last arrived as;
+  A client is one person's view in one browser: its record holds its active
+  desktop, when it was last seen, and whose it is;
   clients unseen for a while are pruned with their placement files.
   `users.json` holds the desktop made for each visiting user (see "Who is
   here").
@@ -555,7 +561,8 @@ and an answer under the current version is cached by the page for good (one
 under an older version, or none, is the same bytes uncached).
 
 The same header decides where a page lands. A shell page posts its arrival
-(`POST /api/clients/<client_id>/arrive`) before it reads the inventory
+(`POST /api/browsers/<browser_id>/arrive`, which also answers which client the
+page is: one per person in a browser) before it reads the inventory
 (`GET /api/inventory`: the desktops, the apps, and the clients in one answer,
 so the seeded desktop is in it). The
 owner, and any request without a user id, land on the client's recorded
@@ -566,8 +573,8 @@ display name, else the email's local part, else `Guest`, made unique; the
 profile is resolved before the arrival takes the state lock), seeded from the
 first desktop: its shortcuts, its wallpaper, and a new window at the path of
 each window open there. It is remembered in `users.json`, every later client
-of that user lands on it, a returning client keeps the desktop it was on (when
-it last arrived as that same user), and if it has been deleted, or the
+of that user lands on it, a returning client keeps the desktop it was on, and
+if it has been deleted, or the
 desktop under its id is no longer theirs (a desktop the owner makes later can
 take a deleted one's id), the next arrival seeds another and says so. Every
 desktop stays shared and reachable from everyone's launcher; there is no
@@ -755,7 +762,14 @@ the page rather than opening a new one (this client's view alone when the
 window is independent), and a text whose encoded GET path would pass the
 window path bound is disabled with its reason. One row is always
 highlighted; the arrows move it, hovering moves it, Enter or a click runs it,
-and a run closes the menu and clears the field. A framed page starts a chat
+and a run closes the menu and clears the field. A free-text row's text stays
+in the field, read-only beside a spinner, until the shell has taken it: a
+launch that failed before any app took it (no answer, a gateway's bare `502`,
+`503` or `504`, or the shell's `502` for an app that refused the connection,
+could not be woken, or answered `503`) is asked again for up to a minute, as a
+workspace that was just started draws its desktop before every app is ready,
+and after any other failure, or that minute, the toast says why and the text
+is still there to send again. A framed page starts a chat
 without naming the chat app through `shell:start-with-text`, which the shell
 answers by running the primary free-text row (the Getting Started app's
 intents and templates use it), and drafts a text into the chat on screen
