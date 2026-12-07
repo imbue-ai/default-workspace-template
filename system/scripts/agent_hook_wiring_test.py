@@ -203,7 +203,8 @@ def test_a_wired_grok_dispatcher_does_not_refuse_from_a_work_dir_with_a_space(
 
 
 def test_every_grok_hook_carries_a_timeout_in_seconds() -> None:
-    """A handler without one gets grok's 5-second default and fails open when it runs out."""
+    """A handler without one gets grok's default, `_GROK_DEFAULT_TIMEOUT_SECONDS`, and fails open
+    when it runs out."""
     grok = json.loads(_GROK_HOOKS.read_text())
     for event, handler in _handlers(grok):
         timeout = handler.get("timeout")
