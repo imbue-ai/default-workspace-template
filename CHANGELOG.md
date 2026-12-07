@@ -68,6 +68,8 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: The pinned `imbue-common` no longer installs `boto3`, `sentry-sdk` or `cryptography`.
 - Changed: An invalid user id or participant key raises the SDK's `InvalidIdentityValueError` (re-exported from `workspace_layout.errors`) instead of `InvalidLayoutValueError`.
 - Changed: `app-manifest select-tests` no longer has a user app's test run do the shared `system/` npm install and build.
+- Changed: The `datalib` skill is no longer dark-launched: agents use it by default for the user's history in a supported service and for apps over such data, and report datalib problems through Imbue Studio's built-in problem report without the user's data.
+- Changed: `lead-proxy.md`: only the user's reply to a `final-creation` gate's question approves it; an earlier go-ahead or unrelated message is never relayed as a yes.
 
 ### Removed
 
@@ -98,6 +100,9 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Fixed: `tk ls`, `tk list`, `tk edit` and `tk query` no longer fail with `Unknown command`: the build and the `ensure_tk_on_path.sh` SessionStart hook now put tk's plugins on PATH, repairing existing workspaces too.
 - Fixed: The `datalib` skill, its install script and the Datalib launcher use `/home/user` instead of `$HOME`, so an agent shell (`HOME=/root`) no longer writes configs the Datalib app can't read or installs a second copy of the binaries.
 - Fixed: `render_grants` quotes per-app scope names outside ASCII letters, digits, `-` and `_`, which used to produce an invalid grants file.
+- Fixed: The worker launcher's dirty-tree check and `app-manifest select-tests` no longer miss uncommitted files hidden by excludes or untracked-file settings from outside the repository; their refusals say to commit the user's unsaved files too, never hide them.
+- Fixed: A message typed into the launcher field is no longer lost when its send fails: the text stays until the shell takes it, and a send no app took (such as a 502 just after the machine starts) is retried for up to a minute.
+- Fixed: A chat whose agent is still starting no longer reads stopped, so it isn't offered "Restart chat", its first turn isn't marked stopped, and a skill routine run in it no longer fails with "The agent stopped before it finished."
 
 ### Security
 
