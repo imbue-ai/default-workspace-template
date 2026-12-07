@@ -64,11 +64,11 @@ class HarnessActivityTracker(ABC):
     # mngr_codex -> codex_process_started, mngr_pi_coding -> pi_process_started).
     marker_filename: ClassVar[str]
 
-    # Filename of the turn-in-flight marker the harness's mngr plugin maintains,
-    # or None when the harness has no such file. ``None`` is a real declaration
-    # ("mngr writes no marker for this harness -- its daemon is the turn
-    # authority"), not an escape hatch: codex overrides it, claude/pi keep the
-    # shared ``active`` marker their hooks/extension flip.
+    # Filename of the turn-in-flight marker the tracker reads from the agent's state
+    # dir, or None when it reads none. ``None`` is a real declaration ("this
+    # tracker takes the turn from its transcript alone"), not an escape hatch:
+    # codex overrides it, claude/pi keep the shared ``active`` marker their
+    # hooks/extension flip.
     active_marker_filename: ClassVar[str | None] = ACTIVE_MARKER_FILENAME
 
     # Filename of the marker the harness's mngr plugin holds while the agent's context is

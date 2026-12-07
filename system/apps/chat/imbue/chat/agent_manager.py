@@ -6527,8 +6527,8 @@ class AgentManager:
     def _is_active_marker_present(self, agent_id: str, tracker: HarnessActivityTracker | None) -> bool:
         """Whether the agent's turn-in-flight marker is on disk; a filesystem stat, so call it outside the lock.
 
-        The tracker declares which file that is; a harness that keeps no marker (codex -- its daemon
-        is the turn authority), or an agent with no tracker, reads False and the lifecycle state
+        The tracker declares which file that is; a tracker that reads no marker (codex's, which takes
+        the turn from its rollout), or an agent with no tracker, reads False and the lifecycle state
         stands alone.
         """
         active_marker_filename = tracker.active_marker_filename if tracker is not None else None
