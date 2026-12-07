@@ -17559,6 +17559,31 @@ def test_the_idle_recurring_chats_are_the_keyed_chats_whose_status_the_chat_list
     assert manager.list_idle_recurring_chat_ids() == [idle]
 
 
+def test_a_recurring_chat_back_up_after_a_turn_was_cut_off_is_interrupted_not_idle(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its agent is up and idle again, but the chat list reads it ``interrupted`` until a message reaches it, and the
+    idle recurring chats are the ones the chat list reports as idle."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    pointer_store = InMemoryRecurringChatsStore(
+        recurring_chats=RecurringChatsFile(chats={RecurringChatKey("routine:r0"): _keyed_entry(chat_id)})
+    )
+    manager = AgentManager.build(broadcaster, chat_files_root=tmp_path / "chats", recurring_chats_store=pointer_store)
+    try:
+        state_dir = _turn_in_flight(manager, tmp_path, chat_id)
+        _set_lifecycle(manager, "DONE", chat_id)
+        (state_dir / "active").unlink()
+        _set_lifecycle(manager, "WAITING", chat_id)
+        status = _shown_status(manager, chat_id)
+        idle_recurring_chat_ids = manager.list_idle_recurring_chat_ids()
+    finally:
+        manager.stop()
+
+    assert status is ChatStatus.INTERRUPTED
+    assert idle_recurring_chat_ids == []
+
+
 def test_the_manager_gives_its_prioritizer_the_idle_recurring_chats(broadcaster: WebSocketBroadcaster) -> None:
     """The prioritizer reads the idle recurring chats from the manager on each pass. Its pass reads pids from the
     workspace's registry and writes ``/proc``, so the wiring is pinned rather than run."""
