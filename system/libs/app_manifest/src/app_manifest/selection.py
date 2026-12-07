@@ -1275,8 +1275,9 @@ def _refuse_uncommitted_changes(repo_root: Path) -> None:
     uncommitted = list_uncommitted_paths(repo_root)
     if uncommitted:
         raise SuiteSelectionError(
-            "the working tree has changes the diff does not include; commit them, or remove "
-            "any that are not part of the change, then run select-tests again: " + ", ".join(uncommitted)
+            "the working tree has changes the diff does not include; commit them, then run "
+            "select-tests again. Files the user left unsaved are committed too, unchanged and in a "
+            "commit of their own; never hide a change from git to get past this: " + ", ".join(uncommitted)
         )
 
 

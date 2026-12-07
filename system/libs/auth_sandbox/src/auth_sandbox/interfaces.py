@@ -50,7 +50,8 @@ class LatchkeyRunnerInterface(MutableModel, ABC):
 
 
 class ClockInterface(MutableModel, ABC):
-    """The wall clock the claim watcher reads the claim's end against, and its pause between polls."""
+    """The wall clock and the pause between polls: the claim watcher reads the claim's end against it, and the
+    sign-in program waits on it for the browser's window (``page_focus``)."""
 
     @abstractmethod
     def now(self) -> float:
@@ -59,6 +60,26 @@ class ClockInterface(MutableModel, ABC):
     @abstractmethod
     def pause(self, seconds: float) -> None:
         """Wait about ``seconds``."""
+
+
+class BrowserWindowInterface(MutableModel, ABC):
+    """The sign-in browser's window on the Screen's display, reached with the display's own tools."""
+
+    @abstractmethod
+    def is_shown(self) -> bool:
+        """Whether a browser window is on the display.
+
+        Raises:
+            BrowserWindowError: when the display cannot be asked.
+        """
+
+    @abstractmethod
+    def move_keyboard_into_page(self) -> None:
+        """Move Chromium's keyboard focus from its omnibox into the page (``page_focus``).
+
+        Raises:
+            BrowserWindowError: when the key could not be sent.
+        """
 
 
 class ScreenProbeInterface(MutableModel, ABC):
