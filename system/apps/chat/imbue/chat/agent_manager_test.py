@@ -14097,6 +14097,48 @@ def test_a_recurrence_that_may_interrupt_replaces_a_working_chat_and_says_so(
     assert mngr.lines()[0] == f"stop {_DIGEST_CHAT_NAME}"
 
 
+def _read_lifecycle_of(manager: AgentManager, agent_id: str, state: str) -> None:
+    """The observe stream's next reading of an agent's lifecycle, its name and labels kept."""
+    with manager._lock:
+        agent = manager._agents[agent_id]
+        manager._agents[agent_id] = agent.model_copy_update(to_update(agent.field_ref().state, state))
+    manager._recompute_activity_state(agent_id, broadcast_on_change=False)
+
+
+def test_a_turn_a_recurrence_cut_off_leaves_its_chat_stopped_not_interrupted_when_the_recurrence_is_undone(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A call that may interrupt stops the previous agent mid-turn, and that agent's process reads as gone with its
+    turn unfinished while the chat switches. The chat app stopped it, so when the create fails and the chat stays on
+    that agent, the chat reads stopped, not as a turn that crashed."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    state_dir = chat.manager._get_agent_state_dir(chat.chat_id)
+    state_dir.mkdir(parents=True)
+    chat.manager._ensure_activity_tracking(chat.chat_id)
+    chat.manager.update_session_events(
+        chat.chat_id, [{"type": "user_message", "timestamp": "2026-11-30T09:00:00Z", "content": "go"}]
+    )
+    (state_dir / "active").touch()
+    _read_lifecycle_of(chat.manager, chat.chat_id, "RUNNING")
+    status_before = _shown_status(chat.manager, chat.chat_id)
+    mngr.hold("create", "create ")
+    mngr.refuse("create", "create ")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call(interrupt=True))
+    try:
+        _wait_until_logged(mngr, "create ")
+        _read_lifecycle_of(chat.manager, chat.chat_id, "DONE")
+        mngr.release("create")
+        _failed(answer.result(timeout=30))
+        status_after = _shown_status(chat.manager, chat.chat_id)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert status_before is ChatStatus.WORKING
+    assert status_after is ChatStatus.STOPPED
+
+
 def test_a_recurrence_waits_for_a_send_on_its_way_to_the_previous_agent_before_it_stops_that_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
