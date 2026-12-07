@@ -2334,6 +2334,17 @@ in place, and only final words reach the saved draft. The box is read-only while
 listening; Enter or Send finishes the words first and then sends; Escape drops
 the words that are not yet final.
 
+Imbue Studio in a browser frames a workspace someone else shared with the user
+without the microphone, since the browser would let one Allow given to Studio
+reach every workspace it shows, and says so with its capabilities
+(`grantsMicrophoneOnRequest` in `minds:embedder-capabilities`, which reaches a
+page in the shell's handshake). Under such a chrome a dictation that finds its
+frame without the microphone asks the chrome for it (`minds:request-microphone`,
+`frontend/src/models/microphoneRequest.ts`) and says Imbue Studio asks first,
+instead of saying the page cannot listen here. Studio asks in its own prompt: on
+Allow it loads the workspace again with the microphone, and on a refusal a
+later press asks again.
+
 The speech model's load and dictation are two things. The model is the page's:
 one managed load, kept in step across the workspace's pages by the worker that
 holds the model. Dictation is the composer's, needs the model loaded, and loads

@@ -1,0 +1,1 @@
+- The shell's handshake tells each page whether the Imbue Studio chrome said it held the microphone back from the workspace's frame and asks the user for it when a page asks (`grantsMicrophoneOnRequest`, embed contract version 21), which Imbue Studio in a browser says for a workspace someone else shared with you. The chat app's dictation reads it.
