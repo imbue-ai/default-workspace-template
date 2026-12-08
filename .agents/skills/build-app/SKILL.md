@@ -159,9 +159,10 @@ in the frame already says that.
 
 Feedback arrives as a chat message ("Request changes" only brings the chat
 forward). Before you act on it, read
-`.agents/shared/references/apps/after-a-sketch.md`, which decides between two
-outcomes: step 5, with the user's changes built into the real app, or another
-sketch round. The button, or saying so, always means step 5.
+`.agents/shared/references/apps/after-a-sketch.md`, which decides what comes
+next: step 5, with the user's changes built into the real app; another sketch
+round; or, for a reply that asks for neither, an answer and one question
+whether to build it for real. The button, or saying so, always means step 5.
 
 For another round, first close the sketch's window, so the user never sees it
 half-way through a change:
@@ -182,9 +183,9 @@ shape.
 
 ## Step 5: Take the sketch down and build the real app
 
-You are here on the button, an explicit yes, or a reaction that is not one
-of `after-a-sketch.md`'s three exceptions; in that last case say its line,
-and build the reaction's changes into the real app. Take the frame down first,
+You are here on the button, an explicit yes, or a requested change that is
+not one of `after-a-sketch.md`'s three exceptions; in that last case say its
+line, and build the change into the real app. Take the frame down first,
 in its own call, so the sketch leaves the screen as building starts:
 
 ```bash
