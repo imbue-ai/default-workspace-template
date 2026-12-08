@@ -117,8 +117,9 @@ user's current request is complete.
 ## Parsing the report
 
 Parse the YAML frontmatter: `type` (`gate`, `milestone`, or `status`) and `name`
-(skill-specific). The body is the message the user needs to see. A `milestone`
-report also carries `commit:` and `branch:`. Then, by `type`:
+(skill-specific). The body is the worker's message, to the user unless its
+guide makes you its reader (an outline). A `milestone` report also carries
+`commit:` and `branch:`. Then, by `type`:
 
 - `gate`: "Deciding: answer gate yourself vs. escalate".
 - `milestone`: the worker is not asking for anything; it committed something
