@@ -150,13 +150,13 @@
   /* The Stop button at the end of a row: shown when the pointer is over the row (always where
      there is no pointer to hover with), and replaced by a question before anything stops. */
   td.act, th.act { width: 28px; padding-left: 8px; text-align: right; white-space: nowrap; }
-  td.act.asking { width: 50%; white-space: normal; }
+  td.act.asking { width: auto; }
   .stop { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--c-text-faint); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; opacity: 0; transition: background-color var(--dur-base), opacity var(--dur-base); }
   tr:hover .stop, .stop:focus-visible { opacity: 1; }
   .stop:hover, .stop:focus-visible { background: var(--c-fill-hover); color: var(--c-danger); outline: none; }
   @media (hover: none), (max-width: 480px) { .stop { opacity: 1; } }
-  .confirm { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 6px; max-width: 24em; font-size: var(--font-size-helper); color: var(--c-text-secondary); text-align: left; }
-  .confirm .btn { height: 22px; padding: 0 8px; font-size: var(--font-size-helper); white-space: nowrap; }
+  .confirm { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-helper); color: var(--c-text-secondary); white-space: nowrap; }
+  .confirm .btn { height: 22px; padding: 0 8px; font-size: var(--font-size-helper); }
   .confirm .btn.danger { color: var(--c-danger); }
   .confirm .btn.danger:hover { background: color-mix(in srgb, var(--c-danger) 10%, var(--c-surface)); }
   .confirm .err { color: var(--c-danger-hover); }
@@ -422,11 +422,8 @@
   // What each kind of Stop button asks before it acts, and what it is called.
   const STOP_WORDS = {
     chat: { verb: "Stop", busy: "Stopping…", ask: "Stop this chat? Its next message starts it again." },
-    worker: { verb: "Stop", busy: "Stopping…", ask: "Stop this background agent? Its work so far is kept." },
     "code-helpers": { verb: "Stop", busy: "Stopping…", ask: "Stop this chat's code helpers? The chat starts them again when it needs them." },
-    checks: { verb: "Stop", busy: "Stopping…", ask: "Stop this chat's tests and checks? The chat sees them fail." },
-    app: { verb: "Quit", busy: "Quitting…", ask: "Quit this app? Its windows close, and opening it starts it again." },
-    browser: { verb: "Stop", busy: "Stopping…", ask: "Stop this browser? Its tabs come back the next time it starts." },
+    app: { verb: "Quit", busy: "Quitting…", ask: "Quit this app? Opening it starts it again." },
   };
   const tableShapes = {};
   // columns: which figures each row shows, in order: "cpu", "mem".
@@ -456,34 +453,24 @@
 
   // The Stop button turns into a question in its own cell; the answer posts the stop and the
   // next refresh shows the row gone (or the refusal, in its place, until the next rebuild).
-  // Something in use (a busy chat, a test run, the Screen an agent drives) is refused until the
-  // user, told what it is doing, confirms again; that second answer posts the stop with force.
   function askToStop(button) {
     const cell = button.parentElement, words = STOP_WORDS[button.dataset.kind];
     const restore = () => { cell.classList.remove("asking"); cell.innerHTML = ""; cell.appendChild(button); };
-    const ask = (question, verb, force) => {
-      cell.innerHTML = `<span class="confirm"><span>${esc(question)}</span><button type="button" class="btn danger">${esc(verb)}</button><button type="button" class="btn">Cancel</button></span>`;
-      const [go, cancel] = cell.querySelectorAll("button");
-      cancel.addEventListener("click", restore);
-      go.addEventListener("click", async () => {
-        go.disabled = cancel.disabled = true;
-        go.textContent = words.busy;
-        let failure = "", inUse = "";
-        try {
-          const res = await fetch("/api/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: button.dataset.kind, id: button.dataset.id, force }) });
-          if (!res.ok) {
-            const body = await res.json().catch(() => ({}));
-            if (body.needs_force && !force) inUse = body.detail;
-            else failure = body.detail || `Could not ${words.verb.toLowerCase()} it (${res.status})`;
-          }
-        } catch (e) { failure = `Could not ${words.verb.toLowerCase()} it: the workspace did not answer`; }
-        if (inUse) ask(`${inUse}. ${words.verb} it anyway?`, `${words.verb} anyway`, true);
-        else if (failure) { cell.innerHTML = `<span class="confirm"><span class="err">${esc(failure)}</span><button type="button" class="btn">OK</button></span>`; cell.querySelector("button").addEventListener("click", restore); }
-        else { tableShapes[button.closest("table").id] = null; refresh(); }
-      });
-    };
     cell.classList.add("asking");
-    ask(words.ask, words.verb, false);
+    cell.innerHTML = `<span class="confirm"><span>${esc(words.ask)}</span><button type="button" class="btn danger">${words.verb}</button><button type="button" class="btn">Cancel</button></span>`;
+    const [go, cancel] = cell.querySelectorAll("button");
+    cancel.addEventListener("click", restore);
+    go.addEventListener("click", async () => {
+      go.disabled = cancel.disabled = true;
+      go.textContent = words.busy;
+      let failure = "";
+      try {
+        const res = await fetch("/api/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: button.dataset.kind, id: button.dataset.id }) });
+        if (!res.ok) failure = ((await res.json().catch(() => ({}))).detail) || `Could not ${words.verb.toLowerCase()} it (${res.status})`;
+      } catch (e) { failure = `Could not ${words.verb.toLowerCase()} it: the workspace did not answer`; }
+      if (failure) { cell.innerHTML = `<span class="confirm"><span class="err">${esc(failure)}</span><button type="button" class="btn">OK</button></span>`; cell.querySelector("button").addEventListener("click", restore); }
+      else { tableShapes[button.closest("table").id] = null; refresh(); }
+    });
   }
 
   // What the user can do about the largest kind of memory they can free (the memory view's note).
@@ -497,7 +484,7 @@
       chats: " Chats are using the most memory. Stopping chats you aren't using frees memory.",
       apps: " Your apps are using the most memory. Quitting apps you aren't using frees memory.",
       code_helpers: " Code helpers are using the most memory. Stopping a chat's code helpers, or the chat, frees memory.",
-      checks: " Tests and checks are using the most memory. They end on their own when they finish; stopping one ends it sooner.",
+      checks: " Tests and checks are using the most memory. They end on their own when they finish.",
       scratch: ` Temporary files are using ${size(top.bytes)}. They're cleared when the workspace restarts.`,
     }[top.id];
   }

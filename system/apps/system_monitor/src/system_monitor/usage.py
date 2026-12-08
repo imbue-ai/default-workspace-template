@@ -20,7 +20,7 @@ Each row's CPU is the sum of the sampler's per-process shares over its processes
 takes whatever share the rows together fall short of the whole, so the column adds up.
 """
 
-from collections.abc import Callable, Mapping, Set
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -34,19 +34,18 @@ from oom_priority.processes import (
     place,
     unowned_item,
 )
-from oom_priority.stopping import StopKind
 
 SCRATCH_DIR = Path("/tmp")
-# The rows a chat's processes split into by their role: the row's id, its heading, the kind its Stop stops, and
-# the grey hint beside the heading.
-_ROLE_ROWS: dict[ProcessRole, tuple[str, str, StopKind, str]] = {
+# The rows a chat's processes split into by their role: the row's id, its heading, the kind its Stop stops (none
+# for a row without one), and the grey hint beside the heading.
+_ROLE_ROWS: dict[ProcessRole, tuple[str, str, str | None, str]] = {
     ProcessRole.LANGUAGE_SERVER: (
         "code_helpers",
         "Code helpers",
-        StopKind.CODE_HELPERS,
+        "code-helpers",
         "chats start these to understand code; they come back when needed",
     ),
-    ProcessRole.CHECK: ("checks", "Tests and checks", StopKind.CHECKS, ""),
+    ProcessRole.CHECK: ("checks", "Tests and checks", None, ""),
 }
 # The Workspace item for a browser on the Screen, whose processes the Screen's service starts; each is named
 # beside it when there are several.
@@ -118,8 +117,6 @@ def group_usage(
     cpu_by_pid: Mapping[int, float] | None = None,
     chat_ids: Mapping[str, str] | None = None,
     program_names: Mapping[str, str] | None = None,
-    worker_names: Mapping[str, str] | None = None,
-    stoppable_programs: Set[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """Split the memory programs hold into the groups the page shows, counting ``size`` of each, and the CPU
     beside it when the sampler's per-process shares (``cpu_by_pid``) are at hand.
@@ -134,10 +131,8 @@ def group_usage(
     command (``unowned_item``).
     A chat's code helpers (its language servers), and its test runs and code checks, are rows of their own
     (``oom_priority.processes.place``), each with everything they started.
-    Chats, their code helpers and checks, apps and browsers carry the target their Stop button acts on: the
-    chat's id (``chat_ids``: agent id -> chat id), or a worker's agent name (``worker_names``: agent id -> name),
-    the agent whose code helpers or checks, the app's program for a program the workspace may quit
-    (``stoppable_programs``, the built-in apps' among the Workspace items included), or the browser's name.
+    Chats, their code helpers and the user's apps carry the target their Stop button acts on: the chat's id
+    (``chat_ids``: agent id -> chat id), the agent whose code helpers, or the app's program.
     """
     chats: dict[str, int] = {}
     # A chat's code helpers, and its test runs and code checks, each a row of their own.
@@ -155,7 +150,6 @@ def group_usage(
     app_stops: dict[str, dict[str, str]] = {}
     browser_mem: dict[str, int] = {}
     browser_cpu: dict[str, float] = {}
-    workspace_stops: dict[str, dict[str, str]] = {}
     roots = owner_roots(procs, agents, supervised)
 
     for pid, p in procs.items():
@@ -179,26 +173,22 @@ def group_usage(
             mem[chat] = mem.get(chat, 0) + amount
             cpu[chat] = cpu.get(chat, 0.0) + share
             kind = _ROLE_ROWS[placement.role][2]
-            role_stops[placement.role].setdefault(
-                chat, {"kind": kind.value, "id": who.key}
-            )
+            if kind is not None:
+                role_stops[placement.role].setdefault(
+                    chat, {"kind": kind, "id": who.key}
+                )
         elif who is not None and chat is not None:
             # the chat itself and whatever it is running right now (a test run, a browser)
             chats[chat] = chats.get(chat, 0) + amount
             chats_cpu[chat] = chats_cpu.get(chat, 0.0) + share
-            worker_name = (worker_names or {}).get(who.key)
             chat_stops.setdefault(
-                chat,
-                {"kind": "worker", "id": worker_name}
-                if worker_name is not None
-                else {"kind": "chat", "id": (chat_ids or {}).get(who.key, who.key)},
+                chat, {"kind": "chat", "id": (chat_ids or {}).get(who.key, who.key)}
             )
         elif who is not None and who.kind is OwnerKind.PROGRAM and who.key in apps:
             app = apps[who.key]
             app_mem[app] = app_mem.get(app, 0) + amount
             app_cpu[app] = app_cpu.get(app, 0.0) + share
-            if who.key in stoppable_programs:
-                app_stops.setdefault(app, {"kind": "app", "id": who.key})
+            app_stops.setdefault(app, {"kind": "app", "id": who.key})
         elif who is not None and who.kind is OwnerKind.BROWSER:
             browser_mem[who.key] = browser_mem.get(who.key, 0) + amount
             browser_cpu[who.key] = browser_cpu.get(who.key, 0.0) + share
@@ -206,18 +196,11 @@ def group_usage(
             key = _workspace_item(who, p, program_names or {})
             programs_mem[key] = programs_mem.get(key, 0) + amount
             programs_cpu[key] = programs_cpu.get(key, 0.0) + share
-            if (
-                who is not None
-                and who.kind is OwnerKind.PROGRAM
-                and who.key in stoppable_programs
-            ):
-                workspace_stops.setdefault(key, {"kind": "app", "id": who.key})
 
     for name, amount in browser_mem.items():
         item = _browser_item(name, browser_mem)
         programs_mem[item] = programs_mem.get(item, 0) + amount
         programs_cpu[item] = programs_cpu.get(item, 0.0) + browser_cpu[name]
-        workspace_stops[item] = {"kind": "browser", "id": name}
 
     has_cpu = cpu_by_pid is not None
     return [
@@ -241,7 +224,6 @@ def group_usage(
             "Workspace",
             programs_mem,
             programs_cpu if has_cpu else None,
-            workspace_stops,
             hint="chat app, desktop, built-in apps, background services",
         ),
         _group("apps", "Your apps", app_mem, app_cpu if has_cpu else None, app_stops),
@@ -280,8 +262,6 @@ def exact_usage(
     chat_ids: Mapping[str, str] | None = None,
     program_names: Mapping[str, str] | None = None,
     cpu_usage: float | None = None,
-    worker_names: Mapping[str, str] | None = None,
-    stoppable_programs: Set[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """The groups by anonymous memory, then Shared, Temporary files, and System rows, adding up to ``used``.
 
@@ -303,8 +283,6 @@ def exact_usage(
         cpu_by_pid=cpu_by_pid,
         chat_ids=chat_ids,
         program_names=program_names,
-        worker_names=worker_names,
-        stoppable_programs=stoppable_programs,
     )
     shared = sum(p.shmem for p in procs.values() if p.shmem is not None)
     groups.append(
@@ -329,8 +307,6 @@ def scaled_usage(
     chat_ids: Mapping[str, str] | None = None,
     program_names: Mapping[str, str] | None = None,
     cpu_usage: float | None = None,
-    worker_names: Mapping[str, str] | None = None,
-    stoppable_programs: Set[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """The groups by resident size, shrunk to the memory in use less the scratch space's, then a
     Temporary files row (when /tmp is held in memory) and a System row for what the programs
@@ -346,8 +322,6 @@ def scaled_usage(
             cpu_by_pid=cpu_by_pid,
             chat_ids=chat_ids,
             program_names=program_names,
-            worker_names=worker_names,
-            stoppable_programs=stoppable_programs,
         ),
         max(0, used - in_scratch),
     )

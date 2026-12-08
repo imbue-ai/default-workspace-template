@@ -64,32 +64,23 @@ def test_malformed_workspace_records_are_skipped_rather_than_failing(
         (agents / agent_id).mkdir(parents=True)
         (agents / agent_id / "data.json").write_text(body)
     assert programs.chats(agents) == {
-        "agent-labels": programs.Chat("notes", "agent-labels", None)
+        "agent-labels": programs.Chat("notes", "agent-labels")
     }
 
 
-def test_chat_ids_come_from_the_chat_id_label_and_fall_back_to_the_agent_id_and_a_worker_keeps_its_name(
+def test_chat_ids_come_from_the_chat_id_label_and_fall_back_to_the_agent_id(
     tmp_path: Path,
 ) -> None:
     for agent_id, data in (
         ("agent-a", {"labels": {"chat_id": "chat-123", "display_name": "Budget"}}),
         ("agent-b", {"name": "notes"}),
-        (
-            "agent-c",
-            {
-                "name": "fix-tests",
-                "labels": {"agent_created": "true", "display_name": "Fix the tests"},
-            },
-        ),
     ):
         (tmp_path / agent_id).mkdir()
         (tmp_path / agent_id / "data.json").write_text(json.dumps(data))
 
     assert programs.chats(tmp_path) == {
-        "agent-a": programs.Chat("Budget", "chat-123", None),
-        "agent-b": programs.Chat("notes", "agent-b", None),
-        # A worker is stopped by its agent name, which create_worker takes.
-        "agent-c": programs.Chat("Fix the tests", "agent-c", "fix-tests"),
+        "agent-a": programs.Chat("Budget", "chat-123"),
+        "agent-b": programs.Chat("notes", "agent-b"),
     }
 
 

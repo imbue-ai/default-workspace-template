@@ -61,11 +61,11 @@ The same line says how much of that free memory is left before the guard starts 
 processes, which it does at a share of the total, not at zero: 1 GiB free on a 6.4 GiB
 workspace is about 400 MiB of room. That room is what a heavy step can use, so judge by it.
 
-Below that are three groups, each largest first: what can be stopped with nothing leaving the
+Below that are two groups, each largest first: what can be stopped with nothing leaving the
 screen (chats and background agents with nothing in progress, a chat's code helpers, apps and
-browsers no window shows), then the apps and browsers a window shows, then what is in use, which
-stops only with `--force` because stopping it interrupts work in progress. A row has its KIND, the
-NAME its stop takes, and its memory: roughly what stopping it frees. A line starting `unknown:`
+browsers no window shows), then the apps and browsers a window shows. What is in use is left out,
+since stopping it interrupts work in progress. A row has its KIND, its NAME, and its memory:
+roughly what stopping it frees. A line starting `unknown:`
 means rows of that kind may be missing, and a `note:` line says why. Unknown is not "nothing
 there", but stop only what is listed. Read the free memory again after each round.
 
@@ -73,18 +73,16 @@ there", but stop only what is listed. Read the free memory again after each roun
 
 **Every pass** may stop what the licence names: chats and background agents, the browser, and the
 user apps no window is showing. The main chat is not among them: the chat app starts it again as
-soon as it stops, so it is never listed. A busy chat or background agent, which the listing puts in
-its in-use group, stops only through `run-status stop-chats`, which starts it again with a note at
-the end of the pass. Nothing else in the in-use group is yours to stop on any pass, and this pass
-never passes `--force`: what is in use is someone's work in progress.
+soon as it stops, so it is never listed. A busy chat or background agent, which the listing leaves
+out, stops only through `run-status stop-chats`, which starts it again with a note at the end of
+the pass. Nothing else in use is yours to stop on any pass: what is in use is someone's work in
+progress.
 
 **A scheduled pass** may stop **any** `app` row of the listing, in either group. The listing is the
 boundary, and it is drawn so that every app in it can be brought back:
 it holds no critical app (the shell, the chat and the terminal are what the workspace is reached and
-talked to through), nothing sharing a critical app's program, nothing internal, and nothing without
-a supervisord program to start again. The one `app` row that is not yours is the Screen's (NAME
-`screen`): stopping it ends the browser and every other program running on the Screen, which nothing
-puts back.
+talked to through), nothing sharing a critical app's program, nothing internal, not the Screen, and
+nothing without a supervisord program to start again.
 Nothing outside the listing is yours to stop -- not a service, not the shell, not the user's data.
 
 Tell the two apart by who started the pass (before the Step 2a handoff, run the workspace's own
