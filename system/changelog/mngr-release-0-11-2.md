@@ -1,3 +1,0 @@
-This release names doorway 0.1.1 in `system/config/doorway.toml`. That version carries latchkey-curl-shims v0.8.1, whose curl router reads the config file latchkey hands curl, so a request an agent marks for Chrome impersonation gets it on a machine that runs the doorway. A workspace's update to this release asks its machine for 0.1.1 before it changes anything in the workspace, and a pool host baked from the release's tag has it installed.
-
-mngr is pinned to the public mirror of the commit the minds 0.11.2 desktop app is built from, so a workspace runs the same mngr as the app that creates it.
