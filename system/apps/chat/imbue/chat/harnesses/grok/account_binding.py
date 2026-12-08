@@ -13,7 +13,6 @@ from imbue.mngr_grok.grok_config import write_pinned_grok_home_config
 
 # The credential file grok reads and refreshes, in place of the one in its home.
 GROK_AUTH_PATH_ENV_VAR: Final = "GROK_AUTH_PATH"
-_GROK_HOME_ENV_VAR: Final = "GROK_HOME"
 AUTH_FILENAME: Final = "auth.json"
 # Off, `grok login` shows no menu and prints Cursor's sign-in page.
 _SIGN_IN_CHOOSER_ENV_VAR: Final = "GROK_SIGN_IN_CHOOSER"
@@ -47,7 +46,6 @@ class GrokAccountBinding(AccountBinding):
         """The account folder as grok's home, on the isolation pins mngr sets on every grok it runs."""
         return {
             **build_pinned_grok_environment(grok_home=account_dir, is_isolated_from_claude_config=True),
-            _GROK_HOME_ENV_VAR: str(account_dir),
             _SIGN_IN_CHOOSER_ENV_VAR: "false",
             _NO_OPEN_BROWSER_ENV_VAR: "1",
             **self.account_env(account_dir),
