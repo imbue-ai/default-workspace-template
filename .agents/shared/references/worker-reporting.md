@@ -257,7 +257,8 @@ user learns what changed. Write them for someone who has not seen the work:
   limit names it too.
 
 A flow whose guide gives `done` a body of its own adds these lines only when
-that guide says so.
+that guide says so, but still names in that body each choice the rule for a
+`question` had you make yourself.
 
 ### `name: stuck`
 
