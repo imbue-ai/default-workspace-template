@@ -1873,12 +1873,12 @@ class AgentManager:
         )
         manager._compacting_marker_poller = AgentFilePoller.build(
             list_paths=manager._list_compacting_marker_paths,
-            on_file_changed=manager._on_compacting_marker_changed,
+            on_file_changed=manager._on_activity_marker_changed,
             thread_name="compacting-marker-poll",
         )
         manager._active_marker_poller = AgentFilePoller.build(
             list_paths=manager._list_polled_active_marker_paths,
-            on_file_changed=manager._on_active_marker_changed,
+            on_file_changed=manager._on_activity_marker_changed,
             thread_name="active-marker-poll",
         )
         manager._compaction_pending_by_agent = {}
@@ -7035,33 +7035,28 @@ class AgentManager:
         return AgentBusyState(chat_id=chat_id, is_busy=is_turn_running or bool(tasks), background_tasks=tasks)
 
     def _list_compacting_marker_paths(self) -> dict[str, Path]:
-        with self._lock:
-            filename_by_agent = {
-                agent_id: tracker.compacting_marker_filename
-                for agent_id, tracker in self._activity_tracker_by_agent.items()
-                if tracker.compacting_marker_filename is not None
-            }
-        return {
-            agent_id: self._get_agent_state_dir(agent_id) / filename
-            for agent_id, filename in filename_by_agent.items()
-        }
-
-    def _on_compacting_marker_changed(self, agent_id: str) -> None:
-        self._recompute_activity_state(agent_id, broadcast_on_change=True)
+        return self._list_tracker_marker_paths(lambda tracker: tracker.compacting_marker_filename)
 
     def _list_polled_active_marker_paths(self) -> dict[str, Path]:
+        return self._list_tracker_marker_paths(
+            lambda tracker: tracker.active_marker_filename if tracker.is_active_marker_polled else None
+        )
+
+    def _list_tracker_marker_paths(
+        self, filename_of: Callable[[HarnessActivityTracker], str | None]
+    ) -> dict[str, Path]:
+        """Each tracked agent's marker that ``filename_of`` names for its tracker, skipping the trackers it names none for."""
         with self._lock:
             filename_by_agent = {
-                agent_id: tracker.active_marker_filename
-                for agent_id, tracker in self._activity_tracker_by_agent.items()
-                if tracker.is_active_marker_polled
+                agent_id: filename_of(tracker) for agent_id, tracker in self._activity_tracker_by_agent.items()
             }
         return {
             agent_id: self._get_agent_state_dir(agent_id) / filename
             for agent_id, filename in filename_by_agent.items()
+            if filename is not None
         }
 
-    def _on_active_marker_changed(self, agent_id: str) -> None:
+    def _on_activity_marker_changed(self, agent_id: str) -> None:
         self._recompute_activity_state(agent_id, broadcast_on_change=True)
 
     # Agent-level: compaction status (``compaction_status.py``).
