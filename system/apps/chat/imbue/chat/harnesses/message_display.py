@@ -14,6 +14,9 @@ ITS detectors here; a detector only some harnesses emit simply never fires for t
 
 Order of decision (:func:`classify_user_message`):
 
+0. A message opening with a seeded chat's context block is decided by what follows the block, classified as if
+   the block were not there: the seed rides the first message delivered after it was left pending, which can be a
+   verdict or a notice. Only when what follows is a genuine turn does the context-block detector below decide.
 1. An explicit detector matches (stop hook, fleet, task-notification, background-task report,
    workspace-update note, skill, /welcome, a seeded chat's context block, model-bar traffic, a latchkey resolution,
    a secret-card resolution, reports merged into a turn with the user's words)
