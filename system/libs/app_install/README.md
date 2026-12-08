@@ -165,7 +165,7 @@ An app this workspace built has nothing to update from.
 
 `app-install verify <name>` runs the app's own checks (its environment syncs from its lock and its tests pass) and, when they pass, writes the template version they passed on to the record's `verified_template` and commits that one file (`verified`).
 The version is the nearest `minds-v` release tag in the checkout's history, or the one `--template` gives: the update pass names the version it is bringing in, which its worktree's history holds no tag for yet.
-Checks that fail write nothing (`tests_failed`).
+Checks that fail write nothing (`tests_failed`), and `detail` carries what the failing command printed on both of its streams, cut to its end when long, where a test run's summary is.
 An adopter's agent compares an app's `verified_template` with its own workspace's version when the app misbehaves there.
 
 ## Linking an app

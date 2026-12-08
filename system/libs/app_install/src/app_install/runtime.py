@@ -66,6 +66,8 @@ _CHAT_APP_CONNECT_TIMEOUT_SECONDS: Final[float] = 3.0
 _CHAT_APP_ANSWER_TIMEOUT_SECONDS: Final[float] = 60.0
 _HTTP_SERVICE_UNAVAILABLE: Final[int] = 503
 _DETAIL_MAX_CHARS: Final[int] = 1000
+# How much of a failed command's output its failure carries: the end, where a test run's summary is.
+_FAILURE_OUTPUT_MAX_CHARS: Final[int] = 4000
 # The answers of the chat app's route, which the results of the same names stand for.
 _CHAT_APP_OUTCOMES: Final[frozenset[str]] = frozenset(
     {FirstChatHandoverResult.TAKEN, FirstChatHandoverResult.KEPT, FirstChatHandoverResult.NOT_TAKEN}
@@ -82,6 +84,17 @@ def has_test_files(directory: Path) -> bool:
         if any(fnmatch.fnmatch(name, pattern) for name in file_names for pattern in _TEST_FILE_PATTERNS):
             return True
     return False
+
+
+def command_failure_text(argv: Sequence[str], returncode: int, stdout: str, stderr: str) -> str:
+    """What a failed command printed, on both streams: a launcher such as uv warns on stderr while a test run
+    reports its failures on stdout. A long output is cut to its end."""
+    said = "\n".join(stream.strip() for stream in (stderr, stdout) if stream.strip())
+    if not said:
+        return f"`{' '.join(argv)}` exited {returncode}"
+    if len(said) <= _FAILURE_OUTPUT_MAX_CHARS:
+        return said
+    return "..." + said[-_FAILURE_OUTPUT_MAX_CHARS:]
 
 
 def chat_app_url(repo_root: Path) -> str:
@@ -169,9 +182,7 @@ class WorkspaceRuntime(WorkspaceRuntimeInterface):
         except (OSError, subprocess.TimeoutExpired) as e:
             return f"could not run `{' '.join(argv)}`: {e}"
         if completed.returncode != 0:
-            return (
-                completed.stderr or completed.stdout
-            ).strip() or f"`{' '.join(argv)}` exited {completed.returncode}"
+            return command_failure_text(argv, completed.returncode, completed.stdout, completed.stderr)
         return None
 
     def reload_programs(self) -> str | None:
