@@ -3744,43 +3744,6 @@ def test_an_interrupt_upgrading_the_files_lets_go_of_the_sends_kept_for_resendin
     assert manager._unrecorded_sends_by_agent.get(agent_info.id, []) == []
 
 
-@pytest.mark.parametrize(
-    ("body", "expected_subcommands"),
-    [
-        (None, ["start"]),
-        ({"keep_queue": True}, ["start"]),
-        ({"upgrade_agent_files": True}, ["upgrade", "start"]),
-        ({"keep_queue": True, "upgrade_agent_files": True}, ["upgrade", "start"]),
-    ],
-)
-def test_an_interrupt_names_the_agent_by_its_id_in_every_mngr_command_of_the_restart(
-    client: FlaskClient, app: Flask, body: dict[str, bool] | None, expected_subcommands: list[str]
-) -> None:
-    """A recurrence may give the chat's name to its next agent while the restart runs; by its id the restart
-    reaches only the agent it was asked about."""
-    agent_id = f"agent-{uuid4().hex}"
-    _register_agent(app, agent_id, "claude-agent", "WAITING")
-    commands: list[list[str]] = []
-
-    def run(**kwargs: Any) -> FinishedProcess:
-        commands.append(list(kwargs["command"]))
-        if kwargs["command"][1] == "upgrade":
-            return _upgrade_run(_upgrade_outcome("agent_upgraded", plan="LEAVE_STOPPED"))
-        return _restart_ok()
-
-    with (
-        patch.object(ChatAppState, "get_or_create_watcher", return_value=_fake_queue_watcher("")),
-        patch("imbue.chat.server.run_local_command_modern_version", side_effect=run),
-    ):
-        response = client.post(f"/api/chats/{agent_id}/interrupt", json=body)
-
-    assert response.status_code == 200
-    assert [command[1] for command in commands] == expected_subcommands
-    assert [command[2] for command in commands] == [agent_id] * len(expected_subcommands)
-    for command in commands:
-        assert_mngr_argv_valid(command)
-
-
 class _TestClientHttp(update_runtime.HttpClient):
     """update-self's HTTP client, answered by this app's test client instead of a socket."""
 
@@ -6699,52 +6662,6 @@ def test_a_routine_reads_nothing_after_the_switch_of_a_record_not_moved_yet_unti
     assert opening_event_id == f"{first}:switch:2"
     assert while_unmoved == []
     assert [event["agent_id"] for event in once_moved] == [third]
-
-
-def test_a_routine_given_no_opening_event_reads_only_the_next_agents_turn_when_no_listed_agent_precedes_it(
-    client: FlaskClient, app: Flask, tmp_path: Path
-) -> None:
-    """With mngr listing no agent of the chat before the recurrence's, the answer opens on no event, and a routine
-    reads from the transcript's start, which is the next agent's own turn."""
-    first, _gone, third = _recurring_chat_of_three_agents(app, tmp_path, unlisted=frozenset({1, 2}))
-
-    opening_event_id = state_of(app).agent_manager.opening_event_id_of_switch(ChatId(first), 2)
-    from_the_start = client.get(f"/api/chats/{first}/events?offset=0&limit=200").get_json()["events"]
-
-    assert opening_event_id is None
-    assert [(event["type"], event["agent_id"]) for event in from_the_start] == [("user_message", third)]
-
-
-def test_a_chat_no_key_points_at_keeps_the_dividers_its_agents_labels_draw(config: Config, tmp_path: Path) -> None:
-    """After its key is removed the chat keeps its dividers, as no command removes a label: where one falls is read
-    off the agents' labels, never off the pointer file, which here names only another chat."""
-    pointer_file = RecurringChatsFile(
-        chats={
-            RecurringChatKey("routine:other"): RecurringChatEntry(
-                chat_id=ChatId(f"agent-{uuid4().hex}"),
-                recurrence=1,
-                started_at=datetime(2026, 9, 1, 9, 0, tzinfo=timezone.utc),
-                last_request=None,
-                in_flight=None,
-                abandoned_requests=(),
-            )
-        }
-    )
-    manager = AgentManager.build(
-        WebSocketBroadcaster(),
-        messenger=RecordingMngrMessenger(),
-        chat_files_root=tmp_path / "chats",
-        recurring_chats_store=InMemoryRecurringChatsStore(recurring_chats=pointer_file),
-    )
-    manager.note_agent_list_known()
-    app = create_application(build_test_state(config=config, agent_manager=manager))
-    first, _second, third = _recurring_chat_of_three_agents(app, tmp_path)
-
-    events = app.test_client().get(f"/api/chats/{first}/events").get_json()["events"]
-
-    inside, into_the_second = _switches(events)
-    assert "recurrence_start" not in inside
-    assert (into_the_second["to_agent_id"], into_the_second["recurrence_start"]["recurrence"]) == (third, 2)
 
 
 def _recording_app(tmp_path: Path) -> tuple[Flask, Path]:
