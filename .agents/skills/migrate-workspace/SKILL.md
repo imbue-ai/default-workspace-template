@@ -414,8 +414,8 @@ own update runs under `data/.state/update-apply/` (`run.json`, `schedule.json`,
 `watchdog.json`, `dispatch-attempt.json`): this workspace arms its own updates
 from those files, so a copied one would hold an update back, or start one here
 that the old workspace had scheduled. The update settings (`settings.json`) and
-the version the owner skipped (`skipped-target.json`) do come over. So is what
-the old workspace's agents kept of their own runs: the scratch of the update
+the version the owner skipped (`skipped-target.json`) do come over. Also left
+behind is what the old workspace's agents kept of their own runs: the scratch of the update
 and migration flows (`data/.tasks/update-self/`, `data/.tasks/migrate-workspace/`),
 whose single-flight checks would take it for a run in flight here, the records
 of the background commands its chats started (`data/.tasks/run-in-background/`),
