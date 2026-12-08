@@ -65,8 +65,11 @@ CASCADE_HEIGHT: Final[float] = 0.7
 CASCADE_CYCLE: Final[int] = 6
 
 # Where a pinned window first shows (pinned-taskbar-entries plan section 4.3): most of the backdrop, a margin in on
-# every side, so the welcome chat is what a new workspace opens on; the tour's resize card snaps it to the right half.
+# every side, so the welcome chat is what a new workspace opens on. On a large backdrop it is shrunk about its centre
+# to at most a size in pixels, so the chat opens as a window there rather than filling the screen.
 PINNED_WINDOW_FRAME: Final[Frame] = Frame(x=0.05, y=0.05, width=0.9, height=0.9)
+PINNED_WINDOW_MAX_WIDTH: Final[float] = 1400.0
+PINNED_WINDOW_MAX_HEIGHT: Final[float] = 1000.0
 
 # The snap frames (fixed).
 SNAPPED_LEFT_FRAME: Final[Frame] = Frame(x=0.0, y=0.0, width=0.5, height=1.0)
@@ -833,13 +836,43 @@ def default_placement(window_id: WindowId, stored_count: int) -> WindowPlacement
 
 
 @pure
-def with_pinned_windows_placed(layout: DesktopLayout, desktop: Desktop) -> DesktopLayout:
-    """The layout with a placement for each pinned window the client has never placed: at the pinned frame, normal,
-    minimized, at the bottom of the stack in opening order. What a client's layout reads as, so the first restore
-    of a pinned window lands there rather than at the cascade; the same object when every pinned window is placed."""
+def _fraction_capped_at_pixels(fraction: float, backdrop_length: float, max_pixels: float) -> float:
+    """``fraction`` of a backdrop side ``backdrop_length`` pixels long, or the fraction ``max_pixels`` is of it when
+    that is less."""
+    if fraction * backdrop_length <= max_pixels:
+        return fraction
+    return max_pixels / backdrop_length
+
+
+@pure
+def pinned_window_frame(backdrop: BackdropSize | None) -> Frame:
+    """Where a pinned window a client has never placed first shows on the client's backdrop: the pinned frame shrunk
+    about its centre to at most the pinned window's largest size, or the pinned frame itself while the backdrop's
+    size is unknown."""
+    if backdrop is None:
+        return PINNED_WINDOW_FRAME
+    width = _fraction_capped_at_pixels(PINNED_WINDOW_FRAME.width, backdrop.width, PINNED_WINDOW_MAX_WIDTH)
+    height = _fraction_capped_at_pixels(PINNED_WINDOW_FRAME.height, backdrop.height, PINNED_WINDOW_MAX_HEIGHT)
+    return Frame(
+        x=PINNED_WINDOW_FRAME.x + (PINNED_WINDOW_FRAME.width - width) / 2,
+        y=PINNED_WINDOW_FRAME.y + (PINNED_WINDOW_FRAME.height - height) / 2,
+        width=width,
+        height=height,
+    )
+
+
+@pure
+def with_pinned_windows_placed(
+    layout: DesktopLayout, desktop: Desktop, backdrop: BackdropSize | None
+) -> DesktopLayout:
+    """The layout with a placement for each pinned window the client has never placed: at the pinned frame for the
+    client's backdrop, normal, minimized, at the bottom of the stack in opening order. What a client's layout reads
+    as, so the first restore of a pinned window lands there rather than at the cascade; the same object when every
+    pinned window is placed."""
     placed = {placement.window_id for placement in layout.placements}
+    frame = pinned_window_frame(backdrop)
     missing = tuple(
-        WindowPlacement(window_id=window.id, frame=PINNED_WINDOW_FRAME, state=WindowState.NORMAL, is_minimized=True)
+        WindowPlacement(window_id=window.id, frame=frame, state=WindowState.NORMAL, is_minimized=True)
         for window in desktop.windows
         if window.is_pinned and window.id not in placed
     )

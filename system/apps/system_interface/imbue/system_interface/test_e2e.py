@@ -2703,6 +2703,40 @@ def test_a_pinned_app_has_one_window_on_every_desktop_whose_entry_restores_minim
         assert [window["id"] for window in _windows(server.base_url, created["id"])] == [born["id"]]
 
 
+@pytest.mark.timeout(90, func_only=False)
+def test_a_pinned_window_first_shows_centred_at_its_largest_size_on_a_large_screen(tmp_path: Path, page: Page) -> None:
+    """On a screen with room to spare, the first show of the pinned window for a client (an agent's ``show`` of a
+    chat, as a new workspace's welcome chat is shown) lands centred over the backdrop at 1400 by 1000 pixels, not
+    at most of the backdrop."""
+    page.set_viewport_size({"width": 2400, "height": 1500})
+    with _running_e2e_server(tmp_path, pin=("plain", "independent", "bar")) as server:
+        _land(page, server)
+        pinned = _pinned_window(server.base_url)
+        client_id = _client_id(page)
+        backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
+        # The shell sizes the window by the backdrop the page reports once it has arrived.
+        wait_for(
+            lambda: any(
+                client["id"] == client_id and client["viewport"] is not None
+                for client in _get_json(f"{server.base_url}/api/clients")["clients"]
+            ),
+            timeout=15.0,
+            poll_interval=0.1,
+            error_message="the page never reported its backdrop size",
+        )
+
+        _broadcast_op(
+            server.base_url, "show", {"app": _PINNED_APP_NAME, "path": "/?chat=welcome", "client": client_id}
+        )
+        window = _window(page, pinned["id"])
+        expect(window).to_be_visible(timeout=15000)
+        shown = _box(window)
+        _assert_close(shown["width"], 1400, "pinned window width")
+        _assert_close(shown["height"], 1000, "pinned window height")
+        _assert_close(_center(shown)[0], _center(backdrop)[0], "pinned window centre x")
+        _assert_close(_center(shown)[1], _center(backdrop)[1], "pinned window centre y")
+
+
 # Flaky: failed once in CI on a navigate the page never followed (the window showed no "Stub /?doc=1"), and
 # passes locally; likely the same shell navigation race as the chat app's send-picker test (livePages.ts follow()).
 @pytest.mark.flaky
