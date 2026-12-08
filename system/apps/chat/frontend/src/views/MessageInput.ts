@@ -107,7 +107,7 @@ import { icon, spinnerIcon, stopIcon } from "@imbue/workspace-ui/src/components/
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { appPartAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import { ATTACHMENT_CHIP_HEIGHT_CLASS, AttachmentStrip } from "./AttachmentStrip";
-import { isHandledByInputMethod, keydownMatchesChords } from "@imbue/workspace-ui/src/keybindings";
+import { chordFromKeydown, isHandledByInputMethod, keydownMatchesChords } from "@imbue/workspace-ui/src/keybindings";
 import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { QueryObserver, skipToken } from "@tanstack/query-core";
 import {
@@ -1814,6 +1814,9 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           m.redraw();
           return;
         }
+        // An on-screen keyboard's return key is its only way to break a line, so on a touchscreen a bare Enter
+        // types one and the send button sends; a chord with a modifier still sends from an attached keyboard.
+        if (chordFromKeydown(event) === "enter" && pageDeviceClass() === "touch") return;
         // The fallback is the manifest's defaults, so sending works in the moment
         // before the resolved chords land; Shift+Enter stays the fixed line break.
         if (matchesKeybinding(event, "send-message", ["enter", "ctrl+enter", "meta+enter"])) {

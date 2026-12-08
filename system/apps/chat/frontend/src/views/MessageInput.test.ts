@@ -676,6 +676,54 @@ describe("MessageInput Enter during an input-method composition", () => {
   });
 });
 
+describe("MessageInput Enter on a touchscreen", () => {
+  beforeEach(() => {
+    mocks.sendMessage.mockClear();
+    mocks.agent.harness = "claude";
+    mocks.agent.activity_state = undefined;
+    localStorage.clear();
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === TOUCH_MEDIA_QUERY }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function pressEnter(component: m.Component<{ chatId: string | null }>, init: Record<string, unknown>) {
+    const textarea = findByTag(component.view!({ attrs: { chatId: "agent-1" } } as never), "textarea");
+    (textarea?.attrs?.oninput as (event: unknown) => void)({
+      target: { value: "first line", style: {}, scrollHeight: 10 },
+    });
+    const preventDefault = vi.fn();
+    (textarea?.attrs?.onkeydown as (event: unknown) => void)({
+      key: "Enter",
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      metaKey: false,
+      preventDefault,
+      ...init,
+    });
+    return preventDefault;
+  }
+
+  it("leaves the return key to break the line instead of sending", async () => {
+    const preventDefault = pressEnter(MessageInput(), {});
+    await flushAsync();
+
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("still sends on Cmd/Ctrl+Enter from an attached keyboard", async () => {
+    const preventDefault = pressEnter(MessageInput(), { metaKey: true });
+    await flushAsync();
+
+    expect(preventDefault).toHaveBeenCalled();
+    expect(mocks.sendMessage).toHaveBeenCalledWith("agent-1", "first line", expect.stringMatching(/^m-/));
+  });
+});
+
 describe("MessageInput placeholder", () => {
   beforeEach(() => {
     mocks.agent.activity_state = undefined;
