@@ -98,6 +98,8 @@ def _file_session(
         if interrupter is not None
         else (_ for _ in ()).throw(AssertionError("unused")),
         build_shoulder_tap=lambda agent_info: None,
+        read_lifecycle_state=lambda: None,
+        find_key_press_failure=lambda key: None,
     )
     return FileHarnessSession.build(deps)
 

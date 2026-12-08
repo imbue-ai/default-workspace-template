@@ -56,6 +56,8 @@ def _session(
             catalog_options=lambda: ANTIGRAVITY_CATALOG.options,
             build_interrupter=unused if interrupter is None else lambda agent_info: interrupter,
             build_shoulder_tap=lambda agent_info: None,
+            read_lifecycle_state=lambda: None,
+            find_key_press_failure=lambda key: None,
         )
     )
 
