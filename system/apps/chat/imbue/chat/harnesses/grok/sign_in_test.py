@@ -1,6 +1,7 @@
 """The Grok lane's sign-in: `grok login` on the account folder, read from the screens grok 2.0.13 printed."""
 
 import json
+import os
 from pathlib import Path
 from typing import Final
 
@@ -86,6 +87,35 @@ exec sleep 60""",
         "XAI_API_KEY=unset",
         "CURSOR_API_KEY=unset",
     ]
+
+
+def test_grok_login_still_waiting_at_the_sign_in_deadline_is_ended_and_its_folder_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page that went away mid-sign-in without its abort leaves `grok login` to the flow's deadline."""
+    pid_file = tmp_path / "grok-login.pid"
+    screen = tmp_path / "grok-login-screen.txt"
+    screen.write_text(_SCREENS["login"])
+    put_stand_in_cli_on_path(tmp_path, "grok", f'echo $$ > "{pid_file}"\ncat "{screen}"\nexec sleep 60', monkeypatch)
+    work_dir = tmp_path / "workspace"
+    work_dir.mkdir()
+    service = AuthFlowService.create(home=tmp_path, work_dir=work_dir, probe=lambda *_a: SignedIn.YES)
+    started = service.start("grok", "cursor")
+    login_pid = int(pid_file.read_text())
+    session = service._session
+    assert session is not None and session.timer is not None
+    assert session.timer.interval == 900.0
+
+    session.timer.function(*session.timer.args)
+
+    status = service.poll(started.flow_id)
+    assert (status.state, status.detail) == (
+        FlowState.FAILED,
+        "The sign-in timed out. Start over to get a fresh link.",
+    )
+    with pytest.raises(ProcessLookupError):
+        os.kill(login_pid, 0)
+    assert not any(path.is_dir() for path in accounts_root(tmp_path).iterdir())
 
 
 def test_grok_finishing_its_sign_in_commits_a_grok_account(tmp_path: Path) -> None:

@@ -2,4 +2,6 @@ The provider chooser offers Grok, on Grok Build. Its sign-in runs `grok login` o
 
 Grok is a registered harness: a grok chat reads mngr's transcript, holds messages sent during a turn, and stops and sends-now through mngr. It is bound to its account by `GROK_AUTH_PATH=<account>/auth.json` in its env file and in the workspace's create defaults, and switching it to another grok account hands it to a new agent. `/login` and `/logout` open the provider chooser. The grok commands that keep the chat's next message from reaching the agent's conversation, change grok's permission or input mode, end its session or reach outside the workspace are declined with a notice.
 
+A sign-in in flight ends with the page it was started from: a page that closes, reloads or leaves sends its abandonment as it goes, so the sign-in's CLI and its new account folder go at once rather than at the 15-minute sign-in deadline.
+
 A chat whose first turn ends inside its agent's create, as one on a refused credential does, reads idle once the create returns instead of working until its agent next changes state.
