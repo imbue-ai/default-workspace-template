@@ -1,0 +1,5 @@
+A new workspace's first chat now brings its welcome in on the agent's character, once. The character appears large in the middle of the chat, jumps, and lands beside "Hi, I'm your Studio agent.", which fades in; it glides down beside each of the next two messages as they fade in, then goes back beside the first, where the chat's own picture of the agent takes over. The start suggestions rise once it has come to rest, about eight seconds in, and the composer can be typed in throughout.
+
+- It plays only in the first-run chat, before anything has been sent there. Reloading during it, or coming back later, shows the welcome as it ends without playing it again.
+
+- With reduced motion it does not play: the three messages and the suggestions are there at once. Sending a message while it plays, or turning on reduced motion, ends it at once.

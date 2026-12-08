@@ -1064,6 +1064,50 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
         page.screenshot(path=str(tmp_path / "3-opening-picked.png"))
 
 
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_ends_with_its_messages_in_place_and_does_not_play_again(
+    tmp_path: Path, page: Page
+) -> None:
+    """Under reduced motion the first-run chat's welcome does not play: its three messages, the agent's name and its
+    face beside the first are there at once, with no character carrying them in, and the start suggestions dock
+    above the composer. The welcome is then over for good, so a page opened again with motion allowed shows it the
+    same way."""
+    page.emulate_media(reduced_motion="reduce")
+    with running_workspace(tmp_path) as server:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        finish_provider_step(manager.chat_files_root)
+        _land(page, server, "?" + urllib.parse.urlencode({"open": f"{CHAT_APP_NAME}:{chat_root_path(main_chat_id)}"}))
+        chat = _chat(page, main_chat_id)
+        frame = _chat_frame(page, main_chat_id)
+
+        def assert_the_welcome_as_it_ends() -> None:
+            pills = chat.locator(".app-footer .opening-suggestions .suggestion-pill")
+            expect(pills).to_have_text(_START_LABELS, timeout=15000)
+            messages = chat.locator(".message-assistant")
+            expect(messages).to_have_count(3)
+            for index, text in enumerate(("Hi, I'm your Studio agent.", "With Studio you can", "How do you want to start?")):
+                expect(messages.nth(index)).to_contain_text(text)
+                expect(messages.nth(index)).to_be_visible()
+                expect(messages.nth(index)).to_have_css("opacity", "1")
+            expect(chat.locator("[data-machine-header]")).to_have_css("opacity", "1")
+            face = chat.locator(".machine-face")
+            expect(face).to_be_visible()
+            expect(face).to_have_css("opacity", "1")
+            assert abs(_box(face)["top"] - _box(messages.first)["top"]) <= 1, "the face sits beside the first message"
+            expect(chat.locator("[data-welcome-character]")).to_have_count(0)
+
+        assert_the_welcome_as_it_ends()
+        assert frame.evaluate(f"() => localStorage.getItem('first-run-welcome-played:{main_chat_id}')") is not None
+        page.screenshot(path=str(tmp_path / "1-welcome-reduced-motion.png"))
+
+        page.emulate_media(reduced_motion="no-preference")
+        page.reload()
+        chat = _chat(page, main_chat_id)
+        assert_the_welcome_as_it_ends()
+        page.screenshot(path=str(tmp_path / "2-welcome-revisited.png"))
+
+
 @pytest.mark.timeout(90, func_only=False)
 def test_a_picker_in_the_agents_reply_toggles_its_labels_in_the_draft_and_points_at_send_once(
     e2e_server: RunningWorkspace, page: Page, tmp_path: Path

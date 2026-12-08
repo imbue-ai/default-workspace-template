@@ -1,0 +1,1 @@
+The imbue character's rig and its `ImbueCharacter` component moved from the shell to the shared workspace UI library, so the chat can draw the same character in a first run's welcome. The avatar looks and behaves as before.

@@ -1,0 +1,1 @@
+The shared workspace UI library (`system/libs/workspace_ui`) now holds the imbue character (`src/character/`), moved from the shell. `ImbueCharacter` can also be told to jump (`jumpCount`) or to settle with a small squash where it now is (`landingCount`) after it has mounted, which the chat's first-run welcome uses as it carries the character between messages.
