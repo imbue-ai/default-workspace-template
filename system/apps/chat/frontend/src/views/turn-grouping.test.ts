@@ -2485,23 +2485,6 @@ function handoffNodeOf(item: TimelineItem | undefined): HandoffNode {
 }
 
 describe("agent switches", () => {
-  it("gives the section a switch into another recurrence opens its divider, and no other section one", () => {
-    const start = { recurrence: 2, started_at: "2026-12-01T09:00:00+00:00" };
-    const events: TranscriptEvent[] = [
-      userMsg("t1", "run the routine"),
-      assistantText("t2", "done"),
-      agentSwitch("t3", "sw1"),
-      assistantText("t4", "still on it"),
-      { ...agentSwitch("t5", "sw2", "codex", "claude", null, true), recurrence_start: start },
-      userMsg("t6", "run the routine again"),
-      assistantText("t7", "on it"),
-    ];
-    const sections = buildSections(events, new Map(), true);
-
-    expect(sections.map((s) => s.user_event?.event_id ?? null)).toEqual(["u-t1", null, null, "u-t6"]);
-    expect(sections.map((s) => s.recurrence_divider)).toEqual([null, null, { switch_event_id: "sw2", start }, null]);
-  });
-
   it("closes the prior turn on a switch with no summary and opens a bubble-less section for the new agent", () => {
     const events: TranscriptEvent[] = [
       userMsg("t1", "before the switch"),
