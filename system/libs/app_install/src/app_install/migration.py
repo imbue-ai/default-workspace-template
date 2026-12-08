@@ -59,6 +59,13 @@ from app_manifest.records import write_record
 
 _REGISTERED_URL_PATTERN: Final[re.Pattern[str]] = re.compile(r"--url\s+http://(?:localhost|127\.0\.0\.1):(\d+)")
 _COMMENT_PREFIXES: Final[tuple[str, ...]] = ("#", ";")
+_COMMAND_KEY: Final[str] = "command"
+_ENVIRONMENT_KEY: Final[str] = "environment"
+# A step of a program's command that registers the app, up to the ``&&`` that follows it.
+_REGISTRATION_STEP_PATTERN: Final[re.Pattern[str]] = re.compile(r"python3 system/scripts/forward_port\.py[^&\"]*")
+_REGISTRATION_MARK: Final[str] = "<registration> "
+# One ``NAME=value`` pair of a supervisord ``environment=`` line, whose quoted values may hold commas.
+_ENVIRONMENT_PAIR_PATTERN: Final[re.Pattern[str]] = re.compile(r"""([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^,]*)""")
 
 
 class _UndoKind(UpperCaseStrEnum):
@@ -144,42 +151,87 @@ def _meaningful_lines(text: str) -> list[str]:
     return [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith(_COMMENT_PREFIXES)]
 
 
-def _program_file_problems(repo_root: Path, record: AppRecord, manifest: AppManifest) -> list[str]:
-    """Why each existing program file of the app cannot be replaced by the generated one; empty when all can: the
-    two must say the same thing, apart from comments and the port the main program's generated file passes in
-    the environment, which an app built before the port left its code already has as its default."""
+def _line_key(line: str) -> str:
+    """A program file line's setting, or the whole line for a section header."""
+    return line if line.startswith("[") else line.partition("=")[0].strip()
+
+
+def _environment_of(line: str | None) -> dict[str, str]:
+    """The variables an ``environment=`` line sets, each value without the quotes around it."""
+    if line is None:
+        return {}
+    variables: dict[str, str] = {}
+    for name, raw in _ENVIRONMENT_PAIR_PATTERN.findall(line.partition("=")[2]):
+        value = raw.strip()
+        is_quoted = len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'"
+        variables[name] = value[1:-1] if is_quoted else value
+    return variables
+
+
+def _comparable_line(key: str, line: str | None) -> str | None:
+    """The line as it is compared, with a ``command=`` line's registration steps made alike: the generated file
+    registers the app from its manifest, where one made before the app had a manifest registered it by name and
+    icon."""
+    if line is None or key != _COMMAND_KEY:
+        return line
+    marked = _REGISTRATION_STEP_PATTERN.sub(_REGISTRATION_MARK, line)
+    return re.sub(f"(?:{re.escape(_REGISTRATION_MARK)}&& )+", _REGISTRATION_MARK + "&& ", marked)
+
+
+def _program_file_differences(
+    repo_root: Path, record: AppRecord, manifest: AppManifest
+) -> tuple[list[str], list[str]]:
+    """Why each existing program file of the app cannot be replaced by the generated one, and what replacing it
+    changes in how supervisord runs the program.
+
+    A file can be replaced when it runs the same command with the same environment as the generated one, apart
+    from how it registers the app and the port the main program's generated file passes in the environment, which
+    an app built before the port left its code already has as its default. Every other setting is the generated
+    file's to make, and one it makes differently is noted.
+    """
     generated_by_path = derive_files(repo_root, record, manifest).text_by_path
     main_program = str(manifest.program)
-    conventional_environment = f'environment={scaffold_env_prefix(manifest.name)}_PORT="{record.port}"'
+    conventional_port_variable = f"{scaffold_env_prefix(manifest.name)}_PORT"
     problems: list[str] = []
+    notes: list[str] = []
     for program in program_names(manifest):
         conf = program_conf_path(repo_root, program)
         if not conf.is_file():
             continue
         relative_conf = conf.relative_to(repo_root).as_posix()
-        is_port_passed_by_convention = program == main_program and manifest.run is None
-        generated_lines = [
-            line
-            for line in _meaningful_lines(generated_by_path[relative_conf])
-            if not (is_port_passed_by_convention and line == conventional_environment)
-        ]
-        existing_lines = _meaningful_lines(conf.read_text(encoding="utf-8"))
-        if existing_lines == generated_lines:
-            continue
+        existing = {_line_key(line): line for line in _meaningful_lines(conf.read_text(encoding="utf-8"))}
+        generated = {_line_key(line): line for line in _meaningful_lines(generated_by_path[relative_conf])}
+        existing_environment = _environment_of(existing.get(_ENVIRONMENT_KEY))
+        generated_environment = _environment_of(generated.get(_ENVIRONMENT_KEY))
+        if program == main_program and conventional_port_variable not in existing_environment:
+            generated_environment.pop(conventional_port_variable, None)
+        run_keys = [*(key for key in generated if key.startswith("[")), _COMMAND_KEY]
         differing = next(
             (
-                existing
-                for existing, expected in zip(existing_lines, generated_lines, strict=False)
-                if existing != expected
+                existing.get(key, f"no {key} line")
+                for key in run_keys
+                if _comparable_line(key, existing.get(key)) != _comparable_line(key, generated.get(key))
             ),
-            "a line the other does not have",
+            None,
         )
-        problems.append(
-            f"{relative_conf} is not what the app's manifest generates, so it is kept as it is; say how the app "
-            "runs in app.toml ([run], [[services]], [[secrets]]) and convert it again. It first differs at: "
-            f"{differing}"
-        )
-    return problems
+        if differing is None and existing_environment != generated_environment:
+            differing = existing.get(_ENVIRONMENT_KEY, "no environment line")
+        if differing is not None:
+            problems.append(
+                f"{relative_conf} is not what the app's manifest generates, so it is kept as it is; say how the "
+                "app runs in app.toml ([run], [[services]], [[secrets]]) and convert it again. It first differs "
+                f"at: {differing}"
+            )
+            continue
+        for key, line in existing.items():
+            if key.startswith("[") or key in (_COMMAND_KEY, _ENVIRONMENT_KEY) or generated.get(key) == line:
+                continue
+            notes.append(
+                f"{relative_conf}: {line!r} is replaced by the generated {generated[key]!r}"
+                if key in generated
+                else f"{relative_conf}: {line!r} is dropped"
+            )
+    return problems, notes
 
 
 def plan_migration(repo_root: Path, package: str, is_bound: Callable[[int], bool]) -> MigrationPlan:
@@ -227,7 +279,9 @@ def plan_migration(repo_root: Path, package: str, is_bound: Callable[[int], bool
             f"its manifest gives the ports {fixed_port_names} a number; the workspace allocates the ports of an "
             "app with a record, so take each number out and convert it again"
         )
-    problems.extend(_program_file_problems(repo_root, record, manifest))
+    program_file_problems, program_file_notes = _program_file_differences(repo_root, record, manifest)
+    problems.extend(program_file_problems)
+    notes.extend(program_file_notes)
 
     moves: list[tuple[str, str]] = []
     for routine in _routine_files_of(repo_root, name):
