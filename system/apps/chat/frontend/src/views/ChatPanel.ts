@@ -1014,7 +1014,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                   {
                     class:
                       "chat-drop-overlay-label rounded-full border border-border-selected bg-surface-raised px-4 py-2.5 " +
-                      "type-label text-surface-primary-bold shadow-overlay",
+                      "type-label text-content shadow-overlay",
                   },
                   "Drop files to attach",
                 ),

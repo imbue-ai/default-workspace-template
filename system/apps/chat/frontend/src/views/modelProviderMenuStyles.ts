@@ -165,8 +165,7 @@ export const SUBMENU_ROW_SUB = "type-caption text-content-subtlest";
  *  13px in from the submenu's edge, so the two lists' ticks share one line. Both ticks stand
  *  centred in the same 20x20 box the row's control buttons do, so every mark at a row's end
  *  shares a centre line however it is drawn. */
-export const SUBMENU_CHECK =
-  "ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center text-surface-primary-bold";
+export const SUBMENU_CHECK = "ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center text-content";
 /** The same tick on a row that also carries controls: pinned to the row's right edge as a
  *  SIBLING of the button, since buttons cannot nest.
  *
@@ -175,7 +174,7 @@ export const SUBMENU_CHECK =
  *  pointer leaves. */
 export const SUBMENU_CHECK_PINNED =
   "pointer-events-none absolute right-3 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center " +
-  "justify-center text-surface-primary-bold group-hover/conn:hidden";
+  "justify-center text-content group-hover/conn:hidden";
 export const SUBMENU_EMPTY = "type-caption text-content-subtlest px-3 py-2";
 /** "+ Add a provider" under the account list: the shared row, one colour step back. */
 export const SUBMENU_ADD = `${SUBMENU_ROW_SHAPE} gap-2 text-content-subtle hover:bg-neutral-hover active:bg-neutral-pressed cursor-pointer`;
@@ -254,7 +253,7 @@ export const ROW_STAR =
 export function rowStarPinnedClass(hasTick: boolean): string {
   return (
     `absolute ${hasTick ? "right-9" : "right-3"} group-hover/conn:right-15 top-1/2 inline-flex ` +
-    "h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-surface-primary-bold " +
+    "h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-content " +
     "transition-colors duration-base ease-out hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed " +
     "focus-ring-inside [&>svg]:fill-current"
   );

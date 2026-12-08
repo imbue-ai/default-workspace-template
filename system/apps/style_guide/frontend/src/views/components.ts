@@ -261,10 +261,7 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
         ),
       ]),
       demoRow("Busy", [
-        m(Button, { variant: "primary", disabled: true }, [
-          m("span", { class: "spinner spinner--sm spinner--current" }),
-          "Saving...",
-        ]),
+        m(Button, { variant: "primary", disabled: true }, [m("span", { class: "spinner spinner--sm" }), "Saving..."]),
       ]),
       demoRow(
         "Block",
@@ -656,11 +653,11 @@ function noticesSection(demos: ComponentDemos): CatalogSection {
       demoRow("Spinners", [
         m("span", { class: "spinner" }),
         m("span", { class: "spinner spinner--sm" }),
-        m("span", { class: "text-surface-primary-bold" }, m.trust(spinnerIcon(20))),
+        m.trust(spinnerIcon(20)),
         m(
           "span",
           { class: "flex items-center gap-2 rounded-lg bg-surface-inverse px-3 py-2 type-body text-content-inverse" },
-          [m("span", { class: "spinner spinner--sm spinner--current" }), "On a coloured surface"],
+          [m("span", { class: "spinner spinner--sm" }), "On a coloured surface"],
         ),
       ]),
     ],

@@ -26,7 +26,7 @@ export function renderDismissibleNotice(opts: {
       role: "status",
     },
     [
-      m("span", { class: "mt-0.5 shrink-0 text-surface-primary-bold" }, m.trust(opts.iconHtml)),
+      m("span", { class: "mt-0.5 shrink-0 text-content" }, m.trust(opts.iconHtml)),
       m("span", { class: "min-w-0" }, opts.text),
       m(
         Button,

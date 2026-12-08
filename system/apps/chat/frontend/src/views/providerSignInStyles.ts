@@ -156,7 +156,7 @@ export const CODE =
  *  header already names the screen, so the verdict only has to state the outcome. */
 export const STATUS = "flex flex-col items-center px-2 py-8 text-center";
 const STATUS_DISC = "mb-3 flex size-12 items-center justify-center rounded-full";
-export const STATUS_DISC_PENDING = `${STATUS_DISC} text-surface-primary-bold`;
+export const STATUS_DISC_PENDING = STATUS_DISC;
 export const STATUS_DISC_SUCCESS = `${STATUS_DISC} bg-surface-success text-content-success`;
 export const STATUS_DISC_ERROR = `${STATUS_DISC} bg-surface-danger text-content-danger`;
 export const STATUS_TITLE = "type-label text-content";

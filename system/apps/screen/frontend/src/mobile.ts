@@ -232,7 +232,7 @@ export class MobileControls {
     });
     this.sendButton.dataset.screenTextSend = "true";
     const spinner = document.createElement("span");
-    spinner.className = "spinner spinner--sm spinner--current";
+    spinner.className = "spinner spinner--sm";
     spinner.hidden = true;
     this.sendButton.append(spinner, "Send");
     this.textRow.append(this.textInput, this.sendButton);

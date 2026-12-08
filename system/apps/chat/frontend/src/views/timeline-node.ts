@@ -30,10 +30,10 @@ export function timelineSpinnerBullet(): m.Vnode {
     "span",
     {
       class:
-        "pv-icon pv-icon--active inline-flex size-icon shrink-0 items-center justify-center text-surface-primary-bold " +
+        "pv-icon pv-icon--active inline-flex size-icon shrink-0 items-center justify-center " +
         "[--spinner-width:1.5px]",
     },
-    m("span.spinner.spinner--sm.spinner--current"),
+    m("span.spinner.spinner--sm"),
   );
 }
 

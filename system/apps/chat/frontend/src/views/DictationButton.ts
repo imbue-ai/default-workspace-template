@@ -220,7 +220,7 @@ export function DictationButton(): m.Component<DictationButtonAttrs> {
           "stroke-width": 2,
         }),
         m("circle", {
-          class: "dictation-ring-arc stroke-surface-primary-bold",
+          class: "dictation-ring-arc stroke-current",
           cx: 14,
           cy: 14,
           r: RING_RADIUS,

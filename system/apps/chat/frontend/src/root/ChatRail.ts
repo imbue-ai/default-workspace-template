@@ -544,7 +544,7 @@ function mentionMark(): m.Vnode {
   return m(
     "span",
     {
-      class: "chat-rail-mention flex-none rounded-sm px-1 type-caption font-bold text-surface-primary-bold",
+      class: "chat-rail-mention flex-none rounded-sm px-1 type-caption font-bold text-content",
       "data-chat-row-mention": "",
       ...hoverTooltipAttrs("You were mentioned here", "above"),
     },

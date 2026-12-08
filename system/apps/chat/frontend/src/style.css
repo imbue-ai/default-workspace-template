@@ -50,7 +50,7 @@
   width: --spacing(2.5);
   height: --spacing(2.5);
   margin: -1px;
-  border: 1.5px dashed var(--color-surface-primary-bold);
+  border: 1.5px dashed currentColor;
   background: transparent;
   box-sizing: border-box;
   animation: chat-rail-spin 6s linear infinite;

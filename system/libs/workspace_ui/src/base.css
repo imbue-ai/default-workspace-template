@@ -255,10 +255,10 @@
 
 /* Spinner primitive.
  * One CSS ring spinner (+ one @keyframes spin). Size via --spinner-size (or .spinner--sm), ring weight via
- * --spinner-width; the two-tone track/arc default to the default edge and the primary, overridable via
- * --spinner-track / --spinner-arc. .spinner--current makes it monochrome (currentColor ring with a transparent gap)
- * for use on coloured surfaces. (The SVG arc that sign-in and an attachment's upload show is its own drawing --
- * spinnerIcon in components/icons.ts -- but shares this @keyframes.) */
+ * --spinner-width. It takes the colour of the text it sits in: the arc is currentColor and the track a faint wash
+ * of it, so a spinner in subtle text is subtle and one on a coloured surface takes that surface's text. (The SVG
+ * arc that sign-in and an attachment's upload show is its own drawing -- spinnerIcon in components/icons.ts -- drawn
+ * the same way, and shares this @keyframes.) */
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -268,18 +268,14 @@
   display: block;
   width: var(--spinner-size, var(--icon));
   height: var(--spinner-size, var(--icon));
-  border: var(--spinner-width, 2px) solid var(--spinner-track, var(--color-border));
-  border-top-color: var(--spinner-arc, var(--color-surface-primary-bold));
+  border: var(--spinner-width, 2px) solid color-mix(in oklab, currentColor 18%, transparent);
+  border-top-color: currentColor;
   border-radius: var(--radius-full);
   animation: spin 0.7s linear infinite;
   flex-shrink: 0;
 }
 .spinner--sm {
   --spinner-size: 12px;
-}
-.spinner--current {
-  --spinner-track: currentColor;
-  --spinner-arc: transparent;
 }
 
 /* Modal enter animations. The modal shell itself lives as utility class strings in components/Modal.ts; only its
