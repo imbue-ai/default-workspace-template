@@ -191,8 +191,8 @@ On `done`:
    branch is still fresh, and never resolve a conflicted merge yourself. A
    stale or conflicted pass goes back to its worker to catch up to your
    `HEAD`, and its next `done` comes back through these same checks. Then
-   check the report's `Retention:` line (`harden-lead.md`, "Before a merge: a
-   new retention limit").
+   run `harden-lead.md`'s check ("Before a merge: records the user already
+   has").
 2. Read `.agents/shared/references/lead-proxy.md` ("Terminal status: act and
    stop polling"), then merge `mngr/heal-$SLUG` and destroy the worker
    (`create_worker.py destroy --name heal-$SLUG`) as it says for `done`.

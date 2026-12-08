@@ -256,8 +256,8 @@ merge before the first that brings it) has no freshness check to run, since
 Once the directory exists on your branch (an earlier milestone brought it, or
 another chat made a skill of that name), run it like any other. The lease wait
 and never resolving a conflicted merge yourself hold for every merge. Then
-check the report's `Retention:` line (`harden-lead.md`, "Before a merge: a new
-retention limit").
+run `harden-lead.md`'s check ("Before a merge: records the user already
+has").
 
 ## Step 6: Go live and tell the user
 

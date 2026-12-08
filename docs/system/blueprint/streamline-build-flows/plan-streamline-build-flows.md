@@ -20,7 +20,7 @@ let's spec out the improved flow, i think. assuming there are open questions her
 * The pipeline worker starts as soon as real data is fetched, unless the agent can name a specific doubt about the data's shape; the bar for holding it back is a concrete doubt, not the absence of certainty. The spend on asks that go nowhere is accepted, and later corrections reach the running worker.
 * A pipeline worker that finishes while the first sketch is still waiting has its result applied; it is discarded only if the user redirects the basic idea.
 * When a background pass finishes, the final approval goes away for update, heal, and every crystallized skill, including one from a finished turn, whose up-front yes before launch stays and covers it. The outline still goes to the lead, which answers it quietly from what it knows; it reaches the user only where it carries a spend estimate. The emergent-update design approval reaches the user only when the change has a user-facing effect.
-* A finished pass is applied without being held, including behaviour or storage changes that go beyond what the user asked for; each such extra is named in the one line. The one held case is a new retention limit that would remove records the user already has.
+* A finished pass is applied without being held, including behaviour or storage changes that go beyond what the user asked for; each such extra is named in the one line. The one held case is a pass that would remove records the user already has, through a new retention limit or any other way.
 * A worker's open decisions no longer wait for an approval: it picks what it would recommend, the pass is applied, and the note names the choice with the alternative on offer. A decision blocks only when choosing wrong cannot be put back later (data lost, something sent, money spent) or the worker cannot name an option it would recommend.
 * The one-line note offers to put things back only when the pass changed something the user can see or use differently.
 * When the original ask named several pieces, the agent still asks before building each further piece.
@@ -231,8 +231,9 @@ i'm handling hardening not running separately. similarly, sketches being confusi
   choice and the alternative.
 - A pass that changed nothing the user would notice says only that the thing
   is now tested and sturdier, with no undo offer.
-- One case is held: the pass adds a retention limit that would remove records
-  the user already has. The agent asks before applying.
+- One case is held: applying the pass would remove records the user already
+  has, through a new retention limit or any other way (a cleanup, a dedup, a
+  migration that drops a field). The agent asks before applying.
 - The outline a worker writes before building still goes to the lead, and
   the worker still waits for the answer. The lead answers it without
   involving the user: it corrects the outline from what it knows (the user's
@@ -438,6 +439,8 @@ Paths are in this repository. Every edited skill must pass
       storage change, one line each, marked as asked for or not;
     - `Decisions made:` each choice made on the user's behalf, with the
       alternative;
+    - `Removes existing records:` anything else that takes away records the
+      user already has once the pass is applied;
     - `Retention:` each new limit on a store: which store, and the bound. A
       milestone whose commit carries such a limit names it too.
   - The four lines every `done` already ended with (`References registered:`,
@@ -466,10 +469,11 @@ Paths are in this repository. Every edited skill must pass
 - **`.agents/shared/references/harden-lead.md`**
   - "Polling and proxying": reword the reason the poll must stay armed (a
     question or the finished result would otherwise never arrive).
-  - New section "Before a merge: a new retention limit": before any merge
-    from the worker's branch, a milestone's included, if `Retention:` names a
-    limit, check the live store; if applying would remove records that exist
-    now, ask the user first.
+  - New section "Before a merge: records the user already has": before any
+    merge from the worker's branch, a milestone's included, if `Retention:`
+    names a limit, check the live store; if applying would remove records
+    that exist now, or `Removes existing records:` names anything, ask the
+    user first.
   - New section "Telling the user what changed": the one-line note after the
     go-live, with the rules for what it names and when it offers to put
     things back.
@@ -487,15 +491,16 @@ Paths are in this repository. Every edited skill must pass
 - **`.agents/skills/crystallize-creation/SKILL.md`**
   - Standing instructions and Step 5: the gates a skill pass emits.
   - Step 5's checks before a merge, a milestone's or the one on `done`, end
-    with the `Retention:` line, read as `harden-lead.md` says.
+    with the check for records the user already has, as `harden-lead.md` says.
   - Step 3's task template: "Success criteria" says the lead approved the
     outline, and no longer mentions a final approval.
   - Step 6: the one-line note.
   - Step 1 (ask before crystallizing a finished turn): unchanged.
 - **`.agents/skills/update-creation/SKILL.md`** and
   **`.agents/skills/heal-creation/SKILL.md`**
-  - The gate lists, the task templates' success criteria, the `Retention:`
-    line after the checks before the merge, and the go-live step's note.
+  - The gate lists, the task templates' success criteria, the check for
+    records the user already has after the checks before the merge, and the
+    go-live step's note.
 
 ### The New Tab starter
 

@@ -4,7 +4,7 @@
 
 - The first sketch still waits for the user. After their first reaction the agent builds the real app with their changes in it, unless the reaction redirects the basic idea, changes something costly to rebuild that it cannot pin down, or adds an interaction worth trying first. The rule is the new shared reference `after-a-sketch.md`, and a preview of a change to an existing app follows it too. Such a change gets a preview only for a meaningful shift in look and feel, a change costly to redo, or an interaction worth trying; a new capability on its own goes live.
 
-- A finished background pass is applied without asking the user to approve it. The worker reports what the user will notice, what it decided for them and any new retention limit, and the agent says so in one line, offering to put back anything visible. A new retention limit that would remove records the user already has is still asked about first.
+- A finished background pass is applied without asking the user to approve it. The worker reports what the user will notice, what it decided for them and any new retention limit, and the agent says so in one line, offering to put back anything visible. A pass that would remove records the user already has, through a new retention limit or any other way, is still asked about first.
 
 - The agent answers a worker's outline itself, and takes it to the user only for a spend estimate or an undiscussed design that changes what they see or what it does. A worker with an open decision picks what it would recommend and reports it.
 

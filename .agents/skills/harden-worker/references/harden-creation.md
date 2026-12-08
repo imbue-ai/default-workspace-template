@@ -64,6 +64,7 @@ for someone who has not seen the work:
 - User will notice: <nothing | look and wording only | each change to what it does or stores, one per line, marked "asked for" or "not asked for">
 - Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
 - Retention: <none, or each new limit on a store: which store, and the bound>
+- Removes existing records: <none, or what applying this deletes or rewrites of the records the user already has, apart from a limit named above>
 - References registered: <none, or one path per line>
 - Outside footprint: <none, or one path per line with why it changed>
 - Undeclared couplings: <none, or each built-in suite select-tests missed, and the path it observes>
@@ -77,9 +78,14 @@ for someone who has not seen the work:
 - `Decisions made:` lists the choices the reporting rule for a `question` had
   you make yourself.
 - `Retention:` names every limit you added on how much or how long a store
-  keeps. The lead checks it against what the store holds now before any merge
-  from your branch, so a milestone whose commit carries such a limit names it
-  on a `Retention:` line of its own body. If the user refuses the limit, the
+  keeps. The lead checks it against what the store holds now.
+- `Removes existing records:` names anything else that takes away records the
+  user already has once your work is applied: a cleanup, a dedup, a migration
+  that drops a field, a filter applied to what is stored.
+
+  The lead asks the user before any merge from your branch that would remove
+  their records either way, so a milestone whose commit carries a limit or a
+  removal names it on the same line of its own body. If the user refuses, the
   lead's reply says what they want: change it, and report again.
 - `References registered:` and `Outside footprint:` come from the scope file
   ("The scope file"), `Undeclared couplings:` and `Flaky tests:` from the test

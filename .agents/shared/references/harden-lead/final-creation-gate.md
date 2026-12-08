@@ -24,7 +24,8 @@ your workspace updated, or by the chat you took the pass over from.
   (`Undeclared couplings:`, `Flaky tests:`, `Phone:`, `Sharing:`) are in the
   body of its last `final-creation` gate instead, archived under
   `reports/consumed/` in the runtime dir.
-- **It has no `User will notice:`, `Decisions made:` or `Retention:` line.**
+- **It has no `User will notice:`, `Decisions made:`, `Retention:` or
+  `Removes existing records:` line.**
   Work them out yourself from the gate's body and the branch's diff (`git diff
   HEAD...<the worker's branch>`) before you merge, and handle them as if the
   worker had written them.
