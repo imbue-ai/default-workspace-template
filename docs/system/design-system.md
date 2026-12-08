@@ -110,7 +110,7 @@ medium label role draws at regular.
 
 Which content goes on which surface: a pale `surface-<role>` takes `content-on-<role>`; every bold surface and
 `surface-inverse` take `content-inverse`; `surface-primary-bold` takes `content-on-primary`; the base surfaces take
-`content`, `content-subtle` and `content-subtlest` (but not `content-subtlest` on `surface-sunken`).
+`content`, `content-subtle` and `content-subtlest`.
 
 - Solid colours are step 9 of their family; only the primary is the user's exact colour.
 - The accent is the chat's own voice: your bubble, mentions and links. Nothing else; the send button is primary.

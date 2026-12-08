@@ -23,7 +23,7 @@ export interface ColorPairGroup {
 const NEUTRAL_CONTENT: Readonly<Record<string, readonly string[]>> = {
   surface: ["content", "content-subtle", "content-subtlest"],
   "surface-raised": ["content", "content-subtle", "content-subtlest"],
-  "surface-sunken": ["content", "content-subtle"],
+  "surface-sunken": ["content", "content-subtle", "content-subtlest"],
   "surface-overlay": ["content", "content-subtle", "content-subtlest"],
   "surface-inverse": ["content-inverse", "content-inverse-subtle"],
   "surface-selected": ["content"],
