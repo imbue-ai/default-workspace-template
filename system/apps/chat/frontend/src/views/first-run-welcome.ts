@@ -49,9 +49,12 @@ function isReadyToPlay(chatId: string, isOnScreen: boolean): boolean {
 /** Hold, play or end the chat's welcome, as this draw of the chat panel finds it. */
 export function followFirstRunWelcome(chatId: string, isOnScreen: boolean): void {
   if (welcomePhase(chatId) === "over" || !isFirstRunChat(chatId)) return;
+  if (welcomePhase(chatId) === "none" && hasWelcomePlayed(chatId)) {
+    endWelcome(chatId);
+    return;
+  }
   const hasSpoken = hasUserMessage(chatId);
   if (hasSpoken === null) return;
-  if (welcomePhase(chatId) === "none" && hasWelcomePlayed(chatId)) return;
   if (hasSpoken || prefersReducedMotion()) {
     endWelcome(chatId);
     return;

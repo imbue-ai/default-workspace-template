@@ -124,7 +124,8 @@ describe("following the first-run welcome", () => {
     resetFirstRunOpeningForTests();
 
     followFirstRunWelcome(CHAT, true);
-    expect(welcomePhase(CHAT)).toBe("none");
+    expect(welcomePhase(CHAT)).toBe("over");
+    expect(welcomeStage(CHAT)).toBeNull();
     expect(isOpeningHeld(CHAT)).toBe(false);
   });
 
