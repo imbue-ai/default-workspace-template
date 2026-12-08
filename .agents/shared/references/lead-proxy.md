@@ -236,7 +236,9 @@ On `type: status`:
   before you merge. When applying the limit would remove records the store
   holds, ask the user first, in one line saying what would go, and merge only
   on their yes. On a no, send the worker their answer with `create_worker.py
-  reply` and re-arm the poll: it changes the limit and reports again.
+  reply` and re-arm the poll: it changes the limit and reports again. A lead
+  that is itself a worker skips this check and carries the line into its own
+  `done` ("After the go-live: one line to the user").
   Its `User will notice:` and `Decisions made:` lines are what you tell the
   user once the work is live ("After the go-live: one line to the user").
   Then, after the checks in "Before a merge", merge the worker's branch:
