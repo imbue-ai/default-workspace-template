@@ -11,11 +11,13 @@ It's important that we bring new ideas and be a little clever. For example, one 
 
 When creating suggestions, strive for **variety** as well--it's better to give a spectrum of interesting ideas than a bunch of variants on the same thing. The point is partially to express the *range* of what can be done in Studio, show off its features, etc.
 
-Below are some example apps for each category:
+Below are starter ideas for each category.
+A category with a page of examples links it in place of its ideas: for each of the user's categories that does, read that page before choosing ideas.
+Its examples are the bar to brainstorm against: suggest them where they fit the user's apps, or ideas of your own that are just as specific and clever.
 
 | Category | Ideas |
 | --- | --- |
-| Knowledge work | Meeting recap and action tracker; My week; Weekly status update; Contacts with follow-up reminders |
+| Knowledge work | [Examples](app-ideas/knowledge-work.md) |
 | Team projects | Team task board; Daily standup and weekly summary; Project tracker with timeline |
 | Sales | Sales CRM with follow-up reminders; Outreach tracker; Invoices and payments; Proposal drafter |
 | Marketing | Social content calendar; Post performance dashboard; Newsletter tracker; Content brief generator |

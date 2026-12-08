@@ -105,7 +105,7 @@ Nothing is connected at this step: the answer only tells you what to suggest.
 Their answer to B2 is the apps they use, or `Show me some ideas` alone, which means no apps.
 An answer that names apps and ends with `Show me some ideas` names those apps.
 
-Read `references/app-ideas.md` (beside this file), then send one message.
+Read `references/app-ideas.md` (beside this file), and the page of examples it links for each of their categories that has one, then send one message.
 It opens with this line, their categories joined as a phrase in bold and their apps as a phrase:
 
 ```
@@ -122,14 +122,14 @@ Under it comes a bulleted list, one idea per item, each written exactly in this 
 ```
 
 The chat reads each idea's name from that form, the bold text that opens a list item, and offers it as a suggestion the user can click.
-So the idea name is short (a few words, well under 80 characters), has no punctuation, is bold, and opens its item; use bold nowhere else in the list.
+An idea's name is its short value prop, 3 to 6 words saying what the app is and its twist ("To-dos from your own promises", not a product name). It has no punctuation but hyphens, is bold, and opens its item; use bold nowhere else in the list.
 Leave the parentheses out for an idea that uses none of their apps.
 
 Which ideas:
 
 - One category: three ideas.
   Two or more: four, taking turns between the categories so each is represented, leading with the category they named first.
-- A category of their own (not one of the listed ones): its first idea is made for exactly what they typed and named after it; the rest come from the closest listed category, or from Personal when none is close.
+- A category of their own (not one of the listed ones): its first idea is made for exactly what they typed, and its value prop says so; the rest come from the closest listed category, or from Personal when none is close.
 - An app of their own (not one of the listed ones): name it in the opening line and in the reply to a picked idea; do not repeat it on every idea, and do not let it change which ideas are shown.
 - Prefer a clever, specific twist over a generic tracker, and vary the ideas.
 
