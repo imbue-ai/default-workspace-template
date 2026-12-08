@@ -1,6 +1,6 @@
 /**
- * The page wears the theme of the desktop on screen (the theme chooser), or the one the theme chooser previews. A theme
- * can redeclare metric tokens (the title bar height), so the metrics the geometry reads are taken again under it,
+ * The page wears the theme of the desktop on screen (picked in the theme chooser), or the one the chooser previews. A
+ * theme can redeclare metric tokens (the title bar height), so the metrics the geometry reads are taken again under it,
  * once its stylesheet has loaded. Until the store knows that theme, the page keeps the one the boot script put on.
  */
 
