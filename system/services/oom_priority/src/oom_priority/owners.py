@@ -1,8 +1,8 @@
 """Where the owners of the workspace's memory answer, and what they say about what they run: the chat app's
 agents and the Screen's control lease.
 
-The stop rules (``stopping``) and the workspace memory command read these facts through here and decide
-nothing about them themselves; the chat app and the Screen service are the authority on their own state.
+The workspace memory command reads these facts through here, and the stop rule (``stopping``) judges what they
+say without second-guessing them: the chat app and the Screen service are the authority on their own state.
 Stdlib-only (see ``paths``): the memory command imports it under a plain ``python3``.
 """
 
