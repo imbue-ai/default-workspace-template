@@ -163,8 +163,9 @@ def registered_origin_label(apps_file: Path, service_name: str) -> str | None:
 
 
 def _script_literal(value: str | None) -> str:
-    """``value`` as a JS literal safe inside an inline script: the ``</`` escape keeps it from closing the element."""
-    return json.dumps(value).replace("</", "<\\/")
+    """``value`` as a JS literal safe inside an inline script: with no raw ``<``, it can neither close the element
+    nor open a ``<!--`` that would keep the page's own ``</script>`` from closing it."""
+    return json.dumps(value).replace("<", "\\u003c")
 
 
 def build_wrapper_html(

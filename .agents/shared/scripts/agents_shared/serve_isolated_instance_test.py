@@ -1703,11 +1703,12 @@ def test_neither_the_chat_id_nor_the_path_can_close_the_frames_script() -> None:
         "Inbox",
         inner_path="/x</script><script>alert(2)",
         kind=FrameKind.MOCK,
-        chat_id="</script><script>alert(1)",
+        chat_id="<!--<script>",
     )
 
-    assert "</script><script>alert(1)" not in page
+    assert "<!--<script>" not in page
     assert "</script><script>alert(2)" not in page
+    assert 'var chatId = "\\u003c!--\\u003cscript>";' in page
 
 
 def test_the_default_sender_posts_to_the_registered_chat_app_passing_the_identity_on(
