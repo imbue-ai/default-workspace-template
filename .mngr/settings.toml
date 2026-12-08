@@ -508,9 +508,7 @@ settings_overrides = { enableTerminalSandbox = false, enableTelemetry = false, s
 # Harness-only instructions, appended to every antigravity agent's system prompt.
 append_system_prompt__extend = ["""Do not use any built-in tools related to memory or task planning -- their output does not reach the user's workspace chat. Use the `tk` utility for any todos; it is the only task tracker in this workspace. Don't ever use tools for asking user questions or anything that would block the terminal -- just use your words."""]
 
-# xAI's Grok Build CLI. The image bakes the binary (system/scripts/install_grok.sh, GROK_VERSION),
-# so check_installation is off, while `version` is still checked against the baked binary and a
-# mismatch only warns (see agent_types.claude.version).
+# xAI's Grok Build CLI, baked into the image at GROK_VERSION by system/scripts/install_grok.sh.
 [agent_types.grok]
 auto_allow_permissions = true
 auto_dismiss_dialogs_at_startup = true
@@ -523,7 +521,6 @@ command = "python3 ${MNGR_AGENT_WORK_DIR:-.}/system/services/oom_priority/bin/ag
 cli_args = "--disallowed-tools todo_write,AskQuestion,SwitchMode,CreatePlan,UpdateGoal,SendFeedback,Execute,GenerateImage,GenerateVideo,XSearch"
 # Search tools are off because they reach the web outside the latchkey gateway.
 settings_overrides = { __mngr_merge = { features = "extend" }, disable_web_search = true, features = { backend_tools = false }, permission = { deny = ["Read(**/.secrets/**)", "Read(**/.mcpc/**)"] } }
-# Harness-only instructions, appended to every grok agent's system prompt.
 append_system_prompt__extend = ["""Do not use any built-in tools related to memory or task planning -- their output does not reach the user's workspace chat. Use the `tk` utility for any todos; it is the only task tracker in this workspace. Don't ever use tools for asking user questions or anything that would block the terminal -- just use your words."""]
 
 # Provider configurations

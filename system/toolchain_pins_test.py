@@ -119,19 +119,16 @@ def test_every_setup_uv_reference_is_one_commit() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("agent_type", "pin_script", "pin_variable"),
-    [(agent_type, *pin) for agent_type, pin in sorted(_HARNESS_PINS.items())],
-    ids=sorted(_HARNESS_PINS),
-)
+@pytest.mark.parametrize("agent_type", sorted(_HARNESS_PINS))
 def test_harness_version_pin_matches_the_baked_binary_and_only_warns(
-    agent_type: str, pin_script: Path, pin_variable: str
+    agent_type: str,
 ) -> None:
     """A pin that disagrees with the baked binary warns on every create of that harness.
 
     ``version_mismatch`` must be ``WARN`` because a workspace's binary can still drift from
     the pin, and a create that failed on it would block the update chat that repairs it.
     """
+    pin_script, pin_variable = _HARNESS_PINS[agent_type]
     agent_config = tomllib.loads(_SETTINGS_PATH.read_text())["agent_types"][agent_type]
 
     assert agent_config.get("version") == _script_pin(pin_script, pin_variable), (
