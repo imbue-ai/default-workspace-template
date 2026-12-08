@@ -253,7 +253,11 @@ def up(
     ):
         return 1
     recorded = frames.recorded(app_name, repo_root)
-    chat_id = recorded.chat_id if recorded is not None and recorded.chat_id else caller_chat_id
+    chat_id = (
+        recorded.chat_id
+        if recorded is not None and recorded.chat_id
+        else caller_chat_id
+    )
     if note is None or inner_path is None:
         if note is None:
             if recorded is None:
@@ -401,9 +405,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Close the mock window while you change the sketch, leaving the frame up; "
         "show the next round with `up --open`.",
     )
-    close_parser.add_argument(
-        "--app", required=True, help="The app's registered name."
-    )
+    close_parser.add_argument("--app", required=True, help="The app's registered name.")
 
     down_parser = subparsers.add_parser(
         "down",

@@ -417,9 +417,7 @@ def send_through_chat_app(
     """
     path = f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/message"
     body = {"message": text, "message_id": message_id}
-    answer = _post_until_answered(
-        base_url, path, body, clock, sleep, identity_header
-    )
+    answer = _post_until_answered(base_url, path, body, clock, sleep, identity_header)
     if isinstance(answer, SendResult):
         return answer
     if 200 <= answer.status < 300:

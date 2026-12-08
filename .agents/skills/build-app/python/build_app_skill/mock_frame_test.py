@@ -432,7 +432,9 @@ def test_closing_between_rounds_hides_the_sketch_and_the_next_round_reopens_it(
     assert _row(registry) == framed_row
 
     assert (
-        mock_frame.up(_APP, None, tmp_path, surface="open", frames=frames, layout=layout)
+        mock_frame.up(
+            _APP, None, tmp_path, surface="open", frames=frames, layout=layout
+        )
         == 0
     )
     assert layout.ops[-1] == ["open", "inbox-status-sketch", "--beside"]
