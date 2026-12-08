@@ -33,11 +33,16 @@ when the CONTRACT changes.
 **Connecting — a sub-state of Sending.** A send that has to wait for the agent to come up
 before it can be delivered (the agent was stopped and the send starts it, or its harness has
 launched but not yet reported it accepts input) is **Connecting**: the placeholder stays as it
-is, and "Connecting…" with a pulsing dot shows on the status row under it until the send resolves. The
+is, and "Connecting…" with a pulsing dot shows on the status row under it until the send resolves
+("Waking up…" when the send is starting a stopped agent, ``active_agent.is_waking_up``). The
 backend decides it (``active_agent.is_connecting`` on the chat's snapshot), from the agent's
 lifecycle and the harness's own signal that it accepts input; the frontend only renders it. A
 message sent to a chat still being created is waiting on the same thing and reads the same way:
 that chat has no snapshot yet, so the frontend reads the wait off the create's reported phase.
+Likewise a message sent to a chat whose snapshot already says its agent is stopped reads "Waking
+up…" from the moment it leaves the composer, until the backend's own report of the wait arrives;
+this names the wait the Sending placeholder already stands for and decides nothing about the
+message.
 Connecting is not a separate state for conservation: the message is Sending throughout.
 
 **Conservation:** a message is always in exactly one state; every transition is explicit and
