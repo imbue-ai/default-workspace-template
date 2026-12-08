@@ -50,9 +50,9 @@ Say your assumptions twice:
 One question, in the user's terms (`user-facing-language.md`). Say what
 depends on the answer for them, and the answer you would pick:
 
-> Should everyone on the team see the same list, or does each person get their
-> own? I'd give each person their own.
+> Should this show your work calendar or your personal one? It will only
+> show the one you pick. I'd use the work one.
 
-Never ask it in technical terms ("do we need multi-tenancy?"), and never ask
-two at once: a second question that still matters after the first answer is
-asked then.
+Never ask it in technical terms ("which calendar ID should I query?"), and
+never ask two at once: a second question that still matters after the first
+answer is asked then.
