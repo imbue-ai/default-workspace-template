@@ -2,8 +2,10 @@
 
 The transcript is one append-only file that mngr writes, consumed incrementally by byte offset. Every
 top-level grok session's events share the main lane, in the order mngr wrote them, and each subagent
-session has a lane of its own. :class:`GrokTranscriptLoader` is the read half, which an archived chat
-segment is read through; :class:`GrokSessionWatcher` adds the live half.
+session has a lane of its own. The reasons the workspace's guards recorded for the calls they refused are
+read from their own file, each time it grows, before the transcript lines they explain.
+:class:`GrokTranscriptLoader` is the read half, which an archived chat segment is read through;
+:class:`GrokSessionWatcher` adds the live half.
 """
 
 from __future__ import annotations
@@ -19,8 +21,10 @@ from imbue.chat.harnesses.grok.outbox import GrokOutbox
 from imbue.chat.harnesses.grok.outbox import get_outbox
 from imbue.chat.harnesses.grok.transcript import GrokTranscriptParser
 from imbue.chat.harnesses.grok.transcript import MAIN_LANE_ID
+from imbue.chat.harnesses.grok.transcript import guard_refusals_path
 from imbue.chat.harnesses.grok.transcript import lane_id_of_record
 from imbue.chat.harnesses.grok.transcript import parse_event_detail
+from imbue.chat.harnesses.grok.transcript import parse_guard_refusals
 from imbue.chat.harnesses.grok.transcript import transcript_path
 from imbue.chat.harnesses.session_watcher import FlushResentCallback
 from imbue.chat.harnesses.session_watcher import FlushSendCallback
@@ -38,6 +42,8 @@ class GrokTranscriptLoader(StoreBackedTranscriptLoader):
     _path: Path
     _byte_offset: int
     _parser: GrokTranscriptParser
+    _guard_refusals_path: Path
+    _guard_refusals_size: int
 
     @classmethod
     def build_loader(cls, agent_info: AgentInfo) -> GrokTranscriptLoader:
@@ -50,8 +56,22 @@ class GrokTranscriptLoader(StoreBackedTranscriptLoader):
         self._path = transcript_path(agent_state_dir)
         self._byte_offset = 0
         self._parser = GrokTranscriptParser()
+        self._guard_refusals_path = guard_refusals_path(agent_state_dir)
+        self._guard_refusals_size = 0
+
+    def _refresh_guard_refusals_locked(self) -> None:
+        try:
+            size = self._guard_refusals_path.stat().st_size
+            if size == self._guard_refusals_size:
+                return
+            text = self._guard_refusals_path.read_text(errors="replace")
+        except OSError:
+            return
+        self._guard_refusals_size = size
+        self._parser.guard_refusal_reasons = parse_guard_refusals(text)
 
     def _refresh_locked(self) -> None:
+        self._refresh_guard_refusals_locked()
         try:
             size = self._path.stat().st_size
         except OSError:
@@ -59,7 +79,7 @@ class GrokTranscriptLoader(StoreBackedTranscriptLoader):
         # A shrink is a rewrite: re-read from the start.
         if size < self._byte_offset:
             self._byte_offset = 0
-            self._parser = GrokTranscriptParser()
+            self._parser = GrokTranscriptParser(guard_refusal_reasons=self._parser.guard_refusal_reasons)
         if size == self._byte_offset:
             return
         try:
@@ -78,7 +98,10 @@ class GrokTranscriptLoader(StoreBackedTranscriptLoader):
                 continue
             lane_id = lane_id_of_record(record)
             for event in self._parser.parse_record(record):
-                self._ingest_locked(lane_id, event, (self._path, byte_offset, byte_len))
+                # A call's inputs stay in the line that made it when a later line adds the message's text to it.
+                is_holding_calls_of_an_earlier_line = bool(event.get("tool_calls")) and not record.get("tool_calls")
+                source = None if is_holding_calls_of_an_earlier_line else (self._path, byte_offset, byte_len)
+                self._ingest_locked(lane_id, event, source)
         self._byte_offset += len(complete)
 
     def _selected_lane_ids_locked(self, session_id: str | None) -> list[str]:
@@ -94,7 +117,7 @@ class GrokTranscriptLoader(StoreBackedTranscriptLoader):
         self, event: dict[str, Any], source_line: str | None, thinking_line: str | None
     ) -> dict[str, Any] | None:
         record = _decode_record(source_line) if source_line is not None else None
-        return parse_event_detail(event, record) if record is not None else None
+        return parse_event_detail(event, record, self._parser.guard_refusal_reasons) if record is not None else None
 
 
 class GrokSessionWatcher(GrokTranscriptLoader, StoreBackedWatcher):

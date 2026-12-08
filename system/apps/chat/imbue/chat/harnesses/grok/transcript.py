@@ -7,8 +7,12 @@ which mngr builds from them and from grok's hooks, is what the chat reads.
 
     user step          -> ``user_message``
     system step        -> a notice; a compaction's step -> the "Context was compacted" status
-    agent step         -> ``assistant_message``: one for its text, then one for its tool calls
-    observation        -> one ``tool_result`` per result, joined to its call by ``tool_call_id``
+    agent step         -> ``assistant_message``: one for its text, then one for its tool calls; the text of a step
+                          whose ``extra.tool_call_ids`` names calls already read goes into the event of those calls,
+                          ahead of them
+    observation        -> one ``tool_result`` per result, joined to its call by ``tool_call_id``; a result grok did
+                          not run reads "Denied by a workspace rule." (``is_permission_denied``) or "Blocked by a
+                          workspace guard." (``is_result_missing``) with the reason the workspace's guards recorded
 
 A step's ``extra.session_id`` names its grok session, and ``extra.parent_session_id`` marks a subagent's.
 The agent step that ends a turn carries ``extra.finish_reason`` in grok's own words: ``end_turn``, a
@@ -51,6 +55,9 @@ from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
 
 TRANSCRIPT_RELATIVE_PATH: Final[Path] = Path("events") / "grok" / "common_transcript" / "events.jsonl"
+# Where the workspace's grok guards record each call they refuse, one JSON line each:
+# ``{"session_id": ..., "tool_use_id": ..., "reason": ...}``.
+GUARD_REFUSALS_FILENAME: Final[str] = "grok_policy_refusals.jsonl"
 SOURCE: Final[str] = "grok/common_transcript"
 # The lane of every top-level session's events; a subagent session's lane is its session id.
 MAIN_LANE_ID: Final[str] = "main"
@@ -66,6 +73,8 @@ _API_ERROR_KIND_BY_FINISH_REASON: Final[dict[str, str]] = {
     "invalid_request": "invalid_request",
 }
 _INTERRUPTED_SNIPPET: Final[str] = "Interrupted."
+_PERMISSION_DENIED_TEXT: Final[str] = "Denied by a workspace rule."
+_GUARD_BLOCKED_LEAD: Final[str] = "Blocked by a workspace guard"
 # The lead of the notice a system step becomes: the harness whose own text it is.
 _SYSTEM_STEP_LABEL: Final[str] = "Grok Build"
 
@@ -74,6 +83,7 @@ class _TrackedCall(FrozenModel):
     """A tool call an agent step made."""
 
     tool_name: str = Field(description="The tool the call invokes")
+    calls_event_id: str = Field(description="The id of the assistant_message event holding the call")
     result_event_id: str = Field(description="The id of the call's tool_result event")
 
 
@@ -88,6 +98,28 @@ class _TurnFailure(FrozenModel):
 @pure
 def transcript_path(agent_state_dir: Path) -> Path:
     return agent_state_dir / TRANSCRIPT_RELATIVE_PATH
+
+
+@pure
+def guard_refusals_path(agent_state_dir: Path) -> Path:
+    return agent_state_dir / GUARD_REFUSALS_FILENAME
+
+
+def parse_guard_refusals(text: str) -> dict[tuple[str, str], str]:
+    """Each refusal's reason by its session id and call id; a line that is not a whole refusal is skipped."""
+    reasons: dict[tuple[str, str], str] = {}
+    for line in text.splitlines():
+        try:
+            refusal = _as_dict(json.loads(line))
+        except json.JSONDecodeError as e:
+            logger.warning("Skipping a grok guard refusal line that is not JSON: {}", e)
+            continue
+        session_id = _as_text(refusal.get("session_id"))
+        tool_use_id = _as_text(refusal.get("tool_use_id"))
+        reason = _as_text(refusal.get("reason"))
+        if session_id is not None and tool_use_id is not None and reason is not None:
+            reasons[(session_id, tool_use_id)] = reason
+    return reasons
 
 
 @pure
@@ -259,6 +291,27 @@ def _exit_code(result_extra: dict[str, Any]) -> int | None:
     return exit_code if isinstance(exit_code, int) and not isinstance(exit_code, bool) else None
 
 
+@pure
+def _not_run_text(result: dict[str, Any], guard_refusal_reasons: dict[tuple[str, str], str]) -> str | None:
+    """What the chat says of a call grok did not run, or None for a call that ran."""
+    result_extra = _as_dict(result.get("extra"))
+    if result_extra.get("is_permission_denied") is True:
+        return _PERMISSION_DENIED_TEXT
+    if result_extra.get("is_result_missing") is not True:
+        return None
+    session_id = _as_text(result_extra.get("session_id")) or ""
+    reason = guard_refusal_reasons.get((session_id, str(result.get("source_call_id") or "")))
+    return f"{_GUARD_BLOCKED_LEAD}." if reason is None else f"{_GUARD_BLOCKED_LEAD}: {reason}"
+
+
+def _result_text(result: dict[str, Any], not_run_text: str | None) -> str:
+    """A result's output as the chat shows it: what it says of a call grok did not run, else the call's output."""
+    if not_run_text is not None:
+        return not_run_text
+    result_extra = _as_dict(result.get("extra"))
+    return _result_output(str(result_extra.get("tool_name") or ""), result.get("content"), _exit_code(result_extra))
+
+
 class GrokTranscriptParser(MutableModel):
     """Turns a grok agent's common transcript into chat events, one record at a time, in file order."""
 
@@ -270,6 +323,12 @@ class GrokTranscriptParser(MutableModel):
     )
     subagent_metadata_by_session_id: dict[str, dict[str, str]] = Field(
         default_factory=dict, description="The type and description of each subagent session a Task call started"
+    )
+    tool_calls_event_by_id: dict[str, dict[str, Any]] = Field(
+        default_factory=dict, description="Each assistant_message event that holds tool calls, as last emitted, by id"
+    )
+    guard_refusal_reasons: dict[tuple[str, str], str] = Field(
+        default_factory=dict, description="The reason the workspace's guards gave for each call they refused"
     )
 
     def parse_record(self, record: dict[str, Any]) -> list[dict[str, Any]]:
@@ -300,13 +359,17 @@ class GrokTranscriptParser(MutableModel):
         tool_calls = [_labelled_tool_call(call) for call in raw_tool_calls]
         finish_reason = _as_text(extra.get("finish_reason"))
         failure = _turn_failure(finish_reason, _as_text(extra.get("error_details")))
+        narrated_event = None if raw_tool_calls else self._narrate_calls(session_id, extra.get("tool_call_ids"), text)
+
+        tools_event_id = _tool_calls_event_id(event_id) if text else event_id
 
         events: list[dict[str, Any]] = []
-        if text:
+        if text and narrated_event is None:
             events.append(_assistant_event(record, event_id, text=text, tool_calls=[]))
         if tool_calls:
-            tools_event_id = _tool_calls_event_id(event_id) if text else event_id
-            events.append(_assistant_event(record, tools_event_id, text="", tool_calls=tool_calls))
+            tools_event = _assistant_event(record, tools_event_id, text="", tool_calls=tool_calls)
+            self.tool_calls_event_by_id[tools_event_id] = tools_event
+            events.append(tools_event)
         if failure is not None:
             failure_event = _assistant_event(
                 record, _error_event_id(event_id) if events else event_id, text=failure.text, tool_calls=[]
@@ -319,6 +382,8 @@ class GrokTranscriptParser(MutableModel):
         if events:
             events[-1]["stop_reason"] = finish_reason
             events[-1]["usage"] = _usage(record)
+        if narrated_event is not None:
+            events.insert(0, narrated_event)
 
         for call in raw_tool_calls:
             self._note_subagent(call)
@@ -327,7 +392,9 @@ class GrokTranscriptParser(MutableModel):
         calls = self.calls_by_session_id.setdefault(session_id, {})
         for index, tool_call in enumerate(tool_calls):
             calls[tool_call["tool_call_id"]] = _TrackedCall(
-                tool_name=tool_call["tool_name"], result_event_id=_call_result_event_id(event_id, index)
+                tool_name=tool_call["tool_name"],
+                calls_event_id=tools_event_id,
+                result_event_id=_call_result_event_id(event_id, index),
             )
         if not is_top_level:
             return events
@@ -339,6 +406,19 @@ class GrokTranscriptParser(MutableModel):
         if finish_reason != _COMPLETED_FINISH_REASON:
             events.extend(_interrupted_result_event(record, call_id, calls[call_id]) for call_id in open_call_ids)
         return events
+
+    def _narrate_calls(self, session_id: str | None, tool_call_ids: Any, text: str) -> dict[str, Any] | None:
+        """The event of the calls ``tool_call_ids`` names with ``text`` ahead of them, or None when no such call was
+        read. Grok writes a message's text as its tool ends, after the calls it leads."""
+        if not text or not isinstance(tool_call_ids, list):
+            return None
+        calls = self.calls_by_session_id.get(session_id or "", {})
+        tracked = next((calls[call_id] for call_id in tool_call_ids if call_id in calls), None)
+        if tracked is None:
+            return None
+        narrated_event = {**self.tool_calls_event_by_id[tracked.calls_event_id], "text": text}
+        self.tool_calls_event_by_id[tracked.calls_event_id] = narrated_event
+        return narrated_event
 
     def _note_subagent(self, tool_call: dict[str, Any]) -> None:
         metadata = _subagent_card_fields(tool_call).get("subagent_metadata")
@@ -362,7 +442,9 @@ class GrokTranscriptParser(MutableModel):
             if tool_call_id in open_call_ids:
                 open_call_ids.remove(tool_call_id)
             result_event_id = call.result_event_id if call is not None else f"{event_id}-{index}"
-            events.append(_tool_result_event(record, result_event_id, tool_call_id, result))
+            events.append(
+                _tool_result_event(record, result_event_id, tool_call_id, result, self.guard_refusal_reasons)
+            )
         return events
 
 
@@ -429,12 +511,19 @@ def _assistant_event(
 
 
 def _tool_result_event(
-    record: dict[str, Any], event_id: str, tool_call_id: str, result: dict[str, Any]
+    record: dict[str, Any],
+    event_id: str,
+    tool_call_id: str,
+    result: dict[str, Any],
+    guard_refusal_reasons: dict[tuple[str, str], str],
 ) -> dict[str, Any]:
+    """A result as the chat shows it. A call grok did not run says why in its output and gets no error snippet:
+    the workspace stopped it, it did not fail."""
     result_extra = _as_dict(result.get("extra"))
     tool_name = str(result_extra.get("tool_name") or "")
     exit_code = _exit_code(result_extra)
-    output = _result_output(tool_name, result.get("content"), exit_code)
+    not_run_text = _not_run_text(result, guard_refusal_reasons)
+    output = _result_text(result, not_run_text)
     is_error = result_extra.get("is_error") is True or bool(exit_code)
     event = _base_event(record, event_id, "tool_result")
     event.update(
@@ -446,7 +535,7 @@ def _tool_result_event(
         }
     )
     stamp_echoed_requests(event, output)
-    snippet = error_snippet(output) if is_error else ""
+    snippet = error_snippet(output) if is_error and not_run_text is None else ""
     if snippet:
         event["error_snippet"] = snippet
     stamped_tk = tk_stamp(output)
@@ -470,16 +559,15 @@ def _interrupted_result_event(record: dict[str, Any], tool_call_id: str, call: _
     return event
 
 
-def parse_event_detail(event: dict[str, Any], record: dict[str, Any]) -> dict[str, Any] | None:
+def parse_event_detail(
+    event: dict[str, Any], record: dict[str, Any], guard_refusal_reasons: dict[tuple[str, str], str]
+) -> dict[str, Any] | None:
     """The full deferred payloads of ``event`` from the record it was read from: an agent step's tool inputs, or
     a result's output. None when the record holds none for it."""
     if event.get("type") == "tool_result" and record.get("type") == "observation":
         for result in record.get("results") or ():
             if isinstance(result, dict) and result.get("source_call_id") == event.get("tool_call_id"):
-                result_extra = _as_dict(result.get("extra"))
-                output = _result_output(
-                    str(result_extra.get("tool_name") or ""), result.get("content"), _exit_code(result_extra)
-                )
+                output = _result_text(result, _not_run_text(result, guard_refusal_reasons))
                 return {"inputs_by_tool_call_id": {}, "output": output, "thinking": None}
         return None
     if event.get("type") != "assistant_message" or not event.get("tool_calls") or record.get("source") != "agent":
