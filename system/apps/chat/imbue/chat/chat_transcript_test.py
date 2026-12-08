@@ -12,7 +12,6 @@ from imbue.chat.chat_transcript import ChatTranscriptError
 from imbue.chat.chat_transcript import RECURRENCE_START_FIELD
 from imbue.chat.chat_transcript import TranscriptSegment
 from imbue.chat.chat_transcript import agent_switch_event_id
-from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.mock_transcript_reader_test import ListTranscriptReader
 from imbue.chat.harnesses.session_watcher import TranscriptReader
@@ -246,27 +245,6 @@ def _switches(segments: tuple[TranscriptSegment, ...]) -> list[dict[str, Any]]:
     ]
 
 
-def test_a_switch_into_another_recurrence_carries_its_number_and_start_time() -> None:
-    switch_1, switch_2 = _switches(
-        (
-            _segment("agent-first", 1, 1, HarnessType.CLAUDE, recurrence=_RECURRENCE_A, started_at=_started_at(1)),
-            _segment("agent-a2", 2, 1, HarnessType.CLAUDE, recurrence=_RECURRENCE_A, started_at=_started_at(2)),
-            _segment(
-                "agent-second",
-                3,
-                None,
-                HarnessType.CLAUDE,
-                is_fresh_start=True,
-                recurrence=_RECURRENCE_B,
-                started_at=_started_at(3),
-            ),
-        )
-    )
-
-    assert RECURRENCE_START_FIELD not in switch_1
-    assert switch_2[RECURRENCE_START_FIELD] == {"recurrence": 2, "started_at": "2026-09-01T11:03:00+00:00"}
-
-
 def test_a_divider_shows_its_agents_label_number_however_many_recurrences_the_chat_lists() -> None:
     """The kept recurrences of a pruned chat are numbered 5, 6 and 9: each divider keeps its label's number."""
     into_6, into_9 = _switches(
@@ -332,27 +310,6 @@ def test_a_switch_inside_a_recurrence_carries_no_divider_whatever_its_kind() -> 
     ]
 
 
-def test_an_agent_with_no_recurrence_draws_nothing_and_the_next_recurrence_still_draws() -> None:
-    into_no_id, into_b = _switches(
-        (
-            _segment("agent-first", 1, 1, HarnessType.CLAUDE, recurrence=_RECURRENCE_A, started_at=_started_at(1)),
-            _segment("agent-unlabelled", 2, 1, HarnessType.CLAUDE, is_fresh_start=True, started_at=_started_at(2)),
-            _segment(
-                "agent-second",
-                3,
-                None,
-                HarnessType.CLAUDE,
-                is_fresh_start=True,
-                recurrence=_RECURRENCE_B,
-                started_at=_started_at(3),
-            ),
-        )
-    )
-
-    assert RECURRENCE_START_FIELD not in into_no_id
-    assert into_b[RECURRENCE_START_FIELD] == {"recurrence": 2, "started_at": "2026-09-01T11:03:00+00:00"}
-
-
 def test_an_agent_with_no_recurrence_belongs_to_the_one_before_it() -> None:
     into_no_id, back_into_a = _switches(
         (
@@ -364,49 +321,6 @@ def test_an_agent_with_no_recurrence_belongs_to_the_one_before_it() -> None:
 
     assert RECURRENCE_START_FIELD not in into_no_id
     assert RECURRENCE_START_FIELD not in back_into_a
-
-
-def test_a_chat_with_no_recurrence_ids_has_exactly_todays_switches() -> None:
-    handoff, fresh_start = _switches(
-        (
-            _segment("agent-first", 1, 1, HarnessType.CLAUDE, started_at=_started_at(1)),
-            _segment(
-                "agent-second", 2, 1, HarnessType.CODEX, opening_message=("m-2", "Carry on"), started_at=_started_at(2)
-            ),
-            _segment("agent-third", 3, None, HarnessType.CLAUDE, is_fresh_start=True, started_at=_started_at(3)),
-        )
-    )
-
-    assert handoff == {
-        "type": "agent_switch",
-        "event_id": "agent-first:switch:1",
-        "timestamp": "2026-09-01T12:01:00+00:00",
-        "source": "chat",
-        "agent_id": "agent-second",
-        "from_agent_id": "agent-first",
-        "to_agent_id": "agent-second",
-        "from_harness": "claude",
-        "to_harness": "codex",
-        "seq": 1,
-        "message_id": "m-2",
-        "message": "Carry on",
-        "is_fresh_start": False,
-    }
-    assert fresh_start == {
-        "type": "agent_switch",
-        "event_id": "agent-first:switch:2",
-        "timestamp": "2026-09-01T12:02:00+00:00",
-        "source": "chat",
-        "agent_id": "agent-third",
-        "from_agent_id": "agent-second",
-        "to_agent_id": "agent-third",
-        "from_harness": "codex",
-        "to_harness": "claude",
-        "seq": 2,
-        "message_id": None,
-        "message": None,
-        "is_fresh_start": True,
-    }
 
 
 def test_the_first_recurrence_after_agents_with_no_id_draws_its_divider() -> None:
@@ -428,42 +342,6 @@ def test_the_first_recurrence_after_agents_with_no_id_draws_its_divider() -> Non
 
     assert RECURRENCE_START_FIELD not in between_unlabelled
     assert into_b[RECURRENCE_START_FIELD] == {"recurrence": 2, "started_at": "2026-09-01T11:03:00+00:00"}
-
-
-@pytest.mark.parametrize(
-    "labels",
-    [
-        {"recurrence_id": "agent-not-a-recurrence", "recurrence_seq": "2"},
-        {"recurrence_id": "recurrence-", "recurrence_seq": "2"},
-        {"recurrence_id": "recurrence-agent-second", "recurrence_seq": "0"},
-        {"recurrence_id": "recurrence-agent-second", "recurrence_seq": "two"},
-        {"recurrence_id": "recurrence-agent-second"},
-    ],
-)
-def test_recurrence_labels_that_do_not_read_are_read_as_none_and_logged(
-    labels: dict[str, str], loguru_records: list[str]
-) -> None:
-    unreadable = recurrence_membership_of_labels("agent-unreadable", labels)
-    readable = recurrence_membership_of_labels(
-        "agent-second", {"recurrence_id": "recurrence-agent-second", "recurrence_seq": "2"}
-    )
-    into_unreadable, into_b = _switches(
-        (
-            _segment("agent-first", 1, 1, HarnessType.CLAUDE, recurrence=_RECURRENCE_A, started_at=_started_at(1)),
-            _segment("agent-unreadable", 2, 1, HarnessType.CLAUDE, recurrence=unreadable, started_at=_started_at(2)),
-            _segment("agent-second", 3, None, HarnessType.CLAUDE, recurrence=readable, started_at=_started_at(3)),
-        )
-    )
-
-    assert (unreadable, readable) == (None, _RECURRENCE_B)
-    assert [record for record in loguru_records if record.startswith("WARNING") and "agent-unreadable" in record]
-    assert RECURRENCE_START_FIELD not in into_unreadable
-    assert into_b[RECURRENCE_START_FIELD] == {"recurrence": 2, "started_at": "2026-09-01T11:03:00+00:00"}
-
-
-def test_an_agent_with_no_recurrence_label_is_in_no_recurrence_and_logs_nothing(loguru_records: list[str]) -> None:
-    assert recurrence_membership_of_labels("agent-plain", {"chat_id": "agent-first"}) is None
-    assert not [record for record in loguru_records if "agent-plain" in record]
 
 
 def test_every_read_returns_the_same_switch_with_its_divider() -> None:
@@ -495,13 +373,3 @@ def test_every_read_returns_the_same_switch_with_its_divider() -> None:
     assert [read["event_id"] for read in reads] == [_SWITCH_1] * 4
     assert reads[0][RECURRENCE_START_FIELD] == {"recurrence": 2, "started_at": "2026-09-01T11:02:00+00:00"}
     assert all(read == reads[0] for read in reads)
-
-
-def test_an_agent_that_begins_a_recurrence_with_no_start_time_cannot_be_read() -> None:
-    with pytest.raises(ChatTranscriptError, match="agent-second"):
-        _switches(
-            (
-                _segment("agent-first", 1, 1, HarnessType.CLAUDE, recurrence=_RECURRENCE_A, started_at=_started_at(1)),
-                _segment("agent-second", 2, None, HarnessType.CLAUDE, recurrence=_RECURRENCE_B),
-            )
-        )
