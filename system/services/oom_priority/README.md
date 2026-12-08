@@ -559,7 +559,9 @@ KIND and NAME:
   the System Monitor app, or its route, `POST /api/stop` with `{"kind":
   "code-helpers", "id": <agent id>}` (the row's `agent_id` under `agents.roles`
   in `list --json`), which sends `SIGTERM` to every process of them. The
-  agent starts them again when it needs them.
+  agent starts them again when it needs them. The System Monitor stops when no
+  window shows it, and a request to it then only starts it, answering 503 with
+  `Retry-After`: ask again after that.
 - **A browser**: `POST /browsers/<name>/stop` on the Screen service. This
   keeps the browser's profile and tabs; the browser launch path, `uv run --no-sync
   browser new` or `POST /browsers/<name>/start` starts it again.

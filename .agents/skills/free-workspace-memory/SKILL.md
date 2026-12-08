@@ -61,8 +61,9 @@ others: `ps`, `top`, `free` and `/proc/meminfo` read several times wrong in a wo
      lead does not restart them.
    - `code-helpers`: the System Monitor's own stop for them, `POST /api/stop` with
      `{"kind": "code-helpers", "id": "<agent_id>"}` at the `system-monitor` app's address, where
-     `<agent_id>` is the `agent_id` of the row's entry under `agents.roles` in `list --json`. The
-     chat starts them again when it needs them.
+     `<agent_id>` is the `agent_id` of the row's entry under `agents.roles` in `list --json`. While
+     no window shows the System Monitor, the first request only starts it and answers 503: ask
+     again after the `Retry-After` seconds it gives. The chat starts them again when it needs them.
    - `app`: `supervisorctl stop <NAME>`. Opening the app starts it again.
    - `browser`: the Screen service's `POST /browsers/<NAME>/stop`, at the `screen` app's address
      (`resolve_app_url("screen")` from `imbue.app_sdk.apps`). It keeps the browser's tabs.
