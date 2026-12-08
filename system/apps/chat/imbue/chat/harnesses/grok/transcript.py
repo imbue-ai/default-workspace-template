@@ -11,8 +11,10 @@ which mngr builds from them and from grok's hooks, is what the chat reads.
                           whose ``extra.tool_call_ids`` names calls already read goes into the event of those calls,
                           ahead of them
     observation        -> one ``tool_result`` per result, joined to its call by ``tool_call_id``; a result grok did
-                          not run reads "Denied by a workspace rule." (``is_permission_denied``) or "Blocked by a
-                          workspace guard." (``is_result_missing``) with the reason the workspace's guards recorded
+                          not run reads "Denied by a workspace rule." (``is_permission_denied``), "Blocked by a
+                          workspace guard: <reason>" (``is_result_missing`` with a refusal the workspace's guards
+                          recorded for the call) or "Grok gave no result for this call." (``is_result_missing``
+                          alone)
 
 A step's ``extra.session_id`` names its grok session, and ``extra.parent_session_id`` marks a subagent's.
 The agent step that ends a turn carries ``extra.finish_reason`` in grok's own words: ``end_turn``, a
@@ -75,6 +77,7 @@ _API_ERROR_KIND_BY_FINISH_REASON: Final[dict[str, str]] = {
 _INTERRUPTED_SNIPPET: Final[str] = "Interrupted."
 _PERMISSION_DENIED_TEXT: Final[str] = "Denied by a workspace rule."
 _GUARD_BLOCKED_LEAD: Final[str] = "Blocked by a workspace guard"
+_NO_RESULT_TEXT: Final[str] = "Grok gave no result for this call."
 # The lead of the notice a system step becomes: the harness whose own text it is.
 _SYSTEM_STEP_LABEL: Final[str] = "Grok Build"
 
@@ -301,7 +304,7 @@ def _not_run_text(result: dict[str, Any], guard_refusal_reasons: dict[tuple[str,
         return None
     session_id = _as_text(result_extra.get("session_id")) or ""
     reason = guard_refusal_reasons.get((session_id, str(result.get("source_call_id") or "")))
-    return f"{_GUARD_BLOCKED_LEAD}." if reason is None else f"{_GUARD_BLOCKED_LEAD}: {reason}"
+    return _NO_RESULT_TEXT if reason is None else f"{_GUARD_BLOCKED_LEAD}: {reason}"
 
 
 def _result_text(result: dict[str, Any], not_run_text: str | None) -> str:
@@ -517,8 +520,7 @@ def _tool_result_event(
     result: dict[str, Any],
     guard_refusal_reasons: dict[tuple[str, str], str],
 ) -> dict[str, Any]:
-    """A result as the chat shows it. A call grok did not run says why in its output and gets no error snippet:
-    the workspace stopped it, it did not fail."""
+    """A result as the chat shows it. A call grok did not run says so in its output and gets no error snippet."""
     result_extra = _as_dict(result.get("extra"))
     tool_name = str(result_extra.get("tool_name") or "")
     exit_code = _exit_code(result_extra)

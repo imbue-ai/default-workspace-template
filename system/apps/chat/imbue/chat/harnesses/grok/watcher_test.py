@@ -209,7 +209,7 @@ def test_a_refused_call_reads_the_reason_the_guards_recorded_in_the_agents_state
     assert result["output_chars"] == len(detail["output"])
 
 
-def test_a_refusal_file_with_no_line_for_the_call_leaves_it_blocked_with_no_reason(tmp_path: Path) -> None:
+def test_a_refusal_file_with_no_line_for_the_call_leaves_it_with_no_result_and_no_reason(tmp_path: Path) -> None:
     agent_info = build_agent_info(tmp_path / "state")
     append_guard_refusal_lines(
         agent_info.agent_state_dir,
@@ -221,7 +221,7 @@ def test_a_refusal_file_with_no_line_for_the_call_leaves_it_blocked_with_no_reas
     result = loader.get_all_events()[2]
 
     detail = loader.get_event_detail(result["event_id"])
-    assert detail is not None and detail["output"] == "Blocked by a workspace guard."
+    assert detail is not None and detail["output"] == "Grok gave no result for this call."
 
 
 def test_the_watcher_emits_what_lands_after_it_started_and_tells_a_subagents_events_apart(tmp_path: Path) -> None:
