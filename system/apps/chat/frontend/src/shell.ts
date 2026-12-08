@@ -14,6 +14,7 @@ import { refreshKeybindings } from "./models/keybindings";
 import type { CreatedChat } from "./models/Chats";
 import type { ModelIdentity } from "./models/ModelSettings";
 import { ensureParticipants } from "./models/Participants";
+import { noteConnectDataCapabilities } from "./models/connectData";
 import { noteProviderRelayDeclined } from "./models/providerRelay";
 import { rereadNextStepSuggestions } from "./models/Suggestions";
 import {
@@ -170,6 +171,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
   const onHandshake = (received: ShellHandshake): void => {
     lastHandshake = received;
     isWorkspaceSettingsOpenedByChrome = received.opensWorkspaceSettings;
+    noteConnectDataCapabilities(received);
     isCoachMarkDrawnByChrome = received.showsCoachMarks;
     noteProviderRelayDeclined(received.declinesProviderRelay);
     adoptClientIdentity({ clientId: received.clientId, desktopId: received.desktopId });
@@ -210,6 +212,10 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
   mirrorParentTheme();
   setEmbedderMessageHandler(EMBEDDER_CAPABILITIES, (message) => {
     isWorkspaceSettingsOpenedByChrome = message.opensWorkspaceSettings === true;
+    noteConnectDataCapabilities({
+      opensConnections: message.opensConnections === true,
+      opensLocalFiles: message.opensLocalFiles === true,
+    });
     isCoachMarkDrawnByChrome = message.showsCoachMarks === true;
     noteProviderRelayDeclined(message.declinesProviderRelay === true);
     m.redraw();
