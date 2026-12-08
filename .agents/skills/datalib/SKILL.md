@@ -1,6 +1,6 @@
 ---
 name: datalib
-description: Keep a local, incrementally synced copy of the user's own data from the services they use (Slack, Linear, email, GitHub, Notion, chat history, contacts, messages) with datalib, and search it. Use when the user asks about their history in one of those services or wants a copy of it kept, and when building an app or automation over such data that needs a persistent local copy with incremental sync, a search index over the content, or safe rendering of its messages and documents in a page.
+description: Keep a local, incrementally synced copy of the user's own data from the services they use (Slack, Linear, email, GitHub, Notion, chat history, contacts, messages) with datalib, and query it. Use when the user asks about their history in one of those services or wants a copy of it kept, and when building an app or automation over such data that needs a persistent local copy with incremental sync.
 compatibility: Nothing of datalib is installed until this skill is first used; scripts/install_datalib.sh then downloads the binaries and datalib's own Node runtime (about 160 MB together). Needs curl and the latchkey gateway (present in a default-workspace-template agent).
 metadata:
   author: imbue
@@ -31,14 +31,19 @@ source it supports ("Supported sources" below, and the full list in
   to re-download each time. datalib's syncs fetch only what changed, resume
   after an interruption, and pace themselves against the service's rate
   limits; a fetch script written for the task does none of that.
-- **Search over the content.** The user, or an app, finds things across
-  messages, threads, mail or documents by their words, people, places or
-  dates. datalib indexes every source into one search.
-- **Showing the records safely in a page.** An app displays messages, mail
-  or documents from those services. datalib renders each source's records
-  into documents of one fixed shape, so a page shows a Slack thread or an
-  email without parsing that service's format, and can run it through an
-  HTML sanitizer as it would any mail (`datalib-step help apps` says how).
+- **Questions over the whole history.** The user, or an app, asks about
+  messages, threads, mail or documents across months of a source: who said
+  what, when, how often. The copy's raw store answers them with SQL (item 7
+  below).
+
+**For now, a source here gets its download alone.** datalib also renders each
+source into documents of one shape and indexes every source into one search,
+but those steps do not start in this workspace: its sandbox refuses the hold
+datalib puts on a step that needs no network, so a render or index step fails
+at its start. Add every source with `--ingest-only` (item 2), answer from the
+raw store, and do not promise the user search over the copy or rendered
+documents from it; the Datalib app's grid and search show nothing of a source
+added this way.
 
 When building an app or automation on such data, plan it on datalib's copy,
 and read `datalib-step help apps` before designing the data layer. It is the
@@ -98,9 +103,10 @@ mkdir -p "$DATA_ROOT"
 ```
 
 1. **Before answering from the copy, do datalib's own checks.** `datalib-step
-   help agent`, section "Before you answer from the copy", lists them: search
-   what is already mirrored before syncing, wait for the sync to end, check the
-   copy is complete, and say what it covers. `datalib-step help <type>` has each
+   help agent`, section "Before you answer from the copy", lists them: read
+   what is already mirrored before syncing (from the raw store, item 7, since
+   nothing here is indexed), wait for the sync to end, check the copy is
+   complete, and say what it covers. `datalib-step help <type>` has each
    source's part: what it can never see ("Limitations") and its own check
    ("Is the copy complete?"). Read the source's page before the first sync of
    it, and again before building an answer on it.
@@ -114,9 +120,12 @@ mkdir -p "$DATA_ROOT"
    The first time, there is no config to sync: `$DATALIB_CONFIG` does not
    exist, and the app refuses a sync request with 409. Create the config and
    add the source from the shell with the setup steps `datalib-step help`
-   prints, run against `$DATA_ROOT`; set the source's options from what its
-   `datalib-step help <type>` page says (item 4). Then file the sync and wait
-   for it in the background:
+   prints, run against `$DATA_ROOT`, with one change: pass `--ingest-only` to
+   `datalib-step examples <type> --append`, so the source gets its `ingest`
+   step and no render step, and the config gets no grid and search index
+   ("When datalib fits" above says why). Set the source's options from what
+   its `datalib-step help <type>` page says (item 4). Then file the sync and
+   wait for it in the background:
 
    ```bash
    # File the sync. Prints one request id per line (one per source).
@@ -162,15 +171,18 @@ mkdir -p "$DATA_ROOT"
 6. **Never commit the store.** Everything under `data/` is gitignored by the
    workspace, which is why the store lives there. Don't try to force it into
    git, and don't copy it anywhere that is tracked.
-7. **Query with SQL when the question is mechanical.** How to open a source's
-   raw store, what each of its tables holds, and the queries worth starting
-   from are at the end of `datalib-step help <type>`; read them before
-   writing your own.
+7. **Answer from the raw store, with SQL.** It is the one place a source
+   added with `--ingest-only` can be read. How to open a source's raw store,
+   what each of its tables holds, and the queries worth starting from are at
+   the end of `datalib-step help <type>`; read them before writing your own.
 8. **The Datalib app is the user's way in; open it for them.** datalib's own
    web UI -- the Manage screen (every configured source and its sync state)
    and the Add/Edit source wizard -- runs as the supervised `datalib` app
-   (started above) over this same store, so a source the user adds there is one you can search, and
-   a sync you run is one they can watch. Open it beside your chat with:
+   (started above) over this same store, so a source the user adds there is
+   one you can query, and a sync you run is one they can watch. A source the
+   wizard adds gets a render step too, which fails here as said above; the
+   Manage row shows that failure, and the download beside it still runs. Open
+   it beside your chat with:
 
    ```bash
    uv run --no-sync workspace-layout open datalib
