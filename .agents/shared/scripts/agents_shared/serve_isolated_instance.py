@@ -43,7 +43,8 @@ The shapes:
   workspace never reads.
 - **Frame only** (``frame``, called by ``build-app``'s ``mock_frame.py``). The
   same labeled frame around a service something else already runs -- a new app's
-  live program while it is still a mock -- with a banner kind and note of its own.
+  live program while it is still a mock -- with a banner kind and note of its own,
+  and the chat a sketch's answer buttons act on.
   Nothing else is booted or registered, and ``down`` removes only the frame.
 
 The service must read its port (and, when relevant, its data dir) from the
