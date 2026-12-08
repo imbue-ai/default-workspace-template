@@ -101,6 +101,25 @@ def serve_json(body: object) -> Generator[str, None, None]:
         yield f"{base_url}/share/jwks.json"
 
 
+def self_signed_dns_certificate(sans: list[str], days_valid: int) -> str:
+    """The PEM of a self-signed certificate for ``sans``, valid from now for ``days_valid`` days."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "test")])
+    now = datetime.now(timezone.utc)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now)
+        .not_valid_after(now + timedelta(days=days_valid))
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName(name) for name in sans]), critical=False)
+        .sign(key, hashes.SHA256())
+    )
+    return certificate.public_bytes(Encoding.PEM).decode("utf-8")
+
+
 def self_signed_ip_certificate(ip: str) -> tuple[str, str]:
     """(certificate PEM, key PEM) of a self-signed ``CA:FALSE`` certificate for ``ip``, shaped like a relay's."""
     key = ec.generate_private_key(ec.SECP256R1())

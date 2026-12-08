@@ -59,8 +59,11 @@ three things running:
    the certificate its frps serves, and that relay's frpc trusts only it
    (`transport.tls.trustedCaFile`): frpc otherwise accepts any certificate, so
    anyone on the path to the relay could read the relay token from its Login.
-   A relay the connector has no certificate for yet gets no tunnel, and a
-   relay whose certificate or endpoint changes has its frpc restarted. frpc
+   A relay the connector has no certificate for gets no tunnel, and a relay
+   whose certificate or endpoint changes has its frpc restarted. When no
+   relay in the connector's answer has a certificate, the stack comes down
+   and retries: the cache stands in only when the connector cannot be
+   reached, never for a certificate it withdrew. frpc
    logs a refused relay only as `session shutdown`, so on the same interval
    the runner makes its own TLS handshake to each relay's control port,
    trusting only the pinned certificate, and reports a relay that presents

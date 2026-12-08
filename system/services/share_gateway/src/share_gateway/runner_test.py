@@ -1,5 +1,6 @@
 import json
 import sys
+import time
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -8,17 +9,25 @@ from pathlib import Path
 import pytest
 
 from share_gateway.assignment import RelayAssignment
+from share_gateway.assignment import write_cached_assignment
+from share_gateway.materials import ASSIGNMENT_CACHE_PATH
 from share_gateway.materials import GATEWAY_STATUS_FILE
 from share_gateway.materials import ShareMaterials
+from share_gateway.materials import TLS_CERT_FILE
+from share_gateway.retry_state import ProvisioningRetryState
 from share_gateway.runner import POLL_INTERVAL_SECONDS
 from share_gateway.runner import STATUS_HEARTBEAT_INTERVAL
 from share_gateway.runner import ShareStack
 from share_gateway.runner import _heartbeat_gateway_status
 from share_gateway.runner import _is_status_heartbeat_due
+from share_gateway.runner import _tick_running_stack
 from share_gateway.runner import _try_setup_inotify
+from share_gateway.runner import _try_start_stack
 from share_gateway.runner import _verify_relays_if_due
 from share_gateway.runner import _wait_for_change_inotify
+from share_gateway.testing import self_signed_dns_certificate
 from share_gateway.testing import self_signed_ip_certificate
+from share_gateway.testing import serve_json
 from share_gateway.testing import serve_tls
 
 
@@ -53,12 +62,26 @@ def test_the_up_status_is_restamped_once_a_minute_and_well_inside_the_desktops_s
     assert STATUS_HEARTBEAT_INTERVAL <= timedelta(minutes=5) / 4
 
 
-def _stack_tunneling_to(relay_port: int, pinned_cert_pem: str) -> ShareStack:
-    workspace_domain = "abc.def.us1.example.com"
+_WORKSPACE_DOMAIN = "abc.def.us1.example.com"
+
+
+def _materials(connector_url: str) -> ShareMaterials:
+    return ShareMaterials(
+        workspace_domain=_WORKSPACE_DOMAIN,
+        relay_token="tok",
+        connector_url=connector_url,
+        broker_url=f"https://accounts.{_WORKSPACE_DOMAIN}",
+        chrome_origin="",
+        is_chrome_origin_refused=False,
+    )
+
+
+def _stack_tunneling_to(relay_port: int, pinned_cert_pem: str, connector_url: str | None = None) -> ShareStack:
+    workspace_domain = _WORKSPACE_DOMAIN
     materials = ShareMaterials(
         workspace_domain=workspace_domain,
         relay_token="tok",
-        connector_url=f"https://connector.{workspace_domain}",
+        connector_url=connector_url or f"https://connector.{workspace_domain}",
         broker_url=f"https://accounts.{workspace_domain}",
         chrome_origin="",
         is_chrome_origin_refused=False,
@@ -100,3 +123,39 @@ def test_a_relay_presenting_another_certificate_is_reported_until_it_presents_th
     status = json.loads(GATEWAY_STATUS_FILE.read_text())
     assert status["is_support_needed"] is False
     assert status["last_error"] == ""
+
+
+def _assignment_body_with_no_certificate_for(relay_id: str) -> dict[str, object]:
+    return {
+        "relay_endpoints": [{"relay_id": relay_id, "endpoint": "127.0.0.1:7000", "tls_cert_pem": None}],
+        "poll_seconds": 60,
+    }
+
+
+def test_a_running_stack_is_taken_down_when_no_relay_has_a_certificate_to_pin_any_more(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
+
+    with serve_json(_assignment_body_with_no_certificate_for("relay-1")) as connector_url:
+        stack = _stack_tunneling_to(7000, relay_cert, connector_url=connector_url)
+        stack.last_assignment_fetch = time.monotonic() - stack.assignment.poll_seconds
+        assert _tick_running_stack(stack) is None
+
+
+def test_a_stack_does_not_start_from_a_cached_pin_the_connector_has_withdrawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    TLS_CERT_FILE.parent.mkdir(parents=True)
+    TLS_CERT_FILE.write_text(self_signed_dns_certificate([_WORKSPACE_DOMAIN, f"*.{_WORKSPACE_DOMAIN}"], days_valid=60))
+    relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
+    write_cached_assignment(ASSIGNMENT_CACHE_PATH, _stack_tunneling_to(7000, relay_cert).assignment)
+
+    with serve_json(_assignment_body_with_no_certificate_for("relay-1")) as connector_url:
+        assert _try_start_stack(_materials(connector_url), ProvisioningRetryState()) is None
+
+    status = json.loads(GATEWAY_STATUS_FILE.read_text())
+    assert status["state"] == "retrying"
+    assert "no relay has a certificate to pin" in status["last_error"]

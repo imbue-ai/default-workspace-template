@@ -2,12 +2,14 @@
 
 Fetched from the connector's ``GET /shares/assignment`` (authenticated by the
 share's relay token) and re-polled every ``poll_seconds``, so server-side fleet
-changes converge without anyone touching the workspace. The last good answer
-is cached on disk under ``data/.state/share_gateway/`` so a container restart
+changes converge without anyone touching the workspace. The last answer is
+cached on disk under ``data/.state/share_gateway/`` so a container restart
 brings the tunnels up even while the connector is unreachable.
 
 Each relay comes with the certificate its frps serves, which that relay's frpc
-pins. A relay the connector has no certificate for yet is left out.
+pins. A relay the connector has no certificate for is left out, and an answer
+that leaves every relay out is still the answer: the cache stands in only when
+no answer arrived, never for a certificate the connector withdrew.
 """
 
 import json
@@ -139,12 +141,13 @@ class _RelayEntries:
 
 
 def parse_assignment(body: object) -> RelayAssignment | None:
-    """Parse an assignment response body; None when it carries no usable relay endpoint with a certificate."""
-    if not is_json_object(body):
+    """Parse an assignment response body; None when it is not one (no ``relay_endpoints`` list).
+
+    An assignment whose relays all lack a usable endpoint or certificate has no relay to tunnel to.
+    """
+    if not is_json_object(body) or not isinstance(body.get("relay_endpoints"), list):
         return None
     entries = _RelayEntries(body)
-    if not entries.endpoint_by_relay_id:
-        return None
     raw_poll = body.get("poll_seconds")
     poll_seconds = raw_poll if isinstance(raw_poll, int) and raw_poll > 0 else DEFAULT_POLL_SECONDS
     return RelayAssignment(
@@ -193,8 +196,8 @@ def fetch_assignment(connector_url: str, relay_token: str) -> RelayAssignment | 
     unpinned_relay_ids = _RelayEntries(body).unpinned_relay_ids
     if unpinned_relay_ids:
         _log(f"not tunneling to relays with no certificate to pin yet: {', '.join(unpinned_relay_ids)}")
-    elif assignment is None:
-        _log(f"assignment fetch returned no usable relay endpoints: {str(body)[:200]}")
+    if assignment is None:
+        _log(f"assignment fetch returned no relay assignment: {str(body)[:200]}")
     return assignment
 
 
@@ -228,7 +231,7 @@ def write_cached_assignment(cache_path: Path, assignment: RelayAssignment) -> No
 
 
 def load_assignment(connector_url: str, relay_token: str, cache_path: Path) -> RelayAssignment | None:
-    """Fetch the current assignment (caching a success); fall back to the cache when no usable one was fetched."""
+    """Fetch the current assignment (caching it); fall back to the cache only when no answer was fetched."""
     fetched = fetch_assignment(connector_url, relay_token)
     if fetched is not None:
         write_cached_assignment(cache_path, fetched)

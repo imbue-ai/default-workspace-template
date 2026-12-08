@@ -328,6 +328,10 @@ def _start_stack(materials: ShareMaterials) -> ShareStack:
     )
     if assignment is None:
         raise ShareStackStartError("no relay assignment available yet", is_retryable=True, retry_after_seconds=None)
+    if not assignment.endpoint_by_relay_id:
+        raise ShareStackStartError(
+            "no relay has a certificate to pin yet", is_retryable=True, retry_after_seconds=None
+        )
 
     auth_label = load_or_create_auth_label(materials_module.AUTH_LABEL_FILE)
     stack = ShareStack(materials, auth_label, assignment)
@@ -518,6 +522,10 @@ def _tick_running_stack(stack: ShareStack) -> ShareStack | None:
         return None
     _restart_dead_frpc_processes(stack)
     _repoll_assignment(stack)
+    if not stack.assignment.endpoint_by_relay_id:
+        _log("No relay has a certificate to pin any more; taking the stack down")
+        _stop_stack(stack)
+        return None
     _verify_relays_if_due(stack)
     stack.turn.refresh_if_due()
 
