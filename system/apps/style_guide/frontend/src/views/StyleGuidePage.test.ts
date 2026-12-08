@@ -8,7 +8,7 @@ import { ICON_NAMES } from "@imbue/workspace-ui/src/components/icons";
 import { PARTS } from "@imbue/workspace-ui/src/themes/parts";
 
 import { ColorPreview, KEY_PROPERTIES } from "../models/colorPreview";
-import { readDesignTokens } from "../models/tokens";
+import { readDesignTokens, roleName } from "../models/tokens";
 import { TOKENS_CSS as tokensCss } from "../testing/tokensCss";
 import { BADGE_TONES, BUTTON_VARIANTS, NOTICE_TONES } from "./components";
 import { TYPE_ROLES } from "./foundations";
@@ -53,36 +53,50 @@ describe("StyleGuidePage", () => {
     for (const target of targets) expect(root.querySelector(`#${target}`), target).not.toBeNull();
   });
 
-  it("draws a swatch for every colour role, painted with its own value and named by its utility", () => {
+  it("draws every color role once by name, each content color written on the surface it goes on", () => {
     const root = mountPage();
     const colors = tokens.colorGroups.flatMap((group) => group.colors);
     expect(root.querySelectorAll(".color-swatch")).toHaveLength(colors.length);
+    for (const color of colors)
+      expect(root.querySelector(`#color-${roleName(color.name)}`), color.name).not.toBeNull();
     const primary = root.querySelector<HTMLElement>("#color-surface-primary-bold [data-color-sample]");
     expect(primary?.style.backgroundColor).toBe("var(--color-surface-primary-bold)");
     expect(root.querySelector("#color-surface-primary-bold")?.textContent).toContain("bg-surface-primary-bold");
     expect(root.querySelector("#color-surface-primary-bold")?.textContent).toContain("--color-surface-primary-bold");
     expect(root.querySelector("#color-surface-primary-bold")?.textContent).toContain("var(--color-key-primary)");
-    // A content colour is drawn as text on the surface it goes on; an edge as a border.
-    const onSurface = (role: string): string | undefined =>
-      root.querySelector<HTMLElement>(`#color-${role} [data-color-sample]`)?.style.backgroundColor;
-    const onPrimary = root.querySelector<HTMLElement>("#color-content-on-primary [data-color-sample]");
-    expect(onPrimary?.style.color).toBe("var(--color-content-on-primary)");
-    expect(onPrimary?.style.backgroundColor).toBe("var(--color-surface-primary-bold)");
-    expect(onSurface("content-on-danger")).toBe("var(--color-surface-danger)");
-    expect(onSurface("content-on-accent")).toBe("var(--color-surface-accent)");
-    expect(onSurface("content-inverse")).toBe("var(--color-surface-inverse)");
-    expect(onSurface("content-inverse-subtle")).toBe("var(--color-surface-inverse)");
-    expect(onSurface("content-danger")).toBe("var(--color-surface)");
-    expect(onSurface("content-subtlest")).toBe("var(--color-surface)");
+    // Every surface the content colors sit on, by what is written on it.
+    const written = (surface: string): string[] =>
+      Array.from(root.querySelectorAll<HTMLElement>(`[data-on-surface="${surface}"] [data-color-sample]`)).map(
+        (entry) => entry.style.color,
+      );
+    expect(written("surface-primary-bold")).toEqual(["var(--color-content-on-primary)"]);
+    expect(written("surface-inverse")).toEqual([
+      "var(--color-content-inverse)",
+      "var(--color-content-inverse-subtle)",
+    ]);
+    expect(written("surface-danger")).toEqual(["var(--color-content-on-danger)"]);
+    expect(written("surface-danger-bold")).toEqual(["var(--color-content-inverse)"]);
+    expect(written("surface-accent")).toEqual(["var(--color-content-on-accent)"]);
+    expect(written("surface-raised")).toEqual([
+      "var(--color-content)",
+      "var(--color-content-subtle)",
+      "var(--color-content-subtlest)",
+    ]);
+    // Colored text on the page sits on the base surface, under its role.
+    const danger = root.querySelector('[data-color-group="Danger"]');
+    expect(danger?.querySelector('[data-on-surface="surface"] #color-content-danger')).not.toBeNull();
+    expect(root.querySelector<HTMLElement>("[data-on-surface='surface-primary-bold']")?.style.backgroundColor).toBe(
+      "var(--color-surface-primary-bold)",
+    );
     expect(root.querySelector("#color-content-subtlest")?.textContent).toContain("text-content-subtlest");
     expect(root.querySelector("#color-border-focused")?.textContent).toContain("outline-border-focused");
-    expect(root.querySelector<HTMLElement>("#color-border-strong [data-color-sample]")?.style.borderColor).toBe(
+    expect(root.querySelector<HTMLElement>("#color-border-strong [data-color-sample]")?.style.boxShadow).toContain(
       "var(--color-border-strong)",
     );
     expect(root.querySelector("#color-border-strong")?.textContent).toContain("border-border-strong");
   });
 
-  it("draws every step of every colour family and both computed states of every family", () => {
+  it("draws every step of every color family and both computed states of every family", () => {
     const root = mountPage();
     for (const family of tokens.families) {
       for (const step of family.steps) {
@@ -177,7 +191,7 @@ describe("StyleGuidePage", () => {
     expect(root.querySelector("#focus-invalid")?.getAttribute("aria-invalid")).toBe("true");
   });
 
-  it("tries a picked colour on the whole page and goes back to the workspace's own on reset", () => {
+  it("tries a picked color on the whole page and goes back to the workspace's own on reset", () => {
     const root = mountPage();
     const html = document.documentElement;
     expect(root.querySelector("#color-picker-reset")?.hasAttribute("disabled")).toBe(true);
@@ -191,13 +205,13 @@ describe("StyleGuidePage", () => {
 
     click(root.querySelector("#color-picker-reset"));
     for (const property of KEY_PROPERTIES) expect(html.style.getPropertyValue(property), property).toBe("");
-    expect(root.querySelector("#color-picker-status")?.textContent).toContain("workspace's own colour");
+    expect(root.querySelector("#color-picker-status")?.textContent).toContain("workspace's own color");
     expect(root.querySelector("#color-picker-reset")?.hasAttribute("disabled")).toBe(true);
   });
 
   it("says where the recipe moved a pick so its text reads, and ignores a half-typed hex", () => {
     const root = mountPage();
-    // A mid-light colour: neither white nor black text reads on it until it moves.
+    // A mid-light color: neither white nor black text reads on it until it moves.
     typeInto(root.querySelector("#color-picker-swatch"), "#4fa2c0");
     const status = root.querySelector("#color-picker-status")?.textContent ?? "";
     const moved = /^Moved to (#[0-9a-f]{6}) so its text reads\.$/.exec(status);

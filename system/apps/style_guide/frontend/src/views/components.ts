@@ -181,7 +181,7 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
     desc: [
       code("m(Button, { variant, sm, xs, icon, round, selected, pressed, readonly, block })"),
       " renders a real button: 34 tall (small 28, the smallest icon-only 20), control text, radius lg. A dialog's " +
-        "confirming action is primary, a lone dismiss stays secondary, a destructive confirm is destructive. Hover and press any of them: each moves along its own colour.",
+        "confirming action is primary, a lone dismiss stays secondary, a destructive confirm is destructive. Hover and press any of them: each moves along its own color.",
     ],
     body: () => [
       demoRow(
@@ -285,7 +285,7 @@ function fieldsSection(demos: ComponentDemos): CatalogSection {
     desc: [
       code("inputClass({ mono, multiline, withAction })"),
       " styles an input or a textarea: 34 tall, body text, radius lg, the edge darkening on hover. Focus takes the " +
-        "edge; an invalid field's edge and ring are the danger colour. Mono is for a literal value: a key, a path, an " +
+        "edge; an invalid field's edge and ring are the danger color. Mono is for a literal value: a key, a path, an " +
         "id.",
     ],
     body: () =>
@@ -655,7 +655,7 @@ function noticesSection(demos: ComponentDemos): CatalogSection {
         m(
           "span",
           { class: "flex items-center gap-2 rounded-lg bg-surface-inverse px-3 py-2 type-body text-content-inverse" },
-          [m("span", { class: "spinner spinner--sm" }), "On a coloured surface"],
+          [m("span", { class: "spinner spinner--sm" }), "On a colored surface"],
         ),
       ]),
     ],

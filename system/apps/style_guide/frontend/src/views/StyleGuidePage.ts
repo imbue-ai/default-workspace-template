@@ -32,9 +32,11 @@ function tocLink(id: string, label: string, className: string, isActive: boolean
       "data-toc-target": id,
       "aria-current": isActive ? "location" : undefined,
       class:
-        "toc-link block rounded-md px-2 transition-colors duration-base ease-out hover:bg-neutral-hover " +
-        `hover:text-content active:bg-neutral-pressed focus-ring-inside ${className} ${
-          isActive ? "bg-neutral-hover text-content" : ""
+        "toc-link block rounded-md px-2 transition-colors duration-base ease-out focus-ring-inside " +
+        `${className} ${
+          isActive
+            ? "bg-surface-selected text-content"
+            : "hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed"
         }`,
       onclick: (event: MouseEvent) => {
         event.preventDefault();

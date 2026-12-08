@@ -55,9 +55,9 @@ function jumpTo(id: string): (event: MouseEvent) => void {
 
 function themeTokensSection(): CatalogSection {
   const sets: readonly [string, m.Children][] = [
-    ["Colour roles", ["the roles of the Colours section, ", code("--color-surface"), " to ", code("--color-scrim")]],
+    ["Color roles", ["the roles of the Colors section, ", code("--color-surface"), " to ", code("--color-scrim")]],
     [
-      "Colour keys",
+      "Color keys",
       [
         "the ",
         code("--color-key-*"),
@@ -89,7 +89,7 @@ function themeTokensSection(): CatalogSection {
       code("workspace_color = true"),
       " in its ",
       code("theme.toml"),
-      " makes it take the workspace colour, and a theme built on one that does takes it too unless it says " +
+      " makes it take the workspace color, and a theme built on one that does takes it too unless it says " +
         "otherwise; the default theme takes it, Classic Mac and Windows 2000 set keys of their own. Spacing, motion " +
         "and layout aren't themeable.",
     ],
@@ -178,7 +178,7 @@ function pageKitSection(preview: ColorPreview): CatalogSection {
       code(".toast"),
       " classes; and the ",
       code("type-*"),
-      " classes. The script wears the workspace's theme and colour. This frame is such a page: plain markup, the kit " +
+      " classes. The script wears the workspace's theme and color. This frame is such a page: plain markup, the kit " +
         "and nothing else.",
     ],
     body: () =>

@@ -3,7 +3,7 @@
  *
  * Every token comes from ``tokens.css`` itself (``models/tokens.ts``) and is drawn through an inline ``var(--...)``
  * style, so a new token appears here unedited and every swatch shows the value the page wears: the workspace
- * colour, the theme, and the colour the picker is trying. The type roles are listed by hand: each is a utility, and
+ * color, the theme, and the color the picker is trying. The type roles are listed by hand: each is a utility, and
  * the Tailwind scanner only emits a utility it can read as a literal in the source.
  */
 
@@ -25,8 +25,9 @@ import {
 } from "@imbue/workspace-ui/src/components/icons";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { FIELD_PART } from "@imbue/workspace-ui/src/themes/parts";
-import { KEY_NAMES } from "@imbue/workspace-ui/src/themes/workspaceColor";
+import { contrast, KEY_NAMES } from "@imbue/workspace-ui/src/themes/workspaceColor";
 
+import { colorPairGroups, type ColorPairRow } from "../models/colorPairs";
 import { normalizeHex, type ColorPreview } from "../models/colorPreview";
 import { resolvedColor } from "../models/resolvedColor";
 import { themeValue } from "../models/themeValues";
@@ -164,98 +165,122 @@ function noteLine(token: DeclaredToken, groupLabel = ""): m.Children {
   return m("p", { class: "type-caption text-content-subtlest" }, note);
 }
 
-// ---- Colour --------------------------------------------------------------------------------------------------
+// ---- Color --------------------------------------------------------------------------------------------------
 
-/** The utility a view writes for a colour role (``color-content-subtle`` is ``text-content-subtle``). */
+/** The utility a view writes for a color role (``color-content-subtle`` is ``text-content-subtle``). */
 export function colorUtility(name: string): string {
   const role = roleName(name);
-  if (role === "border-focused") return `outline-${role}`;
+  // The focus ring is an outline, not an edge.
+  if (role.endsWith("-focused")) return `outline-${role}`;
   if (role === "border" || role.startsWith("border-")) return `border-${role}`;
   if (role === "content" || role.startsWith("content-")) return `text-${role}`;
   return `bg-${role}`;
 }
 
-/** The surface a content colour is drawn on: a pale surface takes its ``content-on-<role>``, the primary's bold surface
- *  ``content-on-primary``, the inverse surface the inverse content; everything else sits on the page. */
-function surfaceFor(name: string, roles: ReadonlySet<string>): string {
-  const role = roleName(name);
-  if (role === "content-inverse" || role.startsWith("content-inverse-")) return "color-surface-inverse";
-  const on = /^content-on-([a-z]+)$/.exec(role);
-  if (on !== null) {
-    const pair = on[1] === "primary" ? `color-surface-${on[1]}-bold` : `color-surface-${on[1]}`;
-    if (roles.has(pair)) return pair;
-  }
-  return "color-surface";
+/** A color as the page wears it now, and its contrast with the surface under it ("4.8:1"). */
+function contrastWith(content: string, surface: string, revision: number): string | null {
+  const fg = resolvedColor(content, revision);
+  const bg = resolvedColor(surface, revision);
+  if (fg === null || bg === null || fg.includes(" ") || bg.includes(" ")) return null;
+  return `${contrast(fg, bg).toFixed(1)}:1`;
 }
 
-/** A colour's sample, drawn with the value the page wears: text as a word on its surface, an edge as a border, a
- *  fill as itself. */
-function colorSample(color: DeclaredToken, roles: ReadonlySet<string>): m.Vnode {
-  const sample = { "data-color-sample": "" };
-  const utility = colorUtility(color.name);
-  if (utility.startsWith("text-")) {
-    return m(
-      "div",
-      {
-        ...sample,
-        class: "flex h-8 w-14 items-center justify-center rounded-sm type-title",
-        style: { backgroundColor: `var(--${surfaceFor(color.name, roles)})`, color: `var(--${color.name})` },
-      },
-      "Aa",
-    );
-  }
-  if (utility.startsWith("border-")) {
-    return m("div", {
-      ...sample,
-      class: "h-8 w-14 rounded-sm border-2 bg-surface-raised",
-      style: { borderColor: `var(--${color.name})` },
-    });
-  }
-  return m("div", {
-    ...sample,
-    class: "h-8 w-14 rounded-sm border border-border-subtle",
-    style: { backgroundColor: `var(--${color.name})` },
-  });
-}
-
-/** One row of the role table: the sample, the utility and its variable, the value as written, the colour now. */
-function colorRow(color: DeclaredToken, group: ColorGroup, roles: ReadonlySet<string>, revision: number): m.Vnode {
-  const now = resolvedColor(color.name, revision);
-  return m("tr", { id: `color-${roleName(color.name)}`, class: "color-swatch border-t border-border-subtle" }, [
-    m("td", { class: "py-1.5 pr-4 align-middle" }, colorSample(color, roles)),
-    m("td", { class: "py-1.5 pr-6 align-middle" }, [
-      m("div", { class: "whitespace-nowrap" }, [
-        m("code", { class: "type-caption type-literal text-content select-all" }, colorUtility(color.name)),
-        m("code", { class: "ml-2 type-caption type-literal text-content-subtlest select-all" }, `--${color.name}`),
-      ]),
-      noteLine(color, group.label),
-    ]),
-    m("td", { class: "min-w-48 py-1.5 pr-4 align-middle" }, inlineValue(color.name, color.value)),
-    m(
-      "td",
-      { class: "py-1.5 align-middle whitespace-nowrap" },
-      now === null ? null : m("code", { class: "color-now type-caption type-literal text-content" }, now),
-    ),
+/** The names a role goes by: its utility, then its variable. */
+function roleNames(name: string, nameClass: string, variableClass: string): m.Vnode {
+  return m("div", { class: "whitespace-nowrap" }, [
+    m("code", { class: `type-caption type-literal font-medium select-all ${nameClass}` }, colorUtility(name)),
+    m("code", { class: `ml-2 type-caption type-literal select-all ${variableClass}` }, `--${name}`),
   ]);
 }
 
-/** The picker: a colour, or its hex, tried on the whole page; and a way back to the workspace's own. */
+/** A role's id, given to its first appearance only: content colors show on several surfaces. */
+function firstId(name: string, seen: Set<string>): Record<string, string> {
+  if (seen.has(name)) return {};
+  seen.add(name);
+  return { id: `color-${roleName(name)}`, class: "color-swatch" };
+}
+
+/** The left cell: the surface (or edge, or fill) as a swatch, its names, its value and what it is for. */
+function swatchCell(row: ColorPairRow, groupLabel: string, seen: Set<string>, revision: number): m.Vnode {
+  if (row.token === null) {
+    return m("td", { class: "py-3 pr-6 align-top" }, [
+      m("p", { class: "type-caption text-content-subtle" }, ["On the page (", code("bg-surface"), ")"]),
+    ]);
+  }
+  const token = row.token;
+  const sampleStyle =
+    row.kind === "border"
+      ? { backgroundColor: "var(--color-surface)", boxShadow: `inset 0 0 0 2px var(--${token.name})` }
+      : { backgroundColor: `var(--${token.name})` };
+  const now = resolvedColor(token.name, revision);
+  const ids = firstId(token.name, seen);
+  return m("td", { class: "py-3 pr-6 align-top" }, [
+    m("div", { ...ids, class: `flex items-start gap-3 ${ids.class ?? ""}` }, [
+      m("div", {
+        "data-color-sample": "",
+        class: `size-10 shrink-0 rounded-md ${row.kind === "border" ? "" : "border border-border-subtle"}`,
+        style: sampleStyle,
+      }),
+      m("div", { class: "min-w-0" }, [
+        roleNames(token.name, "text-content", "text-content-subtlest"),
+        m("div", { class: "mt-0.5" }, [
+          inlineValue(token.name, token.value),
+          now === null ? null : [" ", m("code", { class: "color-now type-caption type-literal text-content" }, now)],
+        ]),
+        noteLine(token, groupLabel),
+      ]),
+    ]),
+  ]);
+}
+
+/** The right cell: the surface itself, with every content color that goes on it written in that color. */
+function contentCell(row: ColorPairRow, seen: Set<string>, revision: number): m.Vnode {
+  if (row.contents.length === 0) return m("td", { class: "py-3 align-top" });
+  const surface = row.token?.name ?? "color-surface";
+  return m(
+    "td",
+    { class: "py-3 align-top" },
+    m(
+      "div",
+      {
+        "data-on-surface": roleName(surface),
+        class: "flex flex-col gap-2 rounded-md border border-border-subtle px-3 py-2.5",
+        style: { backgroundColor: `var(--${surface})` },
+      },
+      row.contents.map((content) => {
+        const ratio = contrastWith(content.name, surface, revision);
+        const now = resolvedColor(content.name, revision);
+        const ids = firstId(content.name, seen);
+        return m("div", { ...ids, "data-color-sample": "", style: { color: `var(--${content.name})` } }, [
+          roleNames(content.name, "", ""),
+          m(
+            "code",
+            { class: "block type-caption type-literal wrap-break-word" },
+            [content.value, now, ratio].filter((part) => part !== null).join(" · "),
+          ),
+        ]);
+      }),
+    ),
+  );
+}
+
+/** The picker: a color, or its hex, tried on the whole page; and a way back to the workspace's own. */
 function colorPicker(preview: ColorPreview): m.Vnode {
   const workspaceHex = preview.workspaceHex();
   const isDraftInvalid = preview.draft !== "" && normalizeHex(preview.draft) === null;
   const status =
     preview.picked === null
-      ? "Showing the workspace's own colour. Pick one to see every colour on this page derived from it."
+      ? "Showing the workspace's own color. Pick one to see every color on this page derived from it."
       : preview.movedTo !== null
         ? `Moved to ${preview.movedTo} so its text reads.`
-        : `Trying ${preview.picked}: every colour on this page is derived from it.`;
+        : `Trying ${preview.picked}: every color on this page is derived from it.`;
   return m("div", { id: "color-picker", class: "mb-8 flex flex-col gap-3 rounded-xl bg-surface-sunken p-4" }, [
-    m("label", { for: "color-picker-hex", class: "type-label text-content" }, "Try a workspace colour"),
+    m("label", { for: "color-picker-hex", class: "type-label text-content" }, "Try a workspace color"),
     m("div", { class: "flex flex-wrap items-center gap-3" }, [
       m("input", {
         type: "color",
         id: "color-picker-swatch",
-        "aria-label": "Pick a colour",
+        "aria-label": "Pick a color",
         value: preview.picked ?? workspaceHex,
         class:
           "h-control-md w-14 cursor-pointer rounded-lg border border-border bg-surface-raised p-1 focus-ring-edge",
@@ -284,7 +309,7 @@ function colorPicker(preview: ColorPreview): m.Vnode {
       m(
         Button,
         { id: "color-picker-reset", disabled: preview.picked === null, onclick: () => preview.reset() },
-        "Use the workspace's colour",
+        "Use the workspace's color",
       ),
     ]),
     m("p", { id: "color-picker-status", class: "type-caption text-content-subtle" }, status),
@@ -305,13 +330,12 @@ function colorPicker(preview: ColorPreview): m.Vnode {
 }
 
 function colorsSection(tokens: DesignTokens, preview: ColorPreview): CatalogSection {
-  const roles = new Set(tokens.colorGroups.flatMap((group) => group.colors.map((color) => color.name)));
   return {
     id: "colors",
-    toc: "Colours",
-    title: "Colour roles",
+    toc: "Colors",
+    title: "Color roles",
     desc: [
-      "The workspace colour is the primary; the other keys are computed from it, and every other colour is a step of " +
+      "The workspace color is the primary; the other keys are computed from it, and every other color is a step of " +
         "their families. Roles are named by the layer they paint: surface, content, border. Views use them: ",
       code("bg-surface-primary-bold text-content-on-primary"),
       ", ",
@@ -320,38 +344,44 @@ function colorsSection(tokens: DesignTokens, preview: ColorPreview): CatalogSect
       code("border-border"),
       "; hand-written CSS reads ",
       code("var(--color-surface-primary-bold)"),
-      ". A pale surface takes its content-on colour, a bold surface and the inverse surface take content-inverse, " +
+      ". A pale surface takes its content-on color, a bold surface and the inverse surface take content-inverse, " +
         "and the primary takes content-on-primary; each content swatch is drawn on the surface it goes on, with the " +
         "value the page wears.",
     ],
-    body: () => [
-      colorPicker(preview),
-      m("table", { class: "color-table w-full border-collapse text-left" }, [
-        m(
-          "thead",
-          m("tr", [
-            m("th", { class: "pb-1 pr-4 type-label text-content-subtlest" }, "Swatch"),
-            m("th", { class: "pb-1 pr-6 type-label text-content-subtlest" }, "Name"),
-            m("th", { class: "pb-1 pr-4 type-label text-content-subtlest" }, "Value"),
-            m("th", { class: "pb-1 type-label text-content-subtlest" }, "Now"),
-          ]),
-        ),
-        tokens.colorGroups.map((group) =>
-          m("tbody", { class: "color-group", "data-color-group": group.label }, [
-            m("tr", m("th", { colspan: 4, class: "pt-4 pb-1 type-label text-content" }, group.label)),
-            group.colors.map((color) => colorRow(color, group, roles, preview.revision)),
-          ]),
-        ),
-      ]),
-    ],
+    body: () => {
+      const seen = new Set<string>();
+      return [
+        colorPicker(preview),
+        m("table", { class: "color-table w-full border-collapse text-left" }, [
+          m(
+            "thead",
+            m("tr", [
+              m("th", { class: "w-1/2 pb-1 pr-6 type-label text-content-subtlest" }, "Surface"),
+              m("th", { class: "pb-1 type-label text-content-subtlest" }, "Content on it"),
+            ]),
+          ),
+          colorPairGroups(tokens.colorGroups.flatMap((group) => group.colors)).map((group) =>
+            m("tbody", { class: "color-group", "data-color-group": group.label }, [
+              m("tr", m("th", { colspan: 2, class: "pt-6 pb-1 type-label text-content" }, group.label)),
+              group.rows.map((row) =>
+                m("tr", { class: "border-t border-border-subtle" }, [
+                  swatchCell(row, group.label, seen, preview.revision),
+                  contentCell(row, seen, preview.revision),
+                ]),
+              ),
+            ]),
+          ),
+        ]),
+      ];
+    },
   };
 }
 
 function familiesSection(tokens: DesignTokens, preview: ColorPreview): CatalogSection {
   return {
     id: "color-families",
-    toc: "Colour families",
-    title: "Colour families",
+    toc: "Color families",
+    title: "Color families",
     desc: [
       "Twelve steps per family, 1 the lightest, on one lightness ladder shared by every family, at its key's hue. The " +
         "roles above name steps of these (",
@@ -428,8 +458,8 @@ function statesSection(tokens: DesignTokens): CatalogSection {
     toc: "Hover and pressed",
     title: "Hover and pressed",
     desc: [
-      "States are computed, never stored: hover and pressed move along the colour's own family by an even contrast " +
-        "step, lighter only for a dark colour. Write them as ",
+      "States are computed, never stored: hover and pressed move along the color's own family by an even contrast " +
+        "step, lighter only for a dark color. Write them as ",
       code("hover:bg-neutral-hover active:bg-neutral-pressed"),
       " (and the same for primary, accent, success, warning, danger and inverse). Every hover has a pressed.",
     ],
@@ -500,8 +530,8 @@ function typeSection(tokens: DesignTokens): CatalogSection {
     toc: "Type",
     title: "Type roles",
     desc: [
-      "The roles and literal, one utility each, bundling face, size, weight and line height. Colour is separate: " +
-        "compose a role with a text colour, as in ",
+      "The roles and literal, one utility each, bundling face, size, weight and line height. Color is separate: " +
+        "compose a role with a text color, as in ",
       code("type-caption text-content-subtle"),
       ". Each role is three tokens, ",
       code("--text-body"),
@@ -757,7 +787,7 @@ function focusSection(tokens: DesignTokens): CatalogSection {
       "A 2px ring in ",
       code("border-border-selected"),
       " (the primary, never lighter than L 0.6), red on an invalid field. It never sits flush against another " +
-        "colour: pick the placement by what the thing is. The first of each pair draws the ring always; press Tab to " +
+        "color: pick the placement by what the thing is. The first of each pair draws the ring always; press Tab to " +
         "reach the second.",
     ],
     body: () => [
@@ -783,7 +813,7 @@ function focusSection(tokens: DesignTokens): CatalogSection {
             "aria-label": "An invalid field",
           }),
         ),
-        m("span", { class: "type-caption text-content-subtle" }, "Its edge and its ring are the danger colour."),
+        m("span", { class: "type-caption text-content-subtle" }, "Its edge and its ring are the danger color."),
       ]),
       m("h4", { class: "mt-6 mb-2 type-label text-content-subtlest" }, "Tokens"),
       tokenTable(sectionTokens(tokens, "Focus"), () => null),
@@ -844,7 +874,7 @@ function motionSection(tokens: DesignTokens): CatalogSection {
       code("duration-fast"),
       " a press, ",
       code("duration-base"),
-      " hover and colour, ",
+      " hover and color, ",
       code("duration-slow"),
       " appearing, leaving and moving, ",
       code("duration-gesture"),
