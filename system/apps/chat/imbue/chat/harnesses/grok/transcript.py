@@ -10,17 +10,15 @@ which mngr builds from them and from grok's hooks, is what the chat reads.
     agent step         -> ``assistant_message``: one for its text, then one for its tool calls; the text of a step
                           whose ``extra.tool_call_ids`` names calls already read goes into the event of those calls,
                           ahead of them
-    observation        -> one ``tool_result`` per result, joined to its call by ``tool_call_id``; a result grok did
-                          not run reads "Denied by a workspace rule." (``is_permission_denied``), "Blocked by a
-                          workspace guard: <reason>" (``is_result_missing`` with a refusal the workspace's guards
-                          recorded for the call) or "Grok gave no result for this call." (``is_result_missing``
-                          alone)
+    observation        -> one ``tool_result`` per result, joined to its call by ``tool_call_id``; the result of a
+                          call grok did not run (``is_permission_denied`` or ``is_result_missing``) says why, with
+                          the reason the workspace's guards recorded for the call when they refused it
 
 A step's ``extra.session_id`` names its grok session, and ``extra.parent_session_id`` marks a subagent's.
 The agent step that ends a turn carries ``extra.finish_reason`` in grok's own words: ``end_turn``, a
 cancel's reason, or a failure's error with ``extra.error_details``. A failed turn becomes an error message
 of its own, and the calls a top-level turn left without a result when it ended any other way than
-``end_turn`` get an "Interrupted." result, which the call's own result replaces if mngr writes it later.
+``end_turn`` get an interrupted result, which the call's own result replaces if mngr writes it later.
 
 Event ids start with mngr's record ids, which name the agent, the session and the line, so a re-read
 never duplicates an event; a tool result's id is that of its call's step and the call's place in it.
