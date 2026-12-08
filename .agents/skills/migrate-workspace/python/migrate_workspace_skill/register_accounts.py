@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import NamedTuple, Sequence
 
 from imbue.chat import accounts
-from imbue.chat.harnesses.registry import build_account_binding
+from imbue.chat.harnesses.binding import ensure_every_account_settings
 
 
 class AccountRegistration(NamedTuple):
@@ -55,11 +55,8 @@ def register_migrated_accounts(source_index_text: str, home: Path | None = None)
         if not accounts.account_dir(account.id, home).is_dir():
             missing_folder.append(account.id)
             continue
-        adopted = accounts.adopt_account(account, home)
-        harness = accounts.harness_for(adopted)
-        if harness is not None:
-            build_account_binding(harness).ensure_account_settings(accounts.account_dir(adopted.id, home))
-        registered.append(adopted.id)
+        registered.append(accounts.adopt_account(account, home).id)
+    ensure_every_account_settings(home)
     return AccountRegistration(
         registered=tuple(registered),
         already_indexed=tuple(already_indexed),
