@@ -209,8 +209,8 @@ class ShareStack:
         self.caddy_process: subprocess.Popen[bytes] | None = None
         self.frpc_process_by_relay_id: dict[str, subprocess.Popen[bytes]] = {}
         self.frpc_config_text_by_relay_id: dict[str, str] = {}
-        # Admin ports are sticky per relay for the stack's lifetime, so an
-        # assignment change never restarts a surviving relay's frpc.
+        # Admin ports are sticky per relay for the stack's lifetime, so a relay
+        # that survives an assignment change keeps the admin port its frpc runs on.
         self.admin_port_by_relay_id: dict[str, int] = {}
         self.last_caddyfile_text = ""
         self.last_assignment_fetch = time.monotonic()
