@@ -7,6 +7,8 @@ thread, so the scan/cursor/two-phase logic is tested without timing flakiness.
 from __future__ import annotations
 
 import time
+from datetime import datetime
+from datetime import timezone
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +18,7 @@ from imbue.chat.activity_state import ACTIVE_MARKER_FILENAME
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.harnesses.antigravity.model import AntigravityModelResolver
+from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 from imbue.chat.harnesses.antigravity.queue_tracker import MAX_DELIVERY_ATTEMPTS
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
 from imbue.chat.harnesses.antigravity.testing import append_step
@@ -30,6 +33,7 @@ from imbue.chat.harnesses.antigravity.testing import len_field
 from imbue.chat.harnesses.antigravity.testing import refuse_to_type
 from imbue.chat.harnesses.antigravity.testing import set_step_status
 from imbue.chat.harnesses.antigravity.testing import str_field
+from imbue.chat.harnesses.antigravity.testing import write_agent_model_list
 from imbue.chat.harnesses.antigravity.turn_state import drop_turn_state
 from imbue.chat.harnesses.antigravity.watcher import AntigravitySessionWatcher
 from imbue.chat.harnesses.model import ModelAxis
@@ -719,9 +723,25 @@ def test_reply_draft_is_empty_once_the_newest_row_is_not_a_planner_step_being_wr
 # Model switches: typed by the same worker, alone, between turns
 
 
+# The models the picks below name, as the agent's last fetch listed them.
+_LISTED_MODELS = AgyModelListSnapshot(
+    models_output=(
+        "gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n"
+        "gemini-3.8-flash-medium\tGemini 3.8 Flash (Medium)\n"
+        "gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n"
+        "claude-sonnet-4-6\tClaude Sonnet 4.6 (Thinking)\n"
+        "claude-opus-4-6-thinking\tClaude Opus 4.6 (Thinking)\n"
+    ),
+    effort_output_by_slug={},
+    fetched_at=datetime(2026, 11, 13, tzinfo=timezone.utc),
+)
+
+
 def _pick(tmp_path: Path, model_id: str, effort: str | None) -> None:
     """Make a pick the way the model bar's route does: through the agent's resolver."""
-    result = AntigravityModelResolver.build(build_agent_info(tmp_path)).switch(
+    agent_info = build_agent_info(tmp_path)
+    write_agent_model_list(agent_info, _LISTED_MODELS)
+    result = AntigravityModelResolver.build(agent_info).switch(
         ModelIdentity(model_id=model_id, effort=effort, fast=False),
         frozenset({ModelAxis.MODEL, ModelAxis.EFFORT}),
         refuse_to_type,

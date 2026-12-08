@@ -17,6 +17,11 @@ _AGY_HOME_RELATIVE_PATH: Final[tuple[str, ...]] = ("plugin", "antigravity", "hom
 _AGY_DISABLE_AUTO_UPDATE_ENV_VAR: Final = "AGY_CLI_DISABLE_AUTO_UPDATE"
 
 
+def get_agent_agy_home(agent_state_dir: Path) -> Path:
+    """The relocated ``HOME`` the agent's agy runs under, which links the OAuth token of its account."""
+    return agent_state_dir.joinpath(*_AGY_HOME_RELATIVE_PATH)
+
+
 class AntigravityAccountBinding(CredentialLinkAccountBinding):
     """Binds agy by repointing the agent's OAuth token at the account's.
 
@@ -35,4 +40,4 @@ class AntigravityAccountBinding(CredentialLinkAccountBinding):
         return get_antigravity_oauth_token_path(account_dir)
 
     def agent_credential_path(self, agent_state_dir: Path) -> Path:
-        return get_antigravity_oauth_token_path(agent_state_dir.joinpath(*_AGY_HOME_RELATIVE_PATH))
+        return get_antigravity_oauth_token_path(get_agent_agy_home(agent_state_dir))

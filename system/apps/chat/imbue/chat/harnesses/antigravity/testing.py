@@ -11,9 +11,16 @@ from __future__ import annotations
 import base64
 import json
 import sqlite3
+from datetime import datetime
+from datetime import timezone
 from pathlib import Path
 
 from imbue.chat.agent_discovery import AgentInfo
+from imbue.chat.harnesses.antigravity.account_binding import get_agent_agy_home
+from imbue.chat.harnesses.antigravity.model_list import AGY_MODEL_LIST_FILENAME
+from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
+
+_CAPTURE_TIME = datetime(2026, 12, 8, tzinfo=timezone.utc)
 
 
 def encode_varint(value: int) -> bytes:
@@ -151,3 +158,28 @@ def build_agent_info(state_dir: Path) -> AgentInfo:
 def refuse_to_type(text: str) -> bool:
     """A send callback for a model switch, which must leave the typing to the flush worker."""
     raise AssertionError(f"the switch typed {text!r} itself instead of leaving it to the worker")
+
+
+def load_captured_model_list(name: str) -> AgyModelListSnapshot:
+    """REAL ``agy models`` and ``/effort`` output, captured from the account named by ``name``.
+
+    See ``fixtures/README.md``: the model set in it is one plan's on one day, so assert on how
+    the output is read, not on which models it names.
+    """
+    captured = json.loads((Path(__file__).parent / "fixtures" / "agy_model_lists.json").read_text())[name]
+    return AgyModelListSnapshot(
+        models_output=captured["models_output"],
+        effort_output_by_slug=captured["effort_output_by_slug"],
+        fetched_at=_CAPTURE_TIME,
+    )
+
+
+def write_agy_model_list(home_dir: Path, snapshot: AgyModelListSnapshot) -> None:
+    """Leave ``snapshot`` as the last fetch kept for ``home_dir``, as a finished fetch would."""
+    home_dir.mkdir(parents=True, exist_ok=True)
+    (home_dir / AGY_MODEL_LIST_FILENAME).write_text(snapshot.model_dump_json())
+
+
+def write_agent_model_list(agent_info: AgentInfo, snapshot: AgyModelListSnapshot) -> None:
+    """Leave ``snapshot`` as the last fetch kept for the agent's agy home."""
+    write_agy_model_list(get_agent_agy_home(agent_info.agent_state_dir), snapshot)

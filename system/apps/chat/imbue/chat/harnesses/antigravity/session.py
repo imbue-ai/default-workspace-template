@@ -1,4 +1,4 @@
-"""antigravity's session: the hold-the-queue send, plus the unknown-model rendering fallback.
+"""antigravity's session: the hold-the-queue send, plus the agent's live model list.
 
 Two reasons this subclass exists.
 
@@ -8,7 +8,8 @@ NEVER types: every message is enqueued, and the watcher's flush worker -- the si
 delivers it when no turn is open. See :meth:`send` and
 ``system/apps/chat/imbue/chat/harnesses/core-contracts/messages-lifecycle-contract-state-of-things.md`` (E12).
 
-**The model chip.** See :meth:`switch_options`.
+**The model chip.** The options come from the agent's own agy (see ``model_list``); see
+:meth:`switch_options` and :meth:`ensure_live` for when they are fetched.
 """
 
 from datetime import datetime
@@ -16,7 +17,10 @@ from datetime import timezone
 
 from loguru import logger
 
+from imbue.chat.harnesses.antigravity.account_binding import get_agent_agy_home
 from imbue.chat.harnesses.antigravity.model import derived_option
+from imbue.chat.harnesses.antigravity.model_list import AgyModelList
+from imbue.chat.harnesses.antigravity.model_list import get_agy_model_list
 from imbue.chat.harnesses.antigravity.queue_tracker import AntigravityQueueTracker
 from imbue.chat.harnesses.antigravity.queue_tracker import get_agent_tracker
 from imbue.chat.harnesses.antigravity.turn_state import get_turn_state
@@ -29,16 +33,37 @@ from imbue.chat.harnesses.session import SessionDeps
 
 
 class AntigravityHarnessSession(FileHarnessSession):
-    """agy's file session, with a derived option appended for a model the catalog lacks."""
+    """agy's file session, offering the models the agent's account lists."""
+
+    _model_list: AgyModelList
+    _is_first_fetch_requested: bool
+    # The unlisted models a fetch has already been started for, so a model that stays unlisted
+    # (one Google withdrew while the session runs on) is not fetched for on every recompute.
+    _unlisted_model_ids_fetched_for: set[str]
 
     @classmethod
-    def build(cls, deps: SessionDeps) -> "AntigravityHarnessSession":
-        # Declared so the subclass is the STATIC type too; the base already constructs via
-        # ``cls``, so this only narrows the annotation (same as CodexHarnessSession). The fields
-        # come from the base's own initializer, so every one its methods read is set.
+    def build(cls, deps: SessionDeps, model_list: AgyModelList | None = None) -> "AntigravityHarnessSession":
         self = cls.__new__(cls)
         self._init_file_session(deps)
+        self._model_list = (
+            model_list if model_list is not None else get_agy_model_list(get_agent_agy_home(deps.state_dir))
+        )
+        self._is_first_fetch_requested = False
+        self._unlisted_model_ids_fetched_for = set()
         return self
+
+    def ensure_live(self) -> None:
+        """Start the agent's first model fetch once its agy home exists.
+
+        Called when tracking starts and again by the manager's periodic sweep, which also re-reads
+        the chip -- so a fetch that finishes in the background reaches the bar on the next pass.
+        A home already fetched for is left to the picker and to :meth:`switch_options`.
+        """
+        if self._is_first_fetch_requested or not get_agent_agy_home(self._deps.state_dir).is_dir():
+            return
+        self._is_first_fetch_requested = True
+        if not self._model_list.has_fetched():
+            self._model_list.request_refresh()
 
     def send(self, text: str, message_id: str, is_resent_when_unsure: bool = True) -> SendOutcome:
         """Hold the message. Always. This session never types into agy.
@@ -94,21 +119,22 @@ class AntigravityHarnessSession(FileHarnessSession):
         return get_agent_tracker(self._deps.state_dir.name, self._deps.state_dir)
 
     def switch_options(self) -> tuple[ModelOption, ...]:
-        """The static catalog, plus a derived option when the LIVE model is not in it.
+        """The agent's last-fetched models, plus a derived option when the LIVE model is not among them.
 
-        This is where the catalog's staleness is absorbed. ``match_option`` resolves the
-        reported id against this set, and an id it cannot find renders as the unrecognized
-        shrug -- which is what a user sees for EVERY agy agent the moment Google ships a
-        model newer than the hand-written list, including (worst case) a new default. Adding
-        the derived option keeps the chip readable until the list is updated.
+        A model the agent runs that the list does not name means the list is behind -- the agent's
+        agy downloaded a newer one, or the agent started on a model the last fetch predates -- so a
+        fetch is started, once per such model. Until it lands, and for a session still on a model
+        Google has withdrawn, the derived option keeps the chip readable instead of the shrug.
 
-        Cheap enough for the recompute path: one small JSON read, the same file
-        ``_recompute_model_choice`` has already read to get the identity it is matching.
+        Cheap enough for the recompute path: two small JSON reads.
         """
-        options = self._deps.catalog_options()
+        options = self._model_list.options()
         identity = read_model_identity(self._deps.model_state_path)
         if identity is None or match_option(identity, options) is not None:
             return options
+        if identity.model_id not in self._unlisted_model_ids_fetched_for:
+            self._unlisted_model_ids_fetched_for.add(identity.model_id)
+            self._model_list.request_refresh()
         return (*options, derived_option(identity))
 
 
