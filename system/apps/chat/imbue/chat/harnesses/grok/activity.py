@@ -3,7 +3,6 @@
 from typing import ClassVar
 
 from imbue.chat.activity_state import ActivityState
-from imbue.chat.activity_state import is_lifecycle_dead
 from imbue.chat.activity_state import resolve_is_turn_in_flight
 from imbue.chat.harnesses.activity import HarnessActivityTracker
 
@@ -15,14 +14,12 @@ class GrokActivityTracker(HarnessActivityTracker):
     the transcript's tail is never read: a turn in flight is THINKING throughout.
     """
 
-    # Matches ``PROCESS_STARTED_MARKER_FILENAME`` in mngr_grok's grok_config.py.
+    # The marker mngr's grok plugin touches each time it starts grok.
     marker_filename: ClassVar[str] = "grok_process_started"
 
     def derive(
         self, *, lifecycle_state: str, is_active_marker_present: bool, process_started_at: float | None
     ) -> ActivityState:
-        if is_lifecycle_dead(lifecycle_state):
-            return ActivityState.IDLE
         return self._derive_working(
             lifecycle_state=lifecycle_state,
             is_active_marker_present=is_active_marker_present,
