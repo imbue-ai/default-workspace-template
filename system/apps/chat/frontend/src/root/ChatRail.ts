@@ -411,7 +411,7 @@ function railHead(attrs: ChatRailAttrs): m.Vnode {
       {
         type: "button",
         class: [
-          "chat-rail-new flex h-control-row flex-none items-center gap-2 rounded-md px-2 focus-ring-inside",
+          "chat-rail-new flex h-control-row min-w-0 flex-1 items-center gap-2 rounded-md px-2 focus-ring-inside",
           "type-body text-content-subtle hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed",
         ].join(" "),
         "aria-label": "New chat",
