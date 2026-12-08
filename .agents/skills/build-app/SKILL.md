@@ -46,8 +46,8 @@ existing app, use the `update-app` skill.
 - **Never extend `system/apps/system_interface/`** to add an app: it is the
   shell. A new app is its own package under `system/apps/<package>/`, with its
   own window and origin.
-- **Ask in the user's terms**, who may not be technical: "should everyone see
-  the same list?", never "do we need multi-tenancy?".
+- **Ask in the user's terms**, who may not be technical: "should this show
+  your work calendar or your personal one?", never "which calendar ID?".
 
 ## Other tasks
 
