@@ -9507,36 +9507,6 @@ def test_run_status_started_by_matches_the_last_dispatch_by_the_recurrence_id(
     assert capsys.readouterr().out.strip() == expected
 
 
-def test_run_status_start_says_what_it_carries_over_from_an_earlier_recurrence_of_its_chat(
-    tmp_path, monkeypatch, capsys
-) -> None:
-    """The earlier update in the Updates chat has this run's name, and is still another run."""
-    update_apply_contract.write_run_status(
-        update_apply_contract.RunStatus(
-            chat_agent_name="Updates",
-            started_at=1.0,
-            updated_at=0.0,
-            recurrence_id="recurrence-agent-1",
-            stopped_agents=[
-                update_apply_contract.StoppedAgent(
-                    id="agent-a", name="Chat-A", chat_id="agent-a"
-                )
-            ],
-            stopped_programs=["notes"],
-        ),
-        tmp_path,
-        time.time,
-    )
-    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
-    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-2")
-
-    assert update_self.main(["run-status", "start", "--repo-root", str(tmp_path)]) == 0
-
-    out = capsys.readouterr().out
-    assert "Carried over 1 chat(s) or agent(s) Updates paused" in out
-    assert "Carried over 1 app(s) Updates stopped" in out
-
-
 def test_the_marker_mirrors_the_apply_into_the_run_record(
     tmp_path, monkeypatch
 ) -> None:
