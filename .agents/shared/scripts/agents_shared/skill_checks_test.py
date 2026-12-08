@@ -222,6 +222,15 @@ def test_a_missing_path_passes_only_in_the_section_whose_cleanup_line_names_it(
     assert [failure.check for failure in failures] == [Check.PATHS]
     assert "system/bin/mentioned_tool.py" in failures[0].detail
 
+    listed = (
+        "\n- CLEANUP: drop `system/bin/listed_tool.py`.\n"
+        "- Run `system/bin/next_tool.py`.\n"
+    )
+    _skill(tmp_path, "older", older + listed)
+    failures = check_failures(skill)
+    assert [failure.check for failure in failures] == [Check.PATHS]
+    assert "system/bin/next_tool.py" in failures[0].detail
+
 
 def test_in_a_checkout_an_ignored_path_is_skipped_whether_or_not_it_is_on_disk(
     tmp_path: Path,
