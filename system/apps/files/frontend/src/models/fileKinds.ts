@@ -128,7 +128,7 @@ const PREVIEW_BY_FAMILY: Partial<Record<FileFamily, PreviewKind>> = {
 };
 
 /** Formats in a family the browser cannot draw: they fall back to text or nothing. */
-const UNDRAWABLE = new Set(["heic", "tif", "tiff", "avi", "flac"]);
+const UNDRAWABLE = new Set(["heic", "tif", "tiff", "avi"]);
 
 /** Text Files draws formatted, once the server says it reads as text. */
 const MARKDOWN = new Set(["md", "markdown"]);

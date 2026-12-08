@@ -20,9 +20,10 @@ describe("file kinds", () => {
     expect(previewKindOf("a.zip", false)).toBe("none");
   });
 
-  it("plays an Opus recording and a Matroska video in the browser's own players", () => {
+  it("plays an Opus or FLAC recording and a Matroska video in the browser's own players", () => {
     expect(previewKindOf("voice.opus", false)).toBe("audio");
     expect(kindLabelOf("voice.opus", false)).toBe("Opus audio");
+    expect(previewKindOf("album.flac", false)).toBe("audio");
     expect(previewKindOf("clip.mkv", false)).toBe("video");
   });
 
