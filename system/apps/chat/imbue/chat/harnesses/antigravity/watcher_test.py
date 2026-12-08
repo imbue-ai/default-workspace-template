@@ -21,6 +21,7 @@ from imbue.chat.harnesses.antigravity.model import AntigravityModelResolver
 from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 from imbue.chat.harnesses.antigravity.queue_tracker import MAX_DELIVERY_ATTEMPTS
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
+from imbue.chat.harnesses.antigravity.testing import agy_models_output
 from imbue.chat.harnesses.antigravity.testing import append_step
 from imbue.chat.harnesses.antigravity.testing import build_agent_info
 from imbue.chat.harnesses.antigravity.testing import build_metadata
@@ -725,12 +726,14 @@ def test_reply_draft_is_empty_once_the_newest_row_is_not_a_planner_step_being_wr
 
 # The models the picks below name, as the agent's last fetch listed them.
 _LISTED_MODELS = AgyModelListSnapshot(
-    models_output=(
-        "gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n"
-        "gemini-3.8-flash-medium\tGemini 3.8 Flash (Medium)\n"
-        "gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n"
-        "claude-sonnet-4-6\tClaude Sonnet 4.6 (Thinking)\n"
-        "claude-opus-4-6-thinking\tClaude Opus 4.6 (Thinking)\n"
+    models_output=agy_models_output(
+        (
+            ("gemini-3.8-flash-high", "Gemini 3.8 Flash (High)"),
+            ("gemini-3.8-flash-medium", "Gemini 3.8 Flash (Medium)"),
+            ("gemini-3.8-flash-low", "Gemini 3.8 Flash (Low)"),
+            ("claude-sonnet-4-6", "Claude Sonnet 4.6 (Thinking)"),
+            ("claude-opus-4-6-thinking", "Claude Opus 4.6 (Thinking)"),
+        )
     ),
     effort_output_by_slug={},
     fetched_at=datetime(2026, 11, 13, tzinfo=timezone.utc),

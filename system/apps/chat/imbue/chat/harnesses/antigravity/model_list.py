@@ -5,21 +5,23 @@ minutes while it runs, it differs by plan, and Google changes it with no agy rel
 
 Two commands answer:
 
-* ``agy models`` prints one ``<slug><TAB><display name>`` row per model the account can USE (a
-  model its plan locks is left out, though the interactive ``/model`` shows it dimmed). A model with
-  an adjustable effort has one row per level: ``gemini-4-hydrogen-high<TAB>Gemini 4 Hydrogen (High)``.
+* ``agy --output-format json models`` lists, under ``command.data.models``, an ``{id, label}`` for
+  each model the account can USE (a model its plan locks is left out, though the interactive
+  ``/model`` shows it dimmed). A model with an adjustable effort has one entry per level:
+  ``gemini-4-hydrogen-high`` / ``Gemini 4 Hydrogen (High)``.
 * ``agy --model <slug> -p /effort --output-format json`` reports whether a model's effort is
   adjustable, its levels, and -- asked of the bare base slug -- the level it starts at. It runs no
   turn and spends no quota. An unknown slug exits non-zero.
 
-Each takes three to five seconds (two sequential calls to Google), so a fetch runs in the
-background and its raw output is kept beside the agy home it was asked as; the picker reads the
-last fetch while the next one runs.
+The list belongs to the account, not the agent, so both are asked as the account: its folder is the
+``HOME`` an agy signed in as it runs under, and an agent's own home only links to that account's
+credential. Each takes three to five seconds (two sequential calls to Google), so a fetch runs in
+the background and its raw output is kept with agy's own state in the account folder; the picker
+reads the last fetch while the next one runs.
 
-Both commands run agy's ``statusLine`` command, as a session does -- and in an agent's home that is
-mngr's ``statusline.sh``, which records the model it is shown. Every run here therefore clears
-``statusLine`` for that run alone (``--settings`` is never saved). Neither command runs a hook, and
-neither writes ``settings.json``.
+Both commands run agy's ``statusLine`` command, as a session does. Every run here clears
+``statusLine`` for that run alone (``--settings`` is never saved), so nothing the account's agents
+share is touched. Neither command runs a hook, and neither writes ``settings.json``.
 """
 
 import json
@@ -49,17 +51,21 @@ from imbue.concurrency_group.errors import ProcessError
 from imbue.concurrency_group.subprocess_utils import run_local_command_modern_version
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.mngr.utils.file_utils import atomic_write
+from imbue.mngr_antigravity.antigravity_config import get_antigravity_cli_dir
 
-AGY_MODEL_LIST_FILENAME: Final[str] = "minds_agy_model_list.json"
+_AGY_MODEL_LIST_FILENAME: Final[str] = "minds_agy_model_list.json"
 
 _SESSION_SETTINGS: Final[str] = json.dumps({"statusLine": None})
 _AGY_COMMAND_TIMEOUT_SECONDS: Final[float] = 60.0
 _SLOW_FETCH_WARNING_SECONDS: Final[float] = 30.0
-# How long a picker waits for a home's first fetch, which may be queued behind other homes' fetches.
-_FIRST_FETCH_WAIT_SECONDS: Final[float] = 120.0
+# How long a picker waits for an account's first fetch, which may be queued behind another account's.
+_FIRST_FETCH_WAIT_SECONDS: Final[float] = 30.0
 _PICKER_REFRESH_MIN_AGE: Final[timedelta] = timedelta(minutes=1)
 # The display name's trailing parenthesised level, e.g. "Gemini 4 Hydrogen (XHigh)".
 _LEVEL_SUFFIX_PATTERN: Final[re.Pattern[str]] = re.compile(r"^(?P<base>.+) \((?P<level>[^()]+)\)$")
+# The levels ``agy --help`` documents for ``--effort``. Only these name an effort in a model's name:
+# "Orchestrator (Neon)" is a model of its own, not Orchestrator at a "neon" level.
+_AGY_EFFORT_LEVELS: Final[frozenset[str]] = frozenset(("low", "medium", "high", "xhigh", "max"))
 
 
 class AgyModelListError(RuntimeError):
@@ -67,7 +73,7 @@ class AgyModelListError(RuntimeError):
 
 
 class AgyListedModel(FrozenModel):
-    """One row of ``agy models``."""
+    """One model ``agy models`` lists."""
 
     slug: str = Field(description="What ``--model`` and ``/model`` take")
     label: str = Field(description="agy's display name, which its status line reports")
@@ -94,53 +100,64 @@ class AgyModelFamily(FrozenModel):
 class AgyModelListSnapshot(FrozenModel):
     """One fetch's raw agy output, kept so a change to the parsing needs no new fetch."""
 
-    models_output: str = Field(description="Standard output of ``agy models``")
+    models_output: str = Field(description="Standard output of ``agy --output-format json models``")
     effort_output_by_slug: dict[str, str] = Field(
         description="Standard output of each ``/effort`` probe that succeeded, by the slug it asked about"
     )
     fetched_at: datetime = Field(description="When the fetch finished")
 
 
+def _command_data(output: str, command_name: str) -> dict[str, object] | None:
+    """The ``command.data`` of an agy ``--output-format json`` result for ``command_name``, or None."""
+    try:
+        payload = json.loads(output)
+    except json.JSONDecodeError as e:
+        logger.warning("Ignoring agy {} output that is not JSON ({}): {!r}", command_name, e, output[:200])
+        return None
+    command = payload.get("command") if isinstance(payload, dict) else None
+    data = command.get("data") if isinstance(command, dict) and command.get("name") == command_name else None
+    return data if isinstance(data, dict) else None
+
+
 def parse_agy_models_output(output: str) -> tuple[AgyListedModel, ...]:
-    """The rows of ``agy models``, skipping its progress line and anything that is not a row."""
-    rows: list[AgyListedModel] = []
-    for line in re.split(r"[\r\n]+", output):
-        fields = line.split("\t")
-        if len(fields) != 2:
-            continue
-        slug, label = (field.strip() for field in fields)
-        if slug and label:
-            rows.append(AgyListedModel(slug=slug, label=label))
-    return tuple(rows)
+    """The models ``agy --output-format json models`` listed, skipping any entry not shaped like one."""
+    data = _command_data(output, "models")
+    entries = data.get("models") if data is not None else None
+    if not isinstance(entries, list):
+        return ()
+    return tuple(
+        AgyListedModel(slug=entry["id"], label=entry["label"])
+        for entry in entries
+        if isinstance(entry, dict)
+        and isinstance(entry.get("id"), str)
+        and entry["id"]
+        and isinstance(entry.get("label"), str)
+        and entry["label"]
+    )
 
 
 def parse_agy_effort_output(output: str) -> AgyEffortReport | None:
     """The report a ``/effort --output-format json`` run printed, or None when it printed none."""
-    try:
-        payload = json.loads(output)
-    except json.JSONDecodeError as e:
-        logger.warning("Ignoring agy /effort output that is not JSON ({}): {!r}", e, output[:200])
-        return None
-    command = payload.get("command") if isinstance(payload, dict) else None
-    data = command.get("data") if isinstance(command, dict) and command.get("name") == "effort" else None
-    if not isinstance(data, dict) or not isinstance(data.get("adjustable"), bool):
+    data = _command_data(output, "effort")
+    is_adjustable = data.get("adjustable") if data is not None else None
+    if data is None or not isinstance(is_adjustable, bool):
         return None
     available = data.get("available")
     current = data.get("current")
     return AgyEffortReport(
-        is_adjustable=data["adjustable"],
+        is_adjustable=is_adjustable,
         current=current if isinstance(current, str) and current else None,
         available=tuple(level for level in available if isinstance(level, str)) if isinstance(available, list) else (),
     )
 
 
 def _split_level_suffix(row: AgyListedModel) -> tuple[str, str, str] | None:
-    """``(base slug, base label, level)`` when the slug and the display name end in the same level."""
+    """``(base slug, base label, level)`` when the slug and the display name end in the same effort level."""
     match = _LEVEL_SUFFIX_PATTERN.match(row.label)
     if match is None:
         return None
     level = match.group("level").lower()
-    if not row.slug.endswith(f"-{level}"):
+    if level not in _AGY_EFFORT_LEVELS or not row.slug.endswith(f"-{level}"):
         return None
     return row.slug.removesuffix(f"-{level}"), match.group("base"), level
 
@@ -216,7 +233,7 @@ def _list_agy_models(home_dir: Path) -> str:
     """Standard output of ``agy models`` run as ``home_dir``; raises ``AgyModelListError``."""
     try:
         finished = run_local_command_modern_version(
-            command=["agy", "--settings", _SESSION_SETTINGS, "models"],
+            command=["agy", "--settings", _SESSION_SETTINGS, "--output-format", "json", "models"],
             is_checked=False,
             timeout=_AGY_COMMAND_TIMEOUT_SECONDS,
             cwd=home_dir,
@@ -295,9 +312,14 @@ def fetch_agy_model_list(home_dir: Path) -> AgyModelListSnapshot:
     )
 
 
+def agy_model_list_path(home_dir: Path) -> Path:
+    """Where the last fetch for ``home_dir`` is kept: beside agy's own state in that home."""
+    return get_antigravity_cli_dir(home_dir) / _AGY_MODEL_LIST_FILENAME
+
+
 def read_agy_model_list(home_dir: Path) -> AgyModelListSnapshot | None:
     """The last fetch kept for ``home_dir``, or None when there is none to read."""
-    path = home_dir / AGY_MODEL_LIST_FILENAME
+    path = agy_model_list_path(home_dir)
     try:
         content = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -340,7 +362,7 @@ class AgyModelList:
         return agy_model_list_to_options(snapshot) if snapshot is not None else ()
 
     def has_fetched(self) -> bool:
-        return (self._home_dir / AGY_MODEL_LIST_FILENAME).exists()
+        return read_agy_model_list(self._home_dir) is not None
 
     def request_refresh(self) -> threading.Thread:
         """Start a fetch unless one is already running, and return the thread doing it."""
@@ -375,7 +397,7 @@ class AgyModelList:
             logger.warning("Kept the previous agy model list: {}", e)
             return
         try:
-            atomic_write(self._home_dir / AGY_MODEL_LIST_FILENAME, snapshot.model_dump_json())
+            atomic_write(agy_model_list_path(self._home_dir), snapshot.model_dump_json())
         except OSError as e:
             logger.warning("Could not save agy's model list in {}: {}", self._home_dir, e)
 

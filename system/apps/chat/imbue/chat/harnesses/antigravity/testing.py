@@ -12,15 +12,16 @@ import base64
 import json
 import sqlite3
 import threading
+from collections.abc import Sequence
 from datetime import datetime
 from datetime import timezone
 from pathlib import Path
 
 from imbue.chat.agent_discovery import AgentInfo
-from imbue.chat.harnesses.antigravity.account_binding import get_agent_agy_home
-from imbue.chat.harnesses.antigravity.model_list import AGY_MODEL_LIST_FILENAME
+from imbue.chat.harnesses.antigravity.account_binding import get_agent_account_home
 from imbue.chat.harnesses.antigravity.model_list import AgyModelListError
 from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
+from imbue.chat.harnesses.antigravity.model_list import agy_model_list_path
 
 _CAPTURE_TIME = datetime(2026, 12, 8, tzinfo=timezone.utc)
 
@@ -176,15 +177,25 @@ def load_captured_model_list(name: str) -> AgyModelListSnapshot:
     )
 
 
+def agy_models_output(rows: Sequence[tuple[str, str]]) -> str:
+    """What ``agy --output-format json models`` prints for ``(id, label)`` rows, in its real shape."""
+    payload = {
+        "status": "SUCCESS",
+        "command": {"name": "models", "data": {"models": [{"id": slug, "label": label} for slug, label in rows]}},
+    }
+    return json.dumps(payload) + "\n"
+
+
 def write_agy_model_list(home_dir: Path, snapshot: AgyModelListSnapshot) -> None:
     """Leave ``snapshot`` as the last fetch kept for ``home_dir``, as a finished fetch would."""
-    home_dir.mkdir(parents=True, exist_ok=True)
-    (home_dir / AGY_MODEL_LIST_FILENAME).write_text(snapshot.model_dump_json())
+    path = agy_model_list_path(home_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(snapshot.model_dump_json())
 
 
 def write_agent_model_list(agent_info: AgentInfo, snapshot: AgyModelListSnapshot) -> None:
-    """Leave ``snapshot`` as the last fetch kept for the agent's agy home."""
-    write_agy_model_list(get_agent_agy_home(agent_info.agent_state_dir), snapshot)
+    """Leave ``snapshot`` as the last fetch kept for the account the agent runs as."""
+    write_agy_model_list(get_agent_account_home(agent_info.agent_state_dir), snapshot)
 
 
 class ScriptedAgyFetch:

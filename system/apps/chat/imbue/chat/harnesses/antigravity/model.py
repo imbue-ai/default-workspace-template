@@ -17,7 +17,7 @@ from typing import Final
 from loguru import logger
 
 from imbue.chat.agent_discovery import AgentInfo
-from imbue.chat.harnesses.antigravity.account_binding import get_agent_agy_home
+from imbue.chat.harnesses.antigravity.account_binding import get_agent_account_home
 from imbue.chat.harnesses.antigravity.model_list import AgyModelList
 from imbue.chat.harnesses.antigravity.model_list import get_agy_model_list
 from imbue.chat.harnesses.antigravity.queue_tracker import get_agent_tracker
@@ -83,15 +83,14 @@ class AntigravityModelResolver(HarnessModelResolver):
     _model_list: AgyModelList
 
     @classmethod
-    def build(cls, agent_info: AgentInfo, model_list: AgyModelList | None = None) -> "AntigravityModelResolver":
+    def build(
+        cls, agent_info: AgentInfo, model_list_for_home: Callable[[Path], AgyModelList] = get_agy_model_list
+    ) -> "AntigravityModelResolver":
         self = cls.__new__(cls)
         self._agent_id = agent_info.id
         self._state_dir = agent_info.agent_state_dir
-        self._model_list = (
-            model_list
-            if model_list is not None
-            else get_agy_model_list(get_agent_agy_home(agent_info.agent_state_dir))
-        )
+        # Resolved per build (the route builds one per request), so a rebind's new account is the one asked.
+        self._model_list = model_list_for_home(get_agent_account_home(agent_info.agent_state_dir))
         return self
 
     @classmethod

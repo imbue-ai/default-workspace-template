@@ -18,6 +18,7 @@ from imbue.chat.harnesses.antigravity.model_list import agy_model_list_to_option
 from imbue.chat.harnesses.antigravity.model_list import fetch_agy_model_list
 from imbue.chat.harnesses.antigravity.model_list import parse_agy_models_output
 from imbue.chat.harnesses.antigravity.testing import ScriptedAgyFetch
+from imbue.chat.harnesses.antigravity.testing import agy_models_output
 from imbue.chat.harnesses.antigravity.testing import load_captured_model_list
 from imbue.chat.harnesses.antigravity.testing import write_agy_model_list
 from imbue.chat.harnesses.model import ModelIdentity
@@ -37,12 +38,17 @@ def _effort_output(adjustable: bool, current: str | None, available: list[str]) 
 
 # A plan that lists a model at three levels beside two models of fixed effort: the rows agy 1.5.8
 # printed for these models on 2026-11-13, when they were still offered.
-_MIXED_MODELS_OUTPUT = (
-    "gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n"
-    "gemini-3.8-flash-medium\tGemini 3.8 Flash (Medium)\n"
-    "gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n"
-    "claude-sonnet-4-6\tClaude Sonnet 4.6 (Thinking)\n"
-    "gpt-oss-120b-medium\tGPT-OSS 120B (Medium)\n"
+_FLASH_ROWS = (
+    ("gemini-3.8-flash-high", "Gemini 3.8 Flash (High)"),
+    ("gemini-3.8-flash-medium", "Gemini 3.8 Flash (Medium)"),
+    ("gemini-3.8-flash-low", "Gemini 3.8 Flash (Low)"),
+)
+_MIXED_MODELS_OUTPUT = agy_models_output(
+    (
+        *_FLASH_ROWS,
+        ("claude-sonnet-4-6", "Claude Sonnet 4.6 (Thinking)"),
+        ("gpt-oss-120b-medium", "GPT-OSS 120B (Medium)"),
+    )
 )
 
 
@@ -71,6 +77,27 @@ def test_the_captured_list_becomes_one_model_that_the_status_line_and_slash_comm
         validate_model_pick(options, option.id, effort.level, fast=False)
         picked = ModelIdentity(model_id=option.id, effort=effort.level, fast=False)
         assert model_command(picked).removeprefix("/model ") in listed_slugs
+
+
+def test_a_paid_plan_groups_each_model_by_effort_and_keeps_the_orchestrators_apart() -> None:
+    """On a paid plan agy lists Gemini 4 and Claude 5.5 models at several levels each, and three
+    Orchestrators whose names end in a model, not a level. Each model is one entry starting where agy
+    starts it; "Orchestrator (Neon)" is not Orchestrator at a "neon" effort."""
+    options = agy_model_list_to_options(load_captured_model_list("paid_plan"))
+
+    assert [
+        (option.id, option.label, tuple(effort.level for effort in option.efforts), option.default_effort)
+        for option in options
+    ] == [
+        ("gemini-4-neon", "Gemini 4 Neon", ("low", "medium", "high", "xhigh"), "high"),
+        ("gemini-4-carbon", "Gemini 4 Carbon", ("low", "medium", "high"), "medium"),
+        ("gemini-4-hydrogen", "Gemini 4 Hydrogen", ("low", "medium", "high", "xhigh"), "medium"),
+        ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)", (), None),
+        ("gemini-pro-orchestrator", "Orchestrator (Carbon)", (), None),
+        ("gemini-pro-orchestrator-argon", "Orchestrator (Argon)", (), None),
+        ("claude-opus-5-5", "Claude Opus 5.5", ("low", "medium", "high"), "medium"),
+        ("claude-sonnet-5-5", "Claude Sonnet 5.5", ("low", "medium", "high"), "medium"),
+    ]
 
 
 def test_models_of_fixed_effort_keep_their_whole_name() -> None:
@@ -122,8 +149,7 @@ def test_models_of_fixed_effort_keep_their_whole_name() -> None:
 def test_the_effort_report_decides_whether_levels_are_one_model(
     effort_output_by_slug: dict[str, str], expected: list[tuple[str, tuple[str, ...], str | None]]
 ) -> None:
-    models_output = "".join(line + "\n" for line in _MIXED_MODELS_OUTPUT.splitlines()[:3])
-    options = agy_model_list_to_options(_snapshot(models_output, effort_output_by_slug))
+    options = agy_model_list_to_options(_snapshot(agy_models_output(_FLASH_ROWS), effort_output_by_slug))
     assert [
         (option.id, tuple(effort.level for effort in option.efforts), option.default_effort) for option in options
     ] == expected
@@ -213,9 +239,9 @@ esac
 def test_a_fetch_asks_the_agy_of_the_home_with_its_status_line_cleared(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every agy run is the home's own -- HOME and working directory -- and clears ``statusLine``, which
-    in an agent's home is mngr's ``statusline.sh`` and would record the probed model as the agent's.
-    Each model listed at several levels has its base slug probed; the one probe agy rejects is dropped."""
+    """Every agy run is the home's own -- HOME and working directory -- and clears ``statusLine`` for
+    itself alone. Each model listed at several levels has its base slug probed; the one probe agy
+    rejects is dropped."""
     home_dir = tmp_path / "home"
     home_dir.mkdir()
     log_path = tmp_path / "agy_calls.log"
@@ -227,7 +253,7 @@ def test_a_fetch_asks_the_agy_of_the_home_with_its_status_line_cleared(
     assert {(home, Path(cwd).resolve()) for home, cwd, _ in calls} == {(str(home_dir), home_dir.resolve())}
     assert sorted(arguments for _, _, arguments in calls) == sorted(
         [
-            '--settings {"statusLine": null} models',
+            '--settings {"statusLine": null} --output-format json models',
             '--settings {"statusLine": null} --model gemini-3.8-flash -p /effort --output-format json',
             '--settings {"statusLine": null} --model gpt-oss-120b -p /effort --output-format json',
         ]

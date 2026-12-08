@@ -1,5 +1,6 @@
 """Antigravity's account binding: `HOME`, and the OAuth token link in the agent's relocated home."""
 
+import os
 from pathlib import Path
 from typing import Final
 
@@ -20,6 +21,27 @@ _AGY_DISABLE_AUTO_UPDATE_ENV_VAR: Final = "AGY_CLI_DISABLE_AUTO_UPDATE"
 def get_agent_agy_home(agent_state_dir: Path) -> Path:
     """The relocated ``HOME`` the agent's agy runs under, which links the OAuth token of its account."""
     return agent_state_dir.joinpath(*_AGY_HOME_RELATIVE_PATH)
+
+
+def get_agent_account_home(agent_state_dir: Path) -> Path:
+    """The account folder the agent's OAuth token links to, or the agent's own home when it links to none.
+
+    The link is what binding writes and a rebind repoints, so it names the account the agent runs as
+    now. An agent whose token is a copy rather than a link (one no account was ever bound to) is
+    its own account.
+    """
+    agent_home = get_agent_agy_home(agent_state_dir)
+    token_path = get_antigravity_oauth_token_path(agent_home)
+    try:
+        target = Path(os.readlink(token_path))
+    except OSError:
+        return agent_home
+    if not target.is_absolute():
+        target = token_path.parent / target
+    token_relative_parts = get_antigravity_oauth_token_path(Path()).parts
+    if target.parts[-len(token_relative_parts) :] != token_relative_parts:
+        return agent_home
+    return Path(*target.parts[: -len(token_relative_parts)])
 
 
 class AntigravityAccountBinding(CredentialLinkAccountBinding):

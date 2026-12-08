@@ -8,15 +8,18 @@ NEVER types: every message is enqueued, and the watcher's flush worker -- the si
 delivers it when no turn is open. See :meth:`send` and
 ``system/apps/chat/imbue/chat/harnesses/core-contracts/messages-lifecycle-contract-state-of-things.md`` (E12).
 
-**The model chip.** The options come from the agent's own agy (see ``model_list``); see
-:meth:`switch_options` and :meth:`ensure_live` for when they are fetched.
+**The model chip.** The options are the agent's account's, read from agy (see ``model_list``);
+see :meth:`switch_options`, and :meth:`ensure_live` for when they are fetched.
 """
 
+from collections.abc import Callable
 from datetime import datetime
 from datetime import timezone
+from pathlib import Path
 
 from loguru import logger
 
+from imbue.chat.harnesses.antigravity.account_binding import get_agent_account_home
 from imbue.chat.harnesses.antigravity.account_binding import get_agent_agy_home
 from imbue.chat.harnesses.antigravity.model import derived_option
 from imbue.chat.harnesses.antigravity.model_list import AgyModelList
@@ -35,35 +38,50 @@ from imbue.chat.harnesses.session import SessionDeps
 class AntigravityHarnessSession(FileHarnessSession):
     """agy's file session, offering the models the agent's account lists."""
 
-    _model_list: AgyModelList
+    _model_list_for_home: Callable[[Path], AgyModelList]
     _is_first_fetch_requested: bool
     # The unlisted models a fetch has already been started for, so a model that stays unlisted
-    # (one Google withdrew while the session runs on) is not fetched for on every recompute.
+    # (one Google withdrew while the session runs on) is not fetched for on every sweep.
     _unlisted_model_ids_fetched_for: set[str]
 
     @classmethod
-    def build(cls, deps: SessionDeps, model_list: AgyModelList | None = None) -> "AntigravityHarnessSession":
+    def build(
+        cls, deps: SessionDeps, model_list_for_home: Callable[[Path], AgyModelList] = get_agy_model_list
+    ) -> "AntigravityHarnessSession":
         self = cls.__new__(cls)
         self._init_file_session(deps)
-        self._model_list = (
-            model_list if model_list is not None else get_agy_model_list(get_agent_agy_home(deps.state_dir))
-        )
+        self._model_list_for_home = model_list_for_home
         self._is_first_fetch_requested = False
         self._unlisted_model_ids_fetched_for = set()
         return self
 
-    def ensure_live(self) -> None:
-        """Start the agent's first model fetch once its agy home exists.
+    def _model_list(self) -> AgyModelList:
+        """The model list of the account the agent runs as now, which a rebind changes."""
+        return self._model_list_for_home(get_agent_account_home(self._deps.state_dir))
 
-        Called when tracking starts and again by the manager's periodic sweep, which also re-reads
-        the chip -- so a fetch that finishes in the background reaches the bar on the next pass.
-        A home already fetched for is left to the picker and to :meth:`switch_options`.
+    def ensure_live(self) -> None:
+        """Keep the agent's account's model list in step with the model the agent runs.
+
+        Called when tracking starts and by the manager's periodic sweep, which re-reads the chip
+        right after -- so a fetch that lands in the background reaches the bar on a later pass. It
+        fetches once when the account has no list yet, and once for each model the agent reports
+        that the list does not name: the agent's agy downloaded a newer list, or the agent started
+        on a model the last fetch predates.
         """
-        if self._is_first_fetch_requested or not get_agent_agy_home(self._deps.state_dir).is_dir():
+        if not get_agent_agy_home(self._deps.state_dir).is_dir():
             return
-        self._is_first_fetch_requested = True
-        if not self._model_list.has_fetched():
-            self._model_list.request_refresh()
+        model_list = self._model_list()
+        if not model_list.has_fetched():
+            if not self._is_first_fetch_requested:
+                self._is_first_fetch_requested = True
+                model_list.request_refresh()
+            return
+        identity = read_model_identity(self._deps.model_state_path)
+        if identity is None or identity.model_id in self._unlisted_model_ids_fetched_for:
+            return
+        if match_option(identity, model_list.options()) is None:
+            self._unlisted_model_ids_fetched_for.add(identity.model_id)
+            model_list.request_refresh()
 
     def send(self, text: str, message_id: str, is_resent_when_unsure: bool = True) -> SendOutcome:
         """Hold the message. Always. This session never types into agy.
@@ -119,20 +137,15 @@ class AntigravityHarnessSession(FileHarnessSession):
         return get_agent_tracker(self._deps.state_dir.name, self._deps.state_dir)
 
     def switch_options(self) -> tuple[ModelOption, ...]:
-        """The agent's last-fetched models, plus a derived option when the LIVE model is not among them.
+        """The account's last-fetched models, plus a derived option when the LIVE model is not among them.
 
-        A model the agent runs that the list does not name means the list is behind -- the agent's
-        agy downloaded a newer one, or the agent started on a model the last fetch predates -- so a
-        fetch is started, once per such model. Until it lands, and for a session still on a model
+        Until a fetch lists the model (see :meth:`ensure_live`), and for a session still on a model
         Google has withdrawn, the derived option keeps the chip readable instead of the shrug.
         """
-        options = self._model_list.options()
+        options = self._model_list().options()
         identity = read_model_identity(self._deps.model_state_path)
         if identity is None or match_option(identity, options) is not None:
             return options
-        if identity.model_id not in self._unlisted_model_ids_fetched_for:
-            self._unlisted_model_ids_fetched_for.add(identity.model_id)
-            self._model_list.request_refresh()
         return (*options, derived_option(identity))
 
 
