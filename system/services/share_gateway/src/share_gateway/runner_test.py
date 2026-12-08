@@ -79,24 +79,19 @@ def _materials(connector_url: str) -> ShareMaterials:
     )
 
 
-def _stack_tunneling_to(relay_port: int, pinned_cert_pem: str, connector_url: str | None = None) -> ShareStack:
-    workspace_domain = _WORKSPACE_DOMAIN
-    materials = ShareMaterials(
-        workspace_domain=workspace_domain,
-        relay_token="tok",
-        connector_url=connector_url or f"https://connector.{workspace_domain}",
-        broker_url=f"https://accounts.{workspace_domain}",
-        chrome_origin="",
-        is_chrome_origin_refused=False,
-    )
-    assignment = RelayAssignment(
+def _assignment_tunneling_to(relay_port: int, pinned_cert_pem: str) -> RelayAssignment:
+    return RelayAssignment(
         endpoint_by_relay_id={"relay-1": ("127.0.0.1", relay_port)},
         tls_cert_pem_by_relay_id={"relay-1": pinned_cert_pem},
         poll_seconds=60,
         media_port=None,
         published_endpoints=[],
     )
-    return ShareStack(materials, "auth-label", assignment)
+
+
+def _stack_tunneling_to(relay_port: int, pinned_cert_pem: str, connector_url: str | None = None) -> ShareStack:
+    materials = _materials(connector_url or f"https://connector.{_WORKSPACE_DOMAIN}")
+    return ShareStack(materials, "auth-label", _assignment_tunneling_to(relay_port, pinned_cert_pem))
 
 
 def test_a_relay_presenting_another_certificate_is_reported_until_it_presents_the_pinned_one(
@@ -120,7 +115,7 @@ def test_a_relay_presenting_another_certificate_is_reported_until_it_presents_th
     assert json.loads(GATEWAY_STATUS_FILE.read_text())["is_support_needed"] is True
 
     with serve_tls(relay_cert, relay_key) as relay_port:
-        stack.assignment = _stack_tunneling_to(relay_port, relay_cert).assignment
+        stack.assignment = _assignment_tunneling_to(relay_port, relay_cert)
         stack.last_relay_verification = None
         _verify_relays_if_due(stack)
     status = json.loads(GATEWAY_STATUS_FILE.read_text())
@@ -192,7 +187,7 @@ def test_a_stack_does_not_start_from_a_cached_pin_the_connector_has_withdrawn(
     TLS_CERT_FILE.parent.mkdir(parents=True)
     TLS_CERT_FILE.write_text(self_signed_dns_certificate([_WORKSPACE_DOMAIN, f"*.{_WORKSPACE_DOMAIN}"], days_valid=60))
     relay_cert, _ = self_signed_ip_certificate("127.0.0.1")
-    write_cached_assignment(ASSIGNMENT_CACHE_PATH, _stack_tunneling_to(7000, relay_cert).assignment)
+    write_cached_assignment(ASSIGNMENT_CACHE_PATH, _assignment_tunneling_to(7000, relay_cert))
 
     with serve_json(_assignment_body_with_no_certificate_for("relay-1")) as connector_url:
         assert _try_start_stack(_materials(connector_url), ProvisioningRetryState()) is None
