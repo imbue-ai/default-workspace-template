@@ -4465,9 +4465,9 @@ class AgentManager:
         """
         return self._messenger.press_key_chord_to_agent(agent_id, key, self.get_agent_matches_by_id(str(agent_id)))
 
-    def find_key_press_failure(self, agent_id: AgentId, key: str) -> SendFailure | None:
+    def press_key_reporting_failure(self, agent_id: AgentId, key: str) -> SendFailure | None:
         """``press_key_chord_on_agent`` for a caller that reports why mngr did not press the key: None once pressed."""
-        return self._messenger.find_key_press_failure(agent_id, key, self.get_agent_matches_by_id(str(agent_id)))
+        return self._messenger.press_key_reporting_failure(agent_id, key, self.get_agent_matches_by_id(str(agent_id)))
 
     def lifecycle_state_of(self, agent_id: str) -> str | None:
         """The agent's lifecycle state as mngr last reported it, or None for an agent no longer tracked."""
@@ -6664,7 +6664,7 @@ class AgentManager:
             build_shoulder_tap=build_shoulder_tap,
             model_state_path=get_model_state_path(harness, state_dir),
             read_lifecycle_state=lambda: self.lifecycle_state_of(agent_id),
-            find_key_press_failure=lambda key: self.find_key_press_failure(AgentId(agent_id), key),
+            press_key_reporting_failure=lambda key: self.press_key_reporting_failure(AgentId(agent_id), key),
         )
         return spec.session_class.build(deps)
 

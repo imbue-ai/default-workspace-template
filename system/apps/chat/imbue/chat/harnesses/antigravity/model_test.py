@@ -122,7 +122,7 @@ def _session(model_state_path: Path) -> AntigravityHarnessSession:
             build_interrupter=unused,
             build_shoulder_tap=lambda agent_info: None,
             read_lifecycle_state=lambda: None,
-            find_key_press_failure=lambda key: None,
+            press_key_reporting_failure=lambda key: None,
         )
     )
 

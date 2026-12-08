@@ -102,7 +102,7 @@ class GrokHarnessSession(FileHarnessSession):
                     return ShoulderTapOutcome(status=_SEND_IN_FLIGHT)
                 self._deps.notify_agents_changed()
                 if outbox.is_turn_running():
-                    failure = self._deps.find_key_press_failure(GROK_CANCEL_KEY)
+                    failure = self._deps.press_key_reporting_failure(GROK_CANCEL_KEY)
                     if failure is not None and outbox.is_run_marker_present():
                         return ShoulderTapOutcome(
                             status=_PRESS_REFUSED, error_detail=failure.reason, error_status_code=_BLOCKED_STATUS_CODE
@@ -139,7 +139,7 @@ class GrokHarnessSession(FileHarnessSession):
         outbox = self._outbox()
         with outbox.holding_automatic_flushes():
             if outbox.is_turn_running() or outbox.is_flushing:
-                failure = self._deps.find_key_press_failure(GROK_CANCEL_KEY)
+                failure = self._deps.press_key_reporting_failure(GROK_CANCEL_KEY)
                 if failure is None:
                     settle_activity()
                 elif outbox.is_run_marker_present():

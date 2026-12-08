@@ -1980,7 +1980,7 @@ def _file_session_for(agent_info: AgentInfo, in_flight: str = "") -> FileHarness
         build_interrupter=build_interrupt_to_composer,
         build_shoulder_tap=build_shoulder_tap,
         read_lifecycle_state=lambda: None,
-        find_key_press_failure=lambda key: None,
+        press_key_reporting_failure=lambda key: None,
     )
     file_session = FileHarnessSession.build(deps)
     if in_flight:

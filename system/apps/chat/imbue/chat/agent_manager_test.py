@@ -6809,7 +6809,7 @@ def test_the_manager_reports_why_a_key_was_not_pressed(
     manager = AgentManager.build(broadcaster, messenger=messenger, chat_files_root=tmp_path / "chats")
     agent_id = MngrAgentId("agent-00000000000000000000000000000001")
 
-    failure = manager.find_key_press_failure(agent_id, "C-c")
+    failure = manager.press_key_reporting_failure(agent_id, "C-c")
 
     refusal = SendFailure(reason="refused to press C-c: grok is idle", kind="input_blocked")
     assert failure == (None if is_pressed else refusal)

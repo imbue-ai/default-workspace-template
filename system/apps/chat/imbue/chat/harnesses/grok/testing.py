@@ -201,7 +201,7 @@ class ScriptedGrokAgent:
             build_interrupter=_unused,
             build_shoulder_tap=lambda agent_info: None,
             read_lifecycle_state=lambda: self.lifecycle_state,
-            find_key_press_failure=self._press,
+            press_key_reporting_failure=self._press,
         )
 
     def session(self) -> GrokHarnessSession:

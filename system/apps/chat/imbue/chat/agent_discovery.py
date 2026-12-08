@@ -602,7 +602,7 @@ class MngrMessenger(FrozenModel):
         finally:
             cg.__exit__(None, None, None)
 
-    def find_key_press_failure(
+    def press_key_reporting_failure(
         self, agent_id: AgentId, key: str, known_locations: Sequence[AgentMatch]
     ) -> SendFailure | None:
         """Press ``key`` into the agent with ``agent_id``, and say why when it was not pressed (None once it was).

@@ -147,7 +147,7 @@ class SessionDeps(FrozenModel):
     # The agent's lifecycle state as mngr last reported it; None for an agent no longer tracked.
     read_lifecycle_state: Callable[[], str | None]
     # Press one key into the agent's pane through mngr's locked message API: None once pressed, else why not.
-    find_key_press_failure: Callable[[str], SendFailure | None]
+    press_key_reporting_failure: Callable[[str], SendFailure | None]
 
 
 class AgentHarnessSession(ABC):

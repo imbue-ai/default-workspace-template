@@ -1093,7 +1093,7 @@ class RecordingMngrMessenger(MngrMessenger):
     """A `MngrMessenger` that records sends, key-chord presses and compaction requests and never contacts mngr.
 
     Overrides `send_to_agent` (records each `(agent_id, message)`), `press_key_chord_to_agent` and
-    `find_key_press_failure` (record each `(agent_id, key)`) and `request_compaction` (records each
+    `press_key_reporting_failure` (record each `(agent_id, key)`) and `request_compaction` (records each
     `(agent_id, instructions)`), returning fixed results, so a test exercises the manager's send /
     keypress / compaction paths without building a real mngr context or hitting the network. Inject via
     `AgentManager.build(broadcaster, messenger=RecordingMngrMessenger())`.
@@ -1131,7 +1131,7 @@ class RecordingMngrMessenger(MngrMessenger):
         self.pressed.append((str(agent_id), key))
         return self.press_succeeds
 
-    def find_key_press_failure(
+    def press_key_reporting_failure(
         self, agent_id: AgentId, key: str, known_locations: Sequence[AgentMatch]
     ) -> SendFailure | None:
         self.pressed.append((str(agent_id), key))

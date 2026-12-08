@@ -811,7 +811,7 @@ def _refused_key() -> MessageResult:
 def test_a_pressed_key_reports_no_failure() -> None:
     known = _make_match()
     press_calls: list[tuple[AgentMatch, ...]] = []
-    assert _pressing_messenger([], press_calls).find_key_press_failure(_AGENT_ID, "C-c", (known,)) is None
+    assert _pressing_messenger([], press_calls).press_key_reporting_failure(_AGENT_ID, "C-c", (known,)) is None
     assert press_calls == [(known,)]
 
 
@@ -819,7 +819,9 @@ def test_a_pressed_key_reports_no_failure() -> None:
 def test_a_key_the_agent_refused_is_reported_in_mngrs_words_and_not_pressed_again() -> None:
     known = _make_match()
     press_calls: list[tuple[AgentMatch, ...]] = []
-    failure = _pressing_messenger([_refused_key()], press_calls).find_key_press_failure(_AGENT_ID, "C-c", (known,))
+    failure = _pressing_messenger([_refused_key()], press_calls).press_key_reporting_failure(
+        _AGENT_ID, "C-c", (known,)
+    )
     assert failure == SendFailure(reason="refused to press C-c: grok's composer holds text", kind="input_blocked")
     assert press_calls == [(known,)]
 
@@ -830,7 +832,7 @@ def test_a_key_for_an_agent_that_moved_is_pressed_where_it_is_found() -> None:
     discovered = _make_match(host="host-b")
     press_calls: list[tuple[AgentMatch, ...]] = []
     messenger = _pressing_messenger([_not_found_on_host()], press_calls, discovered=discovered)
-    assert messenger.find_key_press_failure(_AGENT_ID, "C-c", (known,)) is None
+    assert messenger.press_key_reporting_failure(_AGENT_ID, "C-c", (known,)) is None
     assert press_calls == [(known,), (discovered,)]
 
 
@@ -839,7 +841,7 @@ def test_a_key_refused_where_the_agent_was_looked_up_is_reported() -> None:
     discovered = _make_match()
     press_calls: list[tuple[AgentMatch, ...]] = []
     messenger = _pressing_messenger([_refused_key()], press_calls, discovered=discovered)
-    failure = messenger.find_key_press_failure(_AGENT_ID, "C-c", ())
+    failure = messenger.press_key_reporting_failure(_AGENT_ID, "C-c", ())
     assert isinstance(failure, SendFailure)
     assert failure.kind == "input_blocked"
     assert press_calls == [(discovered,)]
