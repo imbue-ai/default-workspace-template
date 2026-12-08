@@ -83,10 +83,14 @@ class SeedTurn(FrozenModel):
     text: str = Field(description="The turn's text, as markdown")
 
 
-# The Main chat a first-run workspace opens on (specs/chat-suggestions in mngr): the agent introducing itself,
-# then asking how the user wants to start, over the start suggestions.
+# The Main chat a first-run workspace opens on (specs/chat-suggestions in mngr): the agent introducing itself and
+# Studio, then asking how the user wants to start, over the start suggestions.
 FIRST_RUN_WELCOME: Final[tuple[SeedTurn, ...]] = (
     SeedTurn(role=SeedRole.ASSISTANT, text="Hi, I'm your Studio agent."),
+    SeedTurn(
+        role=SeedRole.ASSISTANT,
+        text="With Studio you can:\n\n- Build apps\n- Run agents\n- Automate workflows\n- Consolidate your data",
+    ),
     SeedTurn(role=SeedRole.ASSISTANT, text="**How do you want to start?**"),
 )
 
