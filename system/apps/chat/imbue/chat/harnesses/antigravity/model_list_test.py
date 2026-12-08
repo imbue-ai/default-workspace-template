@@ -20,11 +20,11 @@ from imbue.chat.harnesses.antigravity.model_list import parse_agy_models_output
 from imbue.chat.harnesses.antigravity.testing import ScriptedAgyFetch
 from imbue.chat.harnesses.antigravity.testing import agy_models_output
 from imbue.chat.harnesses.antigravity.testing import load_captured_model_list
+from imbue.chat.harnesses.antigravity.testing import load_just_fetched_model_list
 from imbue.chat.harnesses.antigravity.testing import write_agy_model_list
 from imbue.chat.harnesses.model import ModelIdentity
 from imbue.chat.harnesses.model import match_option
 from imbue.chat.harnesses.model import validate_model_pick
-from imbue.imbue_common.model_update import to_update
 
 _FETCHED_AT = datetime(2026, 12, 8, tzinfo=timezone.utc)
 
@@ -182,8 +182,7 @@ def test_a_later_picker_open_shows_the_kept_list_at_once_and_refreshes_it_behind
 
 
 def test_a_picker_reopened_within_a_minute_of_a_fetch_starts_no_other(tmp_path: Path) -> None:
-    captured = load_captured_model_list("starter_plan")
-    just_fetched = captured.model_copy_update(to_update(captured.field_ref().fetched_at, datetime.now(timezone.utc)))
+    just_fetched = load_just_fetched_model_list("starter_plan")
     write_agy_model_list(tmp_path, just_fetched)
     fetch = ScriptedAgyFetch()
     model_list = AgyModelList.build(tmp_path, fetch)

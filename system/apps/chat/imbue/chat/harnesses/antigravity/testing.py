@@ -22,6 +22,7 @@ from imbue.chat.harnesses.antigravity.account_binding import get_agent_account_h
 from imbue.chat.harnesses.antigravity.model_list import AgyModelListError
 from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 from imbue.chat.harnesses.antigravity.model_list import agy_model_list_path
+from imbue.imbue_common.model_update import to_update
 
 _CAPTURE_TIME = datetime(2026, 12, 8, tzinfo=timezone.utc)
 
@@ -175,6 +176,12 @@ def load_captured_model_list(name: str) -> AgyModelListSnapshot:
         effort_output_by_slug=captured["effort_output_by_slug"],
         fetched_at=_CAPTURE_TIME,
     )
+
+
+def load_just_fetched_model_list(name: str) -> AgyModelListSnapshot:
+    """The captured list named ``name`` as a fetch that finished a moment ago, which a picker open does not repeat."""
+    captured = load_captured_model_list(name)
+    return captured.model_copy_update(to_update(captured.field_ref().fetched_at, datetime.now(timezone.utc)))
 
 
 def agy_models_output(rows: Sequence[tuple[str, str]]) -> str:

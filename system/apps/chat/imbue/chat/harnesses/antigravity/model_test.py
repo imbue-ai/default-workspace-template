@@ -1,8 +1,6 @@
 """Unit tests for antigravity's model resolver and the session's live option set."""
 
 import json
-from datetime import datetime
-from datetime import timezone
 from pathlib import Path
 from typing import NoReturn
 
@@ -24,6 +22,7 @@ from imbue.chat.harnesses.antigravity.session import AntigravityHarnessSession
 from imbue.chat.harnesses.antigravity.testing import ScriptedAgyFetch
 from imbue.chat.harnesses.antigravity.testing import build_agent_info
 from imbue.chat.harnesses.antigravity.testing import load_captured_model_list
+from imbue.chat.harnesses.antigravity.testing import load_just_fetched_model_list
 from imbue.chat.harnesses.antigravity.testing import refuse_to_type
 from imbue.chat.harnesses.antigravity.testing import write_agent_model_list
 from imbue.chat.harnesses.antigravity.testing import write_agy_model_list
@@ -35,7 +34,6 @@ from imbue.chat.harnesses.model import match_option
 from imbue.chat.harnesses.model import validate_model_pick
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session import SessionDeps
-from imbue.imbue_common.model_update import to_update
 
 
 @pytest.mark.parametrize(
@@ -61,12 +59,6 @@ def _agent_info(tmp_path: Path) -> AgentInfo:
 def _held_command(agent_info: AgentInfo) -> str | None:
     tracker = get_tracker(agent_info.id, agent_info.agent_state_dir / OUTBOX_FILENAME, "")
     return tracker.model_command()
-
-
-def _just_fetched(name: str) -> AgyModelListSnapshot:
-    """A captured list as a fetch that finished a moment ago, which a picker open does not repeat."""
-    captured = load_captured_model_list(name)
-    return captured.model_copy_update(to_update(captured.field_ref().fetched_at, datetime.now(timezone.utc)))
 
 
 def _signed_in_account(tmp_path: Path, name: str, snapshot: AgyModelListSnapshot | None) -> Path:
@@ -152,7 +144,7 @@ def test_a_switch_that_changes_neither_model_nor_effort_holds_nothing(tmp_path: 
 def test_the_picker_offers_the_list_of_the_account_the_agent_is_bound_to(tmp_path: Path) -> None:
     """The list is the account's: agy is asked as the account folder the agent's token links to."""
     agent_info = _agent_info(tmp_path)
-    account_dir = _signed_in_account(tmp_path, "paid", _just_fetched("paid_plan"))
+    account_dir = _signed_in_account(tmp_path, "paid", load_just_fetched_model_list("paid_plan"))
     AntigravityAccountBinding().rebind_agent(account_dir, agent_info.agent_state_dir)
     model_lists = _ModelLists(ScriptedAgyFetch())
 
@@ -167,8 +159,8 @@ def test_a_pick_from_the_account_a_chat_moves_to_is_accepted_at_once(tmp_path: P
     offered came from the NEW account's list, so the agent is checked against that list, not the one
     kept while it ran as the old account."""
     agent_info = _agent_info(tmp_path)
-    starter_dir = _signed_in_account(tmp_path, "starter", _just_fetched("starter_plan"))
-    paid_dir = _signed_in_account(tmp_path, "paid", _just_fetched("paid_plan"))
+    starter_dir = _signed_in_account(tmp_path, "starter", load_just_fetched_model_list("starter_plan"))
+    paid_dir = _signed_in_account(tmp_path, "paid", load_just_fetched_model_list("paid_plan"))
     model_lists = _ModelLists(ScriptedAgyFetch())
     binding = AntigravityAccountBinding()
     binding.rebind_agent(starter_dir, agent_info.agent_state_dir)
