@@ -129,7 +129,7 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
             // A full-height column of its own, scrolling on its own in a short window: a thin bar, in a gutter of its
             // own with room before it, so a system that always shows scrollbars never lays one over the labels.
             class:
-              "toc hidden h-full w-60 shrink-0 overflow-y-auto py-10 pr-3 pl-8 " +
+              "toc hidden h-full w-60 shrink-0 overflow-y-auto px-3 py-10 " +
               "[scrollbar-gutter:stable] [scrollbar-width:thin] md:block",
           },
           groups.map((group) =>
