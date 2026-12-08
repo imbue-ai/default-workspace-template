@@ -1566,16 +1566,28 @@ def test_wrapper_answers_503_when_the_registry_cannot_be_read(
 _IDENTITY = '{"owner": false, "user_id": "u-1"}'
 
 
-def _post_build_it(url: str, headers: dict[str, str]) -> tuple[int, dict[str, str]]:
-    request = urllib.request.Request(
-        url + "api/build-it", data=b"", method="POST", headers=headers
-    )
-    try:
-        with urllib.request.urlopen(request) as response:
-            return response.status, json.loads(response.read())
-    except urllib.error.HTTPError as error:
-        with error:
-            return error.code, json.loads(error.read())
+def _post_build_it(
+    tmp_path: Path,
+    sender: RecordingChatSender,
+    headers: dict[str, str],
+    *,
+    kind: FrameKind = FrameKind.MOCK,
+    chat_id: str | None = "chat-a",
+) -> tuple[int, dict[str, str]]:
+    """Boot the frame of ``kind`` made by ``chat_id``, sending through ``sender``, and POST its build-it answer
+    with ``headers``; returns the answer's status and body."""
+    with running_wrapper(
+        tmp_path / "apps.toml", "inbox", kind=kind, chat_id=chat_id, send_to_chat=sender
+    ) as url:
+        request = urllib.request.Request(
+            url + "api/build-it", data=b"", method="POST", headers=headers
+        )
+        try:
+            with urllib.request.urlopen(request) as response:
+                return response.status, json.loads(response.read())
+        except urllib.error.HTTPError as error:
+            with error:
+                return error.code, json.loads(error.read())
 
 
 def test_build_it_sends_the_confirmation_to_the_sketchs_chat_as_whoever_clicked(
@@ -1583,13 +1595,11 @@ def test_build_it_sends_the_confirmation_to_the_sketchs_chat_as_whoever_clicked(
 ) -> None:
     sender = RecordingChatSender()
 
-    with running_wrapper(
-        tmp_path / "apps.toml", "inbox", chat_id="chat-a", send_to_chat=sender
-    ) as url:
-        status, body = _post_build_it(
-            url,
-            {"Sec-Fetch-Site": "same-origin", "X-Imbue-Identity": _IDENTITY},
-        )
+    status, body = _post_build_it(
+        tmp_path,
+        sender,
+        {"Sec-Fetch-Site": "same-origin", "X-Imbue-Identity": _IDENTITY},
+    )
 
     assert status == 200, body
     assert sender.sends == [("chat-a", wrapper_mod.BUILD_IT_MESSAGE, _IDENTITY)]
@@ -1607,10 +1617,7 @@ def test_build_it_is_refused_from_any_page_but_the_sketchs_own(
     not be able to answer the sketch for the user."""
     sender = RecordingChatSender()
 
-    with running_wrapper(
-        tmp_path / "apps.toml", "inbox", chat_id="chat-a", send_to_chat=sender
-    ) as url:
-        status, _body = _post_build_it(url, headers)
+    status, _body = _post_build_it(tmp_path, sender, headers)
 
     assert status == 403
     assert sender.sends == []
@@ -1651,10 +1658,7 @@ def test_build_it_reports_the_chats_refusal_so_the_page_can_say_to_answer_in_the
         result=wrapper_mod.ChatSendResult(False, "the chat is being handed off")
     )
 
-    with running_wrapper(
-        tmp_path / "apps.toml", "inbox", chat_id="chat-a", send_to_chat=sender
-    ) as url:
-        status, body = _post_build_it(url, {"Sec-Fetch-Site": "same-origin"})
+    status, body = _post_build_it(tmp_path, sender, {"Sec-Fetch-Site": "same-origin"})
 
     assert status == 502
     assert body["detail"] == "the chat is being handed off"
@@ -1671,10 +1675,9 @@ def test_a_frame_with_no_answer_buttons_takes_no_build_it(
 ) -> None:
     sender = RecordingChatSender()
 
-    with running_wrapper(
-        tmp_path / "apps.toml", "inbox", kind=kind, chat_id=chat_id, send_to_chat=sender
-    ) as url:
-        status, _body = _post_build_it(url, {"Sec-Fetch-Site": "same-origin"})
+    status, _body = _post_build_it(
+        tmp_path, sender, {"Sec-Fetch-Site": "same-origin"}, kind=kind, chat_id=chat_id
+    )
 
     assert status == 404
     assert sender.sends == []
