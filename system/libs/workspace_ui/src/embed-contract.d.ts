@@ -66,8 +66,6 @@ declare module "@minds/embed-contract" {
   export const VOICE_CONNECTED: "minds:voice-connected";
   export const VOICE_MESSAGE: "minds:voice-message";
   export const VOICE_CLOSED: "minds:voice-closed";
-  export const VOICE_ID_PATTERN: RegExp;
-  export const MAX_VOICE_AUDIO_BYTES: number;
 
   export const REQUEST_ID_PATTERN: RegExp;
   export const AGENT_ID_PATTERN: RegExp;
