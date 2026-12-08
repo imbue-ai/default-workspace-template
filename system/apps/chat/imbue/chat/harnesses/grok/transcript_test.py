@@ -304,6 +304,28 @@ def test_a_call_made_through_call_dynamic_tool_reads_as_the_tool_it_names() -> N
     )
 
 
+def test_only_a_task_call_carries_the_fields_a_sub_agent_card_is_drawn_from() -> None:
+    """The page draws a card for any call with these fields, and a Shell call states a description too."""
+    record = step_record(
+        "line-1-agent",
+        "agent",
+        tool_calls=[
+            tool_call("call-1", "Shell", {"command": "ls -a", "description": "list the files"}),
+            tool_call("call-2", "Task", {"description": "run the checks", "subagent_type": "generalPurpose"}),
+        ],
+    )
+
+    (event,) = parse_records([record])
+
+    shell_call, unlinked_task_call = event["tool_calls"]
+    assert not {"description", "subagent_type", "subagent_metadata"} & shell_call.keys()
+    assert (unlinked_task_call["description"], unlinked_task_call["subagent_type"]) == (
+        "run the checks",
+        "generalPurpose",
+    )
+    assert "subagent_metadata" not in unlinked_task_call
+
+
 def test_a_result_written_after_its_cancelled_turn_ended_takes_the_place_of_the_interrupted_one() -> None:
     """Grok ends a cancelled turn on the step with its calls, and mngr writes the results those calls already had
     right after that step."""
