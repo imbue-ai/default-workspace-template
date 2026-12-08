@@ -44,6 +44,7 @@ vi.mock("./ProviderChooserModal", async (importOriginal) => ({
 
 import {
   CONNECTED_CARD_CLASS,
+  CROWDED_CONNECTED_WORD_CLASS,
   FIRST_RUN_ADD_ANOTHER_LABEL,
   FIRST_RUN_ADD_ANOTHER_LINE,
   FIRST_RUN_CONNECTED_LABEL,
@@ -114,6 +115,14 @@ function isTileShown(tree: unknown): boolean {
 function accountRow(tree: unknown, accountId: string): Node {
   const found = nodes(tree).find((node) => node.attrs?.["data-first-run-account"] === accountId);
   if (found === undefined) throw new Error(`no row for account ${accountId}`);
+  return found;
+}
+
+/** The word in an account's "Connected" status, beside its check. */
+function connectedWord(tree: unknown, accountId: string): Node {
+  const status = byAttribute(accountRow(tree, accountId), "data-first-run-connected");
+  const found = nodes(status.children).find((node) => node.tag === "span" && text(node) === FIRST_RUN_CONNECTED_LABEL);
+  if (found === undefined) throw new Error(`no Connected word for account ${accountId}`);
   return found;
 }
 
@@ -277,6 +286,18 @@ describe("FirstRunProvidersPage", () => {
     expect(text(makeDefault)).toBe(FIRST_RUN_MAKE_DEFAULT_LABEL);
     expect(makeDefault.attrs["aria-label"]).toContain(OPENAI.label);
     expect(text(otherRow)).not.toContain(FIRST_RUN_DEFAULT_TAG);
+  });
+
+  it("leaves the word Connected to a screen reader on a phone only on rows that also hold the default's control", () => {
+    mocks.accounts = [ANTHROPIC];
+    mocks.selectedAccountId = ANTHROPIC.id;
+    expect(classesOf(connectedWord(render().view(), ANTHROPIC.id))).not.toContain(CROWDED_CONNECTED_WORD_CLASS);
+
+    mocks.accounts = [ANTHROPIC, OPENAI];
+    const tree = render().view();
+    for (const account of [ANTHROPIC, OPENAI]) {
+      expect(classesOf(connectedWord(tree, account.id))).toContain(CROWDED_CONNECTED_WORD_CLASS);
+    }
   });
 
   it("follows the default to whichever account holds it", () => {

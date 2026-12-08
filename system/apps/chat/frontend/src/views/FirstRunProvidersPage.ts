@@ -58,6 +58,9 @@ export const FIRST_RUN_FAILED_LINE = "That didn't go through. Try again.";
 export const NEXT_HELD_CLASS = "first-run-next-slot--held";
 /** The card narrows to this once an account is connected; the title above it keeps the page's width. */
 export const CONNECTED_CARD_CLASS = "max-w-[520px]";
+/** On a phone, a row that also holds the default's control keeps its status's check and leaves the word to a screen
+ *  reader, so the provider's name has the room. */
+export const CROWDED_CONNECTED_WORD_CLASS = "max-[480px]:sr-only";
 
 const ADD_ANOTHER_TIP_ID = "first-run-add-another-tip";
 
@@ -79,8 +82,6 @@ const ROW_PADDING_CLASS = "px-2.5 py-1";
 const ROW_WORDS_CLASS = "grid min-w-0 flex-1 grid-cols-[minmax(0,max-content)_minmax(0,1fr)] items-baseline gap-2";
 const ROW_TITLE_CLASS = "truncate text-[14px] font-bold leading-[17px]";
 const ROW_CAPTION_CLASS = "first-run-muted truncate text-[12px] leading-[17px]";
-/** On a phone the status keeps its check, and its word only for a screen reader, leaving the room to the name. */
-const CONNECTED_WORD_CLASS = "max-[480px]:sr-only";
 
 /** Pin ``accountId`` as the default. A failure is reloaded over, so the tag never sits on an account the chat app
  *  does not hold as the default. */
@@ -228,7 +229,11 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
           },
           [
             m.trust(icon("check", { size: 14, strokeWidth: 2.5 })),
-            m("span", { class: CONNECTED_WORD_CLASS }, FIRST_RUN_CONNECTED_LABEL),
+            m(
+              "span",
+              { class: defaultAccountId === null ? "" : CROWDED_CONNECTED_WORD_CLASS },
+              FIRST_RUN_CONNECTED_LABEL,
+            ),
           ],
         ),
         defaultControl(account, defaultAccountId),
