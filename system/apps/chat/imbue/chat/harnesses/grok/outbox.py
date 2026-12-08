@@ -248,25 +248,29 @@ class GrokOutbox:
         if not message:
             return None
         began_at = time.time()
-        earlier_began_at = self.queue.note_flush_began(claimed, began_at)
         self._is_emit_held = bool(claimed)
         delivered: tuple[str, ...] = ()
-        is_try_counted = True
+        is_possibly_typed = True
         try:
             outcome = deliver(message, is_resent_when_unsure)
             delivered = claimed
+            earlier_began_at = self.queue.note_flush_began(claimed, began_at)
             if claimed and (outcome is SendOutcome.RESENT or earlier_began_at is not None):
                 self._note_resent_block(message, began_at if earlier_began_at is None else earlier_began_at)
             return outcome
         except SendFailedError as failure:
             if failure.is_delivered:
                 delivered = claimed
-            is_try_counted = failure.kind in _POSSIBLY_TYPED_FAILURE_KINDS
+            is_possibly_typed = failure.kind in _POSSIBLY_TYPED_FAILURE_KINDS
             raise
         finally:
             if claimed:
-                if delivered or is_try_counted:
+                if delivered:
                     self.queue.finish_flush(claimed, generation, delivered=delivered)
+                elif is_possibly_typed:
+                    # Only a try grok may have taken can leave a first copy for a later delivery to repeat.
+                    self.queue.note_flush_began(claimed, began_at)
+                    self.queue.finish_flush(claimed, generation, delivered=())
                 else:
                     self.queue.release_claim(claimed, generation)
             self._release_held_events()

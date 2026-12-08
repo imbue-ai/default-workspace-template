@@ -237,6 +237,29 @@ def test_a_held_block_mngr_sent_twice_is_noted_as_sent_again(tmp_path: Path) -> 
     assert noted == ["held"]
 
 
+@pytest.mark.parametrize(
+    ("earlier_failure", "is_noted"), [(_REFUSED, False), (_UNCONFIRMED, True)], ids=["refused", "unconfirmed"]
+)
+def test_a_held_block_delivered_on_a_later_try_is_noted_as_sent_again_only_when_grok_may_hold_an_earlier_copy(
+    tmp_path: Path, earlier_failure: SendFailedError, is_noted: bool
+) -> None:
+    agent = _agent(tmp_path)
+    agent.start_turn()
+    agent.outbox().send_or_hold("held", True)
+    agent.end_turn()
+    noted: list[str] = []
+    agent.outbox().set_resent_note(lambda text, _sent_after: noted.append(text))
+    agent.send_failures.append(earlier_failure)
+    agent.outbox().flush_automatically()
+
+    agent.outbox().allow_automatic_retry()
+    agent.outbox().flush_automatically()
+
+    assert agent.typed == ["held", "held"]
+    assert agent.queued() == []
+    assert noted == (["held"] if is_noted else [])
+
+
 def test_a_new_grok_process_starts_with_nothing_held(tmp_path: Path) -> None:
     agent = _agent(tmp_path)
     agent.start_turn()
