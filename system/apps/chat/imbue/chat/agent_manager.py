@@ -7402,8 +7402,8 @@ class AgentManager:
         Quietly does nothing when the agent is not being tracked for activity
         (e.g. a remote agent) or is no longer in ``_agents``.
         """
-        # Resolve the tracker first: it names the marker to stat, and the stat
-        # must stay outside the lock (it is a filesystem call, not shared state).
+        # Resolve the tracker first: it names the markers to read, and the reads
+        # must stay outside the lock (they are filesystem calls, not shared state).
         with self._lock:
             tracker = self._activity_tracker_by_agent.get(agent_id)
             recompute_agent_state = self._agents.get(agent_id)

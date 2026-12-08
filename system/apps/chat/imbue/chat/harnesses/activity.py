@@ -34,8 +34,8 @@ the subclasses only cache signals and dispatch.
 Thread-safety: a tracker holds plain mutable state and takes no lock of its own.
 ``AgentManager`` mutates it under ``AgentManager._lock``. The ClassVars are class
 constants, so they are the members safe to read without the lock (the marker
-``stat``/``exists`` calls run outside the lock on purpose, to keep filesystem
-calls off the hot path).
+files are read outside the lock on purpose, to keep filesystem calls off the
+hot path).
 """
 
 from abc import ABC
