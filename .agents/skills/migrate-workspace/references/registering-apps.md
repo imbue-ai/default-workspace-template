@@ -3,7 +3,9 @@
 Every app in this workspace is registered with `app-install`: it keeps the
 app's record (`system/config/apps/<name>.toml`), gives the app its port, and
 generates the app's program file and the links to the skills it carries.
-Nothing here is written by hand. Run each command from the repo root of the
+Nothing `app-install` generates is written by hand; the one edit to an old
+program file, for an app that was switched off, is just before `migrate`
+replaces it. Run each command from the repo root of the
 worktree you are migrating in; each prints one JSON line whose `result` says
 what happened.
 

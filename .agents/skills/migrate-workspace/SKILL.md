@@ -470,8 +470,9 @@ its `excluded_because` in the inventory you hand `recreate-agents`.
 registered with `app-install`, which keeps the app's record
 (`system/config/apps/<name>.toml`), gives it its port, and generates the
 program file that registers it through `system/scripts/forward_port.py` and
-starts it. Never write or edit an app's `[program:<name>]` block by hand, and
-never re-register an app by copying the old registry file, which is runtime
+starts it. Never write or edit an app's `[program:<name>]` block by hand
+(the one exception is turning a switched-off app's two off lines on just
+before `app-install migrate` replaces its file), and never re-register an app by copying the old registry file, which is runtime
 state. Bring each app's directory over together with what it owned elsewhere
 in the old workspace, at the same paths: its program file under
 `system/supervisord.conf.d/`, the skills its `app.toml` names under
