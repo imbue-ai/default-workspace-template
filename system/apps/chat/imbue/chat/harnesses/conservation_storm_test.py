@@ -1424,7 +1424,7 @@ def test_grok_conservation_storm_send_stop_and_send_now(tmp_path: Path) -> None:
             elif op == "stop":
                 world.stop()
             elif op == "stop_during_typing":
-                # The required case: a stop lands while a typist has the held block claimed.
+                # A stop lands while a typist has the held block claimed.
                 def take_typed_then_stop(block: str) -> None:
                     agent.on_typed = world.take_typed
                     world.take_typed(block)
