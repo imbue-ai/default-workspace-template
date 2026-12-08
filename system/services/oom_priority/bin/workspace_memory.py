@@ -320,8 +320,8 @@ class AppCandidate(NamedTuple):
     """A running app the workspace is allowed to stop, and how many windows show it.
 
     ``window_count`` is what a caller weighs: stopping an app no window shows takes nothing off the
-    user's screen, while stopping one with windows leaves them on a page that does not answer until
-    the app is started again.
+    user's screen, while stopping one with windows leaves them open, and the app starts again as soon
+    as one of them reloads.
     """
 
     name: str
@@ -1896,7 +1896,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="list_format",
         const=ListFormat.STOPPABLE,
         help="Print only what could be stopped: first what takes nothing off the user's "
-        "screen, then the apps a window shows.",
+        "screen, then the apps and browsers a window shows.",
     )
     list_format.add_argument(
         "--json",
