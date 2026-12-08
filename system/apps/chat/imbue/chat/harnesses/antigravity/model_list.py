@@ -348,9 +348,7 @@ class AgyModelList:
             running = self._refresh_thread
             if running is not None and running.is_alive():
                 return running
-            thread = threading.Thread(
-                target=self._refresh, daemon=True, name=f"agy-model-list-{self._home_dir.parent.name}"
-            )
+            thread = threading.Thread(target=self._refresh, daemon=True, name=f"agy-model-list:{self._home_dir}")
             self._refresh_thread = thread
             thread.start()
             return thread
