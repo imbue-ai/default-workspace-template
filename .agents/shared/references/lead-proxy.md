@@ -224,7 +224,10 @@ On `type: status`:
 
 - `name: done` -- read its `Undeclared couplings:` and `Flaky tests:` lines
   (and, for an app's crystallize pass, its `Phone:` and `Sharing:` lines)
-  from its body. If it lists
+  from its body. A body that is only "Committed on branch" or "Verified on
+  branch", with no other line, comes from a worker launched under the earlier
+  guides: read `.agents/shared/references/lead-proxy/final-creation-gate.md`
+  first. If it lists
   `Undeclared couplings:`, they are built-in defects (a built-in suite
   observes a path nothing declares, so the test selector missed it): add them
   to the pass's single report per `report-built-in-issues.md`. If it lists
