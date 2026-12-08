@@ -445,7 +445,7 @@ append_system_prompt__extend = ["""Do not use any built-in tools related to memo
 # while `version` is still checked against the baked binary and a mismatch only warns
 # (see agent_types.claude.version).
 #
-# No model is pinned -- as with pi and antigravity. OpenCode is a
+# No model is pinned -- as with pi. OpenCode is a
 # many-provider, many-auth harness: its model is a `provider/model` slug that comes
 # from the user's own opencode.json (synced from ~/.config/opencode by the plugin)
 # or the authenticated provider's default -- forcing a slug here could name a
