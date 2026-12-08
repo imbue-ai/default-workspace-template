@@ -193,6 +193,8 @@ def _running_e2e_server(
     stub_shortcut_mode: str = "focus",
     # A built-in theme the workspace wears by default; None leaves the standard look and no theme folders.
     theme: str | None = None,
+    # The stub app's ``window_chrome``; None leaves the key out of its row, which reads as the standard chrome.
+    stub_window_chrome: str | None = None,
 ) -> Generator[E2EServer, None, None]:
     """Run the shell on a free port over the stub app (and the second one when asked).
 
@@ -228,6 +230,7 @@ def _running_e2e_server(
                     default_shortcuts=[(_STUB_LAUNCH_ID, stub_shortcut_mode)],
                     display_name=_STUB_APP_DISPLAY_NAME,
                     launch_paths=((_STUB_LAUNCH_ID, _STUB_LAUNCH_LABEL, _STUB_LAUNCH_PATH),),
+                    window_chrome=stub_window_chrome,
                 )
             ]
             if second_served is not None:
@@ -1497,6 +1500,71 @@ def test_title_bar_double_click_and_controls_toggle_maximize_and_minimize(e2e_se
     _wait_for_stored_placement(
         e2e_server, client_id, window_id, lambda placement: placement["is_minimized"] is False, "restored"
     )
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_a_window_in_the_minimal_chrome_moves_and_shrinks_but_is_never_maximized_or_snapped(
+    tmp_path: Path, page: Page
+) -> None:
+    """An app whose manifest asks for the minimal chrome opens under a bar with its icon and title at the left, only
+    minimize and close, and no rule under it. A double click on the bar does nothing, a drag to the top edge offers
+    no snap and lands as a move, its entry's menu offers no Maximize, and a resize takes it below the standard
+    minimum size, down to the minimal one."""
+    with _running_e2e_server(tmp_path, stub_window_chrome="minimal") as server:
+        _land(page, server)
+        window_id = _open_via_shortcut(page, server)
+        client_id = _client_id(page)
+        window = _window(page, window_id)
+        title_bar = window.locator("[data-drag-handle]")
+        expect(window).to_have_attribute("data-window-chrome", "minimal")
+        expect(window.locator("[data-window-control]")).to_have_count(2)
+        assert window.locator("[data-window-control]").evaluate_all(
+            "(controls) => controls.map((control) => control.dataset.windowControl)"
+        ) == ["minimize", "close"]
+        bar_box = _box(title_bar)
+        icon_box = _box(title_bar.locator('[data-part="window-icon"]'))
+        title_box = _box(title_bar.locator('[data-part="window-title"]'))
+        assert icon_box["x"] - bar_box["x"] < _SNAP_THRESHOLD, "the icon is not at the bar's left edge"
+        assert icon_box["x"] < title_box["x"] < bar_box["x"] + bar_box["width"] / 4, "the title is not at the left"
+        assert title_bar.evaluate("(bar) => getComputedStyle(bar).borderBottomWidth") == "0px"
+
+        normal = _box(window)
+        title_bar.dblclick(position={"x": bar_box["width"] / 2, "y": bar_box["height"] / 2})
+        page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+        expect(window).to_have_attribute("data-window-state", "NORMAL")
+        _assert_same_box(_box(window), normal, "after a double click")
+
+        backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
+        start = _center(_box(title_bar))
+        _drag(page, start, (start[0] + 100, backdrop["y"] + _SNAP_THRESHOLD / 2), is_released=False)
+        expect(page.locator("[data-snap-preview]")).to_be_hidden()
+        page.mouse.up()
+        expect(window).to_have_attribute("data-window-state", "NORMAL")
+        moved = _box(window)
+        _assert_close(moved["x"], normal["x"] + 100, "moved x")
+        _assert_close(moved["width"], normal["width"], "moved width")
+
+        menu = _open_entry_menu(page, _taskbar_entry(page, window_id))
+        expect(menu.locator('[data-menu-row="minimize"]')).to_be_visible()
+        expect(menu.locator('[data-menu-row="maximize"]')).to_have_count(0)
+        page.keyboard.press("Escape")
+        expect(menu).to_be_hidden()
+
+        corner = _center(_box(window.locator('[data-resize-edge="se"]')))
+        _drag(page, corner, (corner[0] - moved["width"], corner[1] - moved["height"]))
+        shrunk = _box(window)
+        _assert_close(shrunk["width"], 200, "the minimal minimum width")
+        _assert_close(shrunk["height"], 120, "the minimal minimum height")
+        _wait_for_stored_placement(
+            server,
+            client_id,
+            window_id,
+            lambda placement: (
+                placement["state"] == "NORMAL"
+                and abs(placement["frame"]["width"] * backdrop["width"] - 200) <= _GEOMETRY_TOLERANCE_PX
+            ),
+            "the shrunk frame",
+        )
 
 
 # Each resize edge, and which sides of the window it moves: (left, top, right, bottom) as -1, 0, or +1 of the drag.
