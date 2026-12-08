@@ -90,19 +90,11 @@ def test_grok_settings_overrides_keep_every_key_mngr_renders(
 
     assert patched["features"] == {**rendered["features"], "backend_tools": False}
     assert patched["disable_web_search"] is True
+    assert patched["permission"] == {
+        "deny": ["Read(**/.secrets/**)", "Read(**/.mcpc/**)"]
+    }
     assert {
         key: value
         for key, value in patched.items()
         if key not in ("features", "disable_web_search", "permission")
     } == {key: value for key, value in rendered.items() if key != "features"}
-
-
-def test_grok_file_tools_are_denied_the_secrets_directory(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    settings_overrides = _load_grok_agent_config(tmp_path, monkeypatch)[
-        "settings_overrides"
-    ]
-    assert settings_overrides["permission"] == {
-        "deny": ["Read(**/.secrets/**)", "Read(**/.mcpc/**)"]
-    }
