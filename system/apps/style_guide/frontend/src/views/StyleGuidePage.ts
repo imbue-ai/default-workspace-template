@@ -132,7 +132,7 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
           },
           groups.map((group) =>
             m("div", { class: "mb-5" }, [
-              tocLink(group.id, group.label, "type-label py-1.5 text-content-subtlest", activeId === group.id),
+              tocLink(group.id, group.label, "type-title py-1.5 text-content-subtlest", activeId === group.id),
               m(
                 "ul",
                 { class: "mt-1 flex flex-col gap-px" },
