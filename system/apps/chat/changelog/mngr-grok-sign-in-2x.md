@@ -5,3 +5,5 @@ Grok is a registered harness: a grok chat reads mngr's transcript, holds message
 A sign-in in flight ends with the page it was started from: a page that closes, reloads or leaves sends its abandonment as it goes, so the sign-in's CLI and its new account folder go at once rather than at the 15-minute sign-in deadline.
 
 A chat whose first turn ends inside its agent's create, as one on a refused credential does, reads idle once the create returns instead of working until its agent next changes state.
+
+A grok chat gets suggested replies and a generated name: the chat app asks `grok -p`, with no tools and for one turn, on the chat's account and its default model.

@@ -58,6 +58,7 @@ from imbue.chat.harnesses.events import SpecialEventKind
 from imbue.chat.harnesses.grok.account_binding import GrokAccountBinding
 from imbue.chat.harnesses.grok.activity import GrokActivityTracker
 from imbue.chat.harnesses.grok.model import GROK_CATALOG
+from imbue.chat.harnesses.grok.one_shot import GrokOneShotCompletion
 from imbue.chat.harnesses.grok.session import GROK_CANCEL_KEY
 from imbue.chat.harnesses.grok.session import GrokHarnessSession
 from imbue.chat.harnesses.grok.watcher import GrokSessionWatcher
@@ -631,6 +632,7 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         # mngr's grok launch deletes the marker and grok's SessionStart hook writes it.
         startup_ready_marker=StartupReadyMarker(filename=GROK_SESSION_STARTED_FILENAME, is_deleted_at_launch=True),
         binding_class=GrokAccountBinding,
+        one_shot_completion_class=GrokOneShotCompletion,
         resolver_class=PlaceholderModelResolver,
         catalog_factory=lambda: GROK_CATALOG,
         model_state_relative_path=Path("."),

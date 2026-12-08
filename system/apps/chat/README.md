@@ -858,9 +858,9 @@ are there when its user comes back to it.
 The question goes to the account the chat runs on, as chat naming's does, and never enters the
 chat's transcript. It runs on a mid-sized model (the one-shot call's `medium` tier: the `sonnet`
 alias for Claude, the newest "terra" model of the account's list for Codex, each falling back to
-the account's default model) with an allowance of 20,000 tokens for thinking (for Codex, a
-`medium` reasoning effort where the model offers one), and each model it is asked on has 120
-seconds to answer. The system prompt asks for a draft,
+the account's default model; for Grok, the account's default model) with an allowance of 20,000
+tokens for thinking (for Codex, a `medium` reasoning effort where the model offers one; Grok runs
+at its model's own effort), and each model it is asked on has 120 seconds to answer. The system prompt asks for a draft,
 a critique, and a shorter second list, usually two or three suggestions, each as a
 `<suggestion>` element with `recommended="true"` on a clear best one; a reply whose one main
 question has a few possible answers gets those answers themselves. The prompt is the end of
@@ -877,7 +877,7 @@ is kept replaces the stored file; an answer with no suggestions, a failed or tim
 a turn's end at which nothing is asked all remove it, so the file never holds the set of a
 reply the chat has moved past. A failed call is logged and not tried again for the same message. Each change to the
 file is pushed as `suggestions_updated`, and a page showing the chat reads the route again. A
-chat on a harness with no one-shot call (Pi, Antigravity, OpenCode, Grok) gets no generated sets.
+chat on a harness with no one-shot call (Pi, Antigravity, OpenCode) gets no generated sets.
 
 A strip's suggestions are drawn as pills in a list on the user's side of the transcript's column
 (`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, the group
@@ -1196,6 +1196,9 @@ call to the new model instead of breaking it:
   "luna" model in the account's own model list (the sidecar a model probe keeps
   in the account folder, probed once when there is none) at its lowest reasoning
   effort; the account's default model when it offers no luna, or refuses it.
+- Grok: `grok -p` with no tools, for one turn, on the account's default model
+  (the one its chats run on), from a grok home that holds a copy of the
+  account's `config.toml` and is removed with the call.
 
 The message goes to the model inside `<message>` tags, with the instruction
 repeated after it, and the system prompt says it is text to title: a small model
@@ -1232,7 +1235,7 @@ user sends in it. A
 name the user or an agent chose is left alone. What has been tried is kept in
 `naming.json` in the chat's folder, so a restart neither renames a named chat
 nor retries past the limit. A harness with no `OneShotCompletion` (Pi,
-Antigravity, OpenCode, Grok) keeps the minted name, and a secondary chat
+Antigravity, OpenCode) keeps the minted name, and a secondary chat
 names nothing.
 
 A name a person or an agent gives wins over the automatic one. While their
