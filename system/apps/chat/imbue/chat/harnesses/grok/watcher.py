@@ -1,7 +1,7 @@
 """Read a grok agent's common transcript into UI events, and tail it for new ones.
 
 Built on the shared :class:`~imbue.chat.harnesses.transcript_store` scaffolding. The transcript is one
-append-only file that mngr writes (``grok/transcript.py``), consumed incrementally by byte offset. Every
+append-only file that mngr writes, consumed incrementally by byte offset. Every
 top-level grok session's events share the main lane, in the order mngr wrote them, and each subagent
 session has a lane of its own, read through the subagent routes. :class:`GrokTranscriptLoader` is the
 read half, which an archived chat segment is read through; :class:`GrokSessionWatcher` adds the live half.
