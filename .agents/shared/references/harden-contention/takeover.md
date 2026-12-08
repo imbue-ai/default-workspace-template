@@ -74,9 +74,10 @@ still there. `lead-proxy.md` below is
      `done` now, to its end. In `update-creation` and `heal-creation` that is
      Step 4: its checks before merge ("Before merge: lease, freshness,
      conflicts" in `harden-contention.md`), which catch the pass up when your
-     commits moved its base, then the merge, the go-live, closing the ticket,
-     and the one line to the user. `update-self` and `migrate-workspace` each
-     end a pass in steps of their own.
+     commits moved its base, and the retention check (`harden-lead.md`,
+     "Before a merge: a new retention limit"), then the merge, the go-live,
+     closing the ticket, and the one line to the user. `update-self` and
+     `migrate-workspace` each end a pass in steps of their own.
    - For a `no-update-needed` or `stuck`, read `lead-proxy.md` ("Terminal
      status: act and stop polling") and handle it as it says.
 
