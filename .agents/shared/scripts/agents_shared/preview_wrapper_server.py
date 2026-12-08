@@ -246,8 +246,11 @@ def build_wrapper_html(
     padding: 2px 8px; border-radius: 3px;
     white-space: nowrap;
   }}
-  .preview-banner .title {{ font-weight: 600; color: #ffffff; }}
-  .preview-banner .desc {{ color: #d8c489; }}
+  .preview-banner .title {{ font-weight: 600; color: #ffffff; white-space: nowrap; }}
+  .preview-banner .desc {{
+    color: #d8c489; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }}
   .preview-banner .hint {{
     margin-left: auto; color: #cdbb86;
     font-size: 12px; white-space: nowrap;
