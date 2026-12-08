@@ -125,6 +125,19 @@ How long the user took to reply:
 - Several approvals carried a decision the worker had parked for the user.
   Those decisions were reversible policy choices.
 
+### Outline approvals
+
+- 24 reached a lead, from 16 accounts.
+- The lead answered 6 itself and took 18 to the user. Of those 18, 14 got a
+  reply and 4 never did. About 7 of the 18 carried a spend estimate.
+- On the worker's side, 10 replies to an outline could be read. None was a
+  bare approval:
+  - 3 or 4 carried a correction the lead made on its own. Two of those
+    stopped the worker from deleting or trimming old records, citing the
+    user's standing rule; one told it how the app would read the output.
+  - 3 answered questions the worker had asked.
+  - The rest passed on new requirements from the user.
+
 Pipeline passes started from a fetch (19):
 
 | Milestone | Median | 75th percentile |

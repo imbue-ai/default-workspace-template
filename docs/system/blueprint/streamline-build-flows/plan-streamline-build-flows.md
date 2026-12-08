@@ -19,7 +19,7 @@ let's spec out the improved flow, i think. assuming there are open questions her
 * For a data ask with no web view (a digest, a list in chat), the sample confirmation stays.
 * The pipeline worker starts as soon as real data is fetched, unless the agent can name a specific doubt about the data's shape; the bar for holding it back is a concrete doubt, not the absence of certainty. The spend on asks that go nowhere is accepted, and later corrections reach the running worker.
 * A pipeline worker that finishes while the first sketch is still waiting has its result applied; it is discarded only if the user redirects the basic idea.
-* When a background pass finishes, the final approval goes away for update, heal, and every crystallized skill, including one from a finished turn, whose up-front yes before launch stays and covers it. The outline approval goes away except where it carries a spend estimate. The emergent-update design approval goes away only when the change has no user-facing effect.
+* When a background pass finishes, the final approval goes away for update, heal, and every crystallized skill, including one from a finished turn, whose up-front yes before launch stays and covers it. The outline still goes to the lead, which answers it quietly from what it knows; it reaches the user only where it carries a spend estimate. The emergent-update design approval reaches the user only when the change has a user-facing effect.
 * A finished pass is applied without being held, including behaviour or storage changes that go beyond what the user asked for; each such extra is named in the one line. The one held case is a new retention limit that would remove records the user already has.
 * A worker's open decisions no longer wait for an approval: it picks what it would recommend, the pass is applied, and the note names the choice with the alternative on offer. A decision blocks only when choosing wrong cannot be put back later (data lost, something sent, money spent) or the worker cannot name an option it would recommend.
 * The one-line note offers to put things back only when the pass changed something the user can see or use differently.
@@ -233,10 +233,16 @@ i'm handling hardening not running separately. similarly, sketches being confusi
   is now tested and sturdier, with no undo offer.
 - One case is held: the pass adds a retention limit that would remove records
   the user already has. The agent asks before applying.
-- The outline a worker writes before building is no longer sent for approval.
-  Two cases still stop: an outline that carries a spend or long-run estimate
-  the user will incur, and an update whose design nobody discussed and which
-  changes what the user sees or what the thing does.
+- The outline a worker writes before building still goes to the lead, and
+  the worker still waits for the answer. The lead answers it without
+  involving the user: it corrects the outline from what it knows (the user's
+  standing rules, how the app will read the output, changes made since the
+  worker started) and answers the worker's questions from the chat.
+- The outline reaches the user in two cases only: it carries a spend or
+  long-run estimate the user will incur, or it is an update whose design
+  nobody discussed and which changes what the user sees or what the thing
+  does. A question in the outline that only the user can answer is asked on
+  its own, in one line, not by forwarding the outline.
 - A worker with an open decision picks the option it would recommend and
   carries on. It stops with a question only when a wrong choice cannot be put
   back (data lost, something sent, money spent) or it cannot name an option it
@@ -402,30 +408,29 @@ Paths are in this repository. Every edited skill must pass
 ### The worker's guides
 
 - **`.agents/skills/harden-worker/references/op-crystallize.md`**
-  - The shapes table and "Valid report `name:` values": a skill has no final
-    gate; `outline-approval` is emitted only when the outline carries a spend
-    or long-run estimate.
-  - Stage 1: an unclear point is decided or raised as a `question` by the new
-    rule, not saved for an outline gate.
-  - Stage 2: write the outline to the runtime dir and build from it. Stop
-    with `outline-approval` only for the spend case.
+  - The shapes table and "Valid report `name:` values": a skill has an
+    outline gate and no final gate.
+  - Stage 2: unchanged in mechanics (deliver `outline-approval` and stop).
+    The outline is written for the lead, says plainly when it carries a spend
+    or long-run estimate, and lists the worker's questions with the answer it
+    would pick for each.
   - Stage 6: no gate. Commit and emit `done` with the body that was the final
     gate's, plus the three new lines below.
 - **`.agents/skills/harden-worker/references/op-update.md`**
   - Committed path: a divergence between the change and its rationale is
     decided and named, or raised as a `question` by the new rule. Remove "for
     the user to adjudicate" at the final gate.
-  - Emergent path: the design gate stops only when the design changes what
-    the user sees or what the creation does; otherwise the worker builds from
-    its outline.
+  - Emergent path: the design gate still goes to the lead. The outline says
+    whether the design changes what the user sees or what the creation does,
+    which is what decides whether the lead takes it to the user.
   - "Final gate, then hand off" becomes the `done` body.
   - Critical-app handoff: unchanged.
 - **`.agents/skills/harden-worker/references/op-heal.md`**
   - Stage 6 becomes the `done` body. The critical-app exception is unchanged.
 - **`.agents/skills/harden-worker/references/skill-outline-fields.md`** and
   **`.agents/skills/harden-worker/SKILL.md`**
-  - Reword mentions of presenting the outline at a gate and of the gate
-    sequence.
+  - Reword the gate sequence (an outline gate, then `done`), and say the
+    outline's reader is the lead.
 - **`.agents/shared/references/worker-reporting.md`**
   - `done` body gains three lines, for every operation:
     - `User will notice:` nothing; or look and wording; or each behaviour or
@@ -442,8 +447,11 @@ Paths are in this repository. Every edited skill must pass
 - **`.agents/shared/references/lead-proxy.md`**
   - "Deciding: answer gate yourself vs. escalate":
     - remove the `final-creation` paragraph;
-    - `outline-approval` reaches the lead only for a spend estimate or a
-      user-facing emergent design, and both go to the user;
+    - `outline-approval` is answered by the lead, always: correct what the
+      worker could not know, answer its questions from the chat, approve the
+      rest. It goes to the user only for a spend estimate or an undiscussed
+      design with a user-facing effect. One question only the user can answer
+      is asked on its own, not by forwarding the outline;
     - `question`: answer from context when possible, else ask the user.
   - "Terminal status" for `done`:
     - read the three new lines;
@@ -464,8 +472,8 @@ Paths are in this repository. Every edited skill must pass
   - The line that sends a `final-creation` gate to the user.
 - **`.agents/skills/crystallize-creation/SKILL.md`**
   - Standing instructions and Step 5: the gates a skill pass emits.
-  - Step 3's task template: "Success criteria" no longer says the user
-    approved the outline and the final creation.
+  - Step 3's task template: "Success criteria" says the lead approved the
+    outline, and no longer mentions a final approval.
   - Step 6: the one-line note.
   - Step 1 (ask before crystallizing a finished turn): unchanged.
 - **`.agents/skills/update-creation/SKILL.md`** and
@@ -626,9 +634,10 @@ Unresolved in this plan:
 - **A worker started for an ask that goes nowhere.** About 1 in 9 first
   sketches never got a reply. Those now cost a worker run. Accepted, but
   worth measuring once this is live.
-- **The outline is no longer read by anyone before the build**, except in
-  the two cases that still stop. The lead's review of it was mostly a rubber
-  stamp, but it did occasionally catch a misread task.
+- **Leads forward outlines they should answer.** Today's guide already says
+  to answer an outline yourself by default, and leads still took 18 of 24 to
+  the user. The reworded rule has to hold where the old one did not; check it
+  in live run 4.
 
 Follow-ups to file as tickets when the PR goes up:
 
