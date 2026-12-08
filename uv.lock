@@ -292,7 +292,7 @@ requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "github-sync", editable = "system/libs/github_sync" },
     { name = "host-backup", editable = "system/services/host_backup" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "pathspec", specifier = ">=1.1" },
     { name = "pydantic", specifier = ">=2.0" },
@@ -328,7 +328,7 @@ requires-dist = [
     { name = "app-registration", editable = "system/libs/app_registration" },
     { name = "click", specifier = ">=8.1" },
     { name = "flask", specifier = ">=3.0" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "pathspec", specifier = ">=1.1" },
     { name = "pydantic", specifier = ">=2.0" },
@@ -378,9 +378,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "app-manifest", editable = "system/libs/app_manifest" },
-    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-app-sdk", extras = ["testing"], marker = "extra == 'testing'", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-app-sdk", extras = ["testing"], marker = "extra == 'testing'", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "workspace-layout", editable = "system/libs/workspace_layout" },
 ]
 provides-extras = ["testing"]
@@ -780,19 +780,19 @@ dev = [
 requires-dist = [
     { name = "app-manifest", editable = "system/libs/app_manifest" },
     { name = "chat-background-tasks", editable = "system/libs/chat_background_tasks" },
-    { name = "concurrency-group", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fconcurrency_group&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "concurrency-group", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fconcurrency_group&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "flask", specifier = ">=3.0" },
     { name = "flask-sock", specifier = ">=0.7" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr-antigravity", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_antigravity&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr-autocompact", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_autocompact&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr-claude", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_claude&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr-codex", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_codex&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr-opencode", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_opencode&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr-pi-coding", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_pi_coding&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr-antigravity", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_antigravity&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr-autocompact", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_autocompact&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr-claude", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_claude&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr-codex", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_codex&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr-opencode", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_opencode&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr-pi-coding", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_pi_coding&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "latchkey-access", editable = "system/libs/latchkey_access" },
     { name = "onboarding-activity", editable = "system/libs/onboarding_activity" },
     { name = "oom-priority", editable = "system/services/oom_priority" },
@@ -812,7 +812,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "coverage" },
-    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "inline-snapshot", specifier = ">=0.13" },
     { name = "mngr-cli-contract", editable = "system/libs/mngr_cli_contract" },
     { name = "onboarding-checklist", editable = "system/apps/onboarding_checklist" },
@@ -881,7 +881,7 @@ wheels = [
 [[package]]
 name = "concurrency-group"
 version = "0.1.22"
-source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fconcurrency_group&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab#2b22312f7bea3d2dc7b9390cc7f043066343b2ab" }
+source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fconcurrency_group&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc#a35ac3e1babdcc0d5bec8da289291150e16dddfc" }
 dependencies = [
     { name = "imbue-common" },
     { name = "loguru" },
@@ -1110,7 +1110,7 @@ requires-dist = [
     { name = "getting-started", editable = "system/apps/getting_started" },
     { name = "github-sync", editable = "system/libs/github_sync" },
     { name = "host-backup", editable = "system/services/host_backup" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "litellm", specifier = ">=1.88.1" },
     { name = "onboarding-activity", editable = "system/libs/onboarding_activity" },
     { name = "onboarding-checklist", editable = "system/apps/onboarding_checklist" },
@@ -1131,14 +1131,14 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "imbue-common", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr-antigravity", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_antigravity&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr-autocompact", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_autocompact&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr-claude", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_claude&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr-codex", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_codex&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr-opencode", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_opencode&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr-pi-coding", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_pi_coding&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-common", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr-antigravity", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_antigravity&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr-autocompact", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_autocompact&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr-claude", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_claude&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr-codex", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_codex&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr-opencode", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_opencode&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr-pi-coding", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_pi_coding&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "inline-snapshot", specifier = ">=0.31" },
     { name = "mngr-cli-contract", editable = "system/libs/mngr_cli_contract" },
     { name = "pytest", specifier = ">=8.0" },
@@ -1216,7 +1216,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = ">=8.1" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7.0" },
 ]
 
@@ -1331,8 +1331,8 @@ requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "flask", specifier = ">=3.0" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "latchkey-access", editable = "system/libs/latchkey_access" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "pydantic", specifier = ">=2.0" },
@@ -1343,7 +1343,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "inline-snapshot", specifier = ">=0.13" },
     { name = "pytest", specifier = ">=9.0" },
     { name = "pytest-timeout", specifier = ">=2.3.0" },
@@ -1514,8 +1514,8 @@ requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "flask", specifier = ">=3.0" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pydantic-settings", specifier = ">=2.13.1" },
@@ -1526,7 +1526,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "coverage" },
-    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "inline-snapshot", specifier = ">=0.13" },
     { name = "pytest", specifier = ">=9.0" },
     { name = "pytest-cov", specifier = ">=7.0.0" },
@@ -1604,7 +1604,7 @@ dev = [
 requires-dist = [
     { name = "app-manifest", editable = "system/libs/app_manifest" },
     { name = "click", specifier = ">=8.0" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7.0" },
     { name = "pydantic", specifier = ">=2.0" },
 ]
@@ -1837,7 +1837,7 @@ dev = [
 requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "env-converge", editable = "system/services/env_converge" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7.0" },
 ]
 
@@ -1904,7 +1904,7 @@ wheels = [
 [[package]]
 name = "imbue-app-sdk"
 version = "0.1.0"
-source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab#2b22312f7bea3d2dc7b9390cc7f043066343b2ab" }
+source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc#a35ac3e1babdcc0d5bec8da289291150e16dddfc" }
 dependencies = [
     { name = "flask" },
     { name = "pydantic" },
@@ -1918,7 +1918,7 @@ testing = [
 [[package]]
 name = "imbue-common"
 version = "0.1.22"
-source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab#2b22312f7bea3d2dc7b9390cc7f043066343b2ab" }
+source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc#a35ac3e1babdcc0d5bec8da289291150e16dddfc" }
 dependencies = [
     { name = "click" },
     { name = "cowsay-python" },
@@ -1937,7 +1937,7 @@ testing = [
 [[package]]
 name = "imbue-mngr"
 version = "0.3.1"
-source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab#2b22312f7bea3d2dc7b9390cc7f043066343b2ab" }
+source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc#a35ac3e1babdcc0d5bec8da289291150e16dddfc" }
 dependencies = [
     { name = "cel-python" },
     { name = "click" },
@@ -1970,7 +1970,7 @@ dependencies = [
 [[package]]
 name = "imbue-mngr-antigravity"
 version = "0.2.1"
-source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_antigravity&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab#2b22312f7bea3d2dc7b9390cc7f043066343b2ab" }
+source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_antigravity&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc#a35ac3e1babdcc0d5bec8da289291150e16dddfc" }
 dependencies = [
     { name = "imbue-mngr" },
 ]
@@ -1978,7 +1978,7 @@ dependencies = [
 [[package]]
 name = "imbue-mngr-autocompact"
 version = "0.1.1"
-source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_autocompact&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab#2b22312f7bea3d2dc7b9390cc7f043066343b2ab" }
+source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_autocompact&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc#a35ac3e1babdcc0d5bec8da289291150e16dddfc" }
 dependencies = [
     { name = "imbue-mngr" },
 ]
@@ -1986,7 +1986,7 @@ dependencies = [
 [[package]]
 name = "imbue-mngr-claude"
 version = "0.3.1"
-source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_claude&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab#2b22312f7bea3d2dc7b9390cc7f043066343b2ab" }
+source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_claude&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc#a35ac3e1babdcc0d5bec8da289291150e16dddfc" }
 dependencies = [
     { name = "anthropic" },
     { name = "imbue-mngr" },
@@ -1997,7 +1997,7 @@ dependencies = [
 [[package]]
 name = "imbue-mngr-codex"
 version = "0.2.1"
-source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_codex&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab#2b22312f7bea3d2dc7b9390cc7f043066343b2ab" }
+source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_codex&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc#a35ac3e1babdcc0d5bec8da289291150e16dddfc" }
 dependencies = [
     { name = "imbue-mngr" },
     { name = "websockets" },
@@ -2006,7 +2006,7 @@ dependencies = [
 [[package]]
 name = "imbue-mngr-opencode"
 version = "0.3.1"
-source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_opencode&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab#2b22312f7bea3d2dc7b9390cc7f043066343b2ab" }
+source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_opencode&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc#a35ac3e1babdcc0d5bec8da289291150e16dddfc" }
 dependencies = [
     { name = "imbue-mngr" },
 ]
@@ -2014,7 +2014,7 @@ dependencies = [
 [[package]]
 name = "imbue-mngr-pi-coding"
 version = "0.2.1"
-source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_pi_coding&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab#2b22312f7bea3d2dc7b9390cc7f043066343b2ab" }
+source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_pi_coding&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc#a35ac3e1babdcc0d5bec8da289291150e16dddfc" }
 dependencies = [
     { name = "imbue-mngr" },
 ]
@@ -2022,7 +2022,7 @@ dependencies = [
 [[package]]
 name = "imbue-mngr-ttyd"
 version = "0.2.1"
-source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_ttyd&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab#2b22312f7bea3d2dc7b9390cc7f043066343b2ab" }
+source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_ttyd&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc#a35ac3e1babdcc0d5bec8da289291150e16dddfc" }
 dependencies = [
     { name = "imbue-mngr" },
 ]
@@ -2030,7 +2030,7 @@ dependencies = [
 [[package]]
 name = "imbue-overlay"
 version = "0.1.0"
-source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Foverlay&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab#2b22312f7bea3d2dc7b9390cc7f043066343b2ab" }
+source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Foverlay&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc#a35ac3e1babdcc0d5bec8da289291150e16dddfc" }
 
 [[package]]
 name = "import-linter"
@@ -2267,7 +2267,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "pydantic", specifier = ">=2.0" },
 ]
 
@@ -2287,8 +2287,8 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "chat", editable = "system/apps/chat" },
-    { name = "imbue-mngr", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr-claude", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_claude&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-mngr", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr-claude", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_claude&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
 ]
 
 [[package]]
@@ -2538,7 +2538,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = ">=8.1" },
-    { name = "imbue-mngr", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-mngr", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
 ]
 
 [package.metadata.requires-dev]
@@ -2699,8 +2699,8 @@ dev = [
 requires-dist = [
     { name = "app-manifest", editable = "system/libs/app_manifest" },
     { name = "flask", specifier = ">=3.0" },
-    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "onboarding-activity", editable = "system/libs/onboarding_activity" },
     { name = "pydantic", specifier = ">=2.0" },
@@ -2710,7 +2710,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "inline-snapshot", specifier = ">=0.13" },
     { name = "pytest", specifier = ">=9.0" },
     { name = "pytest-timeout", specifier = ">=2.3.0" },
@@ -3411,7 +3411,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pytest", specifier = ">=8.0" },
 ]
@@ -3688,7 +3688,7 @@ wheels = [
 [[package]]
 name = "resource-guards"
 version = "0.1.9"
-source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fresource_guards&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab#2b22312f7bea3d2dc7b9390cc7f043066343b2ab" }
+source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fresource_guards&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc#a35ac3e1babdcc0d5bec8da289291150e16dddfc" }
 dependencies = [
     { name = "pluggy" },
     { name = "pytest" },
@@ -3803,7 +3803,7 @@ requires-dist = [
     { name = "chat-background-tasks", editable = "system/libs/chat_background_tasks" },
     { name = "click", specifier = ">=8.1" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "latchkey-access", editable = "system/libs/latchkey_access" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "pydantic", specifier = ">=2.0" },
@@ -3847,8 +3847,8 @@ dev = [
 requires-dist = [
     { name = "app-manifest", editable = "system/libs/app_manifest" },
     { name = "flask", specifier = ">=3.0" },
-    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "routines", editable = "system/libs/routines" },
@@ -3858,7 +3858,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "inline-snapshot", specifier = ">=0.13" },
     { name = "pytest", specifier = ">=9.0" },
     { name = "pytest-timeout", specifier = ">=2.3.0" },
@@ -4034,8 +4034,8 @@ requires-dist = [
     { name = "flask", specifier = ">=3.0" },
     { name = "flask-sock", specifier = ">=0.7" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "oom-priority", editable = "system/services/oom_priority" },
     { name = "pillow", specifier = ">=10" },
@@ -4053,7 +4053,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "coverage" },
-    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "inline-snapshot", specifier = ">=0.13" },
     { name = "pytest", specifier = ">=9.0" },
     { name = "pytest-cov", specifier = ">=7.0.0" },
@@ -4239,8 +4239,8 @@ dev = [
 requires-dist = [
     { name = "app-manifest", editable = "system/libs/app_manifest" },
     { name = "flask", specifier = ">=3.0" },
-    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "werkzeug", specifier = ">=3.0" },
@@ -4249,7 +4249,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "inline-snapshot", specifier = ">=0.13" },
     { name = "pytest", specifier = ">=9.0" },
     { name = "pytest-timeout", specifier = ">=2.3.0" },
@@ -4314,15 +4314,15 @@ dev = [
 requires-dist = [
     { name = "app-manifest", editable = "system/libs/app_manifest" },
     { name = "chat-background-tasks", editable = "system/libs/chat_background_tasks" },
-    { name = "concurrency-group", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fconcurrency_group&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "concurrency-group", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fconcurrency_group&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "defusedxml", specifier = ">=0.7" },
     { name = "disk-headroom", editable = "system/libs/disk_headroom" },
     { name = "event-streams", editable = "system/libs/event_streams" },
     { name = "flask", specifier = ">=3.1" },
     { name = "flask-sock", specifier = ">=0.7" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "latchkey-access", editable = "system/libs/latchkey_access" },
     { name = "onboarding-activity", editable = "system/libs/onboarding_activity" },
     { name = "oom-priority", editable = "system/services/oom_priority" },
@@ -4345,8 +4345,8 @@ requires-dist = [
 dev = [
     { name = "chat", editable = "system/apps/chat" },
     { name = "coverage" },
-    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "inline-snapshot", specifier = ">=0.13" },
     { name = "mngr-cli-contract", editable = "system/libs/mngr_cli_contract" },
     { name = "playwright", specifier = ">=1.40" },
@@ -4391,8 +4391,8 @@ requires-dist = [
     { name = "flask", specifier = ">=3.0" },
     { name = "host-backup", editable = "system/services/host_backup" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "oom-priority", editable = "system/services/oom_priority" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "werkzeug", specifier = ">=3.0" },
@@ -4401,7 +4401,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "ty", specifier = "==0.0.87" },
 ]
 
@@ -4454,9 +4454,9 @@ requires-dist = [
     { name = "app-manifest", editable = "system/libs/app_manifest" },
     { name = "click", specifier = ">=8.1" },
     { name = "flask", specifier = ">=3.0" },
-    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr-ttyd", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_ttyd&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr-ttyd", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_ttyd&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "werkzeug", specifier = ">=3.0" },
@@ -4467,8 +4467,8 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "httpx", specifier = ">=0.27" },
-    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-mngr", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-mngr", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "ty", specifier = "==0.0.87" },
 ]
 
@@ -4925,7 +4925,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "host-backup", editable = "system/services/host_backup" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7.0" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "workspace-backups", editable = "system/libs/workspace_backups" },
@@ -4958,7 +4958,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "host-backup", editable = "system/services/host_backup" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7.0" },
     { name = "pydantic", specifier = ">=2.0" },
 ]
@@ -4990,7 +4990,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "workspace-backup-setup", editable = "system/libs/workspace_backup_setup" },
@@ -5024,8 +5024,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "app-manifest", editable = "system/libs/app_manifest" },
-    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "pydantic", specifier = ">=2.12" },
 ]
@@ -5053,8 +5053,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "app-manifest", editable = "system/libs/app_manifest" },
-    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "pydantic", specifier = ">=2.0" },
 ]
@@ -5100,8 +5100,8 @@ requires-dist = [
     { name = "app-manifest", editable = "system/libs/app_manifest" },
     { name = "click", specifier = ">=8.1" },
     { name = "flask", specifier = ">=3.0" },
-    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
-    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2b22312f7bea3d2dc7b9390cc7f043066343b2ab" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=a35ac3e1babdcc0d5bec8da289291150e16dddfc" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "pillow", specifier = ">=12.1" },
     { name = "pydantic", specifier = ">=2.0" },
