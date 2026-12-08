@@ -6,13 +6,13 @@ only inside the labeled preview frame, with a "UI Sketch" banner, a note saying 
 not real yet, and the user's two answers as buttons: "Looks good, build it", sent to the
 chat that put the sketch up, and "Request changes", which brings that chat forward. The
 chat is the caller's (``MINDS_CHAT_ID``, else ``MNGR_AGENT_ID``) when the frame first
-comes up, and stays the recorded one until the frame comes down. ``up`` frames the app's live program as the
-``<name>-sketch`` app (nothing else is booted: the frame shows the app the agent is
-editing), and re-registers the app itself from its manifest as internal and never
-stopped for want of a window. Internal keeps the bare app out of the launcher (a
-desktop shortcut the shell gave it when it was first registered stays); and since only
-the frame has a window, the shell would otherwise stop the app a minute after its own
-window count reached zero. Both last until the app's next registration from its
+comes up, and stays the recorded one until the frame comes down. ``up`` frames the app's
+live program as the ``<name>-sketch`` app (nothing else is booted: the frame shows the
+app the agent is editing), and re-registers the app itself from its manifest as internal
+and never stopped for want of a window. Internal keeps the bare app out of the launcher
+(a desktop shortcut the shell gave it when it was first registered stays); and since
+only the frame has a window, the shell would otherwise stop the app a minute after its
+own window count reached zero. Both last until the app's next registration from its
 manifest alone, which its program makes on every start.
 
 The frame records its note and page, so ``refresh`` needs only the app's name: while a
@@ -360,7 +360,7 @@ def down(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -> i
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Show a new app framed as a mock, or take the frame down once the app is real."
+        description="Show a new app framed as a UI sketch, or take the frame down once the user confirms it."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
