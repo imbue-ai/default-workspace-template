@@ -19,6 +19,10 @@ export interface OpeningSuggestionsAttrs {
   strip: PlacementStrip;
 }
 
+// The 30px sets a pill's label where the composer's text starts: past the composer's edge, padding and leading
+// button, less the pill's own padding and border.
+const GROUP_CLASS = "opening-suggestions pl-[30px]";
+
 const PILLS_CLASS = "opening-suggestions-pills flex w-fit max-w-full flex-col items-stretch gap-1.5";
 
 // Drawn empty with the pills, so that what it says once a pill is reached is announced.
@@ -50,7 +54,7 @@ export function OpeningSuggestions(): m.Component<OpeningSuggestionsAttrs> {
       return m(
         "div",
         {
-          class: `opening-suggestions${isRising ? " opening-suggestions--rising" : ""}`,
+          class: `${GROUP_CLASS}${isRising ? " opening-suggestions--rising" : ""}`,
           "data-placement": strip.placement,
           role: "group",
           "aria-label": SUGGESTION_PLACEMENT_WORDS[strip.placement].label,
