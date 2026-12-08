@@ -1,6 +1,7 @@
 import pytest
 
 from imbue.chat.activity_state import ActivityState
+from imbue.chat.harnesses.activity import HarnessActivityTracker
 from imbue.chat.harnesses.grok.activity import GrokActivityTracker
 from imbue.chat.harnesses.grok.testing import parse_records
 from imbue.chat.harnesses.grok.testing import read_fixture_records
@@ -50,7 +51,7 @@ def test_a_turn_reads_thinking_before_the_transcript_holds_any_of_it() -> None:
     assert state == ActivityState.THINKING
 
 
-def _derive_mid_turn(tracker: GrokActivityTracker, process_started_at: float | None = None) -> ActivityState:
+def _derive_mid_turn(tracker: HarnessActivityTracker, process_started_at: float | None = None) -> ActivityState:
     return tracker.derive(
         lifecycle_state="RUNNING", is_active_marker_present=True, process_started_at=process_started_at
     )

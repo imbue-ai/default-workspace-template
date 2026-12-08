@@ -105,14 +105,14 @@ def guard_refusals_path(agent_state_dir: Path) -> Path:
     return agent_state_dir / GUARD_REFUSALS_FILENAME
 
 
-@pure
 def parse_guard_refusals(text: str) -> dict[tuple[str, str], str]:
     """Each refusal's reason by its session id and call id; a line that is not a whole refusal is skipped."""
     reasons: dict[tuple[str, str], str] = {}
     for line in text.splitlines():
         try:
             refusal = _as_dict(json.loads(line))
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as e:
+            logger.warning("Skipping a grok guard refusal line that is not JSON: {}", e)
             continue
         session_id = _as_text(refusal.get("session_id"))
         tool_use_id = _as_text(refusal.get("tool_use_id"))
