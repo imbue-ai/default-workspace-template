@@ -75,12 +75,14 @@ def test_the_registry_read_lists_every_app_with_its_launch_paths(
         "default_shortcuts",
         "launcher_rank",
         "pin",
+        "window_chrome",
         "message_handlers",
         "is_running",
         "share_url",
         "theming",
     }
     assert serialized[1]["pin"] is None
+    assert [app["window_chrome"] for app in serialized] == ["standard", "standard"]
     # Neither app declares [theming], so each offers to be made themeable.
     assert [app["theming"] for app in serialized] == ["unthemed", "unthemed"]
     # One broadcast for the read; the liveness probe that found everything running adds none.
@@ -100,6 +102,21 @@ def test_an_app_view_says_whether_the_app_is_part_of_the_workspace_itself(
         "terminal": False,
         "files": False,
         "getting-started": True,
+    }
+
+
+def test_an_app_view_carries_the_window_chrome_its_manifest_asks_for(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    registry_path = write_two_app_registry(
+        tmp_path, registry_row_toml("checklist", "http://127.0.0.1:1/checklist", window_chrome="minimal")
+    )
+    inventory = build_inventory(registry_path, broadcaster)
+
+    assert {str(view.name): str(view.window_chrome) for view in inventory.views()} == {
+        "terminal": "standard",
+        "files": "standard",
+        "checklist": "minimal",
     }
 
 
