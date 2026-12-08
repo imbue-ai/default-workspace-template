@@ -16,12 +16,14 @@ from share_gateway.materials import GATEWAY_STATUS_FILE
 from share_gateway.materials import STATE_DIR
 from share_gateway.materials import ShareMaterials
 from share_gateway.materials import TLS_CERT_FILE
+from share_gateway.materials import relay_tls_cert_path
 from share_gateway.retry_state import ProvisioningRetryState
 from share_gateway.runner import POLL_INTERVAL_SECONDS
 from share_gateway.runner import STATUS_HEARTBEAT_INTERVAL
 from share_gateway.runner import ShareStack
 from share_gateway.runner import _heartbeat_gateway_status
 from share_gateway.runner import _is_status_heartbeat_due
+from share_gateway.runner import _start_frpc_for_relay
 from share_gateway.runner import _stop_stack
 from share_gateway.runner import _tick_running_stack
 from share_gateway.runner import _try_setup_inotify
@@ -152,7 +154,13 @@ def test_a_relay_re_pinned_by_the_connector_is_verified_again_on_the_tick_that_a
             stack.last_caddyfile_text = stack.render_current_caddyfile()
             stack.last_assignment_fetch = time.monotonic() - stack.assignment.poll_seconds
             try:
+                _start_frpc_for_relay(stack, "relay-1")
+                stale_frpc = stack.frpc_process_by_relay_id["relay-1"]
                 assert _tick_running_stack(stack) is stack
+                re_pinned_frpc = stack.frpc_process_by_relay_id["relay-1"]
+                assert stale_frpc.poll() is not None
+                assert re_pinned_frpc is not stale_frpc and re_pinned_frpc.poll() is None
+                assert relay_tls_cert_path("relay-1").read_text() == presented_cert
             finally:
                 _stop_stack(stack)
 
