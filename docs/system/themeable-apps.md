@@ -108,9 +108,9 @@ uv run --no-sync workspace-themes lint-app <package>
 lists every literal color, font family, and shadow still in the app's sources, by file and line.
 Fix each, or leave it only where the app keeps a fixed look on purpose.
 
-Then show the user the app in its window, and tell them they can switch themes in Desktop
-settings > Theme, and turn the app's theming off and on from its window menu (Theming), while
-they look.
+Then show the user the app in its window, and tell them they can switch themes with
+**Change theme...** on the desktop's right-click menu, and turn the app's theming off and on
+from its window menu (Theming), while they look.
 
 ## Ask about the app's icons
 
