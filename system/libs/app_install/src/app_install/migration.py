@@ -3,15 +3,14 @@
 Such an app sits under ``system/apps/`` with a manifest and a hand-written program file. Its
 routines are under ``system/routines/``, each naming the app in its ``app`` field, and its
 manifest's ``[[references]]`` names what else in the workspace was built for it. Converting it
-moves the routines into the app's directory, moves the references into its record (apart from one
-naming a routine that moves), and replaces its program file with the generated one. A skill a
-reference names stays where it is: a skill joins an app only when the app is published.
+moves the routines into the app's directory, moves the references into its record, and replaces
+its program file with the generated one. A skill a reference names stays where it is: a skill
+joins an app only when the app is published.
 
 A conversion either completes or changes nothing. It is planned in full before anything is
 written, every step it then takes is undone if a later one fails, and an app whose existing
-program file runs something other than what its manifest generates is left as it is, with the
-reason, for an agent to bring its manifest in line. The program file's other supervisord settings
-are the generated file's, and each one it replaces is noted.
+program file is not what its manifest generates is left as it is, with the reason, for an agent
+to bring its manifest in line.
 """
 
 import re
