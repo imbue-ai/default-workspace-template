@@ -68,8 +68,8 @@ CASCADE_CYCLE: Final[int] = 6
 # every side, so the welcome chat is what a new workspace opens on. On a large backdrop it is shrunk about its centre
 # to at most a size in pixels, so the chat opens as a window there rather than filling the screen.
 PINNED_WINDOW_FRAME: Final[Frame] = Frame(x=0.05, y=0.05, width=0.9, height=0.9)
-PINNED_WINDOW_MAX_WIDTH: Final[float] = 1400.0
-PINNED_WINDOW_MAX_HEIGHT: Final[float] = 1000.0
+PINNED_WINDOW_MAX_WIDTH_PIXELS: Final[float] = 1400.0
+PINNED_WINDOW_MAX_HEIGHT_PIXELS: Final[float] = 1000.0
 
 # The snap frames (fixed).
 SNAPPED_LEFT_FRAME: Final[Frame] = Frame(x=0.0, y=0.0, width=0.5, height=1.0)
@@ -851,8 +851,8 @@ def pinned_window_frame(backdrop: BackdropSize | None) -> Frame:
     size is unknown."""
     if backdrop is None:
         return PINNED_WINDOW_FRAME
-    width = _fraction_capped_at_pixels(PINNED_WINDOW_FRAME.width, backdrop.width, PINNED_WINDOW_MAX_WIDTH)
-    height = _fraction_capped_at_pixels(PINNED_WINDOW_FRAME.height, backdrop.height, PINNED_WINDOW_MAX_HEIGHT)
+    width = _fraction_capped_at_pixels(PINNED_WINDOW_FRAME.width, backdrop.width, PINNED_WINDOW_MAX_WIDTH_PIXELS)
+    height = _fraction_capped_at_pixels(PINNED_WINDOW_FRAME.height, backdrop.height, PINNED_WINDOW_MAX_HEIGHT_PIXELS)
     return Frame(
         x=PINNED_WINDOW_FRAME.x + (PINNED_WINDOW_FRAME.width - width) / 2,
         y=PINNED_WINDOW_FRAME.y + (PINNED_WINDOW_FRAME.height - height) / 2,
