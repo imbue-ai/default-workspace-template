@@ -483,13 +483,11 @@ append_system_prompt__extend = ["""Do not use any built-in tools related to memo
 # in the agent env and the pin in the installer script stays the only version authority.
 #
 # model = "Gemini 4 Neon (Medium)" makes Gemini 4 Neon at medium effort the model every new
-# agy agent starts on, as claude starts on Opus and codex on GPT-6.1 Sol, both at medium. agy
-# takes a display name exactly as `agy models` prints it. Neon is on paid Google plans only;
-# an account whose plan lacks it is not refused: agy prints `"Gemini 4 Neon (Medium)" is no
-# longer available` and runs the account's default (Gemini 4 Hydrogen on free plans) instead.
+# agy agent starts on. agy takes a display name exactly as `agy models` prints it. Neon is on
+# paid Google plans only; an account whose plan lacks it is not refused: agy prints
+# `"Gemini 4 Neon (Medium)" is no longer available` and runs the account's default instead.
 # The setting is written into the agent's settings.json once, when the agent is created, and
-# a /model pick overwrites it there, so a chat's pick survives restarts. The model bar reads
-# the live model from model_state.json either way.
+# a /model pick overwrites it there, so a chat's pick survives restarts.
 #
 # settings_overrides is folded (last) into the per-agent settings.json -- the agy analog of
 # agent_types.codex's config_overrides. These turn off surfaces a headless chat does not

@@ -1,12 +1,9 @@
 """The models an agy account offers, read from that account's own agy.
 
-There is no list to keep in the repo. agy downloads it from Google on every start
-(``fetchAvailableModels``), it differs by plan, and Google changes it with no agy release: on
-2026-11-24 one account's default moved from Gemini 3.8 Flash to Gemini 4 Hydrogen between two
-half-hourly reads. A running agy re-downloads it every six minutes, so a session can be on a model
-no list written down anywhere still names.
+There is no list to keep in the repo. agy downloads it from Google on every start and every six
+minutes while it runs, it differs by plan, and Google changes it with no agy release.
 
-Two commands answer, both measured on agy 1.5.8 and 1.5.26:
+Two commands answer:
 
 * ``agy models`` prints one ``<slug><TAB><display name>`` row per model the account can USE (a
   model its plan locks is left out, though the interactive ``/model`` shows it dimmed). A model with
@@ -373,7 +370,6 @@ class AgyModelList:
         return agy_model_list_to_options(snapshot)
 
     def _refresh(self) -> None:
-        # The thread boundary: an error escaping here would only end the thread, unlogged.
         try:
             with _FETCH_SLOT:
                 snapshot = self._fetch(self._home_dir)

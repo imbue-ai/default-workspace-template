@@ -125,8 +125,6 @@ class AntigravityHarnessSession(FileHarnessSession):
         agy downloaded a newer one, or the agent started on a model the last fetch predates -- so a
         fetch is started, once per such model. Until it lands, and for a session still on a model
         Google has withdrawn, the derived option keeps the chip readable instead of the shrug.
-
-        Cheap enough for the recompute path: two small JSON reads.
         """
         options = self._model_list.options()
         identity = read_model_identity(self._deps.model_state_path)
