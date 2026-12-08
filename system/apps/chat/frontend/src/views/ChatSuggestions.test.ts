@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   chat: undefined as unknown,
   provisional: undefined as unknown,
   isRoom: false,
+  isFirstRun: false,
   events: [] as unknown[],
   isTranscriptLoaded: true,
   submitSuggestion: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock("../models/Chats", async (importOriginal) => ({
   getProvisionalChat: () => mocks.provisional,
   isLaunchInFlight: () => false,
   isRoomChat: () => mocks.isRoom,
+  isFirstRunChat: () => mocks.isFirstRun,
 }));
 vi.mock("../models/Response", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Response")>()),
@@ -47,6 +49,7 @@ vi.mock("./MessageInput", () => ({
 
 import type { ChatSettings } from "../models/ChatSettings";
 import { DEFAULT_CHAT_SETTINGS, resetChatSettingsForTests } from "../models/ChatSettings";
+import { holdOpening, pressOpeningKey, resetFirstRunOpeningForTests } from "../models/FirstRunOpening";
 import { chatSnapshotFixture, provisionalChatFixture } from "../models/chatSnapshotFixture";
 import { resetNewChatSuggestionsForTests } from "../models/NewChatSuggestions";
 import type { NewChatAnswer } from "../models/NewChatSuggestions";
@@ -215,12 +218,14 @@ beforeEach(() => {
   resetSuggestionsForTests();
   resetNewChatSuggestionsForTests();
   resetChatSettingsForTests();
+  resetFirstRunOpeningForTests();
   setParticipantsForTesting("owner", []);
   stored = { settings: { ...DEFAULT_CHAT_SETTINGS }, nextSteps: NO_NEXT_STEPS, offered: ALL_FOUR };
   requests = [];
   root = document.createElement("div");
   document.body.appendChild(root);
   mocks.isRoom = false;
+  mocks.isFirstRun = false;
   mocks.isTranscriptLoaded = true;
   mocks.opensWorkspaceSettings = false;
   mocks.showsCoachMarks = true;
@@ -677,5 +682,147 @@ describe("where a strip's two parts are drawn", () => {
     m.render(root, null);
     expect(onElement.mock.calls).toHaveLength(2);
     expect(onElement.mock.calls[1]).toEqual([null]);
+  });
+});
+
+describe("the first-run chat's opening", () => {
+  /** The chat panel's two homes for a strip, with the composer's gutter held as on a phone when ``isGutterHeld``. */
+  function drawPage(isGutterHeld = false): void {
+    m.render(root, [
+      m("main", m(SuggestionLayer, { chatId: CHAT })),
+      m("footer", m(ChatSuggestions, { chatId: CHAT, isGutterHeld })),
+    ]);
+  }
+
+  async function drawPageAndSettle(isGutterHeld = false): Promise<void> {
+    drawPage(isGutterHeld);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      drawPage(isGutterHeld);
+    }
+  }
+
+  /** The first-run chat as it opens: its welcome's question, nobody has spoken, and the start set under it. */
+  function opening(): void {
+    newAndEmpty();
+    mocks.isFirstRun = true;
+    mocks.events = [reply("seed-1")];
+    stored.nextSteps = nextSteps("seed-1", "fixed");
+  }
+
+  function docked(): HTMLElement | null {
+    return root.querySelector<HTMLElement>("footer .chat-suggestions .opening-suggestions");
+  }
+
+  function dockedLabels(): string[] {
+    return [...(docked()?.querySelectorAll(".suggestion-pill--opening") ?? [])].map((pill) => pill.textContent ?? "");
+  }
+
+  beforeEach(() => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  });
+
+  it("docks the pills above the composer, with no line under them and nothing over the transcript", async () => {
+    opening();
+    await drawPageAndSettle();
+
+    expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
+    expect(docked()?.getAttribute("role")).toBe("group");
+    expect(docked()?.getAttribute("aria-label")).toBe("Suggestions");
+    expect(root.querySelectorAll("footer .suggestion-line")).toHaveLength(0);
+    expect(root.querySelector(".suggestion-strip-disable")).toBeNull();
+    expect(root.querySelector("main .suggestion-layer")?.childElementCount).toBe(0);
+  });
+
+  it("stands a face's gutter in whether or not the composer's gutter holds something", async () => {
+    opening();
+    await drawPageAndSettle(true);
+
+    expect(root.querySelector(".chat-suggestions")?.classList.contains("pl-(--width-face-gutter)")).toBe(true);
+  });
+
+  it("rises in the first time it is drawn, as the composer takes the keyboard, and is drawn in place after", async () => {
+    opening();
+    await drawPageAndSettle();
+    expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(true);
+    expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
+
+    m.render(root, null);
+    drawPage();
+
+    expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
+    expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(false);
+    expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the keyboard where it is when the page does not have it", async () => {
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    opening();
+    await drawPageAndSettle();
+
+    expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
+    expect(mocks.focusComposer).not.toHaveBeenCalled();
+  });
+
+  it("sends a clicked pill through the composer", async () => {
+    opening();
+    await drawPageAndSettle();
+
+    const pill = [...docked()!.querySelectorAll<HTMLElement>(".suggestion-pill")].find(
+      (candidate) => candidate.textContent === "Change the plan",
+    );
+    pill!.click();
+
+    expect(mocks.submitSuggestion).toHaveBeenCalledWith(CHAT, "Change the plan");
+  });
+
+  it("marks the pill the composer's arrow keys reached", async () => {
+    opening();
+    await drawPageAndSettle();
+
+    pressOpeningKey(CHAT, { key: "ArrowUp", isPlain: true, isDraftEmpty: true }, 2);
+    drawPage();
+
+    const pills = [...docked()!.querySelectorAll<HTMLElement>(".suggestion-pill")];
+    expect(pills.map((pill) => pill.getAttribute("data-reached"))).toEqual([null, "true"]);
+  });
+
+  it("keeps the empty line while something holds it back, and rises in once it is let go", async () => {
+    opening();
+    const release = holdOpening(CHAT);
+    await drawPageAndSettle();
+
+    expect(docked()).toBeNull();
+    expect(root.querySelector("footer .suggestion-line")?.textContent).toBe("");
+    expect(root.querySelector("main .suggestion-layer")?.childElementCount).toBe(0);
+    expect(mocks.focusComposer).not.toHaveBeenCalled();
+
+    release();
+    drawPage();
+
+    expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
+    expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(true);
+    expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
+  });
+
+  it("floats a later reply's set over the transcript once somebody has spoken", async () => {
+    mocks.isFirstRun = true;
+    answered();
+    stored.nextSteps = nextSteps("a-1", "fixed");
+    await drawPageAndSettle();
+
+    expect(docked()).toBeNull();
+    expect(root.querySelectorAll("main .suggestion-layer .suggestion-pill")).toHaveLength(2);
+    expect(root.querySelector("footer .suggestion-line")?.textContent).toBe("DisableHide");
+  });
+
+  it("is not how any other chat opens", async () => {
+    newAndEmpty();
+    mocks.events = [reply("seed-1")];
+    stored.nextSteps = nextSteps("seed-1", "fixed");
+    await drawPageAndSettle();
+
+    expect(docked()).toBeNull();
+    expect(root.querySelectorAll("main .suggestion-layer .suggestion-pill")).toHaveLength(2);
   });
 });

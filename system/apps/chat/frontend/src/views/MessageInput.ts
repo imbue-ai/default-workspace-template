@@ -98,6 +98,7 @@ import { isAgentProcessDead } from "./agentLiveness";
 import { apiUrl, getBasePath } from "@imbue/workspace-ui/src/base-path";
 import { harnessLabel } from "./harness-labels";
 import { handoffComposerPlaceholder } from "./handoff-phase";
+import { handleOpeningKeydown, openingPlaceholder } from "./first-run-opening";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { ensureMentionHandles, matchingHandles } from "../models/Mentions";
 import type { MentionHandle } from "../models/Mentions";
@@ -1359,7 +1360,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         // After this pass has drawn the textarea the hint is for.
         queueMicrotask(focusMessageTextarea);
       }
-      const composerHint = composerHints.get(chatId) ?? null;
+      const composerHint = composerHints.get(chatId) ?? openingPlaceholder(chatId);
 
       // After the hand-back above is adopted: the failed send's copy arrives through it.
       for (const { recovery, priorTurnIds } of unconfirmedSends) {
@@ -1812,6 +1813,10 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         if (handleMentionKeydown(event)) {
           event.preventDefault();
           m.redraw();
+          return;
+        }
+        if (chatId && handleOpeningKeydown(chatId, event, messageText, (label) => submitSuggestion(chatId, label))) {
+          event.preventDefault();
           return;
         }
         // The fallback is the manifest's defaults, so sending works in the moment

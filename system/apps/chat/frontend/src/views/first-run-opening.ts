@@ -1,0 +1,49 @@
+/**
+ * Whether the chat on the page opens on the first conversation's docked suggestions (``models/FirstRunOpening.ts``),
+ * and what the composer lends them: its placeholder, and the keys that walk them while it keeps focus
+ * (``views/MessageInput.ts``). ``views/OpeningSuggestions.ts`` draws them.
+ *
+ * Only the first-run chat's opening docks, while nobody has spoken in it: every other set of suggestions, the
+ * first-run chat's later ones included, floats over the end of the transcript (``views/SuggestionLayer.ts``).
+ */
+
+import { isFirstRunChat } from "../models/Chats";
+import { isOpeningHeld, pressOpeningKey } from "../models/FirstRunOpening";
+import { getNextStepSuggestions } from "../models/Suggestions";
+import type { Suggestion } from "../models/Suggestions";
+import { hasUserMessage } from "./last-reply";
+
+export const OPENING_PLACEHOLDER = "Or something else...";
+
+/** Whether the chat's next-step suggestions dock above the composer: the first-run chat's, before anybody spoke. */
+export function isOpeningDocked(chatId: string): boolean {
+  return isFirstRunChat(chatId) && hasUserMessage(chatId) === false;
+}
+
+/** The opening's suggestions while they are offered, as the chat's next-step set adopted on this draw; null while
+ *  there is none, or while something holds the opening back. */
+export function openingSuggestions(chatId: string): readonly Suggestion[] | null {
+  if (!isOpeningDocked(chatId) || isOpeningHeld(chatId)) return null;
+  return getNextStepSuggestions(chatId)?.set.suggestions ?? null;
+}
+
+/** The composer's placeholder while the opening is offered, or null for its usual one. */
+export function openingPlaceholder(chatId: string): string | null {
+  return openingSuggestions(chatId) === null ? null : OPENING_PLACEHOLDER;
+}
+
+/** Walk the opening with a key pressed in the composer; ``pick`` sends the suggestion Enter picks. True when the
+ *  key was the opening's alone, so the composer does nothing more with it. */
+export function handleOpeningKeydown(
+  chatId: string,
+  event: KeyboardEvent,
+  draft: string,
+  pick: (label: string) => void,
+): boolean {
+  const suggestions = openingSuggestions(chatId);
+  if (suggestions === null) return false;
+  const isPlain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+  const step = pressOpeningKey(chatId, { key: event.key, isPlain, isDraftEmpty: draft === "" }, suggestions.length);
+  if (step.picked !== null) pick(suggestions[step.picked].label);
+  return step.isConsumed;
+}

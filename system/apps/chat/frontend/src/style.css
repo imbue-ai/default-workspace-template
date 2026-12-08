@@ -967,6 +967,68 @@
 }
 
 /*
+ * The first conversation's opening suggestions, docked above the composer (views/OpeningSuggestions.ts). The 30px
+ * puts a pill's text where the composer's starts, past its attach button. The pills are white, with a darker dashed
+ * edge and smaller text than a reply's. The first time they are drawn they rise from the bottom one at a time, a
+ * beat after the composer takes the keyboard; reduced motion shows them in place. The one the arrow keys reached
+ * wears the composer's focus ring: a solid edge and a ring outside it, so it reads as 2px without moving its text.
+ */
+.opening-suggestions {
+  padding-left: 30px;
+}
+
+.suggestion-pill--opening {
+  padding: 4px 10px;
+  border-color: var(--c-text-faint);
+  background-color: var(--c-surface);
+  font-size: var(--font-size-row);
+}
+
+.suggestion-pill--opening:active {
+  transform: scale(0.98);
+}
+
+.suggestion-pill--opening[data-reached] {
+  border-style: solid;
+  border-color: var(--c-accent);
+  outline: 1px solid var(--c-accent);
+  outline-offset: 0;
+}
+
+@keyframes opening-pill-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.opening-suggestions--rising .suggestion-pill--opening {
+  animation: opening-pill-rise 220ms ease-out 450ms backwards;
+}
+
+.opening-suggestions--rising .suggestion-pill--opening:nth-last-child(2) {
+  animation-delay: 560ms;
+}
+
+.opening-suggestions--rising .suggestion-pill--opening:nth-last-child(3) {
+  animation-delay: 670ms;
+}
+
+.opening-suggestions--rising .suggestion-pill--opening:nth-last-child(4) {
+  animation-delay: 780ms;
+}
+
+.opening-suggestions--rising .suggestion-pill--opening:nth-last-child(n + 5) {
+  animation-delay: 890ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .opening-suggestions--rising .suggestion-pill--opening {
+    animation: none;
+  }
+}
+
+/*
  * The pickers an agent's message draws in a new workspace's first conversation (views/StudioPickers.ts): pills
  * that toggle their label in the composer's draft, filled while the draft holds it.
  */

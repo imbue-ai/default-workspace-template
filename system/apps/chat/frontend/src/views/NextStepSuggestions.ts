@@ -18,6 +18,7 @@ import {
   toggleNextStepSuggestions,
 } from "../models/Suggestions";
 import type { NextStepFacts } from "../models/Suggestions";
+import { isOpeningDocked } from "./first-run-opening";
 import { isTurnDoneForSuggestions, lastReplyEventId } from "./last-reply";
 import { submitSuggestion } from "./MessageInput";
 import type { PlacementStrip } from "./suggestion-placement";
@@ -61,6 +62,7 @@ export function nextStepStrip(chatId: string): PlacementStrip | null {
     setKey: adopted.set.after_event_id,
     suggestions: adopted.set.suggestions,
     isOpen: adopted.isOpen,
+    isDocked: isOpeningDocked(chatId),
     onPick: (suggestion) => submitSuggestion(chatId, suggestion.label),
     onToggle: () => toggleNextStepSuggestions(chatId),
   };

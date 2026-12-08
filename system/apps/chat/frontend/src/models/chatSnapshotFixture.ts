@@ -19,6 +19,7 @@ export function chatSnapshotFixture(
     handoff: null,
     last_messaged_at: null,
     awaiting_chat_ids: [],
+    is_first_run: false,
     ...chatOverrides,
     active_agent: {
       agent_id: chatId,
@@ -96,6 +97,7 @@ export function provisionalChatFixture(chatId: string, overrides: Partial<Provis
     message: "",
     error: null,
     is_seeded: false,
+    is_first_run: false,
     held_sends: [],
     model_pick: null,
     ...overrides,

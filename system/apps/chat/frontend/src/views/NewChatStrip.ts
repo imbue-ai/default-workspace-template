@@ -26,6 +26,7 @@ export function newChatStrip(chatId: string, isEnabled: boolean): PlacementStrip
     setKey: "new_chat",
     suggestions,
     isOpen: true,
+    isDocked: false,
     onPick: (picked) => {
       const suggestion = suggestions.find((entry) => entry.suggestion_id === picked.suggestion_id);
       if (suggestion !== undefined) runSuggestionAction(suggestion.action);

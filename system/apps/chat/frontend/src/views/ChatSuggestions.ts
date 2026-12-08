@@ -9,6 +9,10 @@
  * off take it away. The pills are drawn over the end of the transcript (``views/SuggestionLayer.ts``), from the
  * same read of the chat (``chatStrips``).
  *
+ * The first-run chat's opening is the exception (``views/first-run-opening.ts``): its pills are docked in this
+ * column in place of the line, with no line and no link, and nothing of them floats over the transcript
+ * (``views/OpeningSuggestions.ts``). While something holds the opening back the column keeps the empty line.
+ *
  * The two strips are never there together: a chat nobody has spoken in has no reply to suggest answers to, and
  * the first-run chat, whose first strip is its tree's, is offered no new-chat suggestions. Should both ever be,
  * the next-step strip is the one drawn. Each strip's link switches its own placement off for the whole workspace
@@ -19,11 +23,13 @@ import m from "mithril";
 import { faceGutterInset } from "./participant-picture";
 import { ensureChatSettings, isSuggestionSwitchOn } from "../models/ChatSettings";
 import { isRoomChat } from "../models/Chats";
+import { isOpeningHeld } from "../models/FirstRunOpening";
 import { isViewerOwner } from "../models/Participants";
 import { SUGGESTION_SWITCHES } from "../models/Suggestions";
 import type { SuggestionPlacement } from "../models/Suggestions";
 import { newChatStrip } from "./NewChatStrip";
 import { followNextStepSuggestions, isNextStepSwitchedOff, nextStepStrip } from "./NextStepSuggestions";
+import { OpeningSuggestions } from "./OpeningSuggestions";
 import { makeSuggestionSwitchLink } from "./suggestion-placement";
 import type { PlacementStrip, SuggestionSwitchLink } from "./suggestion-placement";
 import { emptyNextStepLine, SuggestionStrip, suggestionsOffNotice } from "./SuggestionStrip";
@@ -49,11 +55,11 @@ export function chatStrips(chatId: string): Record<SuggestionPlacement, Placemen
   return { new_chat: nextStep === null ? newChat : null, next_step: nextStep };
 }
 
-/** The strip whose pills are shown for the chat now, or null when none are. */
+/** The strip whose pills float over the transcript's end for the chat now, or null when none do. */
 export function openStrip(chatId: string): PlacementStrip | null {
   const strips = chatStrips(chatId);
   const strip = strips.next_step ?? strips.new_chat;
-  return strip !== null && strip.isOpen ? strip : null;
+  return strip !== null && strip.isOpen && !strip.isDocked ? strip : null;
 }
 
 export function ChatSuggestions(): m.Component<{ chatId: string; isGutterHeld?: boolean }> {
@@ -89,6 +95,14 @@ export function ChatSuggestions(): m.Component<{ chatId: string; isGutterHeld?: 
           continue;
         }
         const strip = strips[placement];
+        if (strip !== null && strip.isDocked) {
+          children.push(
+            isOpeningHeld(chatId)
+              ? m.fragment({ key: `${placement}:empty` }, [emptyNextStepLine()])
+              : m(OpeningSuggestions, { key: `${placement}:opening:${strip.setKey}`, chatId, strip }),
+          );
+          continue;
+        }
         if (strip === null) {
           if (placement === "next_step" && isEmptyLineKept) {
             children.push(m.fragment({ key: "next_step:empty" }, [emptyNextStepLine()]));
@@ -107,7 +121,10 @@ export function ChatSuggestions(): m.Component<{ chatId: string; isGutterHeld?: 
         );
       }
       if (children.length === 0) return null;
-      return m("div", { class: `${COLUMN_CLASS}${faceGutterInset(vnode.attrs.isGutterHeld === true)}` }, children);
+      // The docked opening lines up with the composer's box, which stands a face's gutter in whether or not the
+      // gutter holds something beside it, so the column keeps its inset for it.
+      const isGutterHeld = vnode.attrs.isGutterHeld === true && strips.next_step?.isDocked !== true;
+      return m("div", { class: `${COLUMN_CLASS}${faceGutterInset(isGutterHeld)}` }, children);
     },
   };
 }
