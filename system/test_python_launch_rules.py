@@ -622,19 +622,23 @@ def _resolve_written_path(written: str, file_dir: Path, repo_root: Path) -> Path
     return None if "$" in path else (base / path).resolve()
 
 
-def _names_no_tree_file(written: str, cleanup_named: frozenset[str]) -> bool:
-    """A placeholder (``<name>``), a scratch path under /tmp, or a script only an earlier release
-    ships, which a ``CLEANUP:`` line of its section names, names no file in the tree."""
-    return (
-        "<" in written
-        or written.startswith("/tmp/")
-        or not cleanup_named.isdisjoint(
-            {
-                posixpath.normpath(written),
-                posixpath.normpath(_without_repo_root(written)),
-            }
-        )
-    )
+def _names_no_tree_file(written: str) -> bool:
+    """A placeholder (``<name>``) or a scratch path under /tmp names no file in the tree."""
+    return "<" in written or written.startswith("/tmp/")
+
+
+def _is_earlier_release_script(
+    written: str, resolved: Path | None, cleanup_named: frozenset[str]
+) -> bool:
+    """A script the tree does not hold, which a ``CLEANUP:`` paragraph of its section names as
+    one only an earlier release ships."""
+    if resolved is not None and resolved.is_file():
+        return False
+    spellings = {
+        posixpath.normpath(written),
+        posixpath.normpath(_without_repo_root(written)),
+    }
+    return not cleanup_named.isdisjoint(spellings)
 
 
 def _command_lines(path: Path) -> Iterator[tuple[str, frozenset[str]]]:
@@ -660,11 +664,11 @@ def _named_python3_scripts(
             if _UNDER_UV_RUN_RE.search(line[: match.start()]):
                 continue
             written = match.group(2)
-            if _names_no_tree_file(written, cleanup_named):
+            if _names_no_tree_file(written):
                 continue
-            found.append(
-                (written, _resolve_written_path(written, path.parent, repo_root))
-            )
+            resolved = _resolve_written_path(written, path.parent, repo_root)
+            if not _is_earlier_release_script(written, resolved, cleanup_named):
+                found.append((written, resolved))
     return found
 
 
@@ -683,10 +687,14 @@ def _missing_uv_run_scripts(
         for line, cleanup_named in _command_lines(path):
             for match in _UV_RUN_SCRIPT_RE.finditer(line):
                 written = match.group(2)
-                if _names_no_tree_file(written, cleanup_named):
+                if _names_no_tree_file(written):
                     continue
                 resolved = _resolve_written_path(written, path.parent, repo_root)
-                if resolved is not None and not resolved.is_file():
+                if (
+                    resolved is not None
+                    and not resolved.is_file()
+                    and not _is_earlier_release_script(written, resolved, cleanup_named)
+                ):
                     missing.append((path, written))
     return missing
 
@@ -750,8 +758,10 @@ def test_a_script_only_an_earlier_release_ships_passes_where_its_cleanup_line_na
         "## Older\n\n"
         "python3 system/bin/old_tool.py\n"
         "python3 /home/user/workspace/system/bin/old_tool.py\n"
-        "uv run --no-sync system/bin/old_tool.py\n\n"
-        "CLEANUP: remove this section and its run of `system/bin/old_tool.py`.\n\n"
+        "uv run --no-sync system/bin/old_tool.py\n"
+        "python3 .agents/shared/scripts/agents_shared/validate_skill.py\n\n"
+        "CLEANUP: remove this section and its runs of `system/bin/old_tool.py` and\n"
+        "`.agents/shared/scripts/agents_shared/validate_skill.py`.\n\n"
         "## Live\n\n"
         "python3 system/bin/old_tool.py\n"
         "uv run --no-sync system/bin/old_tool.py\n"
@@ -763,7 +773,8 @@ def test_a_script_only_an_earlier_release_ships_passes_where_its_cleanup_line_na
     )
 
     assert [written for written, _ in _named_python3_scripts(doc, REPO_ROOT)] == [
-        "system/bin/old_tool.py"
+        ".agents/shared/scripts/agents_shared/validate_skill.py",
+        "system/bin/old_tool.py",
     ]
     assert [written for written, _ in _named_python3_scripts(script, REPO_ROOT)] == [
         "system/bin/old_tool.py"
