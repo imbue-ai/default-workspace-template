@@ -49,7 +49,7 @@ Which processes belong to which is `oom_priority.processes`' answer, shared
 with the workspace memory command
 (`system/services/oom_priority/bin/workspace_memory.py`), so a row here and a
 row there are the same processes with the same figure. The Screen's item holds
-its service and the stack it starts. A row with nothing under it (Code
+its service and the stack its Quit ends. A row with nothing under it (Code
 helpers, Tests and checks, Your apps) is left out until something runs there.
 
 - Where the kernel reports each program's own memory
@@ -84,15 +84,26 @@ helpers, Tests and checks, Your apps) is left out until something runs there.
   fall short of the whole (the sampler leaves the smallest shares out of its
   file), so the column adds up to the tile.
 
-**Stopping things** (`actions`): every chat, chat's code helpers and user app
-in the breakdown ends in a Stop button (shown while the pointer is over the
-row, and always on a touch screen) that asks before it acts. A chat is stopped
-through the chat app's own stop route (the reversible `mngr stop`; the next
-message starts it again), a chat's code helpers by signal (the chat starts them
-again when it needs them), and one of the user's apps through supervisord's
-control socket (`oom_priority.supervisor_rpc.stop_program`; opening the app
-starts it again). Tests and checks, browsers and the workspace's own programs
-have no button: nothing here can stop the chat app, the desktop, or a service.
+**Stopping things**: every chat, worker, chat's code helpers and tests, app
+the workspace may quit and browser in the breakdown ends in a Stop button (shown
+while the pointer is over the row, and always on a touch screen) that asks
+before it acts. Each is stopped through `oom_priority.stopping`, the same path
+and the same rule the workspace memory command's `stop` takes: a chat through
+the chat app's own stop route (the reversible `mngr stop`; the next message
+starts it again), a worker with `create_worker.py stop`, which archives it and
+the workers under it so their lead does not take them for a crash, a chat's
+code helpers or its tests by signal (the chat starts its code helpers again
+when it needs them; a stopped test fails), an app by quitting every app on its
+program through the shell, which closes its windows (a window left open would
+start it again on its next request; opening the app starts it), and a browser
+through the Screen service, which keeps its tabs. Something in use (a busy chat
+or worker, a test, the Screen or its browser while an agent drives it) is
+refused the first time with what it is doing, and the cell asks again ("... Stop
+it anyway?") before it stops it; the main chat is refused outright, since the
+chat app starts it again. Which apps can be quit is the memory command's rule
+(`oom_priority.app_registry.is_stoppable_app`), so a built-in app such as Files,
+and the Screen, have a button too. The workspace's other programs have none:
+nothing here can stop the chat app, the desktop, or a service.
 
 **The resource sampler.** CPU and the graphs come from the `resource_sampler`
 program beside the memory guard (`system/services/oom_priority`), which walks

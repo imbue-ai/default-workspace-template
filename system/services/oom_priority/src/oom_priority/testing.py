@@ -2,10 +2,10 @@
 
 The cgroup headroom publisher's policy (``cgroup_meminfo``) and the supervisord program that
 runs it (``bin/publish_cgroup_meminfo.py``) are tested against the same fake cgroup v2 memory
-controller; the supervisord socket reader (``supervisor_rpc``) and the System Monitor app's
-Stop actions against the same stand-in for supervisord's control socket; the memory command
-against a stand-in for the owners it reads; the agent-pid registry and its readers against the
-same fake ``/proc`` processes.
+controller; the supervisord socket reader (``supervisor_rpc``) against a stand-in for
+supervisord's control socket; ``stopping`` and the System Monitor app's Stop actions against
+the same stand-in for the routes that stop things; the agent-pid registry and its readers
+against the same fake ``/proc`` processes.
 """
 
 import json

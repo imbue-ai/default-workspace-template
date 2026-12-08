@@ -24,18 +24,19 @@ others: `ps`, `top`, `free` and `/proc/meminfo` read several times wrong in a wo
 
    The first line is the free memory the guard decides on, and how much of it is left before the
    guard starts stopping processes (it acts at a share of the total, not at zero). Under it are
-   two groups, each largest first:
+   three groups, each largest first:
 
    - **Can be stopped**: chats and workers with nothing in progress, a chat's code helpers (the
      tools it starts to understand code, which come back when it needs them),
      apps no window shows, and the browser while no window shows the Screen. Each chat and worker
      says when it was last used. The main chat is never listed.
-   - **On screen now**: apps and the browser a window shows.
+   - **On screen now**: apps and the browser a window shows. Quitting one closes its windows,
+     since a window left open would start it again; opening the app again starts it.
+   - **In use**: a chat or worker mid-turn or waiting on a background task, a chat's tests and
+     checks, and the Screen or the browser while an agent is using it. Each row says what stopping
+     it would interrupt. These stop only with `stop --force`.
 
-   What is in use is not listed: a chat or worker mid-turn or waiting on a background task, a
-   chat's tests and checks, and the browser while an agent is using the Screen. Stopping one would
-   interrupt that work. A line starting `unknown:` means a group may be missing rows, not that it
-   is empty.
+   A line starting `unknown:` means a group may be missing rows, not that it is empty.
 
 2. **Offer the first group to the user.** In plain language: the workspace ran low on memory and
    something was paused (when that is what happened), how much is free, and each thing in the
@@ -48,24 +49,23 @@ others: `ps`, `top`, `free` and `/proc/meminfo` read several times wrong in a wo
    you in.
 
    Bring up the second group only when the first does not free enough, or the user asks, and say
-   that a stopped app's window stays open, and the app starts again as soon as that window
-   reloads.
+   that stopping one closes its window, which they can open again whenever they want it. Bring up
+   the third only when the first two do not free enough, and say for each what stopping it
+   interrupts: a chat's work so far is kept but the step it is on stops, a stopped test run
+   fails, and quitting the Screen ends the browser and everything else on it.
 
-3. **Stop only what they approve**, each by the KIND and NAME its row carries, the way the rest of
-   the workspace expects (`system/services/oom_priority/README.md`, "Workspace memory", says why
-   each goes this way):
+3. **Stop only what they approve**, each by the KIND and NAME its row carries:
 
-   - `chat`: `mngr stop <NAME>`. Its next message starts it again.
-   - `worker`: `uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py stop --name
-     <NAME>`, which stops the workers under it too and marks them stopped on purpose, so their
-     lead does not restart them.
-   - `code-helpers`: the Stop button on the chat's Code helpers row in the System Monitor app. The
-     chat starts them again when it needs them.
-   - `app`: `supervisorctl stop <NAME>`. Opening the app starts it again.
-   - `browser`: the Screen service's `POST /browsers/<NAME>/stop`, at the `screen` app's address
-     (`resolve_app_url("screen")` from `imbue.app_sdk.apps`). It keeps the browser's tabs.
+   ```bash
+   python3 system/services/oom_priority/bin/workspace_memory.py stop <KIND> <NAME>
+   python3 system/services/oom_priority/bin/workspace_memory.py stop --force <KIND> <NAME>   # an "In use" row the user approved interrupting
+   ```
 
-   Then read what is free now, and tell them:
+   It stops each kind the way the rest of the workspace expects (a worker with the workers under
+   it, marked as stopped on purpose so it is not restarted; an app by quitting it; the browser with
+   its tabs kept), and refuses, with the reason, anything the list does not offer. Something that
+   came into use since you listed it is refused too, with what it is doing now: ask the user again
+   before you force it. Then read what is free now, and tell them:
 
    ```bash
    python3 system/services/oom_priority/bin/workspace_memory.py free

@@ -2,7 +2,7 @@
 ``priority`` band name, keyed by the supervisord program that runs it (the
 memory backstop), an app's ``url`` (the workspace memory command, which
 finds the browser service there), and which apps the workspace may stop to
-free memory (the memory command's listing).
+free memory (the memory command, ``stopping``, and the System Monitor's Quit).
 
 ``data/.state/apps.toml`` is written by ``system/scripts/forward_port.py``,
 which copies ``priority`` and ``program`` from the app's manifest
@@ -113,13 +113,17 @@ def is_stoppable_app(app: Mapping[str, Any], apps: Sequence[Mapping[str, Any]]) 
     workspace may stop at all: an app with a program, not critical (the shell, the chat and the
     terminal are what the workspace is reached and talked to through), and not sharing a critical
     app's program, since stopping that program would take the critical app down with it. An internal
-    app the user cannot open is left out as well, and so is the Screen: stopping it ends the browser
-    and everything else running on the Screen."""
+    app the user cannot open is left out as well."""
     program = app.get("program")
     if not isinstance(program, str) or not program:
         return False
-    if app.get("critical") or app.get("internal") or app.get("name") == SCREEN_APP_NAME:
+    if app.get("critical") or app.get("internal"):
         return False
     return not any(
         other.get("critical") and other.get("program") == program for other in apps
     )
+
+
+def stoppable_programs(apps: Sequence[Mapping[str, Any]]) -> set[str]:
+    """The programs of every app ``is_stoppable_app`` allows."""
+    return {str(app["program"]) for app in apps if is_stoppable_app(app, apps)}
