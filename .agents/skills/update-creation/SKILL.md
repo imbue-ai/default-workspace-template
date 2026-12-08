@@ -9,8 +9,9 @@ metadata:
 
 This is the **change** lead of the creation lifecycle. The creation already
 exists; you dispatch a harden worker to harden the change in the background,
-answer it, merge, go live, and tell the user what changed. There is one flow with a **design-gate
-toggle** keyed on whether the change is already committed.
+answer it, merge, go live, and tell the user what changed. There is one flow
+with a **design-gate toggle** keyed on whether the change is already
+committed.
 
 Standing instructions:
 

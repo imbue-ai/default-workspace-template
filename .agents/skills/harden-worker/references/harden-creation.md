@@ -48,8 +48,9 @@ procedure and the task-file frontmatter schema: you write the body to a file
 and the launcher's `report` subcommand delivers it. Stop with a `gate` report
 only where your operation reference names one, or where that file's rule for a
 `question` applies: every other decision is yours to make and to name in your
-`done` report. End the pass with a terminal `done` or `stuck` status. The operation reference names the exact gate and status values
-its operation uses, and `question` is available on top of them on every pass.
+`done` report. End the pass with a terminal `done` or `stuck` status. The
+operation reference names the exact gate and status values its operation
+uses, and `question` is available on top of them on every pass.
 
 ## Parallelism & Sequencing
 
