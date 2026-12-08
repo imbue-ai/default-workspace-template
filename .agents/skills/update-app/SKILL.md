@@ -100,22 +100,24 @@ window keeps showing the old page until it is refreshed. The live change loop
 
 ## Step 1: Size the change
 
-- **Larger scope**: a change that is costly to redo if its shape is wrong. A
-  redesign, a new page, a meaningful shift in look and feel, a new user-facing
-  capability, a change that touches the user's data. Run the mock-confirm
-  loop `build-app` used to create the app: put a cheap, throwaway **preview**
-  of the proposed change in front of the user, loop until they **explicitly
-  confirm** the shape, and only then build it for real. Never build heavy
-  against an unconfirmed shape.
+- **Larger scope**: a meaningful shift in look and feel; a change costly to
+  redo if its shape is wrong (a redesign, a new page, a change that touches
+  the user's data); or an interaction whose look and behaviour are worth
+  trying before it is built. Put a cheap, throwaway **preview** of the change
+  in front of the user and end the turn. Before you act on their reaction,
+  read `.agents/shared/references/apps/after-a-sketch.md`: the first preview
+  waits, and after it you apply the change for real unless the reaction is
+  one of its three exceptions.
 - **Contained**: everything else, which for an ordinary app is most changes. A
-  bug fix, a copy tweak, a new field, a backend logic fix, a config or
-  `command` change, a restart. No preview: if the change *works*, a taste
-  mismatch is cheap to fix next round, so it goes live and iterates. Go
+  bug fix, a copy tweak, a new field, a new capability, a backend logic fix, a
+  config or `command` change, a restart. No preview: if the change *works*, a
+  taste mismatch is cheap to fix next round, so it goes live and iterates. Go
   straight to step 2.
 
-When in doubt, a change that alters what the user *sees or perceives* is larger
-scope, and one that only alters behaviour behind an unchanged surface is
-contained.
+When in doubt, ask whether the user objecting would throw away a lot of work:
+only then is it larger scope. Before you ask the user anything ahead of a
+change, read `.agents/shared/references/stopping-for-the-user.md`, which names
+the only reasons to.
 
 The preview takes whichever form is cheaper and still convincing:
 
@@ -125,9 +127,8 @@ The preview takes whichever form is cheaper and still convincing:
   change that touches data). Read `references/verify-against-a-copy.md` ("A
   preview from a worktree") for its commands.
 
-A new page or capability added to an existing app is its own delivery with its
-own feedback gate: confirm and ship it on its own, not bundled with unrelated
-changes.
+A page or capability the user did not ask for in this request is offered, and
+built only on their yes, as its own delivery.
 
 ## Step 2: One editor at a time
 

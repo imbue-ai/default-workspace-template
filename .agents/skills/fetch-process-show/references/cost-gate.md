@@ -8,13 +8,12 @@ Measure its cost and runtime on the small sample and report an extrapolation to
 the full set before scaling ("classifying 5 items took 12s and cost $0.013 --
 extrapolated to 150 items, ~$0.40 and ~6 min"). Only scale after a thumbs-up.
 
-Apply this by default to any metered batch step, whether it comes up in the
-sample loop or later in a surface -- don't pre-judge whether it's "long enough"
+Apply this by default to any metered batch step, whether it comes up on the
+first fetch or later in a surface -- don't pre-judge whether it's "long enough"
 to need this.
 
-When the work later crystallizes into a pipeline, make sure the worker included
-this cost/time estimate in its Gate 1 outline **and surface that estimate to
-the user** -- a metered pipeline is a spend the user is signing up for, so a
-crystallize run with a metered AI step should generally *not* have an
-auto-approved Gate 1; escalate it for their approval rather than answering the
-gate yourself.
+When the work crystallizes into a pipeline, make sure the worker's outline
+carries this cost/time estimate **and surface that estimate to the user** -- a
+metered pipeline is a spend the user is signing up for, so the outline of a
+crystallize run with a metered AI step is the one you do *not* answer
+yourself: get their approval first.

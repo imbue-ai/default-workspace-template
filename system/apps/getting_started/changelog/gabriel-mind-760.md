@@ -1,0 +1,1 @@
+- The "Build a new app" tile starts its chat with "I want to build a new app. Help me work out what it should do and then build it for me", and its description no longer says "one stage at a time".
