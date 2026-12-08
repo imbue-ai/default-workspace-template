@@ -983,8 +983,9 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
     """A new workspace's first chat opens on its welcome's question with the start suggestions docked above the
     composer rather than over the transcript: one to a row, all as wide as the widest, each label starting where the
     composer's text does, which says "Or something else..." and has the keyboard. They rise from the bottom one at a
-    time, and not at all under reduced motion. ArrowUp reaches the one nearest the composer, Escape lets it go, and
-    Enter sends the one reached, which takes the docked pills away."""
+    time, and not at all under reduced motion. ArrowUp reaches the one nearest the composer and a screen reader hears
+    which, Escape or leaving the composer lets it go, and Enter sends the one reached, which takes the docked pills
+    away."""
     with running_workspace(tmp_path) as server:
         manager = server.chat_state.agent_manager
         main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
@@ -1038,8 +1039,19 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
         page.screenshot(path=str(tmp_path / "2-opening-reached.png"))
         chat.locator(".app-footer").screenshot(path=str(tmp_path / "2-opening-reached-footer.png"))
 
+        expect(chat.locator(".opening-suggestions [aria-live='polite']")).to_have_text(
+            f"{_START_LABELS[1]}, suggestion 2 of 3"
+        )
+
         textarea.press("Escape")
         expect(chat.locator(".opening-suggestions [data-reached]")).to_have_count(0)
+        expect(chat.locator(".opening-suggestions [aria-live='polite']")).to_have_text("")
+
+        textarea.press("ArrowUp")
+        expect(pills.nth(2)).to_have_attribute("data-reached", "true")
+        textarea.blur()
+        expect(chat.locator(".opening-suggestions [data-reached]")).to_have_count(0)
+        textarea.focus()
 
         textarea.press("ArrowUp")
         textarea.press("Enter")
