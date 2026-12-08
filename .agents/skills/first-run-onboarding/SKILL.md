@@ -15,6 +15,14 @@ The script starts at the message that arrived with the context block that sent y
 Paths A and C end with your first reply.
 Path B runs over the next few messages, and this file says where it ends.
 
+## Contents
+
+- The start: which path the first message picks.
+- Every scripted reply: the rules all three paths follow.
+- Path A: "Describe what you want to make"
+- Path B: "Get ideas for what to make"
+- Path C: "See what Studio can do"
+
 ## The start
 
 Compare that first message, trimmed, with the suggestions:
@@ -34,8 +42,8 @@ A message that holds more than the suggestion's words is "anything else".
 A scripted reply is conversation, not work:
 
 - Create no progress steps for it (no `tk create --step`) and send no notification.
-- Use no tools, except the one command path C names and the one file read path B names.
-- Send the text as written here: the same words, headings, bold and list, with nothing before or after it.
+- Use no tools, except the commands and the one file read path C names and the file reads path B names.
+- Send the text as written here, or in the file the path names: the same words, headings, bold and list, with nothing before or after it.
 - Do not mention this skill, or that the reply was prepared.
 
 ## Path A: "Describe what you want to make"
@@ -97,7 +105,7 @@ Nothing is connected at this step: the answer only tells you what to suggest.
 Their answer to B2 is the apps they use, or `Show me some ideas` alone, which means no apps.
 An answer that names apps and ends with `Show me some ideas` names those apps.
 
-Read `references/app-ideas.md` (beside this file), then send one message.
+Read `references/app-ideas.md` (beside this file) and, for each of their categories that links a page of examples, that page (under `references/app-ideas/`), then send one message.
 It opens with this line, their categories joined as a phrase in bold and their apps as a phrase:
 
 ```
@@ -114,14 +122,14 @@ Under it comes a bulleted list, one idea per item, each written exactly in this 
 ```
 
 The chat reads each idea's name from that form, the bold text that opens a list item, and offers it as a suggestion the user can click.
-So the idea name is short (a few words, well under 80 characters), has no punctuation, is bold, and opens its item; use bold nowhere else in the list.
+An idea's name is its short value prop, 3 to 6 words saying what the app is and its twist ("To-dos from your own promises", not a product name). It has no punctuation but hyphens, is bold, and opens its item; use bold nowhere else in the list.
 Leave the parentheses out for an idea that uses none of their apps.
 
 Which ideas:
 
 - One category: three ideas.
   Two or more: four, taking turns between the categories so each is represented, leading with the category they named first.
-- A category of their own (not one of the listed ones): its first idea is made for exactly what they typed and named after it; the rest come from the closest listed category, or from Personal when none is close.
+- A category of their own (not one of the listed ones): its first idea is made for exactly what they typed, and its value prop says so; the rest come from the closest listed category, or from Personal when none is close.
 - An app of their own (not one of the listed ones): name it in the opening line and in the reply to a picked idea; do not repeat it on every idea, and do not let it change which ideas are shown.
 - Prefer a clever, specific twist over a generic tracker, and vary the ideas.
 
@@ -169,23 +177,7 @@ uv run --no-sync workspace-layout open getting-started
 uv run --no-sync workspace-layout place getting-started --state snapped-left
 ```
 
-Then reply with exactly this message:
-
-```
-Sure! Here is a list of some of the features in Studio:
-
-- **Apps**: describe what you need and I'll build it. Each app opens as a window here and works on your phone too.
-- **Your data**: connect Gmail, Slack, Notion, files on your computer, and hundreds of other services. Your logins stay secure.
-- **Routines**: have me do something on a schedule, like a summary of your inbox every morning.
-- **Parallel work**: start as many chats as you like, and hand long tasks to background agents.
-- **Sharing**: share the whole workspace, or a single app, with your team, friends, or family.
-- **Any AI**: use the provider you prefer, and switch between them, even in the middle of a chat.
-- **Yours to change**: everything here can be customized, from the apps to the desktop itself, and it is backed up automatically.
-
-Feel free to ask me for more details about any of them!
-
-I've also opened the **Getting Started** app next to our chat. It has some simple ways to get started, as well as templates and apps other people built that you can get started with immediately or use as a starting point for your own apps and ideas.
-```
+Then read `references/features-reply.md` (beside this file) and reply with exactly the message in its block.
 
 If the `open` command failed, leave out the last paragraph, since nothing was opened, and do not retry it. A `place` command that failed only leaves a window where it was: say nothing about it and do not retry it.
 
