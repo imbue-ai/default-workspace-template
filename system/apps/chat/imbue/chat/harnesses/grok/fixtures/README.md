@@ -3,7 +3,7 @@
 Each `.jsonl` file is the `events/grok/common_transcript/events.jsonl` that mngr's grok plugin wrote for
 one agent, which is the file `harnesses/grok/watcher.py` reads. They were recorded on 2026-12-08 from
 Grok Build 2.0.13 running against the stub model server in mngr's `imbue/mngr_grok/testing.py`, with mngr
-at the commit that adds tool results to grok's transcript (imbue-ai/mngr#3759). No real account ran a
+at the commit that adds tool results to grok's transcript (imbue-ai/mngr-internal#3759). No real account ran a
 turn, and every prompt is a stub trigger word with a few neutral words after it.
 
 | File | What the agent was sent |
