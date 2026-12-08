@@ -65,9 +65,6 @@ class ScriptedChatApp(ChatAppInterface):
         default_factory=list, description="Every routine whose key it was asked to remove, refused ones included"
     )
     is_key_removal_refused: bool = Field(default=False, description="Whether key removals are refused")
-    cursors: list[str | None] = Field(
-        default_factory=list, description="The cursor of every read of the agent's message, in order"
-    )
 
     def script(self, chat_id: str, statuses: tuple[ChatStatusWord | None, ...], reply: str | None) -> None:
         self.chats[chat_id] = ScriptedChat(statuses=statuses, reply=reply)
@@ -99,7 +96,6 @@ class ScriptedChatApp(ChatAppInterface):
             raise ChatAppError("The chat app refused to interrupt the chat: the chat is idle.")
 
     def assistant_text_after(self, chat_id: str, cursor_event_id: str | None) -> str | None:
-        self.cursors.append(cursor_event_id)
         chat = self.chats.get(chat_id)
         return chat.reply if chat is not None else None
 

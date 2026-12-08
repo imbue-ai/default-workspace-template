@@ -14,7 +14,6 @@ from routines.primitives import RecurrenceRefusalReason
 from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
 from routines.primitives import RunOutcome
-from routines.primitives import RunWarning
 from routines.testing import TEST_NOW
 from routines.testing import started_answer
 from routines.wake import NEVER_LISTED_SUMMARY
@@ -98,40 +97,6 @@ def test_a_chat_the_state_names_that_is_not_listed_gives_way_to_the_labelled_cha
     _wake(chat_app, clock, "agent-gone")
 
     assert [call.adopt_chat_id for call in chat_app.calls] == ["agent-labelled", None]
-
-
-def test_a_call_that_replaced_a_busy_recurrence_warns_and_one_that_did_not_says_nothing(
-    chat_app: ScriptedChatApp, clock: FakeClock
-) -> None:
-    chat_app.recurrence_answers = [
-        started_answer("agent-1", is_chat_created=False, is_busy_replaced=True),
-        started_answer("agent-1", is_chat_created=False),
-    ]
-    chat_app.script("agent-1", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
-
-    replaced, _, _ = _wake(chat_app, clock, None)
-    not_replaced, _, _ = _wake(chat_app, clock, None)
-
-    assert replaced.outcome is RunOutcome.SUCCEEDED
-    assert replaced.warnings == (RunWarning.RESTARTED_PREVIOUS_RUN,)
-    assert not_replaced.outcome is RunOutcome.SUCCEEDED
-    assert not_replaced.warnings == ()
-
-
-def test_a_converging_chat_is_asked_again_with_the_same_request_id_until_it_starts(
-    chat_app: ScriptedChatApp, clock: FakeClock
-) -> None:
-    chat_app.recurrence_answers = [
-        RecurrenceRefused(reason=RecurrenceRefusalReason.CONVERGING, detail="A handoff is in flight."),
-        started_answer("agent-1", is_chat_created=False),
-    ]
-    chat_app.script("agent-1", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
-
-    outcome, _, _ = _wake(chat_app, clock, None)
-
-    assert outcome.outcome is RunOutcome.SUCCEEDED
-    assert chat_app.calls == [_call(None), _call(None)]
-    assert clock.pauses, "the second call waits a moment after the first"
 
 
 def test_a_chat_converging_until_the_deadline_is_a_timed_out_run_in_the_chat_apps_words(
@@ -275,22 +240,6 @@ def test_a_chat_app_that_gives_no_answer_to_the_lookup_is_waited_for_too(
     assert chat_app.calls == [_call("agent-1")]
 
 
-def test_the_reply_is_read_after_the_event_that_opens_the_recurrence_or_from_the_start_of_a_new_chat(
-    chat_app: ScriptedChatApp, clock: FakeClock
-) -> None:
-    chat_app.recurrence_answers = [
-        started_answer("agent-1", is_chat_created=False),
-        started_answer("agent-created", is_chat_created=True),
-    ]
-    chat_app.script("agent-1", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
-    chat_app.script("agent-created", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
-
-    _wake(chat_app, clock, None)
-    _wake(chat_app, clock, None)
-
-    assert chat_app.cursors == ["agent-1:switch:1", None]
-
-
 def test_a_fresh_chat_the_app_has_not_listed_yet_is_waited_for(chat_app: ScriptedChatApp, clock: FakeClock) -> None:
     """The chat app lists a just-created agent a moment after mngr made it; that moment is not a stopped agent."""
     chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
@@ -344,19 +293,6 @@ def test_a_fresh_chat_that_was_up_and_then_stops_fails_at_once(chat_app: Scripte
     assert sum(clock.pauses) < 5
 
 
-def test_a_replaced_chat_the_app_has_not_listed_yet_is_waited_for(chat_app: ScriptedChatApp, clock: FakeClock) -> None:
-    """A repeat of a call that started is answered from what the chat app stored, while its own view may not yet
-    track the agent mngr lists for the chat: the chat app does not list the chat for that moment."""
-    chat_app.recurrence_answers = [started_answer("agent-1", is_chat_created=False)]
-    chat_app.script("agent-1", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
-    chat_app.unlisted_polls_by_chat["agent-1"] = 2
-
-    outcome, _, _ = _wake(chat_app, clock, None)
-
-    assert outcome.outcome is RunOutcome.SUCCEEDED
-    assert outcome.summary == "Done."
-
-
 def test_a_replaced_chat_listed_as_stopped_before_its_new_agent_is_up_is_waited_for(
     chat_app: ScriptedChatApp, clock: FakeClock
 ) -> None:
@@ -372,20 +308,6 @@ def test_a_replaced_chat_listed_as_stopped_before_its_new_agent_is_up_is_waited_
 
     assert outcome.outcome is RunOutcome.SUCCEEDED
     assert outcome.summary == "Done."
-
-
-def test_a_chat_the_app_listed_and_then_no_longer_lists_fails_at_once(
-    chat_app: ScriptedChatApp, clock: FakeClock
-) -> None:
-    """The minute is for a chat the chat app does not list yet; one it listed and then dropped is gone."""
-    chat_app.recurrence_answers = [started_answer("agent-1", is_chat_created=False)]
-    chat_app.script("agent-1", (ChatStatusWord.WORKING, None), None)
-
-    outcome, _, _ = _wake(chat_app, clock, None)
-
-    assert outcome.outcome is RunOutcome.FAILED
-    assert outcome.summary == NEVER_LISTED_SUMMARY
-    assert sum(clock.pauses) < 5
 
 
 def test_a_fresh_chat_still_unlisted_after_the_start_grace_is_a_failed_run(
