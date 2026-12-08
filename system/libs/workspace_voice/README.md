@@ -214,11 +214,10 @@ What the app keeps to, on its side:
   to load anything.
 - `minds:voice-closed` comes at most once for a connection, and never after the
   page's own close. Its reasons are `service_exited` (the app's engine process
-  ended or failed), `port_closed` (the far end of the connection closed),
-  `idle` (the connection carried nothing for 15 minutes) and `frame_reloaded`
-  (the workspace frame loaded a fresh document, and the chrome closed the
-  connections opened through it, one of which the page may have opened before
-  the frame's load).
+  ended or failed), `idle` (the connection carried nothing for 15 minutes) and
+  `frame_reloaded` (the workspace frame loaded a fresh document, and the chrome
+  closed the connections opened through it, one of which the page may have
+  opened before the frame's load).
 - Every describe and connect is answered, with a refusal where the app does not
   act on it.
 - `hello` is said at once on a new connection, and `hello` and `ready` name the

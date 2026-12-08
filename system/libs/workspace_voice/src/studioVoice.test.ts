@@ -267,7 +267,7 @@ describe("a port to an app's speech service", () => {
     connected.port.close?.();
     expect(connected.studio.connection().isClosedByPage).toBe(true);
     connected.studio.connection().say({ type: "ready", engineId: "moonshine-base" });
-    connected.studio.connection().close("port_closed");
+    connected.studio.connection().close("service_exited");
     expect(connected.heard).toEqual([]);
     expect(connected.errors).toEqual([]);
 
