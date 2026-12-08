@@ -151,25 +151,19 @@ def screen_state(
 
 
 class FakeOwnerRoutes(NamedTuple):
-    """The stand-in's base URL, the path of every POST it has answered, in order, and the documents it answers
-    GETs with, by path, which a test may change between requests."""
+    """The stand-in's base URL, and the documents it answers GETs with, by path, which a test may change between
+    requests."""
 
     url: str
-    asked: list[str]
     documents: dict[str, Any]
 
 
 @contextmanager
 def fake_owner_routes(
-    refusals: Mapping[str, tuple[int, dict[str, Any]]] | None = None,
     documents: Mapping[str, Any] | None = None,
 ) -> Generator[FakeOwnerRoutes, None, None]:
     """A stand-in for the chat app, the shell and the Screen service, served on a thread for the duration of
-    the block: it records the path of each POST and answers 200, or the status and JSON body ``refusals``
-    gives for that path, and answers a GET with the JSON ``documents`` holds for its path (query included),
-    else 404."""
-    asked: list[str] = []
-    answers = dict(refusals or {})
+    the block: it answers a GET with the JSON ``documents`` holds for its path (query included), else 404."""
     served = dict(documents or {})
 
     class _Handler(BaseHTTPRequestHandler):
@@ -180,10 +174,6 @@ def fake_owner_routes(
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
-
-        def do_POST(self) -> None:
-            asked.append(self.path)
-            self._answer(*answers.get(self.path, (200, {"ok": True})))
 
         def do_GET(self) -> None:
             if self.path in served:
@@ -200,7 +190,7 @@ def fake_owner_routes(
     )
     serving.start()
     try:
-        yield FakeOwnerRoutes(f"http://127.0.0.1:{server.server_port}", asked, served)
+        yield FakeOwnerRoutes(f"http://127.0.0.1:{server.server_port}", served)
     finally:
         server.shutdown()
         serving.join(timeout=5)
