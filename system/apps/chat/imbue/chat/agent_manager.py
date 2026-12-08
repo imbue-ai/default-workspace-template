@@ -4769,8 +4769,10 @@ class AgentManager:
         file watcher only fires when the harness rewrites its state file, so options arriving
         afterwards would otherwise sit unused until something unrelated moved.
 
-        Both calls are idempotent -- `ensure_live` is a no-op for the file harnesses, and the
-        recompute suppresses an unchanged broadcast -- so a settled agent costs nothing.
+        Both calls are idempotent -- `ensure_live` is a no-op for most file harnesses (antigravity's
+        only starts a background model-list fetch when its account's list is missing or lacks the
+        live model), and the recompute suppresses an unchanged broadcast -- so a settled agent costs
+        nothing.
         """
         with self._lock:
             tracked = list(self._activity_tracked_agents)
