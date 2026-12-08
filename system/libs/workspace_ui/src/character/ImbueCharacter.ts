@@ -3,9 +3,9 @@
  * imbue mark is drawn. The character is the motion.
  *
  * Unlike every other avatar design, this one is not a drawing the shell serves
- * as an image; it is a rig running in this page. That is the whole reason it
- * can be poked. The passive designs stay passive -- see `AvatarImage`, which
- * picks between the two.
+ * as an image; it is a rig running in the page that shows it. That is the
+ * whole reason it can be poked. The passive designs stay passive -- see the
+ * shell's `AvatarImage`, which picks between the two.
  *
  * Mithril renders this once. After that the rig's own loop owns the path and
  * the transforms, and a redraw only happens when something changes at human
@@ -16,12 +16,14 @@ import m from "mithril";
 import { type CharacterElements, driveCharacter, paintAtRest } from "./characterView";
 import { applyMood, type CharacterMood, hover, jump, posture, press, releasePress, unhover } from "./poses";
 import { type BlobRig, createBlobRig } from "./rig";
-import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
-import { CHARACTER_COLOR } from "./stillFrame";
+import { partAttrs } from "../themes/parts";
 
 /** The catalog id the workspace answers with this component instead of an image.
  *  Matches `LIVE_DESIGN_ID` in the shell's avatar package. */
 export const IMBUE_CHARACTER_DESIGN_ID = "imbue-character";
+
+/** The character's fill: imbue red. */
+export const CHARACTER_COLOR = "#F50D00";
 
 /** Rest radius in viewBox units. The viewBox is tight to the resting body;
  *  motion spills past it and the svg is set to let it. */

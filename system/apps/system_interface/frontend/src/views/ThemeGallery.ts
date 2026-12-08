@@ -34,7 +34,7 @@ import {
 import { avatarImageUrl } from "../model/api";
 import type { AppRecord } from "../model/records";
 import { chromeOf, resolveDesktopTheme, type ThemeCatalog, type ThemeRecord } from "../model/themes";
-import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "./character/ImbueCharacter";
+import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 import { appGlyph } from "./glyphs";
 import { TitleBar } from "./TitleBar";
 
