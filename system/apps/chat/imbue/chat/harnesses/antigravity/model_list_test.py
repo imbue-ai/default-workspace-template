@@ -188,10 +188,19 @@ def test_a_failed_fetch_keeps_the_previous_list(tmp_path: Path) -> None:
     assert model_list.options() == agy_model_list_to_options(kept)
 
 
-def _stub_agy_on_path(bin_dir: Path, log_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """An ``agy`` at the front of PATH that logs each call and answers like agy 1.5.8 does."""
+def _put_agy_on_path(bin_dir: Path, script: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Install ``script`` as the ``agy`` at the front of PATH."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    stub = bin_dir / "agy"
+    stub.write_text(script)
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+
+def _logging_agy_script(log_path: Path) -> str:
+    """An ``agy`` that logs each call to ``log_path`` and answers like agy 1.5.8 does."""
     flash_effort = _effort_output(True, "high", ["low", "medium", "high"])
-    script = f"""#!/bin/sh
+    return f"""#!/bin/sh
 printf '%s|%s|%s\\n' "$HOME" "$PWD" "$*" >> '{log_path}'
 case "$*" in
   *" models") printf 'Fetching available models...\\n' >&2; printf '%s' '{_MIXED_MODELS_OUTPUT}' ;;
@@ -199,11 +208,6 @@ case "$*" in
   *) echo 'error: invalid model selection' >&2; exit 1 ;;
 esac
 """
-    bin_dir.mkdir(parents=True, exist_ok=True)
-    stub = bin_dir / "agy"
-    stub.write_text(script)
-    stub.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
 
 
 def test_a_fetch_asks_the_agy_of_the_home_with_its_status_line_cleared(
@@ -215,7 +219,7 @@ def test_a_fetch_asks_the_agy_of_the_home_with_its_status_line_cleared(
     home_dir = tmp_path / "home"
     home_dir.mkdir()
     log_path = tmp_path / "agy_calls.log"
-    _stub_agy_on_path(tmp_path / "bin", log_path, monkeypatch)
+    _put_agy_on_path(tmp_path / "bin", _logging_agy_script(log_path), monkeypatch)
 
     snapshot = fetch_agy_model_list(home_dir)
 
@@ -237,12 +241,9 @@ def test_a_fetch_asks_the_agy_of_the_home_with_its_status_line_cleared(
 
 
 def test_a_signed_out_agy_fails_the_fetch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    stub = bin_dir / "agy"
-    stub.write_text("#!/bin/sh\necho 'Please sign in to use Antigravity CLI.' >&2\nexit 1\n")
-    stub.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    _put_agy_on_path(
+        tmp_path / "bin", "#!/bin/sh\necho 'Please sign in to use Antigravity CLI.' >&2\nexit 1\n", monkeypatch
+    )
 
     with pytest.raises(AgyModelListError, match="Please sign in"):
         fetch_agy_model_list(tmp_path)
