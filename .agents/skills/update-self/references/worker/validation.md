@@ -53,14 +53,27 @@ it.
 
 **Runs on every pass, once the venv is synced** (the skill-exemption block of
 the worker guide's Step 4b syncs it): a change to what is generated for an
-app touches neither a manifest nor a lockfile. Each command prints one JSON
-line whose `result` says what happened.
+app touches neither a manifest nor a lockfile. Each `app-install` command
+prints one JSON line whose `result` says what happened.
 
-1. A directory under `system/apps/` that holds an `app.toml`, has no
-   `system/config/apps/<name>.toml`, and is absent from the target template's
-   tree (`git cat-file -e "$TARGET_REF:system/apps/<package>/app.toml"`
-   fails) is converted first: `worker/older-workspaces.md` ("Apps from
-   before app records").
+**Every app the workspace built has a record when the update lands.** An app
+from before records runs from a hand-written program file the template no
+longer maintains, so converting it is part of the update, never a follow-up.
+
+First build the frontends in your worktree: `cd system && npm ci && npm run
+build`. An app's own tests can read the shell's built bundle, and `verify`
+(item 4) fails every such app without it.
+
+1. List the apps that have no record:
+
+   ```bash
+   uv run --no-sync pytest -q -p no:cacheprovider --no-cov \
+       system/test_app_manifests.py::test_every_app_the_workspace_built_has_a_record
+   ```
+
+   Its failure names each one, by its directory under `system/apps/`. Convert
+   each as `worker/older-workspaces.md` ("Apps from before app records")
+   says, then run it again: it passes once every app has a record.
 2. `uv run --no-sync app-install regenerate`, so a change this template made
    to what is generated reaches every app; commit any file it lists under
    `changed_paths` (`update-self: regenerate the apps' program files`).
@@ -74,21 +87,23 @@ line whose `result` says what happened.
    <target>`, with the version this update brings in
    (`minds-v<major>.<minor>.<patch>`). It runs the app's own checks and, on
    `verified`, writes that version to the app's record and commits it.
-   `tests_failed` wrote nothing.
+   `tests_failed` wrote nothing, and its `detail` ends with the failing
+   tests.
 
 An app these commits changed gets the suites below and its isolated boot as
 any converted package does.
 
-An `unconverted`, a `collision`, an `inconsistent` in an app's own files, a
-`tests_failed`, any other failure of these steps, and a failure in the suites
+An app you cannot convert holds the update: it is a customization the update
+cannot keep, the `question` gate of the worker guide's Step 6. A `collision`, an `inconsistent` in an app's own files, a
+`tests_failed`, any other failure of items 2 to 4, and a failure in the suites
 of an app they changed are that app's follow-up, never a reason to hold the
-update. An app `migrate` or `regenerate` refused keeps running as it was; one
-whose `verify` or suites failed lands on the files these steps committed.
-Report each under the report's **App follow-ups** with the command's JSON
-line, and the lead dispatches a repair worker for the app once the update has
-landed. Do not run `app-install link`
-here. It moves the workspace's own branch and is refused in a worktree; the
-lead runs it after the apply (`after-the-apply.md`).
+update: one `regenerate` refused keeps running as it was, and one whose
+`verify` or suites failed lands on the files these steps committed. Report
+each under the report's **App follow-ups** with the command's JSON line, and
+the lead dispatches a repair worker for the app once the update has landed.
+Do not run `app-install link` here. It moves the workspace's own branch and is
+refused in a worktree; the lead runs it after the apply
+(`after-the-apply.md`).
 
 ## Suites, lint, ratchets
 

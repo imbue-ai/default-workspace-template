@@ -66,15 +66,44 @@ minds-v0.5.1, and a fleet check).
 
 ## Apps from before app records
 
-An app the workspace's agent built before apps had records (the test is item
-1 of `worker/validation.md`, "The workspace's apps") is converted with `uv
-run --no-sync app-install migrate <package>`, after its `--dry-run`, whose
-output goes in your report. `migrated` moved the app's routines into its
-directory and wrote its record, which lists what the app's manifest named
-under `[[references]]`, skills included; commit what it changed
-(`update-self: convert the <name> app`). `unconverted` changed nothing and
-lists why under `problems`: that app's follow-up, reported as
-`worker/validation.md` says.
+Each app item 1 of `worker/validation.md` ("The workspace's apps") names is
+converted in your branch, and the update does not land until it is.
+
+**An app with no `app.toml`** predates manifests. Write one first, at
+`system/apps/<package>/app.toml`: the manifest the `build-app` skill writes
+when it wraps an existing server
+(`data/.tasks/update-self/skill-at-target/.agents/skills/build-app/references/wrap-existing-server.md`,
+"Write the manifest"). Its `name` is the one its program file registers it
+under (`--name`), its `icon` the file `--icon-file` names, its `program` the
+program file's, and its `priority` the band its `oom_tag_service.py` gives.
+Then convert it as below.
+
+**Convert it**, dry run first, whose output goes in your report:
+
+```bash
+uv run --no-sync app-install migrate <package> --dry-run
+uv run --no-sync app-install migrate <package>
+```
+
+`migrated` moved the app's routines into its directory, wrote its record
+(listing what the app's manifest named under `[[references]]`, skills
+included), and replaced its program file with the generated one; commit what
+it changed, the manifest you wrote included (`update-self: convert the <name>
+app`). Each of its `notes` is a supervisord setting the old file set that the
+generated one replaces: `autostart=false` on an app the user turned off, say,
+which now starts at boot. Name each under the report's **Customization
+survival**.
+
+`unconverted` changed nothing and lists why under `problems`. A program file
+that runs something its manifest does not say is brought in line by
+declaring it in the app's `app.toml`, never by editing the program file:
+`[run]` for its command, arguments and environment, `[[services]]` for a
+background program, `[[secrets]]` for a secret file it runs under
+(`data/.tasks/update-self/skill-at-target/.agents/shared/references/apps/manifest.md`,
+"How the app runs"). A `[run]` table replaces the default start, so one that
+carries an `env` also passes the port: `<PACKAGE_UPPER>_PORT = "{port:main}"`
+beside the variables the old file set. Then convert it again. An app you
+cannot bring in line holds the update, as `worker/validation.md` says.
 
 CLEANUP: remove this section and item 1 of `worker/validation.md`'s "The
 workspace's apps" once the floor reaches the first release whose pass

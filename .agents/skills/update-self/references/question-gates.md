@@ -83,6 +83,11 @@ one gate that reaches the user, and it ends the pass. A cosmetic shift (the
 widget moved but still works) is not a hold: it applies unattended and is
 named in the results message with an offer to restore.
 
+An app the worker could not convert to a record is one: the update lands
+only once every app the workspace built has one. The options to put to the
+user are what keeps the app (a person declaring how it runs, which the
+worker could not) and removing it (`app-install uninstall` keeps its data).
+
 ## A hold ends the pass with a decision
 
 Nothing waits for the user's answer holding a lease or a live worker, however
