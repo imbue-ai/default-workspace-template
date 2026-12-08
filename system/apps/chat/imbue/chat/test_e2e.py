@@ -951,6 +951,104 @@ def test_suggestion_pills_float_over_the_transcript_in_the_phone_layout_in_line_
         page.screenshot(path=str(tmp_path / "phone-pills-shown.png"))
 
 
+# Where the composer's text starts, and where each docked pill's label starts, in the chat page's coordinates.
+_COMPOSER_AND_PILL_TEXT_LEFTS_JS = """
+() => {
+  const textarea = document.querySelector('.message-input-textbox');
+  const style = getComputedStyle(textarea);
+  const composer = textarea.getBoundingClientRect().left + parseFloat(style.borderLeftWidth)
+    + parseFloat(style.paddingLeft);
+  const pills = [...document.querySelectorAll('.opening-suggestions .suggestion-pill')].map((pill) => {
+    const range = document.createRange();
+    range.selectNodeContents(pill);
+    return range.getBoundingClientRect().left;
+  });
+  return { composer, pills };
+}
+"""
+
+# How each docked pill rises in: its animation's name, delay and duration, in the order the pills are drawn.
+_OPENING_PILL_ANIMATIONS_JS = """
+() => [...document.querySelectorAll('.opening-suggestions .suggestion-pill')].map((pill) => {
+  const style = getComputedStyle(pill);
+  return [style.animationName, style.animationDelay, style.animationDuration];
+})
+"""
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_and_the_keys_walk_them(
+    tmp_path: Path, page: Page
+) -> None:
+    """A new workspace's first chat opens on its welcome's question with the start suggestions docked above the
+    composer rather than over the transcript: one to a row, all as wide as the widest, each label starting where the
+    composer's text does, which says "Or something else..." and has the keyboard. They rise from the bottom one at a
+    time, and not at all under reduced motion. ArrowUp reaches the one nearest the composer, Escape lets it go, and
+    Enter sends the one reached, which takes the docked pills away."""
+    with running_workspace(tmp_path) as server:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        finish_provider_step(manager.chat_files_root)
+        _land(page, server, "?" + urllib.parse.urlencode({"open": f"{CHAT_APP_NAME}:{chat_root_path(main_chat_id)}"}))
+        chat = _chat(page, main_chat_id)
+        frame = _chat_frame(page, main_chat_id)
+
+        pills = chat.locator(".app-footer .opening-suggestions .suggestion-pill")
+        expect(pills).to_have_text(_START_LABELS, timeout=45000)
+        expect(chat.locator(".message-assistant").last).to_contain_text("How do you want to start?")
+        expect(chat.locator(".message-assistant").last).to_be_in_viewport()
+        expect(chat.locator(".suggestion-layer .suggestion-pill")).to_have_count(0)
+        expect(chat.locator(".chat-suggestions .suggestion-line")).to_have_count(0)
+        textarea = chat.locator(".message-input-textbox")
+        expect(textarea).to_have_attribute("placeholder", "Or something else...")
+        expect(textarea).to_be_focused()
+
+        assert frame.evaluate(_OPENING_PILL_ANIMATIONS_JS) == [
+            ["opening-pill-rise", "0.67s", "0.22s"],
+            ["opening-pill-rise", "0.56s", "0.22s"],
+            ["opening-pill-rise", "0.45s", "0.22s"],
+        ]
+        frame.wait_for_function(
+            "() => document.querySelector('.opening-suggestions').getAnimations({ subtree: true }).length === 0",
+            timeout=5000,
+        )
+        boxes = [_box(pills.nth(index)) for index in range(pills.count())]
+        for upper, lower in zip(boxes, boxes[1:], strict=False):
+            assert lower["top"] >= upper["bottom"], "each pill has a row of its own"
+        assert max(box["right"] - box["left"] for box in boxes) - min(box["right"] - box["left"] for box in boxes) < 1
+        assert boxes[-1]["bottom"] <= _box(chat.locator(".message-input-box"))["top"]
+        lefts = frame.evaluate(_COMPOSER_AND_PILL_TEXT_LEFTS_JS)
+        for pill_left in lefts["pills"]:
+            assert abs(pill_left - lefts["composer"]) <= 1, "a pill's label starts where the composer's text does"
+        page.screenshot(path=str(tmp_path / "1-opening-docked.png"))
+
+        page.emulate_media(reduced_motion="reduce")
+        assert [animation[0] for animation in frame.evaluate(_OPENING_PILL_ANIMATIONS_JS)] == ["none"] * 3
+
+        textarea.press("ArrowUp")
+        expect(pills.nth(2)).to_have_attribute("data-reached", "true")
+        textarea.press("ArrowUp")
+        expect(pills.nth(1)).to_have_attribute("data-reached", "true")
+        expect(pills.nth(2)).not_to_have_attribute("data-reached", "true")
+        expect(textarea).to_be_focused()
+        assert pills.nth(1).evaluate("e => getComputedStyle(e).borderTopStyle") == "solid"
+        page.screenshot(path=str(tmp_path / "2-opening-reached.png"))
+        chat.locator(".app-footer").screenshot(path=str(tmp_path / "2-opening-reached-footer.png"))
+
+        textarea.press("Escape")
+        expect(chat.locator(".opening-suggestions [data-reached]")).to_have_count(0)
+
+        textarea.press("ArrowUp")
+        textarea.press("Enter")
+
+        expect(chat.locator(".opening-suggestions")).to_have_count(0, timeout=15000)
+        sent = chat.locator(".held-send, .pending-message, .message-user", has_text=_START_LABELS[2])
+        expect(sent.first).to_be_visible(timeout=15000)
+        expect(textarea).to_have_value("")
+        expect(textarea).not_to_have_attribute("placeholder", "Or something else...")
+        page.screenshot(path=str(tmp_path / "3-opening-picked.png"))
+
+
 @pytest.mark.timeout(90, func_only=False)
 def test_a_picker_in_the_agents_reply_toggles_its_labels_in_the_draft_and_points_at_send_once(
     e2e_server: RunningWorkspace, page: Page, tmp_path: Path
