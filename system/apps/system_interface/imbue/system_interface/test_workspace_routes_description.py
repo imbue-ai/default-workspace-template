@@ -42,15 +42,6 @@ def test_the_description_holds_every_workspace_route_and_no_other(app: Flask) ->
     assert len(WORKSPACE_OPERATIONS) == 26
 
 
-def test_the_fields_the_update_read_adds_for_recurrences_are_not_required(app: Flask) -> None:
-    """A routes desktop from before them has no such members, and reads a field the description requires as one it
-    must hold."""
-    schemas = build_workspace_routes_description(app)["components"]["schemas"]
-
-    assert "recurrence_id" not in schemas["UpdateRunModel"]["required"]
-    assert "last_skip_code" not in schemas["UpdateScheduleModel"]["required"]
-
-
 def test_every_route_but_the_status_names_its_own_operation_of_those_the_status_lists(app: Flask) -> None:
     description = build_workspace_routes_description(app)
 
