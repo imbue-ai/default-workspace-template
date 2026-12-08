@@ -6,4 +6,4 @@ A sign-in in flight ends with the page it was started from: a page that closes, 
 
 A chat whose first turn ends inside its agent's create, as one on a refused credential does, reads idle once the create returns instead of working until its agent next changes state.
 
-A grok chat gets suggested replies and a generated name: the chat app asks `grok -p`, with no tools and for one turn, on the chat's account and its default model, from a grok home that holds a copy of the account's config and goes with the call.
+A grok chat gets suggested replies and a generated name: the chat app asks `grok -p`, with no tools and for one turn, on the chat's account and its default model.

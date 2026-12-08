@@ -28,7 +28,6 @@ logger = _loguru_logger
 
 # The MCP tools grok keeps beside a `--tools` list: allowing one of them and removing all of them leaves no tool.
 _MCP_META_TOOL_NAMES: Final = ("CallMcpTool", "GetMcpTools", "ListMcpResources", "FetchMcpResource")
-# The stop reason of a finished answer; a refused or token-limit turn reports subtype "success" too.
 _END_TURN_STOP_REASON: Final = "end_turn"
 _SLOW_WARNING_SECONDS: Final = 15.0
 
@@ -93,11 +92,7 @@ def parse_grok_print_result(stdout: str) -> str:
 
 
 class GrokOneShotCompletion(OneShotCompletion):
-    """Runs ``grok -p`` from an empty directory, on a grok home that holds a copy of the account's config and goes
-    with the call, session and all.
-
-    Every tier runs on the account's default model, the one its chats run on, at that model's own reasoning effort.
-    """
+    """Every tier runs on the account's default model, at that model's own reasoning effort."""
 
     def complete(
         self,

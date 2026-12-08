@@ -112,6 +112,10 @@ def test_parse_grok_print_result_returns_the_answer_text() -> None:
         json.dumps(
             {"stopReason": "max_tokens", "type": "result", "subtype": "success", "is_error": False, "result": "Rome"}
         ),
+        # A run grok marks an error, whatever its stop reason.
+        json.dumps(
+            {"stopReason": "end_turn", "type": "result", "subtype": "error", "is_error": True, "result": "Rome"}
+        ),
         json.dumps({"stopReason": "end_turn", "type": "result", "subtype": "success", "is_error": False}),
     ],
 )
