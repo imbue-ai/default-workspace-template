@@ -567,7 +567,7 @@ function badgesSection(): CatalogSection {
     title: "Badges",
     desc: [
       code("badgeClass(tone, { mono })"),
-      " on a span: a small label chip, caption text at 12/14, radius sm, on its tone's subtle pair with no edge. " +
+      " on a span: a small label chip, caption text at 13/16, radius sm, on its tone's subtle pair with no edge. " +
         "Mono for an id-like label.",
     ],
     body: () => [

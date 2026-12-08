@@ -144,7 +144,7 @@
 }
 
 /* Type roles: face, size, line height and weight together (the role's tokens, in Tailwind's shape); colour is
- * separate (text-content, ...). type-caption-tight is the caption at 12/14, for badges. */
+ * separate (text-content, ...). type-caption-tight is the caption at 13/16, for badges. */
 @utility type-display {
   font-family: var(--font-sans);
   font-size: var(--text-display);

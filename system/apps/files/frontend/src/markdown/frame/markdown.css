@@ -17,7 +17,7 @@ body {
   line-height: round(calc(var(--leading) * 1em), 1px);
 }
 
-/* body: 14/20 */
+/* body: 15/21 */
 html {
   color: var(--color-content);
   font-family: var(--font-sans);
@@ -53,7 +53,7 @@ details {
   margin: 0 0 16px;
 }
 
-/* display (24/29), heading (20/24), and title (14/17) for every smaller heading, all bold. */
+/* display (24/29), heading (20/24), and title (15/18) for every smaller heading, all bold. */
 h1,
 h2,
 h3,
@@ -203,7 +203,7 @@ img {
   box-sizing: content-box;
 }
 
-/* A picture the page did not hand over: its description, and why it isn't shown (caption, 12/17). */
+/* A picture the page did not hand over: its description, and why it isn't shown (caption, 13/18). */
 .markdown-picture-refused {
   display: inline-block;
   padding: 2px 8px;

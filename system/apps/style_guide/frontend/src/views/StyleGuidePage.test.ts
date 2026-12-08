@@ -147,13 +147,13 @@ describe("StyleGuidePage", () => {
     expect(TYPE_ROLES.map((role) => [role.utility, role.spec])).toEqual([
       ["type-display", "24/29 bold"],
       ["type-heading", "20/24 bold"],
-      ["type-title", "14/17 bold"],
-      ["type-label", "14/17 medium"],
-      ["type-body", "14/20 regular"],
-      ["type-control", "mono 13/16 medium"],
-      ["type-caption", "12/17 regular"],
-      ["type-caption-tight", "12/14 regular"],
-      ["type-micro", "10/12 regular"],
+      ["type-title", "15/18 bold"],
+      ["type-label", "15/18 medium"],
+      ["type-body", "15/21 regular"],
+      ["type-control", "mono 14/17 medium"],
+      ["type-caption", "13/18 regular"],
+      ["type-caption-tight", "13/16 regular"],
+      ["type-micro", "11/13 regular"],
     ]);
     for (const role of TYPE_ROLES) {
       const sample = root.querySelector(`#role-${role.utility}`);

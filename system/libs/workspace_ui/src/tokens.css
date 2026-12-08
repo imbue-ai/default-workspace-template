@@ -241,26 +241,26 @@
   --text-heading: 20px;
   --text-heading--line-height: 24px;
   --text-heading--font-weight: var(--font-weight-bold);
-  --text-title: 14px;
-  --text-title--line-height: 17px;
+  --text-title: 15px;
+  --text-title--line-height: 18px;
   --text-title--font-weight: var(--font-weight-bold);
-  --text-label: 14px;
-  --text-label--line-height: 17px;
+  --text-label: 15px;
+  --text-label--line-height: 18px;
   --text-label--font-weight: var(--font-weight-medium);
-  --text-body: 14px;
-  --text-body--line-height: 20px;
+  --text-body: 15px;
+  --text-body--line-height: 21px;
   --text-body--font-weight: var(--font-weight-regular);
-  --text-control: 13px;
-  --text-control--line-height: 16px;
+  --text-control: 14px;
+  --text-control--line-height: 17px;
   --text-control--font-weight: var(--font-weight-medium);
-  --text-caption: 12px;
-  --text-caption--line-height: 17px;
+  --text-caption: 13px;
+  --text-caption--line-height: 18px;
   --text-caption--font-weight: var(--font-weight-regular);
-  --text-micro: 10px;
-  --text-micro--line-height: 12px;
+  --text-micro: 11px;
+  --text-micro--line-height: 13px;
   --text-micro--font-weight: var(--font-weight-regular);
-  --text-caption-tight: 12px;
-  --text-caption-tight--line-height: 14px;
+  --text-caption-tight: 13px;
+  --text-caption-tight--line-height: 16px;
   --text-caption-tight--font-weight: var(--font-weight-regular); /* badges */
 
   /* ---- Spacing: any value on the 4px grid, or a half-step (2px) where alignment needs it ------------- */

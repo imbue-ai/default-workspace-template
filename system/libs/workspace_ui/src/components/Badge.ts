@@ -1,5 +1,5 @@
 /* Badge.
- * One small label chip (docs/system/design-system.md): caption text at 12/14, radius sm, 18 tall, on its tone's
+ * One small label chip (docs/system/design-system.md): caption text at 13/16, radius sm, 18 tall, on its tone's
  * subtle pair with no edge. Four tones; mono for id-like labels (a model id, an agent type).
  *
  * A class builder, not a component, on purpose: badge call sites are static <span>s with no states or behavior.
