@@ -66,8 +66,8 @@ class FrameKind(StrEnum):
 
     # A proposed change to an app the user already has (update-app's previews).
     CHANGE = "change"
-    # A new app's look-and-feel mock (build-app), up until the app is really hooked
-    # up to its data: hard-coded content or a sample, with some of it not working yet.
+    # A new app's UI sketch (build-app): made-up content or a sample, up until the user
+    # confirms its look and feel.
     MOCK = "mock"
 
 
