@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import { HttpError } from "@imbue/workspace-ui/src/models/http";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { windowRecord } from "../testing/records";
+import { LaunchNotTakenError, launch } from "./api";
+import type { LaunchRequest } from "./api";
+
+const REQUEST: LaunchRequest = {
+  app: "chat",
+  launch: "main",
+  params: { message: "hello there" },
+  clientId: "client-1",
+  target: { kind: "new" },
+  isMinimized: false,
+};
+
+function answerLaunch(status: number, body: unknown): ReturnType<typeof vi.fn> {
+  const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify(body), { status })));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+/** The error a launch the shell answered with ``status`` and ``detail`` throws. */
+async function launchFailure(status: number, detail: string | null): Promise<unknown> {
+  answerLaunch(status, detail === null ? "<html>Bad Gateway</html>" : { detail });
+  return launch("home", REQUEST).catch((error: unknown) => error);
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("launch", () => {
+  it("posts the launch to the desktop's route and answers the window showing its page", async () => {
+    const window = windowRecord("win-9", "chat", "/?chat=agent-1");
+    const fetchMock = answerLaunch(201, { window, path: "/?chat=agent-1", is_new: true });
+    expect(await launch("home", REQUEST)).toEqual({ window, path: "/?chat=agent-1", isNew: true });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/desktops/home/launch");
+    expect(JSON.parse(init.body as string)).toEqual({
+      app: "chat",
+      launch: "main",
+      params: { message: "hello there" },
+      client_id: "client-1",
+      target: { kind: "new" },
+      minimized: false,
+    });
+  });
+
+  it("says no app took a launch that got no answer at all", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    const failure = await launch("home", REQUEST).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(LaunchNotTakenError);
+    expect((failure as Error).message).toBe("Failed to fetch");
+  });
+
+  it.each([502, 503, 504])("says no app took a launch a gateway answered %i for, with no detail", async (status) => {
+    expect(await launchFailure(status, null)).toBeInstanceOf(LaunchNotTakenError);
+  });
+
+  // The details as shell/launches.py and shell/state.py write them.
+  it.each([
+    "chat could not be reached for the launch: [Errno 111] Connection refused",
+    "chat is stopped and could not be brought up for the launch",
+    "chat answered the launch with 503 instead of a page path",
+  ])("says no app took a launch the shell answered 502 '%s'", async (detail) => {
+    const failure = await launchFailure(502, detail);
+    expect(failure).toBeInstanceOf(LaunchNotTakenError);
+    expect((failure as Error).message).toBe(detail);
+  });
+
+  it.each([
+    "chat could not be reached for the launch: timed out",
+    "chat could not be reached for the launch: [Errno 104] Connection reset by peer",
+    "chat answered the launch with 500 instead of a page path",
+    "chat answered the launch with no page path",
+    "chat answered the launch with 404 and no refusal detail",
+  ])("leaves in doubt a launch the shell answered 502 '%s', which its app may have acted on", async (detail) => {
+    const failure = await launchFailure(502, detail);
+    expect(failure).toBeInstanceOf(HttpError);
+    expect((failure as Error).message).toBe(detail);
+  });
+
+  it("passes on a refusal and an error of the shell's own as they are", async () => {
+    expect(await launchFailure(400, "chat refused the launch: no such chat")).toBeInstanceOf(HttpError);
+    expect(await launchFailure(404, "Desktop 'home' not found")).toBeInstanceOf(HttpError);
+    expect(await launchFailure(500, null)).toBeInstanceOf(HttpError);
+  });
+});

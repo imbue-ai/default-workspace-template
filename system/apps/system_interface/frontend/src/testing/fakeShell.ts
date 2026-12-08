@@ -88,6 +88,10 @@ export class FakeDesktopApi implements DesktopApi {
   refusal: string | null = null;
   /** The page a POST launch path answers (as the app would); a GET launch path's page is built from its path. */
   postLaunchAnswer = "/launched";
+  /** What the next launches throw instead of answering, first in first out. */
+  readonly launchFailures: Error[] = [];
+  /** While set, a launch is recorded at once but answers (or throws) only once this settles. */
+  launchGate: Promise<void> | null = null;
   /** While set, the inventory, the client records, a layout, and the avatar and theme catalogs answer only once
    *  this settles: a test holds those reads open. */
   readGate: Promise<void> | null = null;
@@ -365,7 +369,10 @@ export class FakeDesktopApi implements DesktopApi {
       `launch:${desktopId}:${request.app}:${request.launch}:${JSON.stringify(request.params)}:${targetSpelling}` +
         (request.isMinimized ? ":minimized" : ""),
     );
+    if (this.launchGate !== null) await this.launchGate;
     this.refuse();
+    const failure = this.launchFailures.shift();
+    if (failure !== undefined) throw failure;
     const app = this.apps.find((candidate) => candidate.name === request.app);
     const launchPath = app?.launch_paths.find((candidate) => candidate.id === request.launch);
     if (app === undefined || launchPath === undefined) {

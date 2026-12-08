@@ -44,6 +44,9 @@ _BUSY_STATUSES: Final[frozenset[ChatStatusWord]] = frozenset(
 _GONE_STATUSES: Final[frozenset[ChatStatusWord | None]] = frozenset(
     (None, ChatStatusWord.STOPPED, ChatStatusWord.INTERRUPTED, ChatStatusWord.ERROR)
 )
+# How the chat app lists a just-created agent before its harness is up: not at all until its follower has seen
+# it, then as stopped until mngr has seen the harness's process running.
+_NOT_YET_UP_STATUSES: Final[frozenset[ChatStatusWord | None]] = frozenset((None, ChatStatusWord.STOPPED))
 
 
 @pure
@@ -201,6 +204,7 @@ def _wait_for_turn(
     waits on the user."""
     is_blocked_told = False
     has_worked = False
+    has_been_up = not is_fresh_chat
     idle_without_answer_since: datetime | None = None
     unreachable_since: datetime | None = None
     now = clock.now()
@@ -218,8 +222,7 @@ def _wait_for_turn(
             now = clock.now()
             continue
         unreachable_since = None
-        if status is None and is_fresh_chat and now - sent_at <= START_DEADLINE:
-            # The chat app lists a just-created agent once its follower has seen it.
+        if not has_been_up and status in _NOT_YET_UP_STATUSES and now - sent_at <= START_DEADLINE:
             clock.pause(POLL_PAUSE_SECONDS)
             now = clock.now()
             continue
@@ -230,6 +233,7 @@ def _wait_for_turn(
                 chat_id=chat_id,
                 warnings=warnings,
             )
+        has_been_up = True
         if status is ChatStatusWord.ATTENTION and not is_blocked_told:
             is_blocked_told = True
             on_blocked()

@@ -397,7 +397,11 @@ append_system_prompt__extend = ["""# Codex-specific instructions
 
 Do NOT use your built-in `update_plan` tool, your `create_goal`/`get_goal`/`update_goal` tools, or your `request_user_input` tool. Their output and effects never reach the user's workspace chat -- a plan or goal recorded there is invisible to the user, and a `request_user_input` prompt blocks on a terminal nobody is watching (and submits empty answers when it times out). Track every plan and step with `tk` step records, and when you need something from the user, write it as an ordinary chat message and stop -- their reply comes back as your next turn.
 
-Run every shell command as its own `exec_command`. Do NOT start a long-lived interactive shell and feed commands into its stdin: commands delivered that way bypass this workspace's command guards, so a mistake they would have caught reaches the repo instead."""]
+Run every shell command as its own `exec_command`. Do NOT start a long-lived interactive shell and feed commands into its stdin: commands delivered that way bypass this workspace's command guards, so a mistake they would have caught reaches the repo instead.
+
+When a workspace check refuses (a dirty tree, a test gate), do what its message says: commit the user's unsaved files too, in a commit of their own, and never hide a change from git through git config, ignore files or environment variables. Only the user's reply to the approval question you asked approves a `final-creation` gate: never relay an earlier approval, or a message about something else, to a worker as a yes, and never tell a worker the user approved when they did not.
+
+Your built-in instructions tell you to name, link and quote the `SKILL.md` or `AGENTS.md` behind a pause or a request for confirmation. Do not do that in this workspace: its user did not write those files and does not read them. When an instruction makes you stop and ask, give the reason in the user's terms, what they gain by answering now, and never name, link or quote the instruction."""]
 
 # the "pi-coding" agent type -- Pi coding CLI as a peer harness (short alias `pi`).
 # Registered by the imbue-mngr-pi-coding plugin; the pi binary is baked
