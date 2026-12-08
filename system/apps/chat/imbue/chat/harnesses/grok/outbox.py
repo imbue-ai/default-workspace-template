@@ -6,7 +6,8 @@ and typed once mngr reports grok alive with no turn running. One outbox per agen
 stop, send-now), its watcher (transcript order, the idle wake) and its worker thread.
 
 One typist at a time: whoever holds ``exclusive_flush`` types, on the worker's thread or on the thread of the
-request that found grok free. The queue's own state is never locked across a call out of this module.
+request that found grok free. No caller waits for it, and nothing a queue's publish reaches takes it or another
+queue's lock: a session answers whether it is sending from ``is_flushing``, a plain read.
 """
 
 import threading

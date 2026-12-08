@@ -3,6 +3,7 @@ scripted agent for its session to send to."""
 
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from typing import Final
@@ -127,8 +128,8 @@ class ScriptedGrokAgent:
     press_failures: list[SendFailure]
     published: list[list[dict[str, Any]]]
     change_notices: list[None]
-    on_typed: Any
-    on_pressed: Any
+    on_typed: Callable[[str], object] | None
+    on_pressed: Callable[[str], object] | None
 
     @classmethod
     def build(cls, state_dir: Path, lifecycle_state: str | None = "WAITING") -> "ScriptedGrokAgent":
