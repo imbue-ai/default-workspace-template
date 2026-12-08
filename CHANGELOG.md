@@ -6,6 +6,19 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+## [minds-v0.11.2] - 2026-12-07
+
+The workspace template released with Imbue Studio 0.11.2, the first 0.11 release: 0.11.0 and 0.11.1 were not released, and everything listed under 0.11.0 below ships here. This release names doorway 0.1.1, whose curl router reads the config file latchkey hands curl, so a request an agent marks for Chrome impersonation gets it on a machine that runs the doorway.
+
+### Changed
+
+- Changed: This release names doorway 0.1.1 in `system/config/doorway.toml`. That version carries latchkey-curl-shims v0.8.1, whose curl router reads the config file latchkey hands curl, so a request an agent marks for Chrome impersonation gets it on a machine that runs the doorway. A workspace's update to this release asks its machine for 0.1.1 before it changes anything in the workspace, and a pool host baked from the release's tag has it installed.
+- Changed: mngr is pinned to its `minds-v0.11.2` release, the one the 0.11.2 desktop app ships.
+
+### Fixed
+
+- Fixed: Codex chats explain a pause a skill causes in the user's terms instead of naming, linking or quoting the `SKILL.md` behind it, which showed the user a dead link.
+
 ## [minds-v0.11.0] - 2026-12-07
 
 The workspace template released with Imbue Studio 0.11.0, the release that brings Imbue Studio to the browser. A workspace now holds its own settings, sets up its own backups and arms its own updates on the release channel it follows, and its shell serves the routes that the desktop app and the web manage it through, so both act on it the same way. A workspace's update brings its machine's doorway to the version the release names (0.1.0) before it changes anything in the workspace, and the template carries the sign-in sandbox through which the web signs a workspace in to a service that offers only a browser sign-in.
