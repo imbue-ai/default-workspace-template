@@ -456,7 +456,7 @@ there. Never overwrite an archive already here:
 
 ```bash
 rsync -a --ignore-existing -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
-    "<user>@<host>:<host_dir>/preserved/" "$HOME/.mngr/preserved/"
+    "<user>@<host>:<host_dir>/preserved/" "$MNGR_HOST_DIR/preserved/"
 ```
 
 A deleted chat the user asks for by name is recreated like a live one: clear
