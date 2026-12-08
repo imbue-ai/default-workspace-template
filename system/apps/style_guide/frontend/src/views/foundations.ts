@@ -185,6 +185,11 @@ function contrastWith(content: string, surface: string, revision: number): strin
   return `${contrast(fg, bg).toFixed(1)}:1`;
 }
 
+/** A value as written, without the spaces a wrapped line leaves inside its brackets. */
+function tidy(value: string): string {
+  return value.replace(/\(\s+/g, "(").replace(/\s+\)/g, ")");
+}
+
 /** The names a role goes by: its utility, then its variable. */
 function roleNames(name: string, nameClass: string, variableClass: string): m.Vnode {
   return m("div", { class: "whitespace-nowrap" }, [
@@ -224,8 +229,10 @@ function swatchCell(row: ColorPairRow, groupLabel: string, seen: Set<string>, re
       m("div", { class: "min-w-0" }, [
         roleNames(token.name, "text-content", "text-content-subtlest"),
         m("div", { class: "mt-0.5" }, [
-          inlineValue(token.name, token.value),
-          now === null ? null : [" ", m("code", { class: "color-now type-caption type-literal text-content" }, now)],
+          inlineValue(token.name, tidy(token.value)),
+          now === null || now === tidy(token.value)
+            ? null
+            : [" ", m("code", { class: "color-now type-caption type-literal text-content" }, now)],
         ]),
         noteLine(token, groupLabel),
       ]),
@@ -256,7 +263,9 @@ function contentCell(row: ColorPairRow, seen: Set<string>, revision: number): m.
           m(
             "code",
             { class: "block type-caption type-literal wrap-break-word" },
-            [content.value, now, ratio].filter((part) => part !== null).join(" · "),
+            [tidy(content.value), now === tidy(content.value) ? null : now, ratio]
+              .filter((part) => part !== null)
+              .join(" · "),
           ),
         ]);
       }),
