@@ -92,10 +92,10 @@ An app these commits changed gets the suites below and its isolated boot as
 any converted package does.
 
 An app you cannot convert holds the update: it is a customization the update
-cannot keep, the `question` gate of the worker guide's Step 6. A `collision`, an `inconsistent` in an app's own files, a
-`tests_failed`, any other failure of items 2 to 4, and a failure in the suites
-of an app they changed are that app's follow-up, never a reason to hold the
-update: one `regenerate` refused keeps running as it was, and one whose
+cannot keep, the `question` gate of the worker guide's Step 6. A
+`collision`, an `inconsistent` in an app's own files, a `tests_failed`, any
+other failure of items 2 to 4, and a failure in the suites of an app they
+changed are that app's follow-up, never a reason to hold the update: one `regenerate` refused keeps running as it was, and one whose
 `verify` or suites failed lands on the files these steps committed. Report
 each under the report's **App follow-ups** with the command's JSON line, and
 the lead dispatches a repair worker for the app once the update has landed.
