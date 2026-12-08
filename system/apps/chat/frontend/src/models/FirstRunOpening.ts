@@ -9,7 +9,8 @@
  *
  * The keys walk the suggestions while the composer keeps focus (``openingKeyStep``): ArrowUp from an empty draft
  * reaches the one nearest the composer, then climbs; ArrowDown comes back, and past the nearest returns to the text;
- * Enter picks the one reached; Escape lets it go, and so does any other key, which then goes on to the draft.
+ * Enter picks the one reached; Escape lets it go, and so does any other key, which then goes on to the draft, and so
+ * does the composer losing focus or its draft changing.
  */
 
 import m from "mithril";
@@ -62,7 +63,8 @@ export function openingReachedIndex(chatId: string, count: number): number | nul
   return reached !== undefined && reached < count ? reached : null;
 }
 
-/** Let go of the suggestion the keys reached, as the opening goes or a pill is clicked. */
+/** Let go of the suggestion the keys reached: the opening goes, a pill is clicked, or the composer loses focus or
+ *  its draft changes. */
 export function releaseOpeningKeys(chatId: string): void {
   reachedIndexes.delete(chatId);
 }

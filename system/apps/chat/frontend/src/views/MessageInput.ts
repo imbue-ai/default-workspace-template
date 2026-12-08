@@ -99,6 +99,7 @@ import { apiUrl, getBasePath } from "@imbue/workspace-ui/src/base-path";
 import { harnessLabel } from "./harness-labels";
 import { handoffComposerPlaceholder } from "./handoff-phase";
 import { handleOpeningKeydown, openingPlaceholder } from "./first-run-opening";
+import { releaseOpeningKeys } from "../models/FirstRunOpening";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { ensureMentionHandles, matchingHandles } from "../models/Mentions";
 import type { MentionHandle } from "../models/Mentions";
@@ -2520,6 +2521,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                       updateMentionDraft(textarea);
                       refitAfterEdit();
                       if (messageText.trim() !== "") warmUpStoppedChat(chatId);
+                      releaseOpeningKeys(chatId);
                       // Text entered while the speech model's load is shown is the user going back to typing. A
                       // press or a tap in the box alone is not: it leaves the load shown, and sets where the
                       // dictated words will land.
@@ -2528,6 +2530,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                     onclick: (event: MouseEvent) => updateMentionDraft(event.target as HTMLTextAreaElement),
                     onblur: () => {
                       mentionDraft = null;
+                      releaseOpeningKeys(chatId);
                     },
                     onkeydown: handleKeydown,
                     onpaste: handlePaste,

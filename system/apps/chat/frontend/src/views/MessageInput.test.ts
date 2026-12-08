@@ -843,6 +843,18 @@ describe("MessageInput on the first-run chat's opening", () => {
     expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
   });
 
+  it("lets go when the composer loses focus, and when its draft changes without a key", () => {
+    const component = MessageInput();
+
+    press(component, "ArrowUp");
+    (findByTag(render(component), "textarea")?.attrs?.onblur as () => void)();
+    expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
+
+    press(component, "ArrowUp");
+    typeDraft(component, "Pasted from the menu");
+    expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
+  });
+
   it("leaves the arrows and Enter to a draft with text in it", async () => {
     const component = MessageInput();
     typeDraft(component, "Plan my week");
