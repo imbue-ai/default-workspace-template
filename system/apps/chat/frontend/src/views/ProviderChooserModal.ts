@@ -34,8 +34,7 @@
  *     shows a code you carry to the browser rather than taking one back, so its step 2 is a
  *     code plus a Copy button.
  *
- * Which of the three shapes a method uses comes from the server, so nothing here knows what a
- * harness is.
+ * Which shape a method uses comes from the server, so nothing here knows what a harness is.
  */
 
 import m from "mithril";
