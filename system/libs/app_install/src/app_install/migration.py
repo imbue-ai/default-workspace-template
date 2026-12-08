@@ -147,23 +147,13 @@ def _routine_files_of(repo_root: Path, name: str) -> list[Path]:
     return routines
 
 
+def _meaningful_lines(text: str) -> list[str]:
+    return [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith(_COMMENT_PREFIXES)]
+
+
 def _line_key(line: str) -> str:
     """A program file line's setting, or the whole line for a section header."""
     return line if line.startswith("[") else line.partition("=")[0].strip()
-
-
-def _settings_by_key(text: str) -> dict[str, str]:
-    """A program file's section headers and settings, each by its key, without comments: a value continued on
-    indented lines, as a multi-line ``environment=`` is, is joined onto its setting's line."""
-    lines: list[str] = []
-    for line in text.splitlines():
-        if not line.strip() or line.lstrip().startswith(_COMMENT_PREFIXES):
-            continue
-        if line[0].isspace() and lines:
-            lines[-1] = f"{lines[-1]} {line.strip()}"
-        else:
-            lines.append(line)
-    return {_line_key(line): line for line in lines}
 
 
 def _environment_of(line: str | None) -> dict[str, str]:
@@ -209,8 +199,8 @@ def _program_file_differences(
         if not conf.is_file():
             continue
         relative_conf = conf.relative_to(repo_root).as_posix()
-        existing = _settings_by_key(conf.read_text(encoding="utf-8"))
-        generated = _settings_by_key(generated_by_path[relative_conf])
+        existing = {_line_key(line): line for line in _meaningful_lines(conf.read_text(encoding="utf-8"))}
+        generated = {_line_key(line): line for line in _meaningful_lines(generated_by_path[relative_conf])}
         existing_environment = _environment_of(existing.get(_ENVIRONMENT_KEY))
         generated_environment = _environment_of(generated.get(_ENVIRONMENT_KEY))
         if program == main_program and conventional_port_variable not in existing_environment:
