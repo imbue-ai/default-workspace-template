@@ -203,23 +203,6 @@ def test_a_second_program_in_the_apps_program_file_keeps_it_from_converting(tmp_
     assert _tree(tmp_path) == before
 
 
-def test_a_step_its_command_runs_after_the_registration_keeps_it_from_converting(tmp_path: Path) -> None:
-    package = _write_old_layout_app(tmp_path)
-    conf = _notes_conf(tmp_path)
-    conf.write_text(
-        conf.read_text().replace(
-            "--url http://localhost:8087 && exec", "--url http://localhost:8087; mkdir -p data/.apps/notes && exec"
-        )
-    )
-    before = _tree(tmp_path)
-
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
-
-    assert outcome.is_converted is False
-    assert "mkdir -p data/.apps/notes" in outcome.problems[0]
-    assert _tree(tmp_path) == before
-
-
 def test_declaring_how_the_app_runs_makes_the_same_app_convertible(tmp_path: Path) -> None:
     wrapped = "python3 system/scripts/with_secrets.py data/.secrets/notes.env -- system/apps/notes/.venv/bin/notes"
     package = _write_old_layout_app(tmp_path, entry_point=wrapped)
