@@ -24,6 +24,15 @@ def _agent(tmp_path: Path, lifecycle_state: str | None = "WAITING") -> ScriptedG
     return ScriptedGrokAgent.build(tmp_path / "agent-1", lifecycle_state)
 
 
+def _agent_holding(tmp_path: Path, *texts: str) -> ScriptedGrokAgent:
+    """An agent in a turn, whose outbox holds ``texts`` sent during it."""
+    agent = _agent(tmp_path)
+    agent.start_turn()
+    for text in texts:
+        agent.outbox().send_or_hold(text, True)
+    return agent
+
+
 def test_a_message_to_a_free_grok_is_typed_at_once_and_never_queued(tmp_path: Path) -> None:
     agent = _agent(tmp_path)
 
@@ -60,10 +69,7 @@ def test_a_turn_mngr_marks_while_it_still_reports_waiting_holds_the_message(tmp_
 
 @pytest.mark.parametrize("free_state", ["WAITING", "RUNNING_BACKGROUND"])
 def test_the_worker_types_the_held_messages_as_one_block_once_the_turn_ends(tmp_path: Path, free_state: str) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    for text in ("first", "second", "third"):
-        agent.outbox().send_or_hold(text, True)
+    agent = _agent_holding(tmp_path, "first", "second", "third")
     agent.outbox().flush_automatically()
     assert agent.typed == []
 
@@ -76,9 +82,7 @@ def test_the_worker_types_the_held_messages_as_one_block_once_the_turn_ends(tmp_
 
 
 def test_the_worker_types_nothing_into_a_grok_that_is_down(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    agent.outbox().send_or_hold("held", True)
+    agent = _agent_holding(tmp_path, "held")
     agent.end_turn("STOPPED")
 
     agent.outbox().flush_automatically()
@@ -90,9 +94,7 @@ def test_the_worker_types_nothing_into_a_grok_that_is_down(tmp_path: Path) -> No
 def test_held_messages_show_as_sending_while_they_are_typed_and_leave_before_their_turn_is_emitted(
     tmp_path: Path,
 ) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    agent.outbox().send_or_hold("held", True)
+    agent = _agent_holding(tmp_path, "held")
     agent.end_turn()
     seen: list[Any] = []
     agent.on_typed = lambda _text: seen.append(
@@ -118,9 +120,7 @@ def test_a_message_sent_while_another_is_being_typed_is_held(tmp_path: Path) -> 
 
 def test_a_turn_that_starts_between_the_check_and_the_typing_still_takes_the_block(tmp_path: Path) -> None:
     """grok queues what is typed into a turn that just started, and mngr confirms it: the block is delivered."""
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    agent.outbox().send_or_hold("held", True)
+    agent = _agent_holding(tmp_path, "held")
     agent.end_turn()
     agent.on_typed = lambda _text: agent.start_turn()
 
@@ -132,9 +132,7 @@ def test_a_turn_that_starts_between_the_check_and_the_typing_still_takes_the_blo
 
 
 def test_a_refused_block_stays_held_and_is_not_typed_again_by_itself(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    agent.outbox().send_or_hold("held", True)
+    agent = _agent_holding(tmp_path, "held")
     agent.end_turn()
     agent.send_failures.append(_REFUSED)
 
@@ -147,9 +145,7 @@ def test_a_refused_block_stays_held_and_is_not_typed_again_by_itself(tmp_path: P
 
 
 def test_a_refused_block_is_typed_again_ahead_of_the_next_message(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    agent.outbox().send_or_hold("held", True)
+    agent = _agent_holding(tmp_path, "held")
     agent.end_turn()
     agent.send_failures.append(_REFUSED)
     agent.outbox().flush_automatically()
@@ -161,9 +157,7 @@ def test_a_refused_block_is_typed_again_ahead_of_the_next_message(tmp_path: Path
 
 
 def test_a_refused_block_is_typed_again_once_a_newer_message_is_held_behind_it(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    agent.outbox().send_or_hold("held", True)
+    agent = _agent_holding(tmp_path, "held")
     agent.end_turn()
     agent.send_failures.append(_REFUSED)
     agent.outbox().flush_automatically()
@@ -190,9 +184,7 @@ def test_a_failed_send_to_a_free_grok_raises_mngrs_reason_and_holds_nothing_of_i
 
 def test_a_refusal_costs_a_held_message_no_try_and_an_unconfirmed_send_does(tmp_path: Path) -> None:
     """A message grok may have taken is typed three times at most; one mngr refused outright can always be retried."""
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    agent.outbox().send_or_hold("held", True)
+    agent = _agent_holding(tmp_path, "held")
     agent.end_turn()
     queued_id = str(agent.outbox().queue.snapshot()[0]["queued_id"])
 
@@ -212,9 +204,7 @@ def test_a_refusal_costs_a_held_message_no_try_and_an_unconfirmed_send_does(tmp_
 
 
 def test_a_block_grok_took_before_a_dialog_blocked_it_leaves_the_queue(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    agent.outbox().send_or_hold("held", True)
+    agent = _agent_holding(tmp_path, "held")
     agent.end_turn()
     agent.send_failures.append(SendFailedError("a dialog is open", str(SendFailureKind.INPUT_BLOCKED), True))
 
@@ -224,9 +214,7 @@ def test_a_block_grok_took_before_a_dialog_blocked_it_leaves_the_queue(tmp_path:
 
 
 def test_a_held_block_mngr_sent_twice_is_noted_as_sent_again(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    agent.outbox().send_or_hold("held", True)
+    agent = _agent_holding(tmp_path, "held")
     agent.end_turn()
     agent.send_outcome = SendOutcome.RESENT
     noted: list[str] = []
@@ -243,9 +231,7 @@ def test_a_held_block_mngr_sent_twice_is_noted_as_sent_again(tmp_path: Path) -> 
 def test_a_held_block_delivered_on_a_later_try_is_noted_as_sent_again_only_when_grok_may_hold_an_earlier_copy(
     tmp_path: Path, earlier_failure: SendFailedError, is_noted: bool
 ) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    agent.outbox().send_or_hold("held", True)
+    agent = _agent_holding(tmp_path, "held")
     agent.end_turn()
     noted: list[str] = []
     agent.outbox().set_resent_note(lambda text, _sent_after: noted.append(text))
@@ -261,9 +247,7 @@ def test_a_held_block_delivered_on_a_later_try_is_noted_as_sent_again_only_when_
 
 
 def test_a_new_grok_process_starts_with_nothing_held(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    agent.outbox().send_or_hold("for the old process", True)
+    agent = _agent_holding(tmp_path, "for the old process")
 
     agent.restart_process()
     agent.outbox().flush_automatically()
@@ -273,9 +257,7 @@ def test_a_new_grok_process_starts_with_nothing_held(tmp_path: Path) -> None:
 
 
 def test_held_messages_survive_a_chat_app_restart_while_the_same_grok_runs(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    agent.outbox().send_or_hold("held", True)
+    agent = _agent_holding(tmp_path, "held")
     assert (agent.state_dir / OUTBOX_FILENAME).exists()
 
     drop_outbox(agent.state_dir)
@@ -284,9 +266,7 @@ def test_held_messages_survive_a_chat_app_restart_while_the_same_grok_runs(tmp_p
 
 
 def test_a_stop_in_progress_keeps_the_worker_from_typing(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    agent.outbox().send_or_hold("held", True)
+    agent = _agent_holding(tmp_path, "held")
     agent.end_turn()
 
     with agent.outbox().holding_automatic_flushes():
@@ -298,9 +278,7 @@ def test_a_stop_in_progress_keeps_the_worker_from_typing(tmp_path: Path) -> None
 
 
 def test_the_worker_thread_types_what_is_held_when_it_is_woken(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    agent.outbox().send_or_hold("held", True)
+    agent = _agent_holding(tmp_path, "held")
     agent.outbox().start()
     try:
         agent.end_turn()
@@ -312,10 +290,8 @@ def test_the_worker_thread_types_what_is_held_when_it_is_woken(tmp_path: Path) -
 
 
 def test_the_worker_ends_once_its_agent_is_no_longer_tracked_and_starts_again_when_it_is(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
+    agent = _agent_holding(tmp_path, "held")
     outbox = agent.outbox()
-    outbox.send_or_hold("held", True)
     outbox.start()
     try:
         agent.is_tracked = False

@@ -38,6 +38,16 @@ def _agent(tmp_path: Path, lifecycle_state: str | None = "WAITING") -> ScriptedG
     return ScriptedGrokAgent.build(tmp_path / "agent-1", lifecycle_state)
 
 
+def _session_holding(tmp_path: Path, *texts: str) -> tuple[ScriptedGrokAgent, GrokHarnessSession]:
+    """An agent in a turn and its session, which holds ``texts`` sent during that turn."""
+    agent = _agent(tmp_path)
+    agent.start_turn()
+    session = agent.session()
+    for text in texts:
+        session.send(text, text)
+    return agent, session
+
+
 def _agent_info(agent: ScriptedGrokAgent) -> AgentInfo:
     return build_agent_info(agent.state_dir)
 
@@ -134,11 +144,7 @@ def test_a_send_to_a_grok_that_would_not_start_fails_with_mngrs_reason(tmp_path:
 
 
 def test_stop_cancels_the_turn_with_one_key_and_hands_the_held_messages_back_in_order(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    session = agent.session()
-    for text in ("first", "second", "third"):
-        session.send(text, text)
+    agent, session = _session_holding(tmp_path, "first", "second", "third")
     agent.on_pressed = lambda _key: agent.end_turn()
     settled: list[None] = []
 
@@ -153,10 +159,7 @@ def test_stop_cancels_the_turn_with_one_key_and_hands_the_held_messages_back_in_
 
 
 def test_stop_with_no_turn_running_presses_nothing_and_hands_back_what_is_held(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    session = agent.session()
-    session.send("held", "m1")
+    agent, session = _session_holding(tmp_path, "held")
     agent.end_turn("RUNNING_BACKGROUND")
 
     assert _stop(session, agent) == "held"
@@ -165,10 +168,7 @@ def test_stop_with_no_turn_running_presses_nothing_and_hands_back_what_is_held(t
 
 
 def test_stop_reports_mngrs_reason_when_the_key_is_refused_and_the_turn_runs_on(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    session = agent.session()
-    session.send("held", "m1")
+    agent, session = _session_holding(tmp_path, "held")
     agent.press_failures.append(_COMPOSER_HOLDS_TEXT)
 
     with pytest.raises(AgentInterruptError) as raised:
@@ -188,10 +188,7 @@ def test_stop_hands_the_held_messages_back_when_the_key_failed_and_the_turn_is_o
 ) -> None:
     """mngr refuses a Ctrl+C into a turn that just ended, and fails one whose cancel it could not finish clearing
     up; either way its ``active`` marker shows no turn left."""
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    session = agent.session()
-    session.send("held", "m1")
+    agent, session = _session_holding(tmp_path, "held")
     agent.press_failures.append(press_failure)
     agent.on_pressed = lambda _key: agent.end_turn()
 
@@ -202,10 +199,7 @@ def test_stop_hands_the_held_messages_back_when_the_key_failed_and_the_turn_is_o
 
 
 def test_stop_leaves_a_block_being_typed_to_its_typist_and_cancels_behind_it(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    session = agent.session()
-    session.send("held", "m1")
+    agent, session = _session_holding(tmp_path, "held")
     agent.end_turn()
     blocks: list[str] = []
 
@@ -225,11 +219,7 @@ def test_stop_leaves_a_block_being_typed_to_its_typist_and_cancels_behind_it(tmp
 
 
 def test_send_now_cancels_the_turn_and_types_the_held_block(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    session = agent.session()
-    session.send("first", "m1")
-    session.send("second", "m2")
+    agent, session = _session_holding(tmp_path, "first", "second")
     agent.on_pressed = lambda _key: agent.end_turn()
 
     outcome = _send_now(session, agent)
@@ -241,10 +231,7 @@ def test_send_now_cancels_the_turn_and_types_the_held_block(tmp_path: Path) -> N
 
 
 def test_send_now_leaves_the_typing_to_the_worker_until_mngr_reports_grok_free(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    session = agent.session()
-    session.send("held", "m1")
+    agent, session = _session_holding(tmp_path, "held")
 
     outcome = _send_now(session, agent)
 
@@ -258,10 +245,7 @@ def test_send_now_leaves_the_typing_to_the_worker_until_mngr_reports_grok_free(t
 
 
 def test_send_now_reports_mngrs_reason_when_the_key_is_refused_and_keeps_the_messages_held(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    session = agent.session()
-    session.send("held", "m1")
+    agent, session = _session_holding(tmp_path, "held")
     agent.press_failures.append(_COMPOSER_HOLDS_TEXT)
 
     outcome = _send_now(session, agent)
@@ -276,10 +260,7 @@ def test_send_now_reports_mngrs_reason_when_the_key_is_refused_and_keeps_the_mes
 
 
 def test_send_now_types_a_block_mngr_refused_earlier_and_reports_why_it_is_refused_again(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    session = agent.session()
-    session.send("held", "m1")
+    agent, session = _session_holding(tmp_path, "held")
     agent.end_turn()
     refusal = SendFailedError("grok's last turn hit a rate limit", str(SendFailureKind.INPUT_BLOCKED))
     agent.send_failures.extend([refusal, refusal])
@@ -309,10 +290,7 @@ def test_send_now_with_nothing_held_does_nothing(tmp_path: Path) -> None:
 
 
 def test_send_now_while_a_block_is_being_typed_presses_nothing(tmp_path: Path) -> None:
-    agent = _agent(tmp_path)
-    agent.start_turn()
-    session = agent.session()
-    session.send("held", "m1")
+    agent, session = _session_holding(tmp_path, "held")
     agent.end_turn()
     statuses: list[str] = []
     availability: list[bool] = []
