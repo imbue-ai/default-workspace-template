@@ -219,9 +219,9 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart
 ```
 
 - `.agents/shared/references/apps/verify.md` has the call's other forms (an app already on screen
-  is refreshed, not opened; a framed app takes neither flag), the manual
-  checks, and the window commands after a check done another way. Always
-  refresh after a change, so the user sees it.
+  is refreshed, not opened), the manual checks, and the window commands after
+  a check done another way. Always refresh after a change, so the user sees
+  it.
 - For a symptom in the window (stuck on the loading page, broken WebSockets),
   read `.agents/shared/references/apps/gotchas.md`.
 
