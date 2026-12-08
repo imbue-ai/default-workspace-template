@@ -1285,6 +1285,51 @@ def test_a_first_conversation_is_pending_until_its_tree_is_done_and_the_chat_lis
         manager.stop()
 
 
+@pytest.mark.parametrize(
+    ("first_pick", "is_tour_asked"),
+    [(START_FEATURES_LABEL, True), (f"  {START_FEATURES_LABEL}\n", True), (START_DESCRIBE_LABEL, False)],
+)
+def test_the_first_conversation_says_it_asked_for_the_tour_only_when_it_ended_on_see_what_studio_can_do(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, first_pick: str, is_tour_asked: bool
+) -> None:
+    """Both picks end the tree at once; the push that says so also says whether the pick asked to see what Studio
+    can do, which the shell answers with its tour, and the tree file keeps it for every later push."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    q = broadcaster.register()
+    try:
+        chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+        asked_with_the_seed = [listing["is_tour_asked_by_first_conversation"] for listing in _queued_chat_listings(q)]
+
+        manager.advance_first_run_tree(chat_id, first_pick)
+        pushed = _queued_chat_listings(q)
+
+        assert asked_with_the_seed == [False]
+        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
+        assert [
+            (listing["is_first_conversation_pending"], listing["is_tour_asked_by_first_conversation"])
+            for listing in pushed
+        ] == [(False, is_tour_asked)]
+        assert manager.is_tour_asked_by_first_conversation() is is_tour_asked
+    finally:
+        manager.stop()
+
+
+def test_a_pick_that_is_not_the_first_never_asks_for_the_tour(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """Only the welcome's own pick counts: the same words said at the list of ideas end the tree without the tour."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+        for message in (START_IDEAS_LABEL, "Sales", "Slack", START_FEATURES_LABEL):
+            manager.advance_first_run_tree(chat_id, message)
+
+        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
+        assert manager.is_tour_asked_by_first_conversation() is False
+    finally:
+        manager.stop()
+
+
 def test_a_first_run_chat_deleted_while_its_tree_is_in_progress_leaves_no_first_conversation_pending(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:

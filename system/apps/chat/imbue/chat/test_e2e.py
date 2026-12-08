@@ -630,11 +630,10 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
 def test_things_to_try_are_offered_on_a_chat_nobody_has_spoken_in_and_go_for_good_on_its_first_message(
     tmp_path: Path, page: Page
 ) -> None:
-    """Once the tour has finished, a chat nobody has spoken in shows the Things to try strip above the composer:
-    the things this page can point at, over a quiet line with the link that switches them off. The chat's first
-    message takes the strip away, and nothing is left to open it by."""
+    """With no first conversation under way, a chat nobody has spoken in shows the Things to try strip above the
+    composer: the things this page can point at, over a quiet line with the link that switches them off. The chat's
+    first message takes the strip away, and nothing is left to open it by."""
     with _running_e2e_server(tmp_path, session_events=_WELCOME_ONLY_SESSION_EVENTS) as server:
-        mark(Marker.TOUR_FINISHED)
         _open_fixture_chat(page, server)
         chat = _chat(page)
         expect(chat.locator(".message-list")).to_contain_text("Welcome! What shall we build?")
@@ -647,7 +646,7 @@ def test_things_to_try_are_offered_on_a_chat_nobody_has_spoken_in_and_go_for_goo
         composer = chat.locator(".message-input-box")
 
         # No Imbue Studio app frames this workspace, so the two suggestions that need one are not offered.
-        expect(pills).to_have_text(["Work in parallel by starting a new chat", "Build an app"], timeout=15000)
+        expect(pills).to_have_text(["Build an app", "Work in parallel"], timeout=15000)
         expect(shown).to_have_attribute("aria-label", "Things to try")
         expect(disable).to_have_text("Disable new chat suggestions")
         # The strip's line is the column's one quiet line, and holds the link alone.

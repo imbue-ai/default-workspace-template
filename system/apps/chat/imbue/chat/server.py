@@ -244,7 +244,6 @@ from imbue.chat.models import parse_subagent_key
 from imbue.chat.naming import canonical_agent_name
 from imbue.chat.naming import is_name_conflict
 from imbue.chat.new_chat_suggestions import offered_new_chat_suggestions
-from imbue.chat.new_chat_suggestions import read_marker
 from imbue.chat.new_chat_suggestions import read_new_chat_facts
 from imbue.chat.new_chat_suggestions import reason_no_new_chat_suggestions
 from imbue.chat.onboarding_markers import set_onboarding_marker
@@ -1554,19 +1553,19 @@ def _get_suggestions_endpoint(chat_id: str) -> Response:
 
 def _get_new_chat_suggestions_endpoint() -> Response:
     """``GET /api/suggestions/new-chat?chat_id=<chat-id>``: the things to try in Studio offered to the requester
-    on a chat nobody has spoken in, every onboarding item that is not done, in their fixed order.
+    on a chat nobody has spoken in, every onboarding item but the tour that is not done, in their fixed order.
 
     The list is empty when none is offered here at all: the requester is not the workspace's owner, new-chat
-    suggestions are switched off, the tour has not finished, or ``chat_id`` names the first-run chat while its
-    first conversation still follows its tree. ``chat_id`` may be left out, or name a chat this app does not know
-    (one its page has not created yet), which no tree holds back."""
+    suggestions are switched off, the workspace's first conversation still follows its tree, or ``chat_id`` names
+    the first-run chat while its tree is in progress. ``chat_id`` may be left out, or name a chat this app does not
+    know (one its page has not created yet)."""
     state = get_state()
     chat_ref = request.args.get("chat_id", "")
     # Only an id of a chat's shape can name a folder of this app's, which is where a tree's step is kept.
     chat_id = ChatId(chat_ref) if AGENT_ID_PATTERN.fullmatch(chat_ref) else None
     withheld_reason = reason_no_new_chat_suggestions(
         is_owner=is_owner_participant(request_identity()),
-        tour_finished=read_marker(Marker.TOUR_FINISHED),
+        is_first_conversation_pending=state.agent_manager.is_first_conversation_pending(),
         tree_step=None if chat_id is None else state.agent_manager.get_first_run_tree_step(chat_id),
         is_switched_on=state.chat_settings.read().is_new_chat_suggestions_enabled,
     )
@@ -3379,6 +3378,7 @@ def _run_ws_broadcast_loop(websocket: Any, agent_manager: AgentManager) -> None:
                         agent_manager.get_chat_snapshots(),
                         agent_manager.get_main_chat_id(),
                         agent_manager.is_first_conversation_pending(),
+                        agent_manager.is_tour_asked_by_first_conversation(),
                     )
                 )
             )

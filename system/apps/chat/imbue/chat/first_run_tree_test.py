@@ -6,6 +6,8 @@ from imbue.chat.first_run_tree import FIRST_RUN_TREE_FILENAME
 from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import fixed_suggestions
 from imbue.chat.first_run_tree import idea_names
+from imbue.chat.first_run_tree import is_first_run_tour_asked
+from imbue.chat.first_run_tree import is_tour_asked_at
 from imbue.chat.first_run_tree import next_first_run_tree_step
 from imbue.chat.first_run_tree import read_first_run_tree_step
 from imbue.chat.first_run_tree import write_first_run_tree_step
@@ -54,7 +56,39 @@ def test_a_written_step_is_read_back_whatever_the_chat_awaits(tmp_path: Path, st
 
     assert read_first_run_tree_step(tmp_path, is_awaiting_first_agent=True) is step
     assert read_first_run_tree_step(tmp_path, is_awaiting_first_agent=False) is step
-    assert (tmp_path / FIRST_RUN_TREE_FILENAME).read_text() == f'{{\n  "step": "{step}",\n  "version": 1\n}}\n'
+    assert (tmp_path / FIRST_RUN_TREE_FILENAME).read_text() == (
+        f'{{\n  "is_tour_asked": false,\n  "step": "{step}",\n  "version": 1\n}}\n'
+    )
+    assert is_first_run_tour_asked(tmp_path) is False
+
+
+@pytest.mark.parametrize(
+    ("step", "message", "expected"),
+    [
+        (FirstRunTreeStep.START, "See what Studio can do", True),
+        (FirstRunTreeStep.START, " See what Studio can do\n", True),
+        (FirstRunTreeStep.START, "Describe what you want to make", False),
+        (FirstRunTreeStep.START, "Get ideas for what to make", False),
+        (FirstRunTreeStep.START, "See what Studio can do with my email", False),
+        (FirstRunTreeStep.IDEAS, "See what Studio can do", False),
+        (FirstRunTreeStep.DONE, "See what Studio can do", False),
+    ],
+)
+def test_only_the_welcomes_see_what_studio_can_do_asks_for_the_tour(
+    step: FirstRunTreeStep, message: str, expected: bool
+) -> None:
+    assert is_tour_asked_at(step, message) is expected
+
+
+def test_a_tree_that_ended_asking_for_the_tour_reads_back_so_and_a_chat_with_no_file_never_does(
+    tmp_path: Path,
+) -> None:
+    assert is_first_run_tour_asked(tmp_path) is False
+
+    write_first_run_tree_step(tmp_path, FirstRunTreeStep.DONE, is_tour_asked=True)
+
+    assert read_first_run_tree_step(tmp_path, is_awaiting_first_agent=False) is FirstRunTreeStep.DONE
+    assert is_first_run_tour_asked(tmp_path) is True
 
 
 def test_a_chat_with_no_step_recorded_is_at_the_start_only_while_nobody_has_answered_it(tmp_path: Path) -> None:

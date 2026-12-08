@@ -3,8 +3,9 @@ has spoken in.
 
 Each is an action suggestion: a click shows the owner where the thing is rather than sending a message. The
 items, their order, their words and what makes one done are the workspace's (``onboarding_activity.items``),
-shared with the onboarding checklist. An item is offered while it is not done, and building an app is also held
-back while a build was started within the past hour.
+shared with the onboarding checklist. An item is offered while it is not done, but for the tour, which the
+checklist and the launcher offer instead, and building an app is also held back while a build was started within
+the past hour.
 
 A fact that could not be read counts against its suggestion: with the marker directory unreadable nothing is
 offered, rather than everything. The whole set is withheld behind one gate (``reason_no_new_chat_suggestions``).
@@ -67,24 +68,31 @@ class NewChatFacts(FrozenModel):
 
 
 @pure
-def _item_action(item: OnboardingItem) -> SuggestionAction:
+def _item_action(item: OnboardingItem) -> SuggestionAction | None:
+    """What a click on the item's suggestion does; None for the one item a new chat does not offer."""
     match item:
-        case OnboardingItem.NEW_CHAT:
-            return SuggestionAction.NEW_CHAT_COACH
-        case OnboardingItem.PHONE_ACCESS:
-            return SuggestionAction.PHONE_ACCESS
+        case OnboardingItem.TOUR:
+            return None
         case OnboardingItem.BUILD_APP:
             return SuggestionAction.BUILD_APP_COACH
         case OnboardingItem.CONNECT_DATA:
             return SuggestionAction.CONNECT_DATA_COACH
+        case OnboardingItem.PHONE_ACCESS:
+            return SuggestionAction.PHONE_ACCESS
+        case OnboardingItem.NEW_CHAT:
+            return SuggestionAction.NEW_CHAT_COACH
         case _ as unreachable:
             assert_never(unreachable)
 
 
 @pure
-def new_chat_suggestion(item: OnboardingItem) -> Suggestion:
-    """The item as the pages draw it: its words, and what a click on it does."""
-    return Suggestion(suggestion_id=item.value, label=item_label(item), action=_item_action(item))
+def new_chat_suggestion(item: OnboardingItem) -> Suggestion | None:
+    """The item as the pages draw it: its words, and what a click on it does; None for an item a new chat does not
+    offer."""
+    action = _item_action(item)
+    if action is None:
+        return None
+    return Suggestion(suggestion_id=item.value, label=item_label(item), action=action)
 
 
 @pure
@@ -99,9 +107,9 @@ def _is_no_app_build_under_way(app_build_started: MarkerReading, now: datetime) 
 
 @pure
 def is_new_chat_suggestion_offered(item: OnboardingItem, facts: NewChatFacts, now: datetime) -> bool:
-    """Whether the item is offered: the owner has not done it yet, as far as could be read, and for building an
-    app, none is being built."""
-    if item not in facts.items_not_done:
+    """Whether the item is offered: a new chat offers it at all, the owner has not done it yet, as far as could be
+    read, and for building an app, none is being built."""
+    if _item_action(item) is None or item not in facts.items_not_done:
         return False
     return item is not OnboardingItem.BUILD_APP or _is_no_app_build_under_way(facts.app_build_started, now)
 
@@ -109,32 +117,35 @@ def is_new_chat_suggestion_offered(item: OnboardingItem, facts: NewChatFacts, no
 @pure
 def offered_new_chat_suggestions(facts: NewChatFacts, now: datetime) -> tuple[Suggestion, ...]:
     """Every suggestion that is offered, in the items' order."""
-    return tuple(
-        new_chat_suggestion(item) for item in OnboardingItem if is_new_chat_suggestion_offered(item, facts, now)
-    )
+    offered: list[Suggestion] = []
+    for item in OnboardingItem:
+        suggestion = new_chat_suggestion(item)
+        if suggestion is not None and is_new_chat_suggestion_offered(item, facts, now):
+            offered.append(suggestion)
+    return tuple(offered)
 
 
 @pure
 def reason_no_new_chat_suggestions(
     is_owner: bool,
-    tour_finished: MarkerReading,
+    is_first_conversation_pending: bool,
     tree_step: FirstRunTreeStep | None,
     is_switched_on: bool,
 ) -> str | None:
     """Why nobody is offered a new-chat suggestion here, whatever the items say; None when the gate is open.
 
-    ``tree_step`` is where the first conversation of the chat being shown stands: None for any chat but the
-    first-run chat, and for a page showing no chat the app knows."""
+    ``is_first_conversation_pending`` is whether the workspace's first conversation is still following its tree, so
+    no chat offers the owner things to try while that scripted start is under way. ``tree_step`` is where the first
+    conversation of the chat being shown stands: None for any chat but the first-run chat, and for a page showing no
+    chat the app knows."""
     if not is_owner:
         return "the viewer is not the workspace's owner"
     if not is_switched_on:
         return "the placement is switched off"
     if tree_step is not None and tree_step is not FirstRunTreeStep.DONE:
         return "the chat's first conversation is still following its tree"
-    if not tour_finished.is_readable:
-        return "whether the tour has finished could not be read"
-    if tour_finished.marked_at is None:
-        return "the tour has not finished"
+    if is_first_conversation_pending:
+        return "the workspace's first conversation is still following its tree"
     return None
 
 

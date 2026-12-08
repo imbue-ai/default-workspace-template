@@ -80,13 +80,16 @@ def test_broadcast_chats_updated() -> None:
         compaction_cause=None,
         is_interrupted=False,
     )
-    broadcaster.broadcast_chats_updated([snapshot], ChatId("a1"), is_first_conversation_pending=True)
+    broadcaster.broadcast_chats_updated(
+        [snapshot], ChatId("a1"), is_first_conversation_pending=False, is_tour_asked_by_first_conversation=True
+    )
 
     msg = json.loads(_get_message(q))
     assert msg["type"] == "chats_updated"
     assert msg["chats"] == [snapshot.model_dump(mode="json")]
     assert msg["main_chat_id"] == "a1"
-    assert msg["is_first_conversation_pending"] is True
+    assert msg["is_first_conversation_pending"] is False
+    assert msg["is_tour_asked_by_first_conversation"] is True
     assert msg["chats"][0]["chat_id"] == "a1"
     assert msg["chats"][0]["active_agent"]["agent_id"] == "a1"
 

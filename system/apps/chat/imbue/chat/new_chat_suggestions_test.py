@@ -29,7 +29,6 @@ from imbue.chat.testing import write_workspace_with_a_user_built_app
 from imbue.system_interface.shell.testing import write_registry
 
 _NOW = datetime(2026, 11, 21, 12, 0, 0, tzinfo=timezone.utc)
-_SET_MARKER = MarkerReading(is_readable=True, marked_at=_NOW - timedelta(days=3))
 
 # A workspace whose owner has done none of it, with everything readable: every item is offered.
 _NOTHING_DONE = NewChatFacts(items_not_done=tuple(OnboardingItem), app_build_started=UNSET_MARKER)
@@ -54,44 +53,52 @@ def test_every_suggestion_is_offered_in_the_fixed_order_with_its_words_and_actio
     offered = offered_new_chat_suggestions(_NOTHING_DONE, _NOW)
 
     assert [suggestion.model_dump(mode="json") for suggestion in offered] == [
+        {"suggestion_id": "build_app", "label": "Build an app", "action": "build_app_coach", "is_recommended": False},
         {
-            "suggestion_id": "new_chat",
-            "label": "Work in parallel by starting a new chat",
-            "action": "new_chat_coach",
+            "suggestion_id": "connect_data",
+            "label": "Connect your data",
+            "action": "connect_data_coach",
             "is_recommended": False,
         },
         {
             "suggestion_id": "phone_access",
-            "label": "Access Studio from your phone",
+            "label": "Access Studio on mobile",
             "action": "phone_access",
             "is_recommended": False,
         },
-        {"suggestion_id": "build_app", "label": "Build an app", "action": "build_app_coach", "is_recommended": False},
         {
-            "suggestion_id": "connect_data",
-            "label": "Connect some data",
-            "action": "connect_data_coach",
+            "suggestion_id": "new_chat",
+            "label": "Work in parallel",
+            "action": "new_chat_coach",
             "is_recommended": False,
         },
     ]
-    assert [new_chat_suggestion(item).action for item in OnboardingItem] == [
-        SuggestionAction.NEW_CHAT_COACH,
-        SuggestionAction.PHONE_ACCESS,
-        SuggestionAction.BUILD_APP_COACH,
-        SuggestionAction.CONNECT_DATA_COACH,
-    ]
+    suggestions = {item: new_chat_suggestion(item) for item in OnboardingItem}
+    assert suggestions[OnboardingItem.TOUR] is None
+    assert {item: suggestion.action for item, suggestion in suggestions.items() if suggestion is not None} == {
+        OnboardingItem.BUILD_APP: SuggestionAction.BUILD_APP_COACH,
+        OnboardingItem.CONNECT_DATA: SuggestionAction.CONNECT_DATA_COACH,
+        OnboardingItem.PHONE_ACCESS: SuggestionAction.PHONE_ACCESS,
+        OnboardingItem.NEW_CHAT: SuggestionAction.NEW_CHAT_COACH,
+    }
+
+
+def test_the_tour_is_never_offered_in_a_new_chat_whether_or_not_it_is_done() -> None:
+    assert not _is_offered(OnboardingItem.TOUR, _NOTHING_DONE)
+    assert not _is_offered(OnboardingItem.TOUR, _all_but(OnboardingItem.TOUR))
+    assert "tour" not in _offered_ids(_NOTHING_DONE)
 
 
 def test_an_item_that_is_done_or_unreadable_drops_its_suggestion_and_keeps_the_others_in_order() -> None:
-    assert _offered_ids(_all_but(OnboardingItem.PHONE_ACCESS)) == ["new_chat", "build_app", "connect_data"]
+    assert _offered_ids(_all_but(OnboardingItem.PHONE_ACCESS)) == ["build_app", "connect_data", "new_chat"]
     assert _offered_ids(_all_but(OnboardingItem.NEW_CHAT, OnboardingItem.BUILD_APP)) == [
-        "phone_access",
         "connect_data",
+        "phone_access",
     ]
     assert offered_new_chat_suggestions(_all_but(*OnboardingItem), _NOW) == ()
     # The order is the items', whatever order the facts name them in.
     reversed_facts = NewChatFacts(items_not_done=tuple(reversed(OnboardingItem)), app_build_started=UNSET_MARKER)
-    assert _offered_ids(reversed_facts) == ["new_chat", "phone_access", "build_app", "connect_data"]
+    assert _offered_ids(reversed_facts) == ["build_app", "connect_data", "phone_access", "new_chat"]
 
 
 def test_building_an_app_is_suggested_while_the_user_has_built_none_and_no_build_is_under_way() -> None:
@@ -102,7 +109,7 @@ def test_building_an_app_is_suggested_while_the_user_has_built_none_and_no_build
     assert _is_offered(OnboardingItem.BUILD_APP, _all_but(app_build_started=long_ago))
     assert not _is_offered(OnboardingItem.BUILD_APP, _all_but(OnboardingItem.BUILD_APP, app_build_started=long_ago))
     # Whether a build could be under way is unknown, which counts against this suggestion alone.
-    assert _offered_ids(_all_but(app_build_started=UNREADABLE_MARKER)) == ["new_chat", "phone_access", "connect_data"]
+    assert _offered_ids(_all_but(app_build_started=UNREADABLE_MARKER)) == ["connect_data", "phone_access", "new_chat"]
 
 
 def test_an_app_build_started_within_the_hour_holds_the_suggestion_back_until_the_hour_is_over() -> None:
@@ -118,14 +125,14 @@ def test_an_app_build_started_within_the_hour_holds_the_suggestion_back_until_th
     # A marker set after "now" (two clocks that disagree) is a build under way, not an old one.
     assert not _is_offered(OnboardingItem.BUILD_APP, started(timedelta(minutes=-5)))
     # A build under way holds back that one suggestion and no other.
-    assert _offered_ids(started(timedelta(minutes=5))) == ["new_chat", "phone_access", "connect_data"]
+    assert _offered_ids(started(timedelta(minutes=5))) == ["connect_data", "phone_access", "new_chat"]
 
 
-def test_the_gate_is_open_for_the_owner_once_the_tour_has_finished_outside_a_tree_with_the_switch_on() -> None:
+def test_the_gate_is_open_for_the_owner_once_the_first_conversation_is_over_with_the_switch_on() -> None:
     for tree_step in (None, FirstRunTreeStep.DONE):
         assert (
             reason_no_new_chat_suggestions(
-                is_owner=True, tour_finished=_SET_MARKER, tree_step=tree_step, is_switched_on=True
+                is_owner=True, is_first_conversation_pending=False, tree_step=tree_step, is_switched_on=True
             )
             is None
         )
@@ -134,13 +141,13 @@ def test_the_gate_is_open_for_the_owner_once_the_tour_has_finished_outside_a_tre
 def test_each_part_of_the_gate_closes_it_by_itself() -> None:
     def reason(
         is_owner: bool = True,
-        tour_finished: MarkerReading = _SET_MARKER,
+        is_first_conversation_pending: bool = False,
         tree_step: FirstRunTreeStep | None = None,
         is_switched_on: bool = True,
     ) -> str | None:
         return reason_no_new_chat_suggestions(
             is_owner=is_owner,
-            tour_finished=tour_finished,
+            is_first_conversation_pending=is_first_conversation_pending,
             tree_step=tree_step,
             is_switched_on=is_switched_on,
         )
@@ -148,8 +155,10 @@ def test_each_part_of_the_gate_closes_it_by_itself() -> None:
     assert reason() is None
     assert reason(is_owner=False) == "the viewer is not the workspace's owner"
     assert reason(is_switched_on=False) == "the placement is switched off"
-    assert reason(tour_finished=UNSET_MARKER) == "the tour has not finished"
-    assert reason(tour_finished=UNREADABLE_MARKER) == "whether the tour has finished could not be read"
+    # Every chat waits while the workspace's first conversation follows its tree, the chats it is not had in too.
+    assert (
+        reason(is_first_conversation_pending=True) == "the workspace's first conversation is still following its tree"
+    )
     for in_progress in (
         FirstRunTreeStep.START,
         FirstRunTreeStep.CATEGORIES,
@@ -192,6 +201,7 @@ def test_the_facts_are_read_from_the_markers_and_the_registry(tmp_path: Path) ->
     assert _offered_ids(facts) == ["phone_access"]
 
     mark(Marker.PHONE_LAYOUT_USED)
+    mark(Marker.TOUR_FINISHED)
     mark(Marker.APP_BUILD_STARTED)
     everything_done = read_new_chat_facts(tmp_path, registry)
 
@@ -222,7 +232,7 @@ def test_a_registry_or_markers_that_cannot_be_read_offer_nothing(
     unreadable_registry = read_new_chat_facts(tmp_path, registry)
 
     assert unreadable_registry == _all_but(OnboardingItem.BUILD_APP)
-    assert _offered_ids(unreadable_registry) == ["new_chat", "phone_access", "connect_data"]
+    assert _offered_ids(unreadable_registry) == ["connect_data", "phone_access", "new_chat"]
 
     block_onboarding_markers(tmp_path, monkeypatch)
     unreadable_markers = read_new_chat_facts(tmp_path, registry)

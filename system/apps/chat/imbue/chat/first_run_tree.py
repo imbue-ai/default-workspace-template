@@ -8,7 +8,8 @@ text with no model asked.
 
 The step moves when a message is taken in the chat, so by the time a reply's turn ends the step names
 that reply: ``categories`` is the question about what the workspace is for, ``connectors`` the one about
-the apps the user has, ``ideas`` the list of ideas.
+the apps the user has, ``ideas`` the list of ideas. The file also says whether the conversation ended on "See
+what Studio can do", which the shell answers with its show-around tour.
 """
 
 import re
@@ -70,6 +71,10 @@ class FirstRunTree(FrozenModel):
         description="The on-disk shape the file was written with",
     )
     step: FirstRunTreeStep = Field(description="Where the conversation stands")
+    is_tour_asked: bool = Field(
+        default=False,
+        description="Whether the conversation ended on the first pick that asks to see what Studio can do",
+    )
 
 
 @pure
@@ -95,6 +100,13 @@ def next_first_run_tree_step(step: FirstRunTreeStep, message: str) -> FirstRunTr
             assert_never(unreachable)
 
 
+@pure
+def is_tour_asked_at(step: FirstRunTreeStep, message: str) -> bool:
+    """Whether ``message`` said at ``step`` is the first pick that asks to see what Studio can do, clicked or typed,
+    which ends the tree with a reply the shell's show-around tour runs beside."""
+    return step is FirstRunTreeStep.START and message.strip() == START_FEATURES_LABEL
+
+
 def read_first_run_tree_step(chat_dir: Path, is_awaiting_first_agent: bool) -> FirstRunTreeStep:
     """Where the first-run chat under ``chat_dir`` stands.
 
@@ -107,8 +119,15 @@ def read_first_run_tree_step(chat_dir: Path, is_awaiting_first_agent: bool) -> F
     return FirstRunTreeStep.START if is_awaiting_first_agent else FirstRunTreeStep.DONE
 
 
-def write_first_run_tree_step(chat_dir: Path, step: FirstRunTreeStep) -> None:
-    write_chat_setting_file(chat_dir, FIRST_RUN_TREE_FILENAME, FirstRunTree(step=step))
+def is_first_run_tour_asked(chat_dir: Path) -> bool:
+    """Whether the first-run chat under ``chat_dir`` ended its tree asking to see what Studio can do; False for a
+    chat with no readable file."""
+    tree = read_chat_setting_file(chat_dir, FIRST_RUN_TREE_FILENAME, FirstRunTree, "first-run tree")
+    return tree is not None and tree.is_tour_asked
+
+
+def write_first_run_tree_step(chat_dir: Path, step: FirstRunTreeStep, is_tour_asked: bool = False) -> None:
+    write_chat_setting_file(chat_dir, FIRST_RUN_TREE_FILENAME, FirstRunTree(step=step, is_tour_asked=is_tour_asked))
 
 
 @pure
