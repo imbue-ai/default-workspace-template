@@ -1,5 +1,5 @@
 /**
- * The one-time notices' shared chrome: a small bordered card with an accent icon, one sentence
+ * The one-time notices' shared chrome: a small bordered card with an icon, one sentence
  * and a dismiss button, which a notice places and words itself.
  */
 
@@ -10,8 +10,10 @@ import { icon } from "@imbue/workspace-ui/src/components/icons";
 export function renderDismissibleNotice(opts: {
   // The notice's own class and any positioning utilities.
   extraClass: string;
-  // The accent icon's markup (an `icon(...)` string).
+  // The icon's markup (an `icon(...)` string).
   iconHtml: string;
+  // The icon's colour, by what the notice says (`text-content-success` for a thing done); the text colour if unset.
+  iconColorClass?: string;
   text: string;
   // The dismiss button's own class, by which a test finds it.
   dismissExtra: string;
@@ -26,7 +28,7 @@ export function renderDismissibleNotice(opts: {
       role: "status",
     },
     [
-      m("span", { class: "mt-0.5 shrink-0 text-content" }, m.trust(opts.iconHtml)),
+      m("span", { class: `mt-0.5 shrink-0 ${opts.iconColorClass ?? "text-content"}` }, m.trust(opts.iconHtml)),
       m("span", { class: "min-w-0" }, opts.text),
       m(
         Button,

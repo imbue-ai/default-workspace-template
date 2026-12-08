@@ -786,7 +786,7 @@
 }
 .pv-tl-narration a,
 .pv-tl-narration--static a {
-  color: var(--color-content-subtle);
+  color: var(--color-content-accent);
   text-decoration: underline;
 }
 .pv-tl-narration ul,

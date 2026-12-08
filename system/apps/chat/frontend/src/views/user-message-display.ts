@@ -188,7 +188,7 @@ export function renderNotice(label: string, body: string): m.Vnode {
   return m("div", { class: "message-notice flex items-start gap-1.5 type-caption" }, [
     m(
       "span",
-      { class: "mt-px shrink-0 text-content", ...railNodeAttrs("point") },
+      { class: "mt-px shrink-0 text-content-success", ...railNodeAttrs("point") },
       m.trust(icon("check", { size: 16, strokeWidth: 2.5 })),
     ),
     m("span", { class: "min-w-0 text-content-subtle" }, [

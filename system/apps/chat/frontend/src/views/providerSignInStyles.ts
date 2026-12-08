@@ -138,7 +138,8 @@ export const HINT = "mt-1.5 type-caption text-content-subtlest";
 /** The same line saying what went wrong. */
 export const HINT_ERROR = "mt-1.5 type-caption text-content-danger";
 export const HINT_ACTION =
-  "rounded-sm underline underline-offset-2 hover:text-content-subtle active:text-content focus-ring-gap cursor-pointer";
+  "rounded-sm text-content-accent underline underline-offset-2 hover:text-accent-hover active:text-accent-pressed " +
+  "focus-ring-gap cursor-pointer";
 
 /** Shown when a clipboard write was refused, so the value is still reachable by hand. */
 export const RAW_VALUE =

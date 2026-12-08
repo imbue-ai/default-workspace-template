@@ -32,6 +32,7 @@ export function AutocompactNotice(): m.Component {
       return renderDismissibleNotice({
         extraClass: "autocompact-notice",
         iconHtml: icon("sparkle", { size: 16 }),
+        iconColorClass: "text-content-success",
         text: AUTOCOMPACT_NOTICE_TEXT,
         dismissExtra: "autocompact-notice-dismiss",
         onDismiss: dismissAutocompactNotice,
