@@ -59,8 +59,11 @@ def test_register_migrated_accounts_indexes_the_brought_folders_so_the_chat_app_
         "default_account": brought_id,
     }
 
+    source_index_path = tmp_path / "source-accounts-index.json"
+    source_index_path.write_text(json.dumps(source_index))
+
     registration = register_accounts.register_migrated_accounts(
-        json.dumps(source_index), tmp_path
+        source_index_path, tmp_path
     )
     removed, dropped = accounts.reconcile(tmp_path)
 

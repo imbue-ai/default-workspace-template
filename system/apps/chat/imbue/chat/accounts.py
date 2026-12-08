@@ -184,8 +184,17 @@ def read_index(home: Path | None = None) -> AccountIndex:
     if not path.exists():
         return AccountIndex()
     try:
-        payload = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError) as e:
+        text = path.read_text()
+    except OSError as e:
+        raise AccountError(f"account index at {path} is unreadable: {e}") from e
+    return parse_index(text, path)
+
+
+def parse_index(text: str, path: Path) -> AccountIndex:
+    """Parse the text of the index at ``path``, refusing a future version or a shape this build does not read."""
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError as e:
         raise AccountError(f"account index at {path} is unreadable: {e}") from e
     if not isinstance(payload, dict):
         raise AccountError(f"account index at {path} is not an object: {type(payload).__name__}")

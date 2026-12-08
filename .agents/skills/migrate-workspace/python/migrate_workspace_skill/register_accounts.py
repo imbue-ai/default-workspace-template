@@ -35,7 +35,7 @@ class AccountRegistration(NamedTuple):
 
 
 def register_migrated_accounts(
-    source_index_text: str, home: Path | None = None
+    source_index: Path, home: Path | None = None
 ) -> AccountRegistration:
     """Give each account folder the copy brought over its row in this workspace's account index.
 
@@ -45,12 +45,12 @@ def register_migrated_accounts(
     harness settings are brought up to this build's, as the chat app's start does for every account
     it lists (for claude, that it keeps the chats' session files).
     """
-    source_index = accounts.AccountIndex.model_validate(json.loads(source_index_text))
+    source = accounts.parse_index(source_index.read_text(encoding="utf-8"), source_index)
     registered: list[str] = []
     already_indexed: list[str] = []
     missing_folder: list[str] = []
     indexed_ids = {account.id for account in accounts.read_index(home).accounts}
-    for account in source_index.accounts:
+    for account in source.accounts:
         if account.id in indexed_ids:
             already_indexed.append(account.id)
             continue
@@ -63,7 +63,7 @@ def register_migrated_accounts(
         registered=tuple(registered),
         already_indexed=tuple(already_indexed),
         missing_folder=tuple(missing_folder),
-        source_default=source_index.default_account or source_index.mru or "",
+        source_default=source.default_account or source.mru or "",
     )
 
 
@@ -75,9 +75,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="A copy of the old workspace's own <home>/.minds/accounts/index.json.",
     )
     args = parser.parse_args(argv)
-    registration = register_migrated_accounts(
-        Path(args.source_index).read_text(encoding="utf-8")
-    )
+    registration = register_migrated_accounts(Path(args.source_index))
     print(json.dumps(registration._asdict(), indent=2))
     return 0
 
