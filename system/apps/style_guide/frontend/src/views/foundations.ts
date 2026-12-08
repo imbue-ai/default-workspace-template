@@ -543,7 +543,7 @@ function typeRow(utility: string, sample: m.Vnode, spec: string, use: string, va
         { class: "type-caption text-content-subtlest" },
         variables.map((name, index) => [
           index === 0 ? null : ", ",
-          m("code", { class: "type-literal select-all" }, name),
+          m("code", { class: "type-literal whitespace-nowrap select-all" }, name),
         ]),
       ),
     ]),
