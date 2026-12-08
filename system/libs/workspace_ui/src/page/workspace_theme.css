@@ -21,7 +21,7 @@
 :root {
   --c-bg: var(--color-surface);
   --c-bg-chat: var(--color-surface);
-  --c-bg-sidebar: var(--color-surface-sunken);
+  --c-bg-sidebar: var(--color-surface);
   --c-surface-secondary: var(--color-surface-sunken);
   --c-bg-code: var(--color-surface-sunken);
   --c-surface: var(--color-surface-raised);

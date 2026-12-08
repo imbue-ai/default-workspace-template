@@ -846,21 +846,34 @@ function surfacesSection(): CatalogSection {
     toc: "Surfaces",
     title: "Surfaces in use",
     desc: [
-      "How the surface roles stack: the page, a sunken sidebar beside it, a raised card on the page, and an overlay " +
-        "above it all. Hover and pressed are the neutral's computed states, opaque in its hue.",
+      "How the surface roles stack: a sidebar on the page itself, set off by a subtle border, its current row in the " +
+        "selected fill; a raised card on the page; sunken code; and an overlay above it all. Hover and pressed are the " +
+        "neutral's computed states, opaque in its hue.",
     ],
     body: () =>
       m("div", { class: "flex h-64 overflow-hidden rounded-xl border border-border" }, [
-        m("div", { id: "surface-sidebar", class: "flex w-52 flex-col gap-0.5 bg-surface-sunken p-2" }, [
-          m("div", { class: `px-2 py-1.5 type-body text-content ${LIST_ROW_CLASS}`, tabindex: 0 }, "A row (hover me)"),
-          m("div", { class: "rounded-md bg-neutral-pressed px-2 py-1.5 type-body text-content" }, "The current row"),
-          m(
-            "div",
-            { class: `px-2 py-1.5 type-body text-content-subtle ${LIST_ROW_CLASS}`, tabindex: 0 },
-            "Another row",
-          ),
-          caption("bg-surface-sunken", "mt-auto"),
-        ]),
+        m(
+          "div",
+          { id: "surface-sidebar", class: "flex w-52 flex-col gap-0.5 border-r border-border-subtle bg-surface p-2" },
+          [
+            m(
+              "div",
+              { class: `px-2 py-1.5 type-body text-content ${LIST_ROW_CLASS}`, tabindex: 0 },
+              "A row (hover me)",
+            ),
+            m(
+              "div",
+              { class: "rounded-md bg-surface-selected px-2 py-1.5 type-body text-content" },
+              "The current row",
+            ),
+            m(
+              "div",
+              { class: `px-2 py-1.5 type-body text-content-subtle ${LIST_ROW_CLASS}`, tabindex: 0 },
+              "Another row",
+            ),
+            caption("bg-surface, border-border-subtle", "mt-auto"),
+          ],
+        ),
         m("div", { id: "surface-page", class: "relative flex flex-1 flex-col gap-3 bg-surface p-4" }, [
           m("div", { class: cardClass({ extra: "max-w-64 p-4 shadow-raised" }) }, [
             m("p", { class: "type-title text-content" }, "A card"),

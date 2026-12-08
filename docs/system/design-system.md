@@ -97,10 +97,12 @@ medium label role draws at regular.
 `tokens.css` derives twelve steps per family (`--color-neutral-1` ... `--color-danger-12`) from six keys
 (`--color-key-*`), then names the roles layer first, each a `--color-*` variable and so a Tailwind colour:
 
-- **Surfaces:** `surface` (the page), `surface-raised` (fields, cards), `surface-sunken` (side panels, code, an
-  unfocused title bar, the other speaker's bubble), `surface-overlay`, `surface-inverse` (toasts, tooltips),
+- **Surfaces:** `surface` (the page), `surface-raised` (fields, cards), `surface-sunken` (code, an unfocused
+  title bar, the other speaker's bubble), `surface-overlay`, `surface-inverse` (toasts, tooltips),
   `surface-selected`, `surface-primary-bold` (main actions), and for accent, success, warning, danger a pale
   `surface-<role>` and a solid `surface-<role>-bold`; `surface-neutral` for status-less badges and banners.
+- **Sidebars** sit on `surface` like the page beside them, set off by a `border-border-subtle` edge; the current
+  row in one takes `surface-selected`.
 - **Content:** `content`, `content-subtle`, `content-subtlest`, `content-inverse`, `content-inverse-subtle`,
   `content-on-primary`, and per role `content-<role>` (that colour as text on the page) and `content-on-<role>`
   (text on its pale surface).

@@ -128,9 +128,7 @@
   /* surfaces */
   --color-surface: var(--color-neutral-1); /* the base: the page */
   --color-surface-raised: #ffffff; /* fields, cards */
-  --color-surface-sunken: var(
-    --color-neutral-2
-  ); /* side panels, code, an unfocused title bar, the other speaker's bubble */
+  --color-surface-sunken: var(--color-neutral-2); /* code, an unfocused title bar, the other speaker's bubble */
   --color-surface-overlay: #ffffff; /* menus, dialogs, popovers */
   --color-surface-inverse: var(--color-neutral-12); /* toasts, tooltips */
   --color-surface-selected: var(--color-primary-3); /* a toggled-on button */
