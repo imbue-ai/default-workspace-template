@@ -19,8 +19,8 @@
   --desk-taskbar-entry-icon: calc(var(--desk-taskbar-entry-size) - 6px);
   /* The cast an entry's icon makes: a thing you press, raised. A theme hook; a theme may cast its own. */
   --desk-taskbar-entry-shadow: var(--shadow-raised);
-  /* The workspace character's body, and the ink of the pool it casts (the avatar part). */
-  --desk-avatar-color: #f50d00;
+  /* The workspace character's body, in the workspace colour, and the ink of the pool it casts (the avatar part). */
+  --desk-avatar-color: var(--primary-surface);
   --desk-avatar-shadow-color: #20100a;
   --desk-cell-width: 96px;
   --desk-cell-height: 112px;

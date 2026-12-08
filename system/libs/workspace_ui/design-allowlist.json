@@ -44,7 +44,7 @@
     {
       "path": "system/apps/system_interface/frontend/src/theme/default.css",
       "match": "--desk-avatar-",
-      "reason": "The workspace character's body and the ink of its ground shadow are its artwork (a theme hook: themes recolour the character)."
+      "reason": "The ink of the workspace character's ground shadow is its artwork (a theme hook: themes recolour the character); its body is the primary."
     },
     {
       "path": "system/apps/system_interface/frontend/src/views/character/ImbueCharacter.ts",
