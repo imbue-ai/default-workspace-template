@@ -27,6 +27,8 @@ from bootstrap.manager import (
     MAIN_BRANCH_SIGNAL,
     RETIRED_STATE_FILES,
     ROUTINES_ENV_WRAPPER,
+    ROUTINES_TICK_GATE,
+    ROUTINES_TICK_GATE_NOTHING_TO_DO_EXIT_CODE,
     ROUTINES_TICK_CRON_NAME,
     RUNTIME_CRON_DIR,
     STATE_DIR,
@@ -1593,13 +1595,20 @@ def test_routines_tick_cron_entry_runs_through_the_env_wrapper_and_logs_to_the_s
     entry = (target / ROUTINES_TICK_CRON_NAME).read_text()
     assert entry.count("\n") == 1
     assert ">> /var/log/supervisor/routines-tick.log 2>&1" in entry
-    # cron's own PATH is bare: the wrapper is named by its absolute path, and the wrapper sets the rest.
-    wrapper_in_entry = entry.split()[6]
-    assert wrapper_in_entry == str(WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER)
-    assert Path(wrapper_in_entry).is_absolute()
-    # The wrapper the line names has to be in the tree and runnable, or the tick fails at every fire.
+    # cron's own PATH is bare: the gate and the wrapper are named by their absolute paths, and the wrapper sets
+    # the rest. The gate runs first, and the tick unless the gate answered that it has nothing to do.
+    gate_in_entry = str(WORKSPACE_ROOT_DIR / ROUTINES_TICK_GATE)
+    wrapper_in_entry = str(WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER)
+    assert (
+        f"{{ python3 {gate_in_entry} {WORKSPACE_ROOT_DIR}; "
+        f"[ $? -eq {ROUTINES_TICK_GATE_NOTHING_TO_DO_EXIT_CODE} ] || {wrapper_in_entry} uv run --no-sync routines tick; }}"
+        in entry
+    )
+    # The gate and the wrapper the line names have to be in the tree, or the tick fails at every fire.
     # This file sits at system/libs/bootstrap/src/bootstrap/, five levels under the checkout.
-    wrapper = Path(__file__).resolve().parents[5] / ROUTINES_ENV_WRAPPER
+    checkout = Path(__file__).resolve().parents[5]
+    assert (checkout / ROUTINES_TICK_GATE).is_file()
+    wrapper = checkout / ROUTINES_ENV_WRAPPER
     assert wrapper.is_file()
     assert os.access(wrapper, os.X_OK)
 
@@ -1619,8 +1628,9 @@ def test_routines_tick_cron_entry_states_the_boot_host_dir_for_the_wrapper(
     lines = (target / ROUTINES_TICK_CRON_NAME).read_text().splitlines()
     assert lines[0] == "MNGR_HOST_DIR=/mngr"
     assert lines[1].startswith(
-        f"* * * * * root {WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER} "
+        f"* * * * * root {{ python3 {WORKSPACE_ROOT_DIR / ROUTINES_TICK_GATE} "
     )
+    assert f"{WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER} uv run --no-sync routines tick" in lines[1]
     assert len(lines) == 2
 
 
