@@ -330,7 +330,7 @@ export function reduceDesktopState(state: DesktopState, event: DesktopEvent): De
     case "window_restored":
       return withLayoutEdited(state, withWindowRestored(state.layout, event.windowId));
     case "window_state_set":
-      // A minimal window has no control that would bring it back from a snap, a maximize, or fullscreen.
+      // A window in the minimal chrome is never snapped, maximized, or made fullscreen from this client.
       if (event.state !== "NORMAL" && isMinimalWindow(state, event.windowId)) return state;
       return withLayoutEdited(state, withWindowState(state.layout, event.windowId, event.state));
     case "window_frame_set":
