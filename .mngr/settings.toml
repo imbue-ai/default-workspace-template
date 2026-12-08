@@ -205,8 +205,8 @@ cli_args = """--dangerously-skip-permissions --disallowed-tools ExitPlanMode,Tod
 # together rather than left to whatever the account happens to default to.
 #
 # cleanupPeriodDays = 3650: claude deletes session files older than this (default 30) when it
-# starts, and those files are the history the chat app shows, so a month-old chat would open
-# empty. History of deleted chats is swept by the history-sweep routine instead.
+# starts, and those files are the history the chat app shows (and the record of work done), so a
+# month-old chat would open empty.
 #
 # codex is the only other harness with a pin (see agent_types.codex for how its slug is chosen).
 # pi, opencode and antigravity pin nothing: their model sets are per-provider (pi, opencode),

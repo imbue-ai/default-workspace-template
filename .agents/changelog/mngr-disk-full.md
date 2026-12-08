@@ -1,3 +1,1 @@
-The find-transcripts skill says a destroyed agent's transcript is kept for 30 days after the destroy, then removed by the daily history sweep.
-
-The manage-routines skill describes the built-in "Clear deleted chats" routine (`history-sweep`) beside the Caretaker.
+The migrate-workspace port-scan test and the build-app scaffold test follow the shell registering itself and `app-manifest` depending on `disk-headroom`.
