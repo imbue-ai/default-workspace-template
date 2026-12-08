@@ -52,6 +52,8 @@ from imbue.chat.accounts import SIGNED_IN_AT_FILENAME
 from imbue.chat.accounts import account_dir
 from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import delete_account
+from imbue.chat.accounts import mint_account_dir
+from imbue.chat.accounts import read_index
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.agent_discovery import MngrMessenger
 from imbue.chat.authors import new_author_annotation
@@ -2868,6 +2870,131 @@ def test_a_message_sent_from_the_launcher_as_the_first_run_provider_page_is_left
         assert FIRST_RUN_WELCOME[0].text in delivered
         assert delivered.endswith("\nWrite hello.py")
         expect(chat.locator(".message-input-textbox")).to_have_value("")
+
+
+# Installed before the provider page's scripts run: records how Next's slot looks at the moment the first connected
+# account's row lands in the document, into ``window.__nextSlotAsRowLanded``.
+_RECORD_NEXT_SLOT_AS_ROW_LANDS_SCRIPT = """
+(() => {
+  const observer = new MutationObserver(() => {
+    if (document.querySelector("[data-first-run-account]") === null) return;
+    const slot = getComputedStyle(document.querySelector("[data-first-run-next-slot]"));
+    window.__nextSlotAsRowLanded = { visibility: slot.visibility, opacity: slot.opacity };
+    observer.disconnect();
+  });
+  observer.observe(document, { childList: true, subtree: true });
+})();
+"""
+
+
+def _open_first_run_provider_page(page: Page, server: RunningWorkspace) -> None:
+    """Open the provider page at the chat app's own URL, the page the shell's cover frames."""
+    page.goto(f"{server.chat_url}/?view=first-run")
+    expect(page.locator("#first-run-providers")).to_be_visible(timeout=15000)
+
+
+def _connect_account(server: RunningWorkspace, lane: str, display: str) -> str:
+    """Sign an account in as a finished sign-in does, wherever it ran, and announce it to the pages; its id."""
+    account_id, _ = mint_account_dir()
+    commit_account(account_id, lane, display)
+    server.chat_state.agent_manager._accounts_index_poller.poll_once()
+    return account_id
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_provider_page_lists_a_connected_account_on_one_row_and_brings_next_in_after_it(
+    tmp_path: Path, page: Page
+) -> None:
+    """With nothing connected the page offers Skip and holds Next hidden in its place. A connection lands as a row
+    marked Connected on a narrower card, ahead of Add another: Skip goes, and Next, still hidden as the row lands,
+    comes in a beat later."""
+    page.add_init_script(_RECORD_NEXT_SLOT_AS_ROW_LANDS_SCRIPT)
+    with _running_e2e_server(tmp_path, is_account_signed_in=False) as server:
+        _open_first_run_provider_page(page, server)
+        expect(page.locator('[data-first-run-lane="anthropic"]')).to_be_visible(timeout=15000)
+        next_button = page.locator("#first-run-next")
+        expect(page.locator("#first-run-skip")).to_be_visible()
+        expect(next_button).to_be_hidden()
+        expect(next_button).to_be_disabled()
+        card = page.locator("[data-first-run-card]")
+        card_before = _box(card)
+
+        account_id = _connect_account(server, "anthropic", "Anthropic")
+
+        row = page.locator(f'[data-first-run-account="{account_id}"]')
+        expect(row.locator("[data-first-run-connected]")).to_have_text("Connected", timeout=15000)
+        expect(page.locator("[data-first-run-lane]")).to_have_count(0)
+        expect(page.locator("#first-run-skip")).to_have_count(0)
+        expect(page.locator("[data-first-run-add-another]")).to_be_visible()
+        assert page.evaluate("() => window.__nextSlotAsRowLanded") == {"visibility": "hidden", "opacity": "0"}
+        expect(next_button).to_be_visible()
+        expect(next_button).to_be_enabled()
+        card_after = _box(card)
+        assert card_after["right"] - card_after["left"] == 520 < card_before["right"] - card_before["left"]
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_under_reduced_motion_next_comes_in_with_the_first_connected_account(tmp_path: Path, page: Page) -> None:
+    """With reduced motion asked for, Next neither waits nor fades: it is there whole as the first account's row
+    lands."""
+    page.emulate_media(reduced_motion="reduce")
+    page.add_init_script(_RECORD_NEXT_SLOT_AS_ROW_LANDS_SCRIPT)
+    with _running_e2e_server(tmp_path, is_account_signed_in=False) as server:
+        _open_first_run_provider_page(page, server)
+        expect(page.locator('[data-first-run-lane="anthropic"]')).to_be_visible(timeout=15000)
+        expect(page.locator("#first-run-next")).to_be_hidden()
+
+        account_id = _connect_account(server, "anthropic", "Anthropic")
+
+        expect(page.locator(f'[data-first-run-account="{account_id}"]')).to_be_visible(timeout=15000)
+        assert page.evaluate("() => window.__nextSlotAsRowLanded") == {"visibility": "visible", "opacity": "1"}
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_make_default_on_the_first_run_provider_page_pins_that_account_and_moves_the_tag(
+    tmp_path: Path, page: Page
+) -> None:
+    """With two accounts connected one row is tagged Default and the other offers Make default; pressing it pins
+    that account as the workspace's default, and the tag moves to it."""
+    with running_workspace(tmp_path, additional_accounts=(("openai", "OpenAI"),)) as server:
+        _open_first_run_provider_page(page, server)
+        expect(page.locator("[data-first-run-account]")).to_have_count(2, timeout=15000)
+        tagged = page.locator("[data-first-run-account]:has([data-first-run-default])")
+        expect(tagged).to_have_count(1)
+        was_default = tagged.get_attribute("data-first-run-account")
+        (made_default,) = [account_id for account_id in server.account_ids if account_id != was_default]
+
+        page.locator(f'[data-first-run-account="{made_default}"] [data-first-run-make-default]').click()
+
+        expect(page.locator(f'[data-first-run-account="{made_default}"] [data-first-run-default]')).to_have_text(
+            "Default", timeout=15000
+        )
+        expect(page.locator(f'[data-first-run-account="{was_default}"] [data-first-run-make-default]')).to_be_visible()
+        assert read_index().default_account == made_default
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_add_another_on_the_first_run_provider_page_explains_itself_on_hover_and_opens_the_chooser_on_its_lanes(
+    tmp_path: Path, page: Page
+) -> None:
+    """The connected list ends in an Add another row whose hover shows a word on using several providers; pressing
+    it opens the chooser, titled Add another AI, on every lane."""
+    with _running_e2e_server(tmp_path) as server:
+        _open_first_run_provider_page(page, server)
+        add_another = page.locator("[data-first-run-add-another]")
+        expect(add_another).to_contain_text("Seamlessly switch providers and plans", timeout=15000)
+        tip = page.get_by_role("tooltip")
+        expect(tip).to_be_hidden()
+
+        add_another.hover()
+
+        expect(tip).to_be_visible()
+        expect(tip).to_contain_text("Studio supports multiple subscriptions")
+        add_another.click()
+        chooser = page.locator('[data-e2e="provider-chooser"]')
+        expect(chooser).to_contain_text("Add another AI", timeout=15000)
+        for lane_id in ("anthropic", "openai", "google"):
+            expect(chooser.locator(f'[data-e2e="lane-{lane_id}"]')).to_be_visible()
 
 
 # Flaky: in CI the chat page's socket has twice taken about twenty seconds to connect while the create failed at

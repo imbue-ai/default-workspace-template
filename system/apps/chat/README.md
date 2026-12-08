@@ -702,13 +702,18 @@ below). The turn a handover brings follows the welcome, so the suggestions sit u
 chat with a first message is not launched for it while the provider page is owed, whatever is signed in: the
 launch the owner's leaving that page makes (below) sends it, or the sign-in's when they left with nothing connected.
 The message moves the chat's tree as one the user sent would, so a slash command leaves it at its
-start. The provider page (`frontend/src/views/FirstRunProvidersPage.ts`) lists what is connected
-under its lanes; the first account connected there is pinned as the workspace's default (see
-"Provider accounts"), and with two or more connected the page marks the default's row "Default"
-and gives every other row a button that pins that account instead. Every row ends in Remove, which
-asks first (the chat's own remove-account dialog) and then signs the account out; with the last
-one removed the page offers Skip again and holds Next. The dialogs the page opens, that one and
-the provider chooser a tile opens, are white cards in the standard look's regular ink over the
+start. The provider page (`frontend/src/views/FirstRunProvidersPage.ts`) offers the lanes as
+tiles while nothing is connected, with Skip, and holds Next hidden in its place. Once an account is
+connected the tiles give way to one row per account, marked Connected, and a last row, Add another,
+whose hover says several providers can be used side by side and whose press opens the provider
+chooser on its lanes under the title "Add another AI"; Skip goes, and Next comes in a beat after the
+first row (with it, under reduced motion). The first account connected there is pinned as the
+workspace's default (see "Provider accounts"), and with two or more connected the page tags the
+default's row "Default" and gives every other row Make default, which pins that account instead.
+Every row ends in Remove, which asks first (the chat's own remove-account dialog) and then signs the
+account out; with the last one removed the page shows the tiles and Skip again and holds Next. The
+dialogs the page opens, that one and the provider chooser a tile or Add another opens, are white
+cards in the standard look's regular ink over the
 page's cream wash whatever theme the workspace wears (no dialog wears the cream itself), where
 the chooser opened from anywhere else wears the workspace's look. Leaving
 the provider page with a provider connected starts the chat's agent at once, on the default account and with no
