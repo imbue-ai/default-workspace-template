@@ -105,7 +105,7 @@ Nothing is connected at this step: the answer only tells you what to suggest.
 Their answer to B2 is the apps they use, or `Show me some ideas` alone, which means no apps.
 An answer that names apps and ends with `Show me some ideas` names those apps.
 
-Read `references/app-ideas.md` (beside this file), and the page of examples it links for each of their categories that has one, then send one message.
+Read `references/app-ideas.md` (beside this file) and, for each of their categories that links a page of examples, that page (under `references/app-ideas/`), then send one message.
 It opens with this line, their categories joined as a phrase in bold and their apps as a phrase:
 
 ```
