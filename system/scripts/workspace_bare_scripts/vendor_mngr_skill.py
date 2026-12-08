@@ -15,8 +15,9 @@ its one checker, run by CI's ``pin-is-public`` job.
 ``--write`` takes the commit explicitly because the pin may name a public export the
 local checkout does not hold; ``--check`` reads the pin from ``pyproject.toml``. A private
 pin is fetched with the ``MNGR_INTERNAL_GIT_TOKEN`` credential when the environment holds
-one; without it, pass ``--mngr-repo``. A public pin is fetched with ``GITHUB_TOKEN`` when
-the environment holds one, since GitHub lists a directory for few callers without a token.
+one; without it, pass ``--mngr-repo``. A public pin's directory listing is fetched with
+``GITHUB_TOKEN`` when the environment holds one, since GitHub lists a directory for few
+callers without a token; its files are fetched without one.
 """
 
 import argparse
