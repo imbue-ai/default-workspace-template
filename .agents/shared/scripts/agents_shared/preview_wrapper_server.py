@@ -161,6 +161,11 @@ def registered_origin_label(apps_file: Path, service_name: str) -> str | None:
     return None
 
 
+def _script_literal(value: str | None) -> str:
+    """``value`` as a JS literal safe inside an inline script: the ``</`` escape keeps it from closing the element."""
+    return json.dumps(value).replace("</", "<\\/")
+
+
 def build_wrapper_html(
     inner_label: str,
     title: str,
@@ -205,11 +210,9 @@ def build_wrapper_html(
         if is_sketch
         else ""
     )
-    # json.dumps yields safe, quoted JS literals for the label, path and chat id; the
-    # "</" escape keeps a value from closing the script element.
-    label_literal = json.dumps(inner_label)
-    path_literal = json.dumps(inner_path)
-    chat_literal = json.dumps(chat_id if has_answers else None).replace("</", "<\\/")
+    label_literal = _script_literal(inner_label)
+    path_literal = _script_literal(inner_path)
+    chat_literal = _script_literal(chat_id if has_answers else None)
     sketch_literal = json.dumps(is_sketch)
     build_path_literal = json.dumps(BUILD_IT_PATH)
     not_built_literal = json.dumps(NOT_BUILT_MESSAGE_TYPE)

@@ -1667,12 +1667,17 @@ def test_only_a_sketch_that_knows_its_chat_carries_the_answer_buttons() -> None:
         assert "var chatId = null;" in page
 
 
-def test_the_chat_id_cannot_close_the_frames_script() -> None:
+def test_neither_the_chat_id_nor_the_path_can_close_the_frames_script() -> None:
     page = wrapper_mod.build_wrapper_html(
-        "inbox", "Inbox", kind=FrameKind.MOCK, chat_id="</script><script>alert(1)"
+        "inbox",
+        "Inbox",
+        inner_path="/x</script><script>alert(2)",
+        kind=FrameKind.MOCK,
+        chat_id="</script><script>alert(1)",
     )
 
     assert "</script><script>alert(1)" not in page
+    assert "</script><script>alert(2)" not in page
 
 
 def test_the_default_sender_posts_to_the_registered_chat_app_passing_the_identity_on(
