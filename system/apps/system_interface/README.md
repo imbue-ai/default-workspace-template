@@ -209,9 +209,12 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   from the left and bottom edges, in front, with no other window moved; one
   it raised or navigated stays where it was
   (`frontend/src/store/tourActions.ts`, and the store's
-  `showRegisteredPageAt`). The shell holds the message's type, never an
-  app's name, nothing happens when no app registered it, and a relay that
-  fails is logged to the console with no notice.
+  `showRegisteredPageAt`). The last card and the exit badge stand to the
+  launcher field's right, clear of that window, on a desktop wide enough for
+  them (`frontend/src/model/tourPlacement.ts`). The shell holds the
+  message's type, never an app's name, nothing happens when no app
+  registered it, and a relay that fails is logged to the console with no
+  notice.
 - A minimal window's height fitted to its page (`shell:content-height
   {height}`, the page's content height in CSS pixels): the shell resizes a
   minimal-chrome window that is normal and shown on the active desktop, in

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TOUR_EDGE, TOUR_GAP, placeBeside, placeByAvatar, placeUnderChrome } from "./tourPlacement";
+import { TOUR_EDGE, TOUR_GAP, placeBeside, placeByAvatar, placeRightOf, placeUnderChrome } from "./tourPlacement";
 
 const VIEWPORT = { width: 1200, height: 800 };
 const CARD = { width: 360, height: 160 };
@@ -43,6 +43,22 @@ describe("placeBeside", () => {
     const left = placeBeside(tallAtRight, CARD, VIEWPORT);
     expect(left.left).toBe(800 - TOUR_GAP - 360);
     expect(left.arrow?.side).toBe("right");
+  });
+});
+
+describe("placeRightOf", () => {
+  it("sits to the right of a target, level with it, even when there is room above", () => {
+    const field = { left: 8, top: 740, width: 288, height: 36 };
+    const placed = placeRightOf(field, CARD, VIEWPORT);
+    expect(placed.left).toBe(8 + 288 + TOUR_GAP);
+    expect(placed.top).toBe(800 - 160 - TOUR_EDGE);
+    expect(placed.arrow).toEqual({ side: "left", offset: 758 - (800 - 160 - TOUR_EDGE) });
+  });
+
+  it("falls back to beside the target when the card does not fit on its right", () => {
+    const field = { left: 8, top: 756, width: 288, height: 36 };
+    const narrow = { width: 600, height: 800 };
+    expect(placeRightOf(field, CARD, narrow)).toEqual(placeBeside(field, CARD, narrow));
   });
 });
 
