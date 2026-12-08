@@ -326,12 +326,17 @@ def close(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -> 
     if frames.recorded(app_name, repo_root) is None:
         sys.stderr.write(f"mock frame: no mock frame is up for {app_name!r}.\n")
         return 1
+    _close_frame_window(layout, app_name, "")
+    return 0
+
+
+def _close_frame_window(layout: Layout, app_name: str, aftermath: str) -> None:
+    """Close the mock window; a window that was not closed is noted, with ``aftermath`` after the note."""
     if layout.run(["close", frame_name(app_name)]) != 0:
         sys.stderr.write(
             f"note: the {frame_name(app_name)} window was not closed (see above; most "
-            "often none was open).\n"
+            f"often none was open){aftermath}.\n"
         )
-    return 0
 
 
 def down(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -> int:
@@ -340,11 +345,7 @@ def down(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -> i
     The frame comes down even when the app itself is gone (removed while still a mock);
     its registration is then left alone, since registering it would add it back.
     """
-    if layout.run(["close", frame_name(app_name)]) != 0:
-        sys.stderr.write(
-            f"note: the {frame_name(app_name)} window was not closed (see above; most "
-            "often none was open); the frame comes down regardless.\n"
-        )
+    _close_frame_window(layout, app_name, "; the frame comes down regardless")
     code = frames.down(app_name, repo_root)
     try:
         app = find_app(app_name, repo_root)
