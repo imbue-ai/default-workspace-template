@@ -73,8 +73,7 @@ const TILE_LINE_BY_LANE: Readonly<Record<string, string>> = {
 
 const MARK_SIZE = 22;
 
-/** A row of the connected list, an account's or "Add another", on one line. */
-const LIST_ROW_CLASS = "flex items-center gap-3 px-2.5 py-1";
+const ROW_PADDING_CLASS = "px-2.5 py-1";
 const ROW_WORDS_CLASS = "flex min-w-0 flex-1 items-baseline gap-2";
 const ROW_TITLE_CLASS = "shrink-0 text-[14px] font-bold leading-[17px]";
 const ROW_CAPTION_CLASS = "first-run-muted min-w-0 truncate text-[12px] leading-[17px]";
@@ -189,7 +188,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
     if (account.id === defaultAccountId) {
       return m(
         "span",
-        { "data-first-run-default": "", class: "first-run-muted shrink-0 px-2 text-[12px] leading-[17px]" },
+        { "data-first-run-default": "", class: "first-run-muted px-2.5 text-[12px] leading-[17px] whitespace-nowrap" },
         FIRST_RUN_DEFAULT_TAG,
       );
     }
@@ -207,35 +206,40 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
   }
 
   function accountRow(account: ProviderAccount, defaultAccountId: string | null): m.Children {
-    return m("div", { key: account.id, "data-first-run-account": account.id, class: LIST_ROW_CLASS }, [
-      m("span", { class: "first-run-mark", "aria-hidden": "true" }, m.trust(providerMark(account.lane, MARK_SIZE))),
-      m("span", { class: ROW_WORDS_CLASS }, [
-        m("span", { class: ROW_TITLE_CLASS }, account.provider),
-        m("span", { class: ROW_CAPTION_CLASS }, account.harness_label),
-      ]),
-      m(
-        "span",
-        {
-          "data-first-run-connected": "",
-          class: "first-run-connected flex shrink-0 items-center gap-1 text-[12px] font-medium leading-[17px]",
-        },
-        [m.trust(icon("check", { size: 14, strokeWidth: 2.5 })), FIRST_RUN_CONNECTED_LABEL],
-      ),
-      defaultControl(account, defaultAccountId),
-      removeControl(account),
-    ]);
+    return m(
+      "div",
+      { key: account.id, "data-first-run-account": account.id, class: `first-run-account-row ${ROW_PADDING_CLASS}` },
+      [
+        m("span", { class: "first-run-mark", "aria-hidden": "true" }, m.trust(providerMark(account.lane, MARK_SIZE))),
+        m("span", { class: ROW_WORDS_CLASS }, [
+          m("span", { class: ROW_TITLE_CLASS }, account.provider),
+          m("span", { class: ROW_CAPTION_CLASS }, account.harness_label),
+        ]),
+        m(
+          "span",
+          {
+            "data-first-run-connected": "",
+            class:
+              "first-run-connected flex items-center gap-1 text-[12px] font-medium leading-[17px] whitespace-nowrap",
+          },
+          [m.trust(icon("check", { size: 14, strokeWidth: 2.5 })), FIRST_RUN_CONNECTED_LABEL],
+        ),
+        defaultControl(account, defaultAccountId),
+        removeControl(account),
+      ],
+    );
   }
 
   /** The list's last row: the chooser on its lanes, to connect one more, with a word on using several under the
    *  pointer or the keyboard's focus. Keyed, as the account rows beside it are. */
   function addAnotherRow(): m.Children {
-    return m("div", { key: "add-another", class: "relative" }, [
+    return m("div", { key: "add-another", class: "relative col-span-full" }, [
       m(
         "button",
         {
           type: "button",
           "data-first-run-add-another": "",
-          class: `first-run-add-another w-full text-left ${LIST_ROW_CLASS}`,
+          class: `first-run-add-another flex w-full items-center gap-3 text-left ${ROW_PADDING_CLASS}`,
           "aria-describedby": ADD_ANOTHER_TIP_ID,
           onclick: () => openProviderChooser(),
         },
@@ -278,10 +282,11 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
             },
             [
               hasAccount
-                ? m("div", { class: "flex flex-col" }, [
-                    ...accounts.map((account) => accountRow(account, defaultAccountId)),
-                    addAnotherRow(),
-                  ])
+                ? m(
+                    "div",
+                    { class: `first-run-list ${defaultAccountId === null ? "" : "first-run-list--with-default"}` },
+                    [...accounts.map((account) => accountRow(account, defaultAccountId)), addAnotherRow()],
+                  )
                 : m("div", { class: "grid grid-cols-1 gap-2 sm:grid-cols-3" }, getLanes().map(laneTile)),
               failure === "" ? null : m("p", { class: "mt-6 text-center text-[14px]", role: "alert" }, failure),
               // Sticky, so a long list never puts the way on out of reach. Skip is for leaving with nothing

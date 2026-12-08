@@ -2973,6 +2973,29 @@ def test_make_default_on_the_first_run_provider_page_pins_that_account_and_moves
         assert read_index().default_account == made_default
 
 
+_CONNECTED_ROW_COLUMNS = (
+    "[data-first-run-connected]",
+    "[data-first-run-default], [data-first-run-make-default]",
+    "[data-first-run-remove]",
+)
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_provider_page_lines_up_the_columns_of_its_connected_rows(tmp_path: Path, page: Page) -> None:
+    """With two accounts connected one row ends in the short Default tag and the other in Make default, and still
+    each row's Connected, default control and Remove start on the same edge as the other row's."""
+    page.set_viewport_size({"width": 1100, "height": 760})
+    with running_workspace(tmp_path, additional_accounts=(("openai", "OpenAI"),)) as server:
+        _open_first_run_provider_page(page, server)
+        rows = page.locator("[data-first-run-account]")
+        expect(rows).to_have_count(2, timeout=15000)
+        expect(page.locator("[data-first-run-make-default]")).to_have_count(1)
+
+        for column in _CONNECTED_ROW_COLUMNS:
+            lefts = {_box(row.locator(column))["left"] for row in rows.all()}
+            assert len(lefts) == 1, f"{column} starts at {sorted(lefts)} across the rows"
+
+
 @pytest.mark.timeout(120, func_only=False)
 def test_add_another_on_the_first_run_provider_page_explains_itself_on_hover_and_opens_the_chooser_on_its_lanes(
     tmp_path: Path, page: Page

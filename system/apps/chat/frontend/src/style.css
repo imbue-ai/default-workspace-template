@@ -1083,18 +1083,35 @@
   align-items: center;
   justify-content: center;
 }
+/* The connected list is one grid whose columns every account row takes as a subgrid, so the status and the default's
+ * control start on one edge down the list whatever each row's control says. The default's column is there only once
+ * there is a default to tell apart; "Add another" spans the columns and lays itself out. */
+.first-run-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  column-gap: 12px;
+}
+.first-run-list--with-default {
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+}
+.first-run-account-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
 .first-run-connected {
   color: var(--first-run-success);
 }
 /* "Make default" on a connected account that is not the default. */
 .first-run-text-button {
-  flex-shrink: 0;
   padding: 5px 10px;
   border-radius: 12px;
   color: var(--first-run-ink);
   font-size: 13px;
   font-weight: 600;
   line-height: 18px;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 120ms ease-out;
 }
