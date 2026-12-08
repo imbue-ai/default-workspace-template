@@ -333,7 +333,7 @@
   const sharePct = (share) => (share === null || share === undefined ? `<span class="faint">–</span>` : `${(share * 100).toFixed(share < 0.1 ? 1 : 0)}%`);
   const level = (p, warn, bad) => (p >= bad ? "bad" : p >= warn ? "warn" : "ok");
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  // Descriptions arrive as sentence fragments ("a code checker"); shown on their own line, they start capitalized.
+  // Descriptions arrive as sentence fragments ("a code helper a chat started"); shown on their own line, they start capitalized.
   const cap = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
   const clock = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const when = (iso) => { const at = new Date(iso); return clock(at) + (at.toDateString() === new Date().toDateString() ? "" : " yesterday"); };
