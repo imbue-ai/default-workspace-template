@@ -78,7 +78,11 @@ def grok_one_shot_env(account_dir: Path, grok_home: Path) -> dict[str, str]:
 
 @pure
 def parse_grok_print_result(stdout: str) -> str:
-    """The answer text of a ``grok -p`` JSON result. Raises ``OneShotCompletionError`` for an error or malformed one."""
+    """The answer text of a ``grok -p`` JSON result whose turn ended on ``_END_TURN_STOP_REASON``.
+
+    Raises ``OneShotCompletionError`` for any other result (an error, a refusal, a token-limit cut-off) or unreadable
+    output.
+    """
     try:
         parsed = _GrokPrintResult.model_validate(json.loads(stdout))
     except (ValueError, ValidationError) as e:
