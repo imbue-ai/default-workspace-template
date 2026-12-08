@@ -152,12 +152,10 @@ class EntryMode(LowerCaseStrEnum):
 
 
 class WindowChrome(LowerCaseStrEnum):
-    """How the shell draws the frame around the app's windows."""
+    """How the shell draws the frame around the app's windows: the standard title bar, or the minimal one of a small
+    panel."""
 
-    # The title bar every window wears: the window menu, Refresh, the centred title, minimize, maximize, and close.
     STANDARD = auto()
-    # A small panel's: the title at the left, minimize and close, no rule under the bar, and no way to maximize,
-    # snap, or go fullscreen; the window may be smaller than a standard one.
     MINIMAL = auto()
 
 

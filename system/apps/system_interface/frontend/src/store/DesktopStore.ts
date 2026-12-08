@@ -3165,10 +3165,15 @@ export class DesktopStore {
     this.dispatch({ type: "window_frame_set", windowId, frame });
   }
 
+  /** Maximize a window, or bring a maximized one back to its kept frame. A window in the minimal chrome is never
+   *  maximized, so for one this only brings it back, from whatever state a layout op left it in. */
   toggleMaximized(windowId: string): void {
     const placement = placementOf(this.state.layout, windowId);
-    if (placement.state === "MAXIMIZED") this.dispatch({ type: "window_restored", windowId });
-    else this.dispatch({ type: "window_state_set", windowId, state: "MAXIMIZED" });
+    if (placement.state === "MAXIMIZED" || isMinimalWindow(this.state, windowId)) {
+      this.dispatch({ type: "window_restored", windowId });
+    } else {
+      this.dispatch({ type: "window_state_set", windowId, state: "MAXIMIZED" });
+    }
   }
 
   /** Fill the viewport with a window (the title bar's and the menu's "Fullscreen"), or bring a fullscreen window
