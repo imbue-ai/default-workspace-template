@@ -3,3 +3,5 @@ A permission card can now offer the user's own cloud connections in place of the
 The offer is never made in a shared workspace, to a visitor, for a chat whose agent already loads its account's connections, or for an account whose connector list could not be read; an account signed in before this change has no list until it signs in again. Only claude and codex chats can get it.
 
 The choice is also a setting other surfaces can read and change: `GET /api/cloud-connections` says whether the workspace's agents load their accounts' cloud connections (`is_enabled`), and `PUT /api/cloud-connections` turns them on or off for every agent that starts from then on, without restarting any; turned off there, no permission card offers them. Choosing "Re-connect through Studio" in the dialog also turns the connections off when another chat had turned them on.
+
+The manifest names where that setting is read and changed (`cloud_connections_path = "/api/cloud-connections"`), so the shell's workspace routes can pass a read and a write there for a client that cannot call this app itself, such as the web version of Imbue Studio.
