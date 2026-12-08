@@ -10,6 +10,7 @@
  *
  *   url_then_code   here is a link; approve in the browser and paste the code back
  *   code_then_wait  here is a link and a one-time code; type it there and we wait
+ *   url_then_wait   here is a link; approve there and we wait
  *   paste           paste a key; no terminal involved
  *   browser         here is a link; finish in the browser and it completes by itself
  *
@@ -25,7 +26,7 @@ import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { ReconnectBackoff } from "@imbue/workspace-ui/src/models/backoff";
 import { type PendingTab, endProviderRelay } from "./providerRelay";
 
-export type FlowShape = "url_then_code" | "code_then_wait" | "paste" | "browser";
+export type FlowShape = "url_then_code" | "code_then_wait" | "url_then_wait" | "paste" | "browser";
 export type FlowState = "pending" | "ok" | "failed";
 
 export interface LaneMethod {

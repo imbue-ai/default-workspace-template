@@ -113,6 +113,33 @@ def test_agy_saying_sign_in_is_signed_out(tmp_path: Path) -> None:
     assert is_signed_in(HarnessType.ANTIGRAVITY, tmp_path, runner) is SignedIn.NO
 
 
+def test_grok_saying_not_logged_in_is_signed_out(tmp_path: Path) -> None:
+    """What `grok whoami` printed on grok 2.0.13 for a home with no login and for an unusable one, exiting 0."""
+    runner = _runner_returning(_Finished(returncode=0, stdout="Not logged in\n"))
+    assert is_signed_in(HarnessType.GROK, tmp_path, runner) is SignedIn.NO
+
+
+def test_grok_naming_an_account_is_signed_in(tmp_path: Path) -> None:
+    runner = _runner_returning(_Finished(returncode=0, stdout="Logged in as someone@example.com\n"))
+    assert is_signed_in(HarnessType.GROK, tmp_path, runner) is SignedIn.YES
+
+
+def test_grok_failing_for_any_other_reason_is_unknown(tmp_path: Path) -> None:
+    runner = _runner_returning(_Finished(returncode=1, stderr="Error: couldn't reach the sign-in server"))
+    assert is_signed_in(HarnessType.GROK, tmp_path, runner) is SignedIn.UNKNOWN
+
+
+def test_the_grok_probe_reads_the_account_folder_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XAI_API_KEY", "xai-the-servers-own")
+    seen: dict[str, Any] = {}
+
+    is_signed_in(HarnessType.GROK, tmp_path, _runner_returning(_Finished(returncode=0), seen))
+
+    assert seen["command"] == ["grok", "whoami"]
+    assert "XAI_API_KEY" not in seen["env"]
+    assert seen["env"]["GROK_AUTH_PATH"] == str(tmp_path / "auth.json")
+
+
 def test_a_harness_with_no_probe_is_taken_at_its_word(tmp_path: Path) -> None:
     def run(**_kwargs: Any) -> _Finished:
         raise AssertionError("nothing to ask")

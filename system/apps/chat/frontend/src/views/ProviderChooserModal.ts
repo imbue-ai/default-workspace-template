@@ -789,6 +789,14 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     ]);
   }
 
+  /** The device flow's step 2 when the page gives no code: approving it there is the whole step, and we poll. */
+  function approveStep(): m.Vnode {
+    return stepBlock(2, true, [
+      stepLabel("2", "Approve the sign-in on that page"),
+      m("p", { class: css.HINT }, "Waiting for you to finish in the browser..."),
+    ]);
+  }
+
   /** The browser sequence for one method. */
   function stepsBody(current: Lane, currentMethod: LaneMethod): m.Children {
     const flow = getFlow();
@@ -796,11 +804,17 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     const lead =
       flow.shape === "code_then_wait"
         ? `Use your ${current.provider_name} account. Open the page below and enter the code we show you.`
-        : `Use your ${current.provider_name} account. Approve access in your browser, and if it gives you a code, paste it below.`;
+        : flow.shape === "url_then_wait"
+          ? `Use your ${current.provider_name} account. Open the page below and approve the sign-in.`
+          : `Use your ${current.provider_name} account. Approve access in your browser, and if it gives you a code, paste it below.`;
     return [
       m("p", { class: css.LEAD }, currentMethod.description || lead),
       flow.url !== null ? openLinkStep(flow.url, `Open ${current.provider_name} sign-in page`) : null,
-      flow.shape === "code_then_wait" ? showCodeStep(flow.code) : pasteCodeStep(),
+      flow.shape === "code_then_wait"
+        ? showCodeStep(flow.code)
+        : flow.shape === "url_then_wait"
+          ? approveStep()
+          : pasteCodeStep(),
     ];
   }
 

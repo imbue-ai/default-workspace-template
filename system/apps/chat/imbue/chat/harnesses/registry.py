@@ -55,6 +55,13 @@ from imbue.chat.harnesses.codex.session import CodexHarnessSession
 from imbue.chat.harnesses.codex.watcher import CodexSessionWatcher
 from imbue.chat.harnesses.codex.watcher import CodexTranscriptLoader
 from imbue.chat.harnesses.events import SpecialEventKind
+from imbue.chat.harnesses.grok.account_binding import GrokAccountBinding
+from imbue.chat.harnesses.grok.activity import GrokActivityTracker
+from imbue.chat.harnesses.grok.model import GROK_CATALOG
+from imbue.chat.harnesses.grok.session import GROK_CANCEL_KEY
+from imbue.chat.harnesses.grok.session import GrokHarnessSession
+from imbue.chat.harnesses.grok.watcher import GrokSessionWatcher
+from imbue.chat.harnesses.grok.watcher import GrokTranscriptLoader
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.interrupt import InterruptToComposer
 from imbue.chat.harnesses.interrupt import RestartDrainInterruptToComposer
@@ -269,6 +276,16 @@ _PI_DECLINED_COMMANDS: Final[tuple[str, ...]] = (
     "/scoped-models",
     "/session",
     "/tree",
+)
+
+# grok slash commands the chat declines to send. MEASURED_PLACEHOLDER
+_GROK_DECLINED_COMMANDS: Final[tuple[str, ...]] = (
+    "/deep-research",
+    "/docs",
+    "/feedback",
+    "/imagine",
+    "/imagine-video",
+    "/loop",
 )
 
 # The auth-intercept commands every auth-declaring harness shares: typing either opens
@@ -556,6 +573,32 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         popups=(_MODEL_BAR_POPUP,),
         # No `/login` popup, unlike codex and pi: agy has no such command. Signing in is what
         # a bare `agy` does on first launch, which is what the instructions below say.
+    ),
+    # Reads mngr's common transcript of the agent, holds the messages sent while a turn runs (grok's own
+    # queue shows only on its screen), and stops and sends-now with one Ctrl+C through mngr.
+    HarnessType.GROK: HarnessSpec(
+        name=HarnessType.GROK,
+        watcher_class=GrokSessionWatcher,
+        loader_class=GrokTranscriptLoader,
+        tracker_class=GrokActivityTracker,
+        process_started_marker_filename=GrokActivityTracker.marker_filename,
+        # mngr's grok launch deletes the marker and grok's SessionStart hook writes it.
+        startup_ready_marker=StartupReadyMarker(filename="grok_session_started", is_deleted_at_launch=True),
+        binding_class=GrokAccountBinding,
+        resolver_class=PlaceholderModelResolver,
+        catalog_factory=lambda: GROK_CATALOG,
+        model_state_relative_path=Path("."),
+        special_kinds=frozenset(),
+        session_class=GrokHarnessSession,
+        cancel_chord=GROK_CANCEL_KEY,
+        popups=(
+            # grok's own /login and /logout would sign every agent on the account in or out.
+            HarnessPopup(trigger=PopupTrigger.COMPOSER_COMMAND, commands=_AUTH_COMMANDS, action=PopupAction.OPEN_AUTH),
+            HarnessPopup(
+                trigger=PopupTrigger.COMPOSER_COMMAND, commands=_GROK_DECLINED_COMMANDS, action=PopupAction.NOTICE
+            ),
+            _MODEL_BAR_POPUP,
+        ),
     ),
     # The seed segment of a seeded chat (``chat_seed.py``): turns written before any agent joined
     # it, read like an archived segment. No agent ever runs

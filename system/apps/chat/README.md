@@ -345,9 +345,7 @@ Each subagent session is a conversation of its own behind its `Task` call's
 card. The calls a cancelled turn left without a result read "Interrupted.", and
 a failed turn reads as an error message carrying grok's details: its
 `rate_limit` (a usage limit) as a rate-limit error, and its
-`authentication_failed` as a sign-in error. Grok is not a registered harness
-yet (`harnesses/registry.py`), so no chat reads through this: a grok agent made
-through mngr still reads as a Claude chat.
+`authentication_failed` as a sign-in error.
 
 Every `/events` read also carries `history_missing`: whether a segment read so
 far holds history that existed and is gone. For Claude that is a session the
@@ -413,7 +411,9 @@ armed switch's next message carries it out); a failed start or a model pick the
 agent cannot take leaves the chat in the `failed` phase, and the retry offers
 the accounts of the same harness and lane.
 `harnesses/binding.py`'s `REBIND_VERIFIED_HARNESSES` names the harnesses a chat
-may be rebound on; a same-lane target on any other harness is a handoff.
+may be rebound on; a same-lane target on any other harness is a handoff. Grok
+is not among them: mngr copies an account's consent answers into a grok agent
+only when it provisions one.
 
 The page drives both from the composer's provider menu: pressing an account on
 another harness opens the switch dialog ("Switch to Codex?"), which takes the
@@ -1561,6 +1561,21 @@ Which messages a sign-in error refused goes by timestamp, on both the page
 (`auth-recovery.ts`) and the chat app: claude can write the error into its
 transcript ahead of the message it refused.
 
+A Grok sign-in has no callback to relay. `grok login` runs with the account
+folder as grok's home and its credential file as `GROK_AUTH_PATH`, with grok's
+sign-in menu pinned off and the server's own `XAI_API_KEY`, `GROK_*` and
+`CURSOR_*` variables left out. It prints Cursor's sign-in page and asks Cursor
+whether the page was approved, so the chooser shows the page with nothing to
+type back (`url_then_wait`) and waits, and the page can be approved from any
+device. grok decides the outcome: its clean exit with its "Signed in" line
+succeeds (on a reworded line, `grok whoami` decides), and its "Sign-in failed"
+or timed-out line is the failure shown. A grok chat binds to its account by
+`GROK_AUTH_PATH=<account>/auth.json` in its env file, which every agent on the
+account shares; mngr copies the consent answers in the `config.toml` beside it
+into each agent it provisions. In a grok chat, `/login` and `/logout` open the
+provider chooser instead of being sent, since grok's own would sign every agent
+on the account in or out.
+
 A sign-in error only shows to someone looking at the chat, so the chat app also
 tells the Imbue Studio app's feed (`sign_in_notices.py`,
 `imbue_studio_notifications.py`). A chat's refusals form a run, from its first
@@ -1579,7 +1594,7 @@ create the Imbue Studio app's chats fall back to on a template whose script has 
 create mode -- through `.mngr/settings.local.toml`, mngr's
 git-ignored local config layer (`create_defaults.py`). The account store writes
 it on every index write and at boot: `[commands.create]` with the default
-account's harness as `type`, its binding (`env__extend` for claude, an
+account's harness as `type`, its binding (`env__extend` for claude and grok, an
 `extra_provision_command__extend` credential link over `$MNGR_AGENT_STATE_DIR`
 for codex, agy and pi) and the `account=<id>` label a re-auth restarts agents
 by (only the live ones; a stopped agent picks up the new credentials when it
