@@ -837,8 +837,6 @@ def default_placement(window_id: WindowId, stored_count: int) -> WindowPlacement
 
 @pure
 def _fraction_capped_at_pixels(fraction: float, backdrop_length: float, max_pixels: float) -> float:
-    """``fraction`` of a backdrop side ``backdrop_length`` pixels long, or the fraction ``max_pixels`` is of it when
-    that is less."""
     if fraction * backdrop_length <= max_pixels:
         return fraction
     return max_pixels / backdrop_length
