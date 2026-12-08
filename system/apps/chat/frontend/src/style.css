@@ -1104,8 +1104,6 @@
 .first-run-text-button:active {
   background: var(--first-run-pressed);
 }
-/* A connected account's Remove: a trash glyph on a square that fills under the pointer and sinks a pixel as it is
- * pressed. */
 .first-run-remove {
   display: inline-flex;
   width: 34px;
@@ -1137,8 +1135,7 @@
 .first-run-add-another:active {
   background: var(--first-run-pressed);
 }
-/* The "Add another" row's word on using several providers: a raised white card above the row, lined up with its
- * words, after a short hover-intent delay and a quick fade. */
+/* The "Add another" row's tooltip, above the row and lined up with its words. */
 .first-run-tip {
   position: absolute;
   bottom: 100%;
