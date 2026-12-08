@@ -49,7 +49,7 @@ effect lands on a real service:
 There is no limit on rounds. With each further one, recommend building the
 real thing more strongly ("I can keep sketching, but I'd build it now: what is
 left is easier to judge on the real thing"). Never build the real thing while
-the user keeps asking for changes of the first kind.
+each reaction is still one of the three above.
 
 ## A sketch or real, never a mix
 
