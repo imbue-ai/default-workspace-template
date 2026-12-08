@@ -113,22 +113,21 @@ def _unused(*args: object, **kwargs: object) -> NoReturn:
 
 
 class ScriptedGrokAgent:
-    """A grok agent as its session reaches it: the state mngr reports, and what mngr was asked to type and press.
-
-    A typed message is delivered unless ``send_failures`` holds a failure to answer it with; a pressed key lands
-    unless ``press_failures`` holds one. ``on_typed`` runs inside the send, as mngr's own typing would.
-    """
+    """A grok agent as its session reaches it: the state mngr reports, and what mngr was asked to type and press."""
 
     state_dir: Path
     lifecycle_state: str | None
     is_tracked: bool
     typed: list[str]
     pressed: list[str]
+    # What the next typed messages fail with, in order; a message typed with none left is delivered.
     send_failures: list[SendFailedError]
     send_outcome: SendOutcome
+    # What the next pressed keys fail with, in order; a key pressed with none left lands.
     press_failures: list[SendFailure]
     published: list[list[dict[str, Any]]]
     change_notices: list[None]
+    # Run inside the send and the press, before either answers.
     on_typed: Callable[[str], object] | None
     on_pressed: Callable[[str], object] | None
 

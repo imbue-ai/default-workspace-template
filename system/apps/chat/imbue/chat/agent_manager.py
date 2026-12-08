@@ -4470,7 +4470,7 @@ class AgentManager:
         return self._messenger.press_key_reporting_failure(agent_id, key, self.get_agent_matches_by_id(str(agent_id)))
 
     def lifecycle_state_of(self, agent_id: str) -> str | None:
-        """The agent's lifecycle state as mngr last reported it, or None for an agent no longer tracked."""
+        """The agent's lifecycle state as mngr last reported it, or None for an agent that is not tracked."""
         with self._lock:
             agent_state = self._agents.get(agent_id)
         return None if agent_state is None else agent_state.state

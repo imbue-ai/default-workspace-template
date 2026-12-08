@@ -1,13 +1,7 @@
 """The messages the chat holds for one grok agent, and the one routine that types them.
 
 grok keeps a message sent during a turn in a queue that only its screen shows, and a Ctrl+C runs what is queued
-there at once. So a message sent while mngr reports a turn running is held here instead, shown as a queued chip,
-and typed once mngr reports grok alive with no turn running. One outbox per agent, shared by its session (send,
-stop, send-now), its watcher (transcript order, the idle wake) and its worker thread.
-
-One typist at a time: whoever holds ``exclusive_flush`` types, on the worker's thread or on the thread of the
-request that found grok free. No caller waits for it, and nothing a queue's publish reaches takes it or another
-queue's lock: a session answers whether it is sending from ``is_flushing``, a plain read.
+there at once, so the chat holds such a message itself.
 """
 
 import threading
@@ -42,7 +36,6 @@ OUTBOX_FILENAME: Final[str] = "grok_outbox.jsonl"
 
 _WORKER_TICK_SECONDS: Final[float] = 1.0
 _REPUBLISH_SECONDS: Final[float] = 5.0
-# mngr's own send is bounded, so a worker inside one outlives its join by at most that.
 _WORKER_JOIN_SECONDS: Final[float] = 10.0
 
 # The failures after which grok may hold the typed text, in its input box or as a submitted prompt.
@@ -286,7 +279,6 @@ class GrokOutbox:
                     if delivered:
                         self.queue.finish_flush(claimed, generation, delivered=delivered)
                     elif is_possibly_typed:
-                        # Only a try grok may have taken can leave a first copy for a later delivery to repeat.
                         self.queue.note_flush_began(claimed, began_at)
                         self.queue.finish_flush(claimed, generation, delivered=())
                     else:
@@ -309,7 +301,7 @@ class GrokOutbox:
             self._is_emit_held = False
 
     def allow_automatic_retry(self) -> None:
-        """Let the worker type held messages it failed to deliver once: the user asked for them to be sent now."""
+        """Let the worker type again the held messages it failed to deliver."""
         self._automatically_failed_ids = set()
         self._wake.set()
 
@@ -387,8 +379,7 @@ _OUTBOXES_LOCK: Final[threading.Lock] = threading.Lock()
 
 
 def get_outbox(state_dir: Path) -> GrokOutbox:
-    """The outbox of the agent whose state dir is ``state_dir``, built on first use and shared by its session and
-    its watcher."""
+    """The outbox of the agent whose state dir is ``state_dir``, built on first use."""
     with _OUTBOXES_LOCK:
         existing = _OUTBOXES.get(state_dir)
         if existing is not None:

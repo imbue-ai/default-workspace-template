@@ -1,9 +1,5 @@
 """grok's session: a message sent during a turn is held for the outbox, and stop and send-now end the turn through
-mngr with one Ctrl+C.
-
-mngr presses that Ctrl+C only into a running top-level turn, spaces two presses itself, waits for the turn to end,
-and says why when it refuses, so nothing here reads grok's screen or waits on a timer.
-"""
+mngr with one Ctrl+C."""
 
 from collections.abc import Callable
 from typing import Final
@@ -37,7 +33,7 @@ _FLUSHED: Final[str] = "flushed"
 _PRESS_REFUSED: Final[str] = "press_refused"
 _NOT_FLUSHED: Final[str] = "not_flushed"
 
-# What a send-now answers when mngr refused its key or its typing: the user can clear that in the agent's terminal.
+# What a send-now answers when mngr refused its key or its typing.
 _BLOCKED_STATUS_CODE: Final[int] = 409
 
 
@@ -63,11 +59,8 @@ class GrokHarnessSession(FileHarnessSession):
         drop_outbox(self._deps.state_dir)
 
     def send(self, text: str, message_id: str, is_resent_when_unsure: bool = True) -> SendOutcome:
-        """Type the message when mngr reports grok free, hold it while a turn runs, and start a grok that is down.
-
-        mngr's own send starts a stopped grok and says why when it would not start, so a message to one goes
-        straight to it.
-        """
+        """Type the message when mngr reports grok free, hold it while a turn runs, and give it to mngr's own send,
+        which starts grok, when grok is down."""
         lifecycle_state = self._deps.read_lifecycle_state()
         if lifecycle_state is not None and is_lifecycle_dead(lifecycle_state):
             return super().send(text, message_id, is_resent_when_unsure)
@@ -90,8 +83,8 @@ class GrokHarnessSession(FileHarnessSession):
     ) -> ShoulderTapOutcome:
         """Send the held messages now: end the running turn with one Ctrl+C, then type them.
 
-        With no turn running they are typed at once, which is how a block mngr refused earlier is tried again. When
-        mngr does not yet report grok free after the cancel, the worker types them once it does.
+        With no turn running they are typed at once. When mngr does not yet report grok free after the cancel, the
+        worker types them once it does.
         """
         outbox = self._outbox()
         if not outbox.queue.deliverable_block():

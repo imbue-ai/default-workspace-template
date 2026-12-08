@@ -144,7 +144,7 @@ class SessionDeps(FrozenModel):
     build_shoulder_tap: Callable[[AgentInfo], "AtomicShoulderTap | None"]
     # Where the harness mirrors its uniform ``model_state.json``.
     model_state_path: Path
-    # The agent's lifecycle state as mngr last reported it; None for an agent no longer tracked.
+    # The agent's lifecycle state as mngr last reported it; None for an agent that is not tracked.
     read_lifecycle_state: Callable[[], str | None]
     # Press one key into the agent's pane through mngr's locked message API: None once pressed, else why not.
     press_key_reporting_failure: Callable[[str], SendFailure | None]
