@@ -218,6 +218,12 @@ export interface ToolResultEvent extends BaseTranscriptEvent {
   output?: string;
 }
 
+/** Whether a result says its call never ran: it failed with neither tk output nor an error snippet, and the
+ *  backend gives a hook's or a guard's refusal neither. */
+export function isRefusedResult(toolResult: ToolResultEvent | null | undefined): boolean {
+  return toolResult?.is_error === true && !toolResult.tk_stamp && !toolResult.error_snippet;
+}
+
 /**
  * Every non-message marker a harness may emit. Mirrors the backend's
  * `SpecialEventKind` (harnesses/events.py); the two must be kept in step, which is what

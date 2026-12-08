@@ -71,6 +71,21 @@ def test_a_tool_reads_as_running_from_its_call_until_its_result() -> None:
     assert _derive_mid_turn(tracker) == ActivityState.THINKING
 
 
+def test_a_subagent_reads_as_a_running_tool_while_it_runs() -> None:
+    """The subagent's own prompt lands while the call that started it runs."""
+    running_events = parse_records(read_fixture_records("foreground_subagent_running"))
+    finished_events = parse_records(read_fixture_records("foreground_subagent"))
+    tracker = GrokActivityTracker.build()
+
+    tracker.observe(running_events)
+    while_running = _derive_mid_turn(tracker)
+    tracker.observe(finished_events[len(running_events) :])
+
+    assert running_events[-1]["type"] == "user_message"
+    assert while_running == ActivityState.TOOL_RUNNING
+    assert _derive_mid_turn(tracker) == ActivityState.THINKING
+
+
 def test_a_call_with_no_result_yet_is_never_a_turn_cut_off() -> None:
     """The turn's end is mngr's lifecycle to say, not the transcript's tail."""
     tracker = GrokActivityTracker.build()
