@@ -108,9 +108,13 @@ def test_parse_grok_print_result_returns_the_answer_text() -> None:
         "not json",
         # A turn that ended on a tool call at the turn limit, as grok 2.0.13 printed it.
         json.dumps({"stopReason": "cancelled", "type": "result", "subtype": "error", "is_error": True, "result": ""}),
-        json.dumps({"type": "result", "subtype": "success", "is_error": False}),
+        # grok reports a turn cut off at the token limit, or refused, as a success subtype.
+        json.dumps(
+            {"stopReason": "max_tokens", "type": "result", "subtype": "success", "is_error": False, "result": "Rome"}
+        ),
+        json.dumps({"stopReason": "end_turn", "type": "result", "subtype": "success", "is_error": False}),
     ],
 )
-def test_parse_grok_print_result_raises_for_an_error_or_unreadable_result(stdout: str) -> None:
+def test_parse_grok_print_result_raises_for_an_unfinished_error_or_unreadable_result(stdout: str) -> None:
     with pytest.raises(OneShotCompletionError):
         parse_grok_print_result(stdout)

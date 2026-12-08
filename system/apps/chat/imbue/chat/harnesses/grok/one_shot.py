@@ -10,6 +10,7 @@ from typing import Final
 from loguru import logger as _loguru_logger
 from pydantic import BaseModel
 from pydantic import ConfigDict
+from pydantic import Field
 from pydantic import ValidationError
 
 from imbue.chat.harnesses.grok.account_binding import GrokAccountBinding
@@ -27,6 +28,8 @@ logger = _loguru_logger
 
 # The MCP tools grok keeps beside a `--tools` list: allowing one of them and removing all of them leaves no tool.
 _MCP_META_TOOL_NAMES: Final = ("CallMcpTool", "GetMcpTools", "ListMcpResources", "FetchMcpResource")
+# The stop reason of a finished answer; a refused or token-limit turn reports subtype "success" too.
+_END_TURN_STOP_REASON: Final = "end_turn"
 _SLOW_WARNING_SECONDS: Final = 15.0
 
 
@@ -35,7 +38,7 @@ class _GrokPrintResult(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    subtype: str | None = None
+    stop_reason: str | None = Field(default=None, alias="stopReason")
     is_error: bool = False
     result: str | None = None
 
@@ -80,8 +83,8 @@ def parse_grok_print_result(stdout: str) -> str:
         parsed = _GrokPrintResult.model_validate(json.loads(stdout))
     except (ValueError, ValidationError) as e:
         raise OneShotCompletionError(f"grok -p printed no readable result: {e}") from e
-    if parsed.is_error or parsed.subtype != "success" or parsed.result is None:
-        raise OneShotCompletionError(f"grok -p returned no answer (subtype={parsed.subtype!r})")
+    if parsed.is_error or parsed.stop_reason != _END_TURN_STOP_REASON or parsed.result is None:
+        raise OneShotCompletionError(f"grok -p returned no answer (stopReason={parsed.stop_reason!r})")
     return parsed.result
 
 
