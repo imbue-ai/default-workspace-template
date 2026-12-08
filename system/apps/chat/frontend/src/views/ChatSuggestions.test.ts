@@ -113,24 +113,34 @@ let requests: { method: string; url: string; params?: unknown; body?: unknown }[
 let root: HTMLElement;
 let showNewChatCoachMark: ReturnType<typeof vi.fn>;
 
-/** A strip's two parts, in the order the chat panel draws them: its open pills in the layer over the transcript,
- *  then its line above the composer. */
-function draw(): void {
-  m.render(root, [m(SuggestionLayer, { chatId: CHAT }), m(ChatSuggestions, { chatId: CHAT })]);
+/** What the chat panel hands a strip's two homes beyond the chat: who is told the layer's element, and whether the
+ *  composer's gutter holds something, as on a phone. */
+interface PageDraw {
+  onElement?: (element: HTMLElement | null) => void;
+  isGutterHeld?: boolean;
+}
+
+/** A strip's two parts where the chat panel draws them: its open pills in the layer that ends the transcript's
+ *  scroll element, then its line in the footer above the composer. */
+function draw({ onElement, isGutterHeld = false }: PageDraw = {}): void {
+  m.render(root, [
+    m("main", m(SuggestionLayer, { chatId: CHAT, onElement })),
+    m("footer", m(ChatSuggestions, { chatId: CHAT, isGutterHeld })),
+  ]);
 }
 
 /** Let the page's requests answer, then draw what they brought. */
-async function settle(): Promise<void> {
+async function settle(page: PageDraw = {}): Promise<void> {
   for (let i = 0; i < 20; i++) await Promise.resolve();
-  draw();
+  draw(page);
 }
 
 /** Draw, and let what the draw asked for answer: the settings on a page's first draw, then what the draw that
  *  has them asks the chat app for. */
-async function drawAndSettle(): Promise<void> {
-  draw();
-  await settle();
-  await settle();
+async function drawAndSettle(page: PageDraw = {}): Promise<void> {
+  draw(page);
+  await settle(page);
+  await settle(page);
 }
 
 /** Whether the page draws nothing of any strip: no column above the composer, and nothing in the layer. */
@@ -590,22 +600,6 @@ describe("the link that switches a placement off", () => {
 describe("where a strip's two parts are drawn", () => {
   let onElement: ReturnType<typeof vi.fn<(element: HTMLElement | null) => void>>;
 
-  /** The chat panel's two homes for a strip: the transcript's scroll element, which the layer ends, and the footer. */
-  function drawPage(): void {
-    m.render(root, [
-      m("main", m(SuggestionLayer, { chatId: CHAT, onElement })),
-      m("footer", m(ChatSuggestions, { chatId: CHAT })),
-    ]);
-  }
-
-  async function drawPageAndSettle(): Promise<void> {
-    drawPage();
-    for (let pass = 0; pass < 2; pass++) {
-      for (let i = 0; i < 20; i++) await Promise.resolve();
-      drawPage();
-    }
-  }
-
   function layer(): HTMLElement {
     return root.querySelector<HTMLElement>("main > .suggestion-layer")!;
   }
@@ -616,7 +610,7 @@ describe("where a strip's two parts are drawn", () => {
 
   it("draws the shown pills in the layer over the transcript, and the line alone in the footer", async () => {
     stored.nextSteps = nextSteps("a-1", "fixed");
-    await drawPageAndSettle();
+    await drawAndSettle({ onElement });
 
     const group = layer().querySelector<HTMLElement>('[data-placement="next_step"]')!;
     expect(group.getAttribute("role")).toBe("group");
@@ -632,7 +626,7 @@ describe("where a strip's two parts are drawn", () => {
 
   it("ends the scroll element at its bottom edge, at most 60% of its height, scrolling a taller list inside", async () => {
     stored.nextSteps = nextSteps("a-1", "fixed");
-    await drawPageAndSettle();
+    await drawAndSettle({ onElement });
 
     expect([...layer().classList]).toEqual(expect.arrayContaining(["sticky", "bottom-0", "mt-auto", "max-h-[60%]"]));
     expect(layer().nextElementSibling).toBeNull();
@@ -645,23 +639,23 @@ describe("where a strip's two parts are drawn", () => {
 
   it("holds nothing while the pills wait behind their line, and is still there", async () => {
     stored.nextSteps = nextSteps("a-1");
-    await drawPageAndSettle();
+    await drawAndSettle({ onElement });
 
     expect(layer().childElementCount).toBe(0);
     expect(root.querySelector("footer .suggestion-line")?.textContent).toBe("See 2 suggestions");
 
     click("footer .suggestion-line-toggle");
-    drawPage();
+    draw({ onElement });
     expect(layer().querySelectorAll(".suggestion-pill")).toHaveLength(2);
 
     click("footer .suggestion-line-toggle");
-    drawPage();
+    draw({ onElement });
     expect(layer().childElementCount).toBe(0);
   });
 
   it("draws a new-chat strip's pills there too, under its own name", async () => {
     newAndEmpty();
-    await drawPageAndSettle();
+    await drawAndSettle({ onElement });
 
     const group = layer().querySelector<HTMLElement>('[data-placement="new_chat"]')!;
     expect(group.getAttribute("aria-label")).toBe("Things to try");
@@ -672,20 +666,20 @@ describe("where a strip's two parts are drawn", () => {
 
   it("draws another reply's pills as new ones, so they rise in rather than change in place", async () => {
     stored.nextSteps = nextSteps("a-1", "fixed");
-    await drawPageAndSettle();
+    await drawAndSettle({ onElement });
     const first = layer().firstElementChild;
 
     mocks.events = [userMessage("u-1"), reply("a-1"), userMessage("u-2"), reply("a-2")];
     stored.nextSteps = nextSteps("a-2", "fixed");
     resetSuggestionsForTests();
-    await drawPageAndSettle();
+    await drawAndSettle({ onElement });
 
     expect(layer().firstElementChild).not.toBeNull();
     expect(layer().firstElementChild).not.toBe(first);
   });
 
   it("tells its element once it is drawn, and null as it goes", async () => {
-    await drawPageAndSettle();
+    await drawAndSettle({ onElement });
     expect(onElement.mock.calls).toEqual([[layer()]]);
 
     m.render(root, null);
@@ -695,22 +689,6 @@ describe("where a strip's two parts are drawn", () => {
 });
 
 describe("the first-run chat's opening", () => {
-  /** The chat panel's two homes for a strip, with the composer's gutter held as on a phone when ``isGutterHeld``. */
-  function drawPage(isGutterHeld = false): void {
-    m.render(root, [
-      m("main", m(SuggestionLayer, { chatId: CHAT })),
-      m("footer", m(ChatSuggestions, { chatId: CHAT, isGutterHeld })),
-    ]);
-  }
-
-  async function drawPageAndSettle(isGutterHeld = false): Promise<void> {
-    drawPage(isGutterHeld);
-    for (let pass = 0; pass < 2; pass++) {
-      for (let i = 0; i < 20; i++) await Promise.resolve();
-      drawPage(isGutterHeld);
-    }
-  }
-
   /** The first-run chat as it opens: its welcome's question, nobody has spoken, and the start set under it. */
   function opening(): void {
     newAndEmpty();
@@ -733,7 +711,7 @@ describe("the first-run chat's opening", () => {
 
   it("docks the pills above the composer, with no line under them and nothing over the transcript", async () => {
     opening();
-    await drawPageAndSettle();
+    await drawAndSettle();
 
     expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
     expect(docked()?.getAttribute("role")).toBe("group");
@@ -745,19 +723,19 @@ describe("the first-run chat's opening", () => {
 
   it("stands a face's gutter in whether or not the composer's gutter holds something", async () => {
     opening();
-    await drawPageAndSettle(true);
+    await drawAndSettle({ isGutterHeld: true });
 
     expect(root.querySelector(".chat-suggestions")?.classList.contains("pl-(--width-face-gutter)")).toBe(true);
   });
 
   it("rises in the first time it is drawn, as the composer takes the keyboard, and is drawn in place after", async () => {
     opening();
-    await drawPageAndSettle();
+    await drawAndSettle();
     expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(true);
     expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
 
     m.render(root, null);
-    drawPage();
+    draw();
 
     expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
     expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(false);
@@ -767,7 +745,7 @@ describe("the first-run chat's opening", () => {
   it("leaves the keyboard where it is when the page does not have it", async () => {
     vi.mocked(document.hasFocus).mockReturnValue(false);
     opening();
-    await drawPageAndSettle();
+    await drawAndSettle();
 
     expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
     expect(mocks.focusComposer).not.toHaveBeenCalled();
@@ -775,7 +753,7 @@ describe("the first-run chat's opening", () => {
 
   it("sends a clicked pill through the composer", async () => {
     opening();
-    await drawPageAndSettle();
+    await drawAndSettle();
 
     const pill = [...docked()!.querySelectorAll<HTMLElement>(".suggestion-pill")].find(
       (candidate) => candidate.textContent === "Change the plan",
@@ -787,12 +765,12 @@ describe("the first-run chat's opening", () => {
 
   it("marks the pill the composer's arrow keys reached, and reads it out to a screen reader", async () => {
     opening();
-    await drawPageAndSettle();
+    await drawAndSettle();
     const announcement = (): HTMLElement | null => docked()!.querySelector<HTMLElement>("[aria-live='polite']");
     expect(announcement()?.textContent).toBe("");
 
     pressOpeningKey(CHAT, { key: "ArrowUp", isPlain: true, isDraftEmpty: true }, 2);
-    drawPage();
+    draw();
 
     const pills = [...docked()!.querySelectorAll<HTMLElement>(".suggestion-pill")];
     expect(pills.map((pill) => pill.getAttribute("data-reached"))).toEqual([null, "true"]);
@@ -802,7 +780,7 @@ describe("the first-run chat's opening", () => {
   it("keeps the empty line while something holds it back, and rises in once it is let go", async () => {
     opening();
     const release = holdOpening(CHAT);
-    await drawPageAndSettle();
+    await drawAndSettle();
 
     expect(docked()).toBeNull();
     expect(root.querySelector("footer .suggestion-line")?.textContent).toBe("");
@@ -810,7 +788,7 @@ describe("the first-run chat's opening", () => {
     expect(mocks.focusComposer).not.toHaveBeenCalled();
 
     release();
-    drawPage();
+    draw();
 
     expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
     expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(true);
@@ -823,14 +801,14 @@ describe("the first-run chat's opening", () => {
   ])("waits while %s, and rises in once that is past", async (_reason, setWaiting) => {
     opening();
     setWaiting(true);
-    await drawPageAndSettle();
+    await drawAndSettle();
 
     expect(docked()).toBeNull();
     expect(root.querySelector("footer .suggestion-line")?.textContent).toBe("");
     expect(mocks.focusComposer).not.toHaveBeenCalled();
 
     setWaiting(false);
-    drawPage();
+    draw();
 
     expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
     expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(true);
@@ -841,7 +819,7 @@ describe("the first-run chat's opening", () => {
     mocks.isFirstRun = true;
     answered();
     stored.nextSteps = nextSteps("a-1", "fixed");
-    await drawPageAndSettle();
+    await drawAndSettle();
 
     expect(docked()).toBeNull();
     expect(root.querySelectorAll("main .suggestion-layer .suggestion-pill")).toHaveLength(2);
@@ -852,7 +830,7 @@ describe("the first-run chat's opening", () => {
     newAndEmpty();
     mocks.events = [reply("seed-1")];
     stored.nextSteps = nextSteps("seed-1", "fixed");
-    await drawPageAndSettle();
+    await drawAndSettle();
 
     expect(docked()).toBeNull();
     expect(root.querySelectorAll("main .suggestion-layer .suggestion-pill")).toHaveLength(2);
