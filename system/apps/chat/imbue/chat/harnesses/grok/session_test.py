@@ -158,6 +158,20 @@ def test_stop_cancels_the_turn_with_one_key_and_hands_the_held_messages_back_in_
     assert agent.typed == []
 
 
+def test_stop_keeps_the_worker_from_typing_the_messages_it_hands_back(tmp_path: Path) -> None:
+    agent, session = _session_holding(tmp_path, "held")
+
+    def end_the_turn_and_run_a_worker_pass(_key: str) -> None:
+        agent.end_turn()
+        agent.outbox().flush_automatically()
+
+    agent.on_pressed = end_the_turn_and_run_a_worker_pass
+
+    assert _stop(session, agent) == "held"
+
+    assert agent.typed == []
+
+
 def test_stop_with_no_turn_running_presses_nothing_and_hands_back_what_is_held(tmp_path: Path) -> None:
     agent, session = _session_holding(tmp_path, "held")
     agent.end_turn("RUNNING_BACKGROUND")
@@ -244,6 +258,23 @@ def test_send_now_leaves_the_typing_to_the_worker_until_mngr_reports_grok_free(t
     assert agent.typed == ["held"]
 
 
+def test_send_now_lets_the_worker_type_again_a_block_it_failed_to_deliver(tmp_path: Path) -> None:
+    agent, session = _session_holding(tmp_path, "held")
+    agent.end_turn()
+    agent.send_failures.append(SendFailedError("a card is open", str(SendFailureKind.INPUT_BLOCKED)))
+    agent.outbox().flush_automatically()
+    agent.start_turn()
+
+    outcome = _send_now(session, agent)
+
+    assert outcome.status == "flushed"
+    assert agent.typed == ["held"]
+    agent.end_turn()
+    agent.outbox().flush_automatically()
+    assert agent.typed == ["held", "held"]
+    assert agent.queued() == []
+
+
 def test_send_now_reports_mngrs_reason_when_the_key_is_refused_and_keeps_the_messages_held(tmp_path: Path) -> None:
     agent, session = _session_holding(tmp_path, "held")
     agent.press_failures.append(_COMPOSER_HOLDS_TEXT)
@@ -310,6 +341,18 @@ def test_send_now_while_a_block_is_being_typed_presses_nothing(tmp_path: Path) -
     assert agent.pressed == []
     assert agent.queued() == ["newer"]
     assert session.is_tap_available(has_queued=True)
+
+
+def test_closing_the_session_ends_its_worker(tmp_path: Path) -> None:
+    agent = _agent(tmp_path)
+    session = agent.session()
+    session.ensure_live()
+    outbox = agent.outbox()
+    assert outbox.is_worker_running
+
+    session.close()
+
+    assert not outbox.is_worker_running
 
 
 def test_the_sessions_worker_types_what_is_held_once_the_turn_ends(tmp_path: Path) -> None:

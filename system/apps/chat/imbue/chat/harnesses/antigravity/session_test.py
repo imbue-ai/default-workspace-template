@@ -92,6 +92,15 @@ def test_a_busy_agent_holds_the_message(tmp_path: Path) -> None:
     assert _queued(session) == ["beep"]
 
 
+def test_a_held_message_is_identified_as_agys(tmp_path: Path) -> None:
+    session = _session(tmp_path / "agent-id", [])
+    session.send("beep", "m1")
+
+    (entry,) = session._queue().snapshot()
+
+    assert str(entry["queued_id"]).startswith("agy-")
+
+
 def test_held_messages_keep_send_order(tmp_path: Path) -> None:
     sent: list[str] = []
     state_dir = tmp_path / "agent-order"

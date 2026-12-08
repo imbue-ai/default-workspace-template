@@ -15,6 +15,7 @@ from imbue.chat.harnesses.grok.testing import step_record
 from imbue.chat.harnesses.grok.testing import tool_call
 from imbue.chat.harnesses.grok.watcher import GrokSessionWatcher
 from imbue.chat.harnesses.grok.watcher import GrokTranscriptLoader
+from imbue.chat.harnesses.session import SendOutcome
 
 _FOREGROUND_SUBAGENT_SESSION_ID = "bf4a1cf5-ebbd-49a6-ac5e-be2692e867a4"
 
@@ -211,7 +212,7 @@ def test_the_watcher_does_not_emit_the_backlog_it_started_on(tmp_path: Path) -> 
     assert [event["content"] for event in events] == ["one more"]
 
 
-def test_the_watchers_queue_is_the_agents_outbox_and_an_idle_agent_wakes_its_worker(tmp_path: Path) -> None:
+def test_the_watchers_queue_is_the_agents_outbox_which_types_it_once_the_agent_is_idle(tmp_path: Path) -> None:
     agent = ScriptedGrokAgent.build(tmp_path / "state")
     agent.start_turn()
     agent.outbox().send_or_hold("first", True)
@@ -232,8 +233,26 @@ def test_the_watchers_queue_is_the_agents_outbox_and_an_idle_agent_wakes_its_wor
     finally:
         agent.outbox().close()
 
+    agent.start_turn()
+    agent.outbox().send_or_hold("third", True)
+    assert [entry["content"] for entry in watcher.get_queued_messages()] == ["third"]
     watcher.clear_queue()
     assert watcher.get_queued_messages() == []
+
+
+def test_the_watcher_hands_the_sent_again_note_to_the_outbox(tmp_path: Path) -> None:
+    agent = ScriptedGrokAgent.build(tmp_path / "state")
+    agent.start_turn()
+    agent.outbox().send_or_hold("held", True)
+    agent.end_turn()
+    agent.send_outcome = SendOutcome.RESENT
+    watcher = GrokSessionWatcher.build(build_agent_info(agent.state_dir), lambda _agent_id, _events: None)
+    noted: list[str] = []
+    watcher.set_flush_hooks(lambda _text: True, lambda: True, lambda text, _sent_after: noted.append(text))
+
+    agent.outbox().flush_automatically()
+
+    assert noted == ["held"]
 
 
 def test_the_turn_a_held_message_opens_is_emitted_only_once_the_message_has_left_the_queue(tmp_path: Path) -> None:

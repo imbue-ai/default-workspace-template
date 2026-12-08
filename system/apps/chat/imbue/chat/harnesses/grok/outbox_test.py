@@ -131,6 +131,14 @@ def test_the_watcher_emits_again_after_a_typed_block_whose_settling_failed(tmp_p
     assert not outbox.is_emit_held
 
 
+def test_a_held_message_is_identified_as_groks(tmp_path: Path) -> None:
+    agent = _agent_holding(tmp_path, "held")
+
+    (entry,) = agent.outbox().queue.snapshot()
+
+    assert str(entry["queued_id"]).startswith("grok-")
+
+
 def test_a_message_sent_while_another_is_being_typed_is_held(tmp_path: Path) -> None:
     agent = _agent(tmp_path)
     agent.on_typed = lambda text: agent.outbox().send_or_hold("second", True) if text == "first" else None
