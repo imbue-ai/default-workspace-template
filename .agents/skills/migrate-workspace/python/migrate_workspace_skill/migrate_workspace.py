@@ -30,7 +30,8 @@ so all of these take the ``--ssh-*`` options):
     ``claude_session_id_history``, a codex agent's rollout via
     ``codex_root_session``. A deleted agent is read from its archive's
     preservation manifest (an older archive's ``data.json``), counted in
-    ``deleted_count``, and listed with a reason it is not recreated.
+    ``deleted_count``, and listed with a reason it is not recreated. A manifest
+    names no folder, so such an agent's work dir is empty.
 
 ``classify-branches``
     Split the source's ``mngr/*`` branches into merged (tip already reachable
