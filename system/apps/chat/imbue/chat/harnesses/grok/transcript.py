@@ -339,10 +339,7 @@ class GrokTranscriptParser(MutableModel):
             return events
         del self.open_call_ids_by_session_id[session_id]
         if finish_reason != _COMPLETED_FINISH_REASON:
-            timestamp = str(record.get("timestamp") or "")
-            events.extend(
-                _interrupted_result_event(timestamp, session_id, call_id, calls[call_id]) for call_id in open_call_ids
-            )
+            events.extend(_interrupted_result_event(record, call_id, calls[call_id]) for call_id in open_call_ids)
         return events
 
     def _note_subagent(self, tool_call: dict[str, Any]) -> None:
@@ -461,22 +458,18 @@ def _tool_result_event(
 
 
 @pure
-def _interrupted_result_event(
-    timestamp: str, session_id: str, tool_call_id: str, call: _TrackedCall
-) -> dict[str, Any]:
-    return {
-        "timestamp": timestamp,
-        "type": "tool_result",
-        "event_id": call.result_event_id,
-        "source": SOURCE,
-        "message_uuid": call.result_event_id,
-        "session_id": session_id,
-        "tool_call_id": tool_call_id,
-        "tool_name": call.tool_name,
-        "output_chars": 0,
-        "is_error": True,
-        "error_snippet": _INTERRUPTED_SNIPPET,
-    }
+def _interrupted_result_event(record: dict[str, Any], tool_call_id: str, call: _TrackedCall) -> dict[str, Any]:
+    event = _base_event(record, call.result_event_id, "tool_result")
+    event.update(
+        {
+            "tool_call_id": tool_call_id,
+            "tool_name": call.tool_name,
+            "output_chars": 0,
+            "is_error": True,
+            "error_snippet": _INTERRUPTED_SNIPPET,
+        }
+    )
+    return event
 
 
 def parse_event_detail(event: dict[str, Any], record: dict[str, Any]) -> dict[str, Any] | None:
