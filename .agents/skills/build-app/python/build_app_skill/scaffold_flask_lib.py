@@ -353,8 +353,8 @@ DESCRIPTION = {description_literal}
 # this app's window at the same place, and installs the element context menu.
 # A page visited outside the shell runs it harmlessly: nothing arrives, and the
 # menu's Explain and Modify rows grey out. While the app is a UI sketch, a control
-# marked ``data-not-built`` does nothing when used but have the sketch's frame say
-# it is not built yet.
+# marked ``data-not-built`` does nothing when used except make the sketch's frame
+# say it is not built yet.
 SHELL_PAGE_SCRIPT_BODY = """
   import {{ connectToShell }} from "/_static/app_contract.js";
   import {{ installElementContextMenu }} from "/_static/context_menu.js";
