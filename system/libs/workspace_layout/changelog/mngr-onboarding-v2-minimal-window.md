@@ -1,0 +1,1 @@
+`InventoryApp` (the shell's `app` object) carries `window_chrome`, `"standard"` or `"minimal"`: how the shell draws the frame around the app's windows. It defaults to `"standard"`, so an answer from an older shell still parses.

@@ -1,0 +1,1 @@
+The onboarding checklist opens in the minimal window chrome (`window_chrome = "minimal"`): a small panel with its icon and title at the left, minimize and close, and no way to maximize, snap, or go fullscreen. Its page is unchanged.

@@ -1,0 +1,1 @@
+The apps manifest reference describes `window_chrome = "minimal"`, for an app meant as a small panel beside the user's work: when to use it, and to paint the page's body in the surface colour so the title bar runs on into it.

@@ -1,0 +1,1 @@
+`forward_port.py` copies a manifest's `window_chrome` onto the app's registry row, refuses a value that is not a string, and clears it from the row when the manifest no longer declares it, like every other manifest field.

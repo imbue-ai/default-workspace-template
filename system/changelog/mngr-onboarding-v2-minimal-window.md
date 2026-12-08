@@ -1,0 +1,1 @@
+The desktop interface and workspace app model contracts, the desktop concepts and the apps README document the manifest's new `window_chrome` field and the minimal window chrome, and the built-in manifest checks pin the onboarding checklist as the one built-in that declares it.
