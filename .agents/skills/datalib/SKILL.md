@@ -86,7 +86,7 @@ under. Start all datalib shell work with:
 export PATH="/home/user/.local/bin:$PATH"
 DATA_ROOT="/home/user/workspace/data/.mirrored-data"
 DATALIB_CONFIG="$DATA_ROOT/config.toml"
-# Installs the binaries (pinned to datalib v0.60.0), the agent guide and the
+# Installs the binaries (pinned to datalib v0.61.0), the agent guide and the
 # Node runtime a sync shells out to (about 160 MB) on the first run, then adds
 # the Datalib app to the workspace and starts it. Later runs only check all of
 # it is in place and running, so run it every time.
@@ -276,10 +276,10 @@ They print from the installed binary: `datalib-step help` (the index), `help
 agent` (the agent guide: the HTTP API, logs, troubleshooting), `help
 raw-stores` (every source's tables, the blob store, Python), `help <type>`
 (one source's whole page, of which `help <type> <part>` prints one part). The install script also saved the agent guide as
-`/home/user/.local/share/datalib/v0.60.0/docs/agent_user.md`, with
+`/home/user/.local/share/datalib/v0.61.0/docs/agent_user.md`, with
 `user/getting_your_data.md` and `user/config_examples/all_sources.toml` beside
 it; its other links resolve against
-`https://github.com/imbue-ai/datalib/blob/v0.60.0/docs/`. Don't rely on
+`https://github.com/imbue-ai/datalib/blob/v0.61.0/docs/`. Don't rely on
 remembered command lines or config shapes.
 
 ## Authorizing a source
