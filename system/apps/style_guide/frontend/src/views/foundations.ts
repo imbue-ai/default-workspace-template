@@ -25,7 +25,7 @@ import {
 } from "@imbue/workspace-ui/src/components/icons";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { FIELD_PART } from "@imbue/workspace-ui/src/themes/parts";
-import { contrast, KEY_NAMES } from "@imbue/workspace-ui/src/themes/workspaceColor";
+import { KEY_NAMES } from "@imbue/workspace-ui/src/themes/workspaceColor";
 
 import { colorPairGroups, type ColorPairRow } from "../models/colorPairs";
 import { normalizeHex, type ColorPreview } from "../models/colorPreview";
@@ -137,16 +137,6 @@ function valueIn(tokens: readonly DeclaredToken[], name: string): string {
   return tokens.find((token) => token.name === name)?.value ?? "?";
 }
 
-/** A value as the page wears it on one line, with the standard value struck through after it when a theme changed it. */
-function inlineValue(name: string, declared: string): m.Children {
-  const themed = themeValue(name);
-  const value = (text: string, extra: string): m.Vnode =>
-    m("code", { class: `type-caption type-literal wrap-break-word ${extra}` }, text);
-  return themed === null || themed === declared
-    ? value(declared, "text-content-subtle")
-    : [value(themed, "text-content-subtle"), " ", value(declared, "text-content-subtlest line-through")];
-}
-
 /** A token's value as the page wears it, and, when a theme has changed it, the standard value under it. */
 function valueCaptions(name: string, declared: string): m.Children {
   const themed = themeValue(name);
@@ -159,10 +149,10 @@ function valueCaptions(name: string, declared: string): m.Children {
 }
 
 /** What a token's comment in ``tokens.css`` says it is for, as a quiet line; nothing for a bare group word. */
-function noteLine(token: DeclaredToken, groupLabel = ""): m.Children {
+function noteLine(token: DeclaredToken, groupLabel = "", colorClass = "text-content-subtlest"): m.Children {
   const note = token.note;
   if (note === "" || note.toLowerCase() === groupLabel.toLowerCase() || !note.includes(" ")) return null;
-  return m("p", { class: "type-caption text-content-subtlest" }, note);
+  return m("p", { class: `type-caption ${colorClass}` }, note);
 }
 
 // ---- Color --------------------------------------------------------------------------------------------------
@@ -177,25 +167,23 @@ export function colorUtility(name: string): string {
   return `bg-${role}`;
 }
 
-/** A color as the page wears it now, and its contrast with the surface under it ("4.8:1"). */
-function contrastWith(content: string, surface: string, revision: number): string | null {
-  const fg = resolvedColor(content, revision);
-  const bg = resolvedColor(surface, revision);
-  if (fg === null || bg === null || fg.includes(" ") || bg.includes(" ")) return null;
-  return `${contrast(fg, bg).toFixed(1)}:1`;
-}
-
-/** A value as written, without the spaces a wrapped line leaves inside its brackets. */
-function tidy(value: string): string {
-  return value.replace(/\(\s+/g, "(").replace(/\s+\)/g, ")");
-}
-
-/** The names a role goes by: its utility, then its variable. */
-function roleNames(name: string, nameClass: string, variableClass: string): m.Vnode {
-  return m("div", { class: "whitespace-nowrap" }, [
-    m("code", { class: `type-caption type-literal font-medium select-all ${nameClass}` }, colorUtility(name)),
-    m("code", { class: `ml-2 type-caption type-literal select-all ${variableClass}` }, `--${name}`),
-  ]);
+/** What a role is called and what it is for: its utility, its variable under it, and its note from tokens.css. */
+function roleNames(
+  token: DeclaredToken,
+  groupLabel: string,
+  colorClass: string,
+  quietClass: string,
+  withNote = true,
+): m.Children[] {
+  return [
+    m(
+      "code",
+      { class: `block type-caption type-literal font-medium select-all ${colorClass}` },
+      colorUtility(token.name),
+    ),
+    m("code", { class: `block type-caption type-literal select-all ${quietClass}` }, `--${token.name}`),
+    withNote ? noteLine(token, groupLabel, quietClass) : null,
+  ];
 }
 
 /** A role's id, given to its first appearance only: content colors show on several surfaces. */
@@ -205,10 +193,10 @@ function firstId(name: string, seen: Set<string>): Record<string, string> {
   return { id: `color-${roleName(name)}`, class: "color-swatch" };
 }
 
-/** The left cell: the surface (or edge, or fill) as a swatch, its names, its value and what it is for. */
-function swatchCell(row: ColorPairRow, groupLabel: string, seen: Set<string>, revision: number): m.Vnode {
+/** The left cell: the surface (or edge, or fill) as a swatch beside its names. */
+function swatchCell(row: ColorPairRow, groupLabel: string, seen: Set<string>): m.Vnode {
   if (row.token === null) {
-    return m("td", { class: "py-3 pr-6 align-top" }, [
+    return m("td", { class: "py-3 pr-8 align-top" }, [
       m("p", { class: "type-caption text-content-subtle" }, ["On the page (", code("bg-surface"), ")"]),
     ]);
   }
@@ -217,31 +205,21 @@ function swatchCell(row: ColorPairRow, groupLabel: string, seen: Set<string>, re
     row.kind === "border"
       ? { backgroundColor: "var(--color-surface)", boxShadow: `inset 0 0 0 2px var(--${token.name})` }
       : { backgroundColor: `var(--${token.name})` };
-  const now = resolvedColor(token.name, revision);
   const ids = firstId(token.name, seen);
-  return m("td", { class: "py-3 pr-6 align-top" }, [
+  return m("td", { class: "py-3 pr-8 align-top" }, [
     m("div", { ...ids, class: `flex items-start gap-3 ${ids.class ?? ""}` }, [
       m("div", {
         "data-color-sample": "",
         class: `size-10 shrink-0 rounded-md ${row.kind === "border" ? "" : "border border-border-subtle"}`,
         style: sampleStyle,
       }),
-      m("div", { class: "min-w-0" }, [
-        roleNames(token.name, "text-content", "text-content-subtlest"),
-        m("div", { class: "mt-0.5" }, [
-          inlineValue(token.name, tidy(token.value)),
-          now === null || now === tidy(token.value)
-            ? null
-            : [" ", m("code", { class: "color-now type-caption type-literal text-content" }, now)],
-        ]),
-        noteLine(token, groupLabel),
-      ]),
+      m("div", { class: "min-w-0" }, roleNames(token, groupLabel, "text-content", "text-content-subtlest")),
     ]),
   ]);
 }
 
 /** The right cell: the surface itself, with every content color that goes on it written in that color. */
-function contentCell(row: ColorPairRow, seen: Set<string>, revision: number): m.Vnode {
+function contentCell(row: ColorPairRow, groupLabel: string, seen: Set<string>): m.Vnode {
   if (row.contents.length === 0) return m("td", { class: "py-3 align-top" });
   const surface = row.token?.name ?? "color-surface";
   return m(
@@ -251,23 +229,17 @@ function contentCell(row: ColorPairRow, seen: Set<string>, revision: number): m.
       "div",
       {
         "data-on-surface": roleName(surface),
-        class: "flex flex-col gap-2 rounded-md border border-border-subtle px-3 py-2.5",
+        class: "flex flex-col gap-3 rounded-md border border-border-subtle px-3 py-2.5",
         style: { backgroundColor: `var(--${surface})` },
       },
       row.contents.map((content) => {
-        const ratio = contrastWith(content.name, surface, revision);
-        const now = resolvedColor(content.name, revision);
-        const ids = firstId(content.name, seen);
-        return m("div", { ...ids, "data-color-sample": "", style: { color: `var(--${content.name})` } }, [
-          roleNames(content.name, "", ""),
-          m(
-            "code",
-            { class: "block type-caption type-literal wrap-break-word" },
-            [tidy(content.value), now === tidy(content.value) ? null : now, ratio]
-              .filter((part) => part !== null)
-              .join(" · "),
-          ),
-        ]);
+        // A content color's note is said once, where it first appears.
+        const isFirst = !seen.has(content.name);
+        return m(
+          "div",
+          { ...firstId(content.name, seen), "data-color-sample": "", style: { color: `var(--${content.name})` } },
+          roleNames(content, groupLabel, "", "", isFirst),
+        );
       }),
     ),
   );
@@ -361,11 +333,11 @@ function colorsSection(tokens: DesignTokens, preview: ColorPreview): CatalogSect
       const seen = new Set<string>();
       return [
         colorPicker(preview),
-        m("table", { class: "color-table w-full border-collapse text-left" }, [
+        m("table", { class: "color-table border-collapse text-left" }, [
           m(
             "thead",
             m("tr", [
-              m("th", { class: "w-1/2 pb-1 pr-6 type-label text-content-subtlest" }, "Surface"),
+              m("th", { class: "pb-1 pr-8 type-label text-content-subtlest" }, "Surface"),
               m("th", { class: "pb-1 type-label text-content-subtlest" }, "Content on it"),
             ]),
           ),
@@ -374,8 +346,8 @@ function colorsSection(tokens: DesignTokens, preview: ColorPreview): CatalogSect
               m("tr", m("th", { colspan: 2, class: "pt-6 pb-1 type-label text-content" }, group.label)),
               group.rows.map((row) =>
                 m("tr", { class: "border-t border-border-subtle" }, [
-                  swatchCell(row, group.label, seen, preview.revision),
-                  contentCell(row, seen, preview.revision),
+                  swatchCell(row, group.label, seen),
+                  contentCell(row, group.label, seen),
                 ]),
               ),
             ]),
@@ -531,21 +503,14 @@ function roleTokenDemo(token: DeclaredToken): m.Children {
   );
 }
 
-/** One row of the type table: the role drawn on the left; its utility, size and weight, use and tokens on the right. */
-function typeRow(utility: string, sample: m.Vnode, spec: string, use: string, variables: readonly string[]): m.Vnode {
+/** One row of the type table: the role drawn on the left; its utility, variable, size and use on the right. */
+function typeRow(utility: string, sample: m.Vnode, variable: string, description: string): m.Vnode {
   return m("tr", { id: `role-${utility}`, class: "role-sample border-t border-border-subtle" }, [
-    m("td", { class: "py-3 pr-6 align-top" }, sample),
+    m("td", { class: "py-3 pr-8 align-top" }, sample),
     m("td", { class: "py-3 align-top" }, [
-      m("code", { class: "type-caption type-literal font-medium text-content select-all" }, utility),
-      m("p", { class: "type-caption text-content-subtle" }, `${spec} · ${use}`),
-      m(
-        "p",
-        { class: "type-caption text-content-subtlest" },
-        variables.map((name, index) => [
-          index === 0 ? null : ", ",
-          m("code", { class: "type-literal whitespace-nowrap select-all" }, name),
-        ]),
-      ),
+      m("code", { class: "block type-caption type-literal font-medium text-content select-all" }, utility),
+      m("code", { class: "block type-caption type-literal text-content-subtlest select-all" }, variable),
+      m("p", { class: "type-caption text-content-subtlest" }, description),
     ]),
   ]);
 }
@@ -571,21 +536,22 @@ function typeSection(tokens: DesignTokens): CatalogSection {
         "medium and bold; there is no letter-spacing, and section headers are in sentence case.",
     ],
     body: () => [
-      m("table", { class: "role-table w-full border-collapse text-left" }, [
+      m("table", { class: "role-table border-collapse text-left" }, [
         m(
           "thead",
           m("tr", [
-            m("th", { class: "w-1/2 pb-1 pr-6 type-label text-content-subtlest" }, "Sample"),
+            m("th", { class: "pb-1 pr-8 type-label text-content-subtlest" }, "Sample"),
             m("th", { class: "pb-1 type-label text-content-subtlest" }, "Role"),
           ]),
         ),
         m("tbody", [
           ...TYPE_ROLES.map((role) =>
-            typeRow(role.utility, m("p", { class: role.className }, role.sample), role.spec, role.use, [
+            typeRow(
+              role.utility,
+              m("p", { class: role.className }, role.sample),
               `--text-${role.utility.slice("type-".length)}`,
-              `--text-${role.utility.slice("type-".length)}--line-height`,
-              `--text-${role.utility.slice("type-".length)}--font-weight`,
-            ]),
+              `${role.spec} · ${role.use}`,
+            ),
           ),
           typeRow(
             "type-literal",
@@ -596,9 +562,8 @@ function typeSection(tokens: DesignTokens): CatalogSection {
               m("code", { class: "type-literal" }, "Ctrl+K"),
               ".",
             ]),
-            "mono, at the size of its text",
-            "keys, paths, URLs, IDs, code",
-            ["--font-mono"],
+            "--font-mono",
+            "mono, at the size of its text · keys, paths, URLs, IDs, code",
           ),
         ]),
       ]),

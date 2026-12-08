@@ -39,6 +39,8 @@ function typeInto(element: Element | null, value: string): void {
   m.redraw.sync();
 }
 
+const RADIUS_LG = /--radius-lg:\s*([^;]+);/.exec(tokensCss)?.[1]?.trim() ?? "";
+
 describe("StyleGuidePage", () => {
   it("draws a current contents entry in the selected fill with full text, in place of its resting color", () => {
     const current = tocLink("colors", "Colors", "type-title", "text-content-subtlest", true);
@@ -77,7 +79,6 @@ describe("StyleGuidePage", () => {
     expect(primary?.style.backgroundColor).toBe("var(--color-surface-primary-bold)");
     expect(root.querySelector("#color-surface-primary-bold")?.textContent).toContain("bg-surface-primary-bold");
     expect(root.querySelector("#color-surface-primary-bold")?.textContent).toContain("--color-surface-primary-bold");
-    expect(root.querySelector("#color-surface-primary-bold")?.textContent).toContain("var(--color-key-primary)");
     // Every surface the content colors sit on, by what is written on it.
     const written = (surface: string): string[] =>
       Array.from(root.querySelectorAll<HTMLElement>(`[data-on-surface="${surface}"] [data-color-sample]`)).map(
@@ -348,14 +349,14 @@ describe("StyleGuidePage", () => {
     unmountViews();
     const theme = document.createElement("style");
     theme.setAttribute("data-workspace-theme", "");
-    theme.textContent = ":root { --color-surface-primary-bold: #000080; }";
+    theme.textContent = ":root { --radius-lg: 3px; }";
     document.head.appendChild(theme);
     try {
       const root = mountPage();
-      const swatch = root.querySelector("#color-surface-primary-bold");
-      expect(swatch?.textContent).toContain("#000080");
-      expect(swatch?.querySelector(".line-through")?.textContent).toBe("var(--color-key-primary)");
-      expect(root.querySelectorAll(".line-through")).toHaveLength(1);
+      const struck = root.querySelectorAll(".line-through");
+      expect(struck).toHaveLength(1);
+      expect(struck[0].textContent).toBe(RADIUS_LG);
+      expect(struck[0].parentElement?.textContent).toContain("3px");
     } finally {
       theme.remove();
     }
