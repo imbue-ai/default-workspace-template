@@ -3324,8 +3324,7 @@ def test_a_created_agent_the_observe_stream_never_reports_is_let_go(
 def test_an_agent_the_observe_stream_listed_before_its_create_returned_keeps_its_listed_state(
     agent_manager: AgentManager, tmp_path: Path
 ) -> None:
-    """A first turn that ends inside the create (a credential refused at once) is reported before the create
-    returns, and no later event of the agent's own would correct a running state put over it."""
+    """A first turn that ends inside the create (a credential refused at once) is listed before the create returns."""
     created_id = MngrAgentId()
     _seed_creating_chat(agent_manager, ChatId(str(created_id)), "Chat 1")
     agent_manager._handle_observe_event(

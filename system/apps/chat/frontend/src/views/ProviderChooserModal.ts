@@ -788,7 +788,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     ]);
   }
 
-  /** The device flow's step 2 when the page gives no code: approving it there is the whole step, and we poll. */
+  /** Step 2 when the page gives no code: approving it there is the whole step. */
   function approveStep(): m.Vnode {
     return stepBlock(2, true, [
       stepLabel("2", "Approve the sign-in on that page"),

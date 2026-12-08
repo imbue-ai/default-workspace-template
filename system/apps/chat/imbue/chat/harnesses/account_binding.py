@@ -8,8 +8,8 @@
     pi       PI_CODING_AGENT_DIR
     grok     GROK_AUTH_PATH     (the credential file itself, so the agent keeps its own grok home)
 
-mngr already sets all five per-agent; binding changes what they point at, and nothing else. Each
-harness registers an ``AccountBinding`` on its ``HarnessSpec`` (``registry.build_account_binding``),
+mngr already sets each of these per-agent; binding changes what they point at, and nothing else.
+Each harness registers an ``AccountBinding`` on its ``HarnessSpec`` (``registry.build_account_binding``),
 so nothing outside the harness modules branches on which harness it binds.
 
 The binding has to happen INSIDE `mngr create`, not after it. `mngr create` writes the agent
@@ -23,7 +23,7 @@ land at the right moments:
 
 So claude and grok bind through the env file (claude's launch command carries no inline `env`,
 and grok's launch script keeps an env-file `GROK_AUTH_PATH`, so the sourced value wins), and the
-other three bind by replacing the credential symlink that provisioning just created -- the same
+others bind by replacing the credential symlink that provisioning just created -- the same
 `ln -sfn` mngr itself used, one step later (``CredentialLinkAccountBinding``).
 
 A create that names no account gets the same binding from the workspace's own mngr config:

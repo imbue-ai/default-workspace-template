@@ -279,15 +279,12 @@ _PI_DECLINED_COMMANDS: Final[tuple[str, ...]] = (
     "/tree",
 )
 
-# grok slash commands the chat declines to send.
-#
-# A chat message reaches grok by being typed into its terminal through mngr. Measured against grok
-# 2.0.13 by sending each command through mngr to a freshly restarted agent and then a plain message:
-# after these the message did not reach the agent's own conversation, because the command opened a
-# view or picker, changed how Enter or the screen works, moved grok to another session or view, or
-# (/status) completed to another command that took the message as its argument. The rest change
-# grok's permission mode or input mode, end or delete its session, open an editor, or reach outside
-# the workspace or start work mngr cannot track, as the tools the agent type disallows do.
+# grok slash commands the chat declines to send. A chat message is typed into grok's terminal through
+# mngr, so a command that opens a view or picker, changes how Enter or the screen works, or moves grok
+# to another session or view keeps the next message from reaching the agent's conversation (/status
+# completes to /statusline, which takes that message as its argument). The rest change grok's
+# permission or input mode, end or delete its session, open an editor, reach outside the workspace,
+# or start work mngr cannot track.
 _GROK_DECLINED_COMMANDS: Final[tuple[str, ...]] = (
     "/always-approve",
     "/auto-review",
