@@ -2691,7 +2691,8 @@ describe("MessageInput on a chat awaiting its first send with nothing signed in"
 
     expect(renderedText(tree)).toContain("Connect an AI provider to start chatting.");
     expect(findByTag(tree, "textarea")?.attrs?.disabled).toBe(true);
-    // Send keeps its place opposite the disabled paperclip, greyed out.
+    // Send keeps its place opposite the disabled +, greyed out.
+    expect(findByAttr(tree, "aria-label", "Add")?.attrs?.disabled).toBe(true);
     expect(findByAttr(tree, "aria-label", "Send message")?.attrs?.disabled).toBe(true);
     const chooseButton = findButton(tree, "Choose a provider");
     expect(chooseButton).toBeDefined();
@@ -3504,7 +3505,7 @@ describe("MessageInput dictation", () => {
       expect(findByTag(tree, "textarea")?.attrs?.readonly).toBe(false);
       expect(findByClass(tree, "dictation-setup-badge")).toBeUndefined();
       // The buttons beside the box stay live, and nothing listens.
-      expect(findByAttr(tree, "aria-label", "Attach files")?.attrs?.disabled).toBe(false);
+      expect(findByAttr(tree, "aria-label", "Add")?.attrs?.disabled).toBe(false);
       expect(mic(tree).attrs!.disabled).toBe(false);
       expect(mocks.dictation).toBeNull();
     });

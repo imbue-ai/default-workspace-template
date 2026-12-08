@@ -134,6 +134,7 @@ import {
 import type { PageDictationOptions } from "@imbue/workspace-voice/src/support";
 import { DictationButton, dictationNotice, dictationProgressPercent } from "./DictationButton";
 import type { DictationButtonState } from "./DictationButton";
+import { ComposerAddMenu } from "./ComposerAddMenu";
 
 export const MAX_TEXTAREA_HEIGHT_PX = 240;
 
@@ -152,16 +153,15 @@ const INPUT_BOX_CLASS =
   "message-input-box flex flex-col gap-0.5 rounded-[13px] border bg-composer p-1.5 " +
   "[transition:border-color_150ms] focus-within:border-2 focus-within:border-accent focus-within:p-[5px]";
 
-/** The text and its buttons: paperclip | text | toolbar. ``fitComposer`` sets ``data-stacked`` on the row once
+/** The text and its buttons: + | text | toolbar. ``fitComposer`` sets ``data-stacked`` on the row once
  *  the text needs a second line or there are attachments (``data-attachments``); the text then takes the full
- *  width, with the paperclip and the toolbar on a row under it, and any attachments on a row between the two. */
+ *  width, with the + and the toolbar on a row under it, and any attachments on a row between the two. */
 const MESSAGE_ROW_CLASS =
   "message-input-row group/row grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-0.5 " +
   "data-[stacked]:gap-y-0.5";
 
-const ATTACH_BUTTON_CLASS =
-  "message-input-attach-button col-start-1 row-start-1 shrink-0 group-data-[stacked]/row:row-start-2 " +
-  "group-data-[attachments]/row:row-start-3!";
+const ADD_BUTTON_CLASS =
+  "col-start-1 row-start-1 shrink-0 group-data-[stacked]/row:row-start-2 group-data-[attachments]/row:row-start-3!";
 
 const TOOLBAR_CLASS =
   "message-input-toolbar col-start-3 row-start-1 flex shrink-0 items-center gap-1 justify-self-end " +
@@ -2527,20 +2527,11 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                     onkeydown: handleKeydown,
                     onpaste: handlePaste,
                   }),
-                  m(
-                    Button,
-                    {
-                      variant: "ghost",
-                      icon: true,
-                      sm: true,
-                      extra: ATTACH_BUTTON_CLASS,
-                      ...hoverTooltipAttrs("Attach files", "above"),
-                      "aria-label": "Attach files",
-                      disabled: isComposerDisabled,
-                      onclick: openFilePicker,
-                    },
-                    m.trust(icon("attach", { size: 16, strokeWidth: 1.5 })),
-                  ),
+                  m(ComposerAddMenu, {
+                    isDisabled: isComposerDisabled,
+                    extra: ADD_BUTTON_CLASS,
+                    onAttachFiles: openFilePicker,
+                  }),
                   attachments.length > 0
                     ? m(
                         "div",

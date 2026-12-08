@@ -590,6 +590,17 @@ reload) and deletes the upload. A pasted image is still attached as an image,
 and a shorter paste stays text. The sent bubble names the paste by its file
 name, a link that opens it in Files.
 
+The composer's "+" (`views/ComposerAddMenu.ts`) opens a small menu above it.
+"Attach files" opens the file picker; a paste or a drop of files on the chat
+attaches them without it. "Connect your data" asks the Imbue Studio chrome to
+open Settings at the workspace's Permissions, at Add connection
+(`minds:open-connections`, embed contract version 21), where the chrome says it
+opens that (`opensConnections`). Under an older desktop chrome, which opens only
+its settings for the files shared from the user's computer, it posts
+`minds:open-local-files` instead, and where no chrome opens either (a direct
+visit, a workspace shared with the user) the item is left out
+(`models/connectData.ts`).
+
 The create route is likewise how a chat is made from outside the chat page:
 `message_chat.py --create` posts to `/api/chats/create` (the Imbue Studio app's assist
 and update chats go through it, run inside the workspace by `mngr exec`). Beside

@@ -1064,8 +1064,8 @@ def _box(locator: Locator) -> dict[str, float]:
 
 @pytest.mark.timeout(60, func_only=False)
 def test_composer_buttons_move_under_text_that_wraps(e2e_server: RunningWorkspace, page: Page) -> None:
-    """Text that fits on one line sits between the composer's attach button and its send button. Text that
-    needs a second line, by wrapping or by a line break, gets the composer's full width, with attach at the
+    """Text that fits on one line sits between the composer's + button and its send button. Text that
+    needs a second line, by wrapping or by a line break, gets the composer's full width, with the + at the
     bottom left and send at the bottom right under it, and they come back beside it once the text fits on
     one line again."""
     page.set_viewport_size({"width": 1200, "height": 900})
@@ -1075,26 +1075,26 @@ def test_composer_buttons_move_under_text_that_wraps(e2e_server: RunningWorkspac
     expect(textarea).to_be_visible(timeout=15000)
     row = chat.locator(".message-input-row")
     toolbar = chat.locator(".message-input-toolbar")
-    attach = chat.locator(".message-input-attach-button")
+    add = chat.locator(".message-input-add-button")
 
     def assert_buttons_beside_text() -> None:
         expect(row).not_to_have_attribute("data-stacked", "")
-        text_box, toolbar_box, attach_box = _box(textarea), _box(toolbar), _box(attach)
+        text_box, toolbar_box, add_box = _box(textarea), _box(toolbar), _box(add)
         assert toolbar_box["left"] >= text_box["right"] - 1
-        assert attach_box["right"] <= text_box["left"] + 1
+        assert add_box["right"] <= text_box["left"] + 1
         assert toolbar_box["top"] < text_box["bottom"]
-        assert attach_box["top"] < text_box["bottom"]
+        assert add_box["top"] < text_box["bottom"]
 
     def assert_buttons_under_text() -> None:
         expect(row).to_have_attribute("data-stacked", "")
         row_box, text_box = _box(row), _box(textarea)
-        toolbar_box, attach_box = _box(toolbar), _box(attach)
+        toolbar_box, add_box = _box(toolbar), _box(add)
         assert text_box["right"] - text_box["left"] >= row_box["right"] - row_box["left"] - 1
-        for button_box in (toolbar_box, attach_box):
+        for button_box in (toolbar_box, add_box):
             assert button_box["top"] >= text_box["bottom"] - 1
             assert abs(button_box["bottom"] - row_box["bottom"]) <= 1
         assert abs(toolbar_box["right"] - row_box["right"]) <= 1
-        assert abs(attach_box["left"] - row_box["left"]) <= 1
+        assert abs(add_box["left"] - row_box["left"]) <= 1
 
     textarea.fill("short message")
     assert_buttons_beside_text()
@@ -1107,6 +1107,43 @@ def test_composer_buttons_move_under_text_that_wraps(e2e_server: RunningWorkspac
 
     textarea.fill("short message")
     assert_buttons_beside_text()
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_composer_plus_opens_a_menu_whose_attach_files_opens_the_file_picker(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """The composer's + opens a menu above it, its icons lined up under the + glyph. With no Imbue Studio around
+    the workspace there is nowhere to connect the user's data, so it offers Attach files alone, which opens the
+    file picker. A keyboard opens it on its first row, and Escape closes it with focus back on the +."""
+    page.set_viewport_size({"width": 1200, "height": 900})
+    _open_fixture_chat(page, e2e_server)
+    chat = _chat(page)
+    add = chat.locator(".message-input-add-button")
+    expect(add).to_be_visible(timeout=15000)
+    expect(add).to_have_attribute("aria-label", "Add")
+
+    add.click()
+    menu = chat.locator(".composer-add-menu")
+    expect(menu).to_be_visible()
+    expect(add).to_have_attribute("aria-expanded", "true")
+    expect(menu.locator("[data-menu-row]")).to_have_count(1)
+    attach = menu.locator('[data-menu-row="attach-files"]')
+    expect(attach).to_have_text("Attach files")
+    add_box, menu_box, icon_box = _box(add), _box(menu), _box(attach.locator("svg"))
+    assert menu_box["bottom"] <= add_box["top"]
+    assert abs((icon_box["left"] + icon_box["right"]) / 2 - (add_box["left"] + add_box["right"]) / 2) <= 1
+
+    with page.expect_file_chooser() as chooser:
+        attach.click()
+    assert chooser.value.is_multiple()
+    expect(menu).to_have_count(0)
+
+    add.press("Enter")
+    expect(attach).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    expect(add).to_be_focused()
 
 
 _TOOL_CALL_SESSION_EVENTS: list[dict[str, Any]] = [

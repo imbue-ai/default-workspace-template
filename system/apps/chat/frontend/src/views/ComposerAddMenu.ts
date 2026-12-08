@@ -1,0 +1,176 @@
+/**
+ * The composer's "+": a small menu above it of what the user can bring into the chat. "Connect your data" asks the
+ * Imbue Studio chrome to open where the user connects the workspace to an account of theirs (``models/connectData``),
+ * and is left out where no chrome above this page opens one. "Attach files" opens the file picker, as the paperclip
+ * the "+" replaced did.
+ *
+ * The shared menu opens and closes the card. What a keyboard needs is added here, since the card is portalled to
+ * <body> and so is out of the tab order: Enter or Space on the "+" opens it with focus on its first row, the arrow
+ * keys (and Home and End) move between the rows, Tab leaves it from the "+", and closing it hands focus back to the
+ * "+".
+ */
+
+import m from "mithril";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { createMenu } from "@imbue/workspace-ui/src/components/menu";
+import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
+import { isHandledByInputMethod } from "@imbue/workspace-ui/src/keybindings";
+import { connectDataOpener } from "../models/connectData";
+
+/** The card's marker, for tests and for finding its rows. */
+const MENU_CLASS = "composer-add-menu";
+const ROW_SELECTOR = `.${MENU_CLASS} [role="menuitem"]`;
+
+/** The card stands 7px left of the "+", so the rows' icons line up under its glyph: a row's 16px icon box centres
+ *  21px in from the card's edge (the 1px border, the row's 4px inset and 8px padding, half the box), and the glyph
+ *  14px in from the 28px button's. */
+const CARD_CLASS = `${MENU_CLASS} -ml-[7px]`;
+
+const MENU_MIN_WIDTH_PX = 180;
+
+/** Lit while its menu is up, like the model chip beside it. */
+const OPEN_CLASS = "aria-expanded:bg-fill-hover aria-expanded:text-primary";
+
+type RowEnd = "first" | "last";
+
+/** The row an arrow, Home or End moves focus to from row ``at`` (-1: from the "+"), wrapping at the ends. */
+function rowAfterKey(key: string, at: number, count: number): number | null {
+  switch (key) {
+    case "ArrowDown":
+      return at === -1 ? 0 : (at + 1) % count;
+    case "ArrowUp":
+      return at <= 0 ? count - 1 : at - 1;
+    case "Home":
+      return 0;
+    case "End":
+      return count - 1;
+    default:
+      return null;
+  }
+}
+
+export interface ComposerAddMenuAttrs {
+  isDisabled: boolean;
+  /** Where the "+" sits in the composer's row. */
+  extra: string;
+  onAttachFiles: () => void;
+}
+
+export function ComposerAddMenu(): m.Component<ComposerAddMenuAttrs> {
+  let trigger: HTMLElement | null = null;
+  // The row a keyboard open puts focus on, once the card is drawn.
+  let focusOnDraw: RowEnd | null = null;
+
+  function rowElements(): HTMLElement[] {
+    return [...document.querySelectorAll<HTMLElement>(ROW_SELECTOR)];
+  }
+
+  function focusRowAt(end: RowEnd): void {
+    const elements = rowElements();
+    elements[end === "first" ? 0 : elements.length - 1]?.focus();
+  }
+
+  function onKeydown(event: KeyboardEvent): void {
+    if (isHandledByInputMethod(event)) return;
+    const elements = rowElements();
+    const at = elements.indexOf(document.activeElement as HTMLElement);
+    if (at === -1 && document.activeElement !== trigger) return;
+    if (event.key === "Tab") {
+      // Closing hands focus to the "+", and the Tab then moves on from there.
+      menu.close();
+      return;
+    }
+    const next = rowAfterKey(event.key, at, elements.length);
+    if (next === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    elements[next]?.focus();
+  }
+
+  const menu = createMenu({
+    placement: "above",
+    minWidth: MENU_MIN_WIDTH_PX,
+    extraClass: CARD_CLASS,
+    onOpen: () => window.addEventListener("keydown", onKeydown, true),
+    onClose: () => {
+      window.removeEventListener("keydown", onKeydown, true);
+      focusOnDraw = null;
+      const focused = document.activeElement;
+      if (focused !== null && focused.closest(`.${MENU_CLASS}`) !== null) trigger?.focus();
+    },
+  });
+
+  function menuItems(onAttachFiles: () => void): MenuRow[] {
+    const openConnections = connectDataOpener();
+    const shown: MenuRow[] = [];
+    if (openConnections !== null) {
+      shown.push({
+        kind: "action",
+        key: "connect-data",
+        label: "Connect your data",
+        icon: "key",
+        onSelect: openConnections,
+      });
+    }
+    shown.push({
+      kind: "action",
+      key: "attach-files",
+      label: "Attach files",
+      icon: "attach",
+      onSelect: onAttachFiles,
+    });
+    return shown;
+  }
+
+  function keepTrigger(vnode: m.VnodeDOM): void {
+    trigger = vnode.dom as HTMLElement;
+    if (focusOnDraw !== null && menu.isOpen()) {
+      focusRowAt(focusOnDraw);
+      focusOnDraw = null;
+    }
+  }
+
+  return {
+    onupdate(vnode) {
+      if (vnode.attrs.isDisabled) menu.close();
+    },
+    onremove() {
+      menu.dispose();
+      trigger = null;
+    },
+    view(vnode) {
+      const { isDisabled, extra, onAttachFiles } = vnode.attrs;
+      return [
+        m(
+          Button,
+          {
+            variant: "ghost",
+            icon: true,
+            sm: true,
+            extra: `message-input-add-button ${OPEN_CLASS} ${extra}`,
+            ...menu.triggerAttrs(),
+            ...hoverTooltipAttrs("Add", "above"),
+            "aria-label": "Add",
+            disabled: isDisabled,
+            // Enter and Space go on to click the "+", which opens the menu; an arrow opens it here.
+            onkeydown: (event: KeyboardEvent) => {
+              if (menu.isOpen() || isHandledByInputMethod(event)) return;
+              if (event.key === "Enter" || event.key === " ") focusOnDraw = "first";
+              else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                focusOnDraw = event.key === "ArrowDown" ? "first" : "last";
+                menu.open(event.currentTarget as HTMLElement);
+              }
+            },
+            oncreate: keepTrigger,
+            onupdate: keepTrigger,
+          },
+          m.trust(icon("plus", { size: 16, strokeWidth: 1.75 })),
+        ),
+        menu.view(menuItems(onAttachFiles)),
+      ];
+    },
+  };
+}
