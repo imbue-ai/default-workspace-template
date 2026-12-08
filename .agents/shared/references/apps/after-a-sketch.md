@@ -14,8 +14,9 @@ sketch gives them to accept it.
 
 ## After the first reaction, build the real thing
 
-Once the user has reacted, build the real thing with their changes in it,
-unless the reaction is one of the three below. Say so in a line as you start:
+Once the user has reacted, build the real thing, with any changes they asked
+for in it, unless the reaction is one of the three below. When they asked for
+changes, say so in a line as you start:
 
 > The core seems solid, so I'm building this out for real with your changes
 > in it instead of sketching further.
