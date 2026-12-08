@@ -18,6 +18,9 @@ launcher_rank = 16
 seeds_shortcuts = false
 # Part of the workspace itself rather than an app built on it, so the Share tab tucks it under its System group.
 system = true
+# A small panel beside the work rather than a window to work in: the shell draws the minimal title bar (minimize
+# and close, no maximize) and lets the window be smaller than a standard one.
+window_chrome = "minimal"
 
 # One window is what it is for: the launcher's row, and a shortcut the user adds there, focus it.
 [default_shortcut]

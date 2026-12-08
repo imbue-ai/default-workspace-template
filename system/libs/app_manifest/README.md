@@ -57,7 +57,9 @@ what this workspace records about an app its agent built or installed, which
   (`launch`, `mode`; the manifest's `default_shortcut` is one table or an
   array of them, read as `default_shortcuts`; the manifest's
   `seeds_shortcuts = false` keeps them off every desktop, leaving the app in
-  the launcher alone), `ShortcutMode`,
+  the launcher alone), `ShortcutMode`, `WindowChrome` (how the shell draws
+  the frame around the app's windows: `standard`, the default, or `minimal`,
+  a small panel's title bar with minimize and close and no way to maximize),
   `AppReference` (`path`, optional `note`),
   `ScopeRules` (`exclude`), `PreviewSpec` (the optional `[preview]` table: how
   a throwaway instance boots, with named free ports, a scratch copy of the

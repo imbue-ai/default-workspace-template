@@ -3,7 +3,7 @@
 Every app has a manifest at `system/apps/<package>/app.toml`. This file covers
 what the scaffolder writes there, `stop_when_no_windows`, how the app runs and
 the files generated from that, what belongs in the app's directory, a pinned
-window, and renaming the app.
+window, a small panel's window, and renaming the app.
 
 The app's program registers the manifest at every start, so a restart is what
 applies an edit. After editing it, check it:
@@ -19,6 +19,7 @@ uv run --no-sync app-manifest validate-manifest system/apps/<package>/app.toml
 - How the app runs
 - What the app owns, and what only uses it
 - A pinned window (`[pin]`)
+- A small panel (`window_chrome`)
 - Renaming an app
 
 ## What the scaffold writes
@@ -181,6 +182,17 @@ the app one window at that path on every desktop that is never closed, and
 whose taskbar entry each client may draw in the bar or floating above the
 windows. Almost no app wants one (the chat's root window is the case it exists
 for), so leave it out unless the user asked for an always-present window.
+
+## A small panel (`window_chrome`)
+
+`window_chrome = "minimal"` draws the app's windows as a small panel: the icon
+and title at the left, minimize and close, no rule under the title bar, and no
+way to maximize, snap, or go fullscreen; the window may be smaller than a
+standard one. Paint the page's body in the surface colour (`bg-surface`, or
+`var(--c-surface)`) so the bar runs on into it. Use it for a compact companion
+that sits beside the user's work (a checklist, a status panel), only when the
+user asked for one; leave it out (`"standard"`, the default) for an app the
+user works in.
 
 ## Renaming an app
 

@@ -76,7 +76,8 @@ registered name, the display name users see, its icon, the launch paths the
 desktop opens windows at, whether a desktop is given its shortcuts by itself
 (`seeds_shortcuts`), its memory-shedding `priority`, whether it is `critical`, whether it
 stops once no window shows it (`stop_when_no_windows`), whether its pages
-listen to the microphone (`uses_microphone`), and the
+listen to the microphone (`uses_microphone`), whether its windows wear the
+standard title bar or a small panel's minimal one (`window_chrome`), and the
 supervisord `program` that runs it (the schema is the `app_manifest` library
 in `system/libs/`). An app runs as a supervised program (a `[program:*]` entry
 in its own `system/supervisord.conf.d/<name>.conf`) that registers the manifest
