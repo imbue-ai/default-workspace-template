@@ -50,6 +50,7 @@ import {
   hasReceivedChatList,
   initChats,
   isFirstConversationPending,
+  isTourAskedByFirstConversation,
   launchChat,
   removeChatsUpdatedListener,
 } from "../models/Chats";
@@ -398,8 +399,8 @@ function reportFirstRunProviderStep(shell: ShellConnection): void {
 }
 
 // Whether the workspace's first conversation is still following its tree, as the shell was last told.
-const firstConversationReport = makeFirstConversationReport((isPending) =>
-  connection?.firstConversationStep(isPending),
+const firstConversationReport = makeFirstConversationReport((step) =>
+  connection?.firstConversationStep(step.isPending, step.isTourAsked),
 );
 
 /** The chooser's room row: the chat on screen, awaiting its first send, becomes a room with nothing said yet; with no
@@ -501,7 +502,11 @@ const ChatRoot: m.Component = {
   view() {
     if (connection !== null) {
       reportFirstRunProviderStep(connection);
-      firstConversationReport.note(hasReceivedChatList() ? isFirstConversationPending() : null);
+      firstConversationReport.note(
+        hasReceivedChatList()
+          ? { isPending: isFirstConversationPending(), isTourAsked: isTourAskedByFirstConversation() }
+          : null,
+      );
     }
     const rows = railRows();
     const isCompact = compactQuery.matches;

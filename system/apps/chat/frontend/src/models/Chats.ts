@@ -245,6 +245,7 @@ type WsEvent =
       chats: ChatSnapshot[];
       main_chat_id: string | null;
       is_first_conversation_pending?: boolean;
+      is_tour_asked_by_first_conversation?: boolean;
     }
   | { type: "mentions_updated" }
   | ({ type: "provisional_chat_created" } & ProvisionalChat)
@@ -281,6 +282,8 @@ let mainChatId: string | null = null;
 // Whether a first-run chat among them is still following its tree (the backend's ``first_run_tree.py``), which the
 // chat root passes on to the shell.
 let firstConversationPending = false;
+// Whether that conversation ended asking to see what Studio can do, which the root passes on beside it.
+let firstConversationTourAsked = false;
 // The JSON of the last chats_updated payload, to skip redundant identical pushes.
 let lastChatsSerialized = "";
 let provisionalChats: ProvisionalChat[] = [];
@@ -409,11 +412,13 @@ function handleEvent(event: WsEvent): void {
       // The backend can broadcast the same snapshot many times during a turn (transcript
       // churn), and a redraw on each identical push makes the model bar visibly flicker.
       const isFirstConversationPending = event.is_first_conversation_pending === true;
-      const serialized = JSON.stringify([event.chats, event.main_chat_id, isFirstConversationPending]);
+      const isTourAsked = event.is_tour_asked_by_first_conversation === true;
+      const serialized = JSON.stringify([event.chats, event.main_chat_id, isFirstConversationPending, isTourAsked]);
       if (serialized === lastChatsSerialized) break;
       lastChatsSerialized = serialized;
       mainChatId = event.main_chat_id;
       firstConversationPending = isFirstConversationPending;
+      firstConversationTourAsked = isTourAsked;
       // Diff against the outgoing snapshot (still in `chats` here) so per-chat activity
       // transitions can be reported before replacing it.
       const previousActivityById = new Map(chats.map((c) => [c.chat_id, c.active_agent.activity_state]));
@@ -561,6 +566,11 @@ export function getMainChatId(): string | null {
 /** Whether the workspace's first conversation is still following its tree, as the last chat list said. */
 export function isFirstConversationPending(): boolean {
   return firstConversationPending;
+}
+
+/** Whether the workspace's first conversation ended asking to see what Studio can do, as the last chat list said. */
+export function isTourAskedByFirstConversation(): boolean {
+  return firstConversationTourAsked;
 }
 
 export function getChatById(chatId: string): ChatSnapshot | undefined {
