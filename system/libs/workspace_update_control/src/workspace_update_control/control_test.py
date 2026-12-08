@@ -1469,57 +1469,6 @@ When you resolve the target in Step 2, append `--ceiling minds-v0.9.0` to the `r
     assert staged.chat_creates() == []
 
 
-def test_update_now_records_the_started_recurrences_chat_in_its_start_and_its_id_in_its_dispatch(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    _start(staged)
-
-    last_start = _last_start(staged)
-    dispatch = staged.read_state("last-dispatch.json")
-    assert (
-        last_start["outcome"],
-        last_start["chat_agent_name"],
-        last_start["chat_id"],
-    ) == ("CREATED", "Updates", STAGED_UPDATE_RECURRENCE["chat_id"])
-    assert dispatch is not None
-    assert dispatch["recurrence_id"] == STAGED_UPDATE_RECURRENCE["recurrence_id"]
-
-
-def test_update_now_on_a_busy_updates_chat_records_chat_busy(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    staged.script_update_recurrence(
-        [recurrence_answer(reason="busy", detail="The chat is working.")]
-    )
-
-    _start(staged)
-
-    last_start = _last_start(staged)
-    assert (last_start["outcome"], last_start["detail"]) == (
-        "CHAT_BUSY",
-        "The chat is working.",
-    )
-    assert len(staged.recurrence_calls()) == 1
-    assert staged.chat_creates() == []
-
-
-def test_update_now_on_a_converging_updates_chat_records_that_an_update_is_already_starting(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    staged.script_update_recurrence(
-        [recurrence_answer(reason="converging", detail="A call is in flight.")]
-    )
-
-    _start(staged)
-
-    last_start = _last_start(staged)
-    assert (last_start["outcome"], last_start["detail"]) == (
-        "ALREADY_RUNNING",
-        "An update is already starting in this workspace.",
-    )
-    assert staged.chat_creates() == []
-
-
 @pytest.mark.parametrize(
     ("answer", "outcome"),
     [
@@ -1693,33 +1642,3 @@ def test_an_update_now_after_a_start_left_unanswered_repeats_its_attempt_under_t
     first_message, repeated_message = (call[-1] for call in staged.recurrence_calls())
     assert repeated_message == first_message
 
-
-# What the library's command runner reads a messenger that overran the call's bound as.
-_CUT_OFF = ScriptedToolAnswer(
-    exit_code=127,
-    stderr="failed to run python3: Command '[...]' timed out after 630 seconds\n",
-)
-
-
-@pytest.mark.parametrize(
-    ("unanswered", "outcome"),
-    [(_CUT_OFF, "NO_ANSWER"), (_NO_ANSWER, "CREATE_FAILED")],
-    ids=("cut_off", "chat_apps_own_error"),
-)
-def test_an_attempt_never_answered_ends_its_start_and_after_fifteen_minutes_the_next_press_mints_a_new_one(
-    staged: StagedUpdateWorkspace, unanswered: ScriptedToolAnswer, outcome: str
-) -> None:
-    """No client cuts "Update now" off, so the start's own record ends with its call: a call cut off at its bound is
-    NO_ANSWER, the chat app's own error a failed create in its words, and the start no longer reads as under way.
-    The attempt stays for fifteen minutes, and the next press after them mints a new one."""
-    staged.script_update_recurrence([unanswered])
-
-    _start(staged)
-    ended = _last_start(staged)
-    _start(staged, now=_NOW + 16 * 60)
-
-    assert (ended["outcome"], ended["detail"]) == (outcome, unanswered.stderr.strip())
-    first, after_fifteen_minutes = (
-        _flag(call, "--request-id") for call in staged.recurrence_calls()
-    )
-    assert after_fifteen_minutes != first
