@@ -142,6 +142,7 @@ def _pre_tool_use(
     tool_input: dict[str, Any],
     *,
     session_id: str = _ROOT_SESSION,
+    tool_use_id: str = _ENVELOPE["tool_use_id"],
     is_truncated: bool = False,
 ) -> dict[str, Any]:
     return {
@@ -150,6 +151,8 @@ def _pre_tool_use(
         "session_id": session_id,
         "toolName": tool_name,
         "tool_name": tool_name,
+        "toolUseId": tool_use_id,
+        "tool_use_id": tool_use_id,
         "toolInput": tool_input,
         "tool_input": tool_input,
         "toolInputTruncated": is_truncated,
@@ -219,6 +222,13 @@ def _pre(
 
 def _log(tmp_path: Path) -> str:
     return (tmp_path / "state" / hook.LOG_FILE_NAME).read_text()
+
+
+def _read_refusals(tmp_path: Path) -> list[dict[str, Any]]:
+    path = tmp_path / "state" / hook.REFUSALS_FILE_NAME
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines()]
 
 
 def _assert_denied(run: HookRun, expected_in_reason: str) -> None:
@@ -556,6 +566,56 @@ def test_a_truncated_file_write_is_judged_on_its_path_which_grok_never_cuts(
         ),
     )
     _assert_denied(refused, "read only by with_secrets.py")
+
+
+def test_each_refusal_is_recorded_with_its_call_and_its_whole_reason(
+    tmp_path: Path,
+) -> None:
+    sleep_call = _pre_tool_use(
+        hook.SHELL_TOOL_NAME,
+        {"command": "sleep 30", "description": "wait"},
+        tool_use_id="call-sleep",
+    )
+    cut_call = _pre_tool_use(
+        hook.SHELL_TOOL_NAME,
+        {"command": "echo " + "x" * 4096 + " [truncated]", "description": "x"},
+        tool_use_id="call-cut",
+        is_truncated=True,
+    )
+    allowed_call = _pre_tool_use(
+        "read_file", {"target_file": "a.txt"}, tool_use_id="call-read"
+    )
+
+    sleep_run = _pre(tmp_path, sleep_call)
+    _pre(tmp_path, cut_call)
+    _assert_allowed_as_written(_pre(tmp_path, allowed_call))
+
+    assert _read_refusals(tmp_path) == [
+        {
+            "session_id": _ROOT_SESSION,
+            "tool_use_id": "call-sleep",
+            "reason": sleep_run.deny_reason,
+        },
+        {
+            "session_id": _ROOT_SESSION,
+            "tool_use_id": "call-cut",
+            "reason": hook.TRUNCATED_COMMAND_REFUSAL,
+        },
+    ]
+
+
+def test_a_refusal_it_cannot_record_still_refuses_and_is_logged(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "state").mkdir()
+    (tmp_path / "state" / hook.REFUSALS_FILE_NAME).mkdir()
+
+    _assert_denied(
+        _pre(tmp_path, _shell("sleep 30")), "Do not wait with a foreground `sleep`"
+    )
+    assert f"could not record the refusal of {_ENVELOPE['tool_use_id']}" in _log(
+        tmp_path
+    )
 
 
 def test_a_broken_or_missing_guard_fails_open_and_is_logged(tmp_path: Path) -> None:
