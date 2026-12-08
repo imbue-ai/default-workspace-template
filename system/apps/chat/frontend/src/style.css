@@ -1023,8 +1023,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .suggestion-pill--opening,
   .opening-suggestions--rising .suggestion-pill--opening {
     animation: none;
+    transition: none;
+  }
+
+  .suggestion-pill--opening:active {
+    transform: none;
   }
 }
 

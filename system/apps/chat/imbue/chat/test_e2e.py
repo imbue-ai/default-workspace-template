@@ -1024,6 +1024,9 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
 
         page.emulate_media(reduced_motion="reduce")
         assert [animation[0] for animation in frame.evaluate(_OPENING_PILL_ANIMATIONS_JS)] == ["none"] * 3
+        assert (
+            pills.evaluate_all("pills => pills.map((pill) => getComputedStyle(pill).transitionDuration)") == ["0s"] * 3
+        )
 
         textarea.press("ArrowUp")
         expect(pills.nth(2)).to_have_attribute("data-reached", "true")
