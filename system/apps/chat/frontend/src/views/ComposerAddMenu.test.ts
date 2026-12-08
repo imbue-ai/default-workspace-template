@@ -132,7 +132,7 @@ describe("the composer's + menu", () => {
     expect(document.activeElement).toBe(plus());
   });
 
-  it("opens on its last row at an up arrow on the +, and closes at Tab with focus back on the +", () => {
+  it("opens on its last row at an up arrow on the +, and closes at Tab, handing focus to the + for the Tab to leave from", () => {
     connectData.opener = vi.fn();
     mountMenu();
 
