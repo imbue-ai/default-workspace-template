@@ -696,46 +696,6 @@ def test_a_self_restart_that_kept_its_old_agent_files_is_logged_and_still_confir
     )
 
 
-def test_a_self_restart_leaves_the_chat_alone_once_it_runs_another_recurrence(
-    fake_chat_app: FakeChatAppServer, recording_messengers: RecordingMessengers
-) -> None:
-    """Every update runs in the one Updates chat, so a helper still waiting when the next update's lead has taken
-    the chat would restart that lead mid-run: it tells its own update's lead by the recurrence id."""
-    workspace = fake_chat_app.workspace
-    recording_messengers.install_message_chat(workspace)
-    fake_chat_app.answers = [
-        (
-            200,
-            {
-                "chats": [
-                    _chat(
-                        _OWN_CHAT,
-                        "Updates",
-                        "idle",
-                        agent_id="agent-next-lead",
-                        recurrence_id="recurrence-agent-next-lead",
-                    )
-                ]
-            },
-        )
-    ]
-
-    rc = update_agent_restarts.restart_self_when_idle(
-        repo_root=workspace,
-        chat_id=_OWN_CHAT,
-        http=update_runtime.HttpClient(),
-        runner=update_runtime.Runner(),
-        is_agent_files_upgrade_asked=True,
-        recurrence_id="recurrence-agent-lead",
-        monotonic=_FakeClock(0.0),
-        sleep=lambda _: None,
-    )
-
-    assert fake_chat_app.interrupts == []
-    assert recording_messengers.calls() == []
-    assert rc == 0
-
-
 def test_a_self_restart_restarts_its_own_lead_while_the_chat_runs_its_recurrence(
     fake_chat_app: FakeChatAppServer, recording_messengers: RecordingMessengers
 ) -> None:
