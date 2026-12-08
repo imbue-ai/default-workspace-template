@@ -1,4 +1,4 @@
-"""The Onboarding checklist app: one page at ``/`` listing the four onboarding items, and the route it reads them
+"""The Onboarding checklist app: one page at ``/`` listing the five onboarding items, and the route it reads them
 from.
 
 The page is a build of ``frontend/`` (one of the npm workspace's frontends). It reads ``/api/items`` for the items
@@ -54,7 +54,8 @@ PORT: Final[int] = int(os.environ.get("ONBOARDING_CHECKLIST_PORT", "8070"))
 
 APP_DISPLAY_NAME: Final[str] = "Onboarding checklist"
 APP_DESCRIPTION: Final[str] = (
-    "The four things worth trying in a new workspace, the done ones checked; a click on one shows where it is."
+    "The five things worth trying in a new workspace, the done ones checked and crossed off; a click on one shows "
+    "where it is, or starts the tour."
 )
 STATIC_DIR: Final[Path] = Path(__file__).parent / "static"
 PAGE_DOCUMENT_FILENAME: Final[str] = "index.html"
@@ -121,7 +122,7 @@ def create_app(
 
     @app.get(ITEMS_PATH)
     def items() -> ResponseReturnValue:
-        """The four onboarding items in order, each with whether the workspace's owner has done it."""
+        """The five onboarding items in order, each with whether the workspace's owner has done it."""
         return model_response(ItemsResponse(items=tuple(read_items())))
 
     @app.get(APP_CONTRACT_ROUTE)

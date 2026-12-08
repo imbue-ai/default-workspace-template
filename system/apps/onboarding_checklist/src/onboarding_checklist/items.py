@@ -1,4 +1,4 @@
-"""The checklist's items: the workspace's four onboarding items, each with whether its owner has done it.
+"""The checklist's items: the workspace's five onboarding items, each with whether its owner has done it.
 
 The items, their order, their words and the rule for done are the workspace's (``onboarding_activity.items``), which
 the chat's new-chat suggestions read too, so the checklist and the suggestions never disagree. An item whose state

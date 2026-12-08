@@ -12,11 +12,20 @@ function recordingChannels(): { channels: PointerChannels; sent: unknown[] } {
       sendMessage: (type, fields) => sent.push({ channel: "message", type, fields }),
       showCoachCard: (text, place) => sent.push({ channel: "coach-card", text, place }),
       openShareSettings: (coachMark) => sent.push({ channel: "share-settings", coachMark }),
+      startTour: () => sent.push({ channel: "start-tour" }),
     },
   };
 }
 
 describe("what a click on a checklist entry asks for", () => {
+  it("is the shell's tour from its first card, for taking the tour", () => {
+    const { channels, sent } = recordingChannels();
+
+    showPointer("tour", channels);
+
+    expect(sent).toEqual([{ channel: "start-tour" }]);
+  });
+
   it("is a message for the app that draws the New chat pointer, for starting a new chat", () => {
     const { channels, sent } = recordingChannels();
 
@@ -69,15 +78,12 @@ describe("what a click on a checklist entry asks for", () => {
 
 describe("whether an entry's pointer can be shown", () => {
   it("needs a chrome that draws coach marks for phone access and connecting data, and nothing for the others", () => {
-    const withoutChrome = ["new_chat", "phone_access", "build_app", "connect_data"].map((id) =>
-      isPointerAvailable(id, false),
-    );
-    const withChrome = ["new_chat", "phone_access", "build_app", "connect_data"].map((id) =>
-      isPointerAvailable(id, true),
-    );
+    const ids = ["tour", "build_app", "connect_data", "phone_access", "new_chat"];
+    const withoutChrome = ids.map((id) => isPointerAvailable(id, false));
+    const withChrome = ids.map((id) => isPointerAvailable(id, true));
 
-    expect(withoutChrome).toEqual([true, false, true, false]);
-    expect(withChrome).toEqual([true, true, true, true]);
+    expect(withoutChrome).toEqual([true, true, false, false, true]);
+    expect(withChrome).toEqual([true, true, true, true, true]);
     expect(isPointerAvailable("learn_to_juggle", true)).toBe(false);
   });
 });

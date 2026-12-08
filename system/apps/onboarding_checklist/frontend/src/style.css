@@ -1,6 +1,24 @@
 @import "tailwindcss" source(none);
-/* The design system shared with every other frontend of the workspace (see system/libs/workspace_ui). This page
-   has nothing of its own beyond it. */
+/* The design system shared with every other frontend of the workspace (see system/libs/workspace_ui). */
 @import "@imbue/workspace-ui/src/base.css";
 
 @source "./**/*.ts";
+
+/* An item that turns done while the page is open pops its check in; nothing moves under reduced motion. */
+@keyframes checklist-check-pop {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.15);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .checklist-check-pop {
+    animation: checklist-check-pop 360ms ease-out;
+  }
+}
