@@ -6589,8 +6589,9 @@ class AgentManager:
                 self._activity_tracker_by_agent[agent_id] = build_tracker(harness)
         session = self._get_or_heal_session(agent_id, harness)
         # Bring up whatever live backend the harness needs (codex's app-server connection;
-        # a no-op for file harnesses). Blocking I/O, so outside the lock; idempotent, so the
-        # observe tick re-invoking it is the self-healing retry path.
+        # antigravity's background model-list fetch; a no-op for the other file harnesses).
+        # Blocking I/O, so outside the lock; idempotent, so the observe tick re-invoking it is
+        # the self-healing retry path.
         session.ensure_live()
         self._recompute_activity_state(agent_id, broadcast_on_change=False)
 
