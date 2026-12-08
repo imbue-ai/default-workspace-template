@@ -34,6 +34,18 @@ function bodyPath(root: HTMLElement): string {
   return root.querySelector("[data-character-path]")?.getAttribute("d") ?? "";
 }
 
+/** The highest the body got off its resting spot over `count` frames, in viewBox units. */
+async function highestOver(root: HTMLElement, count: number): Promise<number> {
+  let highest = 0;
+  for (let i = 0; i < count; i++) {
+    await runFrames(1);
+    const transform = root.querySelector("[data-character-body]")?.getAttribute("transform") ?? "";
+    const y = Number(/translate\(-?[\d.]+ (-?[\d.]+)\)/.exec(transform)?.[1] ?? 0);
+    highest = Math.max(highest, -y);
+  }
+  return highest;
+}
+
 beforeEach(() => {
   setReducedMotion(false);
   vi.useFakeTimers();
@@ -140,18 +152,6 @@ describe("the user arriving", () => {
 });
 
 describe("being chosen", () => {
-  /** The highest the body got off its resting spot over `count` frames, in viewBox units. */
-  async function highestOver(root: HTMLElement, count: number): Promise<number> {
-    let highest = 0;
-    for (let i = 0; i < count; i++) {
-      await runFrames(1);
-      const transform = root.querySelector("[data-character-body]")?.getAttribute("transform") ?? "";
-      const y = Number(/translate\(-?[\d.]+ (-?[\d.]+)\)/.exec(transform)?.[1] ?? 0);
-      highest = Math.max(highest, -y);
-    }
-    return highest;
-  }
-
   it("jumps as it appears when it has just been chosen", async () => {
     const root = render({ isArriving: true });
     expect(await highestOver(root, 45)).toBeGreaterThan(40);
@@ -167,6 +167,66 @@ describe("being chosen", () => {
     setReducedMotion(true);
     const root = render({ isArriving: true });
     expect(await highestOver(root, 45)).toBeLessThan(5);
+  });
+});
+
+describe("being told to move", () => {
+  /** The least height the body's outline had over `count` frames, in viewBox units. */
+  async function flattestOver(root: HTMLElement, count: number): Promise<number> {
+    let flattest = Infinity;
+    for (let i = 0; i < count; i++) {
+      await runFrames(1);
+      const ys = (bodyPath(root).match(/-?[\d.]+/g) ?? []).map(Number).filter((_, index) => index % 2 === 1);
+      flattest = Math.min(flattest, Math.max(...ys) - Math.min(...ys));
+    }
+    return flattest;
+  }
+
+  function counted(counts: { jumpCount: number; landingCount: number }): HTMLElement {
+    return mountView(() => m(ImbueCharacter, { size: 120, mood: "idle", ...counts }));
+  }
+
+  it("does not jump or land for the counts it mounts with", async () => {
+    const root = counted({ jumpCount: 3, landingCount: 2 });
+    m.redraw.sync();
+    const resting = await flattestOver(root, 5);
+    expect(await highestOver(root, 45)).toBeLessThan(5);
+    expect(await flattestOver(root, 30)).toBeGreaterThan(resting * 0.95);
+  });
+
+  it("jumps each time the jump count goes up", async () => {
+    const counts = { jumpCount: 0, landingCount: 0 };
+    const root = counted(counts);
+    await runFrames(5);
+    counts.jumpCount = 1;
+    m.redraw.sync();
+    expect(await highestOver(root, 45)).toBeGreaterThan(40);
+    await runFrames(120);
+    counts.jumpCount = 2;
+    m.redraw.sync();
+    expect(await highestOver(root, 45)).toBeGreaterThan(40);
+  });
+
+  it("squashes on the floor, without a hop, when the landing count goes up", async () => {
+    const counts = { jumpCount: 0, landingCount: 0 };
+    const root = counted(counts);
+    const resting = await flattestOver(root, 5);
+    counts.landingCount = 1;
+    m.redraw.sync();
+    expect(await flattestOver(root, 30)).toBeLessThan(resting * 0.92);
+    expect(await highestOver(root, 45)).toBeLessThan(5);
+  });
+
+  it("holds still for either when motion is reduced", async () => {
+    setReducedMotion(true);
+    const counts = { jumpCount: 0, landingCount: 0 };
+    const root = counted(counts);
+    const resting = await flattestOver(root, 5);
+    counts.jumpCount = 1;
+    counts.landingCount = 1;
+    m.redraw.sync();
+    expect(await highestOver(root, 45)).toBeLessThan(1);
+    expect(await flattestOver(root, 30)).toBeCloseTo(resting, 1);
   });
 });
 

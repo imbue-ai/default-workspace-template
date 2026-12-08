@@ -15,7 +15,7 @@
  *     && node /tmp/emit.mjs > \
  *     ../imbue/system_interface/avatar/assets/imbue-character.svg
  */
-import { CHARACTER_COLOR } from "@imbue/workspace-ui/src/character/ImbueCharacter";
+import { CHARACTER_COLOR, STILL_BODY_SPAN } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 import { REST_TILT } from "@imbue/workspace-ui/src/character/poses";
 import { createBlobRig } from "@imbue/workspace-ui/src/character/rig";
 
@@ -23,14 +23,8 @@ import { createBlobRig } from "@imbue/workspace-ui/src/character/rig";
 const DESIGN_SIZE = 100;
 /** The rig's rest radius, in its own units. */
 const R = 100;
-/**
- * How much of the 100-unit grid the resting body fills.
- *
- * The bundled designs leave room for their motion and so does this: at 0.4 a
- * body of radius 100 lands 40 units from centre inside a half-grid of 50,
- * which is the same headroom the drawn designs keep for a hop.
- */
-const FIT = 0.4;
+/** The scale that makes the resting body span `STILL_BODY_SPAN` of the grid. */
+const FIT = (STILL_BODY_SPAN * DESIGN_SIZE) / (2 * R);
 
 /**
  * Simulated seconds the rig is run for before the frame is taken, and the step

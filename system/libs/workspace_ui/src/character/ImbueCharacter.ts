@@ -14,7 +14,7 @@
 
 import m from "mithril";
 import { type CharacterElements, driveCharacter, paintAtRest } from "./characterView";
-import { applyMood, type CharacterMood, hover, jump, posture, press, releasePress, unhover } from "./poses";
+import { applyMood, type CharacterMood, hover, jump, land, posture, press, releasePress, unhover } from "./poses";
 import { type BlobRig, createBlobRig } from "./rig";
 import { partAttrs } from "../themes/parts";
 
@@ -24,6 +24,14 @@ export const IMBUE_CHARACTER_DESIGN_ID = "imbue-character";
 
 /** The character's fill: imbue red. */
 export const CHARACTER_COLOR = "#F50D00";
+
+/**
+ * How much of a still picture's width the resting body spans. A still leaves the
+ * room around the body that the drawn designs keep for a hop, where this live
+ * character is drawn tight to its body, so the two line up when this one is
+ * drawn at this fraction of the picture's size, centred on it.
+ */
+export const STILL_BODY_SPAN = 0.8;
 
 /** Rest radius in viewBox units. The viewBox is tight to the resting body;
  *  motion spills past it and the svg is set to let it. */
@@ -70,6 +78,11 @@ export interface ImbueCharacterAttrs {
   readonly interactive?: boolean;
   /** Whether it has just been chosen as the avatar, so it jumps as it appears. Read once, when it mounts. */
   readonly isArriving?: boolean;
+  /** Raise to make it jump again; the count it mounts with is not a jump. */
+  readonly jumpCount?: number;
+  /** Raise to set it down where it now is, with a small squash and no hop (`land`); the count it mounts with is not
+   *  a landing. */
+  readonly landingCount?: number;
   readonly class?: string;
 }
 
@@ -82,6 +95,8 @@ export function ImbueCharacter(): m.Component<ImbueCharacterAttrs> {
   let shownMood: CharacterMood | null = null;
   let wasAttending = false;
   let pressedPointer: number | null = null;
+  let answeredJumpCount = 0;
+  let answeredLandingCount = 0;
 
   function elementsOf(root: SVGSVGElement): CharacterElements {
     const group = root.querySelector<SVGGElement>("[data-character-body]");
@@ -148,6 +163,8 @@ export function ImbueCharacter(): m.Component<ImbueCharacterAttrs> {
       wasAttending = vnode.attrs.isAttending === true;
       shownMood = vnode.attrs.mood;
       applyMood(rig, shownMood, wasAttending);
+      answeredJumpCount = vnode.attrs.jumpCount ?? 0;
+      answeredLandingCount = vnode.attrs.landingCount ?? 0;
       if (vnode.attrs.isArriving === true && !reducedMotion.matches) jump(rig);
       draw(root);
       onMotionPreferenceChange = () => draw(root);
@@ -163,6 +180,16 @@ export function ImbueCharacter(): m.Component<ImbueCharacterAttrs> {
       if (isAttending !== wasAttending) {
         posture(rig, isAttending);
         wasAttending = isAttending;
+      }
+      const jumpCount = vnode.attrs.jumpCount ?? 0;
+      if (jumpCount !== answeredJumpCount) {
+        answeredJumpCount = jumpCount;
+        if (!reducedMotion.matches) jump(rig);
+      }
+      const landingCount = vnode.attrs.landingCount ?? 0;
+      if (landingCount !== answeredLandingCount) {
+        answeredLandingCount = landingCount;
+        if (!reducedMotion.matches) land(rig);
       }
     },
 

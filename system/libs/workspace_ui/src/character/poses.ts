@@ -134,3 +134,14 @@ export function jump(rig: BlobRig): void {
     });
   });
 }
+
+/** Squash on coming to rest: a third of a jump's touchdown, so it reads as settling rather than a blow. */
+const LANDING_IMPACT = 0.55;
+
+/**
+ * Come to rest where it was carried: a small squash and rebound with no hop,
+ * for a character set down somewhere new rather than one jumping there.
+ */
+export function land(rig: BlobRig): void {
+  rig.pop(LANDING_IMPACT);
+}
