@@ -4122,9 +4122,11 @@ class AgentManager:
         self._broadcast_chats_updated()
 
     def _track_created_agent_locked(self, agent_state: AgentStateItem) -> None:
+        """Track a created agent until the observe stream lists it; one it already lists keeps the listed state."""
+        if agent_state.id in self._agent_details_by_id:
+            return
         self._agents[agent_state.id] = agent_state
-        if agent_state.id not in self._agent_details_by_id:
-            self._created_unobserved_by_id[agent_state.id] = _CreatedAgentAwaitingObserve(agent=agent_state)
+        self._created_unobserved_by_id[agent_state.id] = _CreatedAgentAwaitingObserve(agent=agent_state)
 
     def _build_successor_create_command(self, spec: SuccessorCreateSpec) -> list[str]:
         """The successor's ``mngr create``: the same builder every chat create uses, plus its membership labels."""
