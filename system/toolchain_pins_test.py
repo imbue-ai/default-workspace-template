@@ -9,7 +9,8 @@ not be the lock a workspace keeps.
 
 Each harness binary the script bakes into the image is pinned a second time, as
 its agent type's ``version`` in ``.mngr/settings.toml``, which mngr checks the
-installed binary against on every create.
+installed binary against on every create. grok's first pin is in
+``install_grok.sh``, which the script runs.
 """
 
 from __future__ import annotations
@@ -24,30 +25,39 @@ import yaml
 
 _REPO_ROOT = Path(__file__).parents[1]
 _SETUP_SYSTEM_PATH = _REPO_ROOT / "system" / "scripts" / "setup_system.sh"
+_INSTALL_GROK_PATH = _REPO_ROOT / "system" / "scripts" / "install_grok.sh"
 _SETTINGS_PATH = _REPO_ROOT / ".mngr" / "settings.toml"
 _WORKFLOWS_DIR = _REPO_ROOT / ".github" / "workflows"
 
 _EXPANSION_PATTERN = re.compile(r"\$\{(\w+_VERSION)\}")
 _DEFAULT_PATTERN = re.compile(r'^: "\$\{(\w+_VERSION):=([^}]*)\}"', re.MULTILINE)
+_ASSIGNMENT_PATTERN = re.compile(r'^(\w+_VERSION)="([^"]*)"$', re.MULTILINE)
 _COMMIT_SHA_PATTERN = re.compile(r"[0-9a-f]{40}")
 
 _SETUP_UV = "astral-sh/setup-uv"
 _SETUP_NODE = "actions/setup-node"
 
-# Each harness agent type in .mngr/settings.toml, and the setup_system.sh default that
-# installs its binary.
-_HARNESS_PIN_VARIABLES = {
-    "claude": "CLAUDE_CODE_VERSION",
-    "codex": "CODEX_VERSION",
-    "pi-coding": "PI_VERSION",
-    "opencode": "OPENCODE_VERSION",
+# Each harness agent type in .mngr/settings.toml, and the script and variable that pin
+# its binary.
+_HARNESS_PINS = {
+    "claude": (_SETUP_SYSTEM_PATH, "CLAUDE_CODE_VERSION"),
+    "codex": (_SETUP_SYSTEM_PATH, "CODEX_VERSION"),
+    "pi-coding": (_SETUP_SYSTEM_PATH, "PI_VERSION"),
+    "opencode": (_SETUP_SYSTEM_PATH, "OPENCODE_VERSION"),
+    "grok": (_INSTALL_GROK_PATH, "GROK_VERSION"),
 }
 
 
+def _script_pin(script_path: Path, name: str) -> str:
+    """The version ``script_path`` pins ``name`` at: ``: "${NAME:=1.2.3}"`` or ``NAME="1.2.3"``."""
+    script = script_path.read_text()
+    pins = dict(_DEFAULT_PATTERN.findall(script) + _ASSIGNMENT_PATTERN.findall(script))
+    assert name in pins, f"no {name} pin in {script_path}"
+    return pins[name]
+
+
 def _setup_system_default(name: str) -> str:
-    defaults = dict(_DEFAULT_PATTERN.findall(_SETUP_SYSTEM_PATH.read_text()))
-    assert name in defaults, f"no {name} default in {_SETUP_SYSTEM_PATH}"
-    return defaults[name]
+    return _script_pin(_SETUP_SYSTEM_PATH, name)
 
 
 def _action_steps(action: str) -> list[tuple[str, str, dict[str, Any]]]:
@@ -110,10 +120,12 @@ def test_every_setup_uv_reference_is_one_commit() -> None:
 
 
 @pytest.mark.parametrize(
-    ("agent_type", "setup_variable"), sorted(_HARNESS_PIN_VARIABLES.items())
+    ("agent_type", "pin_script", "pin_variable"),
+    [(agent_type, *pin) for agent_type, pin in sorted(_HARNESS_PINS.items())],
+    ids=sorted(_HARNESS_PINS),
 )
 def test_harness_version_pin_matches_the_baked_binary_and_only_warns(
-    agent_type: str, setup_variable: str
+    agent_type: str, pin_script: Path, pin_variable: str
 ) -> None:
     """A pin that disagrees with the baked binary warns on every create of that harness.
 
@@ -122,8 +134,8 @@ def test_harness_version_pin_matches_the_baked_binary_and_only_warns(
     """
     agent_config = tomllib.loads(_SETTINGS_PATH.read_text())["agent_types"][agent_type]
 
-    assert agent_config.get("version") == _setup_system_default(setup_variable), (
-        f"agent_types.{agent_type}.version in {_SETTINGS_PATH.name} must equal the "
-        f"{setup_variable} default in {_SETUP_SYSTEM_PATH.name}"
+    assert agent_config.get("version") == _script_pin(pin_script, pin_variable), (
+        f"agent_types.{agent_type}.version in {_SETTINGS_PATH.name} must equal "
+        f"{pin_variable} in {pin_script.name}"
     )
     assert agent_config.get("version_mismatch") == "WARN"

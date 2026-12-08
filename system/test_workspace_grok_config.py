@@ -70,7 +70,6 @@ def _render_grok_config_toml(settings_overrides: dict[str, Any]) -> dict[str, An
             _OOM_LAUNCHER_COMMAND,
             id="launches_through_the_oom_band_launcher",
         ),
-        pytest.param("version", None, id="pins_no_version"),
     ],
 )
 def test_grok_block_field(
