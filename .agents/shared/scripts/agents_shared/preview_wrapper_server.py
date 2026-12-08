@@ -30,7 +30,8 @@ request, and the page's JavaScript derives the inner iframe's ``src`` from
 ``location.host`` by swapping the wrapper's own leading label for that label.
 A share routes only registered labels, never a bare service name.
 
-Standard library only, so it runs under the system ``python3`` with no venv;
+It needs only the standard library and ``workspace_bare_scripts`` (found under
+``system/scripts`` when run by its path), so it runs under the system ``python3`` with no venv;
 ``serve_isolated_instance`` launches it by its path under its own interpreter. To run it
 by hand:
 
