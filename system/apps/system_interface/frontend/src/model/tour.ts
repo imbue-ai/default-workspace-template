@@ -202,6 +202,8 @@ export class TourController {
   private lastAnchor: ChromeAnchor | null = null;
   /** The workspace's record once read; null until then, so nothing starts by itself before it is known. */
   private record: TourRecord | null = null;
+  /** The write of the record as it stands, settled once that write has. */
+  private lastWrite: Promise<void> = Promise.resolve();
   private isAgentWorking = false;
   private isFirstConversationPending = false;
   private isTourAskedByFirstConversation = false;
@@ -393,8 +395,8 @@ export class TourController {
     if (this.isAgentWorking) this.considerStart();
   }
 
-  /** Write the record with ``change`` over what it holds, unless that changes nothing; settles once the write has,
-   *  whether or not it went through. */
+  /** Write the record with ``change`` over what it holds, unless that changes nothing; settles once the write of
+   *  the record that results has (a write still under way when nothing changed), whether or not it went through. */
   private persist(change: Partial<TourRecord>): Promise<void> {
     const record: TourRecord = { ...(this.record ?? UNSEEN_TOUR), ...change };
     if (
@@ -404,12 +406,13 @@ export class TourController {
       this.record.isFinished === record.isFinished &&
       this.record.isChecklistOffered === record.isChecklistOffered
     ) {
-      return Promise.resolve();
+      return this.lastWrite;
     }
     this.record = record;
-    return this.deps.api.write(record).catch((error: unknown) => {
+    this.lastWrite = this.deps.api.write(record).catch((error: unknown) => {
       console.warn("[si-tour] could not record the tour's progress", error);
     });
+    return this.lastWrite;
   }
 
   private apply(next: TourState): void {

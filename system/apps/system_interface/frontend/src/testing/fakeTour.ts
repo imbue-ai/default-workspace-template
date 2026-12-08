@@ -50,8 +50,11 @@ export class FakeTourApi implements TourApi {
   isFetchFailing = false;
   /** When set, a read answers only once ``resolveFetch`` is called, with the record as it was when the read began. */
   isFetchDeferred = false;
+  /** When set, a write settles only once ``resolveWrites`` is called. */
+  isWriteDeferred = false;
   readonly writes: TourRecord[] = [];
   private deferredFetch: (() => void) | null = null;
+  private deferredWrites: (() => void)[] = [];
 
   constructor(
     options: {
@@ -86,5 +89,11 @@ export class FakeTourApi implements TourApi {
   async write(record: TourRecord): Promise<void> {
     this.writes.push(record);
     this.record = record;
+    if (!this.isWriteDeferred) return;
+    await new Promise<void>((resolve) => this.deferredWrites.push(resolve));
+  }
+
+  resolveWrites(): void {
+    for (const resolve of this.deferredWrites.splice(0)) resolve();
   }
 }

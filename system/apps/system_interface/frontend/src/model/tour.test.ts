@@ -769,6 +769,25 @@ describe("the onboarding checklist at the tour's end", () => {
     expect(checklistAsks(actions)).toBe(2);
   });
 
+  it("is asked for by a last card come back to only once the record's write still under way has settled", async () => {
+    const api = new FakeTourApi();
+    api.isWriteDeferred = true;
+    const { tour, actions } = controller(api);
+    await tour.load();
+    tour.start();
+    tour.next();
+    tour.next();
+    tour.back();
+    tour.next();
+    await settle();
+    expect(api.writes[api.writes.length - 1]).toEqual(seenRecord(null, true, true));
+    expect(checklistAsks(actions)).toBe(0);
+
+    api.resolveWrites();
+    await settle();
+    expect(checklistAsks(actions)).toBe(2);
+  });
+
   it("is asked for by a tour that resumes at its last card, and never by the pause notice", async () => {
     const api = new FakeTourApi();
     const { tour, scheduled, actions } = controller(api);
