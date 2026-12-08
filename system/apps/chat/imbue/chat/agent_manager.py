@@ -7594,6 +7594,10 @@ class AgentManager:
         self._note_filed_permission_requests(events)
         is_pending_compaction_ended = self._end_pending_compaction_by_a_later_turn(agent_id, events)
         with self._lock:
+            is_main_session_event = self._main_session_filter_by_agent.get(agent_id)
+        # The filter asks the watcher, so it runs outside the lock.
+        own_events = events if is_main_session_event is None else [e for e in events if is_main_session_event(e)]
+        with self._lock:
             if agent_id not in self._activity_tracked_agents:
                 return
             agent_state = self._agents.get(agent_id)
@@ -7601,8 +7605,6 @@ class AgentManager:
                 _assert_special_kinds_declared(agent_state.harness, events)
             is_permission_state_changed = self._fold_pending_permissions_locked(agent_id, events)
             tracker = self._activity_tracker_by_agent.get(agent_id)
-            is_main_session_event = self._main_session_filter_by_agent.get(agent_id)
-            own_events = events if is_main_session_event is None else [e for e in events if is_main_session_event(e)]
             is_activity_changed = tracker is not None and tracker.observe(own_events)
         # A filed request or its verdict flips the chat's ``attention`` status whether or not the
         # activity state moved, and the rail's status dot is drawn from these snapshots alone; the
