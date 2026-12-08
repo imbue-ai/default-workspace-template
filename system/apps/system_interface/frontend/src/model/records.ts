@@ -35,6 +35,10 @@ export type PinStyle = "plain" | "avatar";
 /** Where one client shows a pinned entry: in the taskbar, or floating above the windows. */
 export type EntryMode = "bar" | "floating";
 
+/** How the shell draws the frame around an app's windows: the standard title bar, or the minimal one of a small
+ *  panel (the title at the left, minimize and close, and no way to maximize, snap, or go fullscreen). */
+export type WindowChrome = "standard" | "minimal";
+
 /** A window's rectangle in fractions of the backdrop, wholly inside the unit square. */
 export interface Frame {
   readonly x: number;
@@ -218,6 +222,7 @@ export interface AppRecord {
   readonly default_shortcuts: readonly DefaultShortcut[];
   readonly launcher_rank: number | null;
   readonly pin: AppPin | null;
+  readonly window_chrome: WindowChrome;
   /** The messages the app takes, from the Imbue Studio chrome or from other apps' pages, which the shell relays. */
   readonly message_handlers: readonly MessageHandler[];
   readonly is_running: boolean;
@@ -657,6 +662,10 @@ export function parseAppRecord(raw: unknown): AppRecord {
     default_shortcuts: asArray(record.default_shortcuts ?? [], "app.default_shortcuts").map(parseDefaultShortcut),
     launcher_rank: typeof rank === "number" && Number.isFinite(rank) ? rank : null,
     pin: parsePin(record.pin),
+    window_chrome:
+      record.window_chrome === undefined
+        ? "standard"
+        : asOneOf(record.window_chrome, ["standard", "minimal"], "app.window_chrome"),
     message_handlers: asArray(record.message_handlers ?? [], "app.message_handlers").map(parseMessageHandler),
     is_running: record.is_running === true,
     share_url: typeof record.share_url === "string" && record.share_url !== "" ? record.share_url : null,

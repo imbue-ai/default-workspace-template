@@ -67,6 +67,7 @@ import {
   entryLook,
   floatingEntries,
   isEntryFloating,
+  isMinimalWindow,
   pinnedWindowOf,
 } from "../reducers/desktopState";
 import {
@@ -690,17 +691,21 @@ export function App(): m.Component<AppAttrs> {
     if (window === undefined) return null;
     const app = appByName(state, window.app);
     const isImmersive = current.getImmersive() !== null;
+    // A window in the minimal chrome is never snapped, maximized, or made fullscreen.
+    const isMinimal = isMinimalWindow(state, windowId);
     return windowMenuRows(app, {
-      size: sizeActionsOf(current, windowId),
+      size: isMinimal ? null : sizeActionsOf(current, windowId),
       onSized: () => menu.close(),
-      fullscreen: {
-        isFullscreen: placementOf(state.layout, windowId).state === "FULLSCREEN",
-        toggleFullscreen: () => current.toggleFullscreen(windowId),
-        isImmersive,
-        immersive: current.getCanImmerse()
-          ? () => (isImmersive ? current.leaveImmersive(windowId) : current.requestImmersive(windowId))
-          : null,
-      },
+      fullscreen: isMinimal
+        ? null
+        : {
+            isFullscreen: placementOf(state.layout, windowId).state === "FULLSCREEN",
+            toggleFullscreen: () => current.toggleFullscreen(windowId),
+            isImmersive,
+            immersive: current.getCanImmerse()
+              ? () => (isImmersive ? current.leaveImmersive(windowId) : current.requestImmersive(windowId))
+              : null,
+          },
       share: isAppShareable(app) ? () => openShareSettings(app) : null,
       quit: app !== undefined && current.canStopApp(app) ? () => void current.quitApp(app.name) : null,
       popOut: current.getCanPopOut() ? () => void current.detachWindow(windowId) : null,
@@ -733,7 +738,7 @@ export function App(): m.Component<AppAttrs> {
       bringBack: () => void current.reattachWindow(windowId, null),
       restore: () => current.restoreWindow(windowId),
       minimize: () => current.minimizeWindow(windowId),
-      maximize: () => current.setWindowState(windowId, "MAXIMIZED"),
+      maximize: isMinimalWindow(state, windowId) ? null : () => current.setWindowState(windowId, "MAXIMIZED"),
       unmaximize: () => current.toggleMaximized(windowId),
       close: () => void current.closeOrMinimizeWindow(windowId),
       presentation:

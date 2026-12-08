@@ -106,7 +106,7 @@ import {
   snapZoneForRelease,
   unsnapFrame,
 } from "../geometry/frames";
-import type { PixelPoint, PixelRect, PixelSize, ResizeEdge, SnapZone } from "../geometry/frames";
+import type { FitMetrics, PixelPoint, PixelRect, PixelSize, ResizeEdge, SnapZone } from "../geometry/frames";
 import { letterboxFor } from "../geometry/letterbox";
 import type { Letterbox } from "../geometry/letterbox";
 import { defaultFloatingPosition, floatingEntryRect, floatingPositionFromPixels } from "../geometry/floating";
@@ -146,6 +146,7 @@ import {
   isChatOnScreen,
   isEmbedderMessageHandled,
   isLayoutDirty,
+  isMinimalWindow,
   openableApps,
   pinnedWindowOf,
   reduceDesktopState,
@@ -973,8 +974,19 @@ export class DesktopStore {
    *  owner's backdrop alone, and the viewer's taskbar keeps "Stop viewing" (the multiplayer spec, 8.3). */
   renderedRect(placement: Placement): PixelRect {
     const stateFrame = frameForState(placement.frame, placement.state);
-    if (this.viewedDesktop() === null) return fitStateFrame(stateFrame, this.backdrop, this.metrics);
-    return fitFrameToBackdrop(backdropFrameOf(stateFrame), this.frameBackdrop(), this.metrics);
+    const metrics = this.fitMetricsOf(placement.window_id);
+    if (this.viewedDesktop() === null) return fitStateFrame(stateFrame, this.backdrop, metrics);
+    return fitFrameToBackdrop(backdropFrameOf(stateFrame), this.frameBackdrop(), metrics);
+  }
+
+  /** The metrics a window is fitted and resized by: a window in the minimal chrome has the smaller minimum size. */
+  private fitMetricsOf(windowId: string): FitMetrics {
+    if (!isMinimalWindow(this.state, windowId)) return this.metrics;
+    return {
+      ...this.metrics,
+      windowMinWidth: this.metrics.minimalWindowMinWidth,
+      windowMinHeight: this.metrics.minimalWindowMinHeight,
+    };
   }
 
   /** Whether a fullscreen window is on the active desktop's screen: the desktop then paints over the taskbar's
@@ -3314,7 +3326,7 @@ export class DesktopStore {
         y: pointer.y / Math.max(this.backdrop.height, 1),
       };
       const frame = unsnapFrame(placement.frame, pointerFraction, grabFraction, grabOffsetY);
-      const unsnappedRect = fitFrameToBackdrop(frame, this.backdrop, this.metrics);
+      const unsnappedRect = fitFrameToBackdrop(frame, this.backdrop, this.fitMetricsOf(start.windowId));
       start = { ...gesture, startRect: unsnappedRect, startPointer: pointer, isUnsnapped: true };
       // The window the chrome would pull out is a different size now, held elsewhere.
       if (start.isWatched) this.announceWindowDrag(start.windowId, unsnappedRect, pointer);
@@ -3322,8 +3334,12 @@ export class DesktopStore {
     const delta = { x: pointer.x - start.startPointer.x, y: pointer.y - start.startPointer.y };
     const currentRect = movedRect(start.startRect, delta, this.backdrop, this.metrics);
     // While the chrome has the window out, no zone is offered; whether it is out is the chrome's word
-    // (``setTearOut``), since the pointer events here stop at the chrome window's edge on some platforms.
-    const zone = start.isTearingOut ? null : snapZoneForRelease(pointer, this.backdrop, this.metrics.snapThreshold);
+    // (``setTearOut``), since the pointer events here stop at the chrome window's edge on some platforms. A window
+    // in the minimal chrome is never snapped.
+    const zone =
+      start.isTearingOut || isMinimalWindow(this.state, start.windowId)
+        ? null
+        : snapZoneForRelease(pointer, this.backdrop, this.metrics.snapThreshold);
     this.gesture = { ...start, currentRect, zone };
   }
 
@@ -3376,7 +3392,8 @@ export class DesktopStore {
   updateWindowResize(delta: PixelPoint): void {
     const gesture = this.gesture;
     if (gesture === null || gesture.kind !== "resize") return;
-    this.gesture = { ...gesture, currentRect: resizedRect(gesture.startRect, gesture.edge, delta, this.metrics) };
+    const currentRect = resizedRect(gesture.startRect, gesture.edge, delta, this.fitMetricsOf(gesture.windowId));
+    this.gesture = { ...gesture, currentRect };
   }
 
   endWindowResize(delta: PixelPoint): void {

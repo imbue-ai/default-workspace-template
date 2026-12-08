@@ -16,6 +16,11 @@
  * window's size menu, which the window menu opens under Move and resize too. It is the drag handle
  * (``data-drag-handle``); a double click toggles maximize. A pinned window keeps its close control too, so the
  * habit of reaching for it holds; the desktop answers it by minimizing the window.
+ *
+ * An app whose manifest asks for the minimal chrome (``window_chrome = "minimal"``, a small panel) gets a quieter
+ * bar: the app icon and the title in the bar's own run, never centred, then minimize and close, in the order the
+ * theme sets those slots; no rule under the bar, and the bar's colour whether or not the window is focused, so it
+ * runs on into the page. It has no window menu, Refresh, title actions, or maximize, and a double click does nothing.
  */
 
 import m from "mithril";
@@ -36,6 +41,11 @@ const SHARE_GLYPH_SIZE = 14;
 /** The app's own tile, taller than any glyph in the bar: it is a picture rather than a mark, and
  *  at a control's size it reads as mud. 20 in a 36 bar leaves 8 above and below. */
 const APP_GLYPH_SIZE = 20;
+/** The minimal chrome's smaller tile, which sits in its row of type rather than standing over the bar. */
+const MINIMAL_APP_GLYPH_SIZE = 18;
+
+/** The slots the minimal chrome draws, wherever the theme puts them. */
+const MINIMAL_SLOTS: ReadonlySet<ChromeSlot> = new Set<ChromeSlot>(["icon", "title", "minimize", "close"]);
 
 export type WindowControl =
   "minimize" | "maximize" | "fullscreen" | "restore" | "close" | "menu" | "refresh" | "app-chat" | "share";
@@ -201,10 +211,11 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
         chrome,
       } = vnode.attrs;
       const isMaximized = state === "MAXIMIZED";
-      const isTitleCentered = chrome.title_align === "center";
+      const isMinimal = app?.window_chrome === "minimal";
+      const isTitleCentered = !isMinimal && chrome.title_align === "center";
       const hasIconSlot = chrome.leading.includes("icon") || chrome.trailing.includes("icon");
       const shareLook: ShareLook =
-        share === undefined
+        share === undefined || isMinimal
           ? "hidden"
           : shareLookOf({ ...share, title, isTitleCentered, hasCenteredIcon: isTitleCentered && hasIconSlot });
 
@@ -215,6 +226,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
       // children, so focusing a window with a press on one of its controls does not shift the controls under the
       // pointer before the release.
       function isSlotShown(name: ChromeSlot): boolean {
+        if (isMinimal && !MINIMAL_SLOTS.has(name)) return false;
         switch (name) {
           case "icon":
           case "title":
@@ -248,7 +260,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
                 ...partAttrs("window-icon"),
                 class: `flex shrink-0 items-center ${margin} ${isFocused ? "" : "opacity-50"}`,
               },
-              m.trust(appGlyph(app, APP_GLYPH_SIZE)),
+              m.trust(appGlyph(app, isMinimal ? MINIMAL_APP_GLYPH_SIZE : APP_GLYPH_SIZE)),
             );
           case "title":
             return titleSpan(margin);
@@ -318,7 +330,8 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
 
       // Bold while the window is focused: the colour already says which window you are in, and the weight says
       // it from across the screen, where a shade of grey does not read. Faded when it is not, so the name of a
-      // background window reads as a label rather than as something to act on.
+      // background window reads as a label rather than as something to act on. The minimal chrome's title is a
+      // panel's heading, one weight throughout, and the bar's own text colour says whether it is focused.
       function titleSpan(margin: string): m.Vnode {
         return m(
           "span",
@@ -326,7 +339,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
             ...partAttrs("window-title"),
             class:
               `window-title ${margin} min-w-0 truncate text-(length:--font-size-row) ` +
-              (isFocused ? "font-bold" : "font-medium opacity-70"),
+              (isMinimal ? "leading-4 font-semibold" : isFocused ? "font-bold" : "font-medium opacity-70"),
           },
           title,
         );
@@ -383,15 +396,21 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
           ...partAttrs("title-bar"),
           "data-focused": isFocused ? "true" : "false",
           class:
-            "title-bar pointer-events-auto relative flex h-(--desk-title-bar-height) shrink-0 items-center border-b " +
-            "border-default pr-1 pl-1.5 touch-none select-none " +
+            "title-bar pointer-events-auto relative flex h-(--desk-title-bar-height) shrink-0 items-center " +
+            "touch-none select-none " +
             // The open hand says the bar is the handle. The controls carry their own cursor.
             "cursor-grab " +
-            (isFocused ? "bg-surface text-primary" : "bg-surface-secondary text-secondary"),
-          ondblclick: (event: MouseEvent) => {
-            if ((event.target as Element).closest("[data-window-control]") !== null) return;
-            onDoubleClick();
-          },
+            (isMinimal
+              ? `pr-1.5 pl-2.5 bg-surface ${isFocused ? "text-primary" : "text-secondary"}`
+              : `border-b border-default pr-1 pl-1.5 ${
+                  isFocused ? "bg-surface text-primary" : "bg-surface-secondary text-secondary"
+                }`),
+          ondblclick: isMinimal
+            ? undefined
+            : (event: MouseEvent) => {
+                if ((event.target as Element).closest("[data-window-control]") !== null) return;
+                onDoubleClick();
+              },
         },
         [
           ...slotRun(chrome.leading),

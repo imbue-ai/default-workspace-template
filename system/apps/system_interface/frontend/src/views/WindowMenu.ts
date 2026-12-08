@@ -247,7 +247,9 @@ export interface TaskbarEntryMenuActions {
   readonly bringBack: () => void;
   readonly restore: () => void;
   readonly minimize: () => void;
-  readonly maximize: () => void;
+  /** Null for a window that is never maximized (one in the minimal chrome), which offers Restore size alone, and
+   *  only while it is maximized. */
+  readonly maximize: (() => void) | null;
   readonly unmaximize: () => void;
   /** Close the window for everyone; for a pinned window, minimize it and take this client's entry out of the bar. */
   readonly close: () => void;
@@ -257,8 +259,8 @@ export interface TaskbarEntryMenuActions {
   readonly desktopShortcut: MenuRow | null;
 }
 
-/** A taskbar entry's context menu: Restore or Minimize, Maximize or Restore size (for a pulled-out window, Show
- *  and Bring back to desktop instead of those), then for a pinned entry Float or Move to taskbar (where the
+/** A taskbar entry's context menu: Restore or Minimize, Maximize (where the window can be) or Restore size (for a
+ *  pulled-out window, Show and Bring back to desktop instead of those), then for a pinned entry Float or Move to taskbar (where the
  *  avatar creature lives) and the avatar chooser when the pin declares one, then Add to desktop or Remove from
  *  desktop, then Close. */
 export function taskbarEntryMenuRows(actions: TaskbarEntryMenuActions): MenuRow[] {
@@ -274,11 +276,11 @@ export function taskbarEntryMenuRows(actions: TaskbarEntryMenuActions): MenuRow[
           : { kind: "action", key: "minimize", label: "Minimize", onSelect: actions.minimize },
       ];
   if (!actions.isDetached) {
-    rows.push(
-      actions.isMaximized
-        ? { kind: "action", key: "unmaximize", label: "Restore size", onSelect: actions.unmaximize }
-        : { kind: "action", key: "maximize", label: "Maximize", onSelect: actions.maximize },
-    );
+    if (actions.isMaximized) {
+      rows.push({ kind: "action", key: "unmaximize", label: "Restore size", onSelect: actions.unmaximize });
+    } else if (actions.maximize !== null) {
+      rows.push({ kind: "action", key: "maximize", label: "Maximize", onSelect: actions.maximize });
+    }
   }
   const presentation = actions.presentation;
   if (presentation !== null) {

@@ -1275,6 +1275,38 @@ describe("gestures", () => {
     expect(last(activePlacements(store.getState()))).toMatchObject({ state: "NORMAL", frame: { x: 0.5, width: 0.5 } });
   });
 
+  it("a window in the minimal chrome moves and resizes below the standard minimum, and is never snapped", async () => {
+    api.apps = [appRecord("docs", { window_chrome: "minimal" }), appRecord("notes")];
+    const store = await startedStore();
+
+    store.beginWindowMove("win-1", { x: 200, y: 100 });
+    store.updateWindowMove({ x: 5, y: 400 });
+    expect(store.getGesture()).toMatchObject({ zone: null });
+    expect(store.snapPreviewRect()).toBeNull();
+    store.endWindowMove({ x: 5, y: 400 });
+    const moved = placementOf(store.getState().layout, "win-1");
+    expect(moved.state).toBe("NORMAL");
+    // Released where the drag took it, its bottom edge held inside the backdrop: not the left half.
+    expect(moved.frame.y).toBeCloseTo(0.3, 6);
+    expect(moved.frame.width).toBeCloseTo(0.6, 6);
+
+    store.setWindowState("win-1", "MAXIMIZED");
+    store.toggleMaximized("win-1");
+    store.toggleFullscreen("win-1");
+    expect(placementOf(store.getState().layout, "win-1").state).toBe("NORMAL");
+
+    for (const [windowId, minimum] of [
+      ["win-1", { width: 200, height: 120 }],
+      ["win-2", { width: 320, height: 240 }],
+    ] as const) {
+      store.beginWindowResize(windowId, "se");
+      store.updateWindowResize({ x: -900, y: -900 });
+      expect(store.gestureRectFor(windowId)).toMatchObject(minimum);
+      store.endWindowResize({ x: -900, y: -900 });
+      expect(store.windowRect(windowId)).toMatchObject(minimum);
+    }
+  });
+
   it("a move or resize in progress schedules no redraw; its start and end do", async () => {
     let redraws = 0;
     const store = await startedStore(() => void (redraws += 1));

@@ -194,6 +194,7 @@ export function Window(): m.Component<WindowAttrs> {
           "data-minimized": "false",
           "data-focused": isFocused ? "true" : "false",
           "data-pinned": window.is_pinned ? "true" : "false",
+          "data-window-chrome": app?.window_chrome ?? "standard",
           ...partAttrs("window"),
           class: "window absolute",
           style: {

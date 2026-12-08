@@ -330,6 +330,8 @@ export function reduceDesktopState(state: DesktopState, event: DesktopEvent): De
     case "window_restored":
       return withLayoutEdited(state, withWindowRestored(state.layout, event.windowId));
     case "window_state_set":
+      // A minimal window has no control that would bring it back from a snap, a maximize, or fullscreen.
+      if (event.state !== "NORMAL" && isMinimalWindow(state, event.windowId)) return state;
       return withLayoutEdited(state, withWindowState(state.layout, event.windowId, event.state));
     case "window_frame_set":
       return withLayoutEdited(state, withWindowFrame(state.layout, event.windowId, event.frame));
@@ -427,6 +429,13 @@ export function findWindow(state: DesktopState, windowId: string): { desktop: De
     if (window !== undefined) return { desktop, window };
   }
   return null;
+}
+
+/** Whether the window wears the minimal chrome, as its app's manifest asks: never maximized, snapped, or made
+ *  fullscreen, and allowed below the standard minimum size. */
+export function isMinimalWindow(state: DesktopState, windowId: string): boolean {
+  const found = findWindow(state, windowId);
+  return found !== null && appByName(state, found.window.app)?.window_chrome === "minimal";
 }
 
 /** Whether an app registered for the Imbue Studio chrome's messages of ``type``, so the shell relays them. */

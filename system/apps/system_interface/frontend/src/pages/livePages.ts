@@ -119,6 +119,11 @@ export const PAGE_FRAME_ALLOW = "clipboard-read; clipboard-write; fullscreen";
 export function pageFrameAllow(app: AppRecord): string {
   return app.uses_microphone ? `${PAGE_FRAME_ALLOW}; microphone; screen-wake-lock` : PAGE_FRAME_ALLOW;
 }
+/** The colour under ``app``'s pages, which shows while one loads and wherever one paints nothing: the page colour,
+ *  or for an app in the minimal chrome its title bar's, which runs on into the window's body. */
+export function pageSurfaceClass(app: AppRecord): string {
+  return app.window_chrome === "minimal" ? "bg-surface" : "bg-page";
+}
 // The page's bottom corners follow the chrome's rounding, which a fullscreen window has none of.
 const PAGE_CORNERS_CLASS = "rounded-b-(--desk-window-radius)";
 // The shell's WindowTitle rule (contracts.md section 1, ``shell/primitives.py``): a longer title is
@@ -903,7 +908,7 @@ export class LivePagesLayer implements PageDriver {
     // A surface while the page loads, under the chrome (whose content box is transparent) and over the
     // wallpaper; the bottom corners follow the chrome's rounding. Clipped, not hidden: a hidden box is a scroll
     // container, which the page's own scrollIntoView would scroll.
-    wrapper.className = `live-page absolute overflow-clip ${PAGE_CORNERS_CLASS} bg-page`;
+    wrapper.className = `live-page absolute overflow-clip ${PAGE_CORNERS_CLASS} ${pageSurfaceClass(app)}`;
     const frame = document.createElement("iframe");
     frame.setAttribute(LIVE_PAGE_ATTRIBUTE, window.id);
     frame.setAttribute("sandbox", PAGE_FRAME_SANDBOX);

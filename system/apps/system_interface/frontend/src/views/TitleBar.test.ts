@@ -268,6 +268,81 @@ describe("TitleBar", () => {
   });
 });
 
+describe("TitleBar in the minimal chrome", () => {
+  const MINIMAL_APP = appRecord("checklist", { window_chrome: "minimal" });
+
+  it("draws the icon and the title at the left, then minimize and close, and nothing else", () => {
+    const bar = render({ app: MINIMAL_APP, hasAppChat: true, share: shareOn(600) });
+
+    expect(slotOrder(bar)).toEqual(["window-icon", "window-title", "minimize", "close"]);
+    const title = bar.querySelector('[data-part="window-title"]') as HTMLElement;
+    expect(title.textContent).toBe("Plan");
+    expect(title.className).not.toContain("absolute");
+    expect(title.className).toContain("font-semibold");
+    expect(bar.querySelector('[data-part="window-icon"] svg')?.getAttribute("width")).toBe("18");
+  });
+
+  it("offers no way to maximize, even on a window some other client left maximized", () => {
+    const bar = render({ app: MINIMAL_APP, state: "MAXIMIZED" });
+
+    expect(slotOrder(bar)).toEqual(["window-icon", "window-title", "minimize", "close"]);
+    for (const control of ["maximize", "restore", "fullscreen", "menu", "refresh"]) {
+      expect(bar.querySelector(`[data-control="${control}"]`), control).toBeNull();
+    }
+  });
+
+  it("draws no rule under the bar and keeps the bar's colour when the window is not focused", () => {
+    const focused = render({ app: MINIMAL_APP });
+    const background = render({ app: MINIMAL_APP, isFocused: false });
+
+    for (const bar of [focused, background]) {
+      expect(bar.className).not.toContain("border-b");
+      expect(bar.className).toContain("bg-surface");
+      expect(bar.className).not.toContain("bg-surface-secondary");
+    }
+    expect(focused.className).toContain("text-primary");
+    expect(background.className).toContain("text-secondary");
+    expect(background.querySelector('[data-part="window-icon"]')?.className).toContain("opacity-50");
+    expect(background.querySelector('[data-part="window-title"]')?.className).not.toContain("opacity-70");
+    // The standard bar, for contrast: a rule under it, and a quieter surface while in the background.
+    expect(render({ isFocused: false }).className).toContain("border-b");
+    expect(render({ isFocused: false }).className).toContain("bg-surface-secondary");
+  });
+
+  it("does nothing on a double click, which still toggles maximize on a standard bar", () => {
+    const onDoubleClick = vi.fn();
+    render({ app: MINIMAL_APP, onDoubleClick }).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(onDoubleClick).not.toHaveBeenCalled();
+
+    render({ onDoubleClick }).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(onDoubleClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports minimize and close as the standard bar does", () => {
+    const onControl = vi.fn();
+    const bar = render({ app: MINIMAL_APP, onControl });
+
+    (bar.querySelector('[data-control="minimize"]') as HTMLElement).click();
+    (bar.querySelector('[data-control="close"]') as HTMLElement).click();
+
+    expect(onControl.mock.calls.map(([control]) => control)).toEqual(["minimize", "close"]);
+  });
+
+  it("keeps the theme's arrangement of the slots it draws, with the title in the run", () => {
+    expect(slotOrder(render({ app: MINIMAL_APP, chrome: MAC_CHROME }))).toEqual(["close", "window-title", "minimize"]);
+    expect(slotOrder(render({ app: MINIMAL_APP, chrome: START_CHROME }))).toEqual([
+      "window-icon",
+      "window-title",
+      "minimize",
+      "close",
+    ]);
+    // A theme that sets close first leaves the title's margin to the title, and the close control none.
+    const bar = render({ app: MINIMAL_APP, chrome: MAC_CHROME });
+    expect(bar.querySelector('[data-control="close"]')?.className).not.toContain("ml-1");
+    expect(bar.querySelector('[data-part="window-title"]')?.className).toContain("ml-1.5");
+  });
+});
+
 describe("shareLookOf", () => {
   const fitting = (overrides: Partial<ShareFitting>): ShareFitting => ({
     barWidth: 600,

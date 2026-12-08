@@ -23,6 +23,7 @@ import {
   isAppStoppable,
   isChatOnScreen,
   isLayoutDirty,
+  isMinimalWindow,
   pinnedWindowOf,
   reduceDesktopState,
   taskbarEntries,
@@ -150,6 +151,28 @@ describe("the window verbs", () => {
     expect(placements.map((placement) => placement.window_id)).toEqual(["win-2", "win-1"]);
     expect(placements[0].frame).toEqual(frame);
     expect(placements[1].state).toBe("NORMAL");
+  });
+
+  it("never maximize, snap, or fill the viewport with a window in the minimal chrome, which still moves", () => {
+    const minimal = reduceDesktopState(loaded(), {
+      type: "apps_updated",
+      apps: [appRecord("docs", { window_chrome: "minimal" }), appRecord("notes")],
+    });
+    expect(isMinimalWindow(minimal, "win-1")).toBe(true);
+    expect(isMinimalWindow(minimal, "win-2")).toBe(false);
+    expect(isMinimalWindow(minimal, "win-gone")).toBe(false);
+    for (const state of ["MAXIMIZED", "SNAPPED_LEFT", "SNAPPED_RIGHT", "FULLSCREEN"] as const) {
+      expect(reduceDesktopState(minimal, { type: "window_state_set", windowId: "win-1", state })).toBe(minimal);
+    }
+    const frame = { x: 0.02, y: 0.6, width: 0.22, height: 0.38 };
+    const moved = reduceAll(
+      minimal,
+      { type: "window_frame_set", windowId: "win-1", frame },
+      { type: "window_state_set", windowId: "win-2", state: "SNAPPED_RIGHT" },
+    );
+    const placements = activePlacements(moved);
+    expect(placements.find((placement) => placement.window_id === "win-1")?.frame).toEqual(frame);
+    expect(placements.find((placement) => placement.window_id === "win-2")?.state).toBe("SNAPPED_RIGHT");
   });
 });
 

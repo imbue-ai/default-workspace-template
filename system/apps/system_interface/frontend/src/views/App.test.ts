@@ -662,6 +662,33 @@ describe("the window menu's Theming submenu", () => {
   });
 });
 
+describe("a window in the minimal chrome", () => {
+  function menuRowKeys(): string[] {
+    return Array.from(document.body.querySelectorAll('[data-menu-part="menu"] [data-menu-row]')).map(
+      (row) => row.getAttribute("data-menu-row") ?? "",
+    );
+  }
+
+  it("offers no Maximize from its taskbar entry, and no Move and resize or Fullscreen from a long press", () => {
+    socket.deliver().onAppsUpdated([appRecord("docs", { window_chrome: "minimal" })]);
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-window-chrome")).toBe("minimal");
+
+    const entry = document.querySelector('[data-taskbar-entry="win-1"]') as HTMLElement;
+    entry.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+    m.redraw.sync();
+    expect(menuRowKeys()).toContain("minimize");
+    expect(menuRowKeys()).not.toContain("maximize");
+    pressEscape();
+
+    (gestureListener as GestureListener).onLongPress({ kind: "window-move", windowId: "win-1" }, { x: 100, y: 60 });
+    m.redraw.sync();
+    expect(menuRowKeys()).toContain("close");
+    expect(menuRowKeys()).not.toContain("size");
+    expect(menuRowKeys()).not.toContain("fullscreen");
+  });
+});
+
 describe("sharing a window's app", () => {
   const GUEST = {
     owner: false,

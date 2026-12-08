@@ -236,6 +236,7 @@ describe("parseAppRecord", () => {
     expect(app.uses_microphone).toBe(false);
     expect(app.system).toBe(false);
     expect(app.pin).toBeNull();
+    expect(app.window_chrome).toBe("standard");
     const bare = parseAppRecord({ name: "docs", url: "http://127.0.0.1:1", stop_when_no_windows: true });
     expect(bare.stop_when_no_windows).toBe(true);
     expect(bare.default_shortcuts).toEqual([]);
@@ -274,6 +275,15 @@ describe("parseAppRecord", () => {
     expect(() =>
       parseAppRecord({ ...wire, pin: { path: "/", style: "dot", scope: "linked", default_mode: "bar" } }),
     ).toThrow(WireShapeError);
+  });
+
+  it("reads an app's window chrome, absent as the standard one, and refuses one outside the vocabulary", () => {
+    const wire = { name: "checklist", url: "http://127.0.0.1:1" };
+    expect(parseAppRecord(wire).window_chrome).toBe("standard");
+    expect(parseAppRecord({ ...wire, window_chrome: "standard" }).window_chrome).toBe("standard");
+    expect(parseAppRecord({ ...wire, window_chrome: "minimal" }).window_chrome).toBe("minimal");
+    expect(() => parseAppRecord({ ...wire, window_chrome: "compact" })).toThrow(WireShapeError);
+    expect(() => parseAppRecord({ ...wire, window_chrome: null })).toThrow(WireShapeError);
   });
 
   it("reads several shortcuts and a null rank", () => {
