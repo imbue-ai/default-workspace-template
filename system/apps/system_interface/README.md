@@ -777,8 +777,12 @@ through `shell:draft-text`, which the shell answers by running the pinned
 app's launch path with a `draft_param` into the pinned window, as the avatar
 dialog's "Design your own..." does (the element context menu's "Explain..."
 uses it). The shell names no app in any of this. A
-fresh install lands on its `Home` desktop with the Getting Started window
-open, placed there once by that app for the first client that connects.
+fresh install lands on its `Home` desktop with the welcome chat in the chat's
+pinned window, which a client that has never placed it first sees centred over
+most of the backdrop, and no larger than 1400 by 1000 pixels on a large one
+(`pinned_window_frame` in `shell/desktop_document.py`, from the backdrop size
+the client last reported). Getting Started opens at the cascade, as any app's
+window does.
 
 A refused operation (an open, a close, a shortcut move) says so in a toast at
 the foot of the screen (the shared toasts of `system/libs/workspace_ui`) rather
