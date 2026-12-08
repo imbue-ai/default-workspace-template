@@ -175,7 +175,8 @@ On `type: gate`:
   `.agents/shared/references/lead-proxy/final-creation-gate.md`, which says how
   to answer it and how to read the `done` that follows it.
 
-The worker is framed as addressing the user directly. When you answer, write
+A worker's report addresses the user directly unless its guide makes you its
+reader, as for an outline. When you answer, write
 your reply in the user's voice and forward it to the worker's chat. Write
 "approved" or "the user confirmed" only when the user's own reply says so: a
 gate you answer yourself carries your decision, not a claim about what the user
