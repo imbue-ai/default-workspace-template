@@ -55,7 +55,7 @@ Pick the flow that fits the ask:
      (an external API, an auth flow).
   5. Put the smallest real, throwaway version in front of the user and end the
      turn. Before you act on their reaction, read
-     `.agents/shared/references/apps/after-a-sketch.md`: the first version
+     `.agents/shared/references/after-a-sketch.md`: the first version
      waits, and after their first reaction you build the real thing unless
      the reaction is one of its three exceptions. Build nothing
      production-grade before that first reaction. Your own check ends at "it

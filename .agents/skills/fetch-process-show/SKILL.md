@@ -191,8 +191,9 @@ While the worker runs:
 - **A redirect of the basic idea** ends the pass: destroy the worker with its
   work (`create_worker.py destroy --name crystallize-$SLUG --delete-branches
   --discard-unmerged`), close its ticket, and put back anything of it you
-  merged (`lead-proxy.md`, "Putting an applied pass back"). Its armed poll
-  then ends with no report, which is not a failure to act on.
+  merged (`git revert -m 1 <merge commit>` for each merge of its branch,
+  newest first). Its armed poll then ends with no report, which is not a
+  failure to act on.
 - **A result that arrives while the first sketch is still waiting** is
   applied like any other.
 

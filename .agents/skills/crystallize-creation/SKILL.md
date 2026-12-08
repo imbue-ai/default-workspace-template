@@ -285,5 +285,5 @@ go live by the creation's type as it says, with what a new creation adds:
   the ticket.
 - **service**: restart its programs, then close the ticket.
 
-Then tell the user in one line what changed, as `lead-proxy.md` ("After the
-go-live: one line to the user") says.
+Then tell the user in one line what changed, as `harden-lead.md` ("Telling
+the user what changed") says.

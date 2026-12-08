@@ -92,7 +92,7 @@ needs:
 - `.agents/shared/references/harden-contention.md`: one pass per creation, and
   the checks before a merge.
 - `.agents/shared/references/lead-proxy.md`: polling, answering gates, acting
-  on the worker's terminal status, telling the user what changed.
+  on the worker's terminal status.
 
 ## Step 1: Name the pass and open a tracking ticket
 
@@ -270,5 +270,5 @@ A pass the careful flow dispatched for a critical app does not take this step
    ```bash
    tk close "$TICKET_ID" "Updated $CREATIONS -- worker branch merged."
    ```
-5. Tell the user in one line what the pass changed, as `lead-proxy.md`
-   ("After the go-live: one line to the user") says.
+5. Tell the user in one line what the pass changed, as `harden-lead.md`
+   ("Telling the user what changed") says.

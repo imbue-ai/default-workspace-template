@@ -81,9 +81,9 @@ At each gate or terminal status:
    your chat and you resume; for terminal reports, the lead acts on the report
    and the run ends -- unless its base moved before it could merge you, in
    which case it asks you to catch up and report again (your flow's catch-up
-   section), or the user said no to a new limit your `Retention:` line named,
-   in which case its reply says what they want: change the limit, and report
-   again. Only gates and terminal statuses stop your turn: the
+   section), or its reply asks for a change before it can apply your work, in
+   which case you make it and report again. Only gates and terminal statuses
+   stop your turn: the
    milestone reports below are non-blocking, and you keep working straight
    through one.
 
@@ -159,8 +159,6 @@ name is always yours to pick.
 
    <what is usable now and how to use it, addressed to the user>
 
-   Retention: <only when this commit adds a limit on a store: which store, and the bound>
-
    ## Tested
    <what has been verified at this commit: the exact test commands or suites
    run and their result, scenarios exercised, review gates passed -- and,
@@ -233,32 +231,16 @@ shapes are shared:
 
 ```
 Committed on branch `<branch-name>`. Ready to merge.
-- User will notice: <nothing | look and wording only | each change to what it does or stores, one per line, marked "asked for" or "not asked for">
-- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
-- Retention: <none, or each new limit on a store: which store, and the bound>
+- Decisions made: <none, or each choice you made in place of asking, with the alternative>
 ```
 
 For verify-only flows (no new worker commits), substitute "Verified on branch
 `<branch-name>`. Ready to merge." and optionally add: "No follow-up commits
 needed; the substantive change is already on the branch from the live commit."
 
-Nobody approves your work before it is applied, so the three lines are how the
-user learns what changed. Write them for someone who has not seen the work:
-
-- `User will notice:` is judged from the user's side of the creation. Tests,
-  restructuring and sturdier failure handling are `nothing`. A behaviour or
-  storage change is "not asked for" unless the user's own request called for
-  it.
-- `Decisions made:` lists the choices this file's rule for a `question` had
-  you make yourself.
-- `Retention:` names every limit you added on how much or how long a store
-  keeps. Your lead checks it against what the store holds now before it
-  applies your work, which is why a milestone whose commit carries such a
-  limit names it too.
-
-A flow whose guide gives `done` a body of its own adds these lines only when
-that guide says so, but still names in that body each choice the rule for a
-`question` had you make yourself.
+`Decisions made:` lists the choices this file's rule for a `question` had you
+make yourself, so that each can still be changed. A flow whose guide gives
+`done` a body of its own names them in that body too.
 
 ### `name: stuck`
 

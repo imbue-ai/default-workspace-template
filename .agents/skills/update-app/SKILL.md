@@ -105,7 +105,7 @@ window keeps showing the old page until it is refreshed. The live change loop
   the user's data); or an interaction whose look and behaviour are worth
   trying before it is built. Put a cheap, throwaway **preview** of the change
   in front of the user and end the turn. Before you act on their reaction,
-  read `.agents/shared/references/apps/after-a-sketch.md`: the first preview
+  read `.agents/shared/references/after-a-sketch.md`: the first preview
   waits, and after it you apply the change for real unless the reaction is
   one of its three exceptions.
 - **Contained**: everything else, which for an ordinary app is most changes. A

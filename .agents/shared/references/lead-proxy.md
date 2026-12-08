@@ -32,8 +32,6 @@ A reference this file names without a directory sits beside it.
 - Deciding: answer gate yourself vs. escalate
 - Before a merge
 - Terminal status: act and stop polling
-- After the go-live: one line to the user
-- Putting an applied pass back
 
 ## Polling for the next report
 
@@ -172,9 +170,6 @@ On `type: gate`:
   settle it, and ask the user only when they do not.
 - **Mix**: when a gate bundles something for the user with questions you can
   answer, answer yours and ask the user only theirs.
-- **`final-creation`**: read
-  `.agents/shared/references/lead-proxy/final-creation-gate.md`, which says how
-  to answer it and how to read the `done` that follows it.
 
 A worker's report addresses the user directly unless its guide makes you its
 reader, as for an outline. Either way, write your reply as the answer the
@@ -224,10 +219,7 @@ On `type: status`:
 
 - `name: done` -- read its `Undeclared couplings:` and `Flaky tests:` lines
   (and, for an app's crystallize pass, its `Phone:` and `Sharing:` lines)
-  from its body. When that body is only "Committed on branch" or "Verified on
-  branch", with no other line, read
-  `.agents/shared/references/lead-proxy/final-creation-gate.md` first. If it
-  lists
+  from its body. If it lists
   `Undeclared couplings:`, they are built-in defects (a built-in suite
   observes a path nothing declares, so the test selector missed it): add them
   to the pass's single report per `report-built-in-issues.md`. If it lists
@@ -237,13 +229,9 @@ On `type: status`:
   rather than lost with the report. If its `Phone:` or `Sharing:` line names
   something the worker could not fix, that goes in a regular ticket the same
   way.
-  If its `Retention:` line names a limit, look at that store as it is now,
-  before you merge. When applying the limit would remove records the store
-  holds, ask the user first, in one line saying what would go, and merge only
-  on their yes. On a no, send the worker their answer with `create_worker.py
-  reply` and re-arm the poll: it changes the limit and reports again.
-  Its `User will notice:` and `Decisions made:` lines are what you tell the
-  user once the work is live ("After the go-live: one line to the user").
+  A `Decisions made:` line lists choices the worker made in place of asking:
+  when you tell the user the work is done, name each with the alternative on
+  offer.
   Then, after the checks in "Before a merge", merge the worker's branch:
   ```bash
   git merge --no-ff <WORKER_BRANCH>
@@ -312,46 +300,3 @@ intact, and `reply` blanks the `archived_at` label the stop set, so a later
 crash of it is restarted like any other
 (`.agents/shared/references/lead-proxy/dead-worker-recovery.md`). Then re-arm
 the `await` poll and end your turn.
-
-## After the go-live: one line to the user
-
-A `done` whose body carries `User will notice:` and `Decisions made:` lines is
-applied without the user approving it. Once your skill's go-live has run, tell
-them in one line what they can now do, in their terms
-(`user-facing-language.md`), and never ask them to approve it. What else the
-line carries comes from those two lines:
-
-- **`User will notice:` names a change**: say what is different, and offer to
-  put it back.
-- **A change marked "not asked for"**: name it.
-- **`Decisions made:` lists a choice**: name the choice and the alternative on
-  offer.
-- **`User will notice: nothing`, and no decisions**: say only that the thing
-  is now tested and sturdier, with no offer to put anything back.
-
-> Your roadmap sync is tested now and keeps working when Linear is slow.
-> Nothing else about it changed.
-
-> The digest is something I can re-run now. It skips emails with no text,
-> which you didn't ask for, and keeps the last 90 days of digests. I can put
-> either back the way it was.
-
-## Putting an applied pass back
-
-When the user wants a pass you applied put back, revert its merge, then run
-your skill's go-live again so that what runs is what is on disk:
-
-```bash
-git revert -m 1 <the merge commit of the worker's branch>
-```
-
-A pass you merged in parts (a milestone, then `done`) has one merge commit per
-part: revert them newest first. Bring the venv up to date as after the merge
-when a revert changed a `pyproject.toml` or `uv.lock`.
-
-The revert puts back the code, not the user's stored data. If the pass already
-changed or removed records, say what stays as it is now.
-
-If later work built on the pass and a revert conflicts, `git revert --abort`.
-Tell the user it cannot be put back cleanly because later changes rely on it,
-and offer to change the part they do not want instead.

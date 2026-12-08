@@ -93,10 +93,10 @@ Ensure all review gates have been run per `harden-creation.md`, before your
 ## Stage 6: Commit and hand off
 
 Commit on your branch and emit a `name: done` terminal report. There is no
-approval to wait for: the lead applies the fix and tells the user what changed
-from the `User will notice:`, `Decisions made:` and `Retention:` lines, which
-`.agents/shared/references/worker-reporting.md` ("Terminal status report
-bodies") says how to write. The body is keyed to your creation:
+approval to wait for: the lead applies the fix and tells the user what
+changed. Before you write the body, read `harden-creation.md` ("The `done`
+report"): the body is the lines below for your creation, then the closing
+lines it defines.
 
 **Skill:**
 
@@ -105,13 +105,7 @@ Fixed `<name>`. Committed on branch `<branch-name>`. Ready to merge.
 - Root cause: <one-sentence>
 - Change: <one-sentence>
 - Scenarios run: <list, all pass>
-- User will notice: <nothing | look and wording only | each change to what it does or stores, marked "asked for" or "not asked for">
-- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
-- Retention: <none, or each new limit on a store: which store, and the bound>
-- References registered: <none, or one path per line>
-- Outside footprint: <none, or one path per line with why it changed>
-- Undeclared couplings: <none, or each built-in suite select-tests missed, and the path it observes>
-- Flaky tests: <none, or each test that failed in the gate and passed when rerun alone>
+<the closing lines of every `done`>
 ```
 
 **App or service:**
@@ -121,23 +115,8 @@ Fixed app or service `<name>`. Committed on branch `<branch-name>`. Ready to mer
 - Change: <one-sentence (root cause + fix)>
 - Routes affected: <list>
 - Scenarios / tests run: <list, all pass>
-- User will notice: <nothing | look and wording only | each change to what it does or stores, marked "asked for" or "not asked for">
-- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
-- Retention: <none, or each new limit on a store: which store, and the bound>
-- References registered: <none, or one path per line>
-- Outside footprint: <none, or one path per line with why it changed>
-- Undeclared couplings: <none, or each built-in suite select-tests missed, and the path it observes>
-- Flaky tests: <none, or each test that failed in the gate and passed when rerun alone>
+<the closing lines of every `done`>
 ```
-
-The `References registered` and `Outside footprint` lines come from the scope
-file (`harden-creation.md`).
-
-In a pass over several creations, write one block per creation, in the order
-the task lists them; the lines about the pass as a whole (the scenarios and tests
-run, `Outside footprint`, which the scope file judges against every creation at
-once, `Undeclared couplings`, `Flaky tests`) may instead come once, after the
-last block.
 
 ## If you cannot fix it
 

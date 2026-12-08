@@ -26,7 +26,7 @@ worker. Five rules are yours alone.
 - **Await your workers with `--timeout 60m`**, which fits inside the 90m a
   harden lead awaits you with. Under a lead that awaits you for less, use a
   shorter one, so yours ends inside its window.
-- **You have no user to ask or tell.** When your worker's `done` carries
-  `User will notice:`, `Decisions made:` or `Retention:` lines, do not check
-  the limit against the store and do not announce anything: carry the lines
-  into your own `done`, and the lead that has a user handles them.
+- **You have no user to ask or tell.** Lines of your worker's `done` that are
+  meant for the user (`Decisions made:`, and whatever else your flow's guide
+  has the lead check with the user or tell them) are not yours to act on:
+  carry them into your own `done`, and the lead that has a user handles them.

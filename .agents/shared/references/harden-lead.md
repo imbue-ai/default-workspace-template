@@ -19,6 +19,8 @@ per creation, the checks before a merge, catching a stale pass up) and
 - Launching the worker
 - Polling and proxying
 - Merge, then go live by type
+- Telling the user what changed
+- Putting an applied pass back
 
 ## Names and paths
 
@@ -152,8 +154,19 @@ to a harden lead:
 - **A worker stopped on `stuck` stays** until the user overrides the failure,
   which resumes it, or a later pass over the same creations supersedes this
   one (`.agents/shared/references/harden-contention/supersede.md`).
+- **A gate named `final-creation`, or a `done` whose body is only "Committed
+  on branch" or "Verified on branch" with no other line**: read
+  `.agents/shared/references/harden-lead/final-creation-gate.md` before you
+  handle it.
 
 ## Merge, then go live by type
+
+**Before any merge from the worker's branch, a milestone's included, read the
+report's `Retention:` line.** If it names a limit, look at that store as it is
+now. When applying the limit would remove records the store holds, ask the
+user first, in one line saying what would go, and merge only on their yes. On
+a no, send the worker their answer with `create_worker.py reply` and re-arm
+the poll: it changes the limit and reports again.
 
 Merge the worker's branch and destroy the worker as `lead-proxy.md` says for
 `done` ("Terminal status: act and stop polling"), which also has the
@@ -189,3 +202,48 @@ live for each creation in the pass, by its type:
 If this pass superseded another and its task body named branches under
 `## Carried work`, delete each one now that your branch holds its commits, as
 step 5 of `.agents/shared/references/harden-contention/supersede.md` says.
+
+Once every creation in the pass is live, tell the user what changed, as the
+next section says.
+
+## Telling the user what changed
+
+A finished pass is applied without the user approving it. Tell them in one
+line what they can now do, in their terms (`user-facing-language.md`), and
+never ask them to approve it. What else the line carries comes from the
+`done` body's `User will notice:` and `Decisions made:` lines:
+
+- **`User will notice:` names a change**: say what is different, and offer to
+  put it back.
+- **A change marked "not asked for"**: name it.
+- **`Decisions made:` lists a choice**: name the choice and the alternative on
+  offer.
+- **`User will notice: nothing`, and no decisions**: say only that the thing
+  is now tested and sturdier, with no offer to put anything back.
+
+> Your roadmap sync is tested now and keeps working when Linear is slow.
+> Nothing else about it changed.
+
+> The digest is something I can re-run now. It skips emails with no text,
+> which you didn't ask for, and keeps the last 90 days of digests. I can put
+> either back the way it was.
+
+## Putting an applied pass back
+
+When the user wants a pass you applied put back, revert its merge, then go
+live by type again so that what runs is what is on disk:
+
+```bash
+git revert -m 1 <the merge commit of the worker's branch>
+```
+
+A pass you merged in parts (a milestone, then `done`) has one merge commit per
+part: revert them newest first. Bring the venv up to date as after the merge
+when a revert changed a `pyproject.toml` or `uv.lock`.
+
+The revert puts back the code, not the user's stored data. If the pass already
+changed or removed records, say what stays as it is now.
+
+If later work built on the pass and a revert conflicts, `git revert --abort`.
+Tell the user it cannot be put back cleanly because later changes rely on it,
+and offer to change the part they do not want instead.

@@ -26,10 +26,6 @@ what is usable, what `## Tested` covers at that commit, and what is
 **Default to merging** -- earlier use is the point. Do not merge when:
 
 - the body says the creation is not yet runnable (a design-only milestone),
-- its `Retention:` line names a limit that would remove records the store
-  holds now, and the user has not said yes to that (ask them as for `done`,
-  `.agents/shared/references/lead-proxy.md`, "Terminal status: act and stop
-  polling"),
 - one of the pre-merge checks below fails, or
 - the user's more recent request is still in progress (the "do not interrupt
   more recent user work" rule applies -- handle the milestone once their

@@ -14,6 +14,7 @@ A reference this file names without a directory sits beside it.
 - The premise and the bar
 - Isolation
 - Reporting back to the lead
+- The `done` report
 - Parallelism & Sequencing
 - The scope file
 - Splitting the pass across workers of your own
@@ -51,6 +52,43 @@ only where your operation reference names one, or where that file's rule for a
 `done` report. End the pass with a terminal `done` or `stuck` status. The
 operation reference names the exact gate and status values its operation
 uses, and `question` is available on top of them on every pass.
+
+## The `done` report
+
+Nobody approves a pass's finished work before the lead applies it, so your
+`done` is how the user learns what changed. Your operation reference gives the
+body's first lines. Every `done` then ends with these closing lines, written
+for someone who has not seen the work:
+
+```
+- User will notice: <nothing | look and wording only | each change to what it does or stores, one per line, marked "asked for" or "not asked for">
+- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
+- Retention: <none, or each new limit on a store: which store, and the bound>
+- References registered: <none, or one path per line>
+- Outside footprint: <none, or one path per line with why it changed>
+- Undeclared couplings: <none, or each built-in suite select-tests missed, and the path it observes>
+- Flaky tests: <none, or each test that failed in the gate and passed when rerun alone>
+```
+
+- `User will notice:` is judged from the user's side of the creation. Tests,
+  restructuring and sturdier failure handling are `nothing`. A behaviour or
+  storage change is "not asked for" unless the user's own request called for
+  it.
+- `Decisions made:` lists the choices the reporting rule for a `question` had
+  you make yourself.
+- `Retention:` names every limit you added on how much or how long a store
+  keeps. The lead checks it against what the store holds now before any merge
+  from your branch, so a milestone whose commit carries such a limit names it
+  on a `Retention:` line of its own body. If the user refuses the limit, the
+  lead's reply says what they want: change it, and report again.
+- `References registered:` and `Outside footprint:` come from the scope file
+  ("The scope file"), `Undeclared couplings:` and `Flaky tests:` from the test
+  gate ("Review gates").
+
+In a pass over several creations, write your operation's lines once per
+creation, in the order the task lists them, and the closing lines once, after
+the last. The bodies your operation reference gives for a critical app are
+complete as written and take none of these lines.
 
 ## Parallelism & Sequencing
 

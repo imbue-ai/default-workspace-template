@@ -283,7 +283,7 @@ Paths are in this repository. Every edited skill must pass
   - What is not a reason to stop: persistence, refresh behaviour, single or
     several users, naming, look.
   - Written for any flow that makes or changes something; names no skill.
-- **`.agents/shared/references/apps/after-a-sketch.md`** (new)
+- **`.agents/shared/references/after-a-sketch.md`** (new)
   - The first sketch or preview waits.
   - The rule for the first reaction: build for real unless it is one of the
     three exceptions, with a short test for each and two examples.
@@ -414,8 +414,8 @@ Paths are in this repository. Every edited skill must pass
     The outline is written for the lead, says plainly when it carries a spend
     or long-run estimate, and lists the worker's questions with the answer it
     would pick for each.
-  - Stage 6: no gate. Commit and emit `done` with the body that was the final
-    gate's, plus the three new lines below.
+  - Stage 6: no gate. Commit and emit `done`. Its body is the lines that were
+    the final gate's own, then the closing lines `harden-creation.md` defines.
 - **`.agents/skills/harden-worker/references/op-update.md`**
   - Committed path: a divergence between the change and its rationale is
     decided and named, or raised as a `question` by the new rule. Remove "for
@@ -431,16 +431,24 @@ Paths are in this repository. Every edited skill must pass
   **`.agents/skills/harden-worker/SKILL.md`**
   - Reword the gate sequence (an outline gate, then `done`), and say the
     outline's reader is the lead.
-- **`.agents/shared/references/worker-reporting.md`**
-  - `done` body gains three lines, for every operation:
+- **`.agents/skills/harden-worker/references/harden-creation.md`**
+  - New section "The `done` report": the closing lines every pass's `done`
+    ends with, defined once for all three operations. Three are new:
     - `User will notice:` nothing; or look and wording; or each behaviour or
       storage change, one line each, marked as asked for or not;
     - `Decisions made:` each choice made on the user's behalf, with the
       alternative;
-    - `Retention:` each new limit on a store: which store, and the bound.
+    - `Retention:` each new limit on a store: which store, and the bound. A
+      milestone whose commit carries such a limit names it too.
+  - The four lines every `done` already ended with (`References registered:`,
+    `Outside footprint:`, `Undeclared couplings:`, `Flaky tests:`) move here
+    from the operation guides, whose templates point at this section.
+- **`.agents/shared/references/worker-reporting.md`**
   - "`name: question` is valid on every run": when to use it. Decide and
     report by default; stop only when a wrong choice cannot be put back or no
-    option can be recommended.
+    option can be recommended. This holds for every worker, so the generic
+    `done` body gains the `Decisions made:` line. The other two lines are a
+    harden pass's alone.
 
 ### The lead's guides
 
@@ -453,21 +461,27 @@ Paths are in this repository. Every edited skill must pass
       design with a user-facing effect. One question only the user can answer
       is asked on its own, not by forwarding the outline;
     - `question`: answer from context when possible, else ask the user.
-  - "Terminal status" for `done`:
-    - read the three new lines;
-    - before merging, if `Retention:` names a limit, check the live store; if
-      applying would remove records that exist now, ask the user first;
-    - after go-live, the one-line note, with the rules for what it names and
-      when it offers to put things back.
-  - New section "Putting an applied pass back": revert the merge, re-run the
-    go-live for the creation's type, and say so if later work built on the
-    pass and it cannot be put back cleanly.
-  - A `final-creation` gate from a worker launched under the earlier guides
-    (a pass in flight when the workspace updates) is answered by the lead as
-    approved. Marked `CLEANUP:` for removal once no such pass can exist.
+  - "Terminal status" for `done`: a `Decisions made:` line is relayed to the
+    user. The rest of what a finished harden pass needs is in `harden-lead.md`.
 - **`.agents/shared/references/harden-lead.md`**
   - "Polling and proxying": reword the reason the poll must stay armed (a
     question or the finished result would otherwise never arrive).
+  - "Merge, then go live by type": before any merge from the worker's branch,
+    a milestone's included, if `Retention:` names a limit, check the live
+    store; if applying would remove records that exist now, ask the user
+    first.
+  - New section "Telling the user what changed": the one-line note after the
+    go-live, with the rules for what it names and when it offers to put
+    things back.
+  - New section "Putting an applied pass back": revert the merge, re-run the
+    go-live for the creation's type, say that stored data is not restored,
+    and say so if later work built on the pass and it cannot be put back
+    cleanly.
+- **`.agents/shared/references/harden-lead/final-creation-gate.md`** (new)
+  - A `final-creation` gate from a worker launched under the earlier guides
+    (a pass in flight when the workspace updates) is answered by the lead as
+    approved. Marked `CLEANUP:` for removal once no such pass can exist, and
+    reached by a one-line pointer in `harden-lead.md`.
 - **`.agents/shared/references/harden-contention/takeover.md`**
   - The line that sends a `final-creation` gate to the user.
 - **`.agents/skills/crystallize-creation/SKILL.md`**

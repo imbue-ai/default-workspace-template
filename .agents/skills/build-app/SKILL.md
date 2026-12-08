@@ -159,7 +159,7 @@ in the frame already says that.
 
 Feedback arrives as a chat message ("Request changes" only brings the chat
 forward). Before you act on it, read
-`.agents/shared/references/apps/after-a-sketch.md`, which decides what comes
+`.agents/shared/references/after-a-sketch.md`, which decides what comes
 next: step 5, with the user's changes built into the real app; another sketch
 round; or, for a reply that asks for neither, an answer and one question
 whether to build it for real. The button, or saying so, always means step 5.

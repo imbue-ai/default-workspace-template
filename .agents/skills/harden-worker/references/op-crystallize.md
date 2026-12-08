@@ -139,13 +139,11 @@ Ensure all review gates have been run per `harden-creation.md`, before your
 
 Once tests and gates pass, commit on your branch and emit a `name: done`
 terminal report. There is no approval to wait for: the lead applies your work
-and tells the user what changed from the `User will notice:`, `Decisions
-made:` and `Retention:` lines, which
-`.agents/shared/references/worker-reporting.md` ("Terminal status report
-bodies") says how to write. The footprint lines come from the scope file
-(`harden-creation.md`).
+and tells the user what changed. Before you write the body, read
+`harden-creation.md` ("The `done` report"): the body is the lines below for
+your shape, then the closing lines it defines.
 
-In the **reconstruct shape** (skill), the body is:
+In the **reconstruct shape** (skill):
 
 ```
 <Built | Created> `<name>`. Committed on branch `<branch-name>`. Ready to merge.
@@ -154,29 +152,17 @@ In the **reconstruct shape** (skill), the body is:
 - Scenarios run: <list, with pass/fail>
 - Shape changes from the sample: <none, or the output-schema / field / CLI /
   exit-code deltas a consumer or surface would need to adapt to>
-- User will notice: <nothing | look and wording only | each change to what it does or stores, marked "asked for" or "not asked for">
-- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
-- Retention: <none, or each new limit on a store: which store, and the bound>
-- References registered: <none, or one path per line>
-- Outside footprint: <none, or one path per line with why it changed>
-- Undeclared couplings: <none, or each built-in suite select-tests missed, and the path it observes>
-- Flaky tests: <none, or each test that failed in the gate and passed when rerun alone>
+<the closing lines of every `done`>
 ```
 
 In the **pre-existing/confirmed-live shape**, the user already confirmed the
-shape live, and the lead reveals/refreshes after merge. The body is:
+shape live, and the lead reveals/refreshes after merge:
 
 ```
 Committed on branch `<branch-name>`. Ready to merge.
-- User will notice: <nothing | look and wording only | each change to what it does or stores, marked "asked for" or "not asked for">
-- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
-- Retention: <none, or each new limit on a store: which store, and the bound>
-- References registered: <none, or one path per line>
-- Outside footprint: <none, or one path per line with why it changed>
-- Undeclared couplings: <none, or each built-in suite select-tests missed, and the path it observes>
-- Flaky tests: <none, or each test that failed in the gate and passed when rerun alone>
 - Phone: <what you fixed for a phone and what you could not, or "nothing needed">
 - Sharing: <routes made owner-only; the access log, or "none, visitors can only read"; anything the review found but could not fix>
+<the closing lines of every `done`>
 ```
 
 The `Phone:` and `Sharing:` lines are an app's; leave them out for any other
