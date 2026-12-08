@@ -755,6 +755,7 @@ describe("MessageInput on the first-run chat's opening", () => {
     mocks.isFirstRun = true;
     mocks.openingSet = LABELS.map((label) => ({ label }));
     mocks.hasUserMessage = false;
+    mocks.accountsLoaded = true;
     resetFirstRunOpeningForTests();
     localStorage.clear();
   });
@@ -803,6 +804,10 @@ describe("MessageInput on the first-run chat's opening", () => {
     mocks.isFirstRunProviderStepPending = true;
     expect(placeholder()).toBe("Type a message...");
     mocks.isFirstRunProviderStepPending = false;
+
+    mocks.accountsLoaded = false;
+    expect(placeholder()).toBe("Type a message...");
+    mocks.accountsLoaded = true;
 
     mocks.hasUserMessage = true;
     expect(placeholder()).toBe("Type a message...");

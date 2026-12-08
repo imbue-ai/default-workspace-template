@@ -889,8 +889,8 @@ from the footer's line, and the first pill of a shown strip sits 4px under that.
 The first-run chat's opening is the one set that does not float (`views/first-run-opening.ts`,
 `views/OpeningSuggestions.ts`). While nobody has spoken in the chat a first-run workspace opened
 on (`is_first_run`), its start suggestions are docked in the footer directly above the composer,
-in place of the line, which they do without (no "Hide", no disable link): one pill to a row,
-all as wide as the widest, each label starting where the composer's text does (30px in from the
+in place of the line, which they do without (no "Hide", no disable link): one pill to a row, all
+as wide as the widest, each label starting where the composer's text does (30px in from the
 composer's box). They are white (`--c-surface`) with a dashed edge in `--c-text-faint`, the row
 text size, and the same light shadow, none of them recommended. The first time the page draws
 them the composer takes the keyboard, unless the page does not have it, and the pills rise from
@@ -900,13 +900,14 @@ composer's placeholder is "Or something else...", and its keys walk them while i
 ArrowUp from an empty draft reaches the pill nearest the composer and climbs, ArrowDown comes
 back and, past the nearest, returns to the text, Enter sends the one reached as a click would,
 and Escape or any other key lets it go, the key then going on to the draft, as does the composer
-losing focus or its draft changing without a key (a paste from the menu). The reached pill
-wears the composer's focus ring, and a polite live region reads its label and place out to a
-screen reader, since the keyboard never leaves the composer. The opening waits while the first run's provider page is still
-up, so the pills rise once the welcome's question is on screen, and while something still
-introduces the chat holds it back (`holdOpening`, `models/FirstRunOpening.ts`): the footer keeps
-its empty line, the keys and the placeholder are the composer's usual ones, and the pills rise
-once the page is left and every hold is let go.
+losing focus or its draft changing without a key (a paste from the menu). The reached pill wears
+the composer's focus ring, and a polite live region reads its label and place out to a screen
+reader, since the keyboard never leaves the composer. The opening waits while the first run's
+provider page is still up, or before the page's accounts have said whether it is, so the pills
+rise once the welcome's question is on screen, and while something still introduces the chat
+holds it back (`holdOpening`, `models/FirstRunOpening.ts`): the footer keeps its empty line, the
+keys and the placeholder are the composer's usual ones, and the pills rise once the page is left
+and every hold is let go.
 Every later set of the first-run chat, and every set of any other chat, floats as above. Other
 chats keep the floating placement because the design docks only the first conversation's
 opening.

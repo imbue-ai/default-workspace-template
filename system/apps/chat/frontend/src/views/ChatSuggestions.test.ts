@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   provisional: undefined as unknown,
   isRoom: false,
   isFirstRun: false,
+  areAccountsLoaded: true,
   isProviderStepPending: false,
   events: [] as unknown[],
   isTranscriptLoaded: true,
@@ -38,6 +39,7 @@ vi.mock("../models/Response", async (importOriginal) => ({
 }));
 vi.mock("../models/Providers", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Providers")>()),
+  areAccountsLoaded: () => mocks.areAccountsLoaded,
   isFirstRunProviderStepPending: () => mocks.isProviderStepPending,
 }));
 vi.mock("../shell", () => ({
@@ -231,6 +233,7 @@ beforeEach(() => {
   document.body.appendChild(root);
   mocks.isRoom = false;
   mocks.isFirstRun = false;
+  mocks.areAccountsLoaded = true;
   mocks.isProviderStepPending = false;
   mocks.isTranscriptLoaded = true;
   mocks.opensWorkspaceSettings = false;
@@ -814,16 +817,19 @@ describe("the first-run chat's opening", () => {
     expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
   });
 
-  it("waits behind the first run's provider page, and rises in once the page is left", async () => {
+  it.each([
+    ["the first run's provider page is up", (isWaiting: boolean) => (mocks.isProviderStepPending = isWaiting)],
+    ["the page has not read whether it is", (isWaiting: boolean) => (mocks.areAccountsLoaded = !isWaiting)],
+  ])("waits while %s, and rises in once that is past", async (_reason, setWaiting) => {
     opening();
-    mocks.isProviderStepPending = true;
+    setWaiting(true);
     await drawPageAndSettle();
 
     expect(docked()).toBeNull();
     expect(root.querySelector("footer .suggestion-line")?.textContent).toBe("");
     expect(mocks.focusComposer).not.toHaveBeenCalled();
 
-    mocks.isProviderStepPending = false;
+    setWaiting(false);
     drawPage();
 
     expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
