@@ -499,11 +499,8 @@ Then register each app with `app-install`, one at a time, by the case it is
 in ([references/registering-apps.md](references/registering-apps.md)): an app
 that came with a record is regenerated, an app with an `app.toml` and a
 hand-written program file is converted with `app-install migrate`, and any
-other app is registered with `app-install add`. Every app comes over
-registered, one switched off on the old workspace included, which comes over
-running on demand; an app you cannot register is a `question`, never a
-summary item. Each command prints one JSON line whose `result` says what
-happened; quote it in your report.
+other app is registered with `app-install add`. Each command prints one JSON
+line whose `result` says what happened; quote it in your report.
 
 Finish with `uv run --no-sync app-install check`, which must answer
 `consistent`, then run each registered app's own checks on this release, as
