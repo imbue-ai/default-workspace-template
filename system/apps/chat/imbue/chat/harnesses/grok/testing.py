@@ -121,6 +121,7 @@ class ScriptedGrokAgent:
 
     state_dir: Path
     lifecycle_state: str | None
+    is_tracked: bool
     typed: list[str]
     pressed: list[str]
     send_failures: list[SendFailedError]
@@ -139,6 +140,7 @@ class ScriptedGrokAgent:
         drop_outbox(state_dir)
         self.state_dir = state_dir
         self.lifecycle_state = lifecycle_state
+        self.is_tracked = True
         self.typed = []
         self.pressed = []
         self.send_failures = []
@@ -190,7 +192,7 @@ class ScriptedGrokAgent:
             send_to_harness=self._send,
             notify_agents_changed=lambda: self.change_notices.append(None),
             is_harness_starting_up=lambda: False,
-            is_tracked=lambda: True,
+            is_tracked=lambda: self.is_tracked,
             on_queue_snapshot=self.published.append,
             on_user_turn=lambda event: None,
             recompute_activity=lambda: None,
@@ -211,6 +213,7 @@ class ScriptedGrokAgent:
         outbox.bind(
             deliver=self._send,
             read_lifecycle_state=lambda: self.lifecycle_state,
+            is_tracked=lambda: self.is_tracked,
             publish=self.published.append,
             notify_changed=lambda: self.change_notices.append(None),
         )

@@ -91,6 +91,7 @@ class GrokOutbox:
     _thread: threading.Thread | None
     _deliver: Deliver | None
     _read_lifecycle_state: Callable[[], str | None] | None
+    _is_tracked: Callable[[], bool] | None
     _notify_changed: Callable[[], None] | None
     _note_resent: FlushResentCallback | None
     _emit_held_events: Callable[[], None] | None
@@ -112,6 +113,7 @@ class GrokOutbox:
         self._thread = None
         self._deliver = None
         self._read_lifecycle_state = None
+        self._is_tracked = None
         self._notify_changed = None
         self._note_resent = None
         self._emit_held_events = None
@@ -123,12 +125,14 @@ class GrokOutbox:
         self,
         deliver: Deliver,
         read_lifecycle_state: Callable[[], str | None],
+        is_tracked: Callable[[], bool],
         publish: Callable[[list[dict[str, Any]]], None],
         notify_changed: Callable[[], None],
     ) -> None:
         """Receive the session's capabilities. Idempotent."""
         self._deliver = deliver
         self._read_lifecycle_state = read_lifecycle_state
+        self._is_tracked = is_tracked
         self._notify_changed = notify_changed
         self.queue.attach(publish=publish, wake=self._wake.set)
 
@@ -139,9 +143,13 @@ class GrokOutbox:
         """Receive the watcher's emit of the transcript events held back during a flush (None once it stops)."""
         self._emit_held_events = emit
 
+    @property
+    def is_worker_running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
     def start(self) -> None:
-        """Start the worker thread. Idempotent."""
-        if self._thread is not None:
+        """Start the worker thread unless one is running. Idempotent."""
+        if self.is_worker_running:
             return
         self._stopping.clear()
         self._thread = threading.Thread(target=self._run_worker, name=f"grok-outbox-{self._agent_id}", daemon=True)
@@ -314,10 +322,12 @@ class GrokOutbox:
     # The worker
 
     def _run_worker(self) -> None:
+        """Run a pass on every wake and tick, until the outbox closes or the chat app no longer tracks the agent."""
         while not self._stopping.is_set():
             self._wake.wait(timeout=_WORKER_TICK_SECONDS)
             self._wake.clear()
-            if self._stopping.is_set():
+            is_tracked = self._is_tracked
+            if self._stopping.is_set() or (is_tracked is not None and not is_tracked()):
                 return
             try:
                 self.flush_automatically()

@@ -309,3 +309,24 @@ def test_the_worker_thread_types_what_is_held_when_it_is_woken(tmp_path: Path) -
     finally:
         agent.outbox().close()
     assert agent.queued() == []
+
+
+def test_the_worker_ends_once_its_agent_is_no_longer_tracked_and_starts_again_when_it_is(tmp_path: Path) -> None:
+    agent = _agent(tmp_path)
+    agent.start_turn()
+    outbox = agent.outbox()
+    outbox.send_or_hold("held", True)
+    outbox.start()
+    try:
+        agent.is_tracked = False
+        outbox.wake()
+        assert poll_until(lambda: not outbox.is_worker_running, timeout=10.0, poll_interval=0.02)
+        agent.end_turn()
+        assert agent.typed == []
+
+        agent.is_tracked = True
+        outbox.start()
+        outbox.wake()
+        assert poll_until(lambda: agent.typed == ["held"], timeout=10.0, poll_interval=0.02)
+    finally:
+        outbox.close()

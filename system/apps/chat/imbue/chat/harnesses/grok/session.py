@@ -157,6 +157,7 @@ class GrokHarnessSession(FileHarnessSession):
             outbox.bind(
                 deliver=self._deps.send_to_harness,
                 read_lifecycle_state=self._deps.read_lifecycle_state,
+                is_tracked=self._deps.is_tracked,
                 publish=self._deps.on_queue_snapshot,
                 notify_changed=self._deps.notify_agents_changed,
             )
