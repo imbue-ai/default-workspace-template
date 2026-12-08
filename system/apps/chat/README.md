@@ -1494,6 +1494,12 @@ removing the pinned account clears the pin. Pressing
 another account in a chat's provider menu switches the chat to it (through the dialog, or at
 once for a chat with nothing to hand over -- see the switch above).
 
+A sign-in in flight ends, its CLI with it, when the chooser closes, when its
+page goes away (the page sends the abandonment on `pagehide`, as a keepalive
+request), and otherwise at its method's deadline (`flow_deadline_s` in
+`harnesses/lanes.py`), so a page that dies without a `pagehide` leaves its CLI
+running until then.
+
 Removing (signing out of) an account deletes its credential files and its index
 row; its chats keep running, since their harness already holds the credential,
 but take no more of the user's messages. The message route and the intake answer

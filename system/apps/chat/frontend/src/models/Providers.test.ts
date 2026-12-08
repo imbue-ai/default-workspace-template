@@ -279,6 +279,44 @@ describe("startFlow", () => {
   });
 });
 
+describe("a sign-in on a page that goes away", () => {
+  const keepaliveFetch = vi.fn(() => Promise.resolve());
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mockRequest.mockReset();
+    keepaliveFetch.mockClear();
+    vi.stubGlobal("fetch", keepaliveFetch);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("is abandoned by a request that leaves with the page, and polled no more", async () => {
+    mockRequest.mockResolvedValueOnce({
+      flow_id: "flow-grok",
+      shape: "url_then_wait",
+      url: "https://cursor.com/loginDeepControl",
+      code: null,
+      relay_url: null,
+    });
+    await startFlow("grok", "cursor");
+    mockRequest.mockClear();
+
+    window.dispatchEvent(new Event("pagehide"));
+    vi.advanceTimersByTime(10_000);
+
+    expect(keepaliveFetch).toHaveBeenCalledExactlyOnceWith("/api/accounts/flow/flow-grok", {
+      method: "DELETE",
+      keepalive: true,
+    });
+    expect(getFlow()).toBeNull();
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+});
+
 describe("the provider chooser's hooks", () => {
   // A seeded chat's first send waits on the chooser: the sign-in hook launches it, the
   // dismissal hook puts the message back. Which one runs decides whether the message is sent

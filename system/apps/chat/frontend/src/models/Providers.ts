@@ -307,6 +307,9 @@ export function getFlow(): (FlowStart & { status: FlowStatus }) | null {
 /** Bumped by every `startFlow`, so a response that has been superseded can tell. */
 let startGeneration = 0;
 
+/** Whether this page abandons its live flow as it goes away. */
+let isAbortedOnPageHide = false;
+
 /**
  * Start a sign-in. Pass `accountId` to re-authenticate INTO an existing folder, which is
  * what lets every chat already bound to it recover rather than being orphaned. Whether the
@@ -319,6 +322,12 @@ export async function startFlow(laneId: string, methodId: string, accountId?: st
   // Every poll then 404s and the modal says the sign-in was replaced, while a live flow exists.
   startGeneration += 1;
   const attempt = startGeneration;
+  // A page that goes away mid-sign-in takes the flow with it: nothing would poll or finish it, and its CLI would wait
+  // out the server's deadline.
+  if (!isAbortedOnPageHide) {
+    window.addEventListener("pagehide", abortFlow);
+    isAbortedOnPageHide = true;
+  }
   // Clear stale sign-in state on client before server replaces it.
   releaseFlow();
   m.redraw();
@@ -428,13 +437,14 @@ function stopPolling(): void {
   }
 }
 
-/** Abandon the live flow. The server terminates the CLI and removes the folder. */
+/** Abandon the live flow. The server terminates the CLI and removes the folder. A keepalive request, so it still
+ *  leaves a page that is going away. */
 export function abortFlow(): void {
   stopPolling();
   if (flow !== null) {
     const id = flow.flow_id;
     releaseFlow();
-    m.request({ method: "DELETE", url: apiUrl(`/api/accounts/flow/${id}`) }).catch(() => undefined);
+    fetch(apiUrl(`/api/accounts/flow/${id}`), { method: "DELETE", keepalive: true }).catch(() => undefined);
   }
 }
 
