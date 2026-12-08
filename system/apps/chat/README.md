@@ -999,9 +999,9 @@ until its item is done:
 
 `build_app` is also held back while a build may be under way, which is while
 `app_build_started` was last set within the past hour. The onboarding checklist app
-(`system/apps/onboarding_checklist`) shows the same items, the tour first, from the same library. A click
-on its `new_chat` entry reaches the same coach mark from outside the chat: the checklist sends
-`onboarding:show-new-chat-pointer` through the shell, which posts it to
+(`system/apps/onboarding_checklist`) shows the same items, the tour first, from the same
+library. A click on its `new_chat` entry reaches the same coach mark from outside the chat: the
+checklist sends `onboarding:show-new-chat-pointer` through the shell, which posts it to
 `POST /api/show-new-chat-pointer` (`new_chat_pointer.py`), and the chat app has the shell bring
 the chat root forward at `/?open=new-chat-pointer`, which the root reads as an ask to draw the
 mark at its New chat button and drops from the path it reports, keeping the chat it shows.
@@ -1040,12 +1040,11 @@ offered here at all, which is when any of these holds: the requester is not the 
 owner (`X-Imbue-Identity`; a request with no header is the owner's); new-chat suggestions are
 switched off; the workspace's first conversation is still following its tree
 (`AgentManager.is_first_conversation_pending`, below); or `chat_id` names the first-run chat
-while its tree's step is not `done`. The gate waits on the first conversation rather than on
-the tour, since the tour no longer runs by itself in most workspaces: the shell puts the
-onboarding checklist up on the agent's first work instead, and the strip offers the same
-things to try once the scripted start is over. `chat_id` may be left out or name a chat the app does not know yet,
-and then no tree holds anything back. The route answers every suggestion that is offered and
-leaves it to the page to drop the ones it cannot carry out and to decide how many to draw.
+while its tree's step is not `done`. The gate is the first conversation because that is when
+the shell puts the onboarding checklist up, which offers the same things to try. `chat_id` may
+be left out or name a chat the app does not know yet, and then no tree holds anything back.
+The route answers every suggestion that is offered and leaves it to the page to drop the ones
+it cannot carry out and to decide how many to draw.
 
 The page draws them as one strip (`frontend/src/models/NewChatSuggestions.ts`,
 `views/NewChatStrip.ts`), named "Things to try" to a screen reader. It is there on a chat
@@ -1142,13 +1141,14 @@ avatar's status is prompt only for a harness that reports its activity to mngr.
 
 The shell shows nothing by itself on the agent's work (neither the onboarding checklist nor
 its tour) while a new workspace's first conversation is still following its tree
-(`first_run_tree.py`), so nothing comes up on top of the scripted first replies. The chat app holds the one fact (`AgentManager.is_first_conversation_pending`): true
-exactly while a chat it lists is a first-run chat whose step is not `done`, by the same reading
-of the step as everywhere else (a chat with no step file is at `start` until its first agent
-joins it). A workspace with no first-run chat, or one whose first-run chat was deleted, has
-none. Every `chats_updated` push carries it as `is_first_conversation_pending`, so a page learns
-it as it connects, and the message that moves the tree to `done` pushes the chat list at once
-rather than leaving the news to the next change of a chat.
+(`first_run_tree.py`), so nothing comes up on top of the scripted first replies. The chat app
+holds the one fact (`AgentManager.is_first_conversation_pending`): true exactly while a chat it
+lists is a first-run chat whose step is not `done`, by the same reading of the step as
+everywhere else (a chat with no step file is at `start` until its first agent joins it). A
+workspace with no first-run chat, or one whose first-run chat was deleted, has none. Every
+`chats_updated` push carries it as `is_first_conversation_pending`, so a page learns it as it
+connects, and the message that moves the tree to `done` pushes the chat list at once rather
+than leaving the news to the next change of a chat.
 
 The tree file also records whether the message that ended it was the first pick "See what
 Studio can do", clicked or typed (`FirstRunTree.is_tour_asked`), and every `chats_updated`

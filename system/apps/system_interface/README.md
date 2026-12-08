@@ -218,11 +218,11 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
 - A minimal window's height fitted to its page (`shell:content-height
   {height}`, the page's content height in CSS pixels): the shell resizes a
   minimal-chrome window that is normal and shown on the active desktop, in
-  the desktop layout, so its content area is that tall, keeping its bottom edge and clamped between
-  the minimal minimum height and the desktop's, and remembers the
-  height so a later placement of the window is fitted too. A page in any
-  other window, or a message whose height is not a positive number, changes
-  nothing.
+  the desktop layout, so its content area is that tall, keeping its bottom
+  edge and clamped between the minimal minimum height and the desktop's, and
+  remembers the height so a later placement of the window is fitted too. A
+  page in any other window, or a message whose height is not a positive
+  number, changes nothing.
 - A coach card for a page that asks (`shell:show-coach-card`, with exactly one
   place): the page's words (a paragraph per blank line, bold between a pair
   of `**`) and a Got it button, under the control of the Imbue

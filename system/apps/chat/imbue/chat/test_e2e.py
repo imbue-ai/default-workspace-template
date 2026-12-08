@@ -4603,8 +4603,8 @@ def test_the_checklists_tour_item_starts_the_tour_and_is_checked_as_the_tour_end
         expect(card).to_have_attribute("data-tour-card", "intro", timeout=10000)
 
 
-# Flaky: in CI the tour's first card once never appeared within 10 s of the first-run tree ending, with the cause not
-# yet found (MIND-835); the same code passed every local run. The test now waits for the checklist the same way.
+# Flaky: in CI what the shell brings up as the first-run tree ends once never appeared within 10 s, with the cause not
+# yet found (MIND-835); the same code passed every local run.
 @pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
