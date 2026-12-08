@@ -116,8 +116,9 @@ CHAT_APP_FALLBACK_URL = "http://127.0.0.1:8010"
 # (and the frontend's copy); a test in the chat app pins the two equal.
 BROWSER_FLEET_TAG = "use-browser"
 
-# The header the proxy that admitted a request vouches for its sender in (``imbue.app_sdk.identity``). A send
-# that passes it on is said by that person; one without it is the owner's.
+# The header the proxy that admitted a request vouches for its sender in; mirrors ``imbue.app_sdk.identity``'s, and
+# ``system/test_identity_header_contract.py`` pins the two equal. A send that passes it on is said by that person;
+# one without it is the owner's.
 IDENTITY_HEADER = "X-Imbue-Identity"
 
 # ``mngr message``'s exit codes (``imbue/mngr/cli/exit_codes.py``).
