@@ -175,8 +175,19 @@ Chromium ignores the page's viewport tag and does not draw what a phone
 does), and check:
 
 - The page carries `<meta name="viewport" content="width=device-width,
-  initial-scale=1">`, without which a phone draws the desktop layout shrunk
-  to fit.
+  initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">`.
+  Without the first two a phone draws the desktop layout shrunk to fit; the
+  last two decide the safe-area insets and what the keyboard does
+  (`.agents/shared/references/phone-layout.md`).
+- A root that fills the screen is `100svh` (`h-svh`), never `100vh`,
+  `100dvh`, `100lvh`, `h-screen` or `h-dvh`, which leave the bottom of the
+  page off screen on Android. Grep for them: the browser here shows every
+  unit at the same height, so a screenshot cannot catch it
+  (`phone-layout.md`).
+- An element with a long-press action of its own carries `user-select: none`,
+  and text people read or copy does not. Its menu opens from a hold timer
+  started on `pointerdown`, not from `contextmenu`, which iOS Safari never
+  fires on a long press (`phone-layout.md`, "Long press").
 - Nothing scrolls sideways at 393 wide
   (`document.documentElement.scrollWidth <= 393`; not `window.innerWidth`,
   which an emulated phone widens to fit a page that overflows): a wide table
