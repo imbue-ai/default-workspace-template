@@ -5,10 +5,14 @@
  *
  * Only the first-run chat's opening docks, while nobody has spoken in it: every other set of suggestions, the
  * first-run chat's later ones included, floats over the end of the transcript (``views/SuggestionLayer.ts``).
+ *
+ * The opening waits while the first run's provider page still covers the chat, so it rises once the welcome's
+ * question is on screen, and while anything else holds it back (``holdOpening``).
  */
 
 import { isFirstRunChat } from "../models/Chats";
 import { isOpeningHeld, pressOpeningKey } from "../models/FirstRunOpening";
+import { isFirstRunProviderStepPending } from "../models/Providers";
 import { getNextStepSuggestions } from "../models/Suggestions";
 import type { Suggestion } from "../models/Suggestions";
 import { hasUserMessage } from "./last-reply";
@@ -20,10 +24,15 @@ export function isOpeningDocked(chatId: string): boolean {
   return isFirstRunChat(chatId) && hasUserMessage(chatId) === false;
 }
 
+/** Whether the chat's opening waits to be offered: the provider page is still up, or something holds it back. */
+export function isOpeningWaiting(chatId: string): boolean {
+  return isFirstRunProviderStepPending() || isOpeningHeld(chatId);
+}
+
 /** The opening's suggestions while they are offered, as the chat's next-step set adopted on this draw; null while
- *  there is none, or while something holds the opening back. */
+ *  there is none, or while the opening waits. */
 export function openingSuggestions(chatId: string): readonly Suggestion[] | null {
-  if (!isOpeningDocked(chatId) || isOpeningHeld(chatId)) return null;
+  if (!isOpeningDocked(chatId) || isOpeningWaiting(chatId)) return null;
   return getNextStepSuggestions(chatId)?.set.suggestions ?? null;
 }
 

@@ -800,6 +800,10 @@ describe("MessageInput on the first-run chat's opening", () => {
     release();
     expect(placeholder()).toBe("Or something else...");
 
+    mocks.isFirstRunProviderStepPending = true;
+    expect(placeholder()).toBe("Type a message...");
+    mocks.isFirstRunProviderStepPending = false;
+
     mocks.hasUserMessage = true;
     expect(placeholder()).toBe("Type a message...");
     mocks.hasUserMessage = false;

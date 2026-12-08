@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   provisional: undefined as unknown,
   isRoom: false,
   isFirstRun: false,
+  isProviderStepPending: false,
   events: [] as unknown[],
   isTranscriptLoaded: true,
   submitSuggestion: vi.fn(),
@@ -34,6 +35,10 @@ vi.mock("../models/Response", async (importOriginal) => ({
   hasMoreAfter: () => false,
   hasMoreBefore: () => false,
   isTranscriptLoaded: () => mocks.isTranscriptLoaded,
+}));
+vi.mock("../models/Providers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../models/Providers")>()),
+  isFirstRunProviderStepPending: () => mocks.isProviderStepPending,
 }));
 vi.mock("../shell", () => ({
   opensWorkspaceSettings: () => mocks.opensWorkspaceSettings,
@@ -226,6 +231,7 @@ beforeEach(() => {
   document.body.appendChild(root);
   mocks.isRoom = false;
   mocks.isFirstRun = false;
+  mocks.isProviderStepPending = false;
   mocks.isTranscriptLoaded = true;
   mocks.opensWorkspaceSettings = false;
   mocks.showsCoachMarks = true;
@@ -798,6 +804,23 @@ describe("the first-run chat's opening", () => {
     expect(mocks.focusComposer).not.toHaveBeenCalled();
 
     release();
+    drawPage();
+
+    expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
+    expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(true);
+    expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits behind the first run's provider page, and rises in once the page is left", async () => {
+    opening();
+    mocks.isProviderStepPending = true;
+    await drawPageAndSettle();
+
+    expect(docked()).toBeNull();
+    expect(root.querySelector("footer .suggestion-line")?.textContent).toBe("");
+    expect(mocks.focusComposer).not.toHaveBeenCalled();
+
+    mocks.isProviderStepPending = false;
     drawPage();
 
     expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);

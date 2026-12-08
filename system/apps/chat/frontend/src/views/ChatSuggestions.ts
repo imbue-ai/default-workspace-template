@@ -11,7 +11,7 @@
  *
  * The first-run chat's opening is the exception (``views/first-run-opening.ts``): its pills are docked in this
  * column in place of the line, with no line and no link, and nothing of them floats over the transcript
- * (``views/OpeningSuggestions.ts``). While something holds the opening back the column keeps the empty line.
+ * (``views/OpeningSuggestions.ts``). While the opening waits the column keeps the empty line.
  *
  * The two strips are never there together: a chat nobody has spoken in has no reply to suggest answers to, and
  * the first-run chat, whose first strip is its tree's, is offered no new-chat suggestions. Should both ever be,
@@ -23,11 +23,11 @@ import m from "mithril";
 import { faceGutterInset } from "./participant-picture";
 import { ensureChatSettings, isSuggestionSwitchOn } from "../models/ChatSettings";
 import { isRoomChat } from "../models/Chats";
-import { isOpeningHeld } from "../models/FirstRunOpening";
 import { isViewerOwner } from "../models/Participants";
 import { SUGGESTION_SWITCHES } from "../models/Suggestions";
 import type { SuggestionPlacement } from "../models/Suggestions";
 import { newChatStrip } from "./NewChatStrip";
+import { isOpeningWaiting } from "./first-run-opening";
 import { followNextStepSuggestions, isNextStepSwitchedOff, nextStepStrip } from "./NextStepSuggestions";
 import { OpeningSuggestions } from "./OpeningSuggestions";
 import { makeSuggestionSwitchLink } from "./suggestion-placement";
@@ -97,7 +97,7 @@ export function ChatSuggestions(): m.Component<{ chatId: string; isGutterHeld?: 
         const strip = strips[placement];
         if (strip !== null && strip.isDocked) {
           children.push(
-            isOpeningHeld(chatId)
+            isOpeningWaiting(chatId)
               ? m.fragment({ key: `${placement}:empty` }, [emptyNextStepLine()])
               : m(OpeningSuggestions, { key: `${placement}:opening:${strip.setKey}`, chatId, strip }),
           );
