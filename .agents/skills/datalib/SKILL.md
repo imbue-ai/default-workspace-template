@@ -89,21 +89,22 @@ bash /home/user/workspace/.agents/skills/datalib/scripts/install_datalib.sh
 mkdir -p "$DATA_ROOT"
 ```
 
-Below is everything copying a supported source takes, except the source's
-summary (step 1), the one page to read per source. Don't print `datalib-step
-help`, `help agent`, `help raw-stores` or a whole `help <type>` page for it.
+Below is everything copying a supported source takes. What differs by source
+is in parts of its help page, printed alone by `datalib-step help <type>
+<part>`: print the part a step names, not `datalib-step help`, `help agent`,
+`help raw-stores` or the whole `help <type>`.
 
 ### Copying a source
 
-1. **Check what is already there, then read the source's summary.** If
-   `$DATALIB_CONFIG` already has a `[[groups]]` entry with the source's `type`,
-   the source is set up: query it first and go to step 3 to refresh it.
-   Otherwise read the summary (`--way` keeps one way in, for a type reached
-   several ways, such as `email` by `gmail`, `jmap` or `mbox`):
+1. **Check what is already there, then read how the source is set up and
+   what it leaves out.** If `$DATALIB_CONFIG` already has a `[[groups]]` entry
+   with the source's `type`, the source is set up: query it first and go to
+   step 3 to refresh it. Otherwise:
 
    ```bash
-   uv run --no-sync .agents/skills/datalib/python/datalib_skill/source_help.py linear
-   uv run --no-sync .agents/skills/datalib/python/datalib_skill/source_help.py email --way gmail
+   datalib-step help linear setup         # what it copies, sign-in, least config
+   datalib-step help linear limitations   # what it leaves out by default, and why
+   datalib-step help email gmail setup    # one of a type's several ways in
    ```
 
 2. **Add it, and check it.** Name the method (`--method gmail`) when the type
@@ -118,7 +119,7 @@ help`, `help agent`, `help raw-stores` or a whole `help <type>` page for it.
    ```
 
    The appended stanza is the source's default scope. **Size the copy to what
-   the user wants kept, not to the question**: when the summary's limitations
+   the user wants kept, not to the question**: when the source's limitations
    say the default is narrower or wider than that (Slack: only the channels
    the account is in; Gmail: the whole mailbox unless `since` is set), set the option under the
    source's `[steps.params.<method>]` in `$DATALIB_CONFIG`, then run `check`
@@ -159,13 +160,13 @@ help`, `help agent`, `help raw-stores` or a whole `help <type>` page for it.
      work a run saw waiting and did not get to;
    - the store's problems:
      `SELECT severity, reason, scope_key, sample FROM problems WHERE severity IN ('error', 'warning')`;
-   - the source's own check, under "Is the copy complete?" in its summary.
+   - the source's own check: `datalib-step help <type> check` prints it.
 
    A request that ended `failed`, or a check that is not empty, means sync
    again. A failed sync keeps what it fetched, and the next one carries on.
 
 5. **Say what the copy covers** in your first answer from it, from the
-   summary's limitations, or ask before the first sync when that would change
+   source's limitations, or ask before the first sync when that would change
    the answer.
 
 ### Reading the copy
@@ -187,8 +188,9 @@ datalib-doltlite -readonly -json "$S" \
   `payload ->> '$.field'` and SQLite's other JSON functions.
 - Fields that change on every read without the record changing (Linear's
   `updatedAt`, sort orders) are not in `payload` but in
-  `<table>_bookkeeping.volatile_payload`; the summary's "Reading the copy"
-  says which, and how the source's records refer to each other.
+  `<table>_bookkeeping.volatile_payload`. `datalib-step help <type> reading`
+  says which, which id is which, and how records refer to each other; `help
+  <type> tables` lists every table's columns.
 - A program runs `datalib-doltlite -readonly -json` as a subprocess and parses
   its output, or, in Python, uses `imbue-datalib-reader` at the version
   `datalib-pipeline --version` prints (`help raw-stores` § "Opening a store").
@@ -264,7 +266,7 @@ message carries its run id.
 They print from the installed binary: `datalib-step help` (the index), `help
 agent` (the agent guide: the HTTP API, logs, troubleshooting), `help
 raw-stores` (every source's tables, the blob store, Python), `help <type>`
-(one source's whole page). The install script also saved the agent guide as
+(one source's whole page, of which `help <type> <part>` prints one part). The install script also saved the agent guide as
 `/home/user/.local/share/datalib/v0.60.0/docs/agent_user.md`, with
 `user/getting_your_data.md` and `user/config_examples/all_sources.toml` beside
 it; its other links resolve against
@@ -292,7 +294,7 @@ the method as a params table: `[steps.params.api]` for a service, or
 latchkey gateway: **Slack** (`type = "slack"`), **Linear** (`linear`),
 **GitHub** (`github`), **Notion** (`notion`), and **email** (`email` -- a
 Google Takeout `.mbox` on disk, Gmail over Google's API, or a JMAP server).
-What each of them mirrors and how is in its summary (`source_help.py <type>`).
+What each of them mirrors and how is in `datalib-step help <type> setup`.
 
 Cloudflare-walled web sources -- `claude` over claude.ai's `api` method,
 and `chatgpt` -- also work, given a recent Imbue Studio app. Two things have
