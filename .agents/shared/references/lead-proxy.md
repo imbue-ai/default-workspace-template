@@ -219,10 +219,10 @@ On `type: status`:
 
 - `name: done` -- read its `Undeclared couplings:` and `Flaky tests:` lines
   (and, for an app's crystallize pass, its `Phone:` and `Sharing:` lines)
-  from its body. If it lists
-  `Undeclared couplings:`, they are built-in defects (a built-in suite
-  observes a path nothing declares, so the test selector missed it): add them
-  to the pass's single report per `report-built-in-issues.md`. If it lists
+  from its body. If it lists `Undeclared couplings:`, they are built-in
+  defects (a built-in suite observes a path nothing declares, so the test
+  selector missed it): add them to the pass's single report per
+  `report-built-in-issues.md`. If it lists
   `Flaky tests:`, the worker left them unfixed: a test of a built-in suite is
   a built-in defect and goes in that same report; a test of a creation the
   workspace built goes in a regular ticket (`tk create`), so it is fixed later

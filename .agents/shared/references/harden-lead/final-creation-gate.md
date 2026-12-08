@@ -26,5 +26,5 @@ your workspace updated, or by the chat you took the pass over from.
   `reports/consumed/` in the runtime dir.
 - **It has no `User will notice:`, `Decisions made:` or `Retention:` line.**
   Work them out yourself from the gate's body and the branch's diff (`git diff
-  HEAD...<the worker's branch>`) before you merge, and handle them as if the worker
-  had written them.
+  HEAD...<the worker's branch>`) before you merge, and handle them as if the
+  worker had written them.

@@ -83,9 +83,8 @@ At each gate or terminal status:
    which case it asks you to catch up and report again (your flow's catch-up
    section), or its reply asks for a change before it can apply your work, in
    which case you make it and report again. Only gates and terminal statuses
-   stop your turn: the
-   milestone reports below are non-blocking, and you keep working straight
-   through one.
+   stop your turn: the milestone reports below are non-blocking, and you keep
+   working straight through one.
 
 The delivery is the ready signal -- it only happens once you are finished
 writing. Do not report a partial.
