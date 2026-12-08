@@ -49,7 +49,7 @@ export function wornThemeId(doc: Document = document): string {
 function jumpTo(id: string): (event: MouseEvent) => void {
   return (event) => {
     event.preventDefault();
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById(id)?.scrollIntoView({ behavior: "instant", block: "start" });
   };
 }
 

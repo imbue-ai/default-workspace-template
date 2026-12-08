@@ -21,7 +21,7 @@ export interface StyleGuidePageAttrs {
 const SCROLL_ID = "catalog-scroll";
 
 function scrollTo(id: string): void {
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  document.getElementById(id)?.scrollIntoView({ behavior: "instant", block: "start" });
 }
 
 /** A contents entry: its own type and resting text colour, and when it is the current one, the selected fill with
