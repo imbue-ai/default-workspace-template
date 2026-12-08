@@ -3800,7 +3800,7 @@ def test_the_phone_header_kebab_renames_the_chat_on_screen(e2e_server: RunningWo
     page.locator("[data-chat-header-menu]").click()
     menu = page.locator(".chat-header-menu")
     expect(menu.locator("[data-menu-row]")).to_have_text(
-        ["Rename", "Delete chat", "Copy reference", "Explain...", "Modify..."]
+        ["Rename", "Restart chat", "Delete chat", "Copy reference", "Explain...", "Modify..."]
     )
     menu.locator('[data-menu-row="rename"]').click()
     field = page.locator(".chat-header .chat-rail-rename-input")
@@ -3952,7 +3952,9 @@ def test_a_drawer_row_kebab_stops_that_chat(tmp_path: Path, page: Page) -> None:
         page.locator("[data-chat-header-list]").click()
         page.locator(f'[data-chat-row-menu="{_SECOND_AGENT_ID}"]').click()
         menu = page.locator(".chat-rail-menu")
-        expect(menu.locator("[data-menu-row]")).to_have_text(["Rename", "Make main chat", "Stop chat", "Delete chat"])
+        expect(menu.locator("[data-menu-row]")).to_have_text(
+            ["Rename", "Make main chat", "Restart chat", "Stop chat", "Delete chat"]
+        )
 
         with page.expect_response(
             lambda response: response.request.method == "POST" and "/stop" in response.url

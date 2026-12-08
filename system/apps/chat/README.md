@@ -19,7 +19,7 @@ observe`, its own supervised service) writes, and serves:
 
 - `GET /`: the chat root, the built `root.html`: the chat list down the left
   (`frontend/src/root/`, grouped by the chat that started each helper and
-  ordered by recency under the main chat, with rename, make main, stop and restart, and delete) beside an inner
+  ordered by recency under the main chat, with rename, make main, restart, stop, and delete) beside an inner
   frame of the selected chat's page. The selection is the `chat` query parameter,
   so the root's path is `/?chat=<chat-id>`, which it reports to the shell with the
   chat's title. Loading the page sends and writes nothing. With nothing selected
@@ -755,7 +755,15 @@ rename as the name its first agent will be created with (a seeded one keeps it o
 while its create runs. It never sleeps: whenever a chat-list push finds its agent stopped (a stop
 from elsewhere, a routine, the memory guard shedding it), the app starts it again with
 `mngr start --no-resume`, trying again no sooner than a minute after a start that did not
-take, and its menu offers no stop or restart.
+take, and its menu offers no stop.
+
+Every chat whose agent is running, the main chat included, has "Restart chat" in its menu (the
+list's, and the header's where the list is a drawer). It is `POST /api/chats/<chat-id>/interrupt`
+with `keep_queue`, so the agent's process restarts in place, whatever it was in the middle of
+stops, and the messages queued for it are sent again once it is back; a chat that is working is
+restarted only after the user confirms. That is how a chat picks up what agents read only as they
+start, such as the workspace's cloud connections. A stopped chat keeps its own "Restart chat", which
+starts it, and a room has no agent to restart.
 
 A chat that starts with no message sends nothing and waits for the user's
 first one. Fast mode is a per-chat setting with three modes
