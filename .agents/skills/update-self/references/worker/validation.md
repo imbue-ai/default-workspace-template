@@ -60,10 +60,6 @@ prints one JSON line whose `result` says what happened.
 from before records runs from a hand-written program file the template no
 longer maintains, so converting it is part of the update, never a follow-up.
 
-First build the frontends in your worktree: `cd system && npm ci && npm run
-build`. An app's own tests can read the shell's built bundle, and `verify`
-(item 4) fails every such app without it.
-
 1. List the apps that have no record:
 
    ```bash
@@ -85,10 +81,12 @@ build`. An app's own tests can read the shell's built bundle, and `verify`
 4. For each app `migrate` converted or `regenerate` listed a file of (and for
    no other), `uv run --no-sync app-install verify <name> --template
    <target>`, with the version this update brings in
-   (`minds-v<major>.<minor>.<patch>`). It runs the app's own checks and, on
-   `verified`, writes that version to the app's record and commits it.
-   `tests_failed` wrote nothing, and its `detail` ends with the failing
-   tests.
+   (`minds-v<major>.<minor>.<patch>`). Before the first one, build the
+   frontends in your worktree (`cd system && npm ci && npm run build`): an
+   app's own tests can read the shell's built bundle, and fail without it.
+   `verify` runs the app's own checks and, on `verified`, writes that
+   version to the app's record and commits it. `tests_failed` wrote
+   nothing, and its `detail` ends with the failing tests.
 
 An app these commits changed gets the suites below and its isolated boot as
 any converted package does.
