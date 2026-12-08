@@ -479,6 +479,8 @@ def _repoll_assignment(stack: ShareStack) -> None:
     _log(f"Relay assignment changed; converging tunnels to {sorted(refreshed.endpoint_by_relay_id)}")
     previous_assignment = stack.assignment
     stack.assignment = refreshed
+    # The last verdict was about the old pins and relays.
+    stack.last_relay_verification = None
     _converge_frpc_processes(stack, previous_assignment)
 
 

@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import time
 from datetime import datetime
@@ -12,6 +13,7 @@ from share_gateway.assignment import RelayAssignment
 from share_gateway.assignment import write_cached_assignment
 from share_gateway.materials import ASSIGNMENT_CACHE_PATH
 from share_gateway.materials import GATEWAY_STATUS_FILE
+from share_gateway.materials import STATE_DIR
 from share_gateway.materials import ShareMaterials
 from share_gateway.materials import TLS_CERT_FILE
 from share_gateway.retry_state import ProvisioningRetryState
@@ -20,6 +22,7 @@ from share_gateway.runner import STATUS_HEARTBEAT_INTERVAL
 from share_gateway.runner import ShareStack
 from share_gateway.runner import _heartbeat_gateway_status
 from share_gateway.runner import _is_status_heartbeat_due
+from share_gateway.runner import _stop_stack
 from share_gateway.runner import _tick_running_stack
 from share_gateway.runner import _try_setup_inotify
 from share_gateway.runner import _try_start_stack
@@ -120,6 +123,44 @@ def test_a_relay_presenting_another_certificate_is_reported_until_it_presents_th
         stack.assignment = _stack_tunneling_to(relay_port, relay_cert).assignment
         stack.last_relay_verification = None
         _verify_relays_if_due(stack)
+    status = json.loads(GATEWAY_STATUS_FILE.read_text())
+    assert status["is_support_needed"] is False
+    assert status["last_error"] == ""
+
+
+def test_a_relay_re_pinned_by_the_connector_is_verified_again_on_the_tick_that_adopts_the_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    # Stands in for frpc, which the adopted pin restarts.
+    fake_bin_dir = tmp_path / "bin"
+    fake_bin_dir.mkdir()
+    fake_frpc = fake_bin_dir / "frpc"
+    fake_frpc.write_text("#!/bin/sh\nexec sleep 60\n")
+    fake_frpc.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake_bin_dir}{os.pathsep}{os.environ['PATH']}")
+    STATE_DIR.mkdir(parents=True)
+    stale_pin, _ = self_signed_ip_certificate("127.0.0.1")
+    presented_cert, presented_key = self_signed_ip_certificate("127.0.0.1")
+
+    with serve_tls(presented_cert, presented_key) as relay_port:
+        re_pinned = {
+            "relay_endpoints": [
+                {"relay_id": "relay-1", "endpoint": f"127.0.0.1:{relay_port}", "tls_cert_pem": presented_cert}
+            ],
+            "poll_seconds": 60,
+        }
+        with serve_json(re_pinned) as connector_url:
+            stack = _stack_tunneling_to(relay_port, stale_pin, connector_url=connector_url)
+            _verify_relays_if_due(stack)
+            assert json.loads(GATEWAY_STATUS_FILE.read_text())["is_support_needed"] is True
+            stack.last_caddyfile_text = stack.render_current_caddyfile()
+            stack.last_assignment_fetch = time.monotonic() - stack.assignment.poll_seconds
+            try:
+                assert _tick_running_stack(stack) is stack
+            finally:
+                _stop_stack(stack)
+
     status = json.loads(GATEWAY_STATUS_FILE.read_text())
     assert status["is_support_needed"] is False
     assert status["last_error"] == ""
