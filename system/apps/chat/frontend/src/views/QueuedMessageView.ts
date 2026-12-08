@@ -156,7 +156,6 @@ function renderQueuedBubble(queued: QueuedMessage, isInGroup: boolean, run: Pend
  * snapshot -- it is never held or reconstructed on the frontend.
  */
 export function renderQueuedMessages(chatId: string, run: PendingBubbleRun = closedPendingRun()): m.Vnode[] {
-  // A request's verdict is never a bubble: once delivered, the transcript writes it onto its request's card.
   const queued = getQueuedMessagesForChat(chatId).filter((message) => !isRequestResolutionMessage(message));
   if (queued.length === 0) {
     return [];
