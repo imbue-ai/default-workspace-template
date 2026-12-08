@@ -42,3 +42,13 @@ each to it: a `Shell` call of `echo failing-output; exit 3`, and an HTTP 401 ans
 
 The files are as mngr wrote them, except that every path on the recording machine was replaced with one
 under `/scratch/`.
+
+## Sign-in screens
+
+`sign_in_screens.json` holds what `grok login` printed on Grok Build 2.0.13, run in a container from the workspace
+image with a scratch home and no browser, and stopped before any sign-in was approved: `login` with
+`GROK_SIGN_IN_CHOOSER=false` (`grok login --device-auth` printed the same page), and `login_server_unreachable` with
+the container's network off. The page's `challenge` and `uuid` are placeholders. With the menu not pinned off, grok
+first asked "Choose a sign-in method" (Cursor or Grok), and both rows led to a cursor.com page. Left alone, grok was
+still waiting on the page after 1000 seconds. No finished sign-in is recorded: that needs a page approved in a
+browser.

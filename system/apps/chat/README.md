@@ -351,9 +351,7 @@ reads "Denied by a workspace rule.", one a workspace guard refused reads
 gave no result for reads "Grok gave no result for this call.". A failed turn
 reads as an error message carrying grok's details: its `rate_limit` (a usage
 limit) as a rate-limit error, and its `authentication_failed` as a sign-in
-error. Grok is not a registered harness yet (`harnesses/registry.py`), so no
-chat reads through this: a grok agent made through mngr still reads as a
-Claude chat.
+error.
 
 Every `/events` read also carries `history_missing`: whether a segment read so
 far holds history that existed and is gone. For Claude that is a session the
@@ -419,7 +417,9 @@ armed switch's next message carries it out); a failed start or a model pick the
 agent cannot take leaves the chat in the `failed` phase, and the retry offers
 the accounts of the same harness and lane.
 `harnesses/binding.py`'s `REBIND_VERIFIED_HARNESSES` names the harnesses a chat
-may be rebound on; a same-lane target on any other harness is a handoff.
+may be rebound on; a same-lane target on any other harness is a handoff. Grok
+is not among them: mngr copies an account's consent answers into a grok agent
+only when it provisions one.
 
 The page drives both from the composer's provider menu: pressing an account on
 another harness opens the switch dialog ("Switch to Codex?"), which takes the
@@ -874,7 +874,7 @@ is kept replaces the stored file; an answer with no suggestions, a failed or tim
 a turn's end at which nothing is asked all remove it, so the file never holds the set of a
 reply the chat has moved past. A failed call is logged and not tried again for the same message. Each change to the
 file is pushed as `suggestions_updated`, and a page showing the chat reads the route again. A
-chat on a harness with no one-shot call (Pi, Antigravity, OpenCode) gets no generated sets.
+chat on a harness with no one-shot call (Pi, Antigravity, OpenCode, Grok) gets no generated sets.
 
 A strip's suggestions are drawn as pills in a list on the user's side of the transcript's column
 (`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, the group
@@ -1229,8 +1229,8 @@ user sends in it. A
 name the user or an agent chose is left alone. What has been tried is kept in
 `naming.json` in the chat's folder, so a restart neither renames a named chat
 nor retries past the limit. A harness with no `OneShotCompletion` (Pi,
-Antigravity, OpenCode) keeps the minted name, and a secondary chat names
-nothing.
+Antigravity, OpenCode, Grok) keeps the minted name, and a secondary chat
+names nothing.
 
 A name a person or an agent gives wins over the automatic one. While their
 rename runs, the chat no longer counts as wearing a placeholder name, so no
@@ -1271,8 +1271,8 @@ describes is not used here, since the sweep is the timer.
 
 Idle compaction applies to the harnesses mngr can compact: Claude, Codex and Pi
 (`supports_compaction` in `harnesses/registry.py`, shipped on `/api/harnesses`).
-Antigravity and OpenCode chats are never compacted or passed to the plugin, and
-their model menu has no Auto-compact row.
+Antigravity, OpenCode and Grok chats are never compacted or passed to the plugin,
+and their model menu has no Auto-compact row.
 
 **The Auto-compact setting.** Each chat is On or Off, chosen in the model menu's
 Auto-compact submenu, which ends with a "New chats start with" row whose On /
@@ -1567,6 +1567,22 @@ Which messages a sign-in error refused goes by timestamp, on both the page
 (`auth-recovery.ts`) and the chat app: claude can write the error into its
 transcript ahead of the message it refused.
 
+A Grok sign-in has no callback to relay. `grok login` runs with the account
+folder as grok's home and its credential file as `GROK_AUTH_PATH`, with grok's
+sign-in menu pinned off and the server's own `XAI_API_KEY`, `GROK_*` and
+`CURSOR_*` variables left out. It prints Cursor's sign-in page and asks Cursor
+whether the page was approved, so the chooser shows the page with nothing to
+type back (`url_then_wait`) and waits, and the page can be approved from any
+device. grok decides the outcome: its clean exit with its "Signed in" line
+succeeds (on a reworded line, `grok whoami` decides), and its "Sign-in failed"
+line is the failure shown. grok itself waits on the page for longer than the
+flow's own deadline, which ends an unapproved sign-in. A grok chat binds to its account by
+`GROK_AUTH_PATH=<account>/auth.json` in its env file, which every agent on the
+account shares; mngr copies the consent answers in the `config.toml` beside it
+into each agent it provisions. In a grok chat, `/login` and `/logout` open the
+provider chooser instead of being sent, since grok's own would sign every agent
+on the account in or out.
+
 A sign-in error only shows to someone looking at the chat, so the chat app also
 tells the Imbue Studio app's feed (`sign_in_notices.py`,
 `imbue_studio_notifications.py`). A chat's refusals form a run, from its first
@@ -1585,7 +1601,7 @@ create the Imbue Studio app's chats fall back to on a template whose script has 
 create mode -- through `.mngr/settings.local.toml`, mngr's
 git-ignored local config layer (`create_defaults.py`). The account store writes
 it on every index write and at boot: `[commands.create]` with the default
-account's harness as `type`, its binding (`env__extend` for claude, an
+account's harness as `type`, its binding (`env__extend` for claude and grok, an
 `extra_provision_command__extend` credential link over `$MNGR_AGENT_STATE_DIR`
 for codex, agy and pi) and the `account=<id>` label a re-auth restarts agents
 by (only the live ones; a stopped agent picks up the new credentials when it

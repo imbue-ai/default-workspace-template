@@ -207,8 +207,7 @@ class ScriptedGrokAgent:
 
     def deps(self) -> SessionDeps:
         return SessionDeps(
-            # No harness type names grok until the chat registers it; the session reads this only to report it.
-            harness=HarnessType.CLAUDE,
+            harness=HarnessType.GROK,
             state_dir=self.state_dir,
             model_state_path=self.state_dir / "model_state.json",
             send_to_harness=self._send,
