@@ -7,7 +7,7 @@ from imbue.chat.harnesses.grok.testing import read_fixture_records
 from imbue.chat.harnesses.grok.testing import step_record
 from imbue.chat.harnesses.grok.testing import tool_call
 
-# After every event of the recorded transcripts (2026-12-08): a process started now ran none of them.
+# Later than every event of the recorded transcripts.
 _STARTED_AFTER_THE_TRANSCRIPT: float = 1_900_000_000.0
 
 

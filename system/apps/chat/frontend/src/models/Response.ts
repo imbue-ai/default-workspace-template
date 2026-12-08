@@ -43,14 +43,13 @@ export interface ToolCall {
   action_verb?: string;
   action_target?: string;
   // The agent's OWN words for why it made this call, present only where the tool
-  // records them (claude's and grok's shell and delegation tools ask for a
-  // description; no other tool takes one). Never inferred, so an absent note means
-  // the chip says what the call did instead of why.
+  // records them. Never inferred, so an absent note means the chip says what the
+  // call did instead of why.
   action_note?: string;
-  // For a call that delegates to a sub-agent (claude's Agent, grok's Task), and no other: the
-  // description and subagent_type from the tool input, present as soon as the call appears so
-  // the rich card can render before the subagent session is linked. subagent_metadata (with the
-  // session_id for the click-through) is filled in once the linkage is resolved.
+  // For a call that delegates to a sub-agent, and no other: the description and subagent_type
+  // from the tool input, present as soon as the call appears so the rich card can render before
+  // the subagent session is linked. subagent_metadata (with the session_id for the click-through)
+  // is filled in once the linkage is resolved.
   description?: string;
   subagent_type?: string;
   subagent_metadata?: SubagentMetadata;

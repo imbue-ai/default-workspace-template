@@ -1,10 +1,9 @@
 """Read a grok agent's common transcript into UI events, and tail it for new ones.
 
-Built on the shared :class:`~imbue.chat.harnesses.transcript_store` scaffolding. The transcript is one
-append-only file that mngr writes, consumed incrementally by byte offset. Every
+The transcript is one append-only file that mngr writes, consumed incrementally by byte offset. Every
 top-level grok session's events share the main lane, in the order mngr wrote them, and each subagent
-session has a lane of its own, read through the subagent routes. :class:`GrokTranscriptLoader` is the
-read half, which an archived chat segment is read through; :class:`GrokSessionWatcher` adds the live half.
+session has a lane of its own. :class:`GrokTranscriptLoader` is the read half, which an archived chat
+segment is read through; :class:`GrokSessionWatcher` adds the live half.
 """
 
 from __future__ import annotations
@@ -52,8 +51,7 @@ class GrokTranscriptLoader(StoreBackedTranscriptLoader):
             size = self._path.stat().st_size
         except OSError:
             return
-        # The transcript is append-only; a shrink is a rewrite, re-read from the start (the store's id-based dedup
-        # drops the copies).
+        # A shrink is a rewrite: re-read from the start.
         if size < self._byte_offset:
             self._byte_offset = 0
             self._parser = GrokTranscriptParser()

@@ -2,9 +2,8 @@
 
 mngr's grok plugin writes one append-only file per agent, ``events/grok/common_transcript/events.jsonl``
 under the agent's state dir: a ``header`` line, then ``step`` and ``observation`` records in the order
-they were written (mngr_grok's README describes them). Grok Build 2.x's own session files hold no tool
-results, times or ids, so this file, which mngr builds from them and from grok's hooks, is what the chat
-reads.
+they were written. Grok Build 2.x's own session files hold no tool results, times or ids, so this file,
+which mngr builds from them and from grok's hooks, is what the chat reads.
 
     user step          -> ``user_message``
     system step        -> a notice; a compaction's step -> the "Context was compacted" status
@@ -51,7 +50,6 @@ from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
 
-# Matches the path mngr_grok's common_transcript.sh writes.
 TRANSCRIPT_RELATIVE_PATH: Final[Path] = Path("events") / "grok" / "common_transcript" / "events.jsonl"
 SOURCE: Final[str] = "grok/common_transcript"
 # The lane of every top-level session's events; a subagent session's lane is its session id.

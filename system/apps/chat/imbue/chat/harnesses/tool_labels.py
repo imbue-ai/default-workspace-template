@@ -12,9 +12,8 @@ Every tool call a parser emits carries:
   splitting a joined label back would have to guess where a multi-word verb like
   "loaded skill" ends.
 - ``action_note`` -- the agent's OWN words for why it made the call, when the tool
-  records them. Only claude's and grok's shell and delegation tools take one, so
-  this is absent far more often than not, and a missing note is rendered as
-  nothing rather than guessed at.
+  records them. Few tools take one, so this is absent far more often than not,
+  and a missing note is rendered as nothing rather than guessed at.
 
 They are computed HERE, in the harness's own parser, rather than in the frontend.
 The frontend renders whichever it needs and so has to know nothing about which
@@ -45,9 +44,7 @@ MAX_NOTE_LENGTH = 80
 
 GENERIC_CAPTION = "Running tool…"
 
-# The input key an agent states its reason in. Claude's Bash and Agent tools and
-# grok's Shell and Task tools use ``description``; no other harness's tools record
-# one at all.
+# The input key an agent states its reason in.
 NOTE_INPUT_KEY = "description"
 
 _MCP_PREFIX = "mcp__"
