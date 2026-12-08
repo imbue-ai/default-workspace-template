@@ -4,8 +4,8 @@ reports (``owners``), and the kinds of thing ``bin/workspace_memory.py`` lists:
 - stopped as asked: an idle chat or worker, an agent's code helpers (its language servers), an app, and a browser
   while no agent drives the Screen;
 - in use, since stopping interrupts work in progress: a chat or worker the chat app reports busy (mid-turn, or
-  waiting on a background task), a test run or code check, and a browser while an agent drives the Screen. So is
-  anything whose owner cannot be asked, since then nothing says it is idle;
+  waiting on a background task), a test run or code check, and a browser while an agent drives the Screen or the
+  Screen cannot be asked, since then nothing says no agent drives it;
 - never: the workspace's main chat (the chat app starts it again as soon as it stops), the services agent, and a
   room's reader.
 
