@@ -872,7 +872,7 @@ is kept replaces the stored file; an answer with no suggestions, a failed or tim
 a turn's end at which nothing is asked all remove it, so the file never holds the set of a
 reply the chat has moved past. A failed call is logged and not tried again for the same message. Each change to the
 file is pushed as `suggestions_updated`, and a page showing the chat reads the route again. A
-chat on a harness with no one-shot call (Pi, Antigravity, OpenCode) gets no generated sets.
+chat on a harness with no one-shot call (Pi, Antigravity, OpenCode, Grok) gets no generated sets.
 
 A strip's suggestions are drawn as pills in a list on the user's side of the transcript's column
 (`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, the group
@@ -1227,8 +1227,8 @@ user sends in it. A
 name the user or an agent chose is left alone. What has been tried is kept in
 `naming.json` in the chat's folder, so a restart neither renames a named chat
 nor retries past the limit. A harness with no `OneShotCompletion` (Pi,
-Antigravity, OpenCode) keeps the minted name, and a secondary chat names
-nothing.
+Antigravity, OpenCode, Grok) keeps the minted name, and a secondary chat
+names nothing.
 
 A name a person or an agent gives wins over the automatic one. While their
 rename runs, the chat no longer counts as wearing a placeholder name, so no
@@ -1269,8 +1269,8 @@ describes is not used here, since the sweep is the timer.
 
 Idle compaction applies to the harnesses mngr can compact: Claude, Codex and Pi
 (`supports_compaction` in `harnesses/registry.py`, shipped on `/api/harnesses`).
-Antigravity and OpenCode chats are never compacted or passed to the plugin, and
-their model menu has no Auto-compact row.
+Antigravity, OpenCode and Grok chats are never compacted or passed to the plugin,
+and their model menu has no Auto-compact row.
 
 **The Auto-compact setting.** Each chat is On or Off, chosen in the model menu's
 Auto-compact submenu, which ends with a "New chats start with" row whose On /
