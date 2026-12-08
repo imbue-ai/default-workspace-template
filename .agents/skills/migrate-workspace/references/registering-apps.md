@@ -106,8 +106,7 @@ that skill has the rest; one that was switched off takes
 `stop_when_no_windows = true`, as above. Its program file registers it
 without a manifest, so `migrate` never matches it: delete that file and `add`
 the app as above, with `--port <the port that file registered>`, so its
-address is kept. When that port is taken here, `add` it without `--port`
-and name the new port in your report.
+address is kept.
 
 ## When all are registered
 
