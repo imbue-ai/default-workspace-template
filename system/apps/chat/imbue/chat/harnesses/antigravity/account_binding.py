@@ -27,15 +27,14 @@ def get_agent_account_home(agent_state_dir: Path) -> Path:
     """The account folder the agent's OAuth token links to, or the agent's own home when it links to none.
 
     The link is what binding writes and a rebind repoints, so it names the account the agent runs as
-    now. An agent whose token is a copy rather than a link (one no account was ever bound to) is
-    its own account.
+    now. An agent whose token is missing or a copy rather than a link (agy's copy mode) is its own
+    account.
     """
     agent_home = get_agent_agy_home(agent_state_dir)
     token_path = get_antigravity_oauth_token_path(agent_home)
-    try:
-        target = Path(os.readlink(token_path))
-    except OSError:
+    if not token_path.is_symlink():
         return agent_home
+    target = Path(os.readlink(token_path))
     if not target.is_absolute():
         target = token_path.parent / target
     token_relative_parts = get_antigravity_oauth_token_path(Path()).parts
