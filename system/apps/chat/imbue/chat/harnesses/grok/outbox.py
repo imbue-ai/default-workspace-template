@@ -225,14 +225,16 @@ class GrokOutbox:
         """
         self.adopt_session()
         with self.exclusive_flush() as is_typist:
-            if not is_typist or self._deliver is None or not self.is_free():
-                self.queue.enqueue(text, _now_iso(), is_turn_open=True)
-                return SendOutcome.OK
-            outcome = self.type_held(text, is_resent_when_unsure)
-        return SendOutcome.OK if outcome is None else outcome
+            if is_typist and self.is_free():
+                outcome = self.type_held(text, is_resent_when_unsure)
+                if outcome is not None:
+                    return outcome
+        self.queue.enqueue(text, _now_iso(), is_turn_open=True)
+        return SendOutcome.OK
 
     def type_held(self, text: str = "", is_resent_when_unsure: bool = True) -> SendOutcome | None:
-        """Type the held block, then ``text``, as one message; None when there is nothing to type.
+        """Type the held block, then ``text``, as one message; None when there is nothing to type, or no session has
+        bound its send yet.
 
         The caller is the typist (``exclusive_flush``) and has found grok free. Raises ``SendFailedError`` when mngr
         did not deliver it: held messages stay held, and count a try only when grok may have taken the text.
