@@ -64,8 +64,9 @@ still there. `lead-proxy.md` below is
    output means the worker has reported nothing yet. A worker that is
    RUNNING was answered (a `done` it is catching up on, say), and its next
    report reaches you through the poll in step 4. Otherwise the holder read
-   that report but stopped before acting on it, so act on it now, by what it
-   is:
+   that report but stopped before acting on it. First read what the
+   dispatching skill's poll step has its lead read before acting on a report,
+   then act on it now, by what it is:
    - A `gate` or `question` was never answered. Read `lead-proxy.md`
      ("Deciding: answer gate yourself vs. escalate") and handle it as it
      says.
