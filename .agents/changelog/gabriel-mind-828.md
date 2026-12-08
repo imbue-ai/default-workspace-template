@@ -1,4 +1,4 @@
-- A new app's UI sketch is answered from its own window. The sketch's banner carries "Looks good, build it", which sends that message to the chat that made the sketch as whoever pressed it, and "Request changes", which brings that chat forward. Someone viewing another person's desktop cannot press either.
+- A new app's UI sketch is answered from its own window. The sketch's banner carries "Looks good, build it", which sends that message to the chat that made the sketch as whoever pressed it, and "Request changes", which brings that chat forward. Both are disabled for someone viewing another person's desktop.
 
 - A sketch is either working or plainly not built. The interactions the user described and simple in-page ones (tabs, expanding a row) work on made-up or sample data; any other control is marked `data-not-built`, and using it shows "Not built yet" in the frame. The scaffolded page script carries that hook.
 
