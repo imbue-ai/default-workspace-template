@@ -2,8 +2,7 @@
 
 Grok Build 2.x reports the real tool name on every call (``Shell`` / ``Read`` / ``StrReplace`` / ...),
 and mngr's common transcript names a call made through ``CallDynamicTool`` as the tool it calls, so the
-header is that name and only the caption's verb and target are derived. The claude peer is
-:mod:`harnesses.claude.tool_labels`.
+header is that name and only the caption's verb and target are derived.
 """
 
 from typing import Any
