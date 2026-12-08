@@ -76,13 +76,7 @@ class RelayAssignment:
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, RelayAssignment):
             return NotImplemented
-        return (
-            self.endpoint_by_relay_id == other.endpoint_by_relay_id
-            and self.tls_cert_pem_by_relay_id == other.tls_cert_pem_by_relay_id
-            and self.poll_seconds == other.poll_seconds
-            and self.media_port == other.media_port
-            and self.published_endpoints == other.published_endpoints
-        )
+        return vars(self) == vars(other)
 
 
 def _split_endpoint(endpoint: str) -> tuple[str, int] | None:
