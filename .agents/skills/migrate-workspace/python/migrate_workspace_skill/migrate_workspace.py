@@ -28,7 +28,9 @@ so all of these take the ``--ssh-*`` options):
     ``<host_dir>/preserved/`` with each one's harness, account and work dir,
     and map each to the sessions it resumes: a claude agent's JSONLs via
     ``claude_session_id_history``, a codex agent's rollout via
-    ``codex_root_session``.
+    ``codex_root_session``. A deleted agent is read from its archive's
+    preservation manifest (an older archive's ``data.json``), counted in
+    ``deleted_count``, and listed with a reason it is not recreated.
 
 ``classify-branches``
     Split the source's ``mngr/*`` branches into merged (tip already reachable
