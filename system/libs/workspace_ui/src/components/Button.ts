@@ -16,7 +16,7 @@ import { splitAttrs } from "./attrs";
  * contiguous literal -- never build one by string interpolation. */
 
 export type ButtonVariant =
-  "primary" | "secondary" | "ghost" | "accent" | "destructive" | "ghost-destructive" | "inverse" | "ghost-inverse";
+  "primary" | "secondary" | "ghost" | "destructive" | "ghost-destructive" | "inverse" | "ghost-inverse";
 
 export interface ButtonOptions {
   /** 28px tall, 12px sides. */
@@ -63,9 +63,6 @@ const BTN_VARIANTS: Record<ButtonVariant, string> = {
     "focus-ring-edge bg-surface-raised text-content border-border not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:active:bg-neutral-pressed",
   ghost:
     "focus-ring-gap bg-transparent text-content-subtle border-transparent not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:hover:text-content not-disabled:not-aria-disabled:active:bg-neutral-pressed",
-  // The accent fills one button: the chat's send.
-  accent:
-    "focus-ring-gap bg-surface-accent-bold text-content-inverse border-transparent not-disabled:not-aria-disabled:hover:bg-accent-hover not-disabled:not-aria-disabled:active:bg-accent-pressed",
   destructive:
     "focus-ring-gap bg-surface-danger-bold text-content-inverse border-transparent not-disabled:not-aria-disabled:hover:bg-danger-hover not-disabled:not-aria-disabled:active:bg-danger-pressed",
   "ghost-destructive":

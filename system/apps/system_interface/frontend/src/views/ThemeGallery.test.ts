@@ -99,7 +99,6 @@ describe("ThemeGallery", () => {
       Array.from(root.querySelectorAll('[data-part="button"]')).map((button) => button.getAttribute("data-variant")),
     );
     expect([...variants].sort()).toEqual([
-      "accent",
       "destructive",
       "ghost",
       "ghost-destructive",

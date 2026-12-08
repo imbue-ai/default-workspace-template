@@ -213,7 +213,7 @@ describe("StyleGuidePage", () => {
   it("draws every icon, every button variant, badge tone and banner tone, a toast and every kind of field", () => {
     const root = mountPage();
     for (const name of ICON_NAMES) expect(root.querySelector(`#icon-${name} svg`), name).not.toBeNull();
-    expect(BUTTON_VARIANTS).toHaveLength(8);
+    expect(BUTTON_VARIANTS).toHaveLength(7);
     for (const variant of BUTTON_VARIANTS)
       expect(root.querySelector(`#button-${variant}.btn--${variant}`), variant).not.toBeNull();
     for (const tone of BADGE_TONES) expect(root.querySelector(`#badge-${tone}.badge`)).not.toBeNull();

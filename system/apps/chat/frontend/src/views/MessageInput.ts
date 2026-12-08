@@ -2609,13 +2609,13 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                       : null,
                     // The send button reads "Switch and send" while a pending lane differs from the
                     // chat's harness (spec 5.1): the next send moves the chat, so the button says so.
-                    // Otherwise it stays in place: the accent send button, or with nothing it can send a
+                    // Otherwise it stays in place: the primary send button, or with nothing it can send a
                     // disabled ghost -- the bare arrow, faded.
                     canSendNow && switchTarget !== null
                       ? m(
                           Button,
                           {
-                            variant: "accent",
+                            variant: "primary",
                             sm: true,
                             extra: "message-input-send-button message-input-send-button--switch shrink-0",
                             ...hoverTooltipAttrs(`Switch this chat to ${switchTarget.label} and send`, "above"),
@@ -2634,7 +2634,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                       : m(
                           Button,
                           {
-                            variant: canSendNow ? "accent" : "ghost",
+                            variant: canSendNow ? "primary" : "ghost",
                             icon: true,
                             sm: true,
                             extra: "message-input-send-button shrink-0",

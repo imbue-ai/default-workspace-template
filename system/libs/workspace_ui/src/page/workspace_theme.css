@@ -173,7 +173,7 @@
     border-top: 1px solid var(--color-border-subtle);
   }
 
-  /* A push button: <button>, or <button data-variant="primary|secondary|ghost|accent|destructive|ghost-inverse">;
+  /* A push button: <button>, or <button data-variant="primary|secondary|ghost|destructive|ghost-inverse">;
      data-size="sm" for the small one; a button that is only an icon is data-shape="icon". */
   [data-part="button"],
   button:not([data-part]) {
@@ -226,7 +226,6 @@
   /* Filled and bare buttons: no edge, and the focus ring stands 2px clear. */
   :is([data-part="button"], button:not([data-part])):is(
     [data-variant="primary"],
-    [data-variant="accent"],
     [data-variant="destructive"],
     [data-variant="ghost"]
   ) {
@@ -234,7 +233,6 @@
   }
   :is([data-part="button"], button:not([data-part])):is(
       [data-variant="primary"],
-      [data-variant="accent"],
       [data-variant="destructive"],
       [data-variant="ghost"]
     ):focus-visible {
@@ -249,16 +247,6 @@
   }
   :is([data-part="button"], button:not([data-part]))[data-variant="primary"]:not(:disabled):active {
     background: var(--_state-pressed-primary);
-  }
-  :is([data-part="button"], button:not([data-part]))[data-variant="accent"] {
-    background: var(--color-surface-accent-bold);
-    color: var(--color-content-inverse);
-  }
-  :is([data-part="button"], button:not([data-part]))[data-variant="accent"]:not(:disabled):hover {
-    background: var(--_state-hover-accent);
-  }
-  :is([data-part="button"], button:not([data-part]))[data-variant="accent"]:not(:disabled):active {
-    background: var(--_state-pressed-accent);
   }
   :is([data-part="button"], button:not([data-part]))[data-variant="destructive"] {
     background: var(--color-surface-danger-bold);

@@ -44,7 +44,6 @@ const BUTTON_VARIANTS: readonly ButtonVariant[] = [
   "primary",
   "secondary",
   "ghost",
-  "accent",
   "destructive",
   "ghost-destructive",
   "inverse",

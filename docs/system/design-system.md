@@ -45,7 +45,7 @@ with `var(--...)`, never a literal.
 
 Before building a control, reach for the one in `system/libs/workspace_ui/src/components/`:
 
-- `Button`: variants `primary`, `secondary`, `ghost`, `accent` (only the chat's send), `destructive`,
+- `Button`: variants `primary`, `secondary`, `ghost`, `destructive`,
   `ghost-destructive`, `inverse`, `ghost-inverse`; options `sm`, `xs` (icon only), `icon`, `round`, `selected`,
   `pressed`, `readonly`, `block`.
 - `inputClass({ mono, multiline, withAction })` for fields; `Dropdown`; `SegmentedControl`; `Checkbox`; `Switch`.
@@ -113,7 +113,7 @@ Which content goes on which surface: a pale `surface-<role>` takes `content-on-<
 `content`, `content-subtle` and `content-subtlest` (but not `content-subtlest` on `surface-sunken`).
 
 - Solid colours are step 9 of their family; only the primary is the user's exact colour.
-- The accent is the chat's own voice: the send button, your bubble, and links. Nothing else.
+- The accent is the chat's own voice: your bubble, mentions and links. Nothing else; the send button is primary.
 - Focus and selection use `border-focused` / `border-selected`: the primary, never lighter than L 0.6.
 - There are no status borders. Tinted things have no coloured edge; an invalid field's edge is `border-danger`.
 

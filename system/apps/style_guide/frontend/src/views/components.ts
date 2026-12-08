@@ -45,7 +45,6 @@ export const BUTTON_VARIANTS: readonly ButtonVariant[] = [
   "primary",
   "secondary",
   "ghost",
-  "accent",
   "destructive",
   "ghost-destructive",
   "inverse",
@@ -182,8 +181,7 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
     desc: [
       code("m(Button, { variant, sm, xs, icon, round, selected, pressed, readonly, block })"),
       " renders a real button: 34 tall (small 28, the smallest icon-only 20), control text, radius lg. A dialog's " +
-        "confirming action is primary, a lone dismiss stays secondary, a destructive confirm is destructive. The " +
-        "accent fills one button, the chat's send. Hover and press any of them: each moves along its own colour.",
+        "confirming action is primary, a lone dismiss stays secondary, a destructive confirm is destructive. Hover and press any of them: each moves along its own colour.",
     ],
     body: () => [
       demoRow(
@@ -216,7 +214,7 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
         m(Button, { round: true }, "Round"),
         m(
           Button,
-          { variant: "accent", icon: true, round: true, "aria-label": "Send" },
+          { variant: "primary", icon: true, round: true, "aria-label": "Send" },
           m.trust(icon("send", { size: 16 })),
         ),
       ]),
