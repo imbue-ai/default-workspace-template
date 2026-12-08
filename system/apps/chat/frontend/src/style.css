@@ -1030,6 +1030,24 @@
   }
 }
 
+/* The first-run welcome's messages come in whole, each as the character lands beside it
+   (views/first-run-welcome.ts). */
+@keyframes welcome-message-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.welcome-message--arriving {
+  animation: welcome-message-in 260ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome-message--arriving {
+    animation: none;
+  }
+}
+
 /*
  * The pickers an agent's message draws in a new workspace's first conversation (views/StudioPickers.ts): pills
  * that toggle their label in the composer's draft, filled while the draft holds it.

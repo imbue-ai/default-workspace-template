@@ -58,6 +58,7 @@ vi.mock("../models/Chats", () => ({
   buildAgentTerminalUrl: () => "",
   getTerminalUrl: () => "",
   isRoomChat: () => false,
+  isFirstRunChat: () => false,
 }));
 vi.mock("../models/Response", () => ({
   addMessageSentListener: () => undefined,

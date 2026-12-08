@@ -1,0 +1,140 @@
+/**
+ * The agent's character as it carries the first-run welcome in (``models/FirstRunWelcome.ts``). It stands in the box
+ * the welcome's picture sits in, so it scrolls with the transcript and takes no room in it. It is drawn large and
+ * scaled down to the face, so it stays crisp at every size, and where it is sent is measured from the page as it
+ * goes: the middle of what the chat shows, or the face beside a message, drawn as big as the body in the chat's own
+ * picture of it, so the picture takes over without a jump.
+ */
+
+import { ImbueCharacter, STILL_BODY_SPAN } from "@imbue/workspace-ui/src/character/ImbueCharacter";
+import m from "mithril";
+import type { WelcomeMotion, WelcomeSpot, WelcomeStage } from "../models/FirstRunWelcome";
+import { TURN_FACE_SIZE_PX } from "./participant-picture";
+
+const DRAWN_PX = 160;
+const SEATED_PX = TURN_FACE_SIZE_PX * STILL_BODY_SPAN;
+const SEATED_INSET_PX = (TURN_FACE_SIZE_PX - SEATED_PX) / 2;
+/** How far down what the chat shows its middle is: a little above half, where the eye rests. */
+const MIDDLE_DEPTH = 0.42;
+const EASE_GLIDE = "cubic-bezier(0.22, 1, 0.36, 1)";
+/** An arc peaks a little before halfway, at a lift that grows with the drop and is capped. */
+const ARC_PEAK_OFFSET = 0.45;
+const ARC_MIN_LIFT_PX = 18;
+const ARC_MAX_LIFT_PX = 60;
+const ARC_LIFT_PER_DROP = 0.25;
+/** How quickly it follows its spot when the layout moves it (the window resized). */
+const RESEAT_MS = 240;
+/** How far its spot may move before it follows. */
+const RESEAT_TOLERANCE_PX = 0.5;
+
+interface Spot {
+  readonly x: number;
+  readonly y: number;
+  readonly scale: number;
+}
+
+export interface WelcomeCharacterAttrs {
+  readonly stage: WelcomeStage;
+}
+
+function transformOf(spot: Spot): string {
+  return `translate(${spot.x}px, ${spot.y}px) scale(${spot.scale})`;
+}
+
+/** Where `spot` is in `box`'s coordinates; null while what it names is not on the page. */
+function measureSpot(box: HTMLElement, spot: WelcomeSpot, eventIds: readonly string[]): Spot | null {
+  const origin = box.getBoundingClientRect();
+  if (spot.kind === "middle") {
+    const scroller = box.closest<HTMLElement>(".transcript-scroll");
+    if (scroller === null) return null;
+    const middle = scroller.getBoundingClientRect().top + scroller.clientHeight * MIDDLE_DEPTH;
+    return { x: (origin.width - DRAWN_PX) / 2, y: middle - origin.top - DRAWN_PX / 2, scale: 1 };
+  }
+  const piece = document.getElementById(eventIds[spot.index]);
+  if (piece === null) return null;
+  return {
+    x: SEATED_INSET_PX,
+    y: piece.getBoundingClientRect().top - origin.top + SEATED_INSET_PX,
+    scale: SEATED_PX / DRAWN_PX,
+  };
+}
+
+export function WelcomeCharacter(): m.Component<WelcomeCharacterAttrs> {
+  let at: Spot | null = null;
+  let followedMoveCount = 0;
+
+  const moveTo = (element: HTMLElement, to: Spot, motion: WelcomeMotion, durationMs: number): void => {
+    const from = at ?? to;
+    at = to;
+    element.style.transform = transformOf(to);
+    if (motion === "place") return;
+    const lift =
+      motion === "arc" ? Math.min(ARC_MAX_LIFT_PX, Math.abs(to.y - from.y) * ARC_LIFT_PER_DROP + ARC_MIN_LIFT_PX) : 0;
+    const peak: Spot = {
+      x: (from.x + to.x) / 2,
+      y: Math.min(from.y, to.y) - lift,
+      scale: (from.scale + to.scale) / 2,
+    };
+    for (const running of element.getAnimations()) running.cancel();
+    element.animate(
+      [
+        { transform: transformOf(from) },
+        { transform: transformOf(peak), offset: ARC_PEAK_OFFSET },
+        { transform: transformOf(to) },
+      ],
+      { duration: durationMs, easing: EASE_GLIDE },
+    );
+  };
+
+  const follow = (element: HTMLElement, stage: WelcomeStage): void => {
+    const box = element.parentElement;
+    if (box === null || stage.move === null) return;
+    const to = measureSpot(box, stage.move.spot, stage.eventIds);
+    if (to === null) return;
+    if (stage.moveCount !== followedMoveCount) {
+      followedMoveCount = stage.moveCount;
+      moveTo(element, to, at === null ? "place" : stage.move.motion, stage.move.durationMs);
+    } else if (
+      at !== null &&
+      (Math.abs(at.x - to.x) > RESEAT_TOLERANCE_PX || Math.abs(at.y - to.y) > RESEAT_TOLERANCE_PX)
+    ) {
+      moveTo(element, to, "glide", RESEAT_MS);
+    }
+  };
+
+  return {
+    oncreate(vnode) {
+      follow(vnode.dom as HTMLElement, vnode.attrs.stage);
+    },
+    onupdate(vnode) {
+      follow(vnode.dom as HTMLElement, vnode.attrs.stage);
+    },
+    view(vnode) {
+      const { stage } = vnode.attrs;
+      return m(
+        "div",
+        {
+          class:
+            "welcome-character pointer-events-none absolute top-0 left-0 transition-opacity duration-200 ease-out" +
+            (stage.isHandedOver ? " opacity-0" : ""),
+          style: {
+            width: `${DRAWN_PX}px`,
+            height: `${DRAWN_PX}px`,
+            transformOrigin: "0 0",
+            visibility: stage.move === null ? "hidden" : "visible",
+          },
+          "aria-hidden": "true",
+          "data-welcome-character": "",
+        },
+        m(ImbueCharacter, {
+          size: DRAWN_PX,
+          mood: "idle",
+          shadow: false,
+          interactive: false,
+          jumpCount: stage.jumpCount,
+          landingCount: stage.landingCount,
+        }),
+      );
+    },
+  };
+}

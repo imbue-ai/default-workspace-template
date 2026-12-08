@@ -92,9 +92,30 @@ export function renderAgentProse(attrs: AgentProseAttrs): m.Vnode | null {
   );
 }
 
+/** A stretch drawn while something introduces it (the first-run welcome, ``views/first-run-welcome.ts``): its
+ *  parts as they come in, its name, picture and line held back until they do, and what stands over it meanwhile.
+ *  Everything keeps its place throughout, so the transcript's layout never moves under it. */
+export interface StretchStaging {
+  /** What `class` the part that shows the message `eventId` adds: hidden, coming in, or "" to draw it as usual. */
+  readonly partClass: (eventId: string | null) => string;
+  readonly isNameShown: boolean;
+  /** The picture beside the stretch, and the line through it. */
+  readonly isFaceShown: boolean;
+  /** Drawn over the stretch, in the box its picture sits in. */
+  readonly overlay: m.Children;
+}
+
+/** How the name, and the picture and line, fade in once a staging shows them. */
+const STAGED_NAME_CLASS = "transition-opacity duration-150";
+const STAGED_FACE_CLASS = "transition-opacity duration-200 ease-out";
+
+function stagedClass(isShown: boolean, transition: string): string {
+  return ` ${transition}${isShown ? "" : " opacity-0"}`;
+}
+
 /** A stretch of the agent's output: the agent's name over it, its face beside the first piece, and `parts` down
  *  the column on the line. Every part is keyed, as the line is. */
-export function renderAgentTurn(parts: m.Children[]): m.Children {
+export function renderAgentTurn(parts: m.Children[], staging: StretchStaging | null = null): m.Children {
   const agent = getWorkspaceAgent();
   const name = agent?.display_name ?? "Agent";
   return [
@@ -103,7 +124,8 @@ export function renderAgentTurn(parts: m.Children[]): m.Children {
       {
         class:
           `machine-bubbles-header mb-1 ${FACE_COLUMN_CLASS} ${STRETCH_TEXT_EDGE_CLASS} ` +
-          "text-(length:--font-size-helper) leading-[1.4] text-faint",
+          "text-(length:--font-size-helper) leading-[1.4] text-faint" +
+          (staging === null ? "" : stagedClass(staging.isNameShown, STAGED_NAME_CLASS)),
         "data-machine-header": "",
       },
       name,
@@ -114,13 +136,22 @@ export function renderAgentTurn(parts: m.Children[]): m.Children {
         pictureUrl: agent?.profile_picture_url ?? null,
         color: agent?.color ?? null,
         size: TURN_FACE_SIZE_PX,
-        extra: "machine-face absolute top-0 left-0",
+        extra:
+          "machine-face absolute top-0 left-0" +
+          (staging === null ? "" : stagedClass(staging.isFaceShown, STAGED_FACE_CLASS)),
       }),
       m(
         "div",
         { class: `agent-stretch relative ${FACE_COLUMN_CLASS} ${STRETCH_PIECES_CLASS}`, "data-agent-stretch": "" },
-        [m(AgentRail, { key: "agent-rail" }), ...parts],
+        [
+          m(AgentRail, {
+            key: "agent-rail",
+            extra: staging === null ? "" : stagedClass(staging.isFaceShown, STAGED_FACE_CLASS),
+          }),
+          ...parts,
+        ],
       ),
+      staging?.overlay ?? null,
     ]),
   ];
 }
