@@ -133,17 +133,13 @@ class ConnectorChoiceStore(MutableModel):
         with self._lock:
             return self._choice
 
-    def write(self, choice: ConnectorChoice | None) -> None:
-        """Keep the choice, or forget it for ``None`` so the question is asked again; a file that cannot be
-        written leaves it in memory until the app restarts."""
+    def write(self, choice: ConnectorChoice) -> None:
+        """Keep the choice; a file that cannot be written leaves it in memory until the app restarts."""
         with self._lock:
             self._choice = choice
             if self.path is None:
                 return
             try:
-                if choice is None:
-                    self.path.unlink(missing_ok=True)
-                    return
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 atomic_write(self.path, RecordedConnectorChoice(choice=choice).model_dump_json())
             except OSError as e:

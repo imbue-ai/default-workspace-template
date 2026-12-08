@@ -14,8 +14,8 @@ POST: the choice to connect services through Imbue Studio is kept (``ConnectorCh
 off if another chat had turned it on, and no card of the workspace makes the offer again.
 
 `/api/cloud-connections` is the same choice as a setting, for a settings page outside the chat (Imbue Studio's):
-one value, CLOUD, STUDIO, or null for a user who has yet to be asked, which the GET reads off the workspace's
-switch and what the user last chose, and the PUT sets by writing both. Neither names a chat, and the PUT restarts nothing: an agent that is running
+on or off. The GET reads the workspace's switch, and the PUT writes it and keeps the choice that goes with it, so
+turning it off there also ends the offer. Neither names a chat, and the PUT restarts nothing: an agent that is running
 keeps what it started with until it next starts.
 
 Kept out of server.py like the other endpoint modules; what it needs from the router -- a chat's
@@ -106,21 +106,20 @@ class DeclineCloudConnectionsResponse(FrozenModel):
 class CloudConnectionsSetting(FrozenModel):
     """The workspace's cloud connections as a setting."""
 
-    choice: ConnectorChoice | None = Field(
-        description="CLOUD when agents load their provider account's cloud connections as they start; STUDIO when "
-        "they do not and the user chose so; None when they do not and the user has yet to be asked"
+    is_enabled: bool = Field(
+        description="Whether agents load their provider account's cloud connections as they start"
     )
     is_changeable: bool = Field(
-        description="Whether CLOUD can be chosen here: never in a shared workspace or on a preview"
+        description="Whether the connections can be turned on here: never in a shared workspace or on a preview"
     )
 
 
 class SetCloudConnectionsBody(FrozenModel):
     """Request body for PUT /api/cloud-connections."""
 
-    choice: ConnectorChoice | None = Field(
-        description="CLOUD to turn the workspace's cloud connections on, STUDIO to turn them off, and null to turn "
-        "them off and have the next permission card ask again"
+    is_enabled: bool = Field(
+        description="True to turn the workspace's cloud connections on; False to turn them off, after which no "
+        "permission card offers them"
     )
 
 
@@ -303,7 +302,7 @@ def decline_offer(chat_id: str) -> Response:
     return model_response(DeclineCloudConnectionsResponse(choice=ConnectorChoice.STUDIO))
 
 
-def _choose(choice: ConnectorChoice | None) -> None:
+def _choose(choice: ConnectorChoice) -> None:
     """Set the workspace's switch to match ``choice`` and keep the choice. Raises ``CloudConnectionsError`` when the
     switch cannot be written, with the earlier choice still kept."""
     set_switch(host_env_path_in(get_host_dir()), choice == ConnectorChoice.CLOUD)
@@ -311,27 +310,20 @@ def _choose(choice: ConnectorChoice | None) -> None:
 
 
 def _setting() -> CloudConnectionsSetting:
-    """The setting as it stands. Raises ``CloudConnectionsError`` when the switch cannot be read.
-
-    The switch is what agents read, so it decides: on is CLOUD whatever was recorded, and off is the recorded
-    STUDIO or nothing.
-    """
+    """The setting as it stands: the switch agents read. Raises ``CloudConnectionsError`` when it cannot be read."""
     state = get_state()
-    if is_switch_on(host_env_path_in(get_host_dir())):
-        choice: ConnectorChoice | None = ConnectorChoice.CLOUD
-    elif state.connector_choice.read() == ConnectorChoice.STUDIO:
-        choice = ConnectorChoice.STUDIO
-    else:
-        choice = None
-    return CloudConnectionsSetting(choice=choice, is_changeable=not state.is_secondary and not is_workspace_shared())
+    return CloudConnectionsSetting(
+        is_enabled=is_switch_on(host_env_path_in(get_host_dir())),
+        is_changeable=not state.is_secondary and not is_workspace_shared(),
+    )
 
 
 def get_setting() -> Response:
-    """GET /api/cloud-connections -- how the workspace connects services, for a settings page.
+    """GET /api/cloud-connections -- whether the workspace's agents load their accounts' cloud connections.
 
-    ``choice`` is CLOUD when agents load their provider account's cloud connections as they start, STUDIO when
-    the user chose to connect services through Imbue Studio, and null when they have yet to be asked.
-    ``is_changeable`` says whether CLOUD can be chosen here. 403 for a visitor; 500 when the switch cannot be read.
+    For a settings page: ``is_enabled`` is the workspace's switch, and ``is_changeable`` says whether it can be
+    turned on here. Off covers both a user who chose to connect services through Imbue Studio and one who has yet
+    to be asked. 403 for a visitor; 500 when the switch cannot be read.
     """
     forbidden = forbid_unless_owner()
     if forbidden is not None:
@@ -344,13 +336,13 @@ def get_setting() -> Response:
 
 
 def put_setting() -> Response:
-    """PUT /api/cloud-connections -- choose how the workspace connects services, from a settings page.
+    """PUT /api/cloud-connections -- turn the workspace's cloud connections on or off, from a settings page.
 
-    CLOUD turns the workspace's cloud connections on. STUDIO turns them off, and no permission card offers them.
-    Null turns them off too and forgets the choice, so the next permission card for a connected service asks
-    again. Each holds for every agent that starts from then on; no agent is restarted, so one that is running
+    Turning them off is the user's choice to connect services through Imbue Studio, the same as making it in the
+    chat's dialog: it is kept, and no permission card offers the connectors, even for a user the dialog never
+    asked. Either holds for every agent that starts from then on; no agent is restarted, so one that is running
     keeps what it started with until it next starts. Answers the setting as it now stands. 403 for a visitor, and
-    for CLOUD in a shared workspace; 409 on a preview; 500 when the switch cannot be written.
+    for turning them on in a shared workspace; 409 on a preview; 500 when the switch cannot be written.
     """
     forbidden = forbid_unless_owner()
     if forbidden is not None:
@@ -358,15 +350,15 @@ def put_setting() -> Response:
     body = parse_request_body(SetCloudConnectionsBody)
     if get_state().is_secondary:
         return error_response("This is a preview of the chat; change the setting in the live chat.", 409)
-    if body.choice == ConnectorChoice.CLOUD and is_workspace_shared():
+    if body.is_enabled and is_workspace_shared():
         return error_response("Cloud connections cannot be turned on in a shared workspace.", 403)
     try:
-        _choose(body.choice)
+        _choose(ConnectorChoice.CLOUD if body.is_enabled else ConnectorChoice.STUDIO)
         setting = _setting()
     except CloudConnectionsError as e:
         logger.warning("Could not change the workspace's cloud connections setting: {}", e)
         return error_response("The cloud connections setting could not be changed.", 500)
-    logger.info("Set how the workspace connects services to {} from its settings", body.choice)
+    logger.info("Turned the workspace's cloud connections {} from its settings", "on" if body.is_enabled else "off")
     return model_response(setting)
 
 

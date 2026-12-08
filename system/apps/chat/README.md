@@ -1678,17 +1678,16 @@ the agent will not restart; the switch is written before the restart, so a faile
 takes effect on the agent's next start.
 
 The same choice is a setting, for a settings page outside the chat (Imbue Studio's).
-`GET /api/cloud-connections` answers `choice` and `is_changeable`. `choice` is one value read off
-the switch and the kept choice together, the switch deciding: `CLOUD` when the switch is on (agents
-load their account's connections as they start), `STUDIO` when it is off and the user chose so, and
-null when it is off and they have yet to be asked. `is_changeable` is false in a shared workspace
-and on a preview, where `CLOUD` cannot be chosen. `PUT /api/cloud-connections` with
-`{"choice": "CLOUD"}`, `{"choice": "STUDIO"}` or `{"choice": null}` writes the switch and the kept
-choice to match, and answers the setting as it then stands: `STUDIO` turns the connections off and
-no card offers them, and null turns them off and forgets the choice, so the next card for a
-connected service asks again. It restarts no agent, so a chat that is running keeps what it started
-with until it restarts. Both answer 403 to a visitor; the PUT answers 403 for `CLOUD` in a shared
-workspace and 409 on a preview.
+`GET /api/cloud-connections` answers `is_enabled`, the workspace's switch, and `is_changeable`,
+which is false in a shared workspace and on a preview, where the connections cannot be turned on.
+Off covers both a user who chose to connect services through Imbue Studio and one the dialog has
+yet to ask. `PUT /api/cloud-connections` with `{"is_enabled": true}` or `{"is_enabled": false}`
+writes the switch and keeps the choice that goes with it, and answers the setting as it then
+stands. Turning it off there is the choice of Imbue Studio, so no card offers the connectors
+afterwards, even for a user the dialog never asked: a settings page should send it only when the
+user changes the setting. It restarts no agent, so a chat that is running keeps what it started
+with until it restarts. Both answer 403 to a visitor; the PUT answers 403 for turning the
+connections on in a shared workspace and 409 on a preview.
 
 ## Dictation
 
