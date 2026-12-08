@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { placementOf } from "../geometry/stack";
-import { ONBOARDING_CHECKLIST_FRAME, ONBOARDING_CHECKLIST_MESSAGE_TYPE } from "../model/tourCards";
+import { ONBOARDING_CHECKLIST_MESSAGE_TYPE } from "../model/tourCards";
 import { activeFocusedWindowId } from "../reducers/desktopState";
 import { FakeDesktopApi, FakeDesktopSocket, settle } from "../testing/fakeShell";
 import {
@@ -12,7 +12,7 @@ import {
   windowRecord,
 } from "../testing/records";
 import { DesktopStore } from "./DesktopStore";
-import { runTourAction } from "./tourActions";
+import { onboardingChecklistFrame, runTourAction } from "./tourActions";
 
 const CLIENT = "client-1";
 const NO_LINK = { desktopId: null, open: null, launch: null };
@@ -66,12 +66,6 @@ afterEach(() => {
 });
 
 describe("what the shell does for the tour", () => {
-  it("snaps the avatar's window to the right half of the desktop", () => {
-    runTourAction(store, "snap-avatar-window-right");
-
-    expect(placementOf(store.getState().layout, "win-9").state).toBe("SNAPPED_RIGHT");
-  });
-
   it("brings the avatar's window forward, restoring it when it is minimized", () => {
     expect(placementOf(store.getState().layout, "win-9").is_minimized).toBe(true);
 
@@ -81,8 +75,8 @@ describe("what the shell does for the tour", () => {
     expect(activeFocusedWindowId(store.getState())).toBe("win-9");
   });
 
-  it("opens the onboarding checklist by its message's type, down the left of the desktop and in front", async () => {
-    api.relayDeliveries = [{ app: "items", window_id: "win-5", has_no_desktop_window: false }];
+  it("opens the onboarding checklist by its message's type, at the desktop's bottom-left and in front", async () => {
+    api.relayDeliveries = [{ app: "items", window_id: "win-5", shown: "opened", has_no_desktop_window: false }];
     const docsBefore = placementOf(store.getState().layout, "win-1");
 
     runTourAction(store, "show-onboarding-checklist");
@@ -92,11 +86,24 @@ describe("what the shell does for the tour", () => {
       { type: "onboarding:show-checklist", clientId: CLIENT, payload: {}, sender: "system_interface" },
     ]);
     const placed = placementOf(store.getState().layout, "win-5");
-    expect(placed.frame).toEqual({ x: 0, y: 0, width: 0.3, height: 0.85 });
-    expect(placed.frame).toEqual(ONBOARDING_CHECKLIST_FRAME);
+    expect(placed.frame).toEqual(onboardingChecklistFrame({ width: 1000, height: 800 }));
+    // 260 pixels wide, 16 from the backdrop's left and bottom edges.
+    expect(placed.frame.x * 1000).toBeCloseTo(16);
+    expect(placed.frame.width * 1000).toBeCloseTo(260);
+    expect((placed.frame.y + placed.frame.height) * 800).toBeCloseTo(784);
     expect(placed.is_minimized).toBe(false);
     expect(activeFocusedWindowId(store.getState())).toBe("win-5");
     expect(placementOf(store.getState().layout, "win-1")).toEqual(docsBefore);
+  });
+
+  it("leaves a checklist window that is already open where it is, raised", async () => {
+    api.relayDeliveries = [{ app: "items", window_id: "win-5", shown: "raised", has_no_desktop_window: false }];
+    const before = placementOf(store.getState().layout, "win-5");
+
+    runTourAction(store, "show-onboarding-checklist");
+    await settle();
+
+    expect(placementOf(store.getState().layout, "win-5").frame).toEqual(before.frame);
   });
 
   it("does nothing for the checklist when no app registered its message", async () => {

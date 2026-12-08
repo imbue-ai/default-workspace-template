@@ -4,25 +4,48 @@
  * message's type.
  */
 
-import { ONBOARDING_CHECKLIST_FRAME, ONBOARDING_CHECKLIST_MESSAGE_TYPE } from "../model/tourCards";
+import { frameFromPixels } from "../geometry/frames";
+import type { PixelSize } from "../geometry/frames";
+import type { Frame } from "../model/records";
+import { ONBOARDING_CHECKLIST_MESSAGE_TYPE } from "../model/tourCards";
 import type { TourAction } from "../model/tourCards";
 import { avatarPinnedWindow } from "../reducers/desktopState";
 import type { DesktopStore } from "./DesktopStore";
 
+/** The width of a checklist window the shell opens, and its gap to the backdrop's left and bottom edges, in
+ *  pixels. */
+const ONBOARDING_CHECKLIST_WIDTH_PX = 260;
+const ONBOARDING_CHECKLIST_INSET_PX = 16;
+/** The height it opens at, before its page says how tall its list is (``shell:content-height``). */
+const ONBOARDING_CHECKLIST_HEIGHT_PX = 220;
+
+/** Where a checklist window the shell opens is put, in fractions of ``backdrop``: a small panel at the desktop's
+ *  bottom-left, just above the taskbar, in front of the other windows, none of which is moved for it. */
+export function onboardingChecklistFrame(backdrop: PixelSize): Frame {
+  const height = Math.min(ONBOARDING_CHECKLIST_HEIGHT_PX, backdrop.height);
+  return frameFromPixels(
+    {
+      x: ONBOARDING_CHECKLIST_INSET_PX,
+      y: Math.max(backdrop.height - ONBOARDING_CHECKLIST_INSET_PX - height, 0),
+      width: ONBOARDING_CHECKLIST_WIDTH_PX,
+      height,
+    },
+    backdrop,
+  );
+}
+
 export function runTourAction(store: DesktopStore, action: TourAction): void {
   switch (action) {
-    case "snap-avatar-window-right": {
-      const window = avatarPinnedWindow(store.getState());
-      if (window !== null) store.setWindowState(window.id, "SNAPPED_RIGHT");
-      return;
-    }
     case "show-avatar-window": {
       const window = avatarPinnedWindow(store.getState());
       if (window !== null) store.showWindow(window.id);
       return;
     }
     case "show-onboarding-checklist":
-      void store.showRegisteredPageAt(ONBOARDING_CHECKLIST_MESSAGE_TYPE, ONBOARDING_CHECKLIST_FRAME);
+      void store.showRegisteredPageAt(
+        ONBOARDING_CHECKLIST_MESSAGE_TYPE,
+        onboardingChecklistFrame(store.getBackdropSize()),
+      );
       return;
   }
 }

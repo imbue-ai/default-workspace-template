@@ -463,13 +463,15 @@ def layout_broadcast() -> ResponseReturnValue:
 
 
 def get_tour() -> ResponseReturnValue:
-    """Whether the show-around tour has run in this workspace, the card it resumes at, and whether it is finished."""
+    """Whether the show-around tour has run in this workspace, the card it resumes at, whether it is finished, and
+    whether the onboarding checklist has been put on screen."""
     return model_response(get_state().shell.tour.read())
 
 
 def set_tour() -> ResponseReturnValue:
-    """Record that the tour has run, where it resumes, and whether it is finished (or clear them all, so a fresh visit
-    offers it again). A record written finished also sets the ``tour_finished`` marker."""
+    """Record that the tour has run, where it resumes, whether it is finished, and whether the checklist has been put
+    on screen (or clear them all, so a fresh visit offers the checklist again). A record written finished also sets
+    the ``tour_finished`` marker."""
     get_state().shell.tour.write(parse_request_body(TourProgress))
     return model_response(get_state().shell.tour.read())
 

@@ -3648,23 +3648,31 @@ def test_a_themeable_app_turns_its_theming_on_and_off(tmp_path: Path, broadcaste
 
 
 def test_the_tour_record_round_trips(client: FlaskClient) -> None:
-    # A workspace the bootstrap did not mark new is not offered the tour until something asks for it.
-    unoffered = {"is_seen": True, "resume_index": None, "is_finished": False}
+    # A workspace the bootstrap did not mark new is not offered the tour or the checklist until something asks.
+    unoffered = {"is_seen": True, "resume_index": None, "is_finished": False, "is_checklist_offered": True}
     assert client.get("/api/tour").get_json() == unoffered
     assert client.post("/api/tour", json={"is_seen": True}).get_json() == unoffered
     assert client.post("/api/tour", json={"is_seen": True, "resume_index": 3}).get_json() == {
         "is_seen": True,
         "resume_index": 3,
         "is_finished": False,
+        "is_checklist_offered": True,
     }
-    assert client.get("/api/tour").get_json() == {"is_seen": True, "resume_index": 3, "is_finished": False}
-    assert client.post("/api/tour", json={"is_seen": False}).get_json() == {
+    assert client.get("/api/tour").get_json() == {
+        "is_seen": True,
+        "resume_index": 3,
+        "is_finished": False,
+        "is_checklist_offered": True,
+    }
+    assert client.post("/api/tour", json={"is_seen": False, "is_checklist_offered": False}).get_json() == {
         "is_seen": False,
         "resume_index": None,
         "is_finished": False,
+        "is_checklist_offered": False,
     }
     assert client.post("/api/tour", json={"is_seen": "not a flag"}).status_code == 400
     assert client.post("/api/tour", json={"is_seen": True, "is_finished": "not a flag"}).status_code == 400
+    assert client.post("/api/tour", json={"is_seen": True, "is_checklist_offered": "not a flag"}).status_code == 400
     assert client.post("/api/tour", json={"is_seen": True, "resume_index": "three"}).status_code == 400
     assert client.post("/api/tour", json={"is_seen": True, "resume_index": -1}).status_code == 400
 
@@ -3675,8 +3683,9 @@ def test_a_tour_record_written_finished_sets_the_marker_the_rest_of_the_workspac
 
     finished = client.post("/api/tour", json={"is_seen": True, "resume_index": None, "is_finished": True})
 
-    assert finished.get_json() == {"is_seen": True, "resume_index": None, "is_finished": True}
-    assert client.get("/api/tour").get_json() == {"is_seen": True, "resume_index": None, "is_finished": True}
+    expected = {"is_seen": True, "resume_index": None, "is_finished": True, "is_checklist_offered": True}
+    assert finished.get_json() == expected
+    assert client.get("/api/tour").get_json() == expected
     assert is_marked(Marker.TOUR_FINISHED)
 
 

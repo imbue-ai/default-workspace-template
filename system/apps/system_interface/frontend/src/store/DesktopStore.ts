@@ -95,6 +95,7 @@ import { applyResourceGauge, viewFromWire as resourceGaugeFromWire } from "../mo
 import type { DeepLink } from "../model/deepLinks";
 import {
   backdropFrameOf,
+  clampFrameIntoUnitSquare,
   fitFrameToBackdrop,
   fitStateFrame,
   frameForState,
@@ -546,6 +547,8 @@ export class DesktopStore {
   private metrics: ThemeMetrics;
   private backdrop: PixelSize = { width: 0, height: 0 };
   private gesture: ActiveGesture | null = null;
+  /** The height, in pixels, each minimal window's page last said its window needs (``fitWindowHeight``). */
+  private readonly fittedHeights = new Map<string, number>();
   private releasedWatchedDrag: ReleasedWatchedDrag | null = null;
   private isLauncherOpenNow = false;
   private isLauncherSendingNow = false;
@@ -2116,11 +2119,11 @@ export class DesktopStore {
   }
 
   /** Send the apps registered for ``type`` a message of the shell's own, and put each window a ``show`` handler
-   *  answered it with at ``frame``: normal, shown, and on top of the stack, with no other window touched. The shell
-   *  names no app: whichever registered the type takes the message. Nothing happens when none did, in a preview
-   *  shell (whose backend refuses the relay), or in a solo shell (which leaves the desktop's arrangement to the
-   *  client's main window). Nobody asked for the page by hand, so a relay that fails is logged and the user is
-   *  told nothing. */
+   *  opened for it at ``frame``: normal, shown, and on top of the stack, with no other window touched. A window the
+   *  show raised or navigated stays where it is, in front. The shell names no app: whichever registered the type
+   *  takes the message. Nothing happens when none did, in a preview shell (whose backend refuses the relay), or in a
+   *  solo shell (which leaves the desktop's arrangement to the client's main window). Nobody asked for the page by
+   *  hand, so a relay that fails is logged and the user is told nothing. */
   async showRegisteredPageAt(type: string, frame: Frame): Promise<void> {
     if (isPreviewShell() || this.soloWindowId !== null || !isEmbedderMessageHandled(this.state, type)) return;
     let relay: MessageRelay;
@@ -2131,7 +2134,9 @@ export class DesktopStore {
       return;
     }
     for (const delivery of relay.deliveries) {
-      if (delivery.window_id !== null) await this.placeShownWindow(delivery.window_id, frame);
+      if (delivery.window_id !== null && delivery.shown === "opened") {
+        await this.placeShownWindow(delivery.window_id, frame);
+      }
     }
   }
 
@@ -2144,6 +2149,30 @@ export class DesktopStore {
     if (!(await this.readLayoutUntilHeld())) return;
     if (findWindow(this.state, windowId)?.desktop.id !== this.state.activeDesktopId) return;
     this.setWindowFrame(windowId, frame);
+    // A page that said how tall it is before its window got here keeps its fit.
+    const fittedHeight = this.fittedHeights.get(windowId);
+    if (fittedHeight !== undefined) this.fitWindowHeight(windowId, fittedHeight);
+  }
+
+  /** A minimal window's page said how tall its window needs to be, in pixels (``shell:content-height``): the
+   *  window takes that height, its bottom edge kept and its place in the stack too. Only a normal window on the
+   *  active desktop is fitted, in the desktop layout and not while viewing somebody else's desktop, from a solo
+   *  shell, or during a gesture; the height is kept for a window placed later (``placeShownWindow``). */
+  fitWindowHeight(windowId: string, height: number): void {
+    if (!isMinimalWindow(this.state, windowId)) return;
+    this.fittedHeights.set(windowId, height);
+    if (this.isPhoneLayout() || this.soloWindowId !== null || this.viewedDesktop() !== null) return;
+    if (this.gesture !== null || this.backdrop.height <= 0) return;
+    if (findWindow(this.state, windowId)?.desktop.id !== this.state.activeDesktopId) return;
+    const placement = placementOf(this.state.layout, windowId);
+    if (placement.state !== "NORMAL" || placement.is_minimized || placement.is_detached) return;
+    const rect = this.renderedRect(placement);
+    const fitted = Math.min(Math.max(height, this.metrics.minimalWindowMinHeight), this.backdrop.height);
+    if (Math.abs(fitted - rect.height) < 1) return;
+    const top = Math.max(rect.y + rect.height - fitted, 0);
+    const { x, width } = placement.frame;
+    const frame = clampFrameIntoUnitSquare(x, top / this.backdrop.height, width, fitted / this.backdrop.height);
+    this.dispatch({ type: "window_frame_fitted", windowId, frame });
   }
 
   /** Read the shell's layout, again while another read that began meanwhile (a broadcast's) has taken its place:

@@ -293,12 +293,19 @@ export interface ClientArrival {
   readonly replaced_desktop_name: string | null;
 }
 
+/** How a ``show`` put a page on screen (contracts.md section 8): a window already showing it raised, a window on
+ *  the same page navigated, the app's pinned window navigated, or a new window opened. */
+export type ShowOutcome = "raised" | "navigated" | "pinned" | "opened";
+
+const SHOW_OUTCOMES: readonly ShowOutcome[] = ["raised", "navigated", "pinned", "opened"];
+
 /** One app's part of the answer to a message every app took (contracts.md section 5.6), as far as a page reads it:
- *  for a page shown, the window that shows it, and whether the client has only pop-outs open, so the page waits
- *  on its desktop for a desktop window (null and false for a posted message). */
+ *  for a page shown, the window that shows it, how the show went, and whether the client has only pop-outs open,
+ *  so the page waits on its desktop for a desktop window (null, null and false for a posted message). */
 export interface MessageDelivery {
   readonly app: string;
   readonly window_id: string | null;
+  readonly shown: ShowOutcome | null;
   readonly has_no_desktop_window: boolean;
 }
 
@@ -817,6 +824,10 @@ function parseMessageDelivery(raw: unknown): MessageDelivery {
   return {
     app: asString(record.app, "message delivery.app"),
     window_id: typeof record.window_id === "string" && record.window_id !== "" ? record.window_id : null,
+    shown:
+      record.shown === null || record.shown === undefined
+        ? null
+        : asOneOf(record.shown, SHOW_OUTCOMES, "message delivery.shown"),
     has_no_desktop_window: asBoolean(record.has_no_desktop_window ?? false, "message delivery.has_no_desktop_window"),
   };
 }

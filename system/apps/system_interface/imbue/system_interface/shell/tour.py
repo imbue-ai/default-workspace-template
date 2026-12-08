@@ -1,9 +1,12 @@
 """What the workspace's show-around tour has done (the new-onboarding spec, section 3.4): whether it has started, the
-card it resumes at when the agent's reply interrupted it, and whether it has nothing left to show, in ``tour.json``
-under the shell's state directory.
-Absent or unusable means it has not run and nothing waits to resume in a workspace the bootstrap marked new on its
-first boot (``offer_tour`` beside it), so a new workspace offers the tour once; in any other (one that already existed
-when an update brought the tour in) it reads as seen.
+card it resumes at when the agent's reply interrupted it, whether it has nothing left to show, and whether the shell
+has put the onboarding checklist on screen for the agent's first work, in ``tour.json`` under the shell's state
+directory.
+Absent or unusable means it has not run, nothing waits to resume and the checklist has not been put up in a workspace
+the bootstrap marked new on its first boot (``offer_tour`` beside it), so a new workspace offers the checklist once; in
+any other (one that already existed when an update brought the tour in) it reads as seen, the checklist as put up. A
+record written before the checklist was put up by the shell reads the same way, so an older workspace never has it
+come up by itself.
 
 Whether a tour is finished is the page's to decide and to write. A write that says so also sets the ``tour_finished``
 marker, which outlives the record and is what the rest of the workspace reads."""
@@ -50,9 +53,15 @@ class TourProgress(FrozenModel):
         description="Whether the tour has nothing left to show: it was seen to its end or left, or it was seen and "
         "nothing waits to resume. A tour that waits to resume is not finished",
     )
+    is_checklist_offered: bool = Field(
+        default=True,
+        description="Whether the shell has put the onboarding checklist on screen by itself, which it does once, as "
+        "the agent first works or as the tour ends. A record that leaves it out was written before the shell did, "
+        "and reads as offered",
+    )
 
 
-UNSEEN_TOUR: Final[TourProgress] = TourProgress(is_seen=False, resume_index=None)
+UNSEEN_TOUR: Final[TourProgress] = TourProgress(is_seen=False, resume_index=None, is_checklist_offered=False)
 UNOFFERED_TOUR: Final[TourProgress] = TourProgress(is_seen=True, resume_index=None)
 
 
@@ -79,7 +88,10 @@ class TourStore(MutableModel):
         if document is None:
             return UNSEEN_TOUR if (self.state_directory / OFFER_TOUR_FILENAME).exists() else UNOFFERED_TOUR
         return TourProgress(
-            is_seen=document.is_seen, resume_index=document.resume_index, is_finished=document.is_finished
+            is_seen=document.is_seen,
+            resume_index=document.resume_index,
+            is_finished=document.is_finished,
+            is_checklist_offered=document.is_checklist_offered,
         )
 
     def write(self, progress: TourProgress) -> None:
@@ -89,6 +101,7 @@ class TourStore(MutableModel):
             is_seen=progress.is_seen,
             resume_index=progress.resume_index,
             is_finished=progress.is_finished,
+            is_checklist_offered=progress.is_checklist_offered,
         )
         with STATE_FILES_LOCK:
             write_json_atomic(self._path(), document.model_dump(mode="json"))

@@ -1944,11 +1944,11 @@ describe("embedder messages", () => {
     api.apps = [appRecord("docs"), appRecord("notes"), HANDLING_APP];
     const store = makeStore(() => undefined, { soloWindowId: "win-1" });
     await store.start(NO_LINK);
-    api.relayDeliveries = [{ app: "files", window_id: "win-1", has_no_desktop_window: false }];
+    api.relayDeliveries = [{ app: "files", window_id: "win-1", shown: "raised", has_no_desktop_window: false }];
     expect(await store.relayEmbedderMessage({ type: "open:file", path: "/home/user/a.md" }, "chat")).toBe(true);
     expect(notices()).toEqual([]);
 
-    api.relayDeliveries = [{ app: "files", window_id: "win-1", has_no_desktop_window: true }];
+    api.relayDeliveries = [{ app: "files", window_id: "win-1", shown: "raised", has_no_desktop_window: true }];
     expect(await store.relayEmbedderMessage({ type: "open:file", path: "/home/user/b.md" }, "chat")).toBe(true);
 
     expect(notices()).toEqual([SHOWN_WITH_NO_DESKTOP_WINDOW_NOTICE]);
@@ -1991,9 +1991,9 @@ describe("a page the shell asks for by a message's type, and places", () => {
     return startedStore();
   }
 
-  it("relays the message as the shell's own and puts the window that shows the page at the frame, on top", async () => {
+  it("relays the message as the shell's own and puts the window the show opened at the frame, on top", async () => {
     const store = await storeWithShowingApp();
-    api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
+    api.relayDeliveries = [{ app: "notes", window_id: "win-2", shown: "opened", has_no_desktop_window: false }];
     const before = placementOf(store.getState().layout, "win-1");
 
     await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
@@ -2033,7 +2033,7 @@ describe("a page the shell asks for by a message's type, and places", () => {
       updated_at: null,
       placements: [placementRecord("win-1"), placementRecord("win-7")],
     });
-    api.relayDeliveries = [{ app: "notes", window_id: "win-7", has_no_desktop_window: false }];
+    api.relayDeliveries = [{ app: "notes", window_id: "win-7", shown: "opened", has_no_desktop_window: false }];
 
     await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
 
@@ -2043,7 +2043,7 @@ describe("a page the shell asks for by a message's type, and places", () => {
 
   it("places the window over the shell's layout even when the show's broadcast starts a read of its own meanwhile", async () => {
     const store = await storeWithShowingApp();
-    api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
+    api.relayDeliveries = [{ app: "notes", window_id: "win-2", shown: "opened", has_no_desktop_window: false }];
     // The show wrote the window's placement: the stored layout moved under this window.
     api.writeLayout("home", CLIENT, {
       updated_at: null,
@@ -2065,13 +2065,24 @@ describe("a page the shell asks for by a message's type, and places", () => {
     expect(isLayoutDirty(store.getState())).toBe(false);
   });
 
+  it("leaves a window the show raised or navigated where it is", async () => {
+    const store = await storeWithShowingApp();
+    const placed = placementOf(store.getState().layout, "win-2");
+
+    for (const shown of ["raised", "navigated", "pinned"] as const) {
+      api.relayDeliveries = [{ app: "notes", window_id: "win-2", shown, has_no_desktop_window: false }];
+      await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
+      expect(placementOf(store.getState().layout, "win-2").frame).toEqual(placed.frame);
+    }
+  });
+
   it("leaves a window the show found on another desktop as it is placed there", async () => {
     const store = await storeWithShowingApp();
     api.desktops = [
       desktopRecord("home", { windows: [windowRecord("win-1", "docs", "/a"), windowRecord("win-2", "notes", "/b")] }),
       desktopRecord("work", { windows: [windowRecord("win-8", "notes", "/")] }),
     ];
-    api.relayDeliveries = [{ app: "notes", window_id: "win-8", has_no_desktop_window: false }];
+    api.relayDeliveries = [{ app: "notes", window_id: "win-8", shown: "opened", has_no_desktop_window: false }];
     const layoutBefore = store.getState().layout.placements;
 
     await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
@@ -2095,7 +2106,7 @@ describe("a page the shell asks for by a message's type, and places", () => {
   it("places nothing when the relay is refused, and for an app that took the message at a route", async () => {
     const store = await storeWithShowingApp();
     const layoutBefore = store.getState().layout.placements;
-    api.relayDeliveries = [{ app: "notes", window_id: null, has_no_desktop_window: false }];
+    api.relayDeliveries = [{ app: "notes", window_id: null, shown: null, has_no_desktop_window: false }];
     await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
     expect(store.getState().layout.placements).toEqual(layoutBefore);
 
@@ -2107,6 +2118,83 @@ describe("a page the shell asks for by a message's type, and places", () => {
     expect(notices()).toEqual([]);
     expect(warn).toHaveBeenCalledWith(`[si] could not show the page registered for ${SHOW_TYPE}`, expect.any(Error));
     warn.mockRestore();
+  });
+});
+
+describe("a minimal window fitted to its page's height", () => {
+  /** The backdrop every store here is measured at (``makeStore``). */
+  const BACKDROP = { width: 1000, height: 800 };
+  const MINIMAL_APP = appRecord("notes", { window_chrome: "minimal" });
+
+  /** A started store over the two-window home desktop, notes (win-2) in the minimal chrome at ``frame``. */
+  async function storeWithMinimalWindow(frame = { x: 0.1, y: 0.5, width: 0.3, height: 0.4 }): Promise<DesktopStore> {
+    api.apps = [appRecord("docs"), MINIMAL_APP];
+    api.writeLayout("home", CLIENT, {
+      updated_at: null,
+      placements: [placementRecord("win-2", { frame }), placementRecord("win-1")],
+    });
+    return startedStore();
+  }
+
+  /** Where win-2 renders now, in backdrop pixels. */
+  function minimalRect(store: DesktopStore): { x: number; y: number; width: number; height: number } {
+    return store.renderedRect(placementOf(store.getState().layout, "win-2"));
+  }
+
+  it("takes the height, keeps its bottom edge, its width and its place in the stack", async () => {
+    const store = await storeWithMinimalWindow();
+    const before = minimalRect(store);
+    const stackBefore = store.getState().layout.placements.map((placement) => placement.window_id);
+
+    store.fitWindowHeight("win-2", 180);
+
+    const after = minimalRect(store);
+    expect(after.height).toBeCloseTo(180);
+    expect(after.y + after.height).toBeCloseTo(before.y + before.height);
+    expect([after.x, after.width]).toEqual([before.x, before.width]);
+    expect(store.getState().layout.placements.map((placement) => placement.window_id)).toEqual(stackBefore);
+  });
+
+  it("never goes below the minimal window's minimum height, nor above the backdrop's top", async () => {
+    const store = await storeWithMinimalWindow({ x: 0.1, y: 0.1, width: 0.3, height: 0.2 });
+
+    store.fitWindowHeight("win-2", 40);
+    expect(minimalRect(store).height).toBeCloseTo(METRICS.minimalWindowMinHeight);
+
+    store.fitWindowHeight("win-2", 5000);
+    expect(minimalRect(store)).toMatchObject({ y: 0, height: BACKDROP.height });
+  });
+
+  it("leaves a standard window, and a minimal one that is minimized, as they are", async () => {
+    const store = await storeWithMinimalWindow();
+    const docsBefore = placementOf(store.getState().layout, "win-1");
+    store.fitWindowHeight("win-1", 180);
+    expect(placementOf(store.getState().layout, "win-1")).toEqual(docsBefore);
+
+    store.minimizeWindow("win-2");
+    const minimized = placementOf(store.getState().layout, "win-2");
+    store.fitWindowHeight("win-2", 180);
+    expect(placementOf(store.getState().layout, "win-2")).toEqual(minimized);
+  });
+
+  it("fits a window the shell opens and places after its page said its height", async () => {
+    const store = await storeWithMinimalWindow();
+    api.apps = [
+      appRecord("docs"),
+      appRecord("notes", {
+        window_chrome: "minimal",
+        message_handlers: [{ type: "onboarding:show-checklist", path: null, show: "/" }],
+      }),
+    ];
+    socket.deliver().onAppsUpdated(api.apps);
+    store.fitWindowHeight("win-2", 180);
+    api.relayDeliveries = [{ app: "notes", window_id: "win-2", shown: "opened", has_no_desktop_window: false }];
+
+    await store.showRegisteredPageAt("onboarding:show-checklist", { x: 0, y: 0.5, width: 0.3, height: 0.5 });
+
+    const placed = minimalRect(store);
+    expect(placed.height).toBeCloseTo(180);
+    expect(placed.y + placed.height).toBeCloseTo(BACKDROP.height);
   });
 });
 

@@ -7,8 +7,8 @@
 import type { TourApi, TourRecord } from "../model/tour";
 import type { TourCard } from "../model/tourCards";
 
-/** Three cards: one popped out of the avatar whose Next snaps the chat, one about a chrome control with a link, one
- *  at the launcher with a picture, bullets, and the Done label. */
+/** Three cards: one popped out of the avatar whose Next brings the avatar's window forward, one about a chrome
+ *  control with a link, one at the launcher with a picture, bullets, and the Done label. */
 export const FAKE_TOUR_CARDS: readonly TourCard[] = [
   {
     id: "a",
@@ -18,7 +18,7 @@ export const FAKE_TOUR_CARDS: readonly TourCard[] = [
     chromeAnchor: null,
     image: null,
     link: null,
-    action: "snap-avatar-window-right",
+    action: "show-avatar-window",
     buttonLabel: null,
   },
   {
@@ -53,11 +53,19 @@ export class FakeTourApi implements TourApi {
   readonly writes: TourRecord[] = [];
   private deferredFetch: (() => void) | null = null;
 
-  constructor(options: { isSeen?: boolean; resumeIndex?: number | null; isFinished?: boolean } = {}) {
+  constructor(
+    options: {
+      isSeen?: boolean;
+      resumeIndex?: number | null;
+      isFinished?: boolean;
+      isChecklistOffered?: boolean;
+    } = {},
+  ) {
     this.record = {
       isSeen: options.isSeen ?? false,
       resumeIndex: options.resumeIndex ?? null,
       isFinished: options.isFinished ?? false,
+      isChecklistOffered: options.isChecklistOffered ?? false,
     };
   }
 

@@ -30,6 +30,7 @@ def test_a_new_workspaces_tour_record_defaults_to_unseen_and_round_trips(tmp_pat
         "is_seen": True,
         "resume_index": 4,
         "is_finished": False,
+        "is_checklist_offered": True,
     }
     store.write(TourProgress(is_seen=True, resume_index=None))
     assert store.read() == TourProgress(is_seen=True, resume_index=None)
@@ -48,8 +49,8 @@ def test_a_workspace_not_marked_new_reads_as_having_seen_the_tour_unless_a_recor
     assert store.read() == UNOFFERED_TOUR
     (tmp_path / TOUR_FILENAME).write_text("{not json")
     assert store.read() == UNOFFERED_TOUR
-    # A stored record wins over the default, even one that asks for the tour again.
-    store.write(TourProgress(is_seen=False, resume_index=None))
+    # A stored record wins over the default, even one that asks for the checklist and the tour again.
+    store.write(UNSEEN_TOUR)
     assert store.read() == UNSEEN_TOUR
 
 
@@ -64,6 +65,26 @@ def test_an_unreadable_or_foreign_tour_record_reads_as_unseen_in_a_new_workspace
     assert store.read() == UNSEEN_TOUR
     (tmp_path / TOUR_FILENAME).write_text(json.dumps({"version": 1, "is_seen": True, "resume_index": -1}))
     assert store.read() == UNSEEN_TOUR
+
+
+def test_a_new_workspace_has_the_checklist_still_to_offer_and_records_that_it_was(tmp_path: Path) -> None:
+    (tmp_path / OFFER_TOUR_FILENAME).touch()
+    store = TourStore(state_directory=tmp_path)
+    assert not store.read().is_checklist_offered
+
+    store.write(TourProgress(is_seen=False, resume_index=None, is_checklist_offered=True))
+
+    assert store.read() == TourProgress(is_seen=False, resume_index=None, is_checklist_offered=True)
+    assert json.loads((tmp_path / TOUR_FILENAME).read_text())["is_checklist_offered"] is True
+
+
+def test_a_record_written_before_the_checklist_flag_reads_as_offered(tmp_path: Path) -> None:
+    (tmp_path / OFFER_TOUR_FILENAME).touch()
+    store = TourStore(state_directory=tmp_path)
+    (tmp_path / TOUR_FILENAME).write_text(json.dumps({"version": 1, "is_seen": True, "resume_index": 2}))
+
+    assert store.read().is_checklist_offered
+    assert UNOFFERED_TOUR.is_checklist_offered
 
 
 def test_a_record_written_before_the_finished_flag_reads_as_not_finished(tmp_path: Path) -> None:
@@ -100,7 +121,7 @@ def test_the_marker_outlives_a_record_that_asks_for_the_tour_again(tmp_path: Pat
     store = TourStore(state_directory=tmp_path)
     store.write(TourProgress(is_seen=True, resume_index=None, is_finished=True))
 
-    store.write(TourProgress(is_seen=False, resume_index=None))
+    store.write(UNSEEN_TOUR)
 
     assert store.read() == UNSEEN_TOUR
     assert is_marked(Marker.TOUR_FINISHED)
