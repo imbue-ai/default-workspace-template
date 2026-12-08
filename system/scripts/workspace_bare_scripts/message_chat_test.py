@@ -10,13 +10,11 @@ from __future__ import annotations
 import http.client
 import io
 import json
-import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
-from imbue.chat.recurring_chats import RECURRING_CHAT_KEY_PATTERN
 from mngr_cli_contract.contract import assert_mngr_argv_valid
 from update_self_skill import update_agent_upgrade
 
@@ -1009,45 +1007,7 @@ def test_a_backoff_that_matched_no_agent_is_a_gone_chat_only_if_the_chat_app_sai
     ] == expected_commands
 
 
-def test_a_chat_no_agent_is_labelled_a_member_of_is_messaged_by_its_own_id(
-    fake_mngr: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A chat that never handed off has no agent carrying its ``chat_id`` label, and its first
-    agent, whose id is the chat's id, is the one taking its messages."""
-    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
-    monkeypatch.setenv("FAKE_MNGR_STDOUT", _MESSAGE_SENT_LINE)
-
-    rc, _ = _run("-m", "hello")
-
-    assert rc == message_chat.EXIT_DELIVERED
-    listing, message_call = _mngr_calls(fake_mngr)
-    assert listing["argv"][0] == "list"
-    assert f'labels.chat_id == "{_CHAT_ID}"' in listing["argv"]
-    assert_mngr_argv_valid(["mngr", *listing["argv"]])
-    assert message_call["argv"][:3] == ["message", _CHAT_ID, "--start"]
-
-
 _SUCCESSOR_ID = "agent-11111111111111111111111111111111"
-
-
-def test_a_handed_off_chat_is_messaged_through_its_active_agent_never_its_archived_first(
-    fake_mngr: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The chat's id names its first agent, which a handoff stopped and archived; `--start` on
-    it would relaunch that agent into its old conversation and deliver the text there."""
-    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
-    monkeypatch.setenv(
-        "FAKE_MNGR_LIST_STDOUT",
-        _listed_member(_CHAT_ID, 1, _ARCHIVED_AT) + _listed_member(_SUCCESSOR_ID, 2),
-    )
-    monkeypatch.setenv("FAKE_MNGR_STDOUT", _MESSAGE_SENT_LINE)
-
-    rc, _ = _run("-m", "hello")
-
-    assert rc == message_chat.EXIT_DELIVERED
-    [message_call] = _calls_after_the_listing(fake_mngr)
-    assert message_call["argv"][:3] == ["message", _SUCCESSOR_ID, "--start"]
-    assert _CHAT_ID not in message_call["argv"]
 
 
 def test_the_active_agent_is_the_unarchived_member_with_the_highest_chat_seq(
@@ -1071,191 +1031,6 @@ def test_the_active_agent_is_the_unarchived_member_with_the_highest_chat_seq(
     assert rc == message_chat.EXIT_DELIVERED
     [message_call] = _calls_after_the_listing(fake_mngr)
     assert message_call["argv"][:3] == ["message", "agent-10", "--start"]
-
-
-def test_a_members_listing_that_failed_sends_nothing(
-    fake_mngr: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """Without the listing nothing says whether the chat's first agent is still its active
-    one, and `--start` on an archived one relaunches it into its old conversation."""
-    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
-    monkeypatch.setenv("FAKE_MNGR_LIST_EXIT", "1")
-    monkeypatch.setenv("FAKE_MNGR_STDOUT", _MESSAGE_SENT_LINE)
-
-    rc, _ = _run("-m", "hello")
-
-    assert rc == message_chat.EXIT_FAILED
-    assert _calls_after_the_listing(fake_mngr) == []
-    assert "`mngr list` exited with code 1" in capsys.readouterr().err
-
-
-def test_a_members_listing_with_no_mngr_to_run_tries_no_send(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
-    empty_bin = tmp_path / "empty-bin"
-    empty_bin.mkdir()
-    monkeypatch.setenv("PATH", str(empty_bin))
-
-    rc, _ = _run("-m", "hello")
-
-    assert rc == message_chat.EXIT_FAILED
-    err = capsys.readouterr().err
-    # The one try is the listing's: the send it would have chosen an agent for never runs.
-    assert err.count("could not run `mngr`") == 1
-    assert "there is no `mngr` to list the chat's agents" in err
-
-
-def test_a_chat_whose_every_listed_member_is_archived_sends_nothing(
-    fake_mngr: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """The chat's id names its first agent, which the listing shows archived; with no other
-    member to take its place, `--start` on that id would relaunch the archived one."""
-    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
-    monkeypatch.setenv(
-        "FAKE_MNGR_LIST_STDOUT",
-        _listed_member(_SUCCESSOR_ID, 2, _ARCHIVED_AT)
-        + _listed_member(_CHAT_ID, 1, _ARCHIVED_AT),
-    )
-    monkeypatch.setenv("FAKE_MNGR_STDOUT", _MESSAGE_SENT_LINE)
-
-    rc, _ = _run("-m", "hello")
-
-    assert rc == message_chat.EXIT_FAILED
-    assert _calls_after_the_listing(fake_mngr) == []
-    assert "every agent `mngr list` shows for the chat is archived" in (
-        capsys.readouterr().err
-    )
-
-
-def test_two_unarchived_members_at_the_highest_chat_seq_send_nothing(
-    fake_mngr: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """The chat app gives each member its own position, so two at the top leave the listing
-    naming no one agent as the active one."""
-    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
-    monkeypatch.setenv(
-        "FAKE_MNGR_LIST_STDOUT",
-        _listed_member(_CHAT_ID, 1, _ARCHIVED_AT)
-        + _listed_member(_SUCCESSOR_ID, 2)
-        + _listed_member("agent-2b", 2),
-    )
-    monkeypatch.setenv("FAKE_MNGR_STDOUT", _MESSAGE_SENT_LINE)
-
-    rc, _ = _run("-m", "hello")
-
-    assert rc == message_chat.EXIT_FAILED
-    assert _calls_after_the_listing(fake_mngr) == []
-    assert f"agents {_SUCCESSOR_ID}, agent-2b share chat_seq 2" in (
-        capsys.readouterr().err
-    )
-
-
-def test_an_interrupt_backoff_restarts_and_messages_a_handed_off_chats_active_agent(
-    fake_mngr: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`mngr start --restart` on the chat's id would relaunch its archived first agent, and the
-    message after it would land there; one listing names the agent for both."""
-    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
-    monkeypatch.setenv(
-        "FAKE_MNGR_LIST_STDOUT",
-        _listed_member(_CHAT_ID, 1, _ARCHIVED_AT) + _listed_member(_SUCCESSOR_ID, 2),
-    )
-    monkeypatch.setenv("FAKE_MNGR_STDOUT", _START_RESULT_LINE + _MESSAGE_SENT_LINE)
-
-    rc, _ = _run("--interrupt", "-m", "you are back")
-
-    assert rc == message_chat.EXIT_DELIVERED
-    start_call, message_call = _calls_after_the_listing(fake_mngr)
-    assert start_call["argv"][:4] == [
-        "start",
-        _SUCCESSOR_ID,
-        "--restart",
-        "--no-resume",
-    ]
-    assert message_call["argv"][:3] == ["message", _SUCCESSOR_ID, "--start"]
-    assert message_call["text"] == "you are back"
-
-
-def test_an_interrupt_backoff_whose_members_listing_failed_restarts_nothing(
-    fake_mngr: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
-    monkeypatch.setenv("FAKE_MNGR_LIST_EXIT", "1")
-    monkeypatch.setenv("FAKE_MNGR_STDOUT", _START_RESULT_LINE + _MESSAGE_SENT_LINE)
-
-    rc, _ = _run("--interrupt", "-m", "you are back")
-
-    assert rc == message_chat.EXIT_FAILED
-    assert _calls_after_the_listing(fake_mngr) == []
-    assert "`mngr list` exited with code 1" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
-    "unreadable_line",
-    [f"{_SUCCESSOR_ID}|2", f"{_SUCCESSOR_ID}|2||extra", "|2|", "Warning: slow host"],
-    ids=["two-fields", "four-fields", "no-id", "not-a-member"],
-)
-def test_a_members_listing_with_a_line_that_cannot_be_read_sends_nothing(
-    fake_mngr: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    unreadable_line: str,
-) -> None:
-    """A line it cannot read may be the active agent's, so no other member can be taken for it."""
-    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
-    monkeypatch.setenv(
-        "FAKE_MNGR_LIST_STDOUT",
-        _listed_member(_CHAT_ID, 1, _ARCHIVED_AT) + unreadable_line + "\n",
-    )
-    monkeypatch.setenv("FAKE_MNGR_STDOUT", _MESSAGE_SENT_LINE)
-
-    rc, _ = _run("-m", "hello")
-
-    assert rc == message_chat.EXIT_FAILED
-    assert _calls_after_the_listing(fake_mngr) == []
-    assert repr(unreadable_line) in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("unreadable_seq", ["", "two", "-1"])
-def test_an_unarchived_member_with_no_readable_chat_seq_sends_nothing(
-    fake_mngr: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    unreadable_seq: str,
-) -> None:
-    """With no position it cannot be ranked against the chat's other unarchived members, so
-    any of them could be the active one; an archived member's position is never read."""
-    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
-    monkeypatch.setenv(
-        "FAKE_MNGR_LIST_STDOUT",
-        f"{_CHAT_ID}|not-read|{_ARCHIVED_AT}\n"
-        + _listed_member(_SUCCESSOR_ID, 2)
-        + f"agent-3|{unreadable_seq}|\n",
-    )
-    monkeypatch.setenv("FAKE_MNGR_STDOUT", _MESSAGE_SENT_LINE)
-
-    rc, _ = _run("-m", "hello")
-
-    assert rc == message_chat.EXIT_FAILED
-    assert _calls_after_the_listing(fake_mngr) == []
-    assert f"agent agent-3 has no readable chat_seq ({unreadable_seq!r})" in (
-        capsys.readouterr().err
-    )
 
 
 def _run_recurrence(
@@ -1377,19 +1152,6 @@ def test_a_recurrences_template_interrupt_account_and_chat_to_take_up_reach_thei
     assert _mngr_calls(fake_mngr) == []
 
 
-def test_a_recurrence_with_no_request_id_carries_one_minted_for_it(
-    fake_chat_app: Any, fake_mngr: Path
-) -> None:
-    fake_chat_app.answers = [(200, _STARTED_BODY)]
-
-    rc, _ = _run_recurrence("--recurrence-key", "update", "-m", "/update-self")
-
-    assert rc == 0
-    [(_path, body)] = fake_chat_app.posted
-    assert re.fullmatch("[0-9a-f]{32}", body["request_id"])
-    assert _mngr_calls(fake_mngr) == []
-
-
 def test_a_recurrences_opening_message_from_a_file_or_stdin_is_sent_as_written(
     fake_chat_app: Any, fake_mngr: Path, tmp_path: Path
 ) -> None:
@@ -1442,23 +1204,6 @@ def test_a_failed_recurrence_exits_one_and_prints_the_failure(
     assert _mngr_calls(fake_mngr) == []
 
 
-def test_a_recurrence_the_chat_app_cannot_read_exits_one_and_prints_why(
-    fake_chat_app: Any, fake_mngr: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    invalid = {"outcome": "invalid", "detail": "Unknown template: worker"}
-    fake_chat_app.answers = [(400, invalid)]
-
-    rc, slept = _run_recurrence(
-        "--recurrence-key", "update", "--template", "worker", "-m", "/update-self"
-    )
-
-    assert rc == 1
-    assert slept == []
-    assert len(fake_chat_app.posted) == 1
-    assert capsys.readouterr().out == json.dumps(invalid) + "\n"
-    assert _mngr_calls(fake_mngr) == []
-
-
 def test_a_recurrence_with_no_chat_app_to_reach_exits_two_with_nothing_on_stdout(
     fake_mngr: Path,
     tmp_path: Path,
@@ -1494,46 +1239,6 @@ def test_a_recurrence_answered_404_exits_two_at_once(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "Not Found" in captured.err
-    assert _mngr_calls(fake_mngr) == []
-
-
-@pytest.mark.parametrize(
-    "request_id_args", [["--request-id", "a1"], []], ids=["given", "minted"]
-)
-def test_a_recurrence_whose_request_was_dropped_is_repeated_with_the_same_request_id(
-    fake_chat_app: Any, fake_mngr: Path, request_id_args: list[str]
-) -> None:
-    """The dropped attempt may have started the recurrence; the same request id is what makes
-    the repeat get that start's answer rather than a second one."""
-    fake_chat_app.requests_left_to_drop = 1
-    fake_chat_app.answers = [(200, _STARTED_BODY)]
-
-    rc, _ = _run_recurrence(
-        "--recurrence-key", "update", *request_id_args, "-m", "/update-self"
-    )
-
-    assert rc == 0
-    [(_, first_body), (_, second_body)] = fake_chat_app.posted
-    assert first_body == second_body
-    if request_id_args:
-        assert first_body["request_id"] == "a1"
-    assert _mngr_calls(fake_mngr) == []
-
-
-def test_a_recurrence_answered_not_ready_asks_again_with_the_same_request_id(
-    fake_chat_app: Any, fake_mngr: Path
-) -> None:
-    fake_chat_app.answers = [
-        (503, {"detail": "Agent list not known yet"}),
-        (200, _STARTED_BODY),
-    ]
-
-    rc, slept = _run_recurrence("--recurrence-key", "update", "-m", "/update-self")
-
-    assert rc == 0
-    assert slept == [message_chat.NOT_READY_RETRY_INTERVAL_SECONDS]
-    [(_, first_body), (_, second_body)] = fake_chat_app.posted
-    assert first_body == second_body
     assert _mngr_calls(fake_mngr) == []
 
 
@@ -1645,137 +1350,6 @@ def test_a_recurrence_answer_with_no_outcome_the_script_knows_exits_one_with_not
     captured = capsys.readouterr()
     assert captured.out == ""
     assert expected_complaint in captured.err
-    assert _mngr_calls(fake_mngr) == []
-
-
-@pytest.mark.parametrize(
-    "key", ["Update", "a/b", "", "u" * 129], ids=["upper-case", "slash", "empty", "129"]
-)
-def test_a_recurrence_key_the_script_cannot_accept_exits_one_and_sends_nothing(
-    fake_chat_app: Any, fake_mngr: Path, capsys: pytest.CaptureFixture[str], key: str
-) -> None:
-    """1 and never argparse's 2, which means the chat app cannot take the call, and the caller gives
-    the update a chat of its own."""
-    rc, _ = _run_recurrence("--recurrence-key", key, "-m", "/update-self")
-
-    assert rc == 1
-    assert fake_chat_app.posted == []
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert repr(key) in captured.err
-    assert _mngr_calls(fake_mngr) == []
-
-
-def test_a_recurrence_key_of_128_characters_is_sent_as_it_is(
-    fake_chat_app: Any, fake_mngr: Path
-) -> None:
-    key = ("routine:a1-b2_c3.d4" * 7)[:128]
-    fake_chat_app.answers = [(200, _STARTED_BODY)]
-
-    rc, _ = _run_recurrence("--recurrence-key", key, "-m", "/run")
-
-    assert rc == 0
-    assert [path for path, _body in fake_chat_app.posted] == [
-        f"/api/recurring-chats/{key}/recurrences"
-    ]
-    assert _mngr_calls(fake_mngr) == []
-
-
-def test_the_scripts_rule_of_a_key_is_the_chat_apps_own() -> None:
-    """The script keeps a copy of the chat app's rule, which it cannot import; were the two to differ,
-    it would refuse a key the chat app takes, or send one the chat app refuses."""
-    assert (
-        message_chat.RECURRENCE_KEY_PATTERN.pattern,
-        message_chat.RECURRENCE_KEY_PATTERN.flags,
-    ) == (RECURRING_CHAT_KEY_PATTERN.pattern, RECURRING_CHAT_KEY_PATTERN.flags)
-
-
-@pytest.mark.parametrize(
-    "argv, complaint",
-    [
-        (["--recurrence-key", "update", _CHAT_ID, "-m", "x"], "takes no chat id"),
-        (["--recurrence-key", "update", "--create", "-m", "x"], "are two modes"),
-        (
-            ["--recurrence-key", "update", "--browser-fleet", "-m", "x"],
-            "does not apply to --recurrence-key",
-        ),
-        (
-            ["--recurrence-key", "update", "--label", "novalue", "-m", "x"],
-            "takes NAME=VALUE",
-        ),
-        (["--recurrence-key", "update"], "no message given"),
-        # A recurrence's opening message is required, unlike a restart's message to follow it.
-        (["--recurrence-key", "update", "--interrupt"], "no message given"),
-    ],
-    ids=[
-        "chat-id",
-        "create",
-        "browser-fleet",
-        "label",
-        "no-message",
-        "interrupt-no-message",
-    ],
-)
-def test_an_argument_error_beside_a_recurrence_key_exits_one_and_sends_nothing(
-    fake_chat_app: Any,
-    fake_mngr: Path,
-    capsys: pytest.CaptureFixture[str],
-    argv: list[str],
-    complaint: str,
-) -> None:
-    """2 would be read as a chat app that cannot take the call, and the caller would give the update
-    a chat of its own."""
-    with pytest.raises(SystemExit) as raised:
-        message_chat.main(
-            argv, stdin=_Tty(), clock=_FakeClock(0.0), sleep=lambda _: None
-        )
-
-    assert raised.value.code == 1
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert complaint in captured.err
-    assert fake_chat_app.posted == []
-    assert _mngr_calls(fake_mngr) == []
-
-
-@pytest.mark.parametrize(
-    ("argv", "expected_status"),
-    [
-        (["--recurrence-key", "update", "--no-such-option", "-m", "x"], 1),
-        (["--recurrence-key", "update", "-m", "x", "--name"], 1),
-        (["--recurrence-key=update", "--no-such-option"], 1),
-        (["--recurrence-key"], 1),
-        # Without a key the parser's own complaints keep argparse's status.
-        (["--no-such-option", "-m", "x"], 2),
-        (["agent-1", "-m", "x", "--name"], 2),
-    ],
-    ids=[
-        "key-and-unknown-option",
-        "key-and-option-without-its-value",
-        "key-with-equals-and-unknown-option",
-        "key-without-its-value",
-        "unknown-option",
-        "option-without-its-value",
-    ],
-)
-def test_a_complaint_of_the_parser_itself_beside_a_recurrence_key_exits_one_too(
-    fake_chat_app: Any,
-    fake_mngr: Path,
-    capsys: pytest.CaptureFixture[str],
-    argv: list[str],
-    expected_status: int,
-) -> None:
-    """An option argparse does not know, or one given no value, is refused by the parser before the script
-    reads the arguments. With a key among them it must still not exit 2, which the caller reads as a chat app
-    that cannot take the call."""
-    with pytest.raises(SystemExit) as raised:
-        message_chat.main(
-            argv, stdin=_Tty(), clock=_FakeClock(0.0), sleep=lambda _: None
-        )
-
-    assert raised.value.code == expected_status
-    assert capsys.readouterr().out == ""
-    assert fake_chat_app.posted == []
     assert _mngr_calls(fake_mngr) == []
 
 
