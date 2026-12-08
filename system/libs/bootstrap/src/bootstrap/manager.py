@@ -84,6 +84,7 @@ ROUTINES_TICK_CRON_NAME = "routines"
 ROUTINES_ENV_WRAPPER = Path("system/libs/routines/with_agent_env.sh")
 # Run ahead of the tick by the system python3: it exits ROUTINES_TICK_GATE_NOTHING_TO_DO_EXIT_CODE when every
 # routine is off, none has a run in flight and the day's housekeeping is done, which saves the tick's Python start.
+# own-process: outlives-caller -- cron runs it every minute, long after the boot that writes its line has exited
 ROUTINES_TICK_GATE = Path("system/libs/routines/tick_gate.py")
 ROUTINES_TICK_GATE_NOTHING_TO_DO_EXIT_CODE = 3
 # The entry that writes the update dispatcher's cron line (``update-self-dispatch``): its durable
