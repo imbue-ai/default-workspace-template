@@ -81,7 +81,9 @@ At each gate or terminal status:
    your chat and you resume; for terminal reports, the lead acts on the report
    and the run ends -- unless its base moved before it could merge you, in
    which case it asks you to catch up and report again (your flow's catch-up
-   section). Only gates and terminal statuses stop your turn: the
+   section), or the user said no to a new limit your `Retention:` line named,
+   in which case its reply says what they want: change the limit, and report
+   again. Only gates and terminal statuses stop your turn: the
    milestone reports below are non-blocking, and you keep working straight
    through one.
 
