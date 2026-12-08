@@ -495,24 +495,23 @@ app, service or lib", covers an undeclared import it surfaces). The same goes fo
 user service or library the source workspace had under `system/`, which the same
 command converts.
 
-Then register each app with `app-install`, one at a time, by the case it is
-in ([references/registering-apps.md](references/registering-apps.md)): an app
-that came with a record is regenerated, an app with an `app.toml` and a
-hand-written program file is converted with `app-install migrate`, and any
-other app is registered with `app-install add`. Each command prints one JSON
-line whose `result` says what happened; quote it in your report.
+Each app gets its record, and is checked on this release, in the update's
+checks at the end of this step. An app that came with a record brings it over
+with its directory; leave what was generated for it behind (its old program
+files and the `.agents/skills/` links to its skills), since the checks
+regenerate them here. Two things about such an app go in your report:
 
-Finish with `uv run --no-sync app-install check`, which must answer
-`consistent`, then run each registered app's own checks on this release, as
-an update does for the apps it converts:
-`uv run --no-sync app-install verify <name>`. `verified` records the version
-this checkout is on in the app's record; `tests_failed` and `refused` record
-nothing and are summary items, not reasons to stop. Then
-`supervisorctl reread && supervisorctl update`. An app that will not come up gets
-a **bounded** repair attempt (read its stderr log, fix the obvious break, retry
-once or twice); whatever is still broken becomes an explicit summary item naming
-what you tried. A background service with no app (one under
-`system/services/`) keeps its own hand-written program file, as before.
+- One whose record says it was installed from someone else's repository
+  (`origin = "installed"`) runs here as it did, but cannot be updated from its
+  publisher: the history that connects it to that repository did not come
+  over. Removing it (`uv run --no-sync app-install uninstall <name>`, which
+  keeps its data) and adding it again with the `install-app` skill restores
+  that.
+- The old workspace's repositories its record names (`dev_repo_url`,
+  `published_repo_url`) are still the user's, so leave them: the app's history
+  here starts here, so with GitHub sync on, the push to the old dev repository
+  is refused (`push_refused` in `github-sync status`) and nothing there is
+  overwritten. Which workspace keeps that repository is the user's call.
 
 **Skills.** Rewrite the mechanical references, then **read each rewritten skill
 end to end** to confirm it still means what it meant:
@@ -593,7 +592,30 @@ workspace's `docs/VERSION_HISTORY.md` -- append-only, existing lines copied
 through verbatim -- so published and adopted history survives. Do **not** carry
 the old `## Workspace` lines: those record where the *old* workspace came from.
 
-Commit on `mngr/migrate-workspace` and report `done`.
+**The update's checks.** Once everything above has come over and is
+committed, run an update's checks over the migrated creations, as an update
+runs them over a workspace's own: the impact analysis, every app converted to
+a record, the suites, the isolated boots, customization survival and the
+review gates. Write their inputs first:
+
+```bash
+CHECKS_DIR=data/.tasks/migrate-workspace/update-checks
+mkdir -p "$CHECKS_DIR"
+{
+    echo "TARGET_REF=$(git describe --tags --abbrev=0 --match 'minds-v*' HEAD)"
+    echo "SOURCE_REF=$(ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no <user>@<host> \
+        "git -C <repo_root> describe --tags --abbrev=0 --match 'minds-v*'")"
+    echo "BRANCH_POINT=$(git merge-base HEAD main)"
+} > "$CHECKS_DIR/inputs.env"
+```
+
+Then follow the `update-self` skill, which has a way in for checking a
+migration, with that `CHECKS_DIR`. What it hands back goes in your report:
+its findings in an update report's sections, each app it could not convert as
+a `question` (never a summary item), and its "what's new" digest.
+
+Commit on `mngr/migrate-workspace` and report `done`, with what the checks
+found.
 
 ## 8. Handle the report, then verify
 
@@ -619,6 +641,10 @@ an assumption:
   prints `ok` for each.
 - **The data is present** at its new locations, including the secrets file that
   was supposed to come over.
+- **Every user-created dependent of a global-dependency bump works live.** The
+  worker's impact analysis names each one it could not exercise in its
+  worktree (a toolchain the move to this release upgraded); run it here, and
+  fix what broke as an update's lead does after its apply.
 - **Every recreated tab renders its history**, on the account the chat ran on
   (the chat app shows it; a chat on the wrong account was recreated before its
   account folder arrived).
@@ -661,9 +687,13 @@ the user the same thing in plain language:
 mkdir -p data/documents && $EDITOR data/documents/migration-summary.md   # or just write the file
 ```
 
-It names three things: **what came over**, **what needs attention and why** (each
-unresolved app, each rebuild-only setting, each unmerged branch, and whether this
-workspace's backups are on), and **what was deliberately excluded by design** --
+It names four things: **what came over**, **what's new** to the user's work in
+the release it moved to (the update checks' "what's new" digest, and each app
+setting a conversion dropped, such as an app that was switched off and now runs
+while its window is open), **what needs attention and why** (each app the checks
+left a follow-up, each rebuild-only setting, each unmerged branch, and whether
+this workspace's backups are on), and **what was deliberately excluded by
+design** --
 the backup and tunnel secrets, the old workspace's published share and its
 grantees (this workspace is shared, and admits people, from its own Share
 panel), the old workspace's services agent, and the template machinery, each

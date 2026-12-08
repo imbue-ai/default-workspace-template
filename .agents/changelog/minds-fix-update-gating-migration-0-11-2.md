@@ -6,4 +6,6 @@
 
 - The data copy leaves the old workspace's update and migration scratch, its background-task records and its step records behind, and the worker closes the leases its flows still held.
 
-- Hidden folders in the old home are inventoried with the others, and each registered app is verified on this release with `app-install verify`.
+- Hidden folders in the old home are inventoried with the others.
+
+- Once everything has come over, the migration runs an update's checks over the migrated creations, through `update-self`'s new way in for checking a migration: the impact analysis from the old workspace's release to this one, every app converted to a record (one that cannot be is a question to the lead), the suites, isolated boots, customization survival and the review gates. The summary tells the user what the move to this release brought.
