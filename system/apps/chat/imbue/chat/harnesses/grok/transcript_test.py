@@ -367,15 +367,38 @@ def test_a_call_with_no_result_in_a_turn_that_ran_to_its_end_gets_none() -> None
     assert [event["type"] for event in events] == ["assistant_message", "assistant_message"]
 
 
-def test_a_subagents_turn_end_leaves_its_parents_open_calls_alone() -> None:
+def test_a_call_that_had_its_result_before_its_turn_was_cancelled_keeps_it() -> None:
+    records = [
+        step_record("line-1-agent", "agent", tool_calls=[tool_call("call-done", "Shell", {"command": "echo done"})]),
+        observation_record(
+            "result-1", "call-done", "Shell", '{"output":"done\\n","exitCode":0}', extra={"exit_code": 0}
+        ),
+        step_record(
+            "line-2-agent",
+            "agent",
+            tool_calls=[tool_call("call-cut", "Shell", {"command": "sleep 60"})],
+            extra={"prompt_id": "prompt-1", "finish_reason": "user_interrupt"},
+        ),
+    ]
+
+    results = [event for event in parse_records(records) if event["type"] == "tool_result"]
+
+    assert [(result["tool_call_id"], result.get("error_snippet")) for result in results] == [
+        ("call-done", None),
+        ("call-cut", "Interrupted."),
+    ]
+
+
+def test_a_subagents_turn_end_marks_no_call_interrupted() -> None:
+    """A subagent that ran to its end closes on ``success``, so only a top-level turn's end is read."""
     parent_call = step_record(
         "line-1-agent", "agent", tool_calls=[tool_call("call-1", "Task", {"description": "delegate"})]
     )
     child_end = step_record(
         "line-1-agent-child",
         "agent",
-        "child stopped",
-        extra={"session_id": "child-session", "parent_session_id": SESSION_ID, "finish_reason": "cancelled"},
+        tool_calls=[tool_call("call-2", "Shell", {"command": "ls"})],
+        extra={"session_id": "child-session", "parent_session_id": SESSION_ID, "finish_reason": "success"},
     )
 
     events = parse_records([parent_call, child_end])
