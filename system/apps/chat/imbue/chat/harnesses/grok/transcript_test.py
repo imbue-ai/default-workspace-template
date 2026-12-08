@@ -1,0 +1,438 @@
+import json
+from typing import Any
+
+import pytest
+
+from imbue.chat.harnesses.events import DisplayKind
+from imbue.chat.harnesses.grok.testing import SESSION_ID
+from imbue.chat.harnesses.grok.testing import observation_record
+from imbue.chat.harnesses.grok.testing import parse_records
+from imbue.chat.harnesses.grok.testing import read_fixture_records
+from imbue.chat.harnesses.grok.testing import step_record
+from imbue.chat.harnesses.grok.testing import tool_call
+from imbue.chat.harnesses.grok.transcript import GrokTranscriptParser
+from imbue.chat.harnesses.grok.transcript import MAIN_LANE_ID
+from imbue.chat.harnesses.grok.transcript import lane_id_of_record
+from imbue.chat.harnesses.grok.transcript import parse_event_detail
+
+
+def _events_of(name: str) -> list[dict[str, Any]]:
+    return parse_records(read_fixture_records(name))
+
+
+def _shape(events: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """Each event's type and its text: a message's words, a tool result's tool."""
+    return [
+        (event["type"], event.get("content") or event.get("text") or event.get("tool_name", "")) for event in events
+    ]
+
+
+def _only(events: list[dict[str, Any]], event_type: str) -> dict[str, Any]:
+    (event,) = [event for event in events if event["type"] == event_type]
+    return event
+
+
+def test_a_shell_call_reads_as_the_prompt_the_call_its_output_and_the_reply() -> None:
+    events = _events_of("shell_call")
+
+    assert _shape(events) == [
+        ("user_message", "TOOLTEST run the tool"),
+        ("assistant_message", ""),
+        ("tool_result", "Shell"),
+        ("assistant_message", "STUB_REPLY k=3: tool finished"),
+    ]
+    prompt, call_event, result, reply = events
+    (call,) = call_event["tool_calls"]
+    assert (call["tool_name"], call["header_label"], call["caption_label"]) == (
+        "Shell",
+        "Tool: Shell",
+        "Running write marker file",
+    )
+    assert (call["action_verb"], call["action_target"], call["action_note"]) == (
+        "ran",
+        "echo stub-tool-ran > tool_ran.txt && echo done",
+        "write marker file",
+    )
+    assert result["tool_call_id"] == call["tool_call_id"]
+    # The output is the command's own text, not grok's `{"output": ..., "exitCode": 0}` wrapper around it.
+    assert (result["output_chars"], result["is_error"]) == (len("done\n"), False)
+    assert "error_snippet" not in result
+    # The prompt is timed when it was submitted, which is before grok's first reply to it.
+    assert prompt["timestamp"] < call_event["timestamp"]
+    assert (reply["stop_reason"], reply["model"]) == ("end_turn", "stub")
+    assert reply["usage"] == {"input_tokens": 12, "output_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0}
+    assert (call_event["stop_reason"], call_event["usage"]) == (None, None)
+
+
+def test_every_event_names_its_grok_session() -> None:
+    events = _events_of("shell_call")
+
+    assert {event["session_id"] for event in events} == {"7c88bef5-0af0-472f-bcc0-4701ca5febe7"}
+
+
+def test_a_call_grok_could_not_run_and_a_command_that_exited_non_zero_both_read_as_failed() -> None:
+    events = _events_of("failed_call")
+
+    undispatched, failed_command = [event for event in events if event["type"] == "tool_result"]
+    assert (undispatched["is_error"], undispatched["error_snippet"]) == (True, "Invalid arguments:")
+    # Grok reports a command's own failure as a result with an exit code, not as an error.
+    assert (failed_command["is_error"], failed_command["error_snippet"]) == (True, "Exit code 3")
+    assert failed_command["output_chars"] == len("Exit code 3\nfailing-output\n")
+
+
+def test_a_foreground_subagent_reads_as_a_card_linked_to_its_own_lane() -> None:
+    records = read_fixture_records("foreground_subagent")
+    parser = GrokTranscriptParser()
+    events_by_lane: dict[str, list[dict[str, Any]]] = {}
+    for record in records:
+        events_by_lane.setdefault(lane_id_of_record(record), []).extend(parser.parse_record(record))
+
+    subagent_session_id = "bf4a1cf5-ebbd-49a6-ac5e-be2692e867a4"
+    assert set(events_by_lane) == {MAIN_LANE_ID, subagent_session_id}
+    assert _shape(events_by_lane[subagent_session_id]) == [
+        ("user_message", "say hi from the subagent"),
+        ("assistant_message", "STUB_CHILD_REPLY k=3: hi from the subagent"),
+    ]
+    assert {event["session_id"] for event in events_by_lane[subagent_session_id]} == {subagent_session_id}
+    # The subagent's last message closes its turn, which is what a subagent view reads as finished.
+    assert events_by_lane[subagent_session_id][-1]["stop_reason"] == "success"
+    assert _shape(events_by_lane[MAIN_LANE_ID]) == [
+        ("user_message", "SUBAGENTFG delegate to a subagent"),
+        ("assistant_message", ""),
+        ("tool_result", "Task"),
+        ("assistant_message", "STUB_REPLY k=4: tool finished"),
+    ]
+    (call,) = events_by_lane[MAIN_LANE_ID][1]["tool_calls"]
+    assert (call["tool_name"], call["caption_label"]) == ("Task", "Delegating to sub-agent…")
+    assert (call["description"], call["subagent_type"]) == ("stub subagent fg", "general-purpose")
+    assert call["subagent_metadata"] == {
+        "agent_type": "general-purpose",
+        "description": "stub subagent fg",
+        "session_id": subagent_session_id,
+    }
+    assert parser.subagent_metadata_by_session_id == {
+        subagent_session_id: {"agent_type": "general-purpose", "description": "stub subagent fg"}
+    }
+
+
+def test_the_turn_grok_starts_itself_after_a_background_subagent_opens_on_a_notice() -> None:
+    main_events = parse_records(
+        [record for record in read_fixture_records("background_subagent") if lane_id_of_record(record) == MAIN_LANE_ID]
+    )
+
+    assert [event["type"] for event in main_events] == [
+        "user_message",
+        "assistant_message",
+        "tool_result",
+        "assistant_message",
+        "user_message",
+        "assistant_message",
+    ]
+    notice = main_events[4]
+    assert (notice["role"], notice["display"], notice["display_label"]) == ("system", DisplayKind.NOTICE, "Grok Build")
+    assert notice["content"].startswith("Perform any necessary follow-up actions in response to the subagent")
+    assert main_events[5]["text"] == "STUB_WAKE_REPLY k=6: acknowledged background completion"
+    # The spawn returned at once, so its call has a result while the subagent still runs.
+    assert main_events[2]["is_error"] is False
+
+
+def test_a_cancelled_turns_open_call_reads_as_interrupted_and_the_next_turn_as_usual() -> None:
+    events = _events_of("cancelled_turn")
+
+    assert _shape(events) == [
+        ("user_message", "SLOWTOOL run the slow tool"),
+        ("assistant_message", ""),
+        ("tool_result", "Shell"),
+        ("user_message", "reply after the cancel"),
+        ("assistant_message", "STUB_REPLY k=3: OK"),
+    ]
+    cancelled, interrupted = events[1], events[2]
+    assert cancelled["stop_reason"] == "user_interrupt"
+    assert (cancelled["is_api_error"], cancelled["is_auth_error"]) == (False, False)
+    assert interrupted["tool_call_id"] == cancelled["tool_calls"][0]["tool_call_id"]
+    assert (interrupted["is_error"], interrupted["error_snippet"], interrupted["output_chars"]) == (
+        True,
+        "Interrupted.",
+        0,
+    )
+
+
+def test_a_message_sent_during_a_turn_reads_as_the_next_turn_after_that_turns_reply() -> None:
+    events = _events_of("queued_message")
+
+    assert [(event["type"], (event.get("content") or event["text"]).split(":")[0]) for event in events] == [
+        ("user_message", "SLOWTEST keep busy"),
+        ("assistant_message", "STUB_SLOW_REPLY k=2"),
+        ("user_message", "queued while busy"),
+        ("assistant_message", "STUB_REPLY k=3"),
+    ]
+    assert "display" not in events[2]
+    assert [event["timestamp"] for event in events] == sorted(event["timestamp"] for event in events)
+
+
+def test_a_compaction_reads_as_the_compacted_status_and_groks_own_text_after_it_as_a_notice() -> None:
+    events = _events_of("compact")
+
+    assert [(event["type"], event.get("display"), event.get("content") or event.get("text")) for event in events] == [
+        ("user_message", None, "reply before the compaction"),
+        ("assistant_message", None, "STUB_REPLY k=2: OK"),
+        ("user_message", DisplayKind.STATUS, "Context was compacted"),
+        ("user_message", DisplayKind.NOTICE, "reply before the compaction"),
+        ("user_message", None, "reply after the compaction"),
+        ("assistant_message", None, "STUB_REPLY k=5: OK"),
+    ]
+    assert (events[2]["role"], events[2]["non_turn_tail"]) == ("system", True)
+
+
+def test_a_failed_turn_reads_as_an_error_message_with_groks_details() -> None:
+    events = _events_of("failed_turn")
+
+    assert [event["type"] for event in events] == [
+        "user_message",
+        "assistant_message",
+        "user_message",
+        "assistant_message",
+    ]
+    failure = events[1]
+    assert (
+        failure["text"] == "API error (status 400 Bad Request): invalid_request_error: STUB_ERROR_400 scripted failure"
+    )
+    assert (failure["is_api_error"], failure["api_error_kind"], failure["is_auth_error"], failure["stop_reason"]) == (
+        True,
+        "invalid_request",
+        False,
+        "invalid_request",
+    )
+    assert failure["is_provider_fault"] is False
+    assert events[3]["is_api_error"] is False
+
+
+def test_a_turn_that_failed_because_the_credential_was_rejected_reads_as_an_auth_error() -> None:
+    events = _events_of("auth_failed_turn")
+
+    failure = _only(events, "assistant_message")
+    assert failure["text"] == "Private inference gateway rejected the credential (HTTP 401)"
+    assert (failure["is_auth_error"], failure["is_api_error"], failure["api_error_kind"]) == (True, False, None)
+    assert failure["stop_reason"] == "authentication_failed"
+
+
+def test_a_turn_that_hit_the_usage_limit_reads_as_a_rate_limit_error_with_groks_message() -> None:
+    """The shape a real Grok Build 2.0.13 account wrote once its usage ran out: no user line and no reply, only
+    the turn's end."""
+    usage_limit_text = "You've hit your usage limit Get Cursor Pro for more Agent usage, unlimited Tab, and more."
+    record = step_record(
+        "prompt-1-turn-end",
+        "agent",
+        extra={"prompt_id": "prompt-1", "finish_reason": "rate_limit", "error_details": usage_limit_text},
+    )
+
+    (failure,) = parse_records([record])
+
+    assert (failure["type"], failure["text"]) == ("assistant_message", usage_limit_text)
+    assert (failure["is_api_error"], failure["api_error_kind"], failure["is_auth_error"]) == (
+        True,
+        "rate_limit",
+        False,
+    )
+    assert failure["is_provider_fault"] is False
+
+
+def test_a_failure_grok_gave_no_details_for_reads_as_groks_name_for_the_error() -> None:
+    record = step_record("prompt-1-turn-end", "agent", extra={"prompt_id": "prompt-1", "finish_reason": "rate_limit"})
+
+    (failure,) = parse_records([record])
+
+    assert (failure["text"], failure["api_error_kind"]) == ("rate_limit", "rate_limit")
+
+
+@pytest.mark.parametrize("finish_reason", ["end_turn", "user_interrupt"])
+def test_a_turn_that_ended_with_no_message_and_no_failure_adds_nothing(finish_reason: str) -> None:
+    record = step_record("prompt-1-turn-end", "agent", extra={"prompt_id": "prompt-1", "finish_reason": finish_reason})
+
+    assert parse_records([record]) == []
+
+
+def test_a_failure_after_the_model_spoke_keeps_its_words_and_adds_the_error() -> None:
+    record = step_record(
+        "line-1-agent",
+        "agent",
+        "partial reply",
+        extra={"prompt_id": "prompt-1", "finish_reason": "invalid_request", "error_details": "the request failed"},
+    )
+
+    reply, failure = parse_records([record])
+
+    assert (reply["text"], reply["is_api_error"], reply["stop_reason"]) == ("partial reply", False, None)
+    assert (failure["text"], failure["is_api_error"], failure["stop_reason"]) == (
+        "the request failed",
+        True,
+        "invalid_request",
+    )
+    assert failure["event_id"] == f"{reply['event_id']}-error"
+
+
+def test_a_step_with_words_and_calls_reads_as_the_words_then_the_calls() -> None:
+    """Grok's models write a line of text beside their tool calls; the chat groups a call as work and lone text
+    as a line the user reads."""
+    record = step_record(
+        "line-3-agent",
+        "agent",
+        "Listing the files.",
+        tool_calls=[tool_call("call-1", "Shell", {"command": "ls -a", "description": "list the files"})],
+    )
+
+    words, calls = parse_records([record])
+
+    assert (words["text"], words["tool_calls"]) == ("Listing the files.", [])
+    assert (calls["text"], [call["tool_call_id"] for call in calls["tool_calls"]]) == ("", ["call-1"])
+    assert calls["event_id"] == f"{words['event_id']}-tools"
+
+
+def test_a_call_made_through_call_dynamic_tool_reads_as_the_tool_it_names() -> None:
+    call = {
+        **tool_call("call-7", "AwaitShell", {"shell_id": "1234", "block_until_ms": 50000}),
+        "extra": {"called_through": {"function_name": "CallDynamicTool", "namespace": "cursor"}},
+    }
+
+    (event,) = parse_records([step_record("line-18-agent", "agent", tool_calls=[call])])
+
+    (labelled,) = event["tool_calls"]
+    assert (labelled["tool_name"], labelled["header_label"], labelled["action_verb"]) == (
+        "AwaitShell",
+        "Tool: AwaitShell",
+        "AwaitShell",
+    )
+
+
+def test_a_result_written_after_its_cancelled_turn_ended_takes_the_place_of_the_interrupted_one() -> None:
+    """Grok ends a cancelled turn on the step with its calls, and mngr writes the results those calls already had
+    right after that step."""
+    records = [
+        step_record(
+            "line-1-agent",
+            "agent",
+            tool_calls=[
+                tool_call("call-done", "Shell", {"command": "echo done"}),
+                tool_call("call-cut", "Shell", {"command": "sleep 60"}),
+            ],
+            extra={"prompt_id": "prompt-1", "finish_reason": "user_interrupt"},
+        ),
+        observation_record(
+            "result-1", "call-done", "Shell", '{"output":"done\\n","exitCode":0}', extra={"exit_code": 0}
+        ),
+    ]
+
+    _calls, interrupted_done, interrupted_cut, real_done = parse_records(records)
+
+    assert (interrupted_done["tool_call_id"], interrupted_done["error_snippet"]) == ("call-done", "Interrupted.")
+    assert (interrupted_cut["tool_call_id"], interrupted_cut["error_snippet"]) == ("call-cut", "Interrupted.")
+    assert real_done["event_id"] == interrupted_done["event_id"]
+    assert (real_done["is_error"], real_done["output_chars"]) == (False, len("done\n"))
+    assert interrupted_cut["event_id"] != interrupted_done["event_id"]
+
+
+def test_a_call_with_no_result_in_a_turn_that_ran_to_its_end_gets_none() -> None:
+    """Grok runs no result hook for a call a guard refused or a tool it does not know."""
+    records = [
+        step_record("line-1-agent", "agent", tool_calls=[tool_call("call-1", "Shell", {"command": "sleep 30"})]),
+        step_record(
+            "line-2-agent", "agent", "I was told not to sleep.", extra={"prompt_id": "p", "finish_reason": "end_turn"}
+        ),
+    ]
+
+    events = parse_records(records)
+
+    assert [event["type"] for event in events] == ["assistant_message", "assistant_message"]
+
+
+def test_a_subagents_turn_end_leaves_its_parents_open_calls_alone() -> None:
+    parent_call = step_record(
+        "line-1-agent", "agent", tool_calls=[tool_call("call-1", "Task", {"description": "delegate"})]
+    )
+    child_end = step_record(
+        "line-1-agent-child",
+        "agent",
+        "child stopped",
+        extra={"session_id": "child-session", "parent_session_id": SESSION_ID, "finish_reason": "cancelled"},
+    )
+
+    events = parse_records([parent_call, child_end])
+
+    assert [event["type"] for event in events] == ["assistant_message", "assistant_message"]
+
+
+def test_a_tk_step_command_is_a_hidden_marker_and_its_output_is_stamped_for_the_progress_view() -> None:
+    command = 'tk create --step "Look into it"'
+    records = [
+        step_record("line-1-agent", "agent", tool_calls=[tool_call("call-1", "Shell", {"command": command})]),
+        observation_record(
+            "result-1",
+            "call-1",
+            "Shell",
+            json.dumps({"output": "Created wor-step-ab12: Look into it\n", "exitCode": 0}),
+            extra={"exit_code": 0},
+        ),
+    ]
+
+    calls, result = parse_records(records)
+
+    (call,) = calls["tool_calls"]
+    assert (call["display"], call["tk_command"]) == (DisplayKind.HIDDEN, command)
+    assert result["tk_stamp"] == "Created wor-step-ab12: Look into it"
+
+
+def test_a_shell_result_that_is_not_groks_output_wrapper_is_shown_as_it_is() -> None:
+    """A command grok moved to the background has a result with no ``output`` text."""
+    content = '{"type":"BackgroundTaskStarted","task_id":"1234","status":"running"}'
+    records = [
+        step_record("line-1-agent", "agent", tool_calls=[tool_call("call-1", "Shell", {"command": "sleep 40"})]),
+        observation_record("result-1", "call-1", "Shell", content),
+    ]
+
+    _calls, result = parse_records(records)
+
+    assert (result["output_chars"], result["is_error"]) == (len(content), False)
+
+
+def test_a_shell_result_with_an_exit_code_that_is_not_json_is_shown_as_it_is() -> None:
+    records = [
+        step_record("line-1-agent", "agent", tool_calls=[tool_call("call-1", "Shell", {"command": "ls"})]),
+        observation_record("result-1", "call-1", "Shell", "plain text", extra={"exit_code": 0}),
+    ]
+
+    _calls, result = parse_records(records)
+
+    assert (result["output_chars"], result["is_error"]) == (len("plain text"), False)
+
+
+def test_an_events_detail_is_the_inputs_of_its_calls_or_the_output_of_its_result() -> None:
+    records = read_fixture_records("failed_call")
+    events = parse_records(records)
+    call_event, result_event = events[5], events[6]
+    call_record, result_record = records[6], records[7]
+
+    call_detail = parse_event_detail(call_event, call_record)
+    result_detail = parse_event_detail(result_event, result_record)
+
+    assert call_detail is not None and result_detail is not None
+    assert json.loads(call_detail["inputs_by_tool_call_id"]["call_stub_5"]) == {
+        "command": "echo failing-output; exit 3",
+        "description": "exit with status three",
+    }
+    assert (call_detail["output"], call_detail["thinking"]) == (None, None)
+    assert result_detail == {
+        "inputs_by_tool_call_id": {},
+        "output": "Exit code 3\nfailing-output\n",
+        "thinking": None,
+    }
+    # A record that is not the event's own holds nothing for it.
+    assert parse_event_detail(result_event, call_record) is None
+    assert parse_event_detail(events[4], records[5]) is None
+
+
+def test_the_header_and_a_record_with_no_id_add_nothing() -> None:
+    header = read_fixture_records("shell_call")[0]
+    nameless = {key: value for key, value in step_record("line-0-user", "user", "hi").items() if key != "event_id"}
+
+    assert header["type"] == "header"
+    assert parse_records([header, nameless]) == []

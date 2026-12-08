@@ -335,6 +335,20 @@ in the scan that sees the row settle. A chat in the background (no page, a hidde
 or unfocused window, or a frame the chat root keeps loaded out of sight) is
 never read.
 
+`harnesses/grok/` reads a Grok Build agent's transcript from mngr's common
+transcript, `events/grok/common_transcript/events.jsonl` in the agent's state
+dir, not from grok's own session files, which hold no tool results, times or
+ids. mngr writes a step there once grok has finished it and a tool call once it
+has its result, so a grok turn in flight reads as thinking with no draft and no
+running tool, and its dot follows mngr's lifecycle and `active` marker alone.
+Each subagent session is a conversation of its own behind its `Task` call's
+card. The calls a cancelled turn left without a result read "Interrupted.", and
+a failed turn reads as an error message carrying grok's details: its
+`rate_limit` (a usage limit) as a rate-limit error, and its
+`authentication_failed` as a sign-in error. Grok is not a registered harness
+yet (`harnesses/registry.py`), so no chat reads through this: a grok agent made
+through mngr still reads as a Claude chat.
+
 Every `/events` read also carries `history_missing`: whether a segment read so
 far holds history that existed and is gone. For Claude that is a session the
 agent ran whose file a scan cannot find while mngr's raw copy

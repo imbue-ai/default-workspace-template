@@ -47,10 +47,10 @@ export interface ToolCall {
   // other tool takes one). Never inferred, so an absent note means the chip says
   // what the call did instead of why.
   action_note?: string;
-  // For Agent tool calls: the description and subagent_type from the tool input, present
-  // as soon as the call appears so the rich card can render before the subagent session is
-  // linked. subagent_metadata (with the session_id for the click-through) is filled in once
-  // the linkage is resolved.
+  // For a call that delegates to a sub-agent (claude's Agent, grok's Task), and no other: the
+  // description and subagent_type from the tool input, present as soon as the call appears so
+  // the rich card can render before the subagent session is linked. subagent_metadata (with the
+  // session_id for the click-through) is filled in once the linkage is resolved.
   description?: string;
   subagent_type?: string;
   subagent_metadata?: SubagentMetadata;

@@ -1,0 +1,93 @@
+"""Test helpers for the grok harness: its recorded transcripts, and records built in the shape mngr writes."""
+
+import json
+from pathlib import Path
+from typing import Any
+from typing import Final
+
+from imbue.chat.agent_discovery import AgentInfo
+from imbue.chat.harnesses.grok.transcript import GrokTranscriptParser
+from imbue.chat.harnesses.grok.transcript import transcript_path
+
+_FIXTURES_DIR: Final[Path] = Path(__file__).parent / "fixtures"
+SESSION_ID: Final[str] = "11111111-1111-4111-8111-111111111111"
+_EVENT_ID_PREFIX: Final[str] = f"grok-agent-test-{SESSION_ID}"
+
+
+def read_fixture_lines(name: str) -> list[str]:
+    """The lines of a transcript recorded from grok on mngr's stub model (see ``fixtures/README.md``)."""
+    return (_FIXTURES_DIR / f"{name}.jsonl").read_text().splitlines()
+
+
+def read_fixture_records(name: str) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in read_fixture_lines(name)]
+
+
+def parse_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every event one parser makes of ``records``, in order."""
+    parser = GrokTranscriptParser()
+    return [event for record in records for event in parser.parse_record(record)]
+
+
+def build_agent_info(state_dir: Path) -> AgentInfo:
+    return AgentInfo(
+        id=f"agent-{state_dir.name}",
+        name="grok-test",
+        state="RUNNING",
+        agent_state_dir=state_dir,
+        claude_config_dir=state_dir / "unused",
+    )
+
+
+def append_transcript_lines(agent_state_dir: Path, lines: list[str]) -> None:
+    path = transcript_path(agent_state_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as transcript:
+        transcript.write("".join(line + "\n" for line in lines))
+
+
+def step_record(
+    name: str,
+    source: str,
+    message: str = "",
+    *,
+    tool_calls: list[dict[str, Any]] | None = None,
+    extra: dict[str, Any] | None = None,
+    timestamp: str = "2026-01-01T00:00:00.000000000Z",
+) -> dict[str, Any]:
+    """A step of the top-level session ``SESSION_ID``, as mngr's grok converter writes one."""
+    record: dict[str, Any] = {
+        "type": "step",
+        "event_id": f"{_EVENT_ID_PREFIX}-{name}",
+        "emitter": "grok/common_transcript",
+        "timestamp": timestamp,
+        "source": source,
+        "message": message,
+        "extra": {"session_id": SESSION_ID, **(extra or {})},
+    }
+    if tool_calls is not None:
+        record["tool_calls"] = tool_calls
+    return record
+
+
+def tool_call(tool_call_id: str, function_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    return {"tool_call_id": tool_call_id, "function_name": function_name, "arguments": arguments}
+
+
+def observation_record(
+    name: str, tool_call_id: str, tool_name: str, content: str, *, extra: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """The result of a call of the top-level session ``SESSION_ID``, as mngr's grok converter writes one."""
+    return {
+        "type": "observation",
+        "event_id": f"{_EVENT_ID_PREFIX}-{name}",
+        "emitter": "grok/common_transcript",
+        "timestamp": "2026-01-01T00:00:01.000000000Z",
+        "results": [
+            {
+                "source_call_id": tool_call_id,
+                "content": content,
+                "extra": {"session_id": SESSION_ID, "tool_name": tool_name, "is_error": False, **(extra or {})},
+            }
+        ],
+    }

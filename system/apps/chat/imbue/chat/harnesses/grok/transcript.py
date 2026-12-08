@@ -1,0 +1,501 @@
+"""Parse mngr's common transcript of a grok agent into the web-UI event schema.
+
+mngr's grok plugin writes one append-only file per agent, ``events/grok/common_transcript/events.jsonl``
+under the agent's state dir: a ``header`` line, then ``step`` and ``observation`` records in the order
+they were written (mngr_grok's README describes them). Grok Build 2.x's own session files hold no tool
+results, times or ids, so this file, which mngr builds from them and from grok's hooks, is what the chat
+reads.
+
+    user step          -> ``user_message``
+    system step        -> a notice; a compaction's step -> the "Context was compacted" status
+    agent step         -> ``assistant_message``: one for its text, then one for its tool calls
+    observation        -> one ``tool_result`` per result, joined to its call by ``tool_call_id``
+
+A step's ``extra.session_id`` names its grok session, and ``extra.parent_session_id`` marks a subagent's.
+The agent step that ends a turn carries ``extra.finish_reason`` in grok's own words: ``end_turn``, a
+cancel's reason, or a failure's error with ``extra.error_details``. A failed turn becomes an error message
+of its own, and the calls a top-level turn left without a result when it ended any other way than
+``end_turn`` get an "Interrupted." result, which the call's own result replaces if mngr writes it later.
+
+Event ids start with mngr's record ids, which name the agent, the session and the line, so a re-read
+never duplicates an event; a tool result's id is that of its call's step and the call's place in it.
+"""
+
+import json
+from pathlib import Path
+from typing import Any
+from typing import Final
+
+from loguru import logger
+from pydantic import Field
+
+from imbue.chat.compaction_status import CONTEXT_COMPACTED_CONTENT
+from imbue.chat.harnesses.auth_errors import is_auth_error_text
+from imbue.chat.harnesses.error_patterns import classify_api_error
+from imbue.chat.harnesses.error_patterns import is_provider_fault
+from imbue.chat.harnesses.events import DisplayKind
+from imbue.chat.harnesses.grok.tool_labels import SHELL_TOOL_NAME
+from imbue.chat.harnesses.grok.tool_labels import SUBAGENT_TOOL_NAME
+from imbue.chat.harnesses.grok.tool_labels import action_note
+from imbue.chat.harnesses.grok.tool_labels import action_parts
+from imbue.chat.harnesses.grok.tool_labels import shell_command
+from imbue.chat.harnesses.grok.tool_labels import tool_labels
+from imbue.chat.harnesses.message_display import stamp_user_message_display
+from imbue.chat.harnesses.tool_output import classify_tool_call_display
+from imbue.chat.harnesses.tool_output import error_snippet
+from imbue.chat.harnesses.tool_output import is_pure_tk_lifecycle_command
+from imbue.chat.harnesses.tool_output import is_tk_lifecycle_anywhere
+from imbue.chat.harnesses.tool_output import stamp_echoed_requests
+from imbue.chat.harnesses.tool_output import tk_stamp
+from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.imbue_common.mutable_model import MutableModel
+from imbue.imbue_common.pure import pure
+
+# Matches the path mngr_grok's common_transcript.sh writes.
+TRANSCRIPT_RELATIVE_PATH: Final[Path] = Path("events") / "grok" / "common_transcript" / "events.jsonl"
+SOURCE: Final[str] = "grok/common_transcript"
+# The lane of every top-level session's events; a subagent session's lane is its session id.
+MAIN_LANE_ID: Final[str] = "main"
+
+_UNKNOWN_MODEL: Final[str] = "unknown"
+# How grok names the end of a turn that ran to its end.
+_COMPLETED_FINISH_REASON: Final[str] = "end_turn"
+# How grok names a turn that failed because the credential was rejected.
+_AUTH_FAILED_FINISH_REASON: Final[str] = "authentication_failed"
+# Grok's names for a failed turn's error, as the shared API-error kinds.
+_API_ERROR_KIND_BY_FINISH_REASON: Final[dict[str, str]] = {
+    "rate_limit": "rate_limit",
+    "invalid_request": "invalid_request",
+}
+_INTERRUPTED_SNIPPET: Final[str] = "Interrupted."
+# The lead of the notice a system step becomes: the harness whose own text it is.
+_SYSTEM_STEP_LABEL: Final[str] = "Grok Build"
+
+
+class _TrackedCall(FrozenModel):
+    """A tool call an agent step made."""
+
+    tool_name: str = Field(description="The tool the call invokes")
+    result_event_id: str = Field(description="The id of the call's tool_result event")
+
+
+class _TurnFailure(FrozenModel):
+    """How a failed turn reads in the chat."""
+
+    text: str = Field(description="Grok's details of the failure, or its name for the error when it gave none")
+    is_auth_error: bool = Field(description="Whether the credential was rejected")
+    api_error_kind: str | None = Field(description="The shared API-error kind, when grok's error has one")
+
+
+@pure
+def transcript_path(agent_state_dir: Path) -> Path:
+    return agent_state_dir / TRANSCRIPT_RELATIVE_PATH
+
+
+@pure
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+@pure
+def _as_text(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+@pure
+def _message_text(record: dict[str, Any]) -> str:
+    message = record.get("message")
+    return message if isinstance(message, str) else ""
+
+
+@pure
+def _record_extra(record: dict[str, Any]) -> dict[str, Any]:
+    """The ``extra`` that names a record's session: a step's own, an observation's first result's."""
+    if record.get("type") != "observation":
+        return _as_dict(record.get("extra"))
+    results = record.get("results")
+    return _as_dict(_as_dict(results[0]).get("extra")) if isinstance(results, list) and results else {}
+
+
+@pure
+def lane_id_of_record(record: dict[str, Any]) -> str:
+    """The lane a record's events belong to: a subagent session's own, the main lane for a top-level session."""
+    extra = _record_extra(record)
+    session_id = _as_text(extra.get("session_id"))
+    if _as_text(extra.get("parent_session_id")) is not None and session_id is not None:
+        return session_id
+    return MAIN_LANE_ID
+
+
+@pure
+def _tool_calls_event_id(event_id: str) -> str:
+    return f"{event_id}-tools"
+
+
+@pure
+def _error_event_id(event_id: str) -> str:
+    return f"{event_id}-error"
+
+
+@pure
+def _call_result_event_id(step_event_id: str, call_index: int) -> str:
+    return f"{step_event_id}-result-{call_index}"
+
+
+@pure
+def _raw_input(tool_call: dict[str, Any]) -> str:
+    return json.dumps(_as_dict(tool_call.get("arguments")), indent=2)
+
+
+@pure
+def _labelled_tool_call(tool_call: dict[str, Any]) -> dict[str, Any]:
+    """A common-transcript tool call carrying its own human labels; its input stays off the event."""
+    tool_name = str(tool_call.get("function_name") or "")
+    tool_input = _as_dict(tool_call.get("arguments"))
+    raw_input = _raw_input(tool_call)
+    header_label, caption_label = tool_labels(tool_name, tool_input)
+    action_verb, action_target = action_parts(tool_name, tool_input)
+    labelled: dict[str, Any] = {
+        "tool_call_id": str(tool_call.get("tool_call_id") or ""),
+        "tool_name": tool_name,
+        "input_chars": len(raw_input),
+        "header_label": header_label,
+        "caption_label": caption_label,
+        "action_verb": action_verb,
+    }
+    if action_target:
+        labelled["action_target"] = action_target
+    note = action_note(tool_name, tool_input)
+    if note:
+        labelled["action_note"] = note
+    command = shell_command(tool_name, tool_input)
+    is_pure_tk = command is not None and is_pure_tk_lifecycle_command(command)
+    display = classify_tool_call_display(is_pure_tk=is_pure_tk, raw_input=raw_input)
+    if display is not None:
+        labelled["display"] = display.value
+    if command is not None and is_tk_lifecycle_anywhere(command):
+        labelled["tk_command"] = command
+    if tool_name == SUBAGENT_TOOL_NAME:
+        labelled.update(_subagent_card_fields(tool_call))
+    return labelled
+
+
+@pure
+def _subagent_card_fields(tool_call: dict[str, Any]) -> dict[str, Any]:
+    """What a sub-agent card draws from: the call's description and type, and its session once mngr linked it."""
+    tool_input = _as_dict(tool_call.get("arguments"))
+    extra = _as_dict(tool_call.get("extra"))
+    fields: dict[str, Any] = {}
+    description = _as_text(tool_input.get("description"))
+    subagent_type = _as_text(extra.get("subagent_type")) or _as_text(tool_input.get("subagent_type"))
+    if description is not None:
+        fields["description"] = description
+    if subagent_type is not None:
+        fields["subagent_type"] = subagent_type
+    session_id = _as_text(extra.get("subagent_session_id"))
+    if session_id is not None:
+        fields["subagent_metadata"] = {
+            "agent_type": subagent_type or "",
+            "description": description or "",
+            "session_id": session_id,
+        }
+    return fields
+
+
+@pure
+def _usage(record: dict[str, Any]) -> dict[str, Any] | None:
+    metrics = record.get("metrics")
+    if not isinstance(metrics, dict):
+        return None
+    return {
+        "input_tokens": metrics.get("prompt_tokens"),
+        "output_tokens": metrics.get("completion_tokens"),
+        "cache_read_tokens": metrics.get("cached_tokens"),
+        "cache_write_tokens": _as_dict(metrics.get("extra")).get("cache_creation_tokens"),
+    }
+
+
+@pure
+def _turn_failure(finish_reason: str | None, error_details: str | None) -> _TurnFailure | None:
+    """How the turn failed, or None for a turn that ended any other way.
+
+    Only a failed turn carries ``error_details``; one without them is told by grok's name for its error.
+    """
+    if finish_reason is None:
+        return None
+    is_auth_error = finish_reason == _AUTH_FAILED_FINISH_REASON or is_auth_error_text(error_details or "")
+    api_error_kind = (
+        None
+        if is_auth_error
+        else _API_ERROR_KIND_BY_FINISH_REASON.get(finish_reason) or classify_api_error(error_details or "")
+    )
+    if error_details is None and not is_auth_error and api_error_kind is None:
+        return None
+    return _TurnFailure(
+        text=error_details or finish_reason, is_auth_error=is_auth_error, api_error_kind=api_error_kind
+    )
+
+
+def _result_output(tool_name: str, content: Any, exit_code: int | None) -> str:
+    """A result's text as the chat shows it: a finished shell command's output, led by its exit code when it failed.
+
+    Grok gives a command that ran to its end as ``{"output": "...", "exitCode": 0}``, which mngr records with the
+    exit code beside it.
+    """
+    text = content if isinstance(content, str) else ""
+    if tool_name != SHELL_TOOL_NAME or exit_code is None:
+        return text
+    try:
+        output = _as_dict(json.loads(text)).get("output")
+    except json.JSONDecodeError as e:
+        logger.warning("A grok shell result with an exit code is not JSON, showing it as it is: {}", e)
+        return text
+    if isinstance(output, str):
+        text = output
+    return f"Exit code {exit_code}\n{text}" if exit_code != 0 else text
+
+
+@pure
+def _exit_code(result_extra: dict[str, Any]) -> int | None:
+    exit_code = result_extra.get("exit_code")
+    return exit_code if isinstance(exit_code, int) and not isinstance(exit_code, bool) else None
+
+
+class GrokTranscriptParser(MutableModel):
+    """Turns a grok agent's common transcript into chat events, one record at a time, in file order."""
+
+    calls_by_session_id: dict[str, dict[str, _TrackedCall]] = Field(
+        default_factory=dict, description="Each session's tool calls, by call id"
+    )
+    open_call_ids_by_session_id: dict[str, list[str]] = Field(
+        default_factory=dict, description="Each top-level session's calls with no result yet, oldest first"
+    )
+    subagent_metadata_by_session_id: dict[str, dict[str, str]] = Field(
+        default_factory=dict, description="The type and description of each subagent session a Task call started"
+    )
+
+    def parse_record(self, record: dict[str, Any]) -> list[dict[str, Any]]:
+        """The events one record becomes, in order; none for the header or a record with no id."""
+        event_id = _as_text(record.get("event_id"))
+        if event_id is None:
+            return []
+        record_type = record.get("type")
+        if record_type == "observation":
+            return self._parse_observation(record, event_id)
+        if record_type != "step":
+            return []
+        source = record.get("source")
+        if source == "user":
+            return [_user_event(record, event_id)]
+        if source == "system":
+            return [_system_event(record, event_id)]
+        if source == "agent":
+            return self._parse_agent_step(record, event_id)
+        return []
+
+    def _parse_agent_step(self, record: dict[str, Any], event_id: str) -> list[dict[str, Any]]:
+        extra = _as_dict(record.get("extra"))
+        session_id = _as_text(extra.get("session_id"))
+        is_top_level = _as_text(extra.get("parent_session_id")) is None
+        text = _message_text(record)
+        raw_tool_calls = [call for call in record.get("tool_calls") or () if isinstance(call, dict)]
+        tool_calls = [_labelled_tool_call(call) for call in raw_tool_calls]
+        finish_reason = _as_text(extra.get("finish_reason"))
+        failure = _turn_failure(finish_reason, _as_text(extra.get("error_details")))
+
+        events: list[dict[str, Any]] = []
+        if text:
+            events.append(_assistant_event(record, event_id, text=text, tool_calls=[]))
+        if tool_calls:
+            tools_event_id = _tool_calls_event_id(event_id) if text else event_id
+            events.append(_assistant_event(record, tools_event_id, text="", tool_calls=tool_calls))
+        if failure is not None:
+            failure_event = _assistant_event(
+                record, _error_event_id(event_id) if events else event_id, text=failure.text, tool_calls=[]
+            )
+            failure_event["is_auth_error"] = failure.is_auth_error
+            failure_event["is_api_error"] = not failure.is_auth_error
+            failure_event["api_error_kind"] = failure.api_error_kind
+            failure_event["is_provider_fault"] = is_provider_fault(failure.api_error_kind)
+            events.append(failure_event)
+        if events:
+            events[-1]["stop_reason"] = finish_reason
+            events[-1]["usage"] = _usage(record)
+
+        for call in raw_tool_calls:
+            self._note_subagent(call)
+        if session_id is None:
+            return events
+        calls = self.calls_by_session_id.setdefault(session_id, {})
+        for index, tool_call in enumerate(tool_calls):
+            calls[tool_call["tool_call_id"]] = _TrackedCall(
+                tool_name=tool_call["tool_name"], result_event_id=_call_result_event_id(event_id, index)
+            )
+        if not is_top_level:
+            return events
+        open_call_ids = self.open_call_ids_by_session_id.setdefault(session_id, [])
+        open_call_ids.extend(tool_call["tool_call_id"] for tool_call in tool_calls)
+        if finish_reason is None:
+            return events
+        del self.open_call_ids_by_session_id[session_id]
+        if finish_reason != _COMPLETED_FINISH_REASON:
+            timestamp = str(record.get("timestamp") or "")
+            events.extend(
+                _interrupted_result_event(timestamp, session_id, call_id, calls[call_id]) for call_id in open_call_ids
+            )
+        return events
+
+    def _note_subagent(self, tool_call: dict[str, Any]) -> None:
+        metadata = _subagent_card_fields(tool_call).get("subagent_metadata")
+        if metadata is not None:
+            self.subagent_metadata_by_session_id[metadata["session_id"]] = {
+                "agent_type": metadata["agent_type"],
+                "description": metadata["description"],
+            }
+
+    def _parse_observation(self, record: dict[str, Any], event_id: str) -> list[dict[str, Any]]:
+        events: list[dict[str, Any]] = []
+        for index, result in enumerate(record.get("results") or ()):
+            if not isinstance(result, dict):
+                continue
+            tool_call_id = _as_text(result.get("source_call_id"))
+            if tool_call_id is None:
+                continue
+            session_id = _as_text(_as_dict(result.get("extra")).get("session_id")) or ""
+            call = self.calls_by_session_id.get(session_id, {}).get(tool_call_id)
+            open_call_ids = self.open_call_ids_by_session_id.get(session_id, [])
+            if tool_call_id in open_call_ids:
+                open_call_ids.remove(tool_call_id)
+            result_event_id = call.result_event_id if call is not None else f"{event_id}-{index}"
+            events.append(_tool_result_event(record, result_event_id, tool_call_id, result))
+        return events
+
+
+@pure
+def _base_event(record: dict[str, Any], event_id: str, event_type: str) -> dict[str, Any]:
+    event: dict[str, Any] = {
+        "timestamp": str(record.get("timestamp") or ""),
+        "type": event_type,
+        "event_id": event_id,
+        "source": SOURCE,
+        "message_uuid": event_id,
+    }
+    session_id = _as_text(_record_extra(record).get("session_id"))
+    if session_id is not None:
+        event["session_id"] = session_id
+    return event
+
+
+def _user_event(record: dict[str, Any], event_id: str) -> dict[str, Any]:
+    content = _message_text(record)
+    event = _base_event(record, event_id, "user_message")
+    event["role"] = "user"
+    event["content"] = content
+    stamp_user_message_display(event, content)
+    return event
+
+
+@pure
+def _system_event(record: dict[str, Any], event_id: str) -> dict[str, Any]:
+    """Text grok wrote itself, as a notice; the step of a compaction, as the compacted status."""
+    event = _base_event(record, event_id, "user_message")
+    event["role"] = "system"
+    if _as_dict(_as_dict(record.get("extra")).get("context_management")).get("type") == "compaction":
+        event["content"] = CONTEXT_COMPACTED_CONTENT
+        event["display"] = DisplayKind.STATUS
+        event["non_turn_tail"] = True
+        return event
+    event["content"] = _message_text(record)
+    event["display"] = DisplayKind.NOTICE
+    event["display_label"] = _SYSTEM_STEP_LABEL
+    return event
+
+
+@pure
+def _assistant_event(
+    record: dict[str, Any], event_id: str, *, text: str, tool_calls: list[dict[str, Any]]
+) -> dict[str, Any]:
+    event = _base_event(record, event_id, "assistant_message")
+    event.update(
+        {
+            "role": "assistant",
+            "model": _as_text(record.get("model_name")) or _UNKNOWN_MODEL,
+            "text": text,
+            "tool_calls": tool_calls,
+            "stop_reason": None,
+            "usage": None,
+            "is_auth_error": False,
+            "is_api_error": False,
+            "api_error_kind": None,
+            "is_provider_fault": False,
+        }
+    )
+    return event
+
+
+def _tool_result_event(
+    record: dict[str, Any], event_id: str, tool_call_id: str, result: dict[str, Any]
+) -> dict[str, Any]:
+    result_extra = _as_dict(result.get("extra"))
+    tool_name = str(result_extra.get("tool_name") or "")
+    exit_code = _exit_code(result_extra)
+    output = _result_output(tool_name, result.get("content"), exit_code)
+    is_error = result_extra.get("is_error") is True or bool(exit_code)
+    event = _base_event(record, event_id, "tool_result")
+    event.update(
+        {
+            "tool_call_id": tool_call_id,
+            "tool_name": tool_name,
+            "output_chars": len(output),
+            "is_error": is_error,
+        }
+    )
+    stamp_echoed_requests(event, output)
+    snippet = error_snippet(output) if is_error else ""
+    if snippet:
+        event["error_snippet"] = snippet
+    stamped_tk = tk_stamp(output)
+    if stamped_tk:
+        event["tk_stamp"] = stamped_tk
+    return event
+
+
+@pure
+def _interrupted_result_event(
+    timestamp: str, session_id: str, tool_call_id: str, call: _TrackedCall
+) -> dict[str, Any]:
+    return {
+        "timestamp": timestamp,
+        "type": "tool_result",
+        "event_id": call.result_event_id,
+        "source": SOURCE,
+        "message_uuid": call.result_event_id,
+        "session_id": session_id,
+        "tool_call_id": tool_call_id,
+        "tool_name": call.tool_name,
+        "output_chars": 0,
+        "is_error": True,
+        "error_snippet": _INTERRUPTED_SNIPPET,
+    }
+
+
+def parse_event_detail(event: dict[str, Any], record: dict[str, Any]) -> dict[str, Any] | None:
+    """The full deferred payloads of ``event`` from the record it was read from: an agent step's tool inputs, or
+    a result's output. None when the record holds none for it."""
+    if event.get("type") == "tool_result" and record.get("type") == "observation":
+        for result in record.get("results") or ():
+            if isinstance(result, dict) and result.get("source_call_id") == event.get("tool_call_id"):
+                result_extra = _as_dict(result.get("extra"))
+                output = _result_output(
+                    str(result_extra.get("tool_name") or ""), result.get("content"), _exit_code(result_extra)
+                )
+                return {"inputs_by_tool_call_id": {}, "output": output, "thinking": None}
+        return None
+    if event.get("type") != "assistant_message" or not event.get("tool_calls") or record.get("source") != "agent":
+        return None
+    inputs_by_tool_call_id = {
+        str(call["tool_call_id"]): _raw_input(call)
+        for call in record.get("tool_calls") or ()
+        if isinstance(call, dict) and call.get("tool_call_id")
+    }
+    return {"inputs_by_tool_call_id": inputs_by_tool_call_id, "output": None, "thinking": None}
