@@ -618,6 +618,15 @@ def test_a_refusal_it_cannot_record_still_refuses_and_is_logged(
     )
 
 
+def test_a_refusal_with_no_call_id_still_refuses_and_is_logged(tmp_path: Path) -> None:
+    payload = _shell("sleep 30")
+    del payload["tool_use_id"]
+
+    _assert_denied(_pre(tmp_path, payload), "Do not wait with a foreground `sleep`")
+    assert _read_refusals(tmp_path) == []
+    assert "a refused call with no session or call id" in _log(tmp_path)
+
+
 def test_a_broken_or_missing_guard_fails_open_and_is_logged(tmp_path: Path) -> None:
     run, _ = _run_beside_stand_in_guards(
         tmp_path,
