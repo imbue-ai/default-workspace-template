@@ -50,21 +50,60 @@ def test_a_turn_reads_thinking_before_the_transcript_holds_any_of_it() -> None:
     assert state == ActivityState.THINKING
 
 
-def test_a_call_with_no_result_never_reads_as_a_running_tool_or_a_turn_cut_off() -> None:
-    """A call a guard refused has no result in the transcript, and its turn ran on to its end."""
+def _derive_mid_turn(tracker: GrokActivityTracker, process_started_at: float | None = None) -> ActivityState:
+    return tracker.derive(
+        lifecycle_state="RUNNING", is_active_marker_present=True, process_started_at=process_started_at
+    )
+
+
+def test_a_tool_reads_as_running_from_its_call_until_its_result() -> None:
+    running_events = parse_records(read_fixture_records("slow_tool_running"))
+    finished_events = parse_records(read_fixture_records("slow_tool"))
+    tracker = GrokActivityTracker.build()
+
+    tracker.observe(running_events)
+    while_running = _derive_mid_turn(tracker)
+    tracker.observe(finished_events[len(running_events) :])
+
+    assert while_running == ActivityState.TOOL_RUNNING
+    assert _derive_mid_turn(tracker) == ActivityState.THINKING
+
+
+def test_a_call_with_no_result_yet_is_never_a_turn_cut_off() -> None:
+    """The turn's end is mngr's lifecycle to say, not the transcript's tail."""
+    tracker = GrokActivityTracker.build()
+    tracker.observe(parse_records(read_fixture_records("slow_tool_running")))
+
+    assert tracker.is_tail_mid_turn(process_started_at=None) is False
+
+
+def test_a_call_a_guard_refused_stops_reading_as_running_once_its_missing_result_lands() -> None:
+    tracker = GrokActivityTracker.build()
+    tracker.observe(parse_records(read_fixture_records("guard_refused_call")))
+
+    assert _derive_mid_turn(tracker) == ActivityState.THINKING
+
+
+def test_a_call_that_never_gets_a_result_reads_as_running_in_no_later_turn() -> None:
+    """Grok writes the call of a ``!`` command, which no hook reports, just ahead of the next prompt."""
     tracker = GrokActivityTracker.build()
     tracker.observe(
         parse_records(
             [
-                step_record("line-0-user", "user", "sleep for a while"),
+                step_record("line-0-system", "system", "Run the following command: sleep 5"),
                 step_record(
-                    "line-1-agent", "agent", tool_calls=[tool_call("call-1", "Shell", {"command": "sleep 30"})]
+                    "line-1-agent", "agent", tool_calls=[tool_call("call-1", "Shell", {"command": "sleep 5"})]
                 ),
+                step_record("line-2-user", "user", "what next?"),
             ]
         )
     )
 
-    state = tracker.derive(lifecycle_state="RUNNING", is_active_marker_present=True, process_started_at=None)
+    assert _derive_mid_turn(tracker) == ActivityState.THINKING
 
-    assert state == ActivityState.THINKING
-    assert tracker.is_tail_mid_turn(process_started_at=None) is False
+
+def test_a_call_an_earlier_process_left_open_does_not_read_as_running() -> None:
+    tracker = GrokActivityTracker.build()
+    tracker.observe(parse_records(read_fixture_records("slow_tool_running")))
+
+    assert _derive_mid_turn(tracker, _STARTED_AFTER_THE_TRANSCRIPT) == ActivityState.THINKING

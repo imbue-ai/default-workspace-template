@@ -7,6 +7,8 @@ from typing import Final
 
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.harnesses.grok.transcript import GrokTranscriptParser
+from imbue.chat.harnesses.grok.transcript import guard_refusals_path
+from imbue.chat.harnesses.grok.transcript import parse_guard_refusals
 from imbue.chat.harnesses.grok.transcript import transcript_path
 
 _FIXTURES_DIR: Final[Path] = Path(__file__).parent / "fixtures"
@@ -23,10 +25,25 @@ def read_fixture_records(name: str) -> list[dict[str, Any]]:
     return [json.loads(line) for line in read_fixture_lines(name)]
 
 
-def parse_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def read_fixture_guard_refusals(name: str) -> dict[tuple[str, str], str]:
+    """The refusals the workspace's guards recorded beside the transcript ``name``."""
+    return parse_guard_refusals((_FIXTURES_DIR / f"{name}_refusals.jsonl").read_text())
+
+
+def parse_records(
+    records: list[dict[str, Any]], guard_refusal_reasons: dict[tuple[str, str], str] | None = None
+) -> list[dict[str, Any]]:
     """Every event one parser makes of ``records``, in order."""
-    parser = GrokTranscriptParser()
+    parser = GrokTranscriptParser(guard_refusal_reasons=guard_refusal_reasons or {})
     return [event for record in records for event in parser.parse_record(record)]
+
+
+def latest_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``events`` as the chat holds them: each id once, where it first came, as it last came."""
+    latest_by_id: dict[str, dict[str, Any]] = {}
+    for event in events:
+        latest_by_id[event["event_id"]] = event
+    return list(latest_by_id.values())
 
 
 def build_agent_info(state_dir: Path) -> AgentInfo:
@@ -44,6 +61,12 @@ def append_transcript_lines(agent_state_dir: Path, lines: list[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as transcript:
         transcript.write("".join(line + "\n" for line in lines))
+
+
+def append_guard_refusal_lines(agent_state_dir: Path, lines: list[str]) -> None:
+    agent_state_dir.mkdir(parents=True, exist_ok=True)
+    with guard_refusals_path(agent_state_dir).open("a") as refusals:
+        refusals.write("".join(line + "\n" for line in lines))
 
 
 def step_record(
@@ -75,7 +98,7 @@ def tool_call(tool_call_id: str, function_name: str, arguments: dict[str, Any]) 
 
 
 def observation_record(
-    name: str, tool_call_id: str, tool_name: str, content: str, *, extra: dict[str, Any] | None = None
+    name: str, tool_call_id: str, tool_name: str, content: str | None, *, extra: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     """The result of a call of the top-level session ``SESSION_ID``, as mngr's grok converter writes one."""
     return {

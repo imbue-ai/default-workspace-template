@@ -6,6 +6,7 @@ import queue
 from pathlib import Path
 from typing import Any
 
+from imbue.chat.harnesses.grok.testing import append_guard_refusal_lines
 from imbue.chat.harnesses.grok.testing import append_transcript_lines
 from imbue.chat.harnesses.grok.testing import build_agent_info
 from imbue.chat.harnesses.grok.testing import observation_record
@@ -164,6 +165,63 @@ def test_a_result_written_after_its_cancelled_turn_ended_replaces_the_interrupte
     assert (events[1]["event_id"], events[1]["is_error"]) == (interrupted["event_id"], False)
     detail = loader.get_event_detail(events[1]["event_id"])
     assert detail is not None and detail["output"] == "done\n"
+
+
+def test_a_running_calls_event_keeps_its_place_and_its_inputs_when_the_text_grok_writes_later_joins_it(
+    tmp_path: Path,
+) -> None:
+    lines = read_fixture_lines("narrated_tool")
+    agent_info = build_agent_info(tmp_path / "state")
+    append_transcript_lines(agent_info.agent_state_dir, lines[:3])
+    loader = GrokTranscriptLoader.build_loader(agent_info)
+
+    running_call = dict(loader.get_all_events()[1])
+    append_transcript_lines(agent_info.agent_state_dir, lines[3:])
+    events = loader.get_all_events()
+
+    assert (running_call["text"], len(running_call["tool_calls"])) == ("", 1)
+    assert [(event["type"], event.get("text")) for event in events] == [
+        ("user_message", None),
+        ("assistant_message", "STUB_NARRATION before the tool"),
+        ("tool_result", None),
+        ("assistant_message", "STUB_REPLY k=3: tool finished"),
+    ]
+    assert (events[1]["event_id"], events[1]["tool_calls"]) == (running_call["event_id"], running_call["tool_calls"])
+    detail = loader.get_event_detail(events[1]["event_id"])
+    assert detail is not None
+    assert json.loads(detail["inputs_by_tool_call_id"]["call_stub_2"])["command"] == "sleep 8; echo slowtool-done"
+
+
+def test_a_refused_call_reads_the_reason_the_guards_recorded_in_the_agents_state_dir(tmp_path: Path) -> None:
+    lines = read_fixture_lines("guard_refused_call")
+    agent_info = build_agent_info(tmp_path / "state")
+    append_transcript_lines(agent_info.agent_state_dir, lines[:3])
+    loader = GrokTranscriptLoader.build_loader(agent_info)
+    assert len(loader.get_all_events()) == 2
+
+    append_guard_refusal_lines(agent_info.agent_state_dir, read_fixture_lines("guard_refused_call_refusals"))
+    append_transcript_lines(agent_info.agent_state_dir, lines[3:])
+    result = loader.get_all_events()[2]
+
+    detail = loader.get_event_detail(result["event_id"])
+    assert detail is not None
+    assert detail["output"].startswith("Blocked by a workspace guard: Do not wait with a foreground `sleep`")
+    assert result["output_chars"] == len(detail["output"])
+
+
+def test_a_refusal_file_with_no_line_for_the_call_leaves_it_blocked_with_no_reason(tmp_path: Path) -> None:
+    agent_info = build_agent_info(tmp_path / "state")
+    append_guard_refusal_lines(
+        agent_info.agent_state_dir,
+        [json.dumps({"session_id": "another-session", "tool_use_id": "call_stub_2", "reason": "not this call"})],
+    )
+    append_transcript_lines(agent_info.agent_state_dir, read_fixture_lines("guard_refused_call"))
+    loader = GrokTranscriptLoader.build_loader(agent_info)
+
+    result = loader.get_all_events()[2]
+
+    detail = loader.get_event_detail(result["event_id"])
+    assert detail is not None and detail["output"] == "Blocked by a workspace guard."
 
 
 def test_the_watcher_emits_what_lands_after_it_started_and_tells_a_subagents_events_apart(tmp_path: Path) -> None:
