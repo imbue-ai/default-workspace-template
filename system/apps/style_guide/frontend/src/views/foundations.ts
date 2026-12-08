@@ -531,6 +531,25 @@ function roleTokenDemo(token: DeclaredToken): m.Children {
   );
 }
 
+/** One row of the type table: the role drawn on the left; its utility, size and weight, use and tokens on the right. */
+function typeRow(utility: string, sample: m.Vnode, spec: string, use: string, variables: readonly string[]): m.Vnode {
+  return m("tr", { id: `role-${utility}`, class: "role-sample border-t border-border-subtle" }, [
+    m("td", { class: "py-3 pr-6 align-top" }, sample),
+    m("td", { class: "py-3 align-top" }, [
+      m("code", { class: "type-caption type-literal font-medium text-content select-all" }, utility),
+      m("p", { class: "type-caption text-content-subtle" }, `${spec} · ${use}`),
+      m(
+        "p",
+        { class: "type-caption text-content-subtlest" },
+        variables.map((name, index) => [
+          index === 0 ? null : ", ",
+          m("code", { class: "type-literal select-all" }, name),
+        ]),
+      ),
+    ]),
+  ]);
+}
+
 function typeSection(tokens: DesignTokens): CatalogSection {
   const faces = sectionTokens(tokens, "Type");
   const roles = sectionTokens(tokens, "Type roles");
@@ -552,26 +571,37 @@ function typeSection(tokens: DesignTokens): CatalogSection {
         "medium and bold; there is no letter-spacing, and section headers are in sentence case.",
     ],
     body: () => [
-      m(
-        "div",
-        { class: "flex flex-col gap-5" },
-        TYPE_ROLES.map((role) =>
-          m("div", { id: `role-${role.utility}`, class: "role-sample flex flex-col gap-1" }, [
-            m("p", { class: role.className }, role.sample),
-            caption(`${role.utility} -- ${role.spec} -- ${role.use}`),
+      m("table", { class: "role-table w-full border-collapse text-left" }, [
+        m(
+          "thead",
+          m("tr", [
+            m("th", { class: "w-1/2 pb-1 pr-6 type-label text-content-subtlest" }, "Sample"),
+            m("th", { class: "pb-1 type-label text-content-subtlest" }, "Role"),
           ]),
         ),
-        m("div", { id: "role-type-literal", class: "role-sample flex flex-col gap-1" }, [
-          m("p", { class: "type-body text-content" }, [
-            "Open ",
-            m("code", { class: "type-literal" }, "data/reports/q4.md"),
-            " or press ",
-            m("code", { class: "type-literal" }, "Ctrl+K"),
-            ".",
-          ]),
-          caption("type-literal -- mono, at the size of its text -- keys, paths, URLs, IDs, code"),
+        m("tbody", [
+          ...TYPE_ROLES.map((role) =>
+            typeRow(role.utility, m("p", { class: role.className }, role.sample), role.spec, role.use, [
+              `--text-${role.utility.slice("type-".length)}`,
+              `--text-${role.utility.slice("type-".length)}--line-height`,
+              `--text-${role.utility.slice("type-".length)}--font-weight`,
+            ]),
+          ),
+          typeRow(
+            "type-literal",
+            m("p", { class: "type-body text-content" }, [
+              "Open ",
+              m("code", { class: "type-literal" }, "data/reports/q4.md"),
+              " or press ",
+              m("code", { class: "type-literal" }, "Ctrl+K"),
+              ".",
+            ]),
+            "mono, at the size of its text",
+            "keys, paths, URLs, IDs, code",
+            ["--font-mono"],
+          ),
         ]),
-      ),
+      ]),
       m("h4", { class: "mt-8 mb-2 type-label text-content-subtlest" }, "Faces and weights"),
       tokenTable(faces, (token) => {
         if (token.name.startsWith("font-weight-")) {
