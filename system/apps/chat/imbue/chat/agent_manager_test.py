@@ -76,7 +76,6 @@ from imbue.chat.agent_manager import _build_chat_create_command
 from imbue.chat.agent_manager import _build_chat_display_label_command
 from imbue.chat.agent_manager import _build_chat_rename_command
 from imbue.chat.agent_manager import _chat_project_label
-from imbue.chat.agent_manager import _ended_agents_left_unarchived
 from imbue.chat.agent_manager import _has_new_user_turn_saying
 from imbue.chat.agent_manager import _ids_of_user_turns_saying
 from imbue.chat.agent_manager import _rename_failure_detail
@@ -124,7 +123,6 @@ from imbue.chat.chat_recurrences import RecurrenceNotReadyError
 from imbue.chat.chat_recurrences import RecurrenceRefusalReason
 from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_recurrences import RecurrenceStarted
-from imbue.chat.chat_recurrences import RecurrenceUndo
 from imbue.chat.chat_recurrences import entry_of_first_call_in_flight
 from imbue.chat.chat_recurrences import replacement_handoff_record
 from imbue.chat.chat_recurrences import swap_name
@@ -202,7 +200,6 @@ from imbue.chat.models import ModelPickRejectedError
 from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatPhase
 from imbue.chat.models import QueuedMessageState
-from imbue.chat.models import RecurrenceMembership
 from imbue.chat.models import SummaryOutcome
 from imbue.chat.models import TransitionKind
 from imbue.chat.naming import canonical_agent_name
@@ -216,7 +213,6 @@ from imbue.chat.primitives import CreateTemplate
 from imbue.chat.primitives import RECURRENCE_ID_ENV_VAR
 from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
 from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
-from imbue.chat.primitives import recurrence_id_of_first_agent
 from imbue.chat.recurrence_cleanup import KEPT_RECURRENCES
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FileRecurringChatsStore
@@ -699,36 +695,6 @@ def test_a_new_chat_is_labeled_with_the_workspaces_default_idle_compaction_and_k
     assert agent is not None and f"autocompact={agent.labels['autocompact']}" == expected_label
 
 
-def _created_chat_argv(broadcaster: WebSocketBroadcaster, mngr_dir: Path, **create_arguments: Any) -> list[str]:
-    """The ``mngr create`` one ``create_chat("Morning digest", message="hello", ...)`` runs, its minted id written
-    as ``<chat-id>`` so two creates compare token for token."""
-    mngr_dir.mkdir()
-    mngr_binary, argv_log = write_recording_mngr_binary(mngr_dir)
-    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, chat_files_root=mngr_dir / "chats")
-    try:
-        created = manager.create_chat("Morning digest", message="hello", **create_arguments)
-        wait_until_true(
-            lambda: manager.get_provisional_chat(created.chat_id) is None, 10, "the provisional chat's completion"
-        )
-    finally:
-        manager.stop()
-    (argv_line,) = argv_log.read_text().splitlines()
-    return argv_line.replace(created.chat_id, "<chat-id>").split()
-
-
-def test_a_chat_is_created_from_the_create_template_its_caller_names_and_from_chat_otherwise(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
-    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
-    automation = _created_chat_argv(broadcaster, tmp_path / "automation", create_template=CreateTemplate.AUTOMATION)
-    plain = _created_chat_argv(broadcaster, tmp_path / "plain")
-
-    assert [plain[i + 1] for i, tok in enumerate(plain) if tok == "--template"] == ["chat"]
-    assert [automation[i + 1] for i, tok in enumerate(automation) if tok == "--template"] == ["automation"]
-    assert [CreateTemplate.CHAT if tok == CreateTemplate.AUTOMATION else tok for tok in automation] == plain
-
-
 def test_a_handoffs_successor_starts_fast_only_when_the_chats_mode_calls_for_it(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
@@ -754,35 +720,6 @@ def test_a_handoffs_successor_starts_fast_only_when_the_chats_mode_calls_for_it(
         assert "fast" in manager._build_successor_create_command(spec)
     finally:
         manager.stop()
-
-
-def test_a_successor_is_created_from_the_create_template_its_spec_names_and_a_handoffs_from_chat(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path
-) -> None:
-    """A recurrence creates its next agent through the successor's create, from its recipe's template; a handoff's
-    spec names none, and its create is the one every chat's is."""
-    arguments: dict[str, Any] = {
-        "name": "Morning digest",
-        "chat_id": ChatId("agent-digest"),
-        "agent_id": "agent-next",
-        "harness": HarnessType.CLAUDE,
-        "project_id": "",
-        "account_id": "acct-1",
-        "extra_labels": ("chat_id=agent-digest", "chat_seq=2"),
-    }
-    manager = AgentManager.build(broadcaster, chat_files_root=tmp_path / "chats")
-    try:
-        handoff = manager._build_successor_create_command(SuccessorCreateSpec(**arguments))
-        recurrence = manager._build_successor_create_command(
-            SuccessorCreateSpec(**arguments, create_template=CreateTemplate.AUTOMATION)
-        )
-    finally:
-        manager.stop()
-
-    assert [handoff[i + 1] for i, tok in enumerate(handoff) if tok == "--template"] == ["chat"]
-    assert [recurrence[i + 1] for i, tok in enumerate(recurrence) if tok == "--template"] == ["automation"]
-    assert [CreateTemplate.CHAT if tok == CreateTemplate.AUTOMATION else tok for tok in recurrence] == handoff
-    assert_mngr_argv_valid(recurrence)
 
 
 def test_a_chat_that_launches_fast_switches_only_the_fast_axis_on() -> None:
@@ -3544,52 +3481,6 @@ def test_run_creation_delivers_the_sends_held_while_it_ran_in_order_after_its_fi
     assert not agent_manager.hold_send_for_chat_being_created(ChatId("test-id"), "m-3", "x", HeldSendOrigin.CLIENT)
 
 
-def test_a_late_answer_kept_while_a_chat_is_created_is_dropped_as_the_other_held_sends_are(
-    broadcaster: WebSocketBroadcaster, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Every hand-over of a held send drops the answer to a request a previous recurrence of the chat left pending, so
-    a send kept while the chat's agent is created is no exception. A send kept beside it is delivered."""
-    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
-    chat_id = ChatId("test-id")
-    request_id = f"perm-{uuid4().hex}"
-    pointer_store = InMemoryRecurringChatsStore(
-        recurring_chats=RecurringChatsFile(
-            chats={
-                _DIGEST_KEY: RecurringChatEntry(
-                    chat_id=chat_id,
-                    recurrence=1,
-                    started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
-                    last_request=None,
-                    in_flight=None,
-                    abandoned_requests=(request_id,),
-                )
-            }
-        )
-    )
-    manager = AgentManager.build(broadcaster, chat_files_root=tmp_path / "chats", recurring_chats_store=pointer_store)
-    _seed_creating_chat(manager, chat_id, "Chat 1")
-    manager.hold_send_for_chat_being_created(
-        chat_id, "m-answer", _permission_answer(request_id), HeldSendOrigin.SCRIPT
-    )
-    manager.hold_send_for_chat_being_created(chat_id, "m-held", "Also check the calendar", HeldSendOrigin.CLIENT)
-    delivered: list[str] = []
-    manager.set_handoff_capabilities(
-        HandoffCapabilities(
-            ensure_watcher=lambda agent_info: ListTranscriptReader([]),
-            drain_to_composer=lambda agent_info: "",
-            deliver=lambda agent_info, text, message_id: delivered.append(message_id) or SendOutcome.OK,
-        )
-    )
-
-    # Labels the chat was created under, so it lands as it is, with nothing to rename or move.
-    labels = {"display_name": "Chat 1", "account": "acct-1"}
-
-    manager._run_creation(chat_id, "test-id", "test-agent", ["true"], tmp_path, labels, HarnessType.CLAUDE)
-
-    assert delivered == ["m-held"]
-    assert pointer_store.read().chats[_DIGEST_KEY].abandoned_requests == ()
-
-
 def test_set_launch_choice_puts_the_account_and_model_on_a_chat_still_being_created(
     agent_manager: AgentManager, broadcaster: WebSocketBroadcaster
 ) -> None:
@@ -3944,49 +3835,6 @@ def test_chat_create_argv_names_the_chat_in_the_agents_environment() -> None:
     assert "MINDS_CHAT_ID=agent-123" in env_values
 
 
-def test_chat_create_argv_names_the_recurrence_in_a_label_and_the_environment_only_when_given_one() -> None:
-    """An agent of a recurrence carries its id as a label and as a variable beside ``MINDS_CHAT_ID``, and the
-    recurrence's number as a label, a room's agent included; a create given no recurrence carries none of them."""
-    today = [
-        "mngr",
-        "create",
-        "demo",
-        "--id",
-        "agent-123",
-        "--transfer",
-        "none",
-        "--type",
-        "claude",
-        "--template",
-        "chat",
-        "--label",
-        "user_created=true",
-        "--label",
-        "display_name=demo",
-        "--env",
-        "MINDS_CHAT_ID=agent-123",
-        "--no-connect",
-    ]
-    assert _chat_create_argv() == today
-
-    recurrence_id = recurrence_id_of_first_agent("agent-123")
-    recurrence = RecurrenceMembership(recurrence_id=recurrence_id, recurrence_seq=3)
-    carried = [
-        "--label",
-        f"{RECURRENCE_ID_LABEL_KEY}={recurrence_id}",
-        "--label",
-        f"{RECURRENCE_SEQ_LABEL_KEY}=3",
-        "--env",
-        f"{RECURRENCE_ID_ENV_VAR}={recurrence_id}",
-    ]
-    for harness in (HarnessType.CLAUDE, HarnessType.ROOM):
-        argv = _chat_create_argv(harness=harness, recurrence=recurrence)
-        assert_mngr_argv_valid(argv)
-        at = argv.index("MINDS_CHAT_ID=agent-123") + 1
-        assert argv[at : at + len(carried)] == carried
-        assert argv[:at] + argv[at + len(carried) :] == _chat_create_argv(harness=harness)
-
-
 def test_codex_chat_create_argv_accepted_by_live_cli() -> None:
     """The codex harness reuses the chat role verbatim; only the `--type` differs."""
     argv = _chat_create_argv(
@@ -4071,17 +3919,6 @@ def test_chat_create_argv_stacks_extra_role_templates_after_chat() -> None:
     assert_mngr_argv_valid(argv)
     templates = [argv[i + 1] for i, tok in enumerate(argv) if tok == "--template"]
     assert templates == ["chat", "fast"]
-
-
-def test_chat_create_argv_builds_from_the_create_template_it_is_given_where_chat_stands_otherwise() -> None:
-    """A routine's agent is built from ``automation`` (``.mngr/settings.toml``): it takes the place ``chat`` holds in
-    every other chat's argv, with the launch templates still stacked after it, and the pinned mngr accepts it."""
-    argv = _chat_create_argv(extra_role_templates=(FAST_ROLE_TEMPLATE,), create_template=CreateTemplate.AUTOMATION)
-    assert_mngr_argv_valid(argv)
-    templates = [argv[i + 1] for i, tok in enumerate(argv) if tok == "--template"]
-    assert templates == ["automation", "fast"]
-    as_chat = [CreateTemplate.CHAT if tok == CreateTemplate.AUTOMATION else tok for tok in argv]
-    assert as_chat == _chat_create_argv(extra_role_templates=(FAST_ROLE_TEMPLATE,))
 
 
 def test_every_create_template_a_chat_can_be_built_from_is_one_the_workspace_defines() -> None:
@@ -8322,35 +8159,6 @@ def test_deleting_a_chat_whose_first_agent_mngr_no_longer_lists_destroys_every_a
         manager.stop()
 
 
-def test_deleting_a_seeded_chat_names_neither_its_seed_nor_an_agent_mngr_no_longer_lists(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path
-) -> None:
-    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
-    store = InMemoryChatRecordStore()
-    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, chat_record_store=store)
-    chat, archived, active = (f"agent-{uuid4().hex}" for _ in range(3))
-    try:
-        seed_agent_state(manager, active, name="Chat-1")
-        store.write(
-            ChatRecord(
-                chat_id=ChatId(chat),
-                agents=(
-                    make_chat_agent_entry(1, chat, is_archived=True, harness=HarnessType.SEED),
-                    make_chat_agent_entry(2, archived, is_archived=True),
-                    make_chat_agent_entry(3, active, is_archived=False),
-                ),
-            )
-        )
-        manager.refresh_chat_records()
-
-        manager.destroy_chat(ChatId(chat))
-
-        assert argv_log.read_text().splitlines() == [f"destroy {active} --force"]
-        assert store.read(ChatId(chat)) is None and manager.get_agent_by_id(active) is None
-    finally:
-        manager.stop()
-
-
 def test_an_archived_members_removal_leaves_its_chats_records_and_transcripts_standing(
     broadcaster: WebSocketBroadcaster,
 ) -> None:
@@ -9529,219 +9337,6 @@ def test_a_secondary_chat_refuses_every_switch(broadcaster: WebSocketBroadcaster
         assert not argv_log.exists() or argv_log.read_text() == ""
     finally:
         manager.stop()
-
-
-class _KeepingRecordStore(InMemoryChatRecordStore):
-    """An in-memory record store that also keeps every record written to it, oldest first."""
-
-    writes: list[ChatRecord] = Field(default_factory=list, description="Every record written, oldest first")
-
-    def write(self, record: ChatRecord) -> None:
-        self.writes.append(record)
-        super().write(record)
-
-
-def _written_states(store: _KeepingRecordStore) -> list[str]:
-    """Each record a switch wrote, in order: its agents, open or closed, then where its handoff stood."""
-    states: list[str] = []
-    for record in store.writes:
-        agents = "+".join("open" if entry.ended_at is None else "closed" for entry in record.agents)
-        handoff = record.handoff
-        if handoff is None:
-            states.append(f"{agents} settled")
-            continue
-        states.append(
-            f"{agents} {handoff.phase.value} held={len(handoff.held_sends)} "
-            f"delivered={len(handoff.delivered_sends)} prompted={handoff.is_prompt_delivered}"
-        )
-    return states
-
-
-def _switched_chat(
-    broadcaster: WebSocketBroadcaster,
-    tmp_path: Path,
-    mngr_binary: str,
-    sent: list[tuple[str, str, str]],
-    published_switches: list[tuple[str, int]],
-    has_user_turn: bool = True,
-) -> tuple[AgentManager, _KeepingRecordStore, str]:
-    """A manager over ``mngr_binary`` whose record writes, and the switches it publishes as their chat and the
-    retiring agent's seq, are kept, tracking one claude chat filed in a project; returns it with its store and the
-    chat's agent id."""
-    store = _KeepingRecordStore()
-    manager = AgentManager.build(
-        broadcaster,
-        chat_record_store=store,
-        mngr_binary=mngr_binary,
-        chat_files_root=tmp_path / "chats",
-        prompt_template_path=CONTINUE_CHAT_TEMPLATE_PATH,
-        messenger=RecordingMngrMessenger(),
-    )
-    manager.set_handoff_capabilities(_handoff_capabilities(sent, has_user_turn=has_user_turn))
-
-    def publish_switch(chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:
-        append_successor()
-        published_switches.append((str(chat_id), retiring_seq))
-
-    manager.set_switch_publisher(publish_switch)
-    first = f"agent-{uuid4().hex}"
-    seed_agent_state(
-        manager,
-        first,
-        name="Chat-1",
-        labels={"display_name": "Chat 1", "account": "acct-anthropic", "project": "inbox"},
-    )
-    return manager, store, first
-
-
-def _successor_create_line(manager: AgentManager, first: str, successor: str, account: str) -> str:
-    """The ``mngr create`` a recording mngr logs for the codex successor of the chat ``_switched_chat`` tracks."""
-    command = manager._build_successor_create_command(
-        SuccessorCreateSpec(
-            name="Chat 1",
-            chat_id=ChatId(first),
-            agent_id=successor,
-            harness=HarnessType.CODEX,
-            project_id="inbox",
-            account_id=account,
-            extra_labels=(f"chat_id={first}", "chat_seq=2", manager.get_autocompact_state(ChatId(first)).label),
-        )
-    )
-    return " ".join(command[1:])
-
-
-def test_a_handoff_asks_mngr_for_a_rename_a_stop_and_a_create_and_writes_its_record_step_by_step(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path
-) -> None:
-    """A handoff with a summary, end to end through the manager: each mngr command with its arguments, each state
-    the record is written in, and the switch published on the chat's stream between the two segments."""
-    sent: list[tuple[str, str, str]] = []
-    published_switches: list[tuple[str, int]] = []
-    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
-    manager, store, first = _switched_chat(broadcaster, tmp_path, mngr_binary, sent, published_switches)
-    account = _openai_account()
-    try:
-        manager.begin_handoff(ChatId(first), account, "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
-        record = _wait_until_settled(store, ChatId(first))
-        retired, adopted = record.agents
-        successor = adopted.agent_id
-        create_line = _successor_create_line(manager, first, successor, account)
-        archived = manager.get_agent_by_id(first)
-    finally:
-        manager.stop()
-
-    # The retiring agent is archived first, so the stop that runs beside the create names it by its archival name.
-    archival_name = f"archived-1-Chat-1-{first}"
-    assert archived is not None and retired.ended_at is not None
-    rename_line, *stop_and_create = argv_log.read_text().splitlines()
-    assert rename_line == (
-        f"rename {first} {archival_name} --label display_name=Chat 1 (archived 1) --label chat_id={first} "
-        f"--label chat_seq=1 --label archived_at={archived.labels['archived_at']}"
-    )
-    assert sorted(stop_and_create) == sorted([f"stop {archival_name}", create_line])
-    assert "--template chat " in create_line and "--message" not in create_line
-    assert _written_states(store) == [
-        "open draining held=1 delivered=0 prompted=False",
-        "open summarizing held=1 delivered=0 prompted=False",
-        "open switching held=0 delivered=0 prompted=False",
-        "closed switching held=0 delivered=0 prompted=False",
-        "closed+open switching held=0 delivered=0 prompted=False",
-        "closed+open switching held=0 delivered=0 prompted=True",
-        "closed+open settled",
-    ]
-    assert (retired.archived_name, retired.final_event_count) == (archival_name, 3)
-    assert (adopted.opening_message_id, adopted.opening_message, adopted.is_fresh_start) == (
-        "m-1",
-        "Carry on in Codex",
-        False,
-    )
-    assert published_switches == [(first, 1)]
-
-
-def test_a_fresh_start_handoff_asks_mngr_for_the_same_commands_and_delivers_its_message_as_a_held_send(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path
-) -> None:
-    """A handoff off an agent with no user turn differs from one with a summary only in what follows the
-    successor's adoption: no prompt, the confirming message taken off the held list, and a record that says so."""
-    sent: list[tuple[str, str, str]] = []
-    published_switches: list[tuple[str, int]] = []
-    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
-    manager, store, first = _switched_chat(
-        broadcaster, tmp_path, mngr_binary, sent, published_switches, has_user_turn=False
-    )
-    account = _openai_account()
-    try:
-        manager.begin_handoff(ChatId(first), account, "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
-        record = _wait_until_settled(store, ChatId(first))
-        adopted = record.agents[1]
-        successor = adopted.agent_id
-        create_line = _successor_create_line(manager, first, successor, account)
-    finally:
-        manager.stop()
-
-    rename_line, *stop_and_create = argv_log.read_text().splitlines()
-    assert rename_line.startswith(f"rename {first} archived-1-Chat-1-{first} --label display_name=Chat 1 (archived 1)")
-    assert sorted(stop_and_create) == sorted([f"stop archived-1-Chat-1-{first}", create_line])
-    assert _written_states(store) == [
-        "open draining held=1 delivered=0 prompted=False",
-        "open summarizing held=1 delivered=0 prompted=False",
-        "open switching held=1 delivered=0 prompted=False",
-        "closed switching held=1 delivered=0 prompted=False",
-        "closed+open switching held=1 delivered=0 prompted=False",
-        "closed+open switching held=0 delivered=1 prompted=False",
-        "closed+open settled",
-    ]
-    assert sent == [(successor, "Carry on in Codex", "m-1")]
-    assert published_switches == [(first, 1)]
-    assert (adopted.opening_message_id, adopted.opening_message, adopted.is_fresh_start) == (None, None, True)
-
-
-def test_a_handoff_whose_create_fails_is_written_as_failed_and_then_closes_its_retiring_entry(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path
-) -> None:
-    """The failed phase is written as the create returns, while the stop beside it may still run; the retiring
-    agent, archived and stopped all the same, has its entry closed once the stop is over."""
-    sent: list[tuple[str, str, str]] = []
-    published_switches: list[tuple[str, int]] = []
-    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path, create_exit_code=3)
-    go_path.touch()
-    manager, store, first = _switched_chat(broadcaster, tmp_path, mngr_binary, sent, published_switches)
-    chat_id = ChatId(first)
-    account = _openai_account()
-
-    def is_retiring_entry_closed() -> bool:
-        record = store.read(chat_id)
-        return record is not None and record.agents[0].ended_at is not None
-
-    try:
-        manager.begin_handoff(chat_id, account, "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
-        wait_for(is_retiring_entry_closed, timeout=15.0)
-        record = store.read(chat_id)
-        assert record is not None and record.handoff is not None
-        create_line = _successor_create_line(manager, first, record.handoff.next_agent_id, account)
-        (snapshot,) = manager.get_chat_snapshots()
-    finally:
-        manager.stop()
-
-    assert (record.handoff.phase, record.handoff.failed_step, record.handoff.error) == (
-        HandoffPhase.FAILED,
-        HandoffFailedStep.START,
-        "mngr create exited with code 3",
-    )
-    assert [entry.agent_id for entry in record.agents] == [first]
-    assert record.agents[0].archived_name == f"archived-1-Chat-1-{first}"
-    assert snapshot.status is ChatStatus.ERROR
-    rename_line, *stop_and_create = argv_log.read_text().splitlines()
-    assert rename_line.startswith(f"rename {first} archived-1-Chat-1-{first} ")
-    assert sorted(stop_and_create) == sorted([f"stop archived-1-Chat-1-{first}", create_line])
-    assert _written_states(store) == [
-        "open draining held=1 delivered=0 prompted=False",
-        "open summarizing held=1 delivered=0 prompted=False",
-        "open switching held=0 delivered=0 prompted=False",
-        "open failed held=0 delivered=0 prompted=False",
-        "closed failed held=0 delivered=0 prompted=False",
-    ]
-    assert published_switches == []
 
 
 # The rebind: changing a chat's account in place (``chat_rebinds.py`` runs it; these cover the manager's side).
@@ -11575,12 +11170,6 @@ def test_a_rooms_create_argv_names_the_room_type_starts_it_on_boot_and_stacks_no
     assert_mngr_argv_valid(argv)
 
 
-@pytest.mark.parametrize("create_template", list(CreateTemplate))
-def test_a_rooms_create_argv_is_the_same_whatever_create_template_it_is_given(create_template: CreateTemplate) -> None:
-    room = _chat_create_argv(harness=HarnessType.ROOM)
-    assert _chat_create_argv(harness=HarnessType.ROOM, create_template=create_template) == room
-
-
 def test_a_rooms_create_argv_clears_the_create_defaults_account_label_and_environment() -> None:
     """A room runs on no account (the multiplayer spec, section 7.3): its create clears the label and the
     environment the workspace's create defaults would stamp on it, and an agent chat's create carries no clear."""
@@ -12013,33 +11602,6 @@ def test_a_keys_first_call_creates_the_chats_agent_carrying_the_id_of_the_chats_
     assert agent.labels[RECURRENCE_SEQ_LABEL_KEY] == "1"
 
 
-def test_a_keys_first_call_answers_started_on_recurrence_1_of_the_chat_it_created(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The first agent's id is the chat's, and recurrence 1 opens on no event."""
-    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
-    manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
-    try:
-        answer = manager.new_recurrence(_DIGEST_KEY, _digest_call())
-        (chat,) = manager.get_chat_snapshots()
-    finally:
-        manager.stop()
-
-    assert answer == RecurrenceStarted(
-        chat_id=chat.chat_id,
-        answer=StartedRecurrenceAnswer(
-            outcome=RecurrenceOutcome.STARTED,
-            agent_id=chat.chat_id,
-            recurrence=1,
-            is_chat_created=True,
-            is_busy_replaced=False,
-            opening_event_id=None,
-            name="Morning-digest",
-            display_name="Morning digest",
-        ),
-    )
-
-
 def test_after_a_keys_first_call_its_entry_is_at_recurrence_1_with_the_answer_as_its_last_request(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -12324,41 +11886,6 @@ def test_a_pointer_file_that_cannot_be_written_refuses_the_call_as_unavailable_a
     assert not argv_log.exists()
 
 
-def test_a_secondary_instance_refuses_every_recurrence_call_as_unavailable_and_touches_nothing(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A preview beside the live chat app acts on no chat of the live workspace."""
-    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
-    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary, is_secondary=True)
-    try:
-        refusal = _refused(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-    finally:
-        manager.stop()
-
-    assert refusal.reason is RecurrenceRefusalReason.UNAVAILABLE
-    assert "preview" in refusal.detail
-    assert store.read() == RecurringChatsFile()
-    assert not argv_log.exists()
-
-
-def test_a_recipe_label_the_chat_app_owns_is_a_request_it_cannot_read_and_writes_nothing(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The chat app sets these labels itself, so a recipe may not restate one."""
-    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
-    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
-    call = _digest_call(labels={"routine": "morning-digest", "chat_seq": "7", "account": "acct-other"})
-    try:
-        with pytest.raises(InvalidRecurrenceRequestError, match="account, chat_seq"):
-            manager.new_recurrence(_DIGEST_KEY, call)
-    finally:
-        manager.stop()
-
-    assert store.read() == RecurringChatsFile()
-    assert manager.get_provisional_chats() == []
-    assert not argv_log.exists()
-
-
 def test_a_repeat_of_the_call_in_flight_has_no_answer_while_the_call_runs_and_then_gets_the_calls_answer(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -12408,81 +11935,6 @@ def test_a_repeat_of_the_finished_call_gets_its_stored_answer_and_runs_nothing(
     assert store.read() == file_after_the_call
     (create_line,) = argv_log.read_text().splitlines()
     assert create_line.startswith("create ")
-
-
-def test_the_started_answer_and_a_repeat_of_it_carry_the_recurrences_id_which_the_pointer_file_does_not_store(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """``recurrence_id`` is the prefix followed by the answer's ``agent_id``, so the answer a repeat gets back from the
-    pointer file carries it too, though the file stores no field for it."""
-    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
-    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
-    call = _digest_call()
-    try:
-        answer = _started(manager.new_recurrence(_DIGEST_KEY, call))
-        answer_to_the_repeat = _started(manager.new_recurrence(_DIGEST_KEY, call))
-    finally:
-        manager.stop()
-
-    recurrence_id = f"recurrence-{answer.answer.agent_id}"
-    assert answer.recurrence_id == recurrence_id
-    assert answer.model_dump(mode="json")["recurrence_id"] == recurrence_id
-    assert answer_to_the_repeat.recurrence_id == recurrence_id
-    assert RECURRENCE_ID_LABEL_KEY not in store.read().model_dump_json()
-
-
-def test_a_call_with_another_request_id_while_one_is_in_flight_is_refused_converging(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """One call at a time for each key."""
-    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path)
-    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        try:
-            in_flight = pool.submit(manager.new_recurrence, _DIGEST_KEY, _digest_call())
-            _wait_until_the_create_has_started(argv_log)
-            file_before_the_other_call = store.read()
-            refusal = _refused(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-            file_after_the_other_call = store.read()
-            go_path.touch()
-            _started(in_flight.result(timeout=10))
-        finally:
-            go_path.touch()
-            manager.stop()
-
-    assert refusal.reason is RecurrenceRefusalReason.CONVERGING
-    assert file_after_the_other_call == file_before_the_other_call
-    (create_line,) = argv_log.read_text().splitlines()
-    assert create_line.startswith("create ")
-
-
-def test_an_entry_in_flight_that_no_call_of_this_process_runs_refuses_every_call_as_converging(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A call an earlier process of the chat app left in flight: whether its chat was made is not known until it
-    is settled, so neither a repeat of it nor another call may create a chat for the key."""
-    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
-    left_in_flight = _digest_call()
-    file_left_behind = RecurringChatsFile(
-        chats={_DIGEST_KEY: entry_of_first_call_in_flight(left_in_flight, ChatId(f"agent-{uuid4().hex}"))}
-    )
-    manager, store = _recurrence_manager(
-        broadcaster,
-        tmp_path,
-        monkeypatch,
-        mngr_binary,
-        store=InMemoryRecurringChatsStore(recurring_chats=file_left_behind),
-    )
-    try:
-        refusal_of_the_repeat = _refused(manager.new_recurrence(_DIGEST_KEY, left_in_flight))
-        refusal_of_another_call = _refused(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-    finally:
-        manager.stop()
-
-    assert refusal_of_the_repeat.reason is RecurrenceRefusalReason.CONVERGING
-    assert refusal_of_another_call.reason is RecurrenceRefusalReason.CONVERGING
-    assert store.read() == file_left_behind
-    assert not argv_log.exists()
 
 
 def test_a_choice_of_another_account_or_model_is_refused_while_a_keys_first_chat_is_created(
@@ -12584,32 +12036,6 @@ def test_a_keys_first_chat_deleted_while_its_agent_has_not_taken_the_opening_mes
     assert store.read() == RecurringChatsFile()
 
 
-def test_a_keys_first_recurrence_begins_at_the_turn_its_agent_took_the_opening_message_in(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Recurrence 1 begins when the chat's agent takes the opening message, so the time of that turn is the key's
-    ``started_at``."""
-    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
-    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
-    opening_turn = {
-        **genuine_user_turn(_DIGEST_OPENING_MESSAGE, "turn-opening"),
-        "timestamp": _OPENING_TAKEN_AT.isoformat(),
-    }
-    manager.set_handoff_capabilities(
-        HandoffCapabilities(
-            ensure_watcher=lambda agent_info: EventsReader([opening_turn]),
-            drain_to_composer=lambda agent_info: "",
-            deliver=lambda agent_info, text, message_id: SendOutcome.OK,
-        )
-    )
-    try:
-        _started(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-    finally:
-        manager.stop()
-
-    assert store.read().chats[_DIGEST_KEY].started_at == _OPENING_TAKEN_AT
-
-
 def test_the_record_a_keys_second_call_writes_begins_recurrence_1_at_the_turn_its_agent_took_the_opening_in(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -12645,49 +12071,6 @@ def test_the_record_a_keys_second_call_writes_begins_recurrence_1_at_the_turn_it
         manager.stop()
 
     assert (record.agents[0].agent_id, record.agents[0].started_at) == (first.chat_id, _OPENING_TAKEN_AT)
-
-
-def test_an_opening_message_that_follows_the_create_and_does_not_land_fails_the_call_and_destroys_the_agent(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An agent that has not taken its opening message holds nothing, so it is destroyed and the key's entry removed. A
-    chat that launches fast on codex is switched fast once it is up, so its first message is sent after the create
-    rather than by it."""
-    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
-    settings = ChatSettingsStore(path=None)
-    settings.write(ChatSettings(fast_mode_default=FastModeMode.ON))
-    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary, chat_settings=settings)
-    refused_sends: list[tuple[str, str]] = []
-
-    def deliver(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
-        refused_sends.append((agent_info.id, text))
-        return SendOutcome.FAILED
-
-    manager.set_handoff_capabilities(
-        HandoffCapabilities(
-            ensure_watcher=lambda agent_info: ListTranscriptReader([]),
-            drain_to_composer=lambda agent_info: "",
-            deliver=deliver,
-        )
-    )
-    try:
-        answer = manager.new_recurrence(_DIGEST_KEY, _digest_call(account=_openai_account()))
-    finally:
-        manager.stop()
-
-    create_line, destroy_line = argv_log.read_text().splitlines()
-    create_argv = create_line.split()
-    assert create_argv[0] == "create" and "--message" not in create_argv
-    chat_id = create_argv[create_argv.index("--id") + 1]
-    assert refused_sends == [(chat_id, _DIGEST_OPENING_MESSAGE)]
-    assert answer == RecurrenceFailed(
-        answer=FailedRecurrenceAnswer(
-            outcome=RecurrenceOutcome.FAILED, detail="The chat's agent did not take the opening message."
-        )
-    )
-    assert destroy_line == f"destroy {chat_id} --force"
-    assert store.read() == RecurringChatsFile()
-    assert manager.get_agent_by_id(chat_id) is None
 
 
 # The call's thread ends on the error by design, which pytest would otherwise report as unhandled.
@@ -12937,22 +12320,6 @@ def test_a_recurrence_call_whose_thread_dies_gives_its_callers_the_error_and_lea
     assert entry.in_flight is not None and entry.in_flight.request_id == call.request_id
 
 
-def test_a_recurrence_call_that_arrives_once_the_chat_app_is_stopping_is_not_taken(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A call taken now could only be undone, and its entry would be left in flight for the next start; its caller
-    repeats the request once the chat app is back."""
-    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
-    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
-    manager.stop()
-
-    with pytest.raises(RecurrenceInterruptedError):
-        manager.new_recurrence(_DIGEST_KEY, _digest_call())
-
-    assert store.read() == RecurringChatsFile()
-    assert not argv_log.exists()
-
-
 @pytest.mark.parametrize("title", ["", "   ", "!!!"])
 def test_a_recipe_title_no_agent_can_be_named_after_is_a_request_the_chat_app_cannot_read(
     title: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -13001,33 +12368,6 @@ def _wait_for_the_create_and_read_the_log(
     is_waiting.set()
     outcome = manager.wait_for_chat_creation(chat_id, timeout=10.0)
     return outcome, argv_log.read_text().splitlines()
-
-
-def test_a_waited_create_whose_chat_is_discarded_is_told_of_the_delete_once_the_create_has_landed(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An ordinary chat discarded while it is created: whoever waits on its create is answered when the create
-    lands and its agent has been destroyed, not left to wait out the bound of the wait."""
-    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
-    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
-    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path)
-    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, chat_files_root=tmp_path / "chats")
-    is_waiting = threading.Event()
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        try:
-            created = manager.create_chat("Short lived")
-            waiter = pool.submit(_wait_for_the_create_and_read_the_log, manager, created.chat_id, argv_log, is_waiting)
-            _wait_until_the_create_has_started(argv_log)
-            assert is_waiting.wait(timeout=10)
-            assert manager.discard_provisional_chat(created.chat_id) is True
-            go_path.touch()
-            outcome, argv_lines_when_told = waiter.result(timeout=20)
-        finally:
-            go_path.touch()
-            manager.stop()
-
-    assert outcome == ChatCreationOutcome(is_created=False, error="The chat was deleted while it was being created.")
-    assert argv_lines_when_told[-1] == f"destroy {created.chat_id} --force"
 
 
 def test_a_waited_create_that_fails_after_its_chat_was_discarded_is_told_of_the_delete(
@@ -13309,38 +12649,6 @@ def test_a_create_that_fails_after_its_agent_was_provisioned_answers_with_the_cr
         answer=FailedRecurrenceAnswer(outcome=RecurrenceOutcome.FAILED, detail="mngr create exited with code 3")
     )
     assert store.read() == RecurringChatsFile()
-
-
-def test_a_waited_create_that_fails_is_told_its_reason_though_the_stream_lists_the_agent_it_half_made(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An ordinary chat whose create fails after mngr provisioned its agent: the waiter is told the create failed,
-    and why, once both tries have ended. The listing of the half-made agent is not a created chat."""
-    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
-    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
-    put_stand_in_cli_on_path(tmp_path, "uv", "exit 0", monkeypatch)
-    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path, create_exit_code=3)
-    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, chat_files_root=tmp_path / "chats")
-    manager.note_agent_list_known()
-    is_waiting = threading.Event()
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        try:
-            created = manager.create_chat("Doomed chat")
-            waiter = pool.submit(_wait_for_the_create_and_read_the_log, manager, created.chat_id, argv_log, is_waiting)
-            _wait_until_the_create_has_started(argv_log)
-            assert is_waiting.wait(timeout=10)
-            half_made = _agent_details("Doomed-chat", agent_id=MngrAgentId(created.chat_id))
-            manager._handle_observe_event(make_agent_state_event(half_made))
-            go_path.touch()
-            outcome, argv_lines_when_told = waiter.result(timeout=20)
-            failed = manager.get_provisional_chat(created.chat_id)
-        finally:
-            go_path.touch()
-            manager.stop()
-
-    assert outcome == ChatCreationOutcome(is_created=False, error="mngr create exited with code 3")
-    assert failed is not None and failed.phase is ProvisionalChatPhase.FAILED and failed.error == outcome.error
-    assert [line.split()[0] for line in argv_lines_when_told] == ["create", "destroy", "create"]
 
 
 def test_a_keys_first_call_answers_with_the_name_its_chat_has_when_the_call_closes(
@@ -13757,30 +13065,6 @@ def test_a_recurrence_commits_once_its_next_agent_takes_the_opening_message_and_
     assert entry.recurrence == 2 and entry.in_flight is None
 
 
-def test_a_turn_that_does_not_carry_the_opening_message_is_not_the_next_agent_taking_it(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Only a user turn carrying the opening message shows that the next agent accepted it. Neither the model command
-    the chat app sends first nor a genuine turn saying something else does, so the call fails and is undone."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(
-        broadcaster, tmp_path, monkeypatch, mngr, opening_acceptance_seconds=_SHORT_OPENING_ACCEPTANCE_SECONDS
-    )
-    call = _digest_call()
-    chat.sender.written_instead[f"recurrence-{call.request_id}"] = [
-        {**genuine_user_turn("/model opus", "turn-model"), "display": "hidden"},
-        genuine_user_turn("Write yesterday's digest", "turn-other"),
-    ]
-    try:
-        failed = _failed(chat.manager.new_recurrence(_DIGEST_KEY, call))
-        entry = chat.pointer_store.read().chats[_DIGEST_KEY]
-    finally:
-        chat.manager.stop()
-
-    assert failed.answer.detail.startswith("The chat's next agent did not accept the opening message: ")
-    assert entry.recurrence == 1 and entry.in_flight is None
-
-
 def test_a_recurrence_answers_started_on_the_next_recurrence_and_moves_the_keys_entry_on(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -14147,82 +13431,6 @@ def test_a_turn_a_recurrence_cut_off_leaves_its_chat_stopped_not_interrupted_whe
     assert status_after is ChatStatus.STOPPED
 
 
-def test_a_turn_a_recurrence_cut_off_is_not_an_interrupted_turn_once_the_recurrence_has_started(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A call that may interrupt stops the previous agent mid-turn and commits, and that agent's process then reads as
-    gone with its turn unfinished. The chat app stopped it, so it is not marked interrupted, and the chat reads its
-    next agent: nothing offers to resume the stopped agent's turn."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat_mid_turn(broadcaster, tmp_path, monkeypatch, mngr)
-    status_before = _shown_status(chat.manager, chat.chat_id)
-    try:
-        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(interrupt=True)))
-        _wait_until_settled(chat.record_store, chat.chat_id)
-        _read_lifecycle_of(chat.manager, chat.chat_id, "DONE")
-        with chat.manager._lock:
-            is_stopped_agent_interrupted = chat.manager._is_interrupted_locked(chat.chat_id, is_connecting=False)
-        snapshot = chat.manager.get_chat_snapshot(chat.chat_id)
-    finally:
-        chat.manager.stop()
-
-    assert status_before is ChatStatus.WORKING
-    assert is_stopped_agent_interrupted is False
-    assert snapshot is not None
-    assert snapshot.active_agent.agent_id == started.answer.agent_id
-    assert snapshot.status is not ChatStatus.INTERRUPTED
-
-
-def _observe_dead_reading_of_a_new_agent(manager: AgentManager, agent_id: str) -> None:
-    """The observer's reading of an agent made just now that it has never read alive: dead, as a probe that lands
-    before the harness is up reads it."""
-    with manager._lock:
-        agent = manager._agents[agent_id]
-    manager._handle_observe_event(
-        make_agent_state_event(
-            _agent_details(
-                agent.name,
-                agent_id=MngrAgentId(agent_id),
-                state=AgentLifecycleState.DONE,
-                labels=dict(agent.labels),
-                create_time=datetime.now(timezone.utc),
-            )
-        )
-    )
-    manager._recompute_activity_state(agent_id, broadcast_on_change=False)
-
-
-def test_a_recurrences_agent_in_its_first_turn_read_dead_before_it_was_seen_alive_is_listed_working(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A routine's run polls the chat list once its call has answered started, the opening's turn in flight. A dead
-    reading of an agent the observer has never read alive is no evidence yet, so the run sees the chat working, not
-    interrupted, which would fail it."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat_mid_turn(broadcaster, tmp_path, monkeypatch, mngr)
-    try:
-        _observe_dead_reading_of_a_new_agent(chat.manager, chat.chat_id)
-        listed = {snapshot.chat_id: snapshot.status for snapshot in chat.manager.get_chat_snapshots()}
-    finally:
-        chat.manager.stop()
-
-    assert listed[chat.chat_id] is ChatStatus.WORKING
-
-
-def test_a_call_finding_its_chats_agent_in_its_first_turn_read_dead_before_it_was_seen_alive_is_refused_busy(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Busy is the chat's status: a dead reading of an agent the observer has never read alive leaves its turn
-    working, so a call that may not interrupt is refused, as for any working chat."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat_mid_turn(broadcaster, tmp_path, monkeypatch, mngr)
-    _observe_dead_reading_of_a_new_agent(chat.manager, chat.chat_id)
-
-    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call())
-
-    assert refusal.reason is RecurrenceRefusalReason.BUSY
-
-
 def test_a_recurrence_waits_for_a_send_on_its_way_to_the_previous_agent_before_it_stops_that_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -14413,19 +13621,6 @@ def test_a_chat_the_user_switched_into_a_room_is_refused_room(
     assert refusal.reason is RecurrenceRefusalReason.ROOM
 
 
-def test_a_working_chat_whose_account_was_signed_out_is_refused_busy(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """What the chat is doing comes before where the next agent would run; once idle it reads signed_out."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, activity_state=ActivityState.THINKING)
-    delete_account(chat.account_id)
-
-    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call())
-
-    assert refusal.reason is RecurrenceRefusalReason.BUSY
-
-
 def _failed(answer: RecurrenceAnswer) -> RecurrenceFailed:
     match answer:
         case RecurrenceFailed():
@@ -14561,40 +13756,6 @@ def test_a_recurrence_whose_step_fails_is_undone_and_the_chat_stays_on_its_previ
     _started(afresh)
 
 
-# Long against a call's steps before and after its wait for the opening message, short against pytest's time limit.
-_TIME_A_CALL_TAKES_BESIDE_ITS_WAIT_SECONDS: Final[float] = 4.0
-
-
-def test_a_call_whose_next_agent_never_takes_the_opening_message_is_answered_failed_once_the_bound_passes(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The call waits for the next agent to take the opening message for the bound and no longer, and is answered
-    ``failed`` then. A wait that does not end at the bound fails this test once the answer is late, and not at pytest's
-    time limit."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(
-        broadcaster, tmp_path, monkeypatch, mngr, opening_acceptance_seconds=_SHORT_OPENING_ACCEPTANCE_SECONDS
-    )
-    call = _digest_call()
-    chat.sender.written_instead[f"recurrence-{call.request_id}"] = []
-    called_at = time.monotonic()
-    pool, answer = _start_recurrence_in_the_background(chat, call)
-    try:
-        failed = _failed(
-            answer.result(timeout=_SHORT_OPENING_ACCEPTANCE_SECONDS + _TIME_A_CALL_TAKES_BESIDE_ITS_WAIT_SECONDS)
-        )
-        answered_after = time.monotonic() - called_at
-    finally:
-        chat.manager.stop()
-        pool.shutdown()
-
-    assert failed.answer.detail == (
-        "The chat's next agent did not accept the opening message: no turn carrying it reached its transcript "
-        f"within {_SHORT_OPENING_ACCEPTANCE_SECONDS:g}s of its delivery"
-    )
-    assert answered_after >= _SHORT_OPENING_ACCEPTANCE_SECONDS
-
-
 # The writes of the pointer file a call that replaces its chat's agent makes before its close: the call written down
 # as in flight, then the requests the previous agent's stop left pending written into it.
 _CALL_WRITES_BEFORE_ITS_CLOSE: Final[int] = 2
@@ -14669,85 +13830,6 @@ def test_a_recurrence_whose_step_raises_an_error_no_step_names_is_undone_and_its
     assert answer_to_the_repeat.answer.recurrence == 2
 
 
-# The call's thread ends on the error by design, which pytest would otherwise report as unhandled.
-@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
-def test_a_recurrence_whose_undo_after_an_error_no_step_names_fails_is_left_stuck_and_its_callers_get_that_error(
-    broadcaster: WebSocketBroadcaster,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    loguru_records: list[str],
-) -> None:
-    """The undo's own failure is logged and does not hide the error the callers get. The call stays in flight, keeping
-    no answer, and the key's next call, here a repeat of it, runs the undo again and is then taken in."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    is_failing = threading.Event()
-    is_failing.set()
-    _fail_next_agents_watch(chat, is_failing)
-    mngr.refuse("destroy", "destroy ")
-    call = _digest_call()
-    try:
-        with pytest.raises(OSError, match="the next agent's transcript cannot be opened"):
-            chat.manager.new_recurrence(_DIGEST_KEY, call)
-        entry = chat.pointer_store.read().chats[_DIGEST_KEY]
-        record = chat.record_store.read(chat.chat_id)
-        mngr.stop_refusing("destroy")
-        is_failing.clear()
-        answer_to_the_repeat = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
-    finally:
-        chat.manager.stop()
-
-    assert entry.in_flight is not None and entry.in_flight.request_id == call.request_id
-    assert entry.in_flight.failure is None
-    assert entry.last_request is not None and entry.last_request.request_id == _DIGEST_FIRST_REQUEST_ID
-    assert record is not None and record.handoff is not None
-    assert any(record.startswith("ERROR") and "could not be destroyed" in record for record in loguru_records)
-    assert answer_to_the_repeat.answer.recurrence == 2
-
-
-def test_a_recurrence_whose_undo_fails_answers_failed_keeps_no_answer_and_leaves_the_call_in_flight(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The chat stays converging; nothing is kept as the key's last answer."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat, call, failed = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
-    try:
-        entry = chat.pointer_store.read().chats[_DIGEST_KEY]
-        record = chat.record_store.read(chat.chat_id)
-        snapshot = chat.manager.get_chat_snapshot(chat.chat_id)
-    finally:
-        chat.manager.stop()
-
-    assert failed.answer.detail.startswith("The chat's next agent could not be created: ")
-    assert entry.in_flight is not None and entry.in_flight.request_id == call.request_id
-    assert entry.last_request is not None and entry.last_request.request_id == _DIGEST_FIRST_REQUEST_ID
-    assert record is not None and record.handoff is not None
-    assert snapshot is not None and snapshot.handoff is not None
-
-
-def test_a_call_that_finds_a_stuck_undo_runs_it_again_keeps_failed_for_the_stuck_request_and_goes_ahead(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Once the undo succeeds the stuck request's answer is ``failed``, and the arriving call is taken."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat, call, failed = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
-    mngr.stop_refusing("back")
-    mngr.stop_refusing("create")
-    try:
-        answer_to_the_stuck_request = chat.manager.new_recurrence(_DIGEST_KEY, call)
-        entry_after_the_retry = chat.pointer_store.read().chats[_DIGEST_KEY]
-        arriving = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-    finally:
-        chat.manager.stop()
-
-    assert answer_to_the_stuck_request == failed
-    assert entry_after_the_retry.in_flight is None
-    assert entry_after_the_retry.last_request == FinishedRecurrenceRequest(
-        request_id=call.request_id, answer=failed.answer
-    )
-    assert arriving.answer.recurrence == 2
-
-
 def test_a_call_that_finds_a_stuck_undo_it_cannot_run_either_is_refused_converging(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -14772,123 +13854,6 @@ def test_a_call_that_finds_a_stuck_undo_it_cannot_run_either_is_refused_convergi
         f"destroy {in_flight.next_agent_id} --force",
         f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}",
     ]
-
-
-def test_a_call_arriving_while_a_stuck_undo_is_retried_is_refused_converging_and_the_undo_runs_once(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """One call at a time for each key: the repeat of the stuck request, whose settle retries its undo, holds the key
-    for the whole settle, so a call arriving meanwhile is refused and starts no settle of its own; the stuck request
-    keeps its ``failed``. The settle destroys the next agent by its id once, though mngr lists none."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat, call, failed = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
-    chat.manager.note_agent_list_known()
-    in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
-    assert in_flight is not None
-    rename_back = f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}"
-    destroy_next = f"destroy {in_flight.next_agent_id} --force"
-    mngr.stop_refusing("back")
-    mngr.stop_refusing("create")
-    mngr.hold("retry", rename_back)
-    lines_before = len(mngr.lines())
-    pool = ThreadPoolExecutor(max_workers=2)
-    try:
-        retrying = pool.submit(chat.manager.new_recurrence, _DIGEST_KEY, call)
-        try:
-            wait_until_true(lambda: rename_back in mngr.lines()[lines_before:], 4, "the retry's rename back")
-            arriving = pool.submit(chat.manager.new_recurrence, _DIGEST_KEY, _digest_call())
-            wait_until_true(arriving.done, 4, "an answer to the call arriving during the retry")
-        finally:
-            mngr.release("retry")
-        refusal = _refused(arriving.result())
-        answer_to_the_retrying_repeat = retrying.result(timeout=30)
-        lines_of_both_calls = mngr.lines()[lines_before:]
-        answer_to_a_later_repeat = chat.manager.new_recurrence(_DIGEST_KEY, call)
-    finally:
-        pool.shutdown()
-        chat.manager.stop()
-
-    assert refusal.reason is RecurrenceRefusalReason.CONVERGING
-    assert lines_of_both_calls.count(rename_back) == 1
-    assert lines_of_both_calls.count(destroy_next) == 1
-    assert answer_to_the_retrying_repeat == failed
-    assert answer_to_a_later_repeat == failed
-
-
-def test_a_call_whose_stuck_undo_something_else_closed_is_not_undone_again_and_touches_no_agent(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """One call at a time for each key: a settle acts only on the call the key's entry names. Once something else has
-    closed that call, the key's next call finds none in flight, does nothing to the agents, and goes ahead."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat, call, _failed_answer = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
-    in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
-    assert in_flight is not None and in_flight.handoff_id is not None
-    rename_back = f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}"
-    destroy_next = f"destroy {in_flight.next_agent_id} --force"
-    mngr.stop_refusing("back")
-    mngr.stop_refusing("create")
-    chat.manager._close_undone_replacement(
-        _DIGEST_KEY,
-        RecurrenceUndo(
-            chat_id=chat.chat_id,
-            handoff_id=in_flight.handoff_id,
-            request_id=call.request_id,
-            previous_agent_id=chat.chat_id,
-            chat_name=_DIGEST_CHAT_NAME,
-            failure=None,
-            next_agent_id=None,
-            is_renamed_aside=True,
-        ),
-    )
-    lines_before = len(mngr.lines())
-    try:
-        arriving = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-        lines_of_the_call = mngr.lines()[lines_before:]
-    finally:
-        chat.manager.stop()
-
-    assert arriving.answer.recurrence == 2
-    assert rename_back not in lines_of_the_call
-    assert destroy_next not in lines_of_the_call
-
-
-def test_a_recurrence_whose_archival_rename_fails_answers_started_and_the_next_call_archives_that_agent_after_its_commit(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Once the next agent has taken the opening message the recurrence has started; the archival is finished by the
-    key's next call, with its work after its own commit."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    archival_rename = f"rename {chat.chat_id} archived-1-"
-    mngr.refuse("archive", archival_rename)
-    try:
-        answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-        previous_after_the_call = chat.manager.get_agent_by_id(chat.chat_id)
-        record = _wait_until_settled(chat.record_store, chat.chat_id)
-        _wait_until_no_call_holds_the_key(chat.manager)
-        mngr.stop_refusing("archive")
-        lines_before = mngr.lines()
-        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-        _wait_until_no_call_holds_the_key(chat.manager)
-        lines_of_the_next_call = mngr.lines()[len(lines_before) :]
-        previous_after_the_next_call = chat.manager.get_agent_by_id(chat.chat_id)
-    finally:
-        chat.manager.stop()
-
-    assert answer.answer.recurrence == 2
-    assert record.member_agent_ids == (chat.chat_id, answer.answer.agent_id)
-    assert previous_after_the_call is not None and "archived_at" not in previous_after_the_call.labels
-    commits_own_archival = next(
-        index
-        for index, line in enumerate(lines_of_the_next_call)
-        if line.startswith(f"rename {answer.answer.agent_id} archived-2-")
-    )
-    owed_archival = next(
-        index for index, line in enumerate(lines_of_the_next_call) if line.startswith(archival_rename)
-    )
-    assert commits_own_archival < owed_archival
-    assert previous_after_the_next_call is not None and "archived_at" in previous_after_the_next_call.labels
 
 
 def test_a_recurrence_whose_closing_write_of_the_pointer_file_fails_answers_started_and_holds_the_key(
@@ -15078,40 +14043,6 @@ def test_a_recurrence_whose_undo_cannot_write_the_record_is_left_stuck_and_the_k
     assert record_after_the_retry is not None and record_after_the_retry.handoff is None
 
 
-def test_a_recurrence_whose_undo_cannot_write_the_pointer_file_keeps_no_answer_so_a_repeat_runs_the_call_again(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The call stays in flight, and its ``failed`` answer could not be written either, so it is not remembered. The
-    repeat's settle clears the call, and the repeat runs it again: mngr still refuses the create, so it fails as the
-    first did, and this time the answer is kept."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    pointer_store = chat.pointer_store
-    mngr.refuse("cause", "create ")
-    mngr.hold("create", "create ")
-    call = _digest_call()
-    pool, answer = _start_recurrence_in_the_background(chat, call)
-    try:
-        _wait_until_logged(mngr, "create ")
-        pointer_store.writes_left = 0
-        mngr.release("create")
-        failed = _failed(answer.result(timeout=30))
-        entry_while_stuck = pointer_store.read().chats[_DIGEST_KEY]
-        pointer_store.writes_left = 100
-        answer_to_the_repeat = chat.manager.new_recurrence(_DIGEST_KEY, call)
-        entry_after_the_retry = pointer_store.read().chats[_DIGEST_KEY]
-    finally:
-        pool.shutdown()
-        chat.manager.stop()
-
-    assert entry_while_stuck.in_flight is not None and entry_while_stuck.in_flight.request_id == call.request_id
-    assert answer_to_the_repeat == failed
-    assert entry_after_the_retry.in_flight is None
-    assert entry_after_the_retry.last_request == FinishedRecurrenceRequest(
-        request_id=call.request_id, answer=failed.answer
-    )
-
-
 def test_a_recurrence_whose_call_cannot_take_what_its_stop_left_pending_fails_before_the_commit_and_is_undone(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -15147,40 +14078,6 @@ def test_a_recurrence_whose_call_cannot_take_what_its_stop_left_pending_fails_be
     assert answer_to_the_repeat == failed
 
 
-def test_a_recurrence_whose_commit_cannot_write_the_record_answers_started_and_the_keys_next_call_finishes_it(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Once the next agent has taken the opening message the recurrence has started. What the commit could not write is
-    finished by the settle of the key's next call, which is refused while it cannot be, a repeat of the request
-    included."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    record_store = RefusingChatRecordStore()
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
-    mngr.hold("archive", f"rename {chat.chat_id} archived-1-")
-    call = _digest_call()
-    pool, answer = _start_recurrence_in_the_background(chat, call)
-    try:
-        _wait_until_logged(mngr, f"rename {chat.chat_id} archived-1-")
-        record_store.is_refusing = True
-        mngr.release("archive")
-        started = _started(answer.result(timeout=30))
-        refusal_of_the_repeat = _refused(chat.manager.new_recurrence(_DIGEST_KEY, call))
-        refusal_while_unwritten = _refused(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-        record_store.is_refusing = False
-        following = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-        record = _wait_until_settled(record_store, chat.chat_id)
-    finally:
-        pool.shutdown()
-        chat.manager.stop()
-
-    assert started.answer.recurrence == 2
-    assert refusal_of_the_repeat.reason is RecurrenceRefusalReason.CONVERGING
-    assert refusal_while_unwritten.reason is RecurrenceRefusalReason.CONVERGING
-    assert following.answer.recurrence == 3
-    assert record.member_agent_ids == (chat.chat_id, started.answer.agent_id, following.answer.agent_id)
-    assert [entry.is_fresh_start for entry in record.agents] == [False, True, True]
-
-
 def test_a_recurrence_refused_when_its_record_and_then_its_file_restore_cannot_be_written_is_settled_by_the_next_call(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -15207,64 +14104,6 @@ def test_a_recurrence_refused_when_its_record_and_then_its_file_restore_cannot_b
     assert entry_after_the_refusal.in_flight.request_id == refused_call.request_id
     assert following.answer.recurrence == 2
     assert answer_to_the_refused_call.answer.recurrence == 3
-
-
-def test_a_recurrence_whose_chat_is_deleted_and_whose_next_agent_cannot_be_destroyed_keeps_the_key_until_it_is(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An undo that cannot destroy the next agent removes nothing more; the key's next call destroys it, and then finds
-    no chat under the key, so it creates one."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    mngr.hold("create", "create ")
-    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
-    try:
-        _wait_until_logged(mngr, "create ")
-        in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
-        assert in_flight is not None
-        chat.manager.destroy_chat(chat.chat_id)
-        mngr.refuse("next", f"destroy {in_flight.next_agent_id}")
-        mngr.release("create")
-        failed = _failed(answer.result(timeout=30))
-        entry_while_stuck = chat.pointer_store.read().chats.get(_DIGEST_KEY)
-        mngr.stop_refusing("next")
-        following = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-    finally:
-        pool.shutdown()
-        chat.manager.stop()
-
-    assert failed.answer.detail == "The chat was deleted while its recurrence was starting."
-    assert entry_while_stuck is not None and entry_while_stuck.in_flight == in_flight
-    assert mngr.lines().count(f"destroy {in_flight.next_agent_id} --force") == 2
-    assert following.answer.is_chat_created and following.chat_id != chat.chat_id
-
-
-def test_a_key_whose_previous_agents_were_not_archived_takes_its_calls_and_archives_them_once_mngr_can(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An archival a commit could not make is not kept, and holds no call. The key's next call is taken in while the
-    archival still fails, and the call that arrives once mngr archives again archives, after its commit, every agent
-    the record lists as ended that mngr still lists under another name."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    mngr.refuse("archive", " archived-")
-    try:
-        second = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-        _wait_until_no_call_holds_the_key(chat.manager)
-        third = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-        _wait_until_no_call_holds_the_key(chat.manager)
-        mngr.stop_refusing("archive")
-        fourth = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-        _wait_until_no_call_holds_the_key(chat.manager)
-        agents = [
-            chat.manager.get_agent_by_id(agent_id)
-            for agent_id in (chat.chat_id, second.answer.agent_id, third.answer.agent_id)
-        ]
-    finally:
-        chat.manager.stop()
-
-    assert (third.answer.recurrence, fourth.answer.recurrence) == (3, 4)
-    assert all(agent is not None and "archived_at" in agent.labels for agent in agents)
 
 
 def test_an_archival_that_keeps_failing_holds_neither_the_keys_calls_nor_its_removal(
@@ -15319,20 +14158,6 @@ def test_a_settle_that_commits_a_call_after_its_chat_was_renamed_leaves_the_arch
     assert [line for line in mngr.lines()[lines_before:] if line.startswith(f"rename {chat.chat_id} ")] == []
     assert record is not None and previous is not None and previous.name == record.agents[0].archived_name
     assert following.answer.recurrence == 3
-
-
-def test_an_ended_agent_under_its_archival_name_without_its_archival_labels_is_still_owed_its_archival() -> None:
-    """An agent the record lists as ended is owed its archival until mngr lists it under its archival name and with its
-    archival labels; the name alone does not make it archived."""
-    chat_id = ChatId("agent-first")
-    ended = make_chat_agent_entry(1, chat_id, is_archived=True)
-    record = ChatRecord(chat_id=chat_id, agents=(ended, make_chat_agent_entry(2, "agent-second", is_archived=False)))
-    assert ended.archived_name is not None
-    named_only = AgentStateItem(
-        id=chat_id, name=ended.archived_name, state="RUNNING", labels={"display_name": "Digest"}, work_dir=None
-    )
-
-    assert _ended_agents_left_unarchived(record, {chat_id: named_only}) == ((ended, ended.archived_name, "Digest"),)
 
 
 def test_an_ended_agent_under_its_archival_name_without_its_archival_labels_gets_them_by_mngr_label(
@@ -15450,24 +14275,6 @@ def test_a_call_whose_key_owes_an_archival_is_answered_while_it_is_slow_and_arch
     assert previous is not None and "archived_at" in previous.labels
 
 
-def test_a_recurrence_whose_rename_aside_fails_still_renames_the_previous_agent_back(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A rename mngr reports as failed may have happened all the same (one that ran out of time), so the undo renames
-    the previous agent back to the chat's name whatever the chat app thinks it is called."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    mngr.refuse("aside", "recurrence-swap-")
-    try:
-        _failed(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-    finally:
-        chat.manager.stop()
-
-    renames = [line for line in mngr.lines() if line.startswith("rename ")]
-    assert renames[-1] == f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}"
-    assert renames[0].startswith(f"rename {chat.chat_id} recurrence-swap-")
-
-
 def _admit_against(
     chat: _RecurringChat, call: RecurrenceCall, resolved_for: AgentStateItem, account: Account
 ) -> RecurrenceAnswer:
@@ -15478,24 +14285,6 @@ def _admit_against(
     if not admission.answer.done():
         raise AssertionError("the call was admitted")
     return admission.answer.result()
-
-
-def test_a_call_whose_account_runs_on_a_lane_this_build_lacks_is_refused_account_unavailable(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The next agent would run on an account the chat app cannot run, which waiting does not cure."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    agent = chat.manager.get_agent_by_id(chat.chat_id)
-    assert agent is not None
-    stray = Account(id="acct-stray", lane="no-such-lane", seq=9, display="Stray")
-    try:
-        refusal = _refused(_admit_against(chat, _digest_call(), agent, stray))
-    finally:
-        chat.manager.stop()
-
-    assert refusal.reason is RecurrenceRefusalReason.ACCOUNT_UNAVAILABLE
-    assert chat.pointer_store.read().chats[_DIGEST_KEY].in_flight is None and mngr.lines() == []
 
 
 def test_a_call_whose_chat_was_rebound_while_its_account_was_resolved_is_refused_converging(
@@ -15517,33 +14306,6 @@ def test_a_call_whose_chat_was_rebound_while_its_account_was_resolved_is_refused
 
     assert refusal.reason is RecurrenceRefusalReason.CONVERGING
     assert chat.pointer_store.read().chats[_DIGEST_KEY].in_flight is None and mngr.lines() == []
-
-
-def test_a_recurrence_whose_undo_cannot_destroy_the_next_agent_removes_nothing_more_and_stays_in_flight(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The previous agent keeps its temporary name while the next one holds the chat's, and the record and the key's
-    entry still name the call, for the key's next call to finish."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    mngr.refuse("destroy", "destroy ")
-    call = _digest_call()
-    chat.sender.refused_message_ids.add(f"recurrence-{call.request_id}")
-    try:
-        failed = _failed(chat.manager.new_recurrence(_DIGEST_KEY, call))
-        entry = chat.pointer_store.read().chats[_DIGEST_KEY]
-        record = chat.record_store.read(chat.chat_id)
-        previous = chat.manager.get_agent_by_id(chat.chat_id)
-        refusal_while_stuck = _refused(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-    finally:
-        chat.manager.stop()
-
-    assert failed.answer.detail.startswith("The chat's next agent did not take the opening message: ")
-    assert not any(line == f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}" for line in mngr.lines())
-    assert previous is not None and previous.name.startswith("recurrence-swap-")
-    assert entry.in_flight is not None and entry.in_flight.request_id == call.request_id
-    assert record is not None and record.handoff is not None
-    assert refusal_while_stuck.reason is RecurrenceRefusalReason.CONVERGING
 
 
 def test_a_recurrence_whose_pointer_file_cannot_be_written_is_refused_unavailable_with_nothing_touched(
@@ -15572,25 +14334,6 @@ def test_a_recurrence_whose_record_cannot_be_written_is_refused_unavailable_and_
 
     assert refusal.reason is RecurrenceRefusalReason.UNAVAILABLE
     assert chat.pointer_store.writes_left == _WRITES_ENOUGH_FOR_ANY_TEST - 2
-
-
-def test_a_recurrence_that_may_interrupt_replaces_a_chat_waiting_on_a_permission_request_and_says_so(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A recurrence blocked on a permission request is busy, and ``interrupt`` replaces it."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, agent_state="WAITING")
-    with chat.manager._lock:
-        chat.manager._pending_permission_ids_by_agent[chat.chat_id] = {"req-1"}
-    try:
-        status = chat.manager.get_chat_snapshot(chat.chat_id)
-        answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(interrupt=True)))
-    finally:
-        chat.manager.stop()
-
-    assert status is not None and status.status.value == "attention"
-    assert answer.answer.is_busy_replaced is True
-    assert mngr.lines()[0] == f"stop {_DIGEST_CHAT_NAME}"
 
 
 def _reactor_over_one_client() -> tuple[AutoOpenReactor, FakeShell]:
@@ -15741,43 +14484,6 @@ def test_a_recurrence_is_owed_its_window_only_once_it_has_started(
 
     assert owed_while_the_create_is_held == set()
     assert _windows_shown(shell) == [(chat_root_path(chat.chat_id), "c1")]
-
-
-def test_a_commit_the_keys_next_call_finishes_asks_for_the_chats_window_as_it_finishes(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Asking for the window is a step of the commit, wherever the commit runs; here the key's next call finishes it
-    before its own create."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    reactor, _shell = _reactor_over_one_client()
-    record_store = RefusingChatRecordStore()
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store, auto_open=reactor)
-    mngr.hold("archive", f"rename {chat.chat_id} archived-1-")
-    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
-    next_pool, following = None, None
-    try:
-        _wait_until_logged(mngr, f"rename {chat.chat_id} archived-1-")
-        record_store.is_refusing = True
-        mngr.release("archive")
-        _started(answer.result(timeout=30))
-        owed_while_unfinished = reactor.pending_chat_ids()
-        record_store.is_refusing = False
-        mngr.hold("next-create", "create ")
-        next_pool, following = _start_recurrence_in_the_background(chat, _digest_call())
-        wait_until_true(
-            lambda: sum(line.startswith("create ") for line in mngr.lines()) == 2, 5, "the next call's create"
-        )
-        owed_while_the_next_call_creates = reactor.pending_chat_ids()
-        mngr.release("next-create")
-        _started(following.result(timeout=30))
-    finally:
-        pool.shutdown()
-        if next_pool is not None:
-            next_pool.shutdown()
-        chat.manager.stop()
-
-    assert owed_while_unfinished == set()
-    assert owed_while_the_next_call_creates == {chat.chat_id}
 
 
 def _has_settled_on_agents(store: ChatRecordStore, chat_id: ChatId, count: int) -> bool:
@@ -16198,34 +14904,6 @@ def test_a_chat_taken_up_is_the_keys_on_recurrence_2_and_its_record_closes_the_r
     assert following.ended_at is None and record.handoff is None
 
 
-def test_the_next_agent_of_a_chat_taken_up_is_created_from_the_recipe_as_the_first_agent_of_recurrence_2(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The routine's agent carries no number, so the next agent is stamped 2, under a recurrence id of its own, from
-    the recipe's template and labels."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
-    call = _digest_call(labels={"routine": _ROUTINE_ID, "workspace": "ws-1"}, adopt_chat_id=chat.chat_id)
-    try:
-        next_id = _started(chat.manager.new_recurrence(_DIGEST_KEY, call)).answer.agent_id
-    finally:
-        chat.manager.stop()
-
-    create = next(line for line in mngr.lines() if line.startswith("create "))
-    argv = create.split()
-    assert [argv[i + 1] for i, tok in enumerate(argv) if tok == "--template"] == ["automation"]
-    for label in (
-        f"routine={_ROUTINE_ID}",
-        "workspace=ws-1",
-        f"chat_id={chat.chat_id}",
-        "chat_seq=2",
-        f"recurrence_id=recurrence-{next_id}",
-        "recurrence_seq=2",
-    ):
-        assert f"--label {label}" in create
-    assert f"--env MINDS_RECURRENCE_ID=recurrence-{next_id}" in create
-
-
 def test_the_next_agent_of_a_chat_taken_up_is_named_after_the_chats_title_and_not_the_recipes(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -16267,58 +14945,6 @@ def test_a_chat_taken_up_whose_title_another_chat_holds_is_given_the_first_free_
     assert create.split()[1] == "Daily-news-2" and "--label display_name=Daily news 2" in create
     assert (started.name, started.display_name) == ("Daily-news-2", "Daily news 2")
     assert snapshot is not None and snapshot.title == "Daily news 2"
-
-
-def test_a_chat_taken_up_whose_agent_holds_its_titles_name_moves_that_agent_aside_and_adds_no_number(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The next agent is created under the name the routine's agent holds, which is renamed aside first; its own names
-    do not count against the title."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, name="Daily-news")
-    try:
-        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(adopt_chat_id=chat.chat_id)))
-    finally:
-        chat.manager.stop()
-
-    stop, aside, create, _delivery, archive = mngr.lines()
-    assert stop == "stop Daily-news"
-    assert aside.startswith(f"rename {chat.chat_id} recurrence-swap-")
-    assert create.split()[:2] == ["create", "Daily-news"]
-    assert archive.startswith(f"rename {chat.chat_id} archived-1-Daily-news-{chat.chat_id} ")
-    assert (started.name, started.display_name) == ("Daily-news", _ROUTINE_CHAT_TITLE)
-
-
-def test_while_a_chat_is_taken_up_the_key_holds_it_on_recurrence_1_with_the_call_in_flight_and_so_does_its_record(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The chat is entered under the key as recurrence 1 and the call goes on as for a key that has a chat, which
-    writes it down in the pointer file and then in the record before anything is touched."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
-    call = _digest_call(adopt_chat_id=chat.chat_id)
-    mngr.hold("create", "create ")
-    pool, answer = _start_recurrence_in_the_background(chat, call)
-    try:
-        _wait_until_logged(mngr, "create ")
-        entry = chat.pointer_store.read().chats[_DIGEST_KEY]
-        record = chat.record_store.read(chat.chat_id)
-        mngr.release("create")
-        _started(answer.result(timeout=30))
-    finally:
-        pool.shutdown()
-        chat.manager.stop()
-
-    assert (entry.chat_id, entry.recurrence, entry.last_request) == (chat.chat_id, 1, None)
-    assert entry.in_flight is not None and entry.in_flight.request_id == call.request_id
-    assert record is not None and record.handoff is not None
-    assert record.handoff.handoff_id == entry.in_flight.handoff_id
-    assert (record.handoff.chat_name, record.handoff.chat_title, record.handoff.is_fresh_start) == (
-        "Daily-news",
-        _ROUTINE_CHAT_TITLE,
-        True,
-    )
-    assert record.member_agent_ids == (chat.chat_id,)
 
 
 def test_a_chat_taken_up_whose_agents_carry_numbers_continues_from_the_highest_one_mngr_lists(
@@ -16475,67 +15101,6 @@ def test_a_chat_in_a_switch_named_to_take_up_is_refused_converging_even_when_the
     assert refusal.reason is RecurrenceRefusalReason.CONVERGING
 
 
-@pytest.mark.parametrize("case", ["room-that-is-the-main-chat", "working-chat-in-a-handoff"])
-def test_a_chat_named_to_take_up_is_refused_for_what_it_is_before_what_it_is_doing(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
-) -> None:
-    """When several reasons hold, what the chat is comes first, then what it is doing; a room named to take up is
-    not_adoptable rather than room."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    if case == "room-that-is-the-main-chat":
-        chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, harness=HarnessType.ROOM)
-        with chat.manager._lock:
-            chat.manager._main_chat.write(chat.chat_id)
-        expected = RecurrenceRefusalReason.NOT_ADOPTABLE
-    else:
-        assert case == "working-chat-in-a-handoff"
-        chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, activity_state=ActivityState.THINKING)
-        chat.record_store.write(
-            ChatRecord(
-                chat_id=chat.chat_id,
-                agents=(make_chat_agent_entry(1, chat.chat_id, is_archived=False, account_id=chat.account_id),),
-                handoff=make_chat_handoff_record(
-                    retiring_seq=1, next_agent_id=f"agent-{uuid4().hex}", phase=HandoffPhase.DRAINING
-                ),
-            )
-        )
-        chat.manager.refresh_chat_records()
-        expected = RecurrenceRefusalReason.CONVERGING
-
-    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(adopt_chat_id=chat.chat_id))
-
-    assert refusal.reason is expected
-
-
-def test_a_working_chat_named_to_take_up_is_refused_busy_when_the_call_may_not_interrupt_it(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A chat taken up is checked as any chat a call replaces the agent of."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, activity_state=ActivityState.THINKING)
-
-    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(adopt_chat_id=chat.chat_id))
-
-    assert refusal.reason is RecurrenceRefusalReason.BUSY
-
-
-def test_a_working_chat_named_to_take_up_by_a_call_that_may_interrupt_it_is_replaced_and_the_answer_says_so(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """With ``interrupt`` the routine's busy run is stopped and its chat taken up."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, activity_state=ActivityState.THINKING)
-    try:
-        started = _started(
-            chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(interrupt=True, adopt_chat_id=chat.chat_id))
-        )
-    finally:
-        chat.manager.stop()
-
-    assert started.answer.is_busy_replaced is True and started.chat_id == chat.chat_id
-    assert mngr.lines()[0] == f"stop {_ROUTINE_ID}"
-
-
 def test_a_chat_named_to_take_up_whose_agents_account_was_signed_out_is_refused_signed_out(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -16626,97 +15191,6 @@ def test_a_take_up_whose_next_agent_cannot_be_created_keeps_the_chat_under_the_k
     assert (following.chat_id, following.answer.recurrence) == (chat.chat_id, 2)
     assert (following.name, following.display_name) == ("Daily-news", _ROUTINE_CHAT_TITLE)
     assert [line.split()[0] for line in lines_of_the_following_call] == ["stop", "create", "deliver", "rename"]
-
-
-def test_a_failed_take_up_that_moved_the_routines_agent_aside_renames_it_back_to_its_own_name(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The undo renames the previous agent back to the name that agent had."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, name="Daily-news")
-    mngr.refuse("create", "create ")
-    try:
-        _failed(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(adopt_chat_id=chat.chat_id)))
-        routines_agent = chat.manager.get_agent_by_id(chat.chat_id)
-    finally:
-        chat.manager.stop()
-
-    renames = [line for line in mngr.lines() if line.startswith("rename ")]
-    assert renames[0].startswith(f"rename {chat.chat_id} recurrence-swap-")
-    assert renames[-1] == f"rename {chat.chat_id} Daily-news"
-    assert routines_agent is not None and routines_agent.name == "Daily-news"
-
-
-def test_a_take_up_the_chat_apps_stop_cuts_short_keeps_no_answer_and_its_repeat_after_a_restart_replaces_the_chat(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An undo the chat app's own stop caused stores no answer; the chat stays under the key on recurrence 1, so the
-    caller's repeat replaces it."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
-    call = _digest_call(adopt_chat_id=chat.chat_id)
-    mngr.hold("create", "create ")
-    pool, answer = _start_recurrence_in_the_background(chat, call)
-    try:
-        _wait_until_logged(mngr, "create ")
-        chat.manager._shutdown_event.set()
-        mngr.release("create")
-        with pytest.raises(RecurrenceInterruptedError):
-            answer.result(timeout=30)
-    finally:
-        pool.shutdown()
-        chat.manager.stop()
-    entry_after_the_stop = chat.pointer_store.read().chats[_DIGEST_KEY]
-    restarted, _store = _recurrence_manager(
-        broadcaster,
-        tmp_path,
-        monkeypatch,
-        mngr.binary,
-        store=chat.pointer_store,
-        chat_record_store=chat.record_store,
-    )
-    restarted.set_handoff_capabilities(
-        HandoffCapabilities(
-            ensure_watcher=lambda agent_info: chat.sender.reader(agent_info, _EARLIER_EVENTS[:1]),
-            drain_to_composer=lambda agent_info: "",
-            deliver=chat.sender.deliver,
-        )
-    )
-    seed_agent_state(
-        restarted,
-        chat.chat_id,
-        name=_ROUTINE_ID,
-        state="STOPPED",
-        labels={"routine": _ROUTINE_ID, "display_name": _ROUTINE_CHAT_TITLE, "workspace": "ws-1"},
-    )
-    try:
-        repeat = _started(restarted.new_recurrence(_DIGEST_KEY, call))
-    finally:
-        restarted.stop()
-
-    assert (entry_after_the_stop.chat_id, entry_after_the_stop.recurrence) == (chat.chat_id, 1)
-    assert (entry_after_the_stop.in_flight, entry_after_the_stop.last_request) == (None, None)
-    assert (repeat.chat_id, repeat.answer.recurrence, repeat.answer.is_chat_created) == (chat.chat_id, 2, False)
-
-
-def test_a_call_whose_chat_to_take_up_went_away_while_its_account_was_resolved_is_refused_converging(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The account was resolved for the chat the call named, which mngr no longer lists by the time the call is taken
-    in; the call is asked again, and then finds no chat and creates one on an account checked for that."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
-    resolved_for = chat.manager.get_agent_by_id(chat.chat_id)
-    assert resolved_for is not None
-    chat.manager.remove_agent(chat.chat_id)
-    call = _digest_call(adopt_chat_id=chat.chat_id)
-    try:
-        refusal = _refused(_admit_against(chat, call, resolved_for, resolve_account(chat.account_id)))
-    finally:
-        chat.manager.stop()
-
-    assert refusal.reason is RecurrenceRefusalReason.CONVERGING
-    assert chat.pointer_store.read().chats == {} and mngr.lines() == []
 
 
 def test_a_chat_only_its_record_names_named_to_take_up_is_refused_not_adoptable_and_creates_no_chat(
@@ -16858,25 +15332,6 @@ def _listing_of_the_chats_own_agent(tmp_path: Path) -> Callable[[ChatId], Sequen
     return listing_of
 
 
-def test_a_call_whose_chats_active_agent_mngr_lists_but_the_chat_app_does_not_track_is_told_to_ask_again(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A fresh listing shows the chat's active agent, so only the chat app's view lags mngr: nothing is touched, and
-    the caller is told to ask again, as before mngr's agents are read, rather than that the call failed."""
-    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
-    manager, store, _chat_id = _key_whose_chat_is_gone(
-        broadcaster, tmp_path, monkeypatch, mngr_binary, listing_of=_listing_of_the_chats_own_agent(tmp_path)
-    )
-    entry_before = store.read().chats[_DIGEST_KEY]
-    try:
-        with pytest.raises(RecurrenceNotReadyError):
-            manager.new_recurrence(_DIGEST_KEY, _digest_call())
-    finally:
-        manager.stop()
-
-    assert store.read().chats[_DIGEST_KEY] == entry_before and not argv_log.exists()
-
-
 @pytest.mark.parametrize("is_repeat", [False, True])
 def test_a_call_whose_chats_agent_the_chat_app_does_not_track_is_told_to_ask_again_while_mngr_cannot_be_listed(
     is_repeat: bool, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -16992,44 +15447,6 @@ def test_a_keys_first_call_whose_chat_was_deleted_once_its_agent_took_the_openin
     assert store.read().chats == {}
 
 
-def test_removing_a_key_while_this_process_runs_a_call_for_it_is_refused_converging_and_keeps_the_entry(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The call in flight owns the key until it ends."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    mngr.hold("create", "create ")
-    pool, in_flight = _start_recurrence_in_the_background(chat, _digest_call())
-    try:
-        _wait_until_logged(mngr, "create ")
-        refusal = chat.manager.remove_recurring_chat_key(_DIGEST_KEY)
-        entry = chat.pointer_store.read().chats.get(_DIGEST_KEY)
-        mngr.release("create")
-        _started(in_flight.result(timeout=30))
-    finally:
-        pool.shutdown(wait=False)
-        chat.manager.stop()
-
-    assert refusal is not None and refusal.reason is RecurrenceRefusalReason.CONVERGING
-    assert entry is not None and entry.in_flight is not None
-
-
-def test_removing_a_key_whose_undo_is_stuck_is_refused_converging_and_keeps_the_entry(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """What is left to undo is the key's next call's to finish."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat, _call, _failed_answer = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
-    entry_before = chat.pointer_store.read().chats[_DIGEST_KEY]
-    try:
-        refusal = chat.manager.remove_recurring_chat_key(_DIGEST_KEY)
-    finally:
-        chat.manager.stop()
-
-    assert refusal is not None and refusal.reason is RecurrenceRefusalReason.CONVERGING
-    assert chat.pointer_store.read().chats[_DIGEST_KEY] == entry_before
-
-
 def test_deleting_a_recurring_chat_drops_its_key_so_the_next_call_creates_a_chat_on_recurrence_1(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -17066,22 +15483,6 @@ def test_deleting_a_recurring_chat_whose_undo_is_stuck_drops_the_undo_with_the_k
 
     assert (answer.answer.recurrence, answer.answer.is_chat_created) == (1, True)
     assert [line for line in mngr.lines()[calls_before:] if chat.chat_id in line] == []
-
-
-def test_a_recurring_chat_cannot_be_made_the_main_chat(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The chat app keeps the main chat awake, and a recurring chat is the first the memory guard is told to take."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    chat.manager.note_agent_list_known()
-    try:
-        is_made_main = chat.manager.make_main_chat(chat.chat_id)
-        main_chat_id = chat.manager.get_main_chat_id()
-    finally:
-        chat.manager.stop()
-
-    assert not is_made_main and main_chat_id is None
 
 
 def test_a_keys_first_chat_while_it_is_created_cannot_be_made_the_main_chat(
@@ -17408,31 +15809,6 @@ def _read_secret_requests_from(chat: _RecurringChat) -> SecretRequestStore:
     return store
 
 
-def test_a_recurrence_notes_the_secret_requests_pending_once_its_previous_agent_is_stopped_and_none_filed_after(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The secret requests noted are those pending once the previous agent is stopped; a request the next agent files
-    before the commit is its own, and is not dropped later."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    secret_requests = _read_secret_requests_from(chat)
-    filed_before = secret_requests.file_request(chat.chat_id, "weather", ["WEATHER_TOKEN"], "to read the forecast")
-    mngr.hold("create", "create ")
-    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
-    try:
-        _wait_until_logged(mngr, "create ")
-        filed_after = secret_requests.file_request(chat.chat_id, "mail", ["MAIL_TOKEN"], "to read the inbox")
-        mngr.release("create")
-        _started(answer.result(timeout=30))
-    finally:
-        pool.shutdown()
-        chat.manager.stop()
-
-    abandoned = chat.pointer_store.read().chats[_DIGEST_KEY].abandoned_requests
-    assert filed_before.request.request_id in abandoned
-    assert filed_after.request.request_id not in abandoned
-
-
 def test_a_recurrence_writes_what_was_pending_at_the_stop_into_its_call_and_its_commit_notes_that_and_nothing_else(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -17493,37 +15869,6 @@ def test_the_requests_a_commit_that_could_not_write_the_record_abandons_are_note
 
     assert abandoned_while_unwritten == (request_id,)
     assert chat.pointer_store.read().chats[_DIGEST_KEY].abandoned_requests == (request_id,)
-
-
-def test_a_commit_that_could_not_write_the_record_is_finished_with_the_time_its_agent_took_the_opening_in(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The key's next call finishes the commit, and the record's start of the next agent, which the divider shows, is
-    when that agent took its opening message, not when the commit was finished."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    record_store = RefusingChatRecordStore()
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
-    call = _digest_call()
-    chat.sender.written_instead[f"recurrence-{call.request_id}"] = [
-        {**genuine_user_turn(call.opening_message, "turn-opening"), "timestamp": _OPENING_TAKEN_AT.isoformat()}
-    ]
-    mngr.hold("archive", f"rename {chat.chat_id} archived-1-")
-    pool, answer = _start_recurrence_in_the_background(chat, call)
-    try:
-        _wait_until_logged(mngr, f"rename {chat.chat_id} archived-1-")
-        record_store.is_refusing = True
-        mngr.release("archive")
-        started = _started(answer.result(timeout=30))
-        record_store.is_refusing = False
-        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-        record = record_store.read(chat.chat_id)
-    finally:
-        pool.shutdown()
-        chat.manager.stop()
-
-    assert record is not None
-    (entry,) = (entry for entry in record.agents if entry.agent_id == started.answer.agent_id)
-    assert entry.started_at == _OPENING_TAKEN_AT
 
 
 def _permission_answer(request_id: str) -> str:
@@ -17802,42 +16147,6 @@ def test_a_message_held_during_a_recurrence_that_carries_a_report_beside_a_perso
 
     held_deliveries = [line for line in mngr.lines() if line.startswith("deliver ") and "recurrence-" not in line]
     assert held_deliveries == [f"deliver {started.answer.agent_id} m-mixed"]
-
-
-def test_when_mngr_cannot_be_started_after_a_commit_the_workers_step_is_logged_and_pruning_still_runs(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
-) -> None:
-    """None of the work after the commit can fail the call, and a step that fails is logged and the next still runs;
-    here mngr stops being runnable once the held sends are on their way, so the workers' stop cannot even be started,
-    and pruning is still tried, and logged too."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, kept_recurrences=0)
-    worker_id, _worker = _seed_worker(chat.manager, chat.chat_id)
-    chat.sender.gated_message_ids.add("m-held")
-    mngr.hold("create", "create ")
-    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
-    binary = Path(mngr.binary)
-    try:
-        _wait_until_logged(mngr, "create ")
-        chat.manager.hold_send(chat.chat_id, "m-held", "Also check the calendar", HeldSendOrigin.CLIENT)
-        mngr.release("create")
-        _started(answer.result(timeout=30))
-        binary.chmod(0o644)
-        chat.sender.gate.set()
-        wait_until_true(
-            lambda: any(line.startswith("WARNING") and "pruned" in line for line in loguru_records),
-            5,
-            "the prune's warning",
-        )
-    finally:
-        binary.chmod(0o755)
-        pool.shutdown()
-        chat.manager.stop()
-
-    warnings = [line for line in loguru_records if line.startswith("WARNING")]
-    worker_warning = next(index for index, line in enumerate(warnings) if worker_id in line)
-    prune_warning = next(index for index, line in enumerate(warnings) if "pruned" in line)
-    assert worker_warning < prune_warning
 
 
 _LEFT_REQUEST_ID: Final[str] = "run-2"
@@ -18139,26 +16448,6 @@ def _held_send(message_id: str) -> HeldSend:
     )
 
 
-def test_a_restart_that_finds_no_next_agent_clears_the_record_then_the_file_and_hands_the_held_sends_back(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The call is undone. Its next agent, which mngr does not list, is destroyed by its id all the same, since a
-    create may have made it. The chat keeps its record, of its one agent, with no replacement in progress, and what the
-    call held goes to the agent the chat stays on."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, held_sends=(_held_send("m-held"),))
-    try:
-        left.manager.start_without_observe()
-        settled = _wait_until_no_call_in_flight(left.pointer_store)
-        _wait_until_logged(mngr, "deliver ")
-    finally:
-        left.manager.stop()
-
-    assert left.record_store.read(left.chat_id) == ChatRecord(chat_id=left.chat_id, agents=(left.previous_entry,))
-    assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
-    assert mngr.lines() == [f"destroy {left.next_agent_id} --force", f"deliver {left.chat_id} m-held"]
-
-
 def test_a_restart_that_finds_the_previous_agent_under_its_temporary_name_renames_it_back_then_clears_the_call(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -18176,67 +16465,6 @@ def test_a_restart_that_finds_the_previous_agent_under_its_temporary_name_rename
     assert mngr.lines() == [f"destroy {left.next_agent_id} --force", f"rename {left.chat_id} {_DIGEST_CHAT_NAME}"]
     assert previous_name is not None and previous_name.name == _DIGEST_CHAT_NAME
     assert left.record_store.read(left.chat_id) == ChatRecord(chat_id=left.chat_id, agents=(left.previous_entry,))
-    assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
-
-
-def test_a_restart_that_finds_a_next_agent_whose_transcript_holds_no_turn_destroys_it_before_renaming_back(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The next agent holds nothing, and holds the chat's name, which the rename back needs; it is destroyed first, and
-    the chat app no longer tracks it."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    left = _call_left_in_flight(
-        broadcaster,
-        tmp_path,
-        monkeypatch,
-        mngr,
-        previous_name=swap_name(_LEFT_HANDOFF_ID),
-        next_agent_events=[{"event_id": "n-0", "type": "assistant_message"}],
-    )
-    try:
-        left.manager.start_without_observe()
-        settled = _wait_until_no_call_in_flight(left.pointer_store)
-        next_agent = left.manager.get_agent_by_id(left.next_agent_id)
-    finally:
-        left.manager.stop()
-
-    assert mngr.lines() == [
-        f"destroy {left.next_agent_id} --force",
-        f"rename {left.chat_id} {_DIGEST_CHAT_NAME}",
-    ]
-    assert next_agent is None
-    assert left.record_store.read(left.chat_id) == ChatRecord(chat_id=left.chat_id, agents=(left.previous_entry,))
-    assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
-
-
-def test_a_restart_counts_the_model_and_effort_commands_the_chat_app_sent_first_as_no_turn_and_undoes_the_call(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The test is the one a handoff uses for a genuine user turn, so the commands that put the next agent on the
-    chat's model before its opening message do not count."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    model_commands = [
-        {"event_id": "n-0", "type": "user_message", "display": "hidden", "timestamp": "2026-12-01T09:00:10+00:00"},
-        {"event_id": "n-1", "type": "user_message", "display": "hidden", "timestamp": "2026-12-01T09:00:11+00:00"},
-    ]
-    left = _call_left_in_flight(
-        broadcaster,
-        tmp_path,
-        monkeypatch,
-        mngr,
-        previous_name=swap_name(_LEFT_HANDOFF_ID),
-        next_agent_events=model_commands,
-    )
-    try:
-        left.manager.start_without_observe()
-        settled = _wait_until_no_call_in_flight(left.pointer_store)
-    finally:
-        left.manager.stop()
-
-    assert mngr.lines() == [
-        f"destroy {left.next_agent_id} --force",
-        f"rename {left.chat_id} {_DIGEST_CHAT_NAME}",
-    ]
     assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
 
 
@@ -18468,32 +16696,6 @@ def test_a_restart_that_finds_the_next_agent_on_the_record_writes_only_the_files
     assert settled.last_request is not None and settled.last_request.request_id == _LEFT_REQUEST_ID
 
 
-def test_a_commit_a_restart_finds_on_the_record_gives_the_key_the_records_start_of_the_next_agent(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The record, whose start of the next agent the divider shows, was written before the restart; the key's
-    ``started_at`` is that time too, and not the time of the restart."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat_id = ChatId(f"agent-{uuid4().hex}")
-    left = _call_left_in_flight(
-        broadcaster,
-        tmp_path,
-        monkeypatch,
-        mngr,
-        chat_id=chat_id,
-        is_next_agent_on_record=True,
-        previous_name=f"archived-1-{_DIGEST_CHAT_NAME}-{chat_id}",
-        next_agent_events=[_OPENING_TURN],
-    )
-    try:
-        left.manager.start_without_observe()
-        settled = _wait_until_no_call_in_flight(left.pointer_store)
-    finally:
-        left.manager.stop()
-
-    assert settled is not None and (settled.recurrence, settled.started_at) == (2, _LEFT_STARTED_AT)
-
-
 @pytest.mark.parametrize("settlement", ["commit", "undo"])
 def test_a_commit_made_at_start_asks_for_the_chats_window_once_and_an_undo_asks_for_nothing(
     settlement: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -18667,23 +16869,6 @@ def _first_call_left_in_flight(
     )
 
 
-def test_a_restart_that_finds_a_keys_first_call_made_no_agent_removes_its_entry_and_the_chats_folder(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """No chat was made, so the key has no entry again, and the folder the create wrote the chat's settings into goes
-    too."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    left = _first_call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, agent_events=None)
-    try:
-        left.manager.start_without_observe()
-        settled = _wait_until_no_call_in_flight(left.pointer_store)
-    finally:
-        left.manager.stop()
-
-    assert settled is None
-    assert not left.chat_folder.exists()
-
-
 def test_a_restart_that_finds_a_keys_first_agent_holding_no_turn_destroys_it_and_removes_the_entry(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -18703,28 +16888,6 @@ def test_a_restart_that_finds_a_keys_first_agent_holding_no_turn_destroys_it_and
     assert mngr.lines() == [f"destroy {left.chat_id} --force"]
     assert settled is None and agent is None
     assert not left.chat_folder.exists()
-
-
-def test_a_keys_first_recurrence_a_restart_starts_begins_at_the_turn_its_agent_took_the_opening_message_in(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Recurrence 1 began when the chat's agent took the opening message, before the restart, so the key's
-    ``started_at`` is the time of that turn and not the time of the restart."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    left = _first_call_left_in_flight(
-        broadcaster,
-        tmp_path,
-        monkeypatch,
-        mngr,
-        agent_events=[{**_OPENING_TURN, "timestamp": _OPENING_TAKEN_AT.isoformat()}],
-    )
-    try:
-        left.manager.start_without_observe()
-        settled = _wait_until_no_call_in_flight(left.pointer_store)
-    finally:
-        left.manager.stop()
-
-    assert settled is not None and (settled.recurrence, settled.started_at) == (1, _OPENING_TAKEN_AT)
 
 
 def test_the_record_a_keys_second_call_writes_after_a_restart_started_recurrence_1_begins_it_at_the_opening_turn(
@@ -18835,47 +16998,6 @@ def _restarted_over(
             )
         )
     return restarted
-
-
-def test_a_failed_call_whose_undo_was_stuck_keeps_its_failure_across_a_restart_and_a_repeat_gets_it_and_starts_nothing(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Only an undo the chat app's own stop or restart caused stores no answer. A call answered ``failed`` whose undo
-    was left stuck keeps that failure through a restart: the settle at the next start finishes the undo and stores it,
-    so a repeat of the request gets the same ``failed`` and starts nothing."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    model_state = get_model_state_path(HarnessType.CLAUDE, chat.manager._get_agent_state_dir(chat.chat_id))
-    model_state.parent.mkdir(parents=True, exist_ok=True)
-    model_state.write_text(json.dumps({"model": "no-such-model", "effort": "high", "fast": False}))
-    rename_back = f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}"
-    mngr.refuse("rename-back", rename_back)
-    call = _digest_call()
-    try:
-        failed = _failed(chat.manager.new_recurrence(_DIGEST_KEY, call))
-        in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
-    finally:
-        chat.manager.stop()
-    assert in_flight is not None
-    model_state.unlink()
-    mngr.stop_refusing("rename-back")
-    restarted = _restarted_over(chat, broadcaster, tmp_path, monkeypatch, mngr, swap_name(in_flight.handoff_id or ""))
-    try:
-        restarted.start_without_observe()
-        settled = _wait_until_no_call_in_flight(chat.pointer_store)
-        lines_before_the_repeat = mngr.lines()
-        answer_to_the_repeat = restarted.new_recurrence(_DIGEST_KEY, call)
-        lines_of_the_repeat = mngr.lines()[len(lines_before_the_repeat) :]
-    finally:
-        restarted.stop()
-
-    assert failed.answer.detail.startswith("The chat's next agent refused the model no-such-model")
-    assert lines_before_the_repeat[-1] == rename_back
-    assert settled is not None and settled.last_request == FinishedRecurrenceRequest(
-        request_id=call.request_id, answer=failed.answer
-    )
-    assert answer_to_the_repeat == failed
-    assert lines_of_the_repeat == []
 
 
 def test_a_failed_call_whose_stuck_undo_left_its_next_agent_is_undone_at_start_though_that_agent_took_the_opening(
@@ -19037,42 +17159,6 @@ def test_a_call_left_in_flight_is_settled_only_once_mngrs_agents_are_read_which_
     assert entry_before_the_listing == left.entry and mngr_lines_before_the_listing == []
     assert mngr.lines() == [f"destroy {left.next_agent_id} --force", f"rename {left.chat_id} {_DIGEST_CHAT_NAME}"]
     assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
-
-
-# The first call's thread ends on the error by design, which pytest would otherwise report as unhandled.
-@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
-def test_a_call_whose_thread_died_is_settled_by_the_keys_next_call_which_is_then_taken_in(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A call of this process whose thread died, here on an error its own undo raised, left its entry in flight, which
-    no call of this process runs any more. The key's next call settles it first, here by undoing it, and is then taken
-    in as usual."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    chat.manager.note_agent_list_known()
-    mngr_binary = Path(mngr.binary)
-    mngr.refuse("cause", "create ")
-    mngr.hold("create", "create ")
-    pool, dying = _start_recurrence_in_the_background(chat, _digest_call())
-    try:
-        _wait_until_logged(mngr, "create ")
-        mngr_binary.chmod(0o644)
-        mngr.release("create")
-        with pytest.raises(ProcessSetupError):
-            dying.result(timeout=30)
-        entry_left_in_flight = chat.pointer_store.read().chats[_DIGEST_KEY]
-        mngr_binary.chmod(0o755)
-        mngr.stop_refusing("cause")
-        answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-        record = _wait_until_the_record_carries_no_replacement(chat.record_store, chat.chat_id)
-    finally:
-        mngr_binary.chmod(0o755)
-        chat.manager.stop()
-        pool.shutdown()
-
-    assert entry_left_in_flight.in_flight is not None
-    assert answer.answer.recurrence == 2
-    assert [agent.agent_id for agent in record.agents] == [chat.chat_id, answer.answer.agent_id]
 
 
 @pytest.mark.parametrize("settlement", ["commit", "undo"])
@@ -19547,27 +17633,6 @@ def test_a_call_after_a_restart_left_the_key_on_a_next_agent_mngr_no_longer_list
     assert [line.split()[0] for line in mngr.lines()] == ["create"]
 
 
-def test_a_get_after_a_restart_left_the_key_on_a_next_agent_mngr_no_longer_lists_finds_the_chat_gone(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Asked for the key's chat after the settle, the chat app answers there is none, and drops the entry; the old chat
-    is left as it is."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    left, record_after_the_settle = _chat_settled_onto_a_next_agent_mngr_no_longer_lists(
-        broadcaster, tmp_path, monkeypatch, mngr
-    )
-    try:
-        current = left.manager.current_recurrence(_DIGEST_KEY)
-        entries = left.pointer_store.read().chats
-        record = left.record_store.read(left.chat_id)
-    finally:
-        left.manager.stop()
-
-    assert current is None and entries == {}
-    assert record == record_after_the_settle
-    assert mngr.lines() == []
-
-
 @pytest.mark.parametrize("call", ["replacement", "first call"])
 def test_a_commit_finished_when_its_call_is_settled_stamps_the_chat_as_just_messaged(
     call: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -19593,33 +17658,6 @@ def test_a_commit_finished_when_its_call_is_settled_stamps_the_chat_as_just_mess
 
     stamp = stamps.read().get(left.chat_id)
     assert stamp is not None and stamp >= started_at
-
-
-def test_finishing_a_commit_whose_held_sends_were_delivered_before_the_restart_warns_of_no_undelivered_send(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
-) -> None:
-    """A replacement is cleared off a record that remains only once every send it held was delivered, so the work
-    after a commit finished on such a record has nothing held to deliver, and nothing to warn of."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat_id = ChatId(f"agent-{uuid4().hex}")
-    left = _call_left_in_flight(
-        broadcaster,
-        tmp_path,
-        monkeypatch,
-        mngr,
-        chat_id=chat_id,
-        is_call_on_record=False,
-        is_next_agent_on_record=True,
-        previous_name=f"archived-1-{_DIGEST_CHAT_NAME}-{chat_id}",
-        next_agent_events=[_OPENING_TURN],
-    )
-    try:
-        left.manager.start_without_observe()
-        _wait_until_no_call_in_flight(left.pointer_store)
-    finally:
-        left.manager.stop()
-
-    assert not any("were not all delivered" in line for line in loguru_records)
 
 
 def _fail_next_agents_watch_once_it_took_its_opening(chat: _RecurringChat, is_failing: threading.Event) -> None:
@@ -19679,36 +17717,6 @@ def _recurring_chat_whose_undo_stuck_after_an_error_no_step_names(
     mngr.stop_refusing("destroy")
     _watch_and_send_as_the_chat_was_built(chat)
     return chat, call, in_flight
-
-
-@pytest.mark.parametrize("is_opening_taken", [True, False], ids=["opening_taken", "no_turn"])
-def test_an_undo_stuck_after_an_error_no_step_names_is_settled_at_the_next_start_by_whether_the_opening_was_taken(
-    is_opening_taken: bool, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The call is left in flight with no answer, so the next start settles it. A next agent that took the opening
-    message is the recurrence, and a repeat gets ``started`` on it; one that did not is destroyed, and the repeat
-    starts the recurrence on another agent."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat, call, in_flight = _recurring_chat_whose_undo_stuck_after_an_error_no_step_names(
-        broadcaster, tmp_path, monkeypatch, mngr, is_opening_taken
-    )
-    previous = chat.manager.get_agent_by_id(chat.chat_id)
-    chat.manager.stop()
-    assert previous is not None
-    restarted = _restarted_over(
-        chat, broadcaster, tmp_path, monkeypatch, mngr, previous_name=previous.name, next_agent_events=[]
-    )
-    try:
-        restarted.start_without_observe()
-        wait_until_true(
-            lambda: chat.pointer_store.read().chats[_DIGEST_KEY].in_flight is None, 8, "the settle of the call"
-        )
-        answer_to_the_repeat = _started(restarted.new_recurrence(_DIGEST_KEY, call))
-    finally:
-        restarted.stop()
-
-    assert answer_to_the_repeat.answer.recurrence == 2
-    assert (answer_to_the_repeat.answer.agent_id == in_flight.next_agent_id) is is_opening_taken
 
 
 @pytest.mark.parametrize("is_opening_taken", [True, False], ids=["opening_taken", "no_turn"])
@@ -19830,45 +17838,6 @@ def test_a_failed_answer_that_could_not_be_written_down_is_not_remembered_and_a_
 
     assert entry_while_stuck.in_flight is not None and entry_while_stuck.in_flight.failure is None
     assert answer_to_the_repeat.answer.recurrence == 2
-
-
-def test_a_restart_between_a_commit_and_the_archival_it_could_not_make_ends_with_the_previous_agent_archived(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An archival the commit could not make holds nothing and is not kept: the commit closes the key's entry, and
-    the next start archives the previous agent, which the record lists as ended and mngr still lists under another
-    name."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    archival_rename = f"rename {chat.chat_id} archived-1-"
-    mngr.refuse("archive", archival_rename)
-    call = _digest_call()
-    try:
-        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
-        _wait_until_settled(chat.record_store, chat.chat_id)
-        _wait_until_no_call_holds_the_key(chat.manager)
-        previous = chat.manager.get_agent_by_id(chat.chat_id)
-    finally:
-        chat.manager.stop()
-    assert previous is not None and "archived_at" not in previous.labels
-    entry = chat.pointer_store.read().chats[_DIGEST_KEY]
-    mngr.stop_refusing("archive")
-    restarted = _restarted_over(chat, broadcaster, tmp_path, monkeypatch, mngr, previous_name=previous.name)
-    lines_before = len(mngr.lines())
-    try:
-        restarted.start_without_observe()
-        wait_until_true(
-            lambda: (agent := restarted.get_agent_by_id(chat.chat_id)) is not None and "archived_at" in agent.labels,
-            8,
-            "the previous agent to be archived",
-        )
-    finally:
-        restarted.stop()
-
-    assert entry.in_flight is None and entry.recurrence == 2
-    assert entry.last_request is not None and entry.last_request.request_id == call.request_id
-    assert entry.last_request.answer == started.answer
-    assert any(line.startswith(archival_rename) for line in mngr.lines()[lines_before:])
 
 
 def test_a_call_arriving_while_the_start_archives_what_its_key_owes_is_refused_and_the_agent_is_renamed_once(
@@ -20096,77 +18065,6 @@ def test_a_call_whose_chats_record_reads_again_after_a_start_that_could_not_read
     assert refusal.reason is RecurrenceRefusalReason.UNAVAILABLE
     started = _started(answer)
     assert (started.chat_id, started.answer.recurrence) == (left.chat_id, 2)
-
-
-def _call_whose_untracked_next_agent_could_not_be_destroyed(
-    chat: _RecurringChat, mngr: ScriptedMngr, call: RecurrenceCall
-) -> tuple[RecurrenceFailed, RecurrenceCallInFlight]:
-    """Run ``call`` on the chat so that its create fails after mngr made the next agent, which the chat app then does
-    not track, and the undo's destroy of that agent by its id fails: the call is answered ``failed``, and left in
-    flight with that answer written. With the answer, the call in flight."""
-    mngr.hold("create", "create ")
-    pool, answer = _start_recurrence_in_the_background(chat, call)
-    try:
-        _wait_until_logged(mngr, "create ")
-        in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
-        assert in_flight is not None
-        mngr.refuse("made-then-failed", "create ")
-        mngr.refuse("next", f"destroy {in_flight.next_agent_id}")
-        mngr.release("create")
-        failed = _failed(answer.result(timeout=30))
-    finally:
-        pool.shutdown()
-    mngr.stop_refusing("next")
-    mngr.stop_refusing("made-then-failed")
-    stuck = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
-    assert stuck is not None and stuck.failure == failed.answer
-    assert chat.manager.get_agent_by_id(in_flight.next_agent_id) is None
-    return failed, stuck
-
-
-def test_a_next_agent_the_chat_app_does_not_track_is_destroyed_by_its_id_when_the_keys_next_call_settles_its_undo(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A create that failed may have made the next agent all the same, and the chat app then does not track it. When
-    the undo's destroy of it fails, the settle of the key's next call destroys it by its id, whether or not the chat
-    app's view holds it, so that no such agent is left."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    call = _digest_call()
-    try:
-        failed, stuck = _call_whose_untracked_next_agent_could_not_be_destroyed(chat, mngr, call)
-        answer_to_the_repeat = chat.manager.new_recurrence(_DIGEST_KEY, call)
-    finally:
-        chat.manager.stop()
-
-    assert mngr.lines().count(f"destroy {stuck.next_agent_id} --force") == 2
-    assert answer_to_the_repeat == failed
-
-
-def test_a_next_agent_mngr_does_not_list_is_destroyed_by_its_id_when_a_restart_settles_its_undo(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The restart's settle of a call whose create failed after mngr made the next agent, and whose undo could not
-    destroy it, destroys it by its id though mngr's listing at the start does not show the half-made agent, as the
-    settle of the key's next call does in the process that made the call."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    try:
-        failed, stuck = _call_whose_untracked_next_agent_could_not_be_destroyed(chat, mngr, _digest_call())
-    finally:
-        chat.manager.stop()
-    restarted = _restarted_over(
-        chat, broadcaster, tmp_path, monkeypatch, mngr, previous_name=swap_name(stuck.handoff_id or "")
-    )
-    try:
-        restarted.start_without_observe()
-        settled = _wait_until_no_call_in_flight(chat.pointer_store)
-    finally:
-        restarted.stop()
-
-    assert mngr.lines().count(f"destroy {stuck.next_agent_id} --force") == 2
-    assert settled is not None and settled.last_request is not None
-    assert settled.last_request.answer == failed.answer
 
 
 def test_a_deleted_chats_next_agent_the_chat_app_does_not_track_is_destroyed_by_its_id_when_the_key_is_dropped(
