@@ -24,6 +24,7 @@ const OFFERED = {
   connector_name: "Gmail",
   account_name: "Claude",
   connector_names: ["Gmail", "Slack"],
+  is_restart_only: false,
 };
 
 function jsonResponse(status: number, body: unknown): { ok: boolean; status: number; json: () => Promise<unknown> } {

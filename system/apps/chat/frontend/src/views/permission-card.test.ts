@@ -716,6 +716,7 @@ const SLACK_OFFER: CloudConnectionsOffer = {
   connector_name: "Slack",
   account_name: "Claude",
   connector_names: ["Slack", "Gmail", "Google Drive", "Notion"],
+  is_restart_only: false,
 };
 const NO_OFFER: CloudConnectionsOffer = {
   is_offered: false,
@@ -723,6 +724,7 @@ const NO_OFFER: CloudConnectionsOffer = {
   connector_name: null,
   account_name: null,
   connector_names: [],
+  is_restart_only: false,
 };
 const SLACK_REQUEST_ID = "885711ec07bf47239d71294e1534330b";
 
@@ -838,10 +840,10 @@ describe("the cloud-connections offer on the card", () => {
       "Quick to start, but less secure. Agents will have all of the access you gave Claude. " +
         "Studio can't limit or review it.",
     );
-    // Neither is chosen for the user, and there is nothing to continue with until one is.
-    expect(findByClass(studio, "cloud-connections-radio")?.attrs?.checked).toBe(false);
+    // The recommended option is chosen to begin with, so Continue is ready at once.
+    expect(findByClass(studio, "cloud-connections-radio")?.attrs?.checked).toBe(true);
     expect(findByClass(cloud, "cloud-connections-radio")?.attrs?.checked).toBe(false);
-    expect(findByClass(shown, "cloud-connections-continue")?.attrs?.disabled).toBe(true);
+    expect(findByClass(shown, "cloud-connections-continue")?.attrs?.disabled).toBe(false);
     expect(textOf(findByClass(shown, "cloud-connections-note"))).toBe("You can change this later in Settings.");
   });
 
@@ -884,8 +886,7 @@ describe("the cloud-connections offer on the card", () => {
     const postMessage = vi.fn();
     review(cardFor("chat-1"));
 
-    choose("chat-1", "studio");
-    expect(findByClass(dialogFor("chat-1"), "cloud-connections-continue")?.attrs?.disabled).toBe(false);
+    // Studio is already chosen: Continue alone keeps to it.
     withStubbedEmbedder({ postMessage }, () => pressContinue("chat-1"));
     await Promise.resolve();
 
@@ -929,6 +930,73 @@ describe("the cloud-connections offer on the card", () => {
     expect(textOf(findByClass(taken, "permission-request-verdict"))).toBe("Cloud connections enabled instead");
     expect(findByClass(taken, "permission-request-verdict--cloud_connections")).not.toBeNull();
     expect(findReviewButton(taken)).toBeNull();
+  });
+
+  it("asks nothing in a chat that only has to restart, and offers the restart beside the review", async () => {
+    seedCloudConnectionsOffer("chat-1", { scope: "slack-api" }, { ...SLACK_OFFER, is_restart_only: true });
+    const postMessage = vi.fn();
+
+    // The workspace has already answered, so the review button goes straight to the request's review.
+    withStubbedEmbedder({ postMessage }, () => review(cardFor("chat-1")));
+    expect(postMessage).toHaveBeenCalledWith({ type: "minds:open-request-modal", requestId: SLACK_REQUEST_ID }, "*");
+    expect(isCloudConnectionsDialogOpen("chat-1")).toBe(false);
+
+    // Stubbed only now: the embedder stand-in above clears every stubbed global as it leaves.
+    let finish: (response: unknown) => void = () => undefined;
+    const fetchMock = vi.fn(() => new Promise((resolve) => (finish = resolve)));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const pending = cardFor("chat-1");
+    const restart = findByClass(pending, "permission-request-restart");
+    expect(textOf(restart)).toBe("Restart chat to use Claude connectors");
+    expect(String(restart?.attrs?.className).split(" ")).toContain("btn--secondary");
+    expect(findByClass(findByClass(pending, "permission-request-choices"), "btn--primary")).not.toBeNull();
+
+    (restart?.attrs?.onclick as (e: Event) => void)(CLICK);
+
+    expect(fetchMock).toHaveBeenCalledWith("/api/chats/chat-1/cloud-connections/enable", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ request_id: SLACK_REQUEST_ID }),
+    });
+    const busy = findByClass(cardFor("chat-1"), "permission-request-restart");
+    expect(textOf(busy)).toBe("Restarting the chat\u2026");
+    expect(busy?.attrs?.disabled).toBe(true);
+
+    finish({ ok: true, status: 200, json: async () => ({}) });
+    await vi.waitFor(() =>
+      expect(textOf(findByClass(cardFor("chat-1"), "permission-request-verdict"))).toBe(
+        "Cloud connections enabled instead",
+      ),
+    );
+    expect(findByClass(cardFor("chat-1"), "permission-request-restart")).toBeNull();
+  });
+
+  it("says why on the card when the restart for the connectors failed", async () => {
+    seedCloudConnectionsOffer("chat-1", { scope: "slack-api" }, { ...SLACK_OFFER, is_restart_only: true });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ detail: "The agent would not start." }) })),
+    );
+
+    (findByClass(cardFor("chat-1"), "permission-request-restart")?.attrs?.onclick as (e: Event) => void)(CLICK);
+
+    await vi.waitFor(() =>
+      expect(textOf(findByClass(cardFor("chat-1"), "permission-request-restart-error"))).toBe(
+        "The agent would not start.",
+      ),
+    );
+    expect(textOf(findByClass(cardFor("chat-1"), "permission-request-restart"))).toBe(
+      "Restart chat to use Claude connectors",
+    );
+  });
+
+  it("has no restart button on a card whose chat is asked the question, or is offered nothing", () => {
+    seedCloudConnectionsOffer("chat-1", { scope: "slack-api" }, SLACK_OFFER);
+    seedCloudConnectionsOffer("chat-2", { scope: "slack-api" }, NO_OFFER);
+
+    expect(findByClass(cardFor("chat-1"), "permission-request-restart")).toBeNull();
+    expect(findByClass(cardFor("chat-2"), "permission-request-restart")).toBeNull();
   });
 
   it("stays open and says why when the connectors could not be turned on", async () => {

@@ -5,7 +5,9 @@
  * disclosure) rather than a generic "Tool: Bash" block. On a pending request for
  * a service the user's provider account already has connected, the review
  * button first asks whether to use those connections instead
- * (`CloudConnectionsDialog.ts`), until the workspace has answered once.
+ * (`CloudConnectionsDialog.ts`), until the workspace has answered once. In a
+ * chat that started before the workspace turned those connections on, the card
+ * asks nothing and carries a second button that restarts the chat to load them.
  *
  * The card has one seam: `PermissionCard` is the live component (it parses the
  * request once and looks up the gateway catalog so a scope like `slack-api`
@@ -21,8 +23,12 @@ import { PERMISSION_RESOLUTIONS, sendToEmbedder, setEmbedderMessageHandler } fro
 import type { ToolCall, ToolResultEvent } from "../models/Response";
 import { getEventDetailState, requestEventDetail } from "../models/Response";
 import { openCloudConnectionsDialog } from "./CloudConnectionsDialog";
-import type { RequestedService } from "./cloud-connections-offer";
-import { getCloudConnectionsOffer, isCloudConnectionsOfferTaken } from "./cloud-connections-offer";
+import type { CloudConnectionsOffer, RequestedService } from "./cloud-connections-offer";
+import {
+  enableCloudConnections,
+  getCloudConnectionsOffer,
+  isCloudConnectionsOfferTaken,
+} from "./cloud-connections-offer";
 import type { ScopeInfo } from "./latchkey-scope-info";
 import { getScopeInfo } from "./latchkey-scope-info";
 import type { PermissionResolution } from "./message-classification";
@@ -396,15 +402,46 @@ export function requestedServiceOf(details: PermissionRequestDetails | null): Re
   return null;
 }
 
+/** The restart a card offers in a chat that started before the workspace's
+ *  cloud connections were turned on, as the live component hands it to the
+ *  renderer: whose connectors, the restart's progress, and why it failed. */
+export interface CloudConnectionsRestartView {
+  accountName: string;
+  isBusy: boolean;
+  error: string | null;
+  onRestart: () => void;
+}
+
+/** The restart's button, beside the review button. */
+function renderCloudConnectionsRestart(restart: CloudConnectionsRestartView): m.Vnode {
+  return m(
+    Button,
+    {
+      variant: "secondary",
+      extra: "permission-request-restart",
+      disabled: restart.isBusy,
+      onclick(e: Event) {
+        e.preventDefault();
+        e.stopPropagation();
+        restart.onRestart();
+      },
+    },
+    restart.isBusy ? "Restarting the chat\u2026" : `Restart chat to use ${restart.accountName} connectors`,
+  );
+}
+
 /**
  * Pure renderer for the permission card, given the already-parsed request
  * `details`, the resolved gateway `scopeInfo` (or null before it lands), the
  * user's `resolution` (or null while pending), the `rawText` for the raw
  * disclosure, the disclosure's open state (`rawOpen` + `onToggleRaw`,
- * owned by the live component), and the offer of the account's own cloud
- * connections when the backend makes one (`cloudOffer`, drawn only on a
- * pending, parsed card). The live `PermissionCard` component computes these
- * once and calls here; tests call it directly with an injected `scopeInfo`.
+ * owned by the live component), what the review button does when that is not
+ * opening the request's modal (`onReview`, set while the account's own cloud
+ * connections are on offer), and the restart that loads those connections in a
+ * chat that started before the workspace turned them on (`restart`, drawn only
+ * on a pending, parsed card). The live `PermissionCard` component computes
+ * these once and calls here; tests call it directly with an injected
+ * `scopeInfo`.
  *
  * Three states, all under the same eyebrow row:
  *   - Resolved (`resolution` non-null): a compact one-line receipt -- badge,
@@ -425,6 +462,7 @@ export function renderPermissionCard(
   rawOpen: boolean,
   onToggleRaw: () => void,
   onReview: (() => void) | null = null,
+  restart: CloudConnectionsRestartView | null = null,
 ): m.Vnode {
   const title = permissionTitle(details, scopeInfo);
   const rawToggle = renderRawToggle(rawText, rawOpen, onToggleRaw);
@@ -489,21 +527,32 @@ export function renderPermissionCard(
       ]),
     ]),
     m("div", { class: "permission-request-actions mt-3 flex items-center justify-between gap-2.5" }, [
-      m(
-        Button,
-        {
-          variant: "primary",
-          onclick(e: Event) {
-            e.preventDefault();
-            e.stopPropagation();
-            if (onReview !== null) onReview();
-            else openPermissionRequest(details.requestId);
+      // The two ways to go on sit side by side, and wrap on a card too narrow for both.
+      m("div", { class: "permission-request-choices flex min-w-0 flex-wrap items-center gap-2" }, [
+        m(
+          Button,
+          {
+            variant: "primary",
+            onclick(e: Event) {
+              e.preventDefault();
+              e.stopPropagation();
+              if (onReview !== null) onReview();
+              else openPermissionRequest(details.requestId);
+            },
           },
-        },
-        "Review & respond",
-      ),
+          "Review & respond",
+        ),
+        restart !== null ? renderCloudConnectionsRestart(restart) : null,
+      ]),
       rawToggle,
     ]),
+    restart !== null && restart.error !== null
+      ? m(
+          "div",
+          { class: "permission-request-restart-error mt-2 text-(length:--font-size-helper) text-warning" },
+          restart.error,
+        )
+      : null,
     rawBlock,
   ]);
 }
@@ -519,6 +568,7 @@ export function renderPermissionCard(
  * for the service the request names (a scope, or a custom service's domain);
  * while it does, the review button opens the dialog that puts the choice to
  * the user, which goes on to the request's modal when they keep to Imbue Studio.
+ * Where the offer is only of a restart, it owns that restart's request instead.
  */
 export function PermissionCard(): m.Component<{
   toolCall: ToolCall;
@@ -529,6 +579,27 @@ export function PermissionCard(): m.Component<{
   assistantEventId: string;
 }> {
   let rawOpen = false;
+  let isRestarting = false;
+  let restartError: string | null = null;
+
+  async function restartForConnections(chatId: string, requestId: string): Promise<void> {
+    isRestarting = true;
+    restartError = null;
+    m.redraw();
+    const outcome = await enableCloudConnections(chatId, requestId);
+    isRestarting = false;
+    restartError = outcome.ok ? null : outcome.detail;
+    m.redraw();
+  }
+
+  function restartView(chatId: string, requestId: string, offer: CloudConnectionsOffer): CloudConnectionsRestartView {
+    return {
+      accountName: offer.account_name ?? offer.provider_name ?? "provider",
+      isBusy: isRestarting,
+      error: restartError,
+      onRestart: () => void restartForConnections(chatId, requestId),
+    };
+  }
 
   return {
     view(vnode) {
@@ -584,11 +655,15 @@ export function PermissionCard(): m.Component<{
         () => {
           rawOpen = !rawOpen;
         },
-        details !== null && offer !== null
+        // The dialog puts the choice to the user; where the workspace has already made it there is none to put.
+        details !== null && offer !== null && !offer.is_restart_only
           ? () =>
               openCloudConnectionsDialog(chatId, details.requestId, offer, () =>
                 openPermissionRequest(details.requestId),
               )
+          : null,
+        details !== null && offer !== null && offer.is_restart_only
+          ? restartView(chatId, details.requestId, offer)
           : null,
       );
     },

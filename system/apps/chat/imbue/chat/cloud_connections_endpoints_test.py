@@ -34,6 +34,7 @@ _NO_OFFER = {
     "connector_name": None,
     "account_name": None,
     "connector_names": [],
+    "is_restart_only": False,
 }
 _GMAIL_CATALOG = [{"scope": "google-gmail-api", "display_name": "Gmail", "permissions": []}]
 
@@ -146,6 +147,7 @@ def test_the_offer_is_made_for_a_scope_whose_service_the_account_has_connected(
         "connector_name": "Gmail",
         "account_name": "Claude",
         "connector_names": ["Gmail", "Slack"],
+        "is_restart_only": False,
     }
     assert _offer(client, scope="slack-api") == _NO_OFFER
 
@@ -311,7 +313,9 @@ def test_a_chat_that_started_before_the_switch_was_turned_on_is_still_offered_it
     os.utime(host_env, (switched_at, switched_at))
     bridge = RecordingCloudConnectionsBridge(agents_by_chat_id={_CHAT: agent_info})
     client = _client(tmp_path, monkeypatch, bridge, [])
-    assert _offer(client)["is_offered"] is True
+    # The workspace has already answered, so the card offers the restart and asks nothing.
+    offer = _offer(client)
+    assert (offer["is_offered"], offer["is_restart_only"]) == (True, True)
 
     response = client.post(f"/api/chats/{_CHAT}/cloud-connections/enable", json={"request_id": "req-7"})
 

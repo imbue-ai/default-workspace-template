@@ -186,6 +186,11 @@ class CloudConnectionsOffer(FrozenModel):
         description="Every connector on the account, the one for the requested service first; empty when "
         "nothing is offered",
     )
+    is_restart_only: bool = Field(
+        default=False,
+        description="Whether the workspace's cloud connections are already on and this chat only has to restart "
+        "to load them, so there is no choice left to put to the user",
+    )
 
 
 NO_OFFER: Final = CloudConnectionsOffer(is_offered=False)
@@ -392,6 +397,16 @@ def is_enabled_for(agent_info: AgentInfo, connections: CloudConnections) -> bool
         return True
 
 
+def _is_switched_on_for(agent_info: AgentInfo, connections: CloudConnections) -> bool:
+    """Whether the workspace's switch is on for the agent's next start; a switch that cannot be read counts as off,
+    so the user is asked rather than told to restart."""
+    try:
+        return connections.is_switched_on(agent_info.agent_state_dir)
+    except CloudConnectionsError as e:
+        logger.warning("Could not read the cloud connections switch of agent {}: {}", agent_info.name, e)
+        return False
+
+
 def offer_for(
     agent_info: AgentInfo,
     requested: RequestedService,
@@ -401,7 +416,8 @@ def offer_for(
     """What the permission card of a request for a service offers on the chat this agent runs.
 
     Offered only when the agent's harness has cloud connections it does not load yet, the workspace is not
-    shared, and the agent's account has a connector for the service (``find_connector``).
+    shared, and the agent's account has a connector for the service (``find_connector``). When the workspace's
+    switch is already on, the agent started before it was and only a restart is offered (``is_restart_only``).
     """
     connections = build_cloud_connections(agent_info.harness)
     if connections is None or is_shared:
@@ -423,4 +439,5 @@ def offer_for(
         connector_name=connector_name,
         account_name=connections.account_name,
         connector_names=(connector_name, *other_names),
+        is_restart_only=_is_switched_on_for(agent_info, connections),
     )

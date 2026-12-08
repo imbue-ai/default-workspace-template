@@ -1653,7 +1653,8 @@ of the agents' own files, since the codex daemon's shell reads those last.
 The offer adds nothing to the card. While it stands, the card's "Review & respond" opens a dialog
 of the chat's own first (`CloudConnectionsDialog.ts`) instead of the request's review: "Use your
 Claude connectors?", the services the account already connects to, and two options with one
-Continue button, neither chosen for the user. Closing it without answering answers nothing.
+Continue button, with the recommended one chosen to begin with. Closing it without answering
+answers nothing.
 
 - "Re-connect through Studio" (marked as recommended) is
   `POST /api/chats/<chat-id>/cloud-connections/decline`: the choice is kept in the chat app's data
@@ -1670,12 +1671,18 @@ of), restarts the chat's agent, since both harnesses read the switch as they sta
 notice saying what happened. The notice carries the permission-resolution tag with a verdict of
 its own (`cloud_connections`), so the page draws no row for it and the card reads "Cloud
 connections enabled instead". Messages queued for the agent are sent again after the notice, and
-the choice is kept in the same file (`CLOUD`), which makes no difference to the offer: a chat that
-was running when the switch was turned on is still asked. The
+the choice is kept in the same file (`CLOUD`). The
 route answers 403 to a visitor and in a shared workspace, 409 for a chat that already loads the
 connections, is switching agents, or is a preview, and 500 when the switch cannot be written or
 the agent will not restart; the switch is written before the restart, so a failed restart still
 takes effect on the agent's next start.
+
+A chat that was running when the switch was turned on, from another chat's dialog or from the
+setting below, has none of the connections until it restarts, and the workspace has already
+answered. Its offer says so (`is_restart_only`), and its card asks nothing: "Review & respond" opens
+the request's review as it always did, and a second button beside it, "Restart chat to use Claude
+connectors", is the same `enable` POST, which there leaves the switch as it is, withdraws the
+request, and restarts the chat.
 
 The same choice is a setting, for a settings page outside the chat (Imbue Studio's).
 `GET /api/cloud-connections` answers `is_enabled`, the workspace's switch, and `is_changeable`,

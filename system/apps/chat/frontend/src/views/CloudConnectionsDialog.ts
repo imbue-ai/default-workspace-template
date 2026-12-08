@@ -2,7 +2,7 @@
  * The dialog a permission card's review button opens first, while the account's
  * own cloud connections are on offer (`cloud-connections-offer.ts`): "Use your
  * Claude connectors?", with the two ways to go on as a pair of options and one
- * Continue button.
+ * Continue button. The recommended option is chosen to begin with.
  *
  *   - "Re-connect through Studio" (recommended) turns the offer down for the
  *     whole workspace and goes on to the request's own review modal, which is
@@ -34,10 +34,13 @@ interface OpenDialog {
   offer: CloudConnectionsOffer;
   /** Opens the request's own review modal. */
   onReview: () => void;
-  choice: ConnectorChoice | null;
+  choice: ConnectorChoice;
   isBusy: boolean;
   error: string | null;
 }
+
+/** The option marked as recommended, which the dialog opens with chosen. */
+const RECOMMENDED_CHOICE: ConnectorChoice = "studio";
 
 let open: OpenDialog | null = null;
 
@@ -51,7 +54,7 @@ export function openCloudConnectionsDialog(
   offer: CloudConnectionsOffer,
   onReview: () => void,
 ): void {
-  open = { chatId, requestId, offer, onReview, choice: null, isBusy: false, error: null };
+  open = { chatId, requestId, offer, onReview, choice: RECOMMENDED_CHOICE, isBusy: false, error: null };
   m.redraw();
 }
 
@@ -156,7 +159,7 @@ function renderOption(
 
 /** Carry out the chosen answer. */
 async function continueWith(dialog: OpenDialog): Promise<void> {
-  if (dialog.choice === null || dialog.isBusy) return;
+  if (dialog.isBusy) return;
   if (dialog.choice === "studio") {
     // The review does not wait for the choice to be recorded: the page stops offering at once.
     void declineCloudConnections(dialog.chatId);
@@ -240,7 +243,7 @@ export function CloudConnectionsDialog(): m.Component<{ chatId: string }> {
               {
                 variant: "primary",
                 extra: "cloud-connections-continue shrink-0",
-                disabled: current.choice === null || current.isBusy,
+                disabled: current.isBusy,
                 onclick: () => void continueWith(current),
               },
               current.isBusy ? "Restarting the chat…" : "Continue",

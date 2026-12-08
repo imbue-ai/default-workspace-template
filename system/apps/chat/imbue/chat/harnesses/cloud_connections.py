@@ -87,6 +87,18 @@ class CloudConnections(ABC):
         except OSError as e:
             raise CloudConnectionsError(f"the switch in {host_env_path} could not be read: {e}") from e
 
+    def is_switched_on(self, agent_state_dir: Path) -> bool:
+        """Whether the workspace's switch is on, as an agent of this harness reads it when it starts, whatever the
+        agent's running process started with. Raises ``CloudConnectionsError``."""
+        host_env_path = _host_env_path(agent_state_dir)
+        try:
+            value = read_env_file(host_env_path).get(CLOUD_CONNECTIONS_ENV_VAR)
+        except OSError as e:
+            raise CloudConnectionsError(f"the switch in {host_env_path} could not be read: {e}") from e
+        if value is None:
+            return self.is_on_when_unset
+        return value.strip().lower() not in _DISABLING_VALUES
+
     def enable(self, agent_state_dir: Path) -> None:
         """Turn the workspace's switch on, for every agent's next start. Raises ``CloudConnectionsError``.
 

@@ -27,6 +27,9 @@ export interface CloudConnectionsOffer {
   account_name: string | null;
   /** Every connector on the account, the one for the requested service first. */
   connector_names: string[];
+  /** The workspace's connections are already on and this chat only has to
+   *  restart to load them: there is no choice left to put to the user. */
+  is_restart_only: boolean;
 }
 
 /** The service a permission request names, as the backend is asked about it. */
@@ -38,6 +41,7 @@ const NO_OFFER: CloudConnectionsOffer = {
   connector_name: null,
   account_name: null,
   connector_names: [],
+  is_restart_only: false,
 };
 
 type CacheEntry = { state: "loading" } | { state: "ready"; offer: CloudConnectionsOffer };
@@ -78,6 +82,7 @@ async function fetchOffer(chatId: string, requested: RequestedService): Promise<
           connector_names: Array.isArray(body.connector_names)
             ? body.connector_names.filter((name): name is string => typeof name === "string")
             : [],
+          is_restart_only: body.is_restart_only === true,
         };
       }
     }
