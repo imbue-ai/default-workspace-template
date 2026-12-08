@@ -182,8 +182,8 @@ shape.
 
 ## Step 5: Take the sketch down and build the real app
 
-You are here on the button, an explicit yes, or a first reaction that is not
-one of `after-a-sketch.md`'s three exceptions; in that last case say its line,
+You are here on the button, an explicit yes, or a reaction that is not one
+of `after-a-sketch.md`'s three exceptions; in that last case say its line,
 and build the reaction's changes into the real app. Take the frame down first,
 in its own call, so the sketch leaves the screen as building starts:
 
