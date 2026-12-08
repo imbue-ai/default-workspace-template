@@ -144,7 +144,9 @@ observe`, its own supervised service) writes, and serves:
   beside them the main chat's id, and `is_first_conversation_pending`, see
   "Telling the shell the first conversation is under way")
   the provisional-chat events (`provisional_chat_created`,
-  `provisional_chat_completed`), `accounts_updated` whenever the account
+  `provisional_chat_completed`; a snapshot and a provisional record alike say
+  with `is_first_run` whether the chat is the one a first-run workspace opened
+  on), `accounts_updated` whenever the account
   index changes, whichever process wrote it, `settings_updated` whenever a
   settings route writes the workspace's chat settings, and `suggestions_updated`
   (`{"chat_id"}`) whenever a chat's stored next-step suggestions are replaced or
@@ -883,6 +885,27 @@ press on a pill does not count as one on the transcript.
 A chat's transcript ends with no padding of its own. What it ends on (the last reply's "Done"
 mark, a person's bubble, the status row) brings a 20px margin, which is all that separates it
 from the footer's line, and the first pill of a shown strip sits 4px under that.
+
+The first-run chat's opening is the one set that does not float (`views/first-run-opening.ts`,
+`views/OpeningSuggestions.ts`). While nobody has spoken in the chat a first-run workspace opened
+on (`is_first_run`), its start suggestions are docked in the footer directly above the composer,
+in place of the line, which they do without (no "Hide", no disable link): one pill to a row,
+all as wide as the widest, each label starting where the composer's text does (30px in from the
+composer's box). They are white (`--c-surface`) with a dashed edge in `--c-text-faint`, the row
+text size, and the same light shadow, none of them recommended. The first time the page draws
+them the composer takes the keyboard, unless the page does not have it, and the pills rise from
+the bottom one at a time, each over 220 ms and 110 ms apart, the first 450 ms after the composer
+took the keyboard; under reduced motion they are drawn in place. While they are offered the
+composer's placeholder is "Or something else...", and its keys walk them while it keeps focus:
+ArrowUp from an empty draft reaches the pill nearest the composer and climbs, ArrowDown comes
+back and, past the nearest, returns to the text, Enter sends the one reached as a click would,
+and Escape or any other key lets it go, the key then going on to the draft. The reached pill
+wears the composer's focus ring. `holdOpening` (`models/FirstRunOpening.ts`) holds the opening
+back while something still introduces the chat: the footer keeps its empty line, the keys and
+the placeholder are the composer's usual ones, and the pills rise once every hold is let go.
+Every later set of the first-run chat, and every set of any other chat, floats as above. Other
+chats keep the floating placement because the design docks only the first conversation's
+opening.
 
 Next-step suggestions wait on one quiet line directly above the composer
 (`views/NextStepSuggestions.ts`). In a chat with an agent the line's height is always kept,

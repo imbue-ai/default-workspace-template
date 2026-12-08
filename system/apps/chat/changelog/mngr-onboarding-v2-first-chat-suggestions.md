@@ -1,0 +1,7 @@
+A new workspace's first chat opens on a shorter welcome, "Hi, I'm your Studio agent." and then "**How do you want to start?**"; the turns about the avatar and "With Studio you can" are gone.
+
+- The three start suggestions now sit docked directly above the composer instead of floating over the end of the transcript: one to a row, all as wide as the widest, each label starting where the composer's text does, white with a darker dashed edge and smaller text, none highlighted, and with no "Hide" or "Disable" line under them. The first time they show, the composer takes the keyboard and the pills rise in from the bottom one at a time; with reduced motion they appear in place.
+
+- While they are offered, the composer says "Or something else...", and its arrow keys walk the suggestions without leaving the text box: ArrowUp from an empty box reaches the nearest one, Enter sends the one reached, and Escape or typing lets it go.
+
+- Every other set of suggestions, the first chat's later ones included, is drawn as before. A chat's snapshot and provisional record now say whether it is the first-run chat (`is_first_run`).
