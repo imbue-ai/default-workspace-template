@@ -20,6 +20,12 @@ describe("file kinds", () => {
     expect(previewKindOf("a.zip", false)).toBe("none");
   });
 
+  it("plays an Opus recording and a Matroska video in the browser's own players", () => {
+    expect(previewKindOf("voice.opus", false)).toBe("audio");
+    expect(kindLabelOf("voice.opus", false)).toBe("Opus audio");
+    expect(previewKindOf("clip.mkv", false)).toBe("video");
+  });
+
   it("draws markdown the server says is text as markdown, and markdown it does not as nothing", () => {
     expect(previewKindOf("plan.md", true)).toBe("markdown");
     expect(previewKindOf("PLAN.MD", true)).toBe("markdown");
