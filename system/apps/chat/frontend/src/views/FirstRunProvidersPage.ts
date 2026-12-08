@@ -74,9 +74,13 @@ const TILE_LINE_BY_LANE: Readonly<Record<string, string>> = {
 const MARK_SIZE = 22;
 
 const ROW_PADDING_CLASS = "px-2.5 py-1";
-const ROW_WORDS_CLASS = "flex min-w-0 flex-1 items-baseline gap-2";
-const ROW_TITLE_CLASS = "shrink-0 text-[14px] font-bold leading-[17px]";
-const ROW_CAPTION_CLASS = "first-run-muted min-w-0 truncate text-[12px] leading-[17px]";
+/** A row's name and caption. The name takes its whole width before the caption gets any, so where the row is short
+ *  of room the caption gives way first and the name is cut short only once the caption is gone. */
+const ROW_WORDS_CLASS = "grid min-w-0 flex-1 grid-cols-[minmax(0,max-content)_minmax(0,1fr)] items-baseline gap-2";
+const ROW_TITLE_CLASS = "truncate text-[14px] font-bold leading-[17px]";
+const ROW_CAPTION_CLASS = "first-run-muted truncate text-[12px] leading-[17px]";
+/** On a phone the status keeps its check, and its word only for a screen reader, leaving the room to the name. */
+const CONNECTED_WORD_CLASS = "max-[480px]:sr-only";
 
 /** Pin ``accountId`` as the default. A failure is reloaded over, so the tag never sits on an account the chat app
  *  does not hold as the default. */
@@ -222,7 +226,10 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
             class:
               "first-run-connected flex items-center gap-1 text-[12px] font-medium leading-[17px] whitespace-nowrap",
           },
-          [m.trust(icon("check", { size: 14, strokeWidth: 2.5 })), FIRST_RUN_CONNECTED_LABEL],
+          [
+            m.trust(icon("check", { size: 14, strokeWidth: 2.5 })),
+            m("span", { class: CONNECTED_WORD_CLASS }, FIRST_RUN_CONNECTED_LABEL),
+          ],
         ),
         defaultControl(account, defaultAccountId),
         removeControl(account),

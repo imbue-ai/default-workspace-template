@@ -2981,9 +2981,12 @@ _CONNECTED_ROW_COLUMNS = (
 
 
 @pytest.mark.timeout(120, func_only=False)
-def test_the_first_run_provider_page_lines_up_the_columns_of_its_connected_rows(tmp_path: Path, page: Page) -> None:
+def test_the_first_run_provider_page_lines_up_the_columns_of_its_connected_rows_and_fits_them_on_a_phone(
+    tmp_path: Path, page: Page
+) -> None:
     """With two accounts connected one row ends in the short Default tag and the other in Make default, and still
-    each row's Connected, default control and Remove start on the same edge as the other row's."""
+    each row's Connected, default control and Remove start on the same edge as the other row's. On a phone's width
+    every row still fits, its provider's name clear of its status."""
     page.set_viewport_size({"width": 1100, "height": 760})
     with running_workspace(tmp_path, additional_accounts=(("openai", "OpenAI"),)) as server:
         _open_first_run_provider_page(page, server)
@@ -2994,6 +2997,14 @@ def test_the_first_run_provider_page_lines_up_the_columns_of_its_connected_rows(
         for column in _CONNECTED_ROW_COLUMNS:
             lefts = {_box(row.locator(column))["left"] for row in rows.all()}
             assert len(lefts) == 1, f"{column} starts at {sorted(lefts)} across the rows"
+
+        page.set_viewport_size({"width": 375, "height": 760})
+
+        for name in ("Anthropic", "OpenAI"):
+            provider = page.get_by_text(name, exact=True)
+            row = rows.filter(has=provider)
+            assert _box(provider)["right"] <= _box(row.locator("[data-first-run-connected]"))["left"]
+            assert row.evaluate("(row) => row.scrollWidth <= row.clientWidth")
 
 
 @pytest.mark.timeout(120, func_only=False)
