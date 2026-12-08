@@ -6,6 +6,6 @@
 
 - A finished background pass is applied without asking the user to approve it. The worker reports what the user will notice, what it decided for them and any new retention limit, and the agent says so in one line, offering to put back anything visible. A new retention limit that would remove records the user already has is still asked about first.
 
-- The agent answers a worker's outline itself, and takes it to the user only for a spend estimate or an undiscussed design that changes what they see. A worker with an open decision picks what it would recommend and reports it.
+- The agent answers a worker's outline itself, and takes it to the user only for a spend estimate or an undiscussed design that changes what they see or what it does. A worker with an open decision picks what it would recommend and reports it.
 
 - In the careful flow for the desktop and chat, the agent asks for approval of a preview at most once per round, and a clear "it works" counts as the yes.
