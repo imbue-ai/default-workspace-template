@@ -78,21 +78,10 @@ describe("choosing a transport", () => {
     port.close?.();
   });
 
-  it("is the page's own worker on any answer but an offer of the protocol it speaks, whole", async () => {
+  it("is the page's own worker on a refusal, or an offer of another protocol than the one it speaks", async () => {
     const answers: unknown[] = [
       { offered: false, reason: "shared_workspace" },
       { offered: true, protocol: 2, isLoaded: false, downloadBytes: 0 },
-      { offered: true, isLoaded: false, downloadBytes: 0 },
-      { offered: true, protocol: 1, downloadBytes: 0 },
-      { offered: true, protocol: 1, isLoaded: "no", downloadBytes: 0 },
-      { offered: true, protocol: 1, isLoaded: false },
-      { offered: true, protocol: 1, isLoaded: false, downloadBytes: -1 },
-      { offered: true, protocol: 1, isLoaded: false, downloadBytes: Number.NaN },
-      { offered: "yes", protocol: 1, isLoaded: false, downloadBytes: 0 },
-      {},
-      null,
-      undefined,
-      "offered",
     ];
     for (const answer of answers) {
       const studio = fakeStudioService();

@@ -13,7 +13,6 @@
 import { describeError } from "./download";
 import { MadeEnginePort } from "./workerClient";
 import type { EngineWorkerPort } from "./workerClient";
-import { isWorkerMessage } from "./workerProtocol";
 import type { PageMessage, WorkerMessage } from "./workerProtocol";
 
 export interface StudioVoiceRequest {
@@ -49,7 +48,9 @@ export interface StudioVoiceMessageTypes {
 
 type Message = Record<string, unknown>;
 
-/** How the page reaches the app: the contract's types, and its app's ways to send and to hear them. */
+/** How the page reaches the app: the contract's types, and its app's ways to send and to hear them. Its handlers are
+ *  handed only messages the embed contract has validated, so the library reads the service's messages, and the app's
+ *  offers, as the contract shaped them and does not check them again. */
 export interface StudioVoiceChannel {
   readonly types: StudioVoiceMessageTypes;
   /** Sends one message to the embedding app. */
@@ -73,7 +74,7 @@ export type StudioVoiceConnectAnswer = { readonly ok: true } | { readonly ok: fa
 
 export interface StudioVoiceConnectionHandlers {
   onAnswer(answer: StudioVoiceConnectAnswer): void;
-  onMessage(message: unknown): void;
+  onMessage(message: WorkerMessage): void;
   onClose(reason: string): void;
 }
 
@@ -87,7 +88,7 @@ export interface StudioVoiceConnection {
 export interface StudioVoiceLink {
   /** Ask whether the app would serve the page: its offer as sent, or null for none within ``timeoutMs``. Asking
    *  starts nothing in the app. */
-  describe(request: StudioVoiceRequest, timeoutMs: number): Promise<unknown>;
+  describe(request: StudioVoiceRequest, timeoutMs: number): Promise<StudioVoiceOffer | null>;
   /** Open a connection: the app's answer, the service's messages and the app's end of it come to ``handlers``
    *  until the page closes it. Throws where the ask cannot be sent. */
   connect(request: StudioVoiceRequest, handlers: StudioVoiceConnectionHandlers): StudioVoiceConnection;
@@ -104,14 +105,14 @@ function reasonOf(value: unknown): string {
 
 function linkStudioVoice(channel: StudioVoiceChannel): StudioVoiceLink {
   const { types } = channel;
-  const describes = new Map<string, (offer: unknown) => void>();
+  const describes = new Map<string, (offer: StudioVoiceOffer) => void>();
   const connections = new Map<string, StudioVoiceConnectionHandlers>();
 
   channel.setHandler(types.offer, (message) => {
     const callId = String(message.callId);
     const answer = describes.get(callId);
     describes.delete(callId);
-    answer?.(message.offer);
+    answer?.(message.offer as StudioVoiceOffer);
   });
   channel.setHandler(types.connected, (message) => {
     const connectionId = String(message.connectionId);
@@ -125,7 +126,7 @@ function linkStudioVoice(channel: StudioVoiceChannel): StudioVoiceLink {
     }
   });
   channel.setHandler(types.message, (message) =>
-    connections.get(String(message.connectionId))?.onMessage(message.message),
+    connections.get(String(message.connectionId))?.onMessage(message.message as WorkerMessage),
   );
   channel.setHandler(types.closed, (message) => {
     const connectionId = String(message.connectionId);
@@ -258,12 +259,8 @@ export function openStudioVoicePort(link: StudioVoiceLink, request: StudioVoiceR
     port.onerror?.({ message } as ErrorEvent);
   };
 
-  const hear = (message: unknown): void => {
+  const hear = (message: WorkerMessage): void => {
     if (isOver) return;
-    if (!isWorkerMessage(message)) {
-      fail("The speech service sent something unreadable");
-      return;
-    }
     if (!hasServiceSpoken) {
       hasServiceSpoken = true;
       // A word that outruns the app's answer leaves the answer still to be waited for.

@@ -239,24 +239,6 @@ describe("a port to an app's speech service", () => {
     }
   });
 
-  it("ends at a message that is not the protocol's: one error, the connection closed, and nothing after it", async () => {
-    const { studio, port, heard, errors } = open();
-    await settled();
-    studio.connection().accept();
-    await settled();
-    studio.connection().say({ type: "hello", loaded: null });
-    studio.connection().say({ type: "result", id: "1", text: "hello" });
-    expect(errors).toEqual(["The speech service sent something unreadable"]);
-    expect(studio.connection().isClosedByPage).toBe(true);
-    studio.connection().say({ type: "ready", engineId: "moonshine-base" });
-    studio.connection().say("nonsense");
-    studio.connection().close("service_exited");
-    port.postMessage({ type: "load", engineId: "moonshine-base", assetBase: "" });
-    expect(heard).toEqual([{ type: "hello", loaded: null }]);
-    expect(errors.length).toBe(1);
-    expect(studio.connection().posted).toEqual([]);
-  });
-
   it("tells the app ending the connection as the port's error, with the app's reason, whenever it comes", async () => {
     const connected = open();
     await settled();

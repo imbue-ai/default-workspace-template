@@ -162,14 +162,18 @@ interface StudioVoiceAccess {
 - A connect is what starts the app's engine. Its connection carries the worker's
   own messages in both directions: a `PageMessage` under `message` of each
   send, and a `WorkerMessage` under `message` of each message heard.
+- The page's embed contract endpoint checks every message from the app against
+  the contract, the engine protocol's messages and the offer's fields included,
+  and drops one that fails before any handler runs. A `StudioVoiceChannel` is
+  handed only messages it has checked, so the library reads the service's
+  messages and the app's offers as the contract shaped them and does not check
+  them again.
 - `openStudioVoicePort` makes a connection a port the worker's client already
   speaks to. What the page posts waits until the app answers the connect. A
-  message from the app is checked, whole, against the protocol
-  (`isWorkerMessage`) before anything sees it. A refusal, a connect that cannot
-  be sent or goes unanswered for 10 seconds, a connection on which the service
-  then says nothing for 10 seconds, a message that is not the protocol's, a
-  message that cannot be copied, and the app closing the connection all reach
-  the client as the port's error, which it takes for a lost worker. The wait for
+  refusal, a connect that cannot be sent or goes unanswered for 10 seconds, a
+  connection on which the service then says nothing for 10 seconds, a message
+  that cannot be copied, and the app closing the connection all reach the client
+  as the port's error, which it takes for a lost worker. The wait for
   the service's first message is there because the app answers a connect before
   its service has started: without it, a service that hung while starting would
   hold a load for the 3 minutes a load may go quiet. Every hop copies audio
@@ -230,9 +234,9 @@ nothing once connected are each handled as above.
 
 - **Choosing.** A page whose app has not said it offers its service is on its
   own worker, provisionally, as above. A page whose app offers it asks a describe as its composer
-  mounts, and is on the app's engine only when the answer is a whole offer of
-  the protocol it speaks. A refusal, an answer of any other shape, another
-  protocol, and no answer within 5 seconds each select the page's own worker. The choice is made once, for the
+  mounts, and is on the app's engine only when the answer is an offer of the
+  protocol it speaks. A refusal, another protocol, and no answer within 5
+  seconds each select the page's own worker. The choice is made once, for the
   page's life, so the wait is long enough for an app that is busy starting up;
   an app answers in milliseconds otherwise.
 - **Asking again.** What the app's engine holds changes with no word to a page

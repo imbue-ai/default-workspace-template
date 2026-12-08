@@ -64,18 +64,14 @@ export const STUDIO_DESCRIBE_TIMEOUT_MS = 5000;
 
 type StudioVoiceService = Extract<StudioVoiceOffer, { offered: true }>;
 
-/** The app's offer to serve a page speaking ``protocol``, or null for any other answer: a refusal, another
- *  protocol, or an offer with a part missing or of the wrong kind. */
-function readServiceOffer(answer: unknown, protocol: number): StudioVoiceService | null {
-  if (typeof answer !== "object" || answer === null) return null;
-  const { offered, protocol: offeredProtocol, isLoaded, downloadBytes } = answer as Record<string, unknown>;
-  if (offered !== true || offeredProtocol !== protocol || typeof isLoaded !== "boolean") return null;
-  if (typeof downloadBytes !== "number" || !Number.isFinite(downloadBytes) || downloadBytes < 0) return null;
-  return { offered, protocol, isLoaded, downloadBytes };
+/** The app's offer to serve a page speaking ``protocol``, or null for any other answer: none, a refusal, or another
+ *  protocol. */
+function readServiceOffer(answer: StudioVoiceOffer | null, protocol: number): StudioVoiceService | null {
+  return answer?.offered === true && answer.protocol === protocol ? answer : null;
 }
 
 /** Ask the app whether it would serve the page and what a load would cost: its offer, or null for a refusal, an
- *  answer of any other shape, or none within ``STUDIO_DESCRIBE_TIMEOUT_MS``, since an app that does not answer must
+ *  offer of another protocol, or none within ``STUDIO_DESCRIBE_TIMEOUT_MS``, since an app that does not answer must
  *  not keep the mic from being drawn, or a press from being acted on. Asking starts nothing in the app. */
 async function askService(link: StudioVoiceLink, request: StudioVoiceRequest): Promise<StudioVoiceService | null> {
   return readServiceOffer(await link.describe(request, STUDIO_DESCRIBE_TIMEOUT_MS), request.protocol);
