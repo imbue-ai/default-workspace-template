@@ -7,7 +7,7 @@ rendered Caddyfile, caddy, the gateway Flask server caddy's forward_auth
 consults, and ONE frpc process per relay in the workspace's assignment (the
 multi-relay design tunnels to every relay of the region). The assignment is
 fetched from the connector with the relay token and re-polled, so server-side
-fleet changes converge without touching the workspace; the last good answer is
+fleet changes converge without touching the workspace; the last answer is
 cached on disk so restarts work with the connector down. When the materials
 disappear (unshare) the children stop, the tunnels drop, and the cookie signing
 secret is deleted so every session -- the owner's included -- is invalidated;
