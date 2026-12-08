@@ -11,6 +11,7 @@ import type {
 } from "../models/Response";
 import {
   buildConversationRows,
+  buildConversationView,
   isSubagentRunning,
   ESTIMATED_ASSISTANT_HEIGHT_PX,
   ESTIMATED_CHIP_ROW_HEIGHT_PX,
@@ -639,6 +640,53 @@ describe("what stands under a reply from outside the transcript", () => {
     const events: TranscriptEvent[] = [userMsg("t1", "hello"), assistantText("t2", "hi there", "end_turn")];
 
     expect(layout(buildConversationRows("agent-1", events, true))).toEqual(["u-t1", ["a-t2"]]);
+  });
+});
+
+describe("a stretch staged while something introduces it", () => {
+  const events: TranscriptEvent[] = [
+    assistantText("t1", "Hi"),
+    assistantText("t2", "With Studio you can"),
+    assistantText("t3", "How do you want to start?", "end_turn"),
+    userMsg("t4", "hello"),
+    assistantText("t5", "hi there", "end_turn"),
+  ];
+  const classOf = (row: RowDescriptor, eventId: string): unknown =>
+    vnodes(row.render()).find((v) => v.attrs?.id === eventId)?.attrs?.className;
+
+  it("is asked, when each stretch renders, by the event its row starts at, so it changes with no rows rebuilt", () => {
+    const asked: (string | null)[] = [];
+    let shown = 2;
+    const rows = buildConversationView("agent-1", events, true, null, null, null, null, null, (anchorEventId) => {
+      asked.push(anchorEventId);
+      return anchorEventId === "a-t1"
+        ? { partClass: () => (shown > 2 ? "shown" : "unseen"), isNameShown: true, isFaceShown: true, overlay: null }
+        : null;
+    }).rows;
+    for (const row of rows) row.render();
+    expect(asked).toEqual(["a-t1", "a-t5"]);
+
+    expect(classOf(rows[0], "a-t3")).toBe("message message-assistant unseen");
+    shown = 3;
+    expect(classOf(rows[0], "a-t3")).toBe("message message-assistant shown");
+  });
+
+  it("adds its class to the message parts it names, draws its overlay, and leaves other stretches as they are", () => {
+    const rows = buildConversationView("agent-1", events, true, null, null, null, null, null, (anchorEventId) =>
+      anchorEventId === "a-t1"
+        ? {
+            partClass: (eventId) => (eventId === "a-t3" ? "unseen" : ""),
+            isNameShown: false,
+            isFaceShown: false,
+            overlay: m("div", { "data-overlay": "" }),
+          }
+        : null,
+    ).rows;
+    expect(classOf(rows[0], "a-t1")).toBe("message message-assistant");
+    expect(classOf(rows[0], "a-t3")).toBe("message message-assistant unseen");
+    expect(vnodes(rows[0].render()).some((v) => v.attrs?.["data-overlay"] !== undefined)).toBe(true);
+    expect(classOf(rows[2], "a-t5")).toBe("message message-assistant");
+    expect(vnodes(rows[2].render()).some((v) => v.attrs?.["data-overlay"] !== undefined)).toBe(false);
   });
 });
 

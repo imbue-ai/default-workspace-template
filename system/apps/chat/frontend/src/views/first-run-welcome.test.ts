@@ -1,0 +1,206 @@
+// @vitest-environment jsdom
+import m from "mithril";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// vi.mock factories are hoisted above module scope, so what they close over comes from vi.hoisted.
+const mocks = vi.hoisted(() => ({
+  isFirstRun: true,
+  hasSpoken: false as boolean | null,
+  isTranscriptLoaded: true,
+  areAccountsLoaded: true,
+  isProviderStepPending: false,
+  events: [] as unknown[],
+  motion: {
+    matches: false,
+    listeners: [] as Array<() => void>,
+    addEventListener(_type: string, listener: () => void): void {
+      this.listeners.push(listener);
+    },
+  },
+}));
+
+vi.mock("../models/Chats", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../models/Chats")>()),
+  isFirstRunChat: () => mocks.isFirstRun,
+}));
+vi.mock("../models/Response", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../models/Response")>()),
+  getEventsForChat: () => mocks.events,
+  isTranscriptLoaded: () => mocks.isTranscriptLoaded,
+}));
+vi.mock("../models/Providers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../models/Providers")>()),
+  areAccountsLoaded: () => mocks.areAccountsLoaded,
+  isFirstRunProviderStepPending: () => mocks.isProviderStepPending,
+}));
+vi.mock("./last-reply", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./last-reply")>()),
+  hasUserMessage: () => mocks.hasSpoken,
+}));
+
+import { isOpeningHeld, resetFirstRunOpeningForTests } from "../models/FirstRunOpening";
+import { hasWelcomePlayed, resetFirstRunWelcomeForTests, welcomePhase, welcomeStage } from "../models/FirstRunWelcome";
+import { assistantMessageFixture } from "../models/transcriptEventFixture";
+import { followFirstRunWelcome, welcomeStaging } from "./first-run-welcome";
+
+const CHAT = "agent-first-run";
+const WELCOME = [`${CHAT}:seed:0`, `${CHAT}:seed:1`, `${CHAT}:seed:2`];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(m, "redraw").mockImplementation(() => undefined);
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn(() => mocks.motion),
+  );
+  resetFirstRunOpeningForTests();
+  resetFirstRunWelcomeForTests();
+  localStorage.clear();
+  Object.assign(mocks, {
+    isFirstRun: true,
+    hasSpoken: false,
+    isTranscriptLoaded: true,
+    areAccountsLoaded: true,
+    isProviderStepPending: false,
+    events: WELCOME.map((eventId, index) => assistantMessageFixture(eventId, `message ${index}`)),
+  });
+  mocks.motion.matches = false;
+});
+
+afterEach(() => {
+  resetFirstRunWelcomeForTests();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("following the first-run welcome", () => {
+  it("holds the opening on the first draw that finds the first-run chat unspoken in, before it can play", () => {
+    mocks.isProviderStepPending = true;
+    followFirstRunWelcome(CHAT, true);
+    expect(isOpeningHeld(CHAT)).toBe(true);
+    expect(welcomePhase(CHAT)).toBe("held");
+    expect(hasWelcomePlayed(CHAT)).toBe(false);
+  });
+
+  it("plays the agent's messages once the user can see them", () => {
+    mocks.isProviderStepPending = true;
+    mocks.areAccountsLoaded = false;
+    mocks.isTranscriptLoaded = false;
+    followFirstRunWelcome(CHAT, false);
+    mocks.isProviderStepPending = false;
+    followFirstRunWelcome(CHAT, false);
+    mocks.areAccountsLoaded = true;
+    followFirstRunWelcome(CHAT, false);
+    mocks.isTranscriptLoaded = true;
+    followFirstRunWelcome(CHAT, false);
+    expect(welcomePhase(CHAT)).toBe("held");
+
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("playing");
+    expect(welcomeStage(CHAT)?.eventIds).toEqual(WELCOME);
+    expect(isOpeningHeld(CHAT)).toBe(true);
+  });
+
+  it("leaves alone a chat that is not the first-run chat, one not yet loaded, and one spoken in", () => {
+    mocks.isFirstRun = false;
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("none");
+
+    mocks.isFirstRun = true;
+    mocks.hasSpoken = null;
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("none");
+
+    mocks.hasSpoken = true;
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("over");
+    expect(isOpeningHeld(CHAT)).toBe(false);
+  });
+
+  it("does not play again on a page that finds it played", () => {
+    followFirstRunWelcome(CHAT, true);
+    resetFirstRunWelcomeForTests();
+    resetFirstRunOpeningForTests();
+
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("none");
+    expect(isOpeningHeld(CHAT)).toBe(false);
+  });
+
+  it("does not play under reduced motion, never holds the opening, and is not owed later", () => {
+    mocks.motion.matches = true;
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("over");
+    expect(isOpeningHeld(CHAT)).toBe(false);
+    expect(hasWelcomePlayed(CHAT)).toBe(true);
+
+    mocks.motion.matches = false;
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomeStage(CHAT)).toBeNull();
+  });
+
+  it("ends at once when the user sends a message while it plays", () => {
+    followFirstRunWelcome(CHAT, true);
+    vi.advanceTimersByTime(3000);
+    mocks.hasSpoken = true;
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomeStage(CHAT)).toBeNull();
+    expect(isOpeningHeld(CHAT)).toBe(false);
+  });
+
+  it("ends at once when reduced motion is turned on while it plays, and draws again when it is", () => {
+    followFirstRunWelcome(CHAT, true);
+    vi.advanceTimersByTime(3000);
+    expect(mocks.motion.listeners.length).toBeGreaterThan(0);
+    vi.mocked(m.redraw).mockClear();
+    mocks.motion.matches = true;
+    for (const listener of mocks.motion.listeners) listener();
+    expect(m.redraw).toHaveBeenCalled();
+
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomeStage(CHAT)).toBeNull();
+    expect(isOpeningHeld(CHAT)).toBe(false);
+  });
+
+  it("ends a first-run chat with nothing of the agent's to bring in, without holding the opening", () => {
+    mocks.events = [];
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("over");
+    expect(isOpeningHeld(CHAT)).toBe(false);
+  });
+});
+
+describe("staging the welcome's stretch", () => {
+  it("draws every other stretch, and every stretch once the welcome is over, as usual", () => {
+    expect(welcomeStaging(CHAT, WELCOME[0])).toBeNull();
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomeStaging(CHAT, "some-other-event")).toBeNull();
+    expect(welcomeStaging(CHAT, WELCOME[0])).not.toBeNull();
+    vi.advanceTimersByTime(20000);
+    expect(welcomeStaging(CHAT, WELCOME[0])).toBeNull();
+  });
+
+  it("keeps the messages not yet in unseen in their places, fades in those that are, and leaves anything else", () => {
+    followFirstRunWelcome(CHAT, true);
+    vi.advanceTimersByTime(4330);
+    const staging = welcomeStaging(CHAT, WELCOME[0]);
+    expect(WELCOME.map((eventId) => staging?.partClass(eventId))).toEqual([
+      "welcome-message--arriving",
+      "welcome-message--arriving",
+      "invisible",
+    ]);
+    expect(staging?.partClass(null)).toBe("");
+    expect(staging?.partClass("follow-up")).toBe("");
+  });
+
+  it("holds the name back until the character first lands, and the face until it hands over", () => {
+    followFirstRunWelcome(CHAT, true);
+    vi.advanceTimersByTime(2149);
+    expect(welcomeStaging(CHAT, WELCOME[0])).toMatchObject({ isNameShown: false, isFaceShown: false });
+    vi.advanceTimersByTime(1);
+    expect(welcomeStaging(CHAT, WELCOME[0])).toMatchObject({ isNameShown: true, isFaceShown: false });
+    vi.advanceTimersByTime(7810 - 2150);
+    expect(welcomeStaging(CHAT, WELCOME[0])).toMatchObject({ isNameShown: true, isFaceShown: true });
+  });
+});
