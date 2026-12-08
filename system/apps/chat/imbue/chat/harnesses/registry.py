@@ -278,14 +278,62 @@ _PI_DECLINED_COMMANDS: Final[tuple[str, ...]] = (
     "/tree",
 )
 
-# grok slash commands the chat declines to send. MEASURED_PLACEHOLDER
+# grok slash commands the chat declines to send.
+#
+# A chat message reaches grok by being typed into its terminal through mngr. Measured against grok
+# 2.0.13 by sending each command through mngr to a freshly restarted agent and then a plain message:
+# after these the message did not reach the agent's own conversation, because the command opened a
+# view or picker, changed how Enter or the screen works, moved grok to another session or view, or
+# (/status) completed to another command that took the message as its argument. The rest change
+# grok's permission mode or input mode, end or delete its session, open an editor, or reach outside
+# the workspace or start work mngr cannot track, as the tools the agent type disallows do.
 _GROK_DECLINED_COMMANDS: Final[tuple[str, ...]] = (
+    "/always-approve",
+    "/auto-review",
+    "/clear",
+    "/config-agents",
+    "/context",
+    "/dashboard",
     "/deep-research",
+    "/delete",
+    "/density",
     "/docs",
+    "/edit-prompt",
+    "/exit",
     "/feedback",
+    "/fork",
+    "/help",
+    "/history",
+    "/home",
+    "/hooks",
     "/imagine",
     "/imagine-video",
+    "/import-claude",
     "/loop",
+    "/marketplace",
+    "/mcps",
+    "/memory",
+    "/minimal",
+    "/multiline",
+    "/new",
+    "/personas",
+    "/plan",
+    "/plugins",
+    "/privacy",
+    "/quit",
+    "/remember",
+    "/resume",
+    "/rewind",
+    "/session-info",
+    "/settings",
+    "/skills",
+    "/status",
+    "/tutorial",
+    "/undo",
+    "/usage",
+    "/vim-mode",
+    "/workflow",
+    "/workflows",
 )
 
 # The auth-intercept commands every auth-declaring harness shares: typing either opens
