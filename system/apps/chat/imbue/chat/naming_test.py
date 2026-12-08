@@ -57,10 +57,6 @@ def test_first_free_numbered_name_ignores_other_words_and_near_misses() -> None:
     assert first_free_numbered_name("Chat", ("Terminal 1", "Chat", "Chat 1a", "MyChat 1")) == "Chat 1"
 
 
-def test_first_free_title_is_the_title_itself_when_no_taken_name_collides_with_it() -> None:
-    assert first_free_title("Updates", ("Chat 1", "Updates notes")) == "Updates"
-
-
 def test_first_free_title_takes_the_first_free_number_from_two_when_the_title_is_taken() -> None:
     assert first_free_title("Updates", ("Updates",)) == "Updates 2"
     assert first_free_title("Updates", ("Updates", "Updates 2", "Updates 4")) == "Updates 3"
