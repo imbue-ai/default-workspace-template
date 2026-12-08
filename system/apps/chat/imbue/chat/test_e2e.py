@@ -3422,7 +3422,7 @@ def test_a_failed_switch_shows_its_reason_and_retries_on_a_third_account(
     with _switched_workspace(
         tmp_path,
         messenger=SummaryWritingMngrMessenger(),
-        additional_accounts=(("openai", "OpenAI"), ("google", "Google")),
+        additional_accounts=(("openai", "OpenAI"), ("google", "Gemini")),
     ) as server:
         _open_fixture_chat(page, server)
         chat = _chat(page)
@@ -3456,7 +3456,7 @@ def test_a_failed_switch_shows_its_reason_and_retries_on_a_third_account(
         # The lane picked before the failure is spent too: the next send is an ordinary one.
         chat.locator(".model-selector-trigger").click()
         provider_row = chat.locator('[data-menu-row="providers"]')
-        expect(provider_row).to_contain_text("Google")
+        expect(provider_row).to_contain_text("Gemini")
         expect(provider_row).not_to_contain_text("next:")
 
 

@@ -304,10 +304,10 @@ describe("the provider chooser", () => {
   });
 
   it("renders every lane in one list without throwing", () => {
-    state.lanes = [lane(), PI_KEY_LANE, lane({ id: "google", provider_name: "Google", harness: "antigravity" })];
+    state.lanes = [lane(), PI_KEY_LANE, lane({ id: "google", provider_name: "Gemini", harness: "antigravity" })];
     const text = render();
     expect(text).toContain("Anthropic");
-    expect(text).toContain("Google");
+    expect(text).toContain("Gemini");
     expect(text).toContain("API key");
   });
 
