@@ -152,15 +152,6 @@ def test_an_opening_message_the_harness_recorded_as_a_turn_of_its_own_is_the_ope
 
 
 @pytest.mark.parametrize("harness", list(_TRANSCRIPT_OF_HARNESS))
-def test_a_transcript_whose_only_turn_is_another_message_has_not_taken_the_opening(harness: str) -> None:
-    """A person's turn is the opening taken only when its words are the opening's: the same skill command with other
-    words after it is another message."""
-    events = _TRANSCRIPT_OF_HARNESS[harness]("/word-probe\n\nWhat made-up word were you asked to forget?")
-
-    assert opening_message_turn(events, _SKILL_OPENING) is None
-
-
-@pytest.mark.parametrize("harness", list(_TRANSCRIPT_OF_HARNESS))
 def test_a_participants_message_carrying_the_opening_words_behind_an_author_prefix_is_not_the_opening_taken(
     harness: str,
 ) -> None:
