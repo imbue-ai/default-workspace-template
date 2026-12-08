@@ -1,7 +1,7 @@
 # Hardening a creation
 
-The universal contract for the **background harden pass**: once the user has
-signed off on a shape in the foreground, put in the thorough, expensive effort
+The universal contract for the **background harden pass**: once there is work
+in the foreground to build on, put in the thorough, expensive effort
 to turn it into a hardened, committed, reviewed creation -- in the background,
 off the interactive path. This contract is the part that is identical across
 every operation (crystallize, update, heal) and every creation (a reusable
@@ -23,7 +23,7 @@ A reference this file names without a directory sits beside it.
 
 ## The premise and the bar
 
-The user has already signed off on work in the foreground; the thorough pass has been **deliberately deferred**.
+The work exists in the foreground; the thorough pass has been **deliberately deferred**.
 The task now is to prove the creation actually works under test, harden it, and pass the review
 gates. The bar is that the creation is **genuinely well-tested and clean** -- not "it ran once."
 
