@@ -98,12 +98,12 @@ that runs something its manifest does not say is brought in line by
 declaring it in the app's `app.toml`, never by editing the program file:
 `[run]` for its command (`command`, one word: the program alone), its
 arguments (`args`) and its environment (`env`), `[[services]]` for a
-background program, `[[secrets]]` for a secret file it runs under. `{port:main}`
-is the app's port wherever it appears. A `[run]` table replaces the default
-start, which passed the port as `<PACKAGE_UPPER>_PORT`, so one with an `env`
-passes it too: `<PACKAGE_UPPER>_PORT = "{port:main}"` beside the variables the
-old file set. Then convert it again. An app you
-cannot bring in line holds the update, as `worker/validation.md` says.
+background program, `[[secrets]]` for a secret file it runs under.
+`{port:main}` is the app's port wherever it appears. A `[run]` table replaces
+the default start, which passed the port as `<PACKAGE_UPPER>_PORT`, so one
+with an `env` passes it too: `<PACKAGE_UPPER>_PORT = "{port:main}"` beside the
+variables the old file set. Then convert it again. An app you cannot bring in
+line holds the update, as `worker/validation.md` says.
 
 CLEANUP: remove this section and item 1 of `worker/validation.md`'s "The
 workspace's apps" once the floor reaches the first release whose pass
