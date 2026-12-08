@@ -1,13 +1,15 @@
 """Whether something holding the workspace's memory may be stopped, decided from the facts its owner
 reports (``owners``), and the kinds of thing ``bin/workspace_memory.py`` lists:
 
-- stopped as asked: an idle chat or worker, an agent's code helpers (its language servers), an app, a browser, and the
-  Screen while no agent drives it;
+- stopped as asked: an idle chat or worker, an agent's code helpers (its language servers), an app, and a browser
+  while no agent drives the Screen;
 - in use, since stopping interrupts work in progress: a chat or worker the chat app reports busy (mid-turn, or
-  waiting on a background task), a test run or code check, and the Screen or a browser on it while an agent drives
-  the Screen. So is anything whose owner cannot be asked, since then nothing says it is idle;
+  waiting on a background task), a test run or code check, and a browser while an agent drives the Screen. So is
+  anything whose owner cannot be asked, since then nothing says it is idle;
 - never: the workspace's main chat (the chat app starts it again as soon as it stops), the services agent, and a
   room's reader.
+
+Which apps are offered at all is ``app_registry.is_stoppable_app``'s rule, which leaves the Screen out.
 
 Stdlib-only (see ``paths``): the memory command imports it under a plain ``python3``.
 """
@@ -73,7 +75,7 @@ def agent_verdict(agent: AgentFacts) -> StopVerdict:
 
 
 def screen_verdict(control: ScreenControl) -> StopVerdict:
-    """Whether the Screen, or a browser on it, may be stopped, from who drives it."""
+    """Whether a browser on the Screen may be stopped, from who drives the Screen."""
     if control.is_agent_driving:
         who = f"agent {control.agent_name}" if control.agent_name else "an agent"
         return StopVerdict(StopAllowance.IN_USE, f"{who} is using the Screen")

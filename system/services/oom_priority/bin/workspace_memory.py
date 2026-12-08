@@ -812,7 +812,7 @@ def held_browsers(
 
 
 def read_screen_verdict(sources: Sources) -> tuple[StopVerdict, list[str]]:
-    """Whether the Screen, and a browser on it, may be stopped as asked, from who drives it; in use, with
+    """Whether a browser on the Screen may be stopped as asked, from who drives the Screen; in use, with
     a note, when the Screen service cannot say."""
     try:
         control = read_screen_control(sources.screen_service_url, sources.fetch_json)
