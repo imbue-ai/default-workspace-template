@@ -214,14 +214,20 @@ def test_a_supervisord_setting_no_manifest_declares_is_replaced_by_the_generated
     assert check(tmp_path) == ()
 
 
-def test_an_environment_its_program_file_sets_converts_once_run_declares_it_beside_the_port(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "environment_line",
+    [
+        'environment=NOTES_ACCOUNTS="me@example.com,work@example.com"',
+        # supervisord continues a value on the indented lines that follow it.
+        'environment=\n    NOTES_ACCOUNTS="me@example.com,work@example.com"',
+    ],
+)
+def test_an_environment_its_program_file_sets_converts_once_run_declares_it_beside_the_port(
+    tmp_path: Path, environment_line: str
+) -> None:
     package = _write_old_layout_app(tmp_path)
     conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
-    conf.write_text(
-        conf.read_text().replace(
-            "directory=", 'environment=NOTES_ACCOUNTS="me@example.com,work@example.com"\ndirectory=', 1
-        )
-    )
+    conf.write_text(conf.read_text().replace("directory=", f"{environment_line}\ndirectory=", 1))
     unconverted = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
     manifest = tmp_path / "system" / "apps" / package / "app.toml"
     manifest.write_text(
