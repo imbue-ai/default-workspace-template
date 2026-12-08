@@ -1,15 +1,18 @@
-"""Show a new app framed as a mock until it is really hooked up, then take the frame down.
+"""Show a new app framed as a UI sketch until the user confirms it, then take the frame down.
 
-While an app built through ``build-app`` is still a mock -- hard-coded content, or a
-sample of real data that is not yet wired to its source, with some of it not working
--- the user sees it only inside the labeled preview frame, with a "UI Sketch" banner and a
-note saying what is not real yet. ``up`` frames the app's live program as the
-``<name>-sketch`` app (nothing else is booted: the frame shows the app the agent is
-editing), and re-registers the app itself from its manifest as internal and never
-stopped for want of a window. Internal keeps the bare app out of the launcher (a
-desktop shortcut the shell gave it when it was first registered stays); and since only
-the frame has a window, the shell would otherwise stop the app a minute after its own
-window count reached zero. Both last until the app's next registration from its
+While an app built through ``build-app`` is still a sketch -- made-up content, or a
+sample of real data, with only what the user asked to try working -- the user sees it
+only inside the labeled preview frame, with a "UI Sketch" banner, a note saying what is
+not real yet, and the user's two answers as buttons: "Looks good, build it", sent to the
+chat that put the sketch up, and "Request changes", which brings that chat forward. The
+chat is the caller's (``MINDS_CHAT_ID``, else ``MNGR_AGENT_ID``) when the frame first
+comes up, and stays the recorded one until the frame comes down. ``up`` frames the app's
+live program as the ``<name>-sketch`` app (nothing else is booted: the frame shows the
+app the agent is editing), and re-registers the app itself from its manifest as internal
+and never stopped for want of a window. Internal keeps the bare app out of the launcher
+(a desktop shortcut the shell gave it when it was first registered stays); and since
+only the frame has a window, the shell would otherwise stop the app a minute after its
+own window count reached zero. Both last until the app's next registration from its
 manifest alone, which its program makes on every start.
 
 The frame records its note and page, so ``refresh`` needs only the app's name: while a
@@ -17,15 +20,18 @@ frame is up it boots the frame again as recorded, hides the app again, and reloa
 mock window, which is what puts everything back after the app restarts (run it after
 every ``verify_app.py --restart``, in the same call) or the workspace reboots; with no
 frame up it reloads the app's own windows. ``up`` without ``--note`` keeps the current
-note too. ``down`` closes the mock window, removes the frame, and registers the app
-from its manifest again, so it is an ordinary app the user can open; for an app that has
-since been removed it takes the frame down and leaves the registry alone.
+note too. ``close`` closes the mock window and leaves the frame up, so the user never
+sees a sketch half-way through a change; ``up --open`` shows the next round. ``down``
+closes the mock window, removes the frame, and registers the app from its manifest
+again, so it is an ordinary app the user can open; for an app that has since been
+removed it takes the frame down and leaves the registry alone.
 
 Run from the repo root via ``uv run --no-sync``:
 
     uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py up \\
         --app <name> [--note "<what is not real yet>"] [--path /page] [--open | --refresh]
     uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py refresh --app <name>
+    uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py close --app <name>
     uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py down --app <name>
 
 Exit codes:
@@ -35,8 +41,9 @@ Exit codes:
        manifest or is not registered, its registration could not be rewritten, the
        frame did not come up, or the window could not be opened or refreshed.
        ``refresh``: the frame's record could not be read, as ``up`` while a frame is
-       up, else the app's windows could not be reloaded. ``down``: the frame could not
-       be torn down, or the app's registration could not be rewritten.
+       up, else the app's windows could not be reloaded. ``close``: no frame is up, or
+       its record could not be read. ``down``: the frame could not be torn down, or
+       the app's registration could not be rewritten.
 """
 
 from __future__ import annotations
@@ -51,6 +58,7 @@ from agents_shared import serve_isolated_instance
 from agents_shared.preview_wrapper_server import FrameKind
 from app_manifest.errors import ManifestLoadError, RegistryReadError
 from app_registration import forward_port
+from workspace_layout.agent_identity import chat_id_from_environment
 from workspace_layout.cli import context_from_environment, run_layout_cli
 
 FRAME_SUFFIX = "-sketch"
@@ -79,16 +87,25 @@ class FramedApp:
 
 @dataclass(frozen=True)
 class RecordedFrame:
-    """What an app's frame was last booted with: the note under its banner and the page it opens."""
+    """What an app's frame was last booted with: the note under its banner, the page it opens, and the chat its
+    answer buttons act on (None for a frame booted outside a chat)."""
 
     note: str
     inner_path: str
+    chat_id: str | None
 
 
 class Frames:
     """Indirection over the shared frame substrate, so tests can stand in for it."""
 
-    def up(self, app: FramedApp, note: str, inner_path: str, repo_root: Path) -> int:
+    def up(
+        self,
+        app: FramedApp,
+        note: str,
+        inner_path: str,
+        chat_id: str | None,
+        repo_root: Path,
+    ) -> int:
         return serve_isolated_instance.frame(
             frame_name(app.name),
             repo_root,
@@ -99,6 +116,7 @@ class Frames:
             kind=FrameKind.MOCK,
             note=note,
             inner_path=inner_path,
+            chat_id=chat_id,
             runner=serve_isolated_instance.Runner(),
             registry=serve_isolated_instance.Registry(),
             http=serve_isolated_instance.HttpClient(),
@@ -106,14 +124,16 @@ class Frames:
         )
 
     def recorded(self, app_name: str, repo_root: Path) -> RecordedFrame | None:
-        """The note and path the app's frame was last booted with, or None when no frame with a note is recorded."""
+        """The note, path and chat the app's frame was last booted with, or None when no frame with a note is recorded."""
         try:
             record = serve_isolated_instance.read_frame(frame_name(app_name), repo_root)
         except serve_isolated_instance.InstanceError as exc:
             raise MockFrameError(str(exc)) from exc
         if record is None or record.note is None:
             return None
-        return RecordedFrame(note=record.note, inner_path=record.inner_path)
+        return RecordedFrame(
+            note=record.note, inner_path=record.inner_path, chat_id=record.chat_id
+        )
 
     def down(self, app_name: str, repo_root: Path) -> int:
         return serve_isolated_instance.down(
@@ -216,21 +236,29 @@ def up(
     *,
     inner_path: str | None = None,
     surface: str | None = None,
+    caller_chat_id: str | None = None,
     frames: Frames,
     layout: Layout,
 ) -> int:
     """Frame the app as a mock with ``note``, then open (``surface="open"``) or reload (``"refresh"``) its window.
 
     A ``note`` or ``inner_path`` left out is the one the app's frame was last booted
-    with (the page defaults to ``/``); a first frame needs a note. Refused from a git
-    worktree, whose registry the workspace never reads.
+    with (the page defaults to ``/``); a first frame needs a note. The answer buttons
+    act on the chat the frame recorded, else on ``caller_chat_id``, so a re-frame from
+    anywhere else (a worker, a later restart) keeps them on the chat that made the
+    sketch. Refused from a git worktree, whose registry the workspace never reads.
     """
     if serve_isolated_instance.refuses_registering_from_a_worktree(
         repo_root, "mock frame", ""
     ):
         return 1
+    recorded = frames.recorded(app_name, repo_root)
+    chat_id = (
+        recorded.chat_id
+        if recorded is not None and recorded.chat_id
+        else caller_chat_id
+    )
     if note is None or inner_path is None:
-        recorded = frames.recorded(app_name, repo_root)
         if note is None:
             if recorded is None:
                 sys.stderr.write(
@@ -253,7 +281,7 @@ def up(
         return 1
     app = find_app(app_name, repo_root)
     _register(app, repo_root, FRAMED_APP_OVERRIDES)
-    if frames.up(app, note, inner_path, repo_root) != 0:
+    if frames.up(app, note, inner_path, chat_id, repo_root) != 0:
         _register(app, repo_root, None)
         return 1
     if surface is None:
@@ -290,17 +318,34 @@ def refresh(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -
     return _run_layout(layout, ["refresh", "--app", app_name])
 
 
+def close(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -> int:
+    """Close the mock window and leave the frame up, so the next round is shown with ``up --open``.
+
+    A window that is already closed (the user closed it) is not a failure.
+    """
+    if frames.recorded(app_name, repo_root) is None:
+        sys.stderr.write(f"mock frame: no mock frame is up for {app_name!r}.\n")
+        return 1
+    _close_frame_window(layout, app_name, "")
+    return 0
+
+
+def _close_frame_window(layout: Layout, app_name: str, aftermath: str) -> None:
+    """Close the mock window; a window that was not closed is noted, with ``aftermath`` after the note."""
+    if layout.run(["close", frame_name(app_name)]) != 0:
+        sys.stderr.write(
+            f"note: the {frame_name(app_name)} window was not closed (see above; most "
+            f"often none was open){aftermath}.\n"
+        )
+
+
 def down(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -> int:
     """Close the mock window, remove the frame, and make the app an ordinary app again.
 
     The frame comes down even when the app itself is gone (removed while still a mock);
     its registration is then left alone, since registering it would add it back.
     """
-    if layout.run(["close", frame_name(app_name)]) != 0:
-        sys.stderr.write(
-            f"note: the {frame_name(app_name)} window was not closed (see above; most "
-            "often none was open); the frame comes down regardless.\n"
-        )
+    _close_frame_window(layout, app_name, "; the frame comes down regardless")
     code = frames.down(app_name, repo_root)
     try:
         app = find_app(app_name, repo_root)
@@ -316,7 +361,7 @@ def down(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -> i
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Show a new app framed as a mock, or take the frame down once the app is real."
+        description="Show a new app framed as a UI sketch, or take the frame down once the user confirms it."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -356,13 +401,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--app", required=True, help="The app's registered name."
     )
 
+    close_parser = subparsers.add_parser(
+        "close",
+        help="Close the mock window while you change the sketch, leaving the frame up; "
+        "show the next round with `up --open`.",
+    )
+    close_parser.add_argument("--app", required=True, help="The app's registered name.")
+
     down_parser = subparsers.add_parser(
         "down",
         help="Close the mock window and remove the frame, leaving the app an ordinary one.",
     )
     down_parser.add_argument("--app", required=True, help="The app's registered name.")
 
-    for subparser in (up_parser, refresh_parser, down_parser):
+    for subparser in (up_parser, refresh_parser, close_parser, down_parser):
         subparser.add_argument(
             "--repo-root",
             default=".",
@@ -380,11 +432,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 repo_root,
                 inner_path=args.path,
                 surface="open" if args.open else "refresh" if args.refresh else None,
+                caller_chat_id=chat_id_from_environment(),
                 frames=Frames(),
                 layout=layout,
             )
         if args.command == "refresh":
             return refresh(args.app, repo_root, frames=Frames(), layout=layout)
+        if args.command == "close":
+            return close(args.app, repo_root, frames=Frames(), layout=layout)
         return down(args.app, repo_root, frames=Frames(), layout=layout)
     except MockFrameError as exc:
         sys.stderr.write(f"mock frame: {exc}\n")

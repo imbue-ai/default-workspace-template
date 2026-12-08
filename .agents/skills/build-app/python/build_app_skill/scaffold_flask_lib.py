@@ -56,6 +56,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Iterable
 
+from agents_shared.preview_wrapper_server import NOT_BUILT_MESSAGE_TYPE
 from app_registration import forward_port
 from onboarding_activity.markers import (
     Marker,
@@ -266,6 +267,8 @@ def _lib_runner(
     # Python literals for the generated source: the document's title is the manifest's display name.
     title_literal = repr(display_name)
     description_literal = repr(description)
+    # The message the UI sketch's frame listens for (a JS string literal).
+    not_built_literal = json.dumps(NOT_BUILT_MESSAGE_TYPE)
     return f'''"""{description}.
 
 Services run from /home/user/workspace (the repo root). Conventions:
@@ -352,7 +355,9 @@ DESCRIPTION = {description_literal}
 # the shell, reports where the page is on the handshake so the shell can reopen
 # this app's window at the same place, and installs the element context menu.
 # A page visited outside the shell runs it harmlessly: nothing arrives, and the
-# menu's Explain and Modify rows grey out.
+# menu's Explain and Modify rows grey out. While the app is a UI sketch, a control
+# marked ``data-not-built`` does nothing when used except make the sketch's frame
+# say it is not built yet.
 SHELL_PAGE_SCRIPT_BODY = """
   import {{ connectToShell }} from "/_static/app_contract.js";
   import {{ installElementContextMenu }} from "/_static/context_menu.js";
@@ -364,6 +369,12 @@ SHELL_PAGE_SCRIPT_BODY = """
     }},
   }});
   installElementContextMenu({{ connection, handshake: () => handshake }});
+  document.addEventListener("click", (event) => {{
+    if (!(event.target instanceof Element) || event.target.closest("[data-not-built]") === null) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.parent.postMessage({{ type: {not_built_literal} }}, "*");
+  }}, true);
 """
 SHELL_PAGE_SCRIPT = f'<script type="module">{{SHELL_PAGE_SCRIPT_BODY}}</script>'
 

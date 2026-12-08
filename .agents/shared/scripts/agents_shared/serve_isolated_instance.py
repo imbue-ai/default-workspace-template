@@ -43,7 +43,8 @@ The shapes:
   workspace never reads.
 - **Frame only** (``frame``, called by ``build-app``'s ``mock_frame.py``). The
   same labeled frame around a service something else already runs -- a new app's
-  live program while it is still a mock -- with a banner kind and note of its own.
+  live program while it is still a mock -- with a banner kind and note of its own,
+  and the chat a sketch's answer buttons act on.
   Nothing else is booted or registered, and ``down`` removes only the frame.
 
 The service must read its port (and, when relevant, its data dir) from the
@@ -1352,6 +1353,9 @@ class FrameRecord(NamedTuple):
     kind: FrameKind
     note: str | None
     inner_path: str
+    # The chat a sketch's answer buttons act on; None for a frame booted without one
+    # (and every frame recorded before frames had one).
+    chat_id: str | None = None
 
 
 def read_frame(name: str, repo_root: Path) -> FrameRecord | None:
@@ -1404,6 +1408,7 @@ def frame(
     kind: FrameKind,
     note: str | None = None,
     inner_path: str = "/",
+    chat_id: str | None = None,
     runner: Runner,
     registry: Registry,
     http: HttpClient,
@@ -1414,7 +1419,8 @@ def frame(
 
     The motion ``up`` makes for a preview's frame, around a service something else
     runs (a live app's own supervisord program): the wrapper is booted with ``kind``
-    and ``note`` for its banner and registered as ``frame_service_name`` under
+    and ``note`` for its banner (and ``chat_id``, the chat a sketch's answer buttons
+    act on) and registered as ``frame_service_name`` under
     ``display_name``, and the inner service's registration is left alone. Re-running
     it (a changed note, say) re-boots the wrapper on the port it had, so its
     registration -- and the origin an open window shows it at -- stays put; when
@@ -1489,6 +1495,8 @@ def frame(
     ]
     if note:
         wrapper_args += ["--note", note]
+    if chat_id:
+        wrapper_args += ["--chat-id", chat_id]
     record = FrameRecord(
         inner_service=inner_service,
         frame_service_name=frame_service_name,
@@ -1497,6 +1505,7 @@ def frame(
         kind=kind,
         note=note,
         inner_path=inner_path,
+        chat_id=chat_id,
     )
     pids: list[int] = []
     # Counted as registered from the start when re-framing a frame that had a port: its

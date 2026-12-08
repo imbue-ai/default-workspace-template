@@ -1,38 +1,41 @@
 # The mock frame
 
-While any of a new app is not real, the user sees it only inside the mock
-frame: the `<name>-sketch` app, which puts a "UI Sketch" banner around the
-app's pages and a note under the banner saying what is not real yet. While the
-frame is up, `uv run --no-sync workspace-layout list` lists `<name>-sketch` in
-the app's place, and the bare app stays out of the launcher.
+While a new app is a UI sketch, the user sees it only inside the mock frame:
+the `<name>-sketch` app, which puts a "UI Sketch" banner around the app's pages,
+a note under the banner saying what is not real yet, and the user's two
+answers as buttons. "Looks good, build it" sends that message to the chat that
+put the sketch up; "Request changes" brings that chat forward. A control marked
+`data-not-built` in the sketch makes the frame say it is not built yet. While
+the frame is up, `uv run --no-sync workspace-layout list` lists `<name>-sketch`
+in the app's place, and the bare app stays out of the launcher.
 
 ## The commands
 
 The window the user has is the frame's, so the app itself is never opened and
 never refreshed (`verify_app.py --refresh`, `workspace-layout refresh --app
 <name>`) while the frame is up. Every restart of the app registers it as an
-ordinary app again, so until the app is real, every call that restarts it ends
-with one of the first three commands below, which put the frame back.
+ordinary app again, so until the sketch is confirmed, every call that restarts
+it ends with `up` or `refresh`, which put the frame back.
 
 `MOCK_FRAME` stands for
 `uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py`.
-Chain each of those three after the restart with `&&`, in the same tool call;
-`down` alone goes before the restart, as shown under the table. The `build-app`
-skill makes the first framing.
+Chain `up` and `refresh` after the restart with `&&`, in the same tool call;
+`close` and `down` stand alone. The `build-app` skill makes the first framing.
 
 | When | Command |
 |---|---|
-| A round that changes nothing real | `MOCK_FRAME refresh --app <name>` |
-| What is real has changed | `MOCK_FRAME up --app <name> --note "<the new note>" --refresh` |
-| The frame has no window open | `MOCK_FRAME up --app <name> --open` |
-| The app is real | `MOCK_FRAME down --app <name>` |
+| Feedback arrived, before you change the sketch | `MOCK_FRAME close --app <name>` |
+| The next round is ready, or the frame has no window open | `MOCK_FRAME up --app <name> --open` |
+| What the note says has changed | `MOCK_FRAME up --app <name> --note "<the new note>" --open` |
+| The app restarted with nothing changed, its window open | `MOCK_FRAME refresh --app <name>` |
+| The user confirmed the sketch | `MOCK_FRAME down --app <name>` |
 
+- `close` closes the frame's window and leaves the frame up, with its note,
+  its page and its chat.
+- `up` without `--note` keeps the current note. The buttons answer to the chat
+  that first put the frame up, however often it is put up again, until `down`.
 - `refresh` re-frames the app with the frame's current note and reloads the
   frame's window. With no frame up, it reloads the app's own windows.
-- `up` without `--note` keeps the current note.
 - `down` closes the frame's window, removes the frame, and puts the app back in
-  the launcher as an ordinary app. Run it before the call that opens the app:
-
-  ```bash
-  uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py down --app <name> && uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "<expected-heading-or-text>" --open
-  ```
+  the launcher as an ordinary app. The app is opened again only once it is
+  real, with `verify_app.py ... --open` (`build-app` step 6).
