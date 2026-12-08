@@ -2471,14 +2471,9 @@ class AgentManager:
         """Every chat as the pages see it: one per chat, from its active agent.
 
         The agent snapshot is copied out under ``_lock``, but ``shoulder_tap_available``
-        is computed AFTER releasing it: that call descends into the harness session's
-        own queue-tracker lock, and a queue tracker's mutating methods publish back into
-        this manager (``update_queued_messages``) while still holding THEIR lock. Calling
-        into the session while still holding ``_lock`` here would let one thread hold
-        ``_lock`` and wait on the queue tracker's lock while another holds that lock and
-        waits on ``_lock`` -- a lock-order-inversion deadlock that once wedged every
-        request needing ``_lock`` (including chat creation) behind a single stuck
-        shoulder-tap check.
+        is computed AFTER releasing it, so no harness session is called under ``_lock``: a
+        queue tracker's mutating methods publish back into this manager
+        (``update_queued_messages``) while still holding THEIR lock.
         """
         with self._lock:
             listed = self._listed_chats_locked()
