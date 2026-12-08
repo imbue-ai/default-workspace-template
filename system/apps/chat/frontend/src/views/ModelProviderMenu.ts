@@ -96,6 +96,7 @@ import {
 import type { ProviderAccount, ProviderChooserIntent } from "../models/Providers";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import {
   createMenu,
@@ -216,6 +217,8 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
   // (disambiguated by `offeredLoaded`). Only consulted for a searchable picker.
   let offeredModels: Set<string> | null = null;
   let offeredLoaded = false;
+  let offeredError: string | null = null;
+  let catalogRequest = 0;
   let offeredLoading = false;
   // The FULL per-agent options for a DYNAMIC picker (codex), fetched fresh each time the picker
   // opens (D2 -- so a subscription-tier change shows up live). `null` until the first fetch (or when
@@ -242,6 +245,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
   // whether its picker is the kind whose model list is worth warming.
   let viewedChatId = "";
   let viewedPickerIsFetched = false;
+  let provisionalAccountId: string | null = null;
   let viewedIsCompact = false;
 
   /** What is scoped to a submenu: reset whenever the open submenu changes. */
@@ -306,9 +310,11 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
 
   // Recompute the offerable models for `chatId`. Called on every picker-open so a fresh
   // /login is reflected without reloading the page. A null `models` (offer everything) and
-  // a fetch failure both leave `offeredModels` null -- the picker then shows the whole
-  // catalog rather than an empty list.
+  // a successful static response leave the chooser on its catalog. A failed fetch is shown explicitly.
   async function fetchOfferedModels(chatId: string): Promise<void> {
+    const request = ++catalogRequest;
+    const accountId = provisionalAccountId;
+    offeredError = null;
     offeredLoading = true;
     offeredLoaded = false;
     offeredModels = null;
@@ -317,21 +323,29 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
     try {
       const response = await m.request<{ models: string[] | null; options?: CatalogModelOption[] | null }>({
         method: "GET",
-        url: apiUrl("/api/chats/:chatId/model-options"),
-        params: { chatId },
+        url: apiUrl(
+          accountId === null ? "/api/chats/:chatId/model-options" : "/api/accounts/:accountId/model-options",
+        ),
+        params: accountId === null ? { chatId } : { accountId },
       });
       // A DYNAMIC harness (codex) answers with the full per-agent `options`; a static/gated harness
       // answers with `models` (ids), null meaning "offer the whole catalog".
-      offeredModels = response.models == null ? null : new Set(response.models);
+      if (request !== catalogRequest) return;
+      const ids = response.models ?? response.options?.map((option) => option.id);
+      offeredModels = ids == null ? null : new Set(ids);
       dynamicOptions = response.options ?? null;
     } catch (error) {
+      if (request !== catalogRequest) return;
+      offeredError = describeRequestError(error);
       console.warn(`Failed to load offered models for chat ${chatId}`, error);
       offeredModels = null;
       dynamicOptions = null;
     } finally {
-      offeredLoading = false;
-      offeredLoaded = true;
-      m.redraw();
+      if (request === catalogRequest) {
+        offeredLoading = false;
+        offeredLoaded = true;
+        m.redraw();
+      }
     }
   }
 
@@ -871,7 +885,12 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
   function provisionalMenu(chatId: string, provisional: ProvisionalChat): m.Children {
     const account = areAccountsLoaded() ? accountForFirstSend(provisional.account_id) : null;
     if (provisional.phase === "failed" || account === null) return provisionalChip(chatId);
-    const options = (getHarnessCatalog(account.harness)?.options ?? []).filter((option) => option.in_picker);
+    const catalog = getHarnessCatalog(account.harness);
+    const options = (catalog?.options ?? []).filter((option) => option.in_picker);
+    const searchable = catalog?.picker_mode === "search";
+    viewedChatId = chatId;
+    viewedPickerIsFetched = searchable;
+    provisionalAccountId = account.id;
     const picked = options.find((option) => option.id === provisional.model_pick?.model_id) ?? null;
     const choose = (accountId: string, pick: ModelIdentity | null): void => {
       menu.close();
@@ -921,14 +940,24 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         value: picked?.label ?? "Default",
         truncateValue: "start",
         maxHeight: css.MODEL_SUBMENU_MAX_HEIGHT,
-        rows: () =>
-          options.map((option) => ({
-            kind: "action" as const,
-            key: `model-${option.id}`,
-            label: option.label,
-            trailing: option.id === picked?.id ? m.trust(icon("check", { size: 14 })) : undefined,
-            onSelect: () => choose(account.id, { model_id: option.id, effort: startingEffort(option), fast: false }),
-          })),
+        ...(searchable
+          ? {
+              content: () =>
+                modelSubmenu(options, picked, true, false, (option) =>
+                  choose(account.id, { model_id: option.id, effort: startingEffort(option), fast: false }),
+                ),
+            }
+          : {
+              rows: () =>
+                options.map((option) => ({
+                  kind: "action" as const,
+                  key: `model-${option.id}`,
+                  label: option.label,
+                  trailing: option.id === picked?.id ? m.trust(icon("check", { size: 14 })) : undefined,
+                  onSelect: () =>
+                    choose(account.id, { model_id: option.id, effort: startingEffort(option), fast: false }),
+                })),
+            }),
       },
       // An awaiting chat can start as a room instead (the multiplayer spec, section 7.3); one already being
       // created is past choosing.
@@ -952,24 +981,39 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
 
   /** The Model row's submenu: the models this account can actually use. */
   function modelSubmenu(
-    chatId: string,
     sourceOptions: readonly CatalogModelOption[],
     matched: CatalogModelOption | null,
-    currentIdentity: ModelIdentity,
-    optimistic: boolean,
     searchable: boolean,
     dynamic: boolean,
+    onPick: (option: CatalogModelOption) => void,
   ): m.Children {
+    if ((searchable || dynamic) && offeredLoaded && offeredError !== null) {
+      return m("div", { class: css.SUBMENU_EMPTY }, `Could not load models: ${offeredError}`);
+    }
     const offeredIds = searchable && offeredLoaded ? offeredModels : null;
     const all = sourceOptions
       .filter((option) => option.in_picker)
       .filter((option) => offeredIds === null || offeredIds.has(option.id));
     const query = modelQuery.trim().toLowerCase();
-    const filtered = query === "" ? all : all.filter((option) => option.label.toLowerCase().includes(query));
+    const terms = query.match(/\p{L}+|\d+(?:\.\d+)*/gu) ?? [query];
+    const matches = (value: string) => terms.every((term) => value.toLowerCase().includes(term));
+    const filtered = query === "" ? all : all.filter((option) => matches(option.label));
     const visible = filtered.slice(0, MODEL_SEARCH_CAP);
+    const regionalBedrock =
+      offeredIds !== null && offeredIds.size > 0 && [...offeredIds].every((id) => id.startsWith("amazon-bedrock/"));
+    const installed = new Set(sourceOptions.map((option) => option.id));
+    const missing =
+      regionalBedrock && query ? [...offeredIds].filter((id) => !installed.has(id) && matches(id)).slice(0, 3) : [];
     const loading = (searchable || dynamic) && (offeredLoading || !offeredLoaded);
     const hasSearchField = searchable || all.length > 8;
     return [
+      regionalBedrock
+        ? m(
+            "div",
+            { class: css.SUBMENU_EMPTY },
+            "Models in your AWS region. Your account needs permission to use each model.",
+          )
+        : null,
       // ABOVE the list: the field is where the pointer arrives and where the typing starts, and
       // it stays put while the list scrolls beneath it.
       hasSearchField
@@ -996,7 +1040,15 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         loading
           ? [loadingRow()]
           : visible.length === 0
-            ? [m("div", { class: css.SUBMENU_EMPTY }, "No models available.")]
+            ? [
+                m(
+                  "div",
+                  { class: css.SUBMENU_EMPTY },
+                  missing.length
+                    ? `Listed by AWS and missing from this version of Pi: ${missing.map((id) => id.slice("amazon-bedrock/".length)).join(", ")}.`
+                    : "No models available.",
+                ),
+              ]
             : visible.map((option) => {
                 const isCurrent = matched !== null && option.id === matched.id;
                 return m(
@@ -1006,12 +1058,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                     key: option.id,
                     class: isCurrent ? css.SUBMENU_ROW_SELECTED : css.SUBMENU_ROW,
                     onclick: () => {
-                      const next: ModelIdentity = {
-                        model_id: option.id,
-                        effort: clampEffort(option, effortInEffect(currentIdentity.effort, matched)),
-                        fast: option.supports_fast ? currentIdentity.fast : false,
-                      };
-                      setModelChoice(chatId, next, option, changedAxes(currentIdentity, next), optimistic);
+                      onPick(option);
                       // The menu stays, with the new model's effort and fast rows there to adjust.
                       closeSubmenu();
                     },
@@ -1041,6 +1088,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
 
     view(vnode) {
       const { chatId } = vnode.attrs;
+      provisionalAccountId = null;
       const isCompact = vnode.attrs.isCompact === true;
       const sourceView = vnode.attrs.sourceView ?? null;
       viewedIsCompact = isCompact;
@@ -1236,7 +1284,14 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
               if (searchable || dynamic) warmOfferedModels(chatId);
             },
             content: () =>
-              modelSubmenu(chatId, sourceOptions, matched, currentIdentity, optimistic, searchable, dynamic),
+              modelSubmenu(sourceOptions, matched, searchable, dynamic, (option) => {
+                const next: ModelIdentity = {
+                  model_id: option.id,
+                  effort: clampEffort(option, effortInEffect(currentIdentity.effort, matched)),
+                  fast: option.supports_fast ? currentIdentity.fast : false,
+                };
+                setModelChoice(chatId, next, option, changedAxes(currentIdentity, next), optimistic);
+              }),
           });
           rows.push({
             kind: "custom",

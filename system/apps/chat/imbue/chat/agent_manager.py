@@ -174,6 +174,7 @@ from imbue.chat.harnesses.registry import build_tracker
 from imbue.chat.harnesses.registry import get_catalog
 from imbue.chat.harnesses.registry import get_harness_spec
 from imbue.chat.harnesses.registry import get_model_state_path
+from imbue.chat.harnesses.registry import validate_account_model_pick
 from imbue.chat.harnesses.session import AgentHarnessSession
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session import SessionDeps
@@ -1114,6 +1115,14 @@ class _SwitchTarget(FrozenModel):
     @property
     def lane(self) -> str:
         return self.account.lane if self.account is not None else ""
+
+
+def _validate_target_pick(account: Account | None, pick: ModelPick | None) -> None:
+    if pick is None or account is None:
+        return
+    harness = harness_for(account)
+    if harness is not None:
+        validate_account_model_pick(harness, account_dir(account.id), pick.model_id, pick.effort, pick.fast)
 
 
 def _resolve_switch_target(account_id: str, kind: ChatKind) -> _SwitchTarget:
@@ -3199,6 +3208,7 @@ class AgentManager:
         account.
         """
         target = _resolve_switch_target(account_id, kind)
+        _validate_target_pick(target.account, model_pick)
         with self._lock:
             agent_state = self._movable_agent_locked(chat_id, target)
         if is_rebind_target(agent_state, target):
@@ -5388,6 +5398,9 @@ class AgentManager:
         """
         extra_labels = dict(labels or {})
         account, harness = self._creation_target(kind, account_id, model_pick)
+        previous = self.get_provisional_chat(chat_id) if chat_id and model_pick is None else None
+        saved_pick = previous.model_pick if previous is not None else None
+        _validate_target_pick(account, model_pick or saved_pick)
 
         explicit_name = explicit_chat_name(requested_name)
         if chat_id and (explicit_name or project_id or extra_labels):
@@ -5451,6 +5464,8 @@ class AgentManager:
                 launched_chat_id = provisional.chat_id
                 carried_held_sends = provisional.held_sends
                 if model_pick is None:
+                    if harness is HarnessType.PI_CODING and saved_pick != provisional.model_pick:
+                        raise AgentCreationError("The model selection changed while starting this chat. Try again.")
                     model_pick = provisional.model_pick
                 display_name = provisional.name
                 project_id = provisional.project_id
@@ -5893,7 +5908,8 @@ class AgentManager:
         ``AgentCreationError`` for an account that cannot be bound, or a chat that has an agent already.
         """
         try:
-            resolve_binding(account_id)
+            account = resolve_binding(account_id)
+            _validate_target_pick(account, model_pick)
         except (AccountError, BindingError) as e:
             raise AgentCreationError(str(e)) from e
         with self._lock:

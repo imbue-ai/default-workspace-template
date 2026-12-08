@@ -42,6 +42,7 @@ from imbue.chat.harnesses.lanes import LaneNotFoundError
 from imbue.chat.harnesses.lanes import PasteMethod
 from imbue.chat.harnesses.lanes import get_lane
 from imbue.chat.harnesses.lanes import numbered_provider
+from imbue.chat.harnesses.registry import get_harness_spec
 from imbue.chat.harnesses.registry import list_account_options
 from imbue.chat.identity import forbid_unless_owner
 from imbue.chat.models import ModelOptionsResponse
@@ -139,6 +140,7 @@ class SubmitFlowRequest(FrozenModel):
     code: str | None = Field(default=None, description="The code pasted back from the sign-in page")
     api_key: str | None = Field(default=None, description="The key pasted in")
     key_provider: str | None = Field(default=None, description="Which provider the key is for, on a lane that asks")
+    aws_region: str | None = Field(default=None, description="AWS region for an Amazon Bedrock key")
 
 
 class RelayCallbackRequest(FrozenModel):
@@ -309,8 +311,10 @@ def account_model_options(account_id: str) -> Response:
     harness = accounts.harness_for(account)
     if harness is None:
         return _error_response(f"Account {account_id} is on a lane this build does not have", status_code=404)
-    options = list_account_options(harness, accounts.account_dir(account_id))
-    return model_response(ModelOptionsResponse(models=None, options=options))
+    account_dir = accounts.account_dir(account_id)
+    ids = get_harness_spec(harness).resolver_class.list_account_model_ids(account_dir)
+    options = list_account_options(harness, account_dir) if ids is None else None
+    return model_response(ModelOptionsResponse(models=ids, options=options))
 
 
 def start_flow() -> Response:
@@ -350,7 +354,9 @@ def submit_flow(flow_id: str) -> Response:
         if submit_request.code is not None:
             status = service.submit_code(flow_id, submit_request.code.strip())
         elif submit_request.api_key is not None:
-            status = service.submit_key(flow_id, submit_request.api_key.strip(), submit_request.key_provider or None)
+            status = service.submit_key(
+                flow_id, submit_request.api_key.strip(), submit_request.key_provider or None, submit_request.aws_region
+            )
         else:
             return _error_response("expected a code or an api_key")
     except (FlowError, ClaudeAuthError) as e:

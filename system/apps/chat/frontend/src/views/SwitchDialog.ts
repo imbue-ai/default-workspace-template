@@ -267,6 +267,13 @@ function renderPicker(dialog: OpenDialog): m.Children {
   const option = chosenOption(dialog);
   const shownEfforts = option === null ? [] : option.efforts.filter((effort) => effort.in_picker);
   return m("div", { class: "switch-dialog-picker mb-4 flex flex-wrap items-center gap-2" }, [
+    dialog.options.every((entry) => entry.id.startsWith("amazon-bedrock/"))
+      ? m(
+          "p",
+          { class: "w-full text-(length:--font-size-helper) text-secondary" },
+          "Models supported by Pi in your AWS region. Invocation also requires permission for the model.",
+        )
+      : null,
     m(
       "select",
       {

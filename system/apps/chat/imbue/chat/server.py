@@ -152,6 +152,8 @@ from imbue.chat.harnesses.model import InvalidModelPickError
 from imbue.chat.harnesses.model import ModelIdentity
 from imbue.chat.harnesses.model import ModelOption
 from imbue.chat.harnesses.model import validate_model_pick
+from imbue.chat.harnesses.model import validate_offered_model_id
+from imbue.chat.harnesses.pi_coding.bedrock_catalog import BedrockCatalogError
 from imbue.chat.harnesses.registry import ComposerCompactHandling
 from imbue.chat.harnesses.registry import HARNESS_SPECS
 from imbue.chat.harnesses.registry import build_resolver
@@ -1446,14 +1448,12 @@ def _set_model_choice_endpoint(chat_id: str) -> Response:
     req = parse_request_body(SetModelChoiceRequest)
     agent_manager: AgentManager = get_state().agent_manager
     options = _agent_switch_options(agent_manager, agent_info)
+    resolver = build_resolver(agent_info)
     try:
         validate_model_pick(options, req.model_id, req.effort, req.fast)
+        validate_offered_model_id(resolver.list_bound_model_ids(), req.model_id)
     except InvalidModelPickError as e:
         return error_response(str(e), 400)
-
-    # The live read is harness-neutral (shared reader), so the resolver -- which owns only
-    # the switch/offer side -- is built inline from agent_info rather than cached.
-    resolver = build_resolver(agent_info)
 
     identity = ModelIdentity(model_id=req.model_id, effort=req.effort, fast=req.fast)
     result = resolver.switch(
@@ -3653,6 +3653,8 @@ def create_application(state: ChatAppState) -> Flask:
     state.agent_manager.set_handoff_capabilities(_build_handoff_capabilities(state))
     application.register_error_handler(Exception, handle_unhandled_exception)
     application.register_error_handler(ChatAppError, answer_chat_app_error)
+    application.register_error_handler(InvalidModelPickError, lambda error: error_response(str(error), 400))
+    application.register_error_handler(BedrockCatalogError, lambda error: error_response(str(error), 503))
     sock = build_sock(application)
 
     application.add_url_rule("/", view_func=_root_document, methods=["GET"])

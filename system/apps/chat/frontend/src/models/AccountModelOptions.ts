@@ -7,9 +7,7 @@
  * ``/model-options``: a static harness offers its catalog, a dynamic one (codex) the models the
  * account's own codex answers with, asked of the account rather than of one of its agents -- so an
  * account no agent has ever run on has a set too, and an account is never described by another
- * account's models, which its subscription may not match. Unlike the per-chat twin,
- * this route names no model ids of its own -- the agent the pick is for is not on the account yet, so
- * it has no set that could narrow the catalog.
+ * account's models, which its subscription may not match. A Bedrock token account supplies regional model IDs to match against Pi’s installed catalog.
  */
 
 import m from "mithril";
@@ -20,6 +18,7 @@ import { accountForAgent } from "./Providers";
 
 interface AccountModelOptionsResponse {
   options?: CatalogModelOption[] | null;
+  models?: string[] | null;
 }
 
 /** The pickable options for an agent on ``accountId``, in catalog order; empty when nothing is known. */
@@ -33,5 +32,6 @@ export async function fetchAccountModelOptions(accountId: string): Promise<Catal
   });
   const options = response.options ?? null;
   if (options !== null) return options.filter((option) => option.in_picker);
-  return (catalog?.options ?? []).filter((option) => option.in_picker);
+  const ids = response.models == null ? null : new Set(response.models);
+  return (catalog?.options ?? []).filter((option) => option.in_picker && (ids === null || ids.has(option.id)));
 }
