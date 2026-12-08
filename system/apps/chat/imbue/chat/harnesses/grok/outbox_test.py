@@ -55,14 +55,19 @@ def test_a_message_is_held_while_mngr_does_not_report_grok_free(tmp_path: Path, 
     assert [entry["is_sending"] for entry in agent.published[-1]] == [False]
 
 
-def test_a_turn_mngr_marks_while_it_still_reports_waiting_holds_the_message(tmp_path: Path) -> None:
+@pytest.mark.parametrize("reported_state", ["WAITING", "RUNNING_BACKGROUND"])
+def test_a_turn_mngr_marks_while_it_still_reports_no_turn_holds_the_message(
+    tmp_path: Path, reported_state: str
+) -> None:
     """mngr's ``active`` marker flips before its reported state does."""
     agent = _agent(tmp_path)
     agent.start_turn()
-    agent.lifecycle_state = "WAITING"
+    agent.lifecycle_state = reported_state
 
     agent.outbox().send_or_hold("later", True)
+    agent.outbox().flush_automatically()
 
+    assert agent.outbox().is_turn_running()
     assert agent.typed == []
     assert agent.queued() == ["later"]
 

@@ -25,6 +25,7 @@ from typing import Final
 from loguru import logger
 
 from imbue.chat.activity_state import ACTIVE_MARKER_FILENAME
+from imbue.chat.activity_state import BACKGROUND_LIFECYCLE_STATE
 from imbue.chat.activity_state import UNKNOWN_LIFECYCLE_STATE
 from imbue.chat.activity_state import is_lifecycle_dead
 from imbue.chat.activity_state import resolve_is_turn_in_flight
@@ -177,7 +178,7 @@ class GrokOutbox:
 
     def is_turn_running(self) -> bool:
         lifecycle_state = self._lifecycle_state()
-        return lifecycle_state is not None and resolve_is_turn_in_flight(lifecycle_state, self.is_run_marker_present())
+        return lifecycle_state is not None and self._is_turn_in_flight(lifecycle_state)
 
     def is_free(self) -> bool:
         """Whether mngr reports grok alive with no turn running; an untracked or unobservable agent is not."""
@@ -186,7 +187,15 @@ class GrokOutbox:
             lifecycle_state is not None
             and lifecycle_state != UNKNOWN_LIFECYCLE_STATE
             and not is_lifecycle_dead(lifecycle_state)
-            and not resolve_is_turn_in_flight(lifecycle_state, self.is_run_marker_present())
+            and not self._is_turn_in_flight(lifecycle_state)
+        )
+
+    def _is_turn_in_flight(self, lifecycle_state: str) -> bool:
+        """``resolve_is_turn_in_flight``, also trusting the marker under RUNNING_BACKGROUND, which mngr reports only
+        while the marker is absent."""
+        is_marker_present = self.is_run_marker_present()
+        return resolve_is_turn_in_flight(lifecycle_state, is_marker_present) or (
+            is_marker_present and lifecycle_state == BACKGROUND_LIFECYCLE_STATE
         )
 
     def _lifecycle_state(self) -> str | None:
