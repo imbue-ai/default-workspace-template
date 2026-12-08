@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import sqlite3
+import threading
 from datetime import datetime
 from datetime import timezone
 from pathlib import Path
@@ -18,6 +19,7 @@ from pathlib import Path
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.harnesses.antigravity.account_binding import get_agent_agy_home
 from imbue.chat.harnesses.antigravity.model_list import AGY_MODEL_LIST_FILENAME
+from imbue.chat.harnesses.antigravity.model_list import AgyModelListError
 from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 
 _CAPTURE_TIME = datetime(2026, 12, 8, tzinfo=timezone.utc)
@@ -183,3 +185,29 @@ def write_agy_model_list(home_dir: Path, snapshot: AgyModelListSnapshot) -> None
 def write_agent_model_list(agent_info: AgentInfo, snapshot: AgyModelListSnapshot) -> None:
     """Leave ``snapshot`` as the last fetch kept for the agent's agy home."""
     write_agy_model_list(get_agent_agy_home(agent_info.agent_state_dir), snapshot)
+
+
+class ScriptedAgyFetch:
+    """A fetch for ``AgyModelList.build`` that answers ``answers`` in turn, repeating the last one.
+
+    An answer that is an ``AgyModelListError`` is raised. ``homes`` records each home asked for and
+    ``called`` is set on each call. Built ``is_held``, each call waits for ``release`` before it
+    answers, so a test can act while a fetch is running.
+    """
+
+    def __init__(self, *answers: AgyModelListSnapshot | AgyModelListError, is_held: bool = False) -> None:
+        self.homes: list[Path] = []
+        self.called = threading.Event()
+        self.release = threading.Event()
+        if not is_held:
+            self.release.set()
+        self._answers = list(answers)
+
+    def __call__(self, home_dir: Path) -> AgyModelListSnapshot:
+        self.homes.append(home_dir)
+        self.called.set()
+        assert self.release.wait(timeout=10)
+        answer = self._answers.pop(0) if len(self._answers) > 1 else self._answers[0]
+        if isinstance(answer, AgyModelListError):
+            raise answer
+        return answer

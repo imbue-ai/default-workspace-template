@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import threading
 from datetime import datetime
 from datetime import timezone
 from pathlib import Path
@@ -18,6 +17,7 @@ from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 from imbue.chat.harnesses.antigravity.model_list import agy_model_list_to_options
 from imbue.chat.harnesses.antigravity.model_list import fetch_agy_model_list
 from imbue.chat.harnesses.antigravity.model_list import parse_agy_models_output
+from imbue.chat.harnesses.antigravity.testing import ScriptedAgyFetch
 from imbue.chat.harnesses.antigravity.testing import load_captured_model_list
 from imbue.chat.harnesses.antigravity.testing import write_agy_model_list
 from imbue.chat.harnesses.model import ModelIdentity
@@ -129,32 +129,13 @@ def test_the_effort_report_decides_whether_levels_are_one_model(
     ] == expected
 
 
-def _model_list_fetching(
-    home_dir: Path, *snapshots: AgyModelListSnapshot | AgyModelListError
-) -> tuple[AgyModelList, list[Path], threading.Event]:
-    """A model list whose fetches answer ``snapshots`` in turn, each waiting for the returned event."""
-    calls: list[Path] = []
-    release = threading.Event()
-    answers = list(snapshots)
-
-    def fetch(home: Path) -> AgyModelListSnapshot:
-        calls.append(home)
-        assert release.wait(timeout=10)
-        answer = answers.pop(0)
-        if isinstance(answer, AgyModelListError):
-            raise answer
-        return answer
-
-    return AgyModelList.build(home_dir, fetch), calls, release
-
-
 def test_a_first_picker_open_waits_for_the_first_fetch(tmp_path: Path) -> None:
     captured = load_captured_model_list("starter_plan")
-    model_list, calls, release = _model_list_fetching(tmp_path, captured)
-    release.set()
+    fetch = ScriptedAgyFetch(captured)
+    model_list = AgyModelList.build(tmp_path, fetch)
 
     assert model_list.offer() == agy_model_list_to_options(captured)
-    assert calls == [tmp_path]
+    assert fetch.homes == [tmp_path]
     assert model_list.has_fetched()
 
 
@@ -163,13 +144,14 @@ def test_a_later_picker_open_shows_the_kept_list_at_once_and_refreshes_it_behind
     kept = _snapshot(_MIXED_MODELS_OUTPUT, {})
     fresh = load_captured_model_list("starter_plan")
     write_agy_model_list(tmp_path, kept)
-    model_list, calls, release = _model_list_fetching(tmp_path, fresh)
+    fetch = ScriptedAgyFetch(fresh, is_held=True)
+    model_list = AgyModelList.build(tmp_path, fetch)
 
     assert model_list.offer() == agy_model_list_to_options(kept)
 
-    release.set()
+    fetch.release.set()
     model_list.request_refresh().join(timeout=10)
-    assert calls == [tmp_path]
+    assert fetch.homes == [tmp_path]
     assert model_list.options() == agy_model_list_to_options(fresh)
 
 
@@ -177,29 +159,29 @@ def test_a_picker_reopened_within_a_minute_of_a_fetch_starts_no_other(tmp_path: 
     captured = load_captured_model_list("starter_plan")
     just_fetched = captured.model_copy_update(to_update(captured.field_ref().fetched_at, datetime.now(timezone.utc)))
     write_agy_model_list(tmp_path, just_fetched)
-    model_list, calls, release = _model_list_fetching(tmp_path)
-    release.set()
+    fetch = ScriptedAgyFetch()
+    model_list = AgyModelList.build(tmp_path, fetch)
 
     assert model_list.offer() == agy_model_list_to_options(just_fetched)
-    assert calls == []
+    assert fetch.homes == []
 
 
 def test_one_fetch_runs_at_a_time_for_a_home(tmp_path: Path) -> None:
-    model_list, calls, release = _model_list_fetching(tmp_path, load_captured_model_list("starter_plan"))
+    fetch = ScriptedAgyFetch(load_captured_model_list("starter_plan"), is_held=True)
+    model_list = AgyModelList.build(tmp_path, fetch)
     first = model_list.request_refresh()
     second = model_list.request_refresh()
-    release.set()
+    fetch.release.set()
     first.join(timeout=10)
 
     assert second is first
-    assert calls == [tmp_path]
+    assert fetch.homes == [tmp_path]
 
 
 def test_a_failed_fetch_keeps_the_previous_list(tmp_path: Path) -> None:
     kept = load_captured_model_list("starter_plan")
     write_agy_model_list(tmp_path, kept)
-    model_list, _, release = _model_list_fetching(tmp_path, AgyModelListError("agy models exited 1"))
-    release.set()
+    model_list = AgyModelList.build(tmp_path, ScriptedAgyFetch(AgyModelListError("agy models exited 1")))
 
     model_list.request_refresh().join(timeout=10)
 

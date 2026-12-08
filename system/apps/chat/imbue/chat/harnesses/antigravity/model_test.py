@@ -1,7 +1,6 @@
 """Unit tests for antigravity's model resolver and the session's live option set."""
 
 import json
-import threading
 from pathlib import Path
 from typing import NoReturn
 
@@ -13,12 +12,12 @@ from imbue.chat.harnesses.antigravity.model import ANTIGRAVITY_CATALOG
 from imbue.chat.harnesses.antigravity.model import AntigravityModelResolver
 from imbue.chat.harnesses.antigravity.model import model_command
 from imbue.chat.harnesses.antigravity.model_list import AgyModelList
-from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 from imbue.chat.harnesses.antigravity.model_list import agy_model_list_to_options
 from imbue.chat.harnesses.antigravity.queue_tracker import OUTBOX_FILENAME
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
 from imbue.chat.harnesses.antigravity.queue_tracker import get_tracker
 from imbue.chat.harnesses.antigravity.session import AntigravityHarnessSession
+from imbue.chat.harnesses.antigravity.testing import ScriptedAgyFetch
 from imbue.chat.harnesses.antigravity.testing import build_agent_info
 from imbue.chat.harnesses.antigravity.testing import load_captured_model_list
 from imbue.chat.harnesses.antigravity.testing import refuse_to_type
@@ -57,21 +56,7 @@ def _held_command(agent_info: AgentInfo) -> str | None:
     return tracker.model_command()
 
 
-class _CountingFetch:
-    """A fetch that answers one snapshot, counting its calls and signalling each one."""
-
-    def __init__(self, snapshot: AgyModelListSnapshot) -> None:
-        self.snapshot = snapshot
-        self.calls = 0
-        self.called = threading.Event()
-
-    def __call__(self, home_dir: Path) -> AgyModelListSnapshot:
-        self.calls += 1
-        self.called.set()
-        return self.snapshot
-
-
-def _agent_model_list(agent_info: AgentInfo, fetch: _CountingFetch) -> AgyModelList:
+def _agent_model_list(agent_info: AgentInfo, fetch: ScriptedAgyFetch) -> AgyModelList:
     return AgyModelList.build(get_agent_agy_home(agent_info.agent_state_dir), fetch)
 
 
@@ -101,7 +86,7 @@ def test_the_picker_offers_what_the_agents_own_agy_lists(tmp_path: Path) -> None
     """The picker's entries are the agent's account's, fetched through its agy home -- nothing written down here."""
     agent_info = _agent_info(tmp_path)
     captured = load_captured_model_list("starter_plan")
-    fetch = _CountingFetch(captured)
+    fetch = ScriptedAgyFetch(captured)
 
     offered = AntigravityModelResolver.build(agent_info, _agent_model_list(agent_info, fetch)).list_offered_options()
 
@@ -111,7 +96,7 @@ def test_the_picker_offers_what_the_agents_own_agy_lists(tmp_path: Path) -> None
 def test_an_account_is_asked_through_its_own_folder(tmp_path: Path) -> None:
     """The switch dialog asks about an account no agent runs on yet: its folder is the HOME agy is run as."""
     captured = load_captured_model_list("starter_plan")
-    fetch = _CountingFetch(captured)
+    fetch = ScriptedAgyFetch(captured)
     asked: list[Path] = []
 
     def model_list_for_home(home_dir: Path) -> AgyModelList:
@@ -160,12 +145,12 @@ def test_a_listed_model_matches_without_a_fetch(tmp_path: Path) -> None:
     captured = load_captured_model_list("starter_plan")
     write_agent_model_list(agent_info, captured)
     _record_model_state(agent_info, {"model": "Gemini 4 Hydrogen", "effort": "medium"})
-    fetch = _CountingFetch(captured)
+    fetch = ScriptedAgyFetch(captured)
 
     options = _session(agent_info, _agent_model_list(agent_info, fetch)).switch_options()
 
     assert options == agy_model_list_to_options(captured)
-    assert fetch.calls == 0
+    assert len(fetch.homes) == 0
 
 
 def test_an_unlisted_live_model_is_rendered_and_fetched_for_once(tmp_path: Path) -> None:
@@ -176,7 +161,7 @@ def test_an_unlisted_live_model_is_rendered_and_fetched_for_once(tmp_path: Path)
     captured = load_captured_model_list("starter_plan")
     write_agent_model_list(agent_info, captured)
     _record_model_state(agent_info, {"model": "Gemini 4 Neon", "effort": "medium"})
-    fetch = _CountingFetch(captured)
+    fetch = ScriptedAgyFetch(captured)
     session = _session(agent_info, _agent_model_list(agent_info, fetch))
 
     options = session.switch_options()
@@ -190,7 +175,7 @@ def test_an_unlisted_live_model_is_rendered_and_fetched_for_once(tmp_path: Path)
         ["medium"],
         False,
     )
-    assert fetch.calls == 1
+    assert len(fetch.homes) == 1
 
 
 def test_a_carried_pick_of_an_unlisted_model_types_nothing(tmp_path: Path) -> None:
@@ -202,7 +187,7 @@ def test_a_carried_pick_of_an_unlisted_model_types_nothing(tmp_path: Path) -> No
     write_agent_model_list(agent_info, captured)
     _record_model_state(agent_info, {"model": "Gemini 4 Neon", "effort": "medium"})
     validate_model_pick(
-        _session(agent_info, _agent_model_list(agent_info, _CountingFetch(captured))).switch_options(),
+        _session(agent_info, _agent_model_list(agent_info, ScriptedAgyFetch(captured))).switch_options(),
         "Gemini 4 Neon",
         "medium",
         fast=False,
@@ -218,17 +203,17 @@ def test_a_carried_pick_of_an_unlisted_model_types_nothing(tmp_path: Path) -> No
 
 def test_an_agent_coming_up_fetches_its_list_once_its_agy_home_exists(tmp_path: Path) -> None:
     agent_info = _agent_info(tmp_path)
-    fetch = _CountingFetch(load_captured_model_list("starter_plan"))
+    fetch = ScriptedAgyFetch(load_captured_model_list("starter_plan"))
     session = _session(agent_info, _agent_model_list(agent_info, fetch))
 
     session.ensure_live()
-    assert fetch.calls == 0
+    assert len(fetch.homes) == 0
 
     get_agent_agy_home(agent_info.agent_state_dir).mkdir(parents=True)
     session.ensure_live()
     assert fetch.called.wait(timeout=10)
     session.ensure_live()
-    assert fetch.calls == 1
+    assert len(fetch.homes) == 1
 
 
 def test_an_agent_coming_up_with_a_kept_list_leaves_it_to_the_picker(tmp_path: Path) -> None:
@@ -236,8 +221,8 @@ def test_an_agent_coming_up_with_a_kept_list_leaves_it_to_the_picker(tmp_path: P
     agent_info = _agent_info(tmp_path)
     captured = load_captured_model_list("starter_plan")
     write_agent_model_list(agent_info, captured)
-    fetch = _CountingFetch(captured)
+    fetch = ScriptedAgyFetch(captured)
 
     _session(agent_info, _agent_model_list(agent_info, fetch)).ensure_live()
 
-    assert fetch.calls == 0
+    assert len(fetch.homes) == 0
