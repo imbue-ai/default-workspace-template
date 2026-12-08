@@ -6,6 +6,66 @@ For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
 ## 2026-12-07
 
+### .agents
+
+- A new reference, `.agents/shared/references/phone-layout.md`, says what a phone page needs and why, from measurements in Android Chrome, Android Firefox and iOS Safari: a full-height root sized with `100svh` (Chrome resolves `100vh`, and `100dvh`/`100lvh` in an installed app, 56 px taller than the screen, leaving the bottom of the page off screen), the viewport tag with `viewport-fit=cover` and `interactive-widget=resizes-content`, native pull-to-refresh left on, `user-select: none` on long-press targets with their menu opened from a hold timer (iOS Safari never fires `contextmenu` on a long press), the insets of an installed full-screen app, and what the workspace's own browser cannot show with the static checks that stand in for it.
+
+- The harden pass's phone checks (`type-app.md`, "On a phone") check the root's height unit, the viewport tag's safe-area and keyboard parts, and long-press targets and how their menu opens, and point at that reference.
+
+- A scaffolded app's page carries a viewport tag (`width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content`), which it had none of, so it lays out at a phone's width and stays above the soft keyboard.
+
+- A scaffolded app installs to a phone's home screen. Its runner serves a web app manifest at `/manifest.webmanifest` and PNG icons at 192 and 512, plain and maskable, rendered from the app's `icon.svg` with `resvg-py`. The app opens standalone, with the phone's status bar and navigation bar visible and painted in the page's colour; `DISPLAY_MODE = "fullscreen"` hides them, and `THEME_COLOR` sets their colour. Every page links the manifest with `crossorigin="use-credentials"`, so it installs through a shared workspace's link too, and the starter page pads its body by the safe-area insets.
+
+- The app-code reference, the scaffold-output reference and the phone-layout reference ("Installed apps: standalone or fullscreen") say what the scaffold serves, when to choose fullscreen, and how each browser lays out either mode.
+
+### system
+
+- The repo-root `phone_context` test fixture is a mobile context (`is_mobile=True`), so Chromium honours a page's viewport tag in it as a phone does.
+
+- The shared stylesheet (`system/libs/workspace_ui/src/base.css`) sizes the page body with `100svh` in place of `100vh`. On an Android phone Chrome resolves `100vh` 56 px taller than the screen, in a regular tab and in an app installed to the home screen, so every app built on it lost the bottom of its page below the screen edge; `100svh` is the screen's own height.
+
+grok 2.x agents are held to the workspace's tool-call policies. `.grok/hooks/policy.json` runs `system/scripts/agent_grok_policy_guards.py` before each grok tool call: it hands every call to the scripts claude runs, in claude's order, a shell call as claude's `Bash` (backgrounded when `block_until_ms` is under 1000) and any other tool under grok's name. A refusal exits 2 with the guard's reason as JSON, an allowed shell call gets the OOM-band and git-identity prefix, and the step nudge and the open-steps reminder ride `additionalContext`. A truncated shell call is refused; a guard that fails lets the call through and is logged to `grok_policy_guards.log` in the agent's state dir. On `Stop`, grok runs the stop nudge.
+
+The secret-file guard refuses grok's `read_file`, `search_replace`, `write` and `grep` under `data/.secrets/`, and the step nudge skips grok's read-only tools.
+
+### system/apps/chat
+
+The chat page and the chat root fill the screen's height with `100svh` in place of `100vh`, which Android Chrome resolves 56 px taller than the screen, so on an Android phone the composer ends at the bottom of the screen instead of below it.
+
+A message sent to an older chat whose agent had stopped now says "Waking up Opus 5.5 on Anthropic…" on the status row, from the moment it is sent until the agent has started, instead of "Connecting to…", so the wait reads as the agent coming back rather than a connection that should already be there. A send waiting on an agent that is already starting (a new chat) still says "Connecting to…". The chat snapshot carries the new `active_agent.is_waking_up` flag for this.
+
+The tool-call policy docs cover grok 2.x. `tool-call-policies.md` names grok's file tools under P9, and `tool-call-policies-state-of-things.md` adds grok's column (P7 live on the first tool call of a turn, P9 partial until the grok agent type's `Read(**/.secrets/**)` deny rule is set), its delivery channels (grok clips a refusal's reason near 258 characters), how its dispatcher attaches, and its known bypasses.
+
+### system/apps/files
+
+The Files app's pages fill the screen's height with `100svh`, so on an Android phone their last row and scrollbar end at the bottom of the screen instead of 56 px below it.
+
+### system/apps/getting_started
+
+The Getting Started page fills the screen's height with `100svh`, so on an Android phone its bottom ends at the screen's edge instead of 56 px below it.
+
+### system/apps/onboarding_checklist
+
+The onboarding checklist fills the screen's height with `100svh`, so on an Android phone its bottom ends at the screen's edge instead of 56 px below it.
+
+### system/apps/routines
+
+The Routines page fills the screen's height with `100svh`, so on an Android phone its last row and scrollbar end at the bottom of the screen instead of 56 px below it.
+
+### system/apps/style_guide
+
+The Style Guide page fills the screen's height with `100svh` (`h-svh`), the unit the design system now uses for a full-height page.
+
+### system/apps/system_interface
+
+The desktop, its phone layout and the theme gallery fill the screen's height with `100svh` (`h-svh`) in place of `100dvh`, which Android Chrome resolves 56 px taller than the screen when the workspace is installed to the home screen. The phone layout still fits itself to the visual viewport once it loads; this is the height it starts at.
+
+### system/apps/terminal
+
+The terminal page fills the screen's height with `100svh` in place of `100dvh`, which Android Chrome resolves 56 px taller than the screen in an app installed to the home screen, putting the terminal's last rows and the phone key strip below the screen's edge.
+
+## 2026-12-07
+
 ### system
 
 A Codex chat agent that stops to ask the user something because a skill told it to gives the reason in the user's terms. It does not name, link or quote the skill file behind the stop, which Codex's own instructions otherwise have it do.
