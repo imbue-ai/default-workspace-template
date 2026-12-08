@@ -63,6 +63,7 @@ from app_manifest.records import load_all_records
 from app_manifest.records import load_record
 from app_manifest.records import record_path
 from app_manifest.records import write_record
+from app_manifest.scope import describe_record_reference_problem
 from github_sync.app_sync import pushed_state_path
 from share_grants.grants import GrantsError
 from share_grants.grants import load_grants
@@ -358,7 +359,8 @@ def check(repo_root: Path) -> tuple[str, ...]:
     A derived file that differs from what the generator writes, an app whose manifest cannot be read, a port
     recorded twice or recorded although something without a record holds it (an app that fixes it in its
     manifest, a program file that is no recorded app's and registers it), an app whose recorded ports are not
-    the ones its manifest declares, and an app that collides with something else in the workspace are each a
+    the ones its manifest declares, an app that collides with something else in the workspace, and a reference
+    a record lists that breaks a rule a reference is held to (a path that no longer exists, say) are each a
     problem.
     """
     problems: list[str] = []
@@ -382,6 +384,14 @@ def check(repo_root: Path) -> tuple[str, ...]:
         problems.extend(
             f"{record.name}: {problem}"
             for problem in find_collisions(repo_root, record.package, manifest, frozenset())
+        )
+        problems.extend(
+            f"{record.name}: {problem}"
+            for problem in (
+                describe_record_reference_problem(repo_root, record.package, reference)
+                for reference in record.references
+            )
+            if problem is not None
         )
         declared_ports = sorted(declared.name for declared in manifest.ports)
         if sorted(record.ports) != declared_ports:

@@ -41,6 +41,7 @@ What else in the workspace uses the app is listed in its record too, under `[[re
 A change to the app then reaches them, since the footprint of the app includes them.
 `app-install reference add <name> <path> [--note <text>]` lists a path and `app-install reference remove <name> <path>` takes one out; each writes the record and commits that one file under the installer's own author (`reference_added`, `reference_removed`, with the record's `references` as they are now).
 A reference is a literal path that exists, outside every app's directory, reached through no symlink, and not under `system/vendor/` or `data/`; one that breaks a rule, and one the record already lists, is `refused` with the reason in `detail`.
+`app-install check` reports a reference a record lists that breaks one of those rules, such as a path that no longer exists.
 
 `app-install list` prints every record with two more facts about the app:
 
@@ -102,8 +103,8 @@ What it could not do outside the tree, such as reaching a supervisord that is no
 
 `app-install migrate <package>` turns an app that has a manifest and a hand-written program file, and keeps its routines elsewhere in the workspace, into a user app.
 
-- Every path the manifest's `[[references]]` names is listed in the record's `references`. A skill among them stays where it is: an app comes to carry a skill only when it is published.
 - A routine whose `app` is this app moves into the app's `routines/`.
+- Every other path the manifest's `[[references]]` names is listed in the record's `references`; one naming a routine that moves into the app is dropped, since the app's directory now holds it. A skill among them stays where it is: an app comes to carry a skill only when it is published.
 - The manifest loses `[[references]]` and `[wiring]`, and its `[scope] exclude` globs become relative to the app's directory.
 - The record keeps the port the app already runs on, and the program file is replaced by the generated one.
 

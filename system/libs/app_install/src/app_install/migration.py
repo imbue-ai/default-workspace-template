@@ -229,9 +229,6 @@ def plan_migration(repo_root: Path, package: str, is_bound: Callable[[int], bool
         )
     problems.extend(_program_file_problems(repo_root, record, manifest))
 
-    references = tuple(
-        RecordReference(path=str(reference.path), note=str(reference.note or "")) for reference in manifest.references
-    )
     moves: list[tuple[str, str]] = []
     for routine in _routine_files_of(repo_root, name):
         target = f"{app_relative}/{APP_ROUTINES_DIRNAME}/{routine.name}"
@@ -239,6 +236,14 @@ def plan_migration(repo_root: Path, package: str, is_bound: Callable[[int], bool
             problems.append(f"{target} already exists, so the routine {routine.stem} cannot move into the app")
             continue
         moves.append((routine.relative_to(repo_root).as_posix(), target))
+    # A routine that moves into the app is inside its footprint from then on, where no reference may point.
+    moved_sources = frozenset(source for source, _ in moves)
+    references: list[RecordReference] = []
+    for reference in manifest.references:
+        if str(reference.path) in moved_sources:
+            notes.append(f"the reference {str(reference.path)!r} is dropped: the routine moves into the app")
+            continue
+        references.append(RecordReference(path=str(reference.path), note=str(reference.note or "")))
 
     scope_exclude: list[str] = []
     for glob in (str(glob) for glob in manifest.scope.exclude):
@@ -252,7 +257,7 @@ def plan_migration(repo_root: Path, package: str, is_bound: Callable[[int], bool
         port=port,
         ports=ports,
         moves=tuple(moves),
-        references=references,
+        references=tuple(references),
         scope_exclude=tuple(scope_exclude),
         notes=tuple(notes),
         problems=tuple(problems),

@@ -132,6 +132,29 @@ def test_converting_an_app_moves_its_routines_into_its_directory_and_records_its
     assert check(tmp_path) == ()
 
 
+def test_a_reference_to_a_routine_the_conversion_moves_into_the_app_is_not_carried_into_the_record(
+    tmp_path: Path,
+) -> None:
+    package = _write_old_layout_app(tmp_path)
+    manifest = tmp_path / "system" / "apps" / package / "app.toml"
+    manifest.write_text(
+        manifest.read_text()
+        + '\n[[references]]\npath = "system/routines/notes-nightly.toml"\nnote = "Tidies the notes every night"\n'
+    )
+
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+
+    assert (outcome.is_converted, outcome.problems) == (True, ())
+    assert "system/routines/notes-nightly.toml" not in [
+        reference.path for reference in load_record(tmp_path, "notes").references
+    ]
+    assert (
+        "the reference 'system/routines/notes-nightly.toml' is dropped: the routine moves into the app"
+        in outcome.plan.notes
+    )
+    assert check(tmp_path) == ()
+
+
 def test_a_dry_run_says_what_would_happen_and_changes_nothing(tmp_path: Path) -> None:
     package = _write_old_layout_app(tmp_path)
     before = _tree(tmp_path)

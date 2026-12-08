@@ -30,6 +30,7 @@ from app_manifest.errors import AppRecordNotFoundError
 from app_manifest.errors import ManifestLoadError
 from app_manifest.records import AppOrigin
 from app_manifest.records import AppRecord
+from app_manifest.records import RecordReference
 from app_manifest.records import load_record
 from app_manifest.records import record_path
 from app_manifest.records import write_record
@@ -542,6 +543,22 @@ def test_a_record_whose_directory_is_gone_is_a_problem_check_names(tmp_path: Pat
     write_record(tmp_path, AppRecord(name="notes", package="notes", port=8084, origin=AppOrigin.LOCAL))
 
     assert check(tmp_path) == ("notes: no app at system/apps/notes",)
+
+
+def test_a_reference_the_record_lists_that_no_longer_exists_is_a_problem_check_names(tmp_path: Path) -> None:
+    package = write_user_app(tmp_path, "notes")
+    write_workspace_file(tmp_path, "docs/notes.md", "# Notes format\n")
+    add_app(tmp_path, package, None, never_bound)
+    record = load_record(tmp_path, "notes")
+    listed = (RecordReference(path="docs/notes.md", note="Describes the notes format"),)
+    write_record(tmp_path, record.model_copy_update(to_update(record.field_ref().references, listed)))
+    assert check(tmp_path) == ()
+
+    (tmp_path / "docs" / "notes.md").unlink()
+    problems = check(tmp_path)
+
+    assert len(problems) == 1
+    assert problems[0].startswith("notes: reference 'docs/notes.md' does not exist")
 
 
 def test_the_command_says_what_it_did_in_one_json_line_and_exits_non_zero_when_refused(tmp_path: Path) -> None:
