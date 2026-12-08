@@ -28,8 +28,8 @@ Standing instructions, for the whole pass:
   lead with a `type: gate`, `name: question` report, whatever the operation.
   An open decision is rarely a reason to: decide, and report the choice
   (`.agents/shared/references/worker-reporting.md` says when to ask instead).
-- **Nobody approves the finished work.** A pass ends with `done`, which the
-  lead applies; its report is how the user learns what changed.
+- **No gate of yours asks for approval of the finished work.** A pass ends
+  with `done`; its report is how the user learns what changed.
 - **After a compaction, re-read** the references Step 2's tables select for
   your pass before you go on. This file keeps only the routing.
 
