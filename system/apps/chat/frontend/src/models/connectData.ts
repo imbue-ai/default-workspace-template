@@ -17,7 +17,6 @@ export interface ConnectDataCapabilities {
 
 let said: ConnectDataCapabilities = { opensConnections: false, opensLocalFiles: false };
 
-/** The chrome said what it opens: in the shell's handshake, and again whenever it says what it can do. */
 export function noteConnectDataCapabilities(capabilities: ConnectDataCapabilities): void {
   said = { opensConnections: capabilities.opensConnections, opensLocalFiles: capabilities.opensLocalFiles };
 }

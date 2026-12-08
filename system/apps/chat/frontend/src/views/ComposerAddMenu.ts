@@ -30,7 +30,7 @@ const CARD_CLASS = `${MENU_CLASS} -ml-[7px]`;
 
 const MENU_MIN_WIDTH_PX = 180;
 
-/** Lit while its menu is up, like the model chip beside it. */
+/** Lit while its menu is up. */
 const OPEN_CLASS = "aria-expanded:bg-fill-hover aria-expanded:text-primary";
 
 type RowEnd = "first" | "last";
