@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime
 from datetime import timezone
 from pathlib import Path
@@ -313,3 +314,15 @@ def test_the_onboarding_skill_and_the_tree_agree_on_the_replies_offered_under_th
     for label in (SHOW_IDEAS_LABEL, MORE_IDEAS_LABEL, SOMETHING_ELSE_LABEL):
         assert f"`{label}`" in skill
     assert (_REPO_ROOT / FIRST_RUN_SKILL_PATH).with_name("references").joinpath("app-ideas.md").is_file()
+
+
+def test_every_page_of_examples_the_app_ideas_link_is_there() -> None:
+    """A category of ideas may link a page of examples in place of its ideas, and the skill has the agent read it
+    before choosing ideas: every page the ideas link, taken from the ideas' own folder, is a file there."""
+    app_ideas = (_REPO_ROOT / FIRST_RUN_SKILL_PATH).with_name("references") / "app-ideas.md"
+
+    linked_pages = re.findall(r"\]\(([^)]+\.md)\)", app_ideas.read_text())
+
+    assert linked_pages
+    for linked_page in linked_pages:
+        assert (app_ideas.parent / linked_page).is_file(), linked_page
