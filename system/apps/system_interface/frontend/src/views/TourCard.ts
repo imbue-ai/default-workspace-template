@@ -6,8 +6,9 @@
  * and the card's words, its bullets, a picture or a link when the card has one, and a footer with Exit walkthrough,
  * Go back, and Next (Done on the last card). Where it sits comes from ``model/tourPlacement``: beside the shell's
  * own target when the card has one (to the launcher field's right, clear of the onboarding checklist above it),
- * popped out of the avatar otherwise, and under the Imbue Studio chrome for a card about one of its controls. Targets move (a window opens, the avatar is dragged), so the card measures again
- * on every redraw, on resize, and on a short interval.
+ * popped out of the avatar otherwise, and under the Imbue Studio chrome for a card about one of its controls.
+ * Targets move (a window opens, the avatar is dragged), so the card measures again on every redraw, on resize, and
+ * on a short interval.
  * Markers the tests use: ``data-tour-card``, ``data-tour-badge``, ``data-tour-paused``, ``data-tour-coach``,
  * ``data-tour-exit``, ``data-tour-back``, ``data-tour-next``, ``data-tour-link``.
  */
