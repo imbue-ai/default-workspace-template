@@ -125,21 +125,21 @@ The chat app keeps one folder per signed-in provider account under
 `<home>/.minds/accounts/`, plus an `index.json` naming them and the default for
 new chats. A chat's sign-in lives in its account's folder, and so do a claude
 chat's transcripts, so a recreated chat needs the same folder here; the
-binding below points at it. When this workspace has no accounts yet (no
-`index.json`, or one listing none), bring the whole directory over as it is,
-index included, so the old workspace's default account carries across:
+binding below points at it. Bring over the folders this workspace lacks; when
+it has no `index.json` yet, the old one's comes too, and with it the old
+workspace's default account:
 
 ```bash
 rsync -a --ignore-existing -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
     "<user>@<host>:<home>/.minds/accounts/" "$HOME/.minds/accounts/"
 ```
 
-When accounts already exist here (a sign-in made while setting up the
-migration, say), the same command brings over only the folders this workspace
-lacks and leaves the index alone. Each folder it brought then needs its row,
-taken from the old workspace's own index: an account folder the chat app has
-no row for is listed nowhere, and the chat app's next start removes it as an
-abandoned sign-in, with the session files of every chat bound to it.
+Then, whatever was here before, give every folder it brought its row, taken
+from the old workspace's own index. An index already here (a sign-in made
+while setting up the migration, say, even one since removed) is left as it was,
+and an account folder the chat app has no row for is listed nowhere: the chat
+app's next start removes it as an abandoned sign-in, with the session files of
+every chat bound to it. A folder that already has its row is left alone.
 
 ```bash
 rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
