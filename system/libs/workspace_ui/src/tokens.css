@@ -136,7 +136,7 @@
   --color-surface-selected: var(--color-primary-3); /* a toggled-on button */
   --color-surface-primary-bold: var(--color-key-primary); /* main actions: the user's colour, exactly */
   --color-surface-accent: var(--color-accent-3); /* your chat bubble (a step lighter than the statuses') */
-  --color-surface-accent-bold: var(--color-accent-9); /* the send button */
+  --color-surface-accent-bold: var(--color-accent-9); /* the accent's solid, under content-inverse */
   --color-surface-success: var(--color-success-4);
   --color-surface-success-bold: var(--color-success-9);
   --color-surface-warning: var(--color-warning-4);

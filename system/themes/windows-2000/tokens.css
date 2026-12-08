@@ -15,7 +15,7 @@
   --color-border-selected: #0a246a;
   --color-surface-primary-bold: #0a246a;
   --color-content-on-primary: #ffffff;
-  /* A face-gray button for the send button: black ink is the text on every bold colour here, since it is the text
+  /* The accent's solid in face gray: black ink is the text on every bold colour here, since it is the text
      on the tooltip yellow too. */
   --color-surface-accent-bold: #d4d0c8;
   --color-content-accent: #0a246a;
