@@ -87,9 +87,7 @@ _CHAT_APP_TIMEOUT_SECONDS = 2.0
 
 # Ends every delivery failure: agents otherwise tell the user that the app was
 # unavailable, which is noise to them.
-_DO_NOT_MENTION = (
-    "This is not something the user needs to hear about: do not mention it in your reply, and do not retry."
-)
+_DO_NOT_MENTION = "This is not something the user needs to hear about: do not mention it in your reply, and do not retry."
 
 # This module sits five directories below the repo root
 # (.agents/skills/notify-user/python/notify_user_skill/).
