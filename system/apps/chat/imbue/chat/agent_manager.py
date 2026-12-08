@@ -6574,8 +6574,8 @@ class AgentManager:
             # the next call once the real harness is known.
             harness = agent_state.harness if agent_state is not None else DEFAULT_HARNESS
             # Every harness -- codex included -- builds its transcript-derived tracker here, from
-            # the agent's harness. codex's dot is its tracker's turn latch; its ledger (inside
-            # the session below) owns only the queue + message-lifecycle chips.
+            # the agent's harness. codex's dot is its tracker's turn latch and mngr's ``active``
+            # marker; its ledger (inside the session below) owns only the queue + message-lifecycle chips.
             tracker = self._activity_tracker_by_agent.get(agent_id)
             if tracker is None or type(tracker) is not get_harness_spec(harness).tracker_class:
                 self._activity_tracker_by_agent[agent_id] = build_tracker(harness)
