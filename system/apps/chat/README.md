@@ -694,7 +694,7 @@ included. A chat launched as a room is not sent it: a room has no agent to act
 on one.
 
 A new workspace's first chat opens on the chat app's own words, `FIRST_RUN_WELCOME`
-(the agent introducing itself, what Studio is for, and "**How do you want to start?**"). Opening it owes the
+(the agent introducing itself, then "**How do you want to start?**"). Opening it owes the
 workspace's owner the provider page (`first_run.py`), and writes the chat's start suggestions
 (below), "Describe what you want to make", "Get ideas for what to make" and "See what Studio can
 do", under the last seeded turn, with the step its first conversation stands at (the tree,

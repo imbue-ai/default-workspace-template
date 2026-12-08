@@ -224,11 +224,9 @@ def test_what_an_earlier_app_wrote_into_the_first_run_mark_is_not_carried_to_the
 
 
 def test_the_first_run_welcome_is_the_agents_introduction_ending_on_how_to_start() -> None:
-    assert [turn.role for turn in FIRST_RUN_WELCOME] == [SeedRole.ASSISTANT] * 4
+    assert [turn.role for turn in FIRST_RUN_WELCOME] == [SeedRole.ASSISTANT] * 2
     assert [turn.text for turn in FIRST_RUN_WELCOME] == [
-        "Hi, I'm your Studio agent. I'll be with you from here on.",
-        "You can chat with me any time by clicking my avatar on the desktop.",
-        "With Studio you can:\n\n- Build apps\n- Run agents\n- Automate workflows\n- Consolidate your data",
+        "Hi, I'm your Studio agent.",
         "**How do you want to start?**",
     ]
 
@@ -238,7 +236,7 @@ def test_the_start_suggestions_follow_the_welcomes_last_turn_and_recommend_none(
     suggestions = first_run_start_suggestions(_CHAT_ID, FIRST_RUN_WELCOME)
 
     assert suggestions.source is SuggestionSource.FIXED
-    assert suggestions.after_event_id == seed_event_id(_CHAT_ID, 3)
+    assert suggestions.after_event_id == seed_event_id(_CHAT_ID, 1)
     assert suggestions.after_event_id == seed_events(_CHAT_ID, FIRST_RUN_WELCOME, _CREATED_AT)[-1]["event_id"]
     assert [(each.suggestion_id, each.label, each.is_recommended) for each in suggestions.suggestions] == [
         ("start-describe", "Describe what you want to make", False),
