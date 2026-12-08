@@ -1,10 +1,9 @@
 """Tests for the vendored-skill writer and check: the committed copy of the Imbue Studio skill is
 written from, and must equal, the skill's directory at the pinned mngr commit, read through an
-injected reader so no test touches GitHub."""
+injected reader or from a repository on disk, so no test touches GitHub."""
 
 from __future__ import annotations
 
-import json
 import subprocess
 from pathlib import Path
 
@@ -161,75 +160,81 @@ def test_the_check_reads_the_pin_from_pyproject(tmp_path: Path) -> None:
     assert [(pin.git_url, pin.rev) for pin in seen] == [(_INTERNAL_REPO, _INTERNAL_SHA)]
 
 
-def test_the_github_reader_walks_the_skill_s_directories_at_the_pinned_commit() -> None:
-    pin = GitPin(git_url=_PUBLIC_REPO, rev=_PUBLIC_SHA)
-    source = vendor_mngr_skill.SKILL_SOURCE_DIR
-    api = f"https://api.github.com/repos/imbue-ai/mngr/contents/{source}"
-    raw = f"https://raw.githubusercontent.com/imbue-ai/mngr/{_PUBLIC_SHA}/{source}"
-    pages = {
-        f"{api}?ref={_PUBLIC_SHA}": json.dumps(
-            [
-                {"type": "file", "path": f"{source}/SKILL.md"},
-                {"type": "dir", "path": f"{source}/references"},
-            ]
-        ),
-        f"{api}/references?ref={_PUBLIC_SHA}": json.dumps(
-            [{"type": "file", "path": f"{source}/references/create.md"}]
-        ),
-        f"{raw}/SKILL.md": _SKILL["SKILL.md"],
-        f"{raw}/references/create.md": _SKILL["references/create.md"],
-    }
+def test_the_pinned_repo_reader_fetches_the_skill_as_the_pinned_commit_has_it(
+    tmp_path: Path,
+) -> None:
+    pinned_repo, sha = _mngr_checkout_with_skill(tmp_path / "mngr", _SKILL)
+    _git(pinned_repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+    _git(pinned_repo, "config", "uploadpack.allowFilter", "true")
+    (pinned_repo / vendor_mngr_skill.SKILL_SOURCE_DIR / "SKILL.md").write_text(
+        "edited since\n"
+    )
+    _git(
+        pinned_repo,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-qam",
+        "a later edit",
+    )
 
-    files = vendor_mngr_skill.read_skill_from_github(
-        pin, lambda url, token, what: pages[url]
+    files = vendor_mngr_skill.read_skill_from_pinned_repo(
+        GitPin(git_url=str(pinned_repo), rev=sha)
     )
 
     assert files == _SKILL
 
 
-def test_a_listing_github_did_not_answer_with_names_the_directory_and_commit() -> None:
-    pin = GitPin(git_url=_PUBLIC_REPO, rev=_PUBLIC_SHA)
+def test_the_pinned_repo_reader_names_the_repo_and_commit_it_cannot_fetch(
+    tmp_path: Path,
+) -> None:
+    pinned_repo, _ = _mngr_checkout_with_skill(tmp_path / "mngr", _SKILL)
+    pin = GitPin(git_url=str(pinned_repo), rev=_PUBLIC_SHA)
 
     with pytest.raises(vendor_mngr_skill.VendoredSkillError) as error:
-        vendor_mngr_skill.read_skill_from_github(
-            pin, lambda url, token, what: '{"message": "Not Found"}'
-        )
+        vendor_mngr_skill.read_skill_from_pinned_repo(pin)
 
-    assert f"{vendor_mngr_skill.SKILL_SOURCE_DIR} at {_PUBLIC_SHA[:12]}" in str(
-        error.value
-    )
+    assert f"at {_PUBLIC_SHA[:12]} from {pinned_repo}" in str(error.value)
 
 
-def test_only_a_private_pin_s_files_are_fetched_with_its_credential(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv(vendor_mngr_skill.INTERNAL_GIT_TOKEN_ENV_VAR, "private-token")
-    monkeypatch.setenv(vendor_mngr_skill.PUBLIC_TOKEN_ENV_VAR, "public-token")
-    source = vendor_mngr_skill.SKILL_SOURCE_DIR
-    tokens_by_host: dict[str, set[str]] = {}
-
-    def fetch(url: str, token: str, what: str) -> str:
-        tokens_by_host.setdefault(url.split("/")[2], set()).add(token)
-        if url.startswith("https://api.github.com/"):
-            return json.dumps([{"type": "file", "path": f"{source}/SKILL.md"}])
-        return "the skill\n"
-
-    vendor_mngr_skill.read_skill_from_github(
-        GitPin(git_url=_INTERNAL_REPO, rev=_INTERNAL_SHA), fetch
-    )
-    assert tokens_by_host == {
-        "api.github.com": {"private-token"},
-        "raw.githubusercontent.com": {"private-token"},
+def test_a_private_pin_s_credential_reaches_git_as_a_url_rewrite_after_the_caller_s_own() -> (
+    None
+):
+    environ = {
+        vendor_mngr_skill.INTERNAL_GIT_TOKEN_ENV_VAR: "the-token",
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "user.name",
+        "GIT_CONFIG_VALUE_0": "someone",
     }
 
-    tokens_by_host.clear()
-    vendor_mngr_skill.read_skill_from_github(
-        GitPin(git_url=_PUBLIC_REPO, rev=_PUBLIC_SHA), fetch
+    env = vendor_mngr_skill.git_auth_env(
+        GitPin(git_url=_INTERNAL_REPO, rev=_INTERNAL_SHA), environ
     )
-    assert tokens_by_host == {
-        "api.github.com": {"public-token"},
-        "raw.githubusercontent.com": {""},
-    }
+
+    assert env["GIT_CONFIG_COUNT"] == "2"
+    assert env["GIT_CONFIG_KEY_0"] == "user.name"
+    assert (
+        env["GIT_CONFIG_KEY_1"]
+        == "url.https://x-access-token:the-token@github.com/imbue-ai/mngr-internal.insteadOf"
+    )
+    assert env["GIT_CONFIG_VALUE_1"] == _INTERNAL_REPO
+
+
+def test_a_public_pin_sends_git_no_credential() -> None:
+    environ = {vendor_mngr_skill.INTERNAL_GIT_TOKEN_ENV_VAR: "the-token"}
+
+    env = vendor_mngr_skill.git_auth_env(
+        GitPin(git_url=_PUBLIC_REPO, rev=_PUBLIC_SHA), environ
+    )
+
+    assert "GIT_CONFIG_COUNT" not in env
+    assert not any(
+        "the-token" in value
+        for key, value in env.items()
+        if key != vendor_mngr_skill.INTERNAL_GIT_TOKEN_ENV_VAR
+    )
 
 
 def test_a_private_pin_without_a_token_asks_for_a_local_checkout(
@@ -239,7 +244,7 @@ def test_a_private_pin_without_a_token_asks_for_a_local_checkout(
     pin = GitPin(git_url=_INTERNAL_REPO, rev=_INTERNAL_SHA)
 
     with pytest.raises(vendor_mngr_skill.VendoredSkillError, match="--mngr-repo"):
-        vendor_mngr_skill.read_skill_from_github(pin)
+        vendor_mngr_skill.read_skill_from_pinned_repo(pin)
 
 
 def test_the_checkout_reader_reads_the_skill_s_files_at_the_commit(

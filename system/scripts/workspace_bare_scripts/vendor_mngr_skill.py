@@ -9,25 +9,21 @@ run by the mngr repo's ``scripts/bump_dwt_mngr_pin.py`` right after every pin mo
 its one checker, run by CI's ``pin-is-public`` job.
 
     vendor_mngr_skill.py --write --mngr-repo <checkout> --rev <commit>   # copy the skill at COMMIT
-    vendor_mngr_skill.py --check                                          # compare against the pinned commit on GitHub
+    vendor_mngr_skill.py --check                                          # compare against the pinned commit, fetched from the pinned repo
     vendor_mngr_skill.py --check --mngr-repo <checkout>                   # compare against a local checkout instead
 
 ``--write`` takes the commit explicitly because the pin may name a public export the
 local checkout does not hold; ``--check`` reads the pin from ``pyproject.toml``. A private
 pin is fetched with the ``MNGR_INTERNAL_GIT_TOKEN`` credential when the environment holds
-one; without it, pass ``--mngr-repo``. A public pin's directory listing is fetched with
-``GITHUB_TOKEN`` when the environment holds one, since GitHub lists a directory for few
-callers without a token; its files are fetched without one.
+one; without it, pass ``--mngr-repo``.
 """
 
 import argparse
-import json
 import os
 import subprocess
 import sys
-import urllib.error
-import urllib.request
-from collections.abc import Callable
+import tempfile
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from workspace_bare_scripts.list_mngr_plugins import (
@@ -40,113 +36,50 @@ from workspace_bare_scripts.list_mngr_plugins import (
 SKILL_SOURCE_DIR = "apps/minds/skills_plugin/skills/imbue-studio"
 SKILL_VENDORED_DIR = ".agents/skills/imbue-studio"
 INTERNAL_GIT_TOKEN_ENV_VAR = "MNGR_INTERNAL_GIT_TOKEN"
-PUBLIC_TOKEN_ENV_VAR = "GITHUB_TOKEN"
-_FETCH_TIMEOUT_SECONDS = 60
-_GIT_TIMEOUT_SECONDS = 60
+_GIT_TIMEOUT_SECONDS = 120
 
 # Reads the skill at one commit of the pinned repo, as each file's text by its path inside the
 # skill's directory; injectable so the comparison is testable offline.
 SkillReader = Callable[[GitPin], dict[str, str]]
-# Fetches the text at a URL, sending a credential when given one; the third argument says
-# what is being fetched, for the error.
-Fetch = Callable[[str, str, str], str]
 
 
 class VendoredSkillError(Exception):
     """The vendored skill could not be read, written, or does not match the pin."""
 
 
-def raw_file_url(pin: GitPin, name: str) -> str:
-    """The GitHub raw URL of one of the skill's files at the pinned commit."""
-    return f"{pin.git_url.replace('https://github.com/', 'https://raw.githubusercontent.com/')}/{pin.rev}/{SKILL_SOURCE_DIR}/{name}"
-
-
-def listing_url(pin: GitPin, directory: str) -> str:
-    """The GitHub API URL that lists one directory of the pinned repo at the pinned commit."""
-    return f"{pin.git_url.replace('https://github.com/', 'https://api.github.com/repos/')}/contents/{directory}?ref={pin.rev}"
-
-
-def _github_token(pin: GitPin) -> str:
-    """The credential to send GitHub for ``pin``; a private pin without one cannot be fetched."""
-    if not pin.is_internal:
-        return os.environ.get(PUBLIC_TOKEN_ENV_VAR, "")
-    token = os.environ.get(INTERNAL_GIT_TOKEN_ENV_VAR, "")
-    if not token:
+def _git(
+    repo: Path, pin: GitPin, *args: str, env: Mapping[str, str] | None = None
+) -> str:
+    try:
+        return subprocess.run(
+            ["git", "-C", str(repo), *args],
+            check=True,
+            capture_output=True,
+            encoding="utf-8",
+            timeout=_GIT_TIMEOUT_SECONDS,
+            env=env,
+        ).stdout
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        detail = (getattr(exc, "stderr", None) or str(exc)).strip()
         raise VendoredSkillError(
-            f"the pin names the private repo and {INTERNAL_GIT_TOKEN_ENV_VAR} is unset; "
-            "pass --mngr-repo <checkout> to compare locally"
-        )
-    return token
-
-
-def _fetch(url: str, token: str, what: str) -> str:
-    request = urllib.request.Request(url)
-    if token:
-        request.add_header("Authorization", f"Bearer {token}")
-    try:
-        with urllib.request.urlopen(
-            request, timeout=_FETCH_TIMEOUT_SECONDS
-        ) as response:
-            return response.read().decode("utf-8")
-    except urllib.error.URLError as exc:
-        raise VendoredSkillError(f"could not fetch {what}: {exc}") from exc
-
-
-def _github_file_paths(
-    pin: GitPin, token: str, directory: str, fetch: Fetch
-) -> list[str]:
-    """Every file under ``directory`` at the pinned commit, by its path in the repo."""
-    what = f"the listing of {directory} at {pin.rev[:12]}"
-    try:
-        entries = json.loads(fetch(listing_url(pin, directory), token, what))
-        paths: list[str] = []
-        for entry in entries:
-            if entry["type"] == "dir":
-                paths.extend(_github_file_paths(pin, token, entry["path"], fetch))
-            else:
-                paths.append(entry["path"])
-    except (ValueError, KeyError, TypeError) as exc:
-        raise VendoredSkillError(f"could not read {what}: {exc!r}") from exc
-    return paths
-
-
-def read_skill_from_github(pin: GitPin, fetch: Fetch = _fetch) -> dict[str, str]:
-    """Fetch the skill's files at the pinned commit; a private pin needs the token in the environment."""
-    token = _github_token(pin)
-    names = [
-        path.removeprefix(f"{SKILL_SOURCE_DIR}/")
-        for path in _github_file_paths(pin, token, SKILL_SOURCE_DIR, fetch)
-    ]
-    return {
-        name: fetch(
-            raw_file_url(pin, name),
-            token if pin.is_internal else "",
-            f"{SKILL_SOURCE_DIR}/{name} at {pin.rev[:12]}",
-        )
-        for name in names
-    }
+            f"could not read {SKILL_SOURCE_DIR} at {pin.rev[:12]} from {pin.git_url if env is not None else repo}: {detail}"
+        ) from exc
 
 
 def checkout_skill_reader(mngr_repo: Path) -> SkillReader:
     """A reader that takes the skill from a local mngr checkout at the pinned commit."""
 
-    def git(pin: GitPin, *args: str) -> str:
-        try:
-            return subprocess.run(
-                ["git", "-C", str(mngr_repo), *args],
-                check=True,
-                capture_output=True,
-                encoding="utf-8",
-                timeout=_GIT_TIMEOUT_SECONDS,
-            ).stdout
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-            raise VendoredSkillError(
-                f"could not read {SKILL_SOURCE_DIR} at {pin.rev[:12]} from {mngr_repo}: {exc}"
-            ) from exc
-
     def read(pin: GitPin) -> dict[str, str]:
-        listing = git(
-            pin, "ls-tree", "-r", "-z", "--name-only", pin.rev, "--", SKILL_SOURCE_DIR
+        listing = _git(
+            mngr_repo,
+            pin,
+            "ls-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            pin.rev,
+            "--",
+            SKILL_SOURCE_DIR,
         )
         paths = [path for path in listing.split("\0") if path]
         if not paths:
@@ -154,13 +87,60 @@ def checkout_skill_reader(mngr_repo: Path) -> SkillReader:
                 f"{SKILL_SOURCE_DIR} holds no file at {pin.rev[:12]} in {mngr_repo}"
             )
         return {
-            path.removeprefix(f"{SKILL_SOURCE_DIR}/"): git(
-                pin, "show", f"{pin.rev}:{path}"
+            path.removeprefix(f"{SKILL_SOURCE_DIR}/"): _git(
+                mngr_repo, pin, "show", f"{pin.rev}:{path}"
             )
             for path in paths
         }
 
     return read
+
+
+def git_auth_env(pin: GitPin, environ: Mapping[str, str]) -> dict[str, str]:
+    """The environment for a git that fetches from ``pin``'s repo.
+
+    A private pin's credential rides a URL rewrite carried by environment variables, as
+    ``_mngr_git_auth.sh`` carries it for a build, so no config file is written.
+    """
+    env = dict(environ)
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    if not pin.is_internal:
+        return env
+    token = environ.get(INTERNAL_GIT_TOKEN_ENV_VAR, "")
+    if not token:
+        raise VendoredSkillError(
+            f"the pin names the private repo and {INTERNAL_GIT_TOKEN_ENV_VAR} is unset; "
+            "pass --mngr-repo <checkout> to compare locally"
+        )
+    index = int(env.get("GIT_CONFIG_COUNT", "0"))
+    authenticated_url = pin.git_url.replace(
+        "https://", f"https://x-access-token:{token}@"
+    )
+    env[f"GIT_CONFIG_KEY_{index}"] = f"url.{authenticated_url}.insteadOf"
+    env[f"GIT_CONFIG_VALUE_{index}"] = pin.git_url
+    env["GIT_CONFIG_COUNT"] = str(index + 1)
+    return env
+
+
+def read_skill_from_pinned_repo(pin: GitPin) -> dict[str, str]:
+    """Fetch the skill at the pinned commit from the pinned repo; a private pin needs the token in the environment.
+
+    The fetch is the sparse, blob-filtered one ``fetch_mngr_assets.sh`` makes, so only the
+    skill's own files are downloaded.
+    """
+    env = git_auth_env(pin, os.environ)
+    with tempfile.TemporaryDirectory() as source_tree:
+        repo = Path(source_tree)
+        for args in (
+            ("init", "-q"),
+            ("remote", "add", "origin", pin.git_url),
+            ("sparse-checkout", "set", "--no-cone", SKILL_SOURCE_DIR),
+            ("fetch", "-q", "--depth=1", "--filter=blob:none", "origin", pin.rev),
+            # The blob filter leaves the skill's files to be fetched at checkout.
+            ("checkout", "-q", "FETCH_HEAD"),
+        ):
+            _git(repo, pin, *args, env=env)
+        return checkout_skill_reader(repo)(pin)
 
 
 def read_vendored_skill(root: Path) -> dict[str, str]:
@@ -230,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--mngr-repo",
-        help="a local mngr checkout to read the skill from: required with --write; with --check, compared against instead of GitHub",
+        help="a local mngr checkout to read the skill from: required with --write; with --check, compared against instead of the pinned repo",
     )
     parser.add_argument(
         "--rev", help="the mngr commit to copy the skill from (required with --write)"
@@ -257,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
             read_skill = (
                 checkout_skill_reader(Path(args.mngr_repo).resolve())
                 if args.mngr_repo
-                else read_skill_from_github
+                else read_skill_from_pinned_repo
             )
             check_vendored_skill(root, read_skill)
             print(f"{SKILL_VENDORED_DIR} matches the pinned mngr commit")
