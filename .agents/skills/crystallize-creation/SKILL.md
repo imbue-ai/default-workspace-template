@@ -243,8 +243,7 @@ crystallize pass:
   `.agents/shared/references/lead-proxy/milestones.md` and merge provisionally
   as it says, after the checks before a merge (below). Provisional go-live is
   the minimum that makes the creation usable: **skill** → it is on disk at
-  `.agents/skills/$NAME/` and invocable; **app** → refresh the window. Step 6
-  still runs only on `done`.
+  `.agents/skills/$NAME/` and invocable; **app** → refresh the window.
 - Terminal statuses: `done` (Step 6); `stuck` (read
   `.agents/shared/references/lead-proxy/worker-failure.md` and follow its
   failure flow, which stops the worker).
@@ -253,12 +252,13 @@ Before any merge from the worker's branch, a milestone's or the one on `done`,
 read `.agents/shared/references/harden-contention.md` ("Before merge: lease,
 freshness, conflicts") and run its checks, with one exception. A skill that is
 not on your branch yet (`.agents/skills/$NAME/` does not exist, which is every
-merge before the first that brings it) has no freshness check to run:
-`pass-scope` refuses a creation that does not exist, and nothing on your
-branch could have moved under it. Skip that check for such a merge. Once the
-directory exists on your branch (an earlier milestone brought it, or another
-chat made a skill of that name), run it like any other. The lease wait and
-never resolving a conflicted merge yourself hold for every merge.
+merge before the first that brings it) has no freshness check to run, since
+`pass-scope` refuses a creation that does not exist: skip it for such a merge.
+Once the directory exists on your branch (an earlier milestone brought it, or
+another chat made a skill of that name), run it like any other. The lease wait
+and never resolving a conflicted merge yourself hold for every merge. Then
+check the report's `Retention:` line (`harden-lead.md`, "Before a merge: a new
+retention limit").
 
 ## Step 6: Go live and tell the user
 

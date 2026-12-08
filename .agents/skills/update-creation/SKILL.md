@@ -259,7 +259,9 @@ A pass the careful flow dispatched for a critical app does not take this step
    any foreground editing lease on an app or service in the pass, confirm the
    branch is still fresh, and never resolve a conflicted merge yourself. A
    stale or conflicted pass goes back to its worker to catch up to your
-   `HEAD`, and its next `done` comes back through these same checks.
+   `HEAD`, and its next `done` comes back through these same checks. Then
+   check the report's `Retention:` line (`harden-lead.md`, "Before a merge: a
+   new retention limit").
 2. Read `.agents/shared/references/lead-proxy.md` ("Terminal status: act and
    stop polling"), then merge `mngr/update-$SLUG` and destroy the worker
    (`create_worker.py destroy --name update-$SLUG`) as it says for `done`.

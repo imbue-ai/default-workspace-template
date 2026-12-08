@@ -466,10 +466,10 @@ Paths are in this repository. Every edited skill must pass
 - **`.agents/shared/references/harden-lead.md`**
   - "Polling and proxying": reword the reason the poll must stay armed (a
     question or the finished result would otherwise never arrive).
-  - "Merge, then go live by type": before any merge from the worker's branch,
-    a milestone's included, if `Retention:` names a limit, check the live
-    store; if applying would remove records that exist now, ask the user
-    first.
+  - New section "Before a merge: a new retention limit": before any merge
+    from the worker's branch, a milestone's included, if `Retention:` names a
+    limit, check the live store; if applying would remove records that exist
+    now, ask the user first.
   - New section "Telling the user what changed": the one-line note after the
     go-live, with the rules for what it names and when it offers to put
     things back.
@@ -486,14 +486,16 @@ Paths are in this repository. Every edited skill must pass
   - The line that sends a `final-creation` gate to the user.
 - **`.agents/skills/crystallize-creation/SKILL.md`**
   - Standing instructions and Step 5: the gates a skill pass emits.
+  - Step 5's checks before a merge, a milestone's or the one on `done`, end
+    with the `Retention:` line, read as `harden-lead.md` says.
   - Step 3's task template: "Success criteria" says the lead approved the
     outline, and no longer mentions a final approval.
   - Step 6: the one-line note.
   - Step 1 (ask before crystallizing a finished turn): unchanged.
 - **`.agents/skills/update-creation/SKILL.md`** and
   **`.agents/skills/heal-creation/SKILL.md`**
-  - The gate lists, the task templates' success criteria, and the go-live
-    step's note.
+  - The gate lists, the task templates' success criteria, the `Retention:`
+    line after the checks before the merge, and the go-live step's note.
 
 ### The New Tab starter
 

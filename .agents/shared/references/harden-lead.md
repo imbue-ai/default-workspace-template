@@ -18,6 +18,7 @@ per creation, the checks before a merge, catching a stale pass up) and
 - The task file
 - Launching the worker
 - Polling and proxying
+- Before a merge: a new retention limit
 - Merge, then go live by type
 - Telling the user what changed
 - Putting an applied pass back
@@ -159,14 +160,17 @@ to a harden lead:
   `.agents/shared/references/harden-lead/final-creation-gate.md` before you
   handle it.
 
-## Merge, then go live by type
+## Before a merge: a new retention limit
 
-**Before any merge from the worker's branch, a milestone's included, read the
-report's `Retention:` line.** If it names a limit, look at that store as it is
-now. When applying the limit would remove records the store holds, ask the
+Before any merge from the worker's branch, a milestone's included, after the
+checks in `harden-contention.md` ("Before merge: lease, freshness,
+conflicts"), read the report's `Retention:` line. If it names a limit, look at
+that store as it is now. When applying the limit would remove records the store holds, ask the
 user first, in one line saying what would go, and merge only on their yes. On
 a no, send the worker their answer with `create_worker.py reply` and re-arm
 the poll: it changes the limit and reports again.
+
+## Merge, then go live by type
 
 Merge the worker's branch and destroy the worker as `lead-proxy.md` says for
 `done` ("Terminal status: act and stop polling"), which also has the
