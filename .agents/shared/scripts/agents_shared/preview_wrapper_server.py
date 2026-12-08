@@ -445,10 +445,10 @@ def make_handler(
     answers_chat_id = chat_id if kind is FrameKind.MOCK else None
 
     class _WrapperHandler(BaseHTTPRequestHandler):
-        # ``do_GET`` and ``do_POST`` are the method names ``http.server`` dispatches to;
-        # only the wrapper root is ever fetched here, since the inner iframe is loaded by
-        # the browser directly from the inner service's own origin and never reaches
-        # this server.
+        # ``do_GET`` and ``do_POST`` are the method names ``http.server`` dispatches to.
+        # A GET is only ever for the wrapper root, since the inner iframe is loaded by the
+        # browser directly from the inner service's own origin and never reaches this
+        # server; a POST is only ever the sketch's "build it" answer.
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             if length:
