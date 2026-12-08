@@ -24,9 +24,27 @@ def test_register_migrated_accounts_indexes_the_brought_folders_so_the_chat_app_
     source_index = {
         "version": 2,
         "accounts": [
-            {"id": brought_id, "lane": "anthropic", "seq": 1, "display": "Anthropic", "name": ""},
-            {"id": "e4b436d5926445bba3099c1662d6b5e4", "lane": "codex", "seq": 1, "display": "OpenAI", "name": ""},
-            {"id": own_id, "lane": "anthropic", "seq": 1, "display": "Anthropic", "name": ""},
+            {
+                "id": brought_id,
+                "lane": "anthropic",
+                "seq": 1,
+                "display": "Anthropic",
+                "name": "",
+            },
+            {
+                "id": "e4b436d5926445bba3099c1662d6b5e4",
+                "lane": "codex",
+                "seq": 1,
+                "display": "OpenAI",
+                "name": "",
+            },
+            {
+                "id": own_id,
+                "lane": "anthropic",
+                "seq": 1,
+                "display": "Anthropic",
+                "name": "",
+            },
         ],
         "mru": brought_id,
         "default_account": brought_id,

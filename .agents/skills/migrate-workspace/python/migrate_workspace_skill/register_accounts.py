@@ -34,7 +34,9 @@ class AccountRegistration(NamedTuple):
     source_default: str
 
 
-def register_migrated_accounts(source_index_text: str, home: Path | None = None) -> AccountRegistration:
+def register_migrated_accounts(
+    source_index_text: str, home: Path | None = None
+) -> AccountRegistration:
     """Give each account folder the copy brought over its row in this workspace's account index.
 
     The rows come from the old workspace's own ``index.json``, so each keeps its lane, provider and
@@ -68,10 +70,14 @@ def register_migrated_accounts(source_index_text: str, home: Path | None = None)
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--source-index", required=True, help="A copy of the old workspace's own <home>/.minds/accounts/index.json."
+        "--source-index",
+        required=True,
+        help="A copy of the old workspace's own <home>/.minds/accounts/index.json.",
     )
     args = parser.parse_args(argv)
-    registration = register_migrated_accounts(Path(args.source_index).read_text(encoding="utf-8"))
+    registration = register_migrated_accounts(
+        Path(args.source_index).read_text(encoding="utf-8")
+    )
     print(json.dumps(registration._asdict(), indent=2))
     return 0
 

@@ -659,7 +659,9 @@ class AgentRecord(NamedTuple):
     work_dir: str
 
 
-def parse_agent_record(raw: str, is_preserved: bool, fallback_name: str) -> AgentRecord | None:
+def parse_agent_record(
+    raw: str, is_preserved: bool, fallback_name: str
+) -> AgentRecord | None:
     """Parse a live agent's ``data.json``, or a deleted one's preservation manifest or legacy ``data.json``.
 
     ``None`` for a record that is not JSON or not an object. A manifest names
@@ -1541,7 +1543,9 @@ def _cmd_list_agents(args: argparse.Namespace) -> int:
         for entry in entries:
             read_targets.append(f"{host_dir}/{parent}/{entry}/{AGENT_RECORD_NAME}")
             if parent == "preserved":
-                read_targets.append(f"{host_dir}/{parent}/{entry}/{PRESERVATION_MANIFEST_NAME}")
+                read_targets.append(
+                    f"{host_dir}/{parent}/{entry}/{PRESERVATION_MANIFEST_NAME}"
+                )
             read_targets.append(
                 f"{host_dir}/{parent}/{entry}/claude_session_id_history"
             )

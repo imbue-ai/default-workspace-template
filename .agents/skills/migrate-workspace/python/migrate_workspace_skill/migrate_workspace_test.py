@@ -525,9 +525,13 @@ def test_data_rsync_exclude_args_anchor_every_per_workspace_secret_at_the_data_r
     ]
     for name in update_records:
         assert f"--exclude=/.state/update-apply/{name}" in current
-    assert len(current) == len(
-        migrate_workspace.DATA_SECRETS_EXCLUDED_FROM_COPY
-    ) + 2 + len(update_records) + 4
+    assert (
+        len(current)
+        == len(migrate_workspace.DATA_SECRETS_EXCLUDED_FROM_COPY)
+        + 2
+        + len(update_records)
+        + 4
+    )
     # The update settings and the version the owner skipped are the workspace's own, and come over.
     assert not any("settings.json" in flag for flag in current)
     assert not any("skipped-target.json" in flag for flag in current)
@@ -615,8 +619,12 @@ def test_parse_agent_record_reads_a_live_agent_and_a_pre_manifest_archive_from_d
     data = """{"name": "Main", "id": "agent-d10a7b7a564b4e0b9c3bb542d77a97d4", "type": "codex",
       "work_dir": "/mngr-vol/home/workspace", "labels": {"account": "4a61187ada4a4009be59523c69e79189"}}"""
 
-    live = migrate_workspace.parse_agent_record(data, is_preserved=False, fallback_name="x")
-    legacy = migrate_workspace.parse_agent_record(data, is_preserved=True, fallback_name="x")
+    live = migrate_workspace.parse_agent_record(
+        data, is_preserved=False, fallback_name="x"
+    )
+    legacy = migrate_workspace.parse_agent_record(
+        data, is_preserved=True, fallback_name="x"
+    )
 
     assert live == legacy
     assert live is not None
