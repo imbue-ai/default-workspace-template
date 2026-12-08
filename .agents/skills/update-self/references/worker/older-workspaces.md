@@ -70,12 +70,11 @@ Each app item 1 of `worker/validation.md` ("The workspace's apps") names is
 converted in your branch, and the update does not land until it is.
 
 **An app with no `app.toml`** predates manifests. Write one first, at
-`system/apps/<package>/app.toml`: the manifest the `build-app` skill writes
-when it wraps an existing server
-(`data/.tasks/update-self/skill-at-target/.agents/skills/build-app/references/wrap-existing-server.md`,
-"Write the manifest"). Its `name` is the one its program file registers it
-under (`--name`), its `icon` the file `--icon-file` names, its `program` the
-program file's, and its `priority` the band its `oom_tag_service.py` gives.
+`system/apps/<package>/app.toml`, as the `build-app` skill does when it wraps
+an existing server: `name` is the one its program file registers it under
+(`--name`), `display_name` what the user sees, `icon` the file `--icon-file`
+names (relative to the app's directory), `program` the program file's
+`[program:<name>]`, and `priority` the band its `oom_tag_service.py` gives.
 Then convert it as below.
 
 **Convert it**, dry run first, whose output goes in your report:
@@ -97,12 +96,13 @@ survival**.
 `unconverted` changed nothing and lists why under `problems`. A program file
 that runs something its manifest does not say is brought in line by
 declaring it in the app's `app.toml`, never by editing the program file:
-`[run]` for its command, arguments and environment, `[[services]]` for a
-background program, `[[secrets]]` for a secret file it runs under
-(`data/.tasks/update-self/skill-at-target/.agents/shared/references/apps/manifest.md`,
-"How the app runs"). A `[run]` table replaces the default start, so one that
-carries an `env` also passes the port: `<PACKAGE_UPPER>_PORT = "{port:main}"`
-beside the variables the old file set. Then convert it again. An app you
+`[run]` for its command (`command`, one word: the program alone), its
+arguments (`args`) and its environment (`env`), `[[services]]` for a
+background program, `[[secrets]]` for a secret file it runs under. `{port:main}`
+is the app's port wherever it appears. A `[run]` table replaces the default
+start, which passed the port as `<PACKAGE_UPPER>_PORT`, so one with an `env`
+passes it too: `<PACKAGE_UPPER>_PORT = "{port:main}"` beside the variables the
+old file set. Then convert it again. An app you
 cannot bring in line holds the update, as `worker/validation.md` says.
 
 CLEANUP: remove this section and item 1 of `worker/validation.md`'s "The
