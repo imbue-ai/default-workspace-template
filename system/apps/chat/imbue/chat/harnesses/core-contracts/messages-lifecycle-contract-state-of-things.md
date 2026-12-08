@@ -139,9 +139,9 @@ The daemon must also launch as `codex --dangerously-bypass-hook-trust --enable h
 — hooks are a default-off feature flag, so a bare `app-server` fires none.
 
 ### E7. codex — the transcript path does not depend on a turn's hooks
-`codex_transcript_path` is written by mngr at launch as well as by its `UserPromptSubmit` hook,
-and the watcher falls back to the newest rollout when the file is missing, because a programmatic
-`turn/start` has been seen to fire no hook. 0.169 does fire it: mngr's `active` marker, which that
+`codex_transcript_path` is written by mngr when it creates the agent as well as by its
+`UserPromptSubmit` hook, and the watcher falls back to the newest rollout when the file is missing,
+because a programmatic `turn/start` has been seen to fire no hook. 0.169 does fire it: mngr's `active` marker, which that
 hook writes, appears within 0.2 s of a turn started through the app-server.
 
 ### E8. codex — the activity dot does not follow `turn/started` / `turn/completed`
