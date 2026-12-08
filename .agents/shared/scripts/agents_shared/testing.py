@@ -8,7 +8,7 @@ import subprocess
 import threading
 from collections.abc import Generator
 from dataclasses import dataclass, field
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from agents_shared import preview_wrapper_server
@@ -84,11 +84,18 @@ def running_wrapper(
         chat_id=chat_id,
         send_to_chat=send_to_chat,
     )
+    with serving_on_loopback(handler) as base_url:
+        yield f"{base_url}/"
+
+
+@contextlib.contextmanager
+def serving_on_loopback(handler: type[BaseHTTPRequestHandler]) -> Generator[str]:
+    """``handler`` served on a free loopback port, yielding its base URL (no trailing slash); shut down on exit."""
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield f"http://127.0.0.1:{server.server_address[1]}/"
+        yield f"http://127.0.0.1:{server.server_address[1]}"
     finally:
         server.shutdown()
         server.server_close()

@@ -23,14 +23,13 @@ import signal
 import socket
 import subprocess
 import sys
-import threading
 import time
 import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Callable, Sequence
 
@@ -44,6 +43,7 @@ from agents_shared.testing import (
     RecordingChatSender,
     add_linked_worktree,
     running_wrapper,
+    serving_on_loopback,
 )
 
 _SCRIPT = Path(__file__).resolve().parent / "serve_isolated_instance.py"
@@ -1732,24 +1732,12 @@ def test_the_default_sender_posts_to_the_registered_chat_app_passing_the_identit
         def log_message(self, format: str, *args: object) -> None:
             pass
 
-    chat_app = ThreadingHTTPServer(("127.0.0.1", 0), _ChatApp)
-    thread = threading.Thread(target=chat_app.serve_forever, daemon=True)
-    thread.start()
     apps_file = tmp_path / "apps.toml"
-    forward_port.register(
-        apps_file,
-        "chat",
-        f"http://127.0.0.1:{chat_app.server_address[1]}",
-        is_icon_declined=True,
-    )
-    try:
+    with serving_on_loopback(_ChatApp) as chat_app_url:
+        forward_port.register(apps_file, "chat", chat_app_url, is_icon_declined=True)
         result = wrapper_mod.chat_sender_through_chat_app(apps_file)(
             "chat-a", wrapper_mod.BUILD_IT_MESSAGE, _IDENTITY
         )
-    finally:
-        chat_app.shutdown()
-        chat_app.server_close()
-        thread.join()
 
     assert result.is_delivered
     [(path, body, identity)] = received
