@@ -1,6 +1,6 @@
 ---
 name: datalib
-description: Keep a local, incrementally synced copy of the user's own data from the services they use (Slack, Linear, email, GitHub, Notion, chat history, contacts, messages) with datalib, and search it. Use when the user asks about their history in one of those services or wants a copy of it kept, and when building an app or automation over such data that needs a persistent local copy with incremental sync, a search index over the content, or safe rendering of its messages and documents in a page.
+description: Keep a local, incrementally synced copy of the user's own data from the services they use (Slack, Linear, email, GitHub, Notion, chat history, contacts, messages) with datalib, and query it. Use when the user asks about their history in one of those services or wants a copy of it kept, and when building an app or automation over such data that needs a persistent local copy with incremental sync.
 compatibility: Nothing of datalib is installed until this skill is first used; scripts/install_datalib.sh then downloads the binaries and datalib's own Node runtime (about 160 MB together). Needs curl and the latchkey gateway (present in a default-workspace-template agent).
 metadata:
   author: imbue
@@ -31,14 +31,19 @@ source it supports ("Supported sources" below, and the full list in
   to re-download each time. datalib's syncs fetch only what changed, resume
   after an interruption, and pace themselves against the service's rate
   limits; a fetch script written for the task does none of that.
-- **Search over the content.** The user, or an app, finds things across
-  messages, threads, mail or documents by their words, people, places or
-  dates. datalib indexes every source into one search.
-- **Showing the records safely in a page.** An app displays messages, mail
-  or documents from those services. datalib renders each source's records
-  into documents of one fixed shape, so a page shows a Slack thread or an
-  email without parsing that service's format, and can run it through an
-  HTML sanitizer as it would any mail (`datalib-step help apps` says how).
+- **Questions over the whole history.** The user, or an app, asks about
+  messages, threads, mail or documents across months of a source: who said
+  what, when, how often. The copy's raw store answers them with SQL ("Reading
+  the copy" below).
+
+**For now, a source here gets its download alone.** datalib also renders each
+source into documents of one shape and indexes every source into one search,
+but those steps do not start in this workspace: its sandbox refuses the hold
+datalib puts on a step that needs no network, so a render or index step fails
+at its start. Add every source with `--ingest-only` (step 2 below), answer
+from the raw store, and do not promise the user search over the copy or
+rendered documents from it; the Datalib app's grid and search show nothing of
+a source added this way.
 
 When building an app or automation on such data, plan it on datalib's copy,
 and read `datalib-step help apps` before designing the data layer. It is the
@@ -81,7 +86,7 @@ under. Start all datalib shell work with:
 export PATH="/home/user/.local/bin:$PATH"
 DATA_ROOT="/home/user/workspace/data/.mirrored-data"
 DATALIB_CONFIG="$DATA_ROOT/config.toml"
-# Installs the binaries (pinned to datalib v0.60.0), the agent guide and the
+# Installs the binaries (pinned to datalib v0.61.0), the agent guide and the
 # Node runtime a sync shells out to (about 160 MB) on the first run, then adds
 # the Datalib app to the workspace and starts it. Later runs only check all of
 # it is in place and running, so run it every time.
@@ -113,12 +118,14 @@ is in parts of its help page, printed alone by `datalib-step help <type>
 
    ```bash
    datalib-pipeline init "$DATA_ROOT"   # a starter config; leaves an existing one alone
-   datalib-step examples linear --append "$DATALIB_CONFIG"
+   datalib-step examples linear --append "$DATALIB_CONFIG" --ingest-only
    datalib-step probe linear            # which account the sign-in reaches; writes nothing
    datalib-pipeline check "$DATALIB_CONFIG"
    ```
 
-   The appended stanza is the source's default scope. **Size the copy to what
+   `--ingest-only` gives the source its `ingest` step and no render step, and
+   the config no grid and search index ("When datalib fits" says why); the
+   appended stanza is the source's default scope. **Size the copy to what
    the user wants kept, not to the question**: when the source's limitations
    say the default is narrower or wider than that (Slack: only the channels
    the account is in; Gmail: the whole mailbox unless `since` is set), set the option under the
@@ -196,9 +203,9 @@ datalib-doltlite -readonly -json "$S" \
   `datalib-pipeline --version` prints (`help raw-stores` § "Opening a store").
 - Every store also has `problems` (what a sync could not fetch) and
   `sync_runs` (one row per sync).
-- For sources that render documents (Slack, email, Notion, …),
-  `datalib-applet search "$DATA_ROOT" '<query>'` searches all of them at once
-  and prints JSON; `datalib-step help search` has the query language.
+- `datalib-applet search "$DATA_ROOT" '<query>'` searches rendered documents;
+  a source added with `--ingest-only` has none, so it finds nothing of it.
+  Read the raw store instead.
 
 ### What changed between two syncs
 
@@ -236,7 +243,9 @@ message carries its run id.
 4. **The Datalib app is the user's way in; open it for them.** Its Manage
    screen shows every source and its sync state, and its Add/Edit source
    wizard writes the same config, so a source the user adds there is one you
-   can query, and a sync you file is one they can watch:
+   can query, and a sync you file is one they can watch. A source the wizard
+   adds gets a render step too, which fails here as said under "When datalib
+   fits"; the Manage row shows that failure, and the download beside it runs:
 
    ```bash
    uv run --no-sync workspace-layout open datalib
@@ -267,10 +276,10 @@ They print from the installed binary: `datalib-step help` (the index), `help
 agent` (the agent guide: the HTTP API, logs, troubleshooting), `help
 raw-stores` (every source's tables, the blob store, Python), `help <type>`
 (one source's whole page, of which `help <type> <part>` prints one part). The install script also saved the agent guide as
-`/home/user/.local/share/datalib/v0.60.0/docs/agent_user.md`, with
+`/home/user/.local/share/datalib/v0.61.0/docs/agent_user.md`, with
 `user/getting_your_data.md` and `user/config_examples/all_sources.toml` beside
 it; its other links resolve against
-`https://github.com/imbue-ai/datalib/blob/v0.60.0/docs/`. Don't rely on
+`https://github.com/imbue-ai/datalib/blob/v0.61.0/docs/`. Don't rely on
 remembered command lines or config shapes.
 
 ## Authorizing a source
