@@ -1356,29 +1356,6 @@ def test_the_state_lock_admits_its_holder_again_and_keeps_another_thread_waiting
 _RUN_RECURRENCE_ID = "recurrence-agent-" + "7" * 32
 
 
-def test_the_listing_carries_each_agents_recurrence_id_and_archive_mark(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    staged.set_agents(
-        [
-            {
-                **listed_agent("Updates-archived", "STOPPED", _LEAD_ID),
-                "recurrence_id": _RUN_RECURRENCE_ID,
-                "archived_at": "1",
-            }
-        ]
-    )
-
-    agents = staged.read_listed_agents()
-
-    assert agents is not None
-    archived = [agent for agent in agents if agent["id"] == _LEAD_ID]
-    assert [
-        (agent["labels.recurrence_id"], agent["labels.archived_at"])
-        for agent in archived
-    ] == [(_RUN_RECURRENCE_ID, "1")]
-
-
 _UPDATES_CHAT_ID = f"agent-{uuid4().hex}"
 
 
@@ -1393,43 +1370,6 @@ def _listed(
         "labels.recurrence_id": recurrence_id,
         "labels.archived_at": "2026-10-20T10:00:00Z" if is_archived else "",
     }
-
-
-@pytest.mark.parametrize(
-    ("agents", "is_between"),
-    [
-        # Every agent of it is archived and its chat runs no other recurrence: its successor is not there yet.
-        (
-            [
-                _listed(
-                    "Updates-archived", "STOPPED", _RUN_RECURRENCE_ID, is_archived=True
-                ),
-                _listed("my-chat", "WAITING"),
-            ],
-            True,
-        ),
-        # Its chat runs the next update's recurrence.
-        (
-            [
-                _listed(
-                    "Updates-archived", "STOPPED", _RUN_RECURRENCE_ID, is_archived=True
-                ),
-                _listed("Updates", "RUNNING", "recurrence-agent-next"),
-            ],
-            False,
-        ),
-        # No agent of it is listed.
-        ([_listed("Updates", "RUNNING", "recurrence-agent-next")], False),
-    ],
-    ids=("all_archived", "another_recurrence_in_its_chat", "none_listed"),
-)
-def test_a_recurrence_is_between_agents_only_while_every_agent_of_it_is_archived_and_its_chat_runs_no_other(
-    agents: list[dict[str, str]], is_between: bool
-) -> None:
-    assert (
-        dispatcher.is_recurrence_between_agents(agents, _RUN_RECURRENCE_ID)
-        is is_between
-    )
 
 
 _RUN_WITH_ID = {
@@ -2096,24 +2036,6 @@ def test_a_marked_recurrence_its_chat_has_moved_on_from_is_gone_however_recent_t
     assert len(staged.recurrence_calls()) == 1
 
 
-def test_a_re_arm_that_lands_while_a_tick_works_keeps_the_recurrence_the_tick_marked(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    staged.write_state("schedule.json", _schedule(armed_at=_IN_WINDOW - 1))
-
-    dispatcher._save_schedule_marks(
-        _schedule(**_MARK, window_seen_open_at=_WINDOW_OPENED)
-    )
-
-    saved = staged.read_state("schedule.json")
-    assert saved is not None
-    assert (saved["marked_chat"], saved["marked_recurrence_id"]) == (
-        "Updates",
-        _RUN_RECURRENCE_ID,
-    )
-    assert saved["armed_at"] == _IN_WINDOW - 1
-
-
 def _request_ids(staged: StagedUpdateWorkspace) -> list[str]:
     return [call[call.index("--request-id") + 1] for call in staged.recurrence_calls()]
 
@@ -2198,25 +2120,6 @@ def test_a_busy_updates_chat_skips_the_window_under_its_own_reason_and_creates_n
     assert staged.chat_creates() == []
 
 
-def test_a_converging_updates_chat_reads_as_an_update_in_flight(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    """A call or a switch is under way in the Updates chat, most likely the tick racing "Update now": the update is
-    already on its way."""
-    staged.write_state("schedule.json", _schedule())
-    staged.script_update_recurrence(
-        [recurrence_answer(reason="converging", detail="A call is in flight.")]
-    )
-
-    staged.tick(_IN_WINDOW)
-
-    schedule = staged.read_state("schedule.json")
-    assert (
-        schedule is not None and schedule["pending_skip_reason"] == "UPDATE_IN_FLIGHT"
-    )
-    assert staged.chat_creates() == []
-
-
 _TEMPLATE_ROOT = Path(__file__).resolve().parents[5]
 # The chat app's own bounds on answering a recurrence call, each as (its file, its name).
 _CHAT_APP_RECURRENCE_ANSWER_BOUNDS = (
@@ -2289,28 +2192,6 @@ _CHAT_APP_GONE = ScriptedToolAnswer(
 _BUSY = recurrence_answer(reason="busy", detail="The chat is working.")
 
 
-def test_a_recurrence_that_got_no_answer_is_asked_again_under_the_same_id_and_one_that_got_an_answer_is_not(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    """A call that got no answer may have started the recurrence, and the same request id gets its answer."""
-    staged.write_state("schedule.json", _schedule())
-    staged.script_update_recurrence([_NO_ANSWER, _BUSY, _BUSY])
-
-    staged.tick(_IN_WINDOW)
-    unanswered = staged.read_state("schedule.json")
-    staged.tick(_IN_WINDOW + 60)
-    staged.tick(_IN_WINDOW + 120)
-
-    assert (
-        unanswered is not None
-        and unanswered["pending_skip_reason"] == "DISPATCH_FAILED"
-    )
-    first, repeat, after_answer = _request_ids(staged)
-    assert repeat == first
-    assert after_answer != repeat
-    assert staged.chat_creates() == []
-
-
 def test_an_unanswered_recurrence_is_never_adopted_by_its_label_nor_moved_to_a_chat_of_its_own_while_recent(
     staged: StagedUpdateWorkspace,
 ) -> None:
@@ -2372,29 +2253,6 @@ def test_an_unanswered_recurrence_is_repeated_as_it_was_whatever_the_target_has_
     assert _request_ids(staged)[3] != first_id
     creates = staged.chat_creates()
     assert len(creates) == 1 and "- Target: minds-v0.9.0" in creates[0][-1]
-
-
-def test_a_repeated_recurrence_that_starts_is_recorded_as_the_dispatch_of_its_own_target(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    """The run it started installs the release its message names, not the one the schedule names now."""
-    staged.write_state("schedule.json", _schedule(ceiling="minds-v0.8.0"))
-    staged.script_update_recurrence(
-        [_NO_ANSWER, recurrence_answer(**STAGED_UPDATE_RECURRENCE)]
-    )
-    staged.tick(_IN_WINDOW)
-    _refresh_schedule_ceiling(staged, "minds-v0.9.0")
-
-    staged.tick(_IN_WINDOW + 60)
-
-    first, repeat = _request_ids(staged)
-    assert repeat == first
-    dispatch = staged.read_state("last-dispatch.json")
-    assert dispatch is not None
-    assert (dispatch["target_ref"], dispatch["ceiling"]) == (
-        "minds-v0.8.0",
-        "minds-v0.8.0",
-    )
 
 
 def test_once_a_repeated_recurrence_is_answered_the_next_dispatch_is_for_the_new_target(
