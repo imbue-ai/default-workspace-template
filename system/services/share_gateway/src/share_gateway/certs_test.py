@@ -92,7 +92,7 @@ def test_http_date_retry_after_is_ignored() -> None:
     assert classify_connector_refusal(429, "Sun, 13 Sep 2026 12:00:00 GMT") == (True, None)
 
 
-def test_a_connector_refusal_carries_its_refusal_code_and_is_permanent(tmp_path: Path) -> None:
+def test_a_csr_key_mismatch_refusal_needs_support_and_is_permanent(tmp_path: Path) -> None:
     refusal = {"detail": {"code": "csr_key_mismatch", "message": "this share's certificates are bound to key 1f80"}}
 
     @Request.application
@@ -104,5 +104,5 @@ def test_a_connector_refusal_carries_its_refusal_code_and_is_permanent(tmp_path:
         with pytest.raises(CertProvisioningError) as raised:
             request_certificate(connector_url, "tok", csr_pem)
 
-    assert raised.value.refusal_code == "csr_key_mismatch"
+    assert raised.value.is_support_needed is True
     assert raised.value.is_retryable is False

@@ -88,7 +88,6 @@ from share_gateway.request_counts import events_path_from_environ as request_cou
 from share_gateway.request_handler import SilentRequestHandler
 from share_gateway.retired_agent_keys import DEFAULT_AUTHORIZED_KEYS_PATH
 from share_gateway.retired_agent_keys import remove_agent_key_lines
-from share_gateway.retry_state import ERROR_KIND_RELAY_CERTIFICATE_MISMATCH
 from share_gateway.retry_state import ProvisioningRetryState
 from share_gateway.retry_state import STATUS_HALTED
 from share_gateway.retry_state import STATUS_RETRYING
@@ -321,7 +320,7 @@ def _start_stack(materials: ShareMaterials) -> ShareStack:
             f"certificate provisioning failed: {exc}",
             is_retryable=exc.is_retryable,
             retry_after_seconds=exc.retry_after_seconds,
-            error_kind=exc.refusal_code,
+            is_support_needed=exc.is_support_needed,
         ) from exc
 
     assignment = load_assignment(
@@ -401,7 +400,7 @@ def _try_start_stack(materials: ShareMaterials, retry_state: ProvisioningRetrySt
             workspace_domain=materials.workspace_domain,
             failed_attempt_count=retry_state.failed_attempt_count,
             last_error=str(exc),
-            error_kind=exc.error_kind,
+            is_support_needed=exc.is_support_needed,
             next_retry_in_seconds=delay,
             now=utc_now(),
         )
@@ -430,7 +429,7 @@ def _write_up_status(workspace_domain: str, now: datetime, failing_relay_ids: tu
             if is_relay_failing
             else ""
         ),
-        error_kind=ERROR_KIND_RELAY_CERTIFICATE_MISMATCH if is_relay_failing else None,
+        is_support_needed=is_relay_failing,
         next_retry_in_seconds=None,
         now=now,
     )

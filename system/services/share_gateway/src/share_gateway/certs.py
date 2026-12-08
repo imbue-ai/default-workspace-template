@@ -30,6 +30,10 @@ RENEWAL_THRESHOLD_DAYS = 30
 # (an invalid CSR, an unknown relay token), which no retry can fix.
 _RETRYABLE_REFUSAL_STATUS_CODES = frozenset({408, 429})
 
+# The connector's refusal code when the share's certificates are bound to
+# another key, which only Imbue can re-bind.
+_CSR_KEY_MISMATCH_REFUSAL_CODE = "csr_key_mismatch"
+
 
 class CertProvisioningError(RuntimeError):
     """Raised when the connector could not sign the workspace's CSR.
@@ -37,17 +41,17 @@ class CertProvisioningError(RuntimeError):
     ``is_retryable`` separates failures a later attempt may clear (the
     connector unreachable, a 5xx, a 429) from ones it never will (the
     connector refused the request itself); ``retry_after_seconds`` carries the
-    connector's ``Retry-After`` when it sent one, and ``refusal_code`` the
-    ``code`` the connector gave its refusal (e.g. ``csr_key_mismatch``).
+    connector's ``Retry-After`` when it sent one, and ``is_support_needed``
+    marks a refusal only Imbue can clear.
     """
 
     def __init__(
-        self, message: str, is_retryable: bool, retry_after_seconds: int | None, refusal_code: str | None = None
+        self, message: str, is_retryable: bool, retry_after_seconds: int | None, is_support_needed: bool = False
     ) -> None:
         super().__init__(message)
         self.is_retryable = is_retryable
         self.retry_after_seconds = retry_after_seconds
-        self.refusal_code = refusal_code
+        self.is_support_needed = is_support_needed
 
 
 def classify_connector_refusal(status_code: int, retry_after_header: str | None) -> tuple[bool, int | None]:
@@ -125,7 +129,7 @@ def request_certificate(connector_url: str, relay_token: str, csr_pem: str) -> s
             f"connector refused the CSR ({response.status_code}): {response.text[:500]}",
             is_retryable=is_retryable,
             retry_after_seconds=retry_after_seconds,
-            refusal_code=_refusal_code(response),
+            is_support_needed=_refusal_code(response) == _CSR_KEY_MISMATCH_REFUSAL_CODE,
         )
     try:
         cert_chain_pem = response.json().get("cert_chain_pem")

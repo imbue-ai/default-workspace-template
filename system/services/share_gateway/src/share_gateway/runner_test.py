@@ -85,18 +85,18 @@ def test_a_relay_presenting_another_certificate_is_reported_until_it_presents_th
         _verify_relays_if_due(stack)
     status = json.loads(GATEWAY_STATUS_FILE.read_text())
     assert status["state"] == "up"
-    assert status["error_kind"] == "relay_certificate_mismatch"
+    assert status["is_support_needed"] is True
     assert "relay-1" in status["last_error"]
 
     # The once-a-minute restamp of the "up" status keeps reporting it.
     stack.last_status_heartbeat = datetime.now(timezone.utc) - STATUS_HEARTBEAT_INTERVAL
     _heartbeat_gateway_status(stack, datetime.now(timezone.utc))
-    assert json.loads(GATEWAY_STATUS_FILE.read_text())["error_kind"] == "relay_certificate_mismatch"
+    assert json.loads(GATEWAY_STATUS_FILE.read_text())["is_support_needed"] is True
 
     with serve_tls(relay_cert, relay_key) as relay_port:
         stack.assignment = _stack_tunneling_to(relay_port, relay_cert).assignment
         stack.last_relay_verification = None
         _verify_relays_if_due(stack)
     status = json.loads(GATEWAY_STATUS_FILE.read_text())
-    assert status["error_kind"] is None
+    assert status["is_support_needed"] is False
     assert status["last_error"] == ""

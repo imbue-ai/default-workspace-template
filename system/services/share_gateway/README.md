@@ -155,16 +155,16 @@ written to `data/.state/share_gateway/status.json`:
 
 ```json
 {"state": "retrying", "workspace_domain": "...", "failed_attempt_count": 2,
- "last_error": "certificate provisioning failed: ...", "error_kind": null,
+ "last_error": "certificate provisioning failed: ...", "is_support_needed": false,
  "next_retry_at": "2026-09-13T12:01:00+00:00", "updated_at": "..."}
 ```
 
-`state` is `up`, `retrying`, or `halted`. `error_kind` names a failure the
-desktop gives specific advice for, and is null otherwise: the connector's own
-refusal code when it gave one (`csr_key_mismatch` when the share's
-certificates are bound to another key), or `relay_certificate_mismatch` on an
-`up` status while a relay presents a certificate other than the one pinned for
-it (that relay's tunnel stays down until it presents the pinned one). While the
+`state` is `up`, `retrying`, or `halted`. `is_support_needed` marks a failure
+only Imbue can clear, which the desktop asks the owner to report: the connector
+refusing a certificate because the share's certificates are bound to another
+key (`csr_key_mismatch`), or, on an `up` status, a relay presenting a
+certificate other than the one pinned for it (that relay's tunnel stays down
+until it presents the pinned one). `last_error` says which. While the
 stack is up the runner rewrites the file once a minute, so `updated_at` says
 whether a runner is alive to write it: the Imbue Studio desktop client reads
 this file to explain a share that is not live yet, and disbelieves an `up`
