@@ -1307,6 +1307,19 @@ describe("gestures", () => {
     }
   });
 
+  it("the entry's Restore size brings back a minimal window a layout op left fullscreen or maximized", async () => {
+    api.apps = [appRecord("docs", { window_chrome: "minimal" }), appRecord("notes")];
+    for (const state of ["FULLSCREEN", "MAXIMIZED"] as const) {
+      api.writeLayout("home", CLIENT, { updated_at: null, placements: [placementRecord("win-1", { state })] });
+      const store = await startedStore();
+      expect(placementOf(store.getState().layout, "win-1").state).toBe(state);
+
+      store.toggleMaximized("win-1");
+
+      expect(placementOf(store.getState().layout, "win-1").state).toBe("NORMAL");
+    }
+  });
+
   it("a move or resize in progress schedules no redraw; its start and end do", async () => {
     let redraws = 0;
     const store = await startedStore(() => void (redraws += 1));
