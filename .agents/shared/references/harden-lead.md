@@ -165,10 +165,11 @@ to a harden lead:
 Before any merge from the worker's branch, a milestone's included, after the
 checks in `harden-contention.md` ("Before merge: lease, freshness,
 conflicts"), read the report's `Retention:` line. If it names a limit, look at
-that store as it is now. When applying the limit would remove records the store holds, ask the
-user first, in one line saying what would go, and merge only on their yes. On
-a no, send the worker their answer with `create_worker.py reply` and re-arm
-the poll: it changes the limit and reports again.
+that store as it is now. When applying the limit would remove records the
+store holds, ask the user first, in one line saying what would go, and merge
+only on their yes. On a no, send the worker their answer with
+`create_worker.py reply` and re-arm the poll: it changes the limit and reports
+again.
 
 ## Merge, then go live by type
 

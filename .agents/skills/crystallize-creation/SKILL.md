@@ -16,10 +16,9 @@ context, launch, answer the worker, merge, go live, and say what changed.
 
 Standing instructions:
 
-- **Never crystallize without a go-ahead**: a yes to Step 1, the
-  user's explicit invocation, or a handoff from `build-app` or
-  `fetch-process-show`. It covers the finished result too: nobody approves
-  that again.
+- **Never crystallize without a go-ahead**: a yes to Step 1, the user's
+  explicit invocation, or a handoff from `build-app` or `fetch-process-show`.
+  It covers the finished result too: nobody approves that again.
 - **Never crystallize a turn whose process would not repeat recognizably on a
   re-run.** Model-judgement steps within a stable process do NOT disqualify it.
 - **Never harden inline.** Hardening always runs in the background worker.

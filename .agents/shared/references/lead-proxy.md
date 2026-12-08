@@ -1,9 +1,9 @@
 # Lead-side proxy flow
 
 How a lead drives its worker to completion, answers its gates, and applies its
-finished work. The skill that sent you here supplies the
-substitutions: the worker's name, its branch, the task file, the reports
-directory, and which gate names and terminal statuses apply.
+finished work. The skill that sent you here supplies the substitutions: the
+worker's name, its branch, the task file, the reports directory, and which
+gate names and terminal statuses apply.
 
 **None of this machinery reaches the user.** Leases, polls, `await`, milestones,
 merges, review gates and worker names are how the work gets done, not what got
