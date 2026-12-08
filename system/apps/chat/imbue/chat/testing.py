@@ -1092,8 +1092,8 @@ class InlineExecutor(Executor):
 class RecordingMngrMessenger(MngrMessenger):
     """A `MngrMessenger` that records sends, key-chord presses and compaction requests and never contacts mngr.
 
-    Overrides `send_to_agent` (records each `(agent_id, message)`), `press_key_chord_to_agent`
-    (records each `(agent_id, key)`) and `request_compaction` (records each
+    Overrides `send_to_agent` (records each `(agent_id, message)`), `press_key_chord_to_agent` and
+    `press_key_reporting_failure` (record each `(agent_id, key)`) and `request_compaction` (records each
     `(agent_id, instructions)`), returning fixed results, so a test exercises the manager's send /
     keypress / compaction paths without building a real mngr context or hitting the network. Inject via
     `AgentManager.build(broadcaster, messenger=RecordingMngrMessenger())`.
@@ -1130,6 +1130,12 @@ class RecordingMngrMessenger(MngrMessenger):
     def press_key_chord_to_agent(self, agent_id: AgentId, key: str, known_locations: Sequence[AgentMatch]) -> bool:
         self.pressed.append((str(agent_id), key))
         return self.press_succeeds
+
+    def press_key_reporting_failure(
+        self, agent_id: AgentId, key: str, known_locations: Sequence[AgentMatch]
+    ) -> SendFailure | None:
+        self.pressed.append((str(agent_id), key))
+        return None if self.press_succeeds else SendFailure(reason=self.failure_reason, kind=self.failure_kind)
 
     def request_compaction(self, agent_id: AgentId, instructions: str | None) -> None:
         self.compactions.append((str(agent_id), instructions))
