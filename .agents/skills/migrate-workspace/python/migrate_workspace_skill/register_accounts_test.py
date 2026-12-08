@@ -5,15 +5,24 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from imbue.chat import accounts
+from imbue.chat.create_defaults import (
+    LOCAL_SETTINGS_FILENAME,
+    PROJECT_CONFIG_DIR_ENV_VAR,
+)
 
 from migrate_workspace_skill import register_accounts
 
 
 def test_register_migrated_accounts_indexes_the_brought_folders_so_the_chat_app_keeps_them(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The chat app's start removes an account folder with no row, chat history and all."""
+    # Every index write also rewrites the workspace's create defaults, which would otherwise land in the
+    # checkout the tests run from.
+    project_config_dir = tmp_path / "mngr-project-config"
+    monkeypatch.setenv(PROJECT_CONFIG_DIR_ENV_VAR, str(project_config_dir))
     own_id, _ = accounts.mint_account_dir(tmp_path)
     accounts.commit_account(own_id, "anthropic", "Anthropic", tmp_path)
     brought_id = "7d2cec44336e4fcd88b8865bfdff5a68"
@@ -64,4 +73,5 @@ def test_register_migrated_accounts_indexes_the_brought_folders_so_the_chat_app_
     assert (removed, dropped) == ((), ())
     assert (brought / "projects" / "6f8c51e1.jsonl").is_file()
     assert accounts.read_index(tmp_path).default_account != brought_id
+    assert (project_config_dir / LOCAL_SETTINGS_FILENAME).is_file()
     assert json.loads((brought / "settings.json").read_text())["cleanupPeriodDays"] > 30
