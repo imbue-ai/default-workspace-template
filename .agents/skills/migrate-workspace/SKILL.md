@@ -417,13 +417,14 @@ own update runs under `data/.state/update-apply/` (`run.json`, `schedule.json`,
 from those files, so a copied one would hold an update back, or start one here
 that the old workspace had scheduled. The update settings (`settings.json`) and
 the version the owner skipped (`skipped-target.json`) do come over. Also left
-behind is what the old workspace's agents kept of their own runs: the scratch of the update
-and migration flows (`data/.tasks/update-self/`, `data/.tasks/migrate-workspace/`),
-whose single-flight checks would take it for a run in flight here, the records
-of the background commands its chats started (`data/.tasks/run-in-background/`),
-and every step record in `data/.tickets/` (`*-step-*`), the progress markers
-private to the chat turn that made them. The owner's regular tickets come over.
-The script owns the list, so take the excludes from it:
+behind is what the old workspace's agents kept of their own runs: the scratch
+of the update and migration flows (`data/.tasks/update-self/`,
+`data/.tasks/migrate-workspace/`), whose single-flight checks would take it for
+a run in flight here, the records of the background commands its chats started
+(`data/.tasks/run-in-background/`), and every step record in `data/.tickets/`
+(`*-step-*`), the progress markers private to the chat turn that made them. The
+owner's regular tickets come over. The script owns the list, so take the
+excludes from it:
 
 ```bash
 rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
