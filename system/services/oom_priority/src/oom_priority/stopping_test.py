@@ -15,9 +15,9 @@ from oom_priority import stopping
 from oom_priority.processes import Process, ProcessRole
 from oom_priority.stopping import StopKind, StopNeedsForceError, StopRefusedError
 from oom_priority.testing import (
-    FakeStopRoutes,
+    FakeOwnerRoutes,
     chat_app_agent,
-    fake_stop_routes,
+    fake_owner_routes,
     screen_state,
 )
 
@@ -58,21 +58,23 @@ _IDLE_AGENTS = {
 
 
 @pytest.fixture
-def owners(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeStopRoutes]:
+def owners(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[FakeOwnerRoutes]:
     monkeypatch.delenv("MINDS_APPS_FILE", raising=False)
     monkeypatch.delenv("MINDS_SCREEN_SERVICE_URL", raising=False)
     documents = {
         owner_facts.AGENTS_ROUTE: _IDLE_AGENTS,
         owner_facts.SCREEN_STATE_ROUTE: screen_state(),
     }
-    with fake_stop_routes(_REFUSALS, documents) as routes:
+    with fake_owner_routes(_REFUSALS, documents) as routes:
         monkeypatch.setenv("MINDS_WORKSPACE_SERVER_URL", routes.url)
         _write_registry(tmp_path, routes.url)
         yield routes
 
 
 def test_each_kind_is_stopped_through_its_own_owner(
-    tmp_path: Path, owners: FakeStopRoutes
+    tmp_path: Path, owners: FakeOwnerRoutes
 ) -> None:
     stopping.stop(StopKind.CHAT, "chat-1", tmp_path)
     stopping.stop(StopKind.APP, "files", tmp_path)
@@ -89,7 +91,7 @@ def test_each_kind_is_stopped_through_its_own_owner(
 
 
 def test_an_owners_refusal_is_relayed_with_its_reason_and_a_server_error_as_bad_gateway(
-    tmp_path: Path, owners: FakeStopRoutes
+    tmp_path: Path, owners: FakeOwnerRoutes
 ) -> None:
     refusals = []
     for kind, target in (
@@ -109,7 +111,7 @@ def test_an_owners_refusal_is_relayed_with_its_reason_and_a_server_error_as_bad_
 
 
 def test_a_program_two_apps_share_quits_both_and_says_which_quit_when_one_will_not(
-    tmp_path: Path, owners: FakeStopRoutes
+    tmp_path: Path, owners: FakeOwnerRoutes
 ) -> None:
     with pytest.raises(StopRefusedError) as refused:
         stopping.stop(StopKind.APP, "notes-app", tmp_path)
@@ -123,7 +125,7 @@ def test_a_program_two_apps_share_quits_both_and_says_which_quit_when_one_will_n
 
 
 def test_a_program_no_app_may_be_quit_on_is_refused_before_the_shell_is_asked(
-    tmp_path: Path, owners: FakeStopRoutes
+    tmp_path: Path, owners: FakeOwnerRoutes
 ) -> None:
     refusals = []
     for program in ("chat", "no-such-program"):
@@ -139,7 +141,7 @@ def test_a_program_no_app_may_be_quit_on_is_refused_before_the_shell_is_asked(
 
 
 def test_a_busy_chat_or_worker_stops_only_when_forced_and_the_main_chat_and_services_agent_never(
-    tmp_path: Path, owners: FakeStopRoutes
+    tmp_path: Path, owners: FakeOwnerRoutes
 ) -> None:
     owners.documents[owner_facts.AGENTS_ROUTE] = {
         "agents": [
@@ -190,7 +192,7 @@ def test_a_busy_chat_or_worker_stops_only_when_forced_and_the_main_chat_and_serv
 
 
 def test_while_an_agent_drives_the_screen_it_and_its_browser_stop_only_when_forced(
-    tmp_path: Path, owners: FakeStopRoutes
+    tmp_path: Path, owners: FakeOwnerRoutes
 ) -> None:
     # Nobody driving: the Screen quits like any app, through the shell.
     stopping.stop(StopKind.APP, "screen", tmp_path)
@@ -208,7 +210,7 @@ def test_while_an_agent_drives_the_screen_it_and_its_browser_stop_only_when_forc
 
 
 def test_an_owner_that_cannot_be_read_leaves_its_stop_needing_force(
-    tmp_path: Path, owners: FakeStopRoutes
+    tmp_path: Path, owners: FakeOwnerRoutes
 ) -> None:
     del owners.documents[owner_facts.AGENTS_ROUTE]
     del owners.documents[owner_facts.SCREEN_STATE_ROUTE]
@@ -319,7 +321,7 @@ def test_an_agents_language_servers_are_told_to_stop_and_an_agent_without_any_is
 
 
 def test_language_servers_stop_as_asked_and_a_test_run_only_when_forced(
-    tmp_path: Path, owners: FakeStopRoutes
+    tmp_path: Path, owners: FakeOwnerRoutes
 ) -> None:
     assert (
         stopping.verdict_for(StopKind.CODE_HELPERS, "agent-abc", tmp_path)

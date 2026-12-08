@@ -13,7 +13,7 @@ from imbue.app_sdk.app_testing import (
     assert_request_guard_refuses_unknown_provenance,
 )
 from oom_priority.owners import AGENTS_ROUTE
-from oom_priority.testing import chat_app_agent, fake_stop_routes
+from oom_priority.testing import chat_app_agent, fake_owner_routes
 
 from system_monitor import disk, runner, stats
 
@@ -195,7 +195,7 @@ def test_the_stop_endpoint_stops_through_the_owner_and_relays_a_refusal(
             chat_app_agent("chat-busy", is_busy=True),
         ]
     }
-    with fake_stop_routes(documents={AGENTS_ROUTE: listing}) as owners:
+    with fake_owner_routes(documents={AGENTS_ROUTE: listing}) as owners:
         registry = tmp_path / "apps.toml"
         registry.write_text(
             f'[[apps]]\nname = "chat"\nprogram = "chat"\ncritical = true\nurl = "{owners.url}"\n'

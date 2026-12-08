@@ -150,7 +150,7 @@ def screen_state(
     }
 
 
-class FakeStopRoutes(NamedTuple):
+class FakeOwnerRoutes(NamedTuple):
     """The stand-in's base URL, the path of every POST it has answered, in order, and the documents it answers
     GETs with, by path, which a test may change between requests."""
 
@@ -160,10 +160,10 @@ class FakeStopRoutes(NamedTuple):
 
 
 @contextmanager
-def fake_stop_routes(
+def fake_owner_routes(
     refusals: Mapping[str, tuple[int, dict[str, Any]]] | None = None,
     documents: Mapping[str, Any] | None = None,
-) -> Generator[FakeStopRoutes, None, None]:
+) -> Generator[FakeOwnerRoutes, None, None]:
     """A stand-in for the chat app, the shell and the Screen service, served on a thread for the duration of
     the block: it records the path of each POST and answers 200, or the status and JSON body ``refusals``
     gives for that path, and answers a GET with the JSON ``documents`` holds for its path (query included),
@@ -200,7 +200,7 @@ def fake_stop_routes(
     )
     serving.start()
     try:
-        yield FakeStopRoutes(f"http://127.0.0.1:{server.server_port}", asked, served)
+        yield FakeOwnerRoutes(f"http://127.0.0.1:{server.server_port}", asked, served)
     finally:
         server.shutdown()
         serving.join(timeout=5)

@@ -20,7 +20,7 @@ from oom_priority.stopping import StopKind, StopNeedsForceError, StopRefusedErro
 from oom_priority.testing import (
     FAKE_BOOT_ID,
     chat_app_agent,
-    fake_stop_routes,
+    fake_owner_routes,
     screen_state,
     write_fake_process,
 )
@@ -1035,7 +1035,7 @@ def test_the_script_runs_under_a_plain_python3_and_reads_the_chat_apps_agents(
     """End to end through the real wiring: the chat app found through the app registry the env names, and a
     Screen service and shell nothing listens on."""
     listing = _listing(chat_app_agent("agent-a", name="chat-a"))
-    with fake_stop_routes(documents={owners.AGENTS_ROUTE: listing}) as chat_app:
+    with fake_owner_routes(documents={owners.AGENTS_ROUTE: listing}) as chat_app:
         registry = tmp_path / "apps.toml"
         registry.write_text(
             f'[[apps]]\nname = "chat"\nprogram = "chat"\ncritical = true\nurl = "{chat_app.url}"\n'
