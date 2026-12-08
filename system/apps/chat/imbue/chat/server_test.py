@@ -7783,6 +7783,28 @@ def test_the_path_the_manifest_names_reads_and_changes_the_suggestion_switches_a
     assert client.get(path).get_json() == changed.get_json()
 
 
+def test_the_path_the_manifest_names_reads_and_changes_the_cloud_connections_setting_as_the_shell_asks(
+    client: FlaskClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The shell's workspace routes pass the owner's read and write to the manifest's ``cloud_connections_path``,
+    and read ``is_enabled`` and ``is_changeable`` out of what comes back."""
+    path = load_manifest(Path(__file__).resolve().parents[2] / "app.toml").cloud_connections_path
+    assert path is not None
+    host_dir = tmp_path / "host"
+    host_dir.mkdir()
+    (host_dir / "env").write_text("ENABLE_CLAUDEAI_MCP_SERVERS=false\n")
+    monkeypatch.setenv("MNGR_HOST_DIR", str(host_dir))
+    monkeypatch.chdir(tmp_path)
+
+    read = client.get(path)
+    changed = client.put(path, json={"is_enabled": True})
+
+    assert (read.status_code, changed.status_code) == (200, 200)
+    assert read.get_json() == {"is_enabled": False, "is_changeable": True}
+    assert changed.get_json() == {"is_enabled": True, "is_changeable": True}
+    assert client.get(path).get_json() == changed.get_json()
+
+
 def test_the_path_the_manifest_names_takes_a_message_for_a_chat_as_the_shell_passes_one() -> None:
     """The shell's workspace route passes the owner's message to the manifest's ``chat_message_path``, with the
     chat's id in place of the placeholder and the two fields a client sent."""

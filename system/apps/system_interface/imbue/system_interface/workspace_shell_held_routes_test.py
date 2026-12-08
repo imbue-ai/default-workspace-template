@@ -1,5 +1,5 @@
-"""The workspace routes that answer what the shell itself holds: the suggestion switches (which it passes to the app
-that keeps them), the workspace's apps, and its wallpaper."""
+"""The workspace routes that answer what the shell itself holds: the suggestion switches and the cloud connections
+setting (each of which it passes to the app that keeps it), the workspace's apps, and its wallpaper."""
 
 from pathlib import Path
 from typing import Any
@@ -10,8 +10,11 @@ from flask.testing import FlaskClient
 from flask.typing import ResponseReturnValue
 
 from imbue.app_sdk.app_testing import OWNER_IDENTITY_HEADERS
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.system_interface.app_context import state_of
 from imbue.system_interface.shell.testing import build_inventory
+from imbue.system_interface.shell.testing import cloud_connections_app
+from imbue.system_interface.shell.testing import identity_headers
 from imbue.system_interface.shell.testing import registry_row_toml
 from imbue.system_interface.shell.testing import shell_application
 from imbue.system_interface.shell.testing import suggestion_settings_app
@@ -19,6 +22,7 @@ from imbue.system_interface.shell.testing import write_two_app_registry
 from imbue.system_interface.shell.wallpapers import BUNDLED_WALLPAPERS_DIRNAME
 from imbue.system_interface.testing import serve_app
 from imbue.system_interface.workspace_routes import APPS_ROUTE
+from imbue.system_interface.workspace_routes import CLOUD_CONNECTIONS_ROUTE
 from imbue.system_interface.workspace_routes import SHARING_ROUTE
 from imbue.system_interface.workspace_routes import SUGGESTIONS_ROUTE
 from imbue.system_interface.workspace_routes import WALLPAPER_ROUTE
@@ -202,6 +206,160 @@ def test_an_app_that_answers_anything_but_its_settings_with_both_switches_is_tol
 
         read = client.get(SUGGESTIONS_ROUTE)
         written = client.put(SUGGESTIONS_ROUTE, json={"is_new_chat_suggestions_enabled": False})
+
+    assert (read.status_code, read.get_json()["code"]) == (status, code)
+    assert (written.status_code, written.get_json()["code"]) == (status, code)
+
+
+# The cloud connections setting
+
+_CONNECTIONS_PATH = "/api/cloud-connections"
+_OFF = {"is_enabled": False, "is_changeable": True}
+
+
+def _connections_holder_row(url: str) -> str:
+    """The row of an app that holds the cloud connections setting, named for nothing the shell knows."""
+    return registry_row_toml("assistant", url, is_system=True, cloud_connections_path=_CONNECTIONS_PATH)
+
+
+def test_the_cloud_connections_setting_is_read_from_and_changed_in_the_app_that_holds_it(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    received: list[dict[str, Any]] = []
+    with serve_app(cloud_connections_app(dict(_OFF), received, _CONNECTIONS_PATH)) as served:
+        client = _shell_over(tmp_path, broadcaster, _connections_holder_row(served.http_url)).test_client()
+
+        read = client.get(CLOUD_CONNECTIONS_ROUTE, headers=OWNER_IDENTITY_HEADERS)
+        turned_on = client.put(CLOUD_CONNECTIONS_ROUTE, json={"is_enabled": True}, headers=OWNER_IDENTITY_HEADERS)
+        read_again = client.get(CLOUD_CONNECTIONS_ROUTE)
+        turned_off = client.put(CLOUD_CONNECTIONS_ROUTE, json={"is_enabled": False})
+
+    assert (read.status_code, read.get_json()) == (200, _OFF)
+    assert (turned_on.status_code, turned_on.get_json()) == (200, {"is_enabled": True, "is_changeable": True})
+    assert read_again.get_json() == turned_on.get_json()
+    assert turned_off.get_json() == _OFF
+    assert received == [{"is_enabled": True}, {"is_enabled": False}]
+
+
+def test_a_cloud_connections_write_that_names_no_setting_is_refused_before_the_app_is_asked(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    received: list[dict[str, Any]] = []
+    with serve_app(cloud_connections_app(dict(_OFF), received, _CONNECTIONS_PATH)) as served:
+        client = _shell_over(tmp_path, broadcaster, _connections_holder_row(served.http_url)).test_client()
+
+        answers = [
+            client.put(CLOUD_CONNECTIONS_ROUTE, json=body)
+            for body in ({}, {"is_enabled": "yes"}, {"is_enabled": None}, {"is_enabled": True, "is_changeable": True})
+        ]
+
+    assert [(answer.status_code, answer.get_json()["code"]) for answer in answers] == [(400, "INVALID_REQUEST")] * 4
+    assert received == []
+
+
+def test_the_cloud_connections_setting_is_the_owners_alone(tmp_path: Path, broadcaster: WebSocketBroadcaster) -> None:
+    received: list[dict[str, Any]] = []
+    visitor = identity_headers(RequestIdentity(owner=False, user_id="user-erin-0001", email="erin@example.com"))
+    with serve_app(cloud_connections_app(dict(_OFF), received, _CONNECTIONS_PATH)) as served:
+        client = _shell_over(tmp_path, broadcaster, _connections_holder_row(served.http_url)).test_client()
+
+        read = client.get(CLOUD_CONNECTIONS_ROUTE, headers=visitor)
+        written = client.put(CLOUD_CONNECTIONS_ROUTE, json={"is_enabled": True}, headers=visitor)
+
+    assert (read.status_code, read.get_json()["code"]) == (403, "OWNER_ONLY")
+    assert (written.status_code, written.get_json()["code"]) == (403, "OWNER_ONLY")
+    assert received == []
+
+
+def test_turning_cloud_connections_on_where_the_app_refuses_is_refused_with_its_reason(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    received: list[dict[str, Any]] = []
+    shared = {"is_enabled": False, "is_changeable": False}
+    with serve_app(cloud_connections_app(dict(shared), received, _CONNECTIONS_PATH)) as served:
+        client = _shell_over(tmp_path, broadcaster, _connections_holder_row(served.http_url)).test_client()
+
+        read = client.get(CLOUD_CONNECTIONS_ROUTE)
+        refused = client.put(CLOUD_CONNECTIONS_ROUTE, json={"is_enabled": True})
+        turned_off = client.put(CLOUD_CONNECTIONS_ROUTE, json={"is_enabled": False})
+
+    assert read.get_json() == shared
+    assert (refused.status_code, refused.get_json()["code"]) == (403, "CLOUD_CONNECTIONS_REFUSED")
+    assert refused.get_json()["detail"] == "Cloud connections cannot be turned on in a shared workspace."
+    # Turning them off is always taken.
+    assert (turned_off.status_code, turned_off.get_json()) == (200, shared)
+
+
+def test_a_preview_shell_reads_the_cloud_connections_setting_and_refuses_to_change_it(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    received: list[dict[str, Any]] = []
+    with serve_app(cloud_connections_app(dict(_OFF), received, _CONNECTIONS_PATH)) as served:
+        preview = _shell_over(tmp_path, broadcaster, _connections_holder_row(served.http_url), is_preview=True)
+        client = preview.test_client()
+
+        read = client.get(CLOUD_CONNECTIONS_ROUTE)
+        refused = client.put(CLOUD_CONNECTIONS_ROUTE, json={"is_enabled": True})
+
+    assert read.get_json() == _OFF
+    assert (refused.status_code, refused.get_json()["code"]) == (403, "PREVIEW")
+    assert received == []
+
+
+@pytest.mark.parametrize("method", ["GET", "PUT"])
+def test_the_cloud_connections_setting_of_an_app_that_is_not_running_is_unavailable(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, closed_port: int, method: str
+) -> None:
+    row = _connections_holder_row(f"http://127.0.0.1:{closed_port}")
+    client = _shell_over(tmp_path, broadcaster, row).test_client()
+
+    response = client.open(CLOUD_CONNECTIONS_ROUTE, method=method, json={"is_enabled": True})
+
+    assert response.status_code == 503
+    assert response.get_json()["code"] == "CLOUD_CONNECTIONS_UNAVAILABLE"
+    assert "not running" in response.get_json()["detail"]
+
+
+@pytest.mark.parametrize("method", ["GET", "PUT"])
+def test_a_workspace_whose_apps_declare_no_cloud_connections_setting_does_not_support_it(
+    client: FlaskClient, method: str
+) -> None:
+    # The app that holds the setting registered under a template from before it named where it is.
+    response = client.open(CLOUD_CONNECTIONS_ROUTE, method=method, json={"is_enabled": True})
+
+    assert response.status_code == 501
+    assert response.get_json()["code"] == "CLOUD_CONNECTIONS_UNSUPPORTED"
+
+
+@pytest.mark.parametrize(
+    ("answering", "status", "code"),
+    [
+        # An app from before the path has no such route.
+        (_app_answering("/api/other", {}, 200), 501, "CLOUD_CONNECTIONS_UNSUPPORTED"),
+        # Anything that is not the whole setting is not the setting.
+        (_app_answering(_CONNECTIONS_PATH, {"is_enabled": True}, 200), 503, "CLOUD_CONNECTIONS_UNAVAILABLE"),
+        (
+            _app_answering(_CONNECTIONS_PATH, {"is_enabled": "yes", "is_changeable": True}, 200),
+            503,
+            "CLOUD_CONNECTIONS_UNAVAILABLE",
+        ),
+        (_app_answering(_CONNECTIONS_PATH, [], 200), 503, "CLOUD_CONNECTIONS_UNAVAILABLE"),
+        (_app_answering(_CONNECTIONS_PATH, "<html>starting</html>", 200), 503, "CLOUD_CONNECTIONS_UNAVAILABLE"),
+        (
+            _app_answering(_CONNECTIONS_PATH, {"detail": "the switch could not be read"}, 500),
+            503,
+            "CLOUD_CONNECTIONS_UNAVAILABLE",
+        ),
+    ],
+)
+def test_an_app_that_answers_anything_but_the_cloud_connections_setting_is_told_apart(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, answering: Flask, status: int, code: str
+) -> None:
+    with serve_app(answering) as served:
+        client = _shell_over(tmp_path, broadcaster, _connections_holder_row(served.http_url)).test_client()
+
+        read = client.get(CLOUD_CONNECTIONS_ROUTE)
+        written = client.put(CLOUD_CONNECTIONS_ROUTE, json={"is_enabled": True})
 
     assert (read.status_code, read.get_json()["code"]) == (status, code)
     assert (written.status_code, written.get_json()["code"]) == (status, code)

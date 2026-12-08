@@ -1689,6 +1689,11 @@ user changes the setting. It restarts no agent, so a chat that is running keeps 
 with until it restarts. Both answer 403 to a visitor; the PUT answers 403 for turning the
 connections on in a shared workspace and 409 on a preview.
 
+A client outside the workspace cannot call this app, so the manifest names the path as
+`cloud_connections_path`, and the shell's workspace routes (`GET` and
+`PUT /api/workspace/cloud-connections`, for the owner alone) pass a read and a write there over
+loopback. That is the route a settings page calls, in the desktop app and on the web alike.
+
 ## Dictation
 
 The composer dictates (the workspace-voice-input spec in the mngr repository):
