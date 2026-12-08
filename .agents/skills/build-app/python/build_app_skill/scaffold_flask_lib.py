@@ -56,6 +56,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Iterable
 
+from agents_shared.preview_wrapper_server import NOT_BUILT_MESSAGE_TYPE
 from app_registration import forward_port
 from onboarding_activity.markers import (
     Marker,
@@ -266,6 +267,8 @@ def _lib_runner(
     # Python literals for the generated source: the document's title is the manifest's display name.
     title_literal = repr(display_name)
     description_literal = repr(description)
+    # The message the UI sketch's frame listens for (a JS string literal).
+    not_built_literal = json.dumps(NOT_BUILT_MESSAGE_TYPE)
     return f'''"""{description}.
 
 Services run from /home/user/workspace (the repo root). Conventions:
@@ -370,7 +373,7 @@ SHELL_PAGE_SCRIPT_BODY = """
     if (!(event.target instanceof Element) || event.target.closest("[data-not-built]") === null) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    window.parent.postMessage({{ type: "sketch:not-built" }}, "*");
+    window.parent.postMessage({{ type: {not_built_literal} }}, "*");
   }}, true);
 """
 SHELL_PAGE_SCRIPT = f'<script type="module">{{SHELL_PAGE_SCRIPT_BODY}}</script>'
