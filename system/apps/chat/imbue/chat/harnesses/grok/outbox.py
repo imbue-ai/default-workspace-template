@@ -272,16 +272,18 @@ class GrokOutbox:
             is_possibly_typed = failure.kind in _POSSIBLY_TYPED_FAILURE_KINDS
             raise
         finally:
-            if claimed:
-                if delivered:
-                    self.queue.finish_flush(claimed, generation, delivered=delivered)
-                elif is_possibly_typed:
-                    # Only a try grok may have taken can leave a first copy for a later delivery to repeat.
-                    self.queue.note_flush_began(claimed, began_at)
-                    self.queue.finish_flush(claimed, generation, delivered=())
-                else:
-                    self.queue.release_claim(claimed, generation)
-            self._release_held_events()
+            try:
+                if claimed:
+                    if delivered:
+                        self.queue.finish_flush(claimed, generation, delivered=delivered)
+                    elif is_possibly_typed:
+                        # Only a try grok may have taken can leave a first copy for a later delivery to repeat.
+                        self.queue.note_flush_began(claimed, began_at)
+                        self.queue.finish_flush(claimed, generation, delivered=())
+                    else:
+                        self.queue.release_claim(claimed, generation)
+            finally:
+                self._release_held_events()
 
     def _note_resent_block(self, message: str, first_typed_at: float) -> None:
         note_resent = self._note_resent
