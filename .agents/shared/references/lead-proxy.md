@@ -161,9 +161,9 @@ On `type: gate`:
   - it carries a cost or time estimate the user will incur (a metered
     pipeline, a paid API): that is a spend decision, so give them the estimate
     and get their approval;
-  - it is a design nobody discussed with the user, and it changes what they
-    see or what the creation does (the outline says whether it does): tell
-    them the change in a line and get their yes.
+  - it is an emergent update's design, which nobody discussed with the user,
+    and it changes what they see or what the creation does (its outline says
+    whether it does): tell them the change in a line and get their yes.
 
   A question in it that only the user can answer is asked on its own, in one
   line. You answer the rest, and the outline itself is never forwarded.
