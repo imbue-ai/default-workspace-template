@@ -107,21 +107,23 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
     });
   }
 
-  /** One choice: a theme, or (`value` null) the workspace's default, named after the theme it is. */
+  /** One theme. The workspace's default is one of them, marked as such: picking it leaves the desktop on the
+   *  default (null), and a desktop on the default shows it picked. */
   function themeTile(
     attrs: ThemeChooserDialogAttrs,
-    value: string | null,
-    label: string,
     record: ThemeRecord,
+    isWorkspaceDefaultTheme: boolean,
     unavailableReason: string | null,
   ): m.Vnode {
-    const isSelected = value === theme;
+    const value = isWorkspaceDefaultTheme ? null : record.id;
+    const isSelected = theme === record.id || (theme === null && isWorkspaceDefaultTheme);
     const isDisabled = unavailableReason !== null;
     return m(
       "button",
       {
         type: "button",
-        "data-theme": value ?? "workspace-default",
+        "data-theme": record.id,
+        "data-workspace-default-theme": isWorkspaceDefaultTheme ? "" : undefined,
         ...TILE_PART,
         class:
           "flex w-28 shrink-0 flex-col items-center gap-1 rounded-md border bg-transparent p-2 " +
@@ -136,7 +138,11 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
           attrs.onPreviewTheme(theme);
         },
       },
-      [themePicture(record, attrs.previewApp), m("span", { class: "type-caption text-center text-content" }, label)],
+      [
+        themePicture(record, attrs.previewApp),
+        m("span", { class: "type-caption text-center text-content" }, record.name),
+        isWorkspaceDefaultTheme ? m("span", { class: "type-caption text-content-secondary" }, "Default") : null,
+      ],
     );
   }
 
@@ -187,18 +193,18 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
       return m("p", { "data-themes-loading": "", class: "mb-3 type-caption text-content-faint" }, "Loading themes…");
     }
     const defaultTheme = resolveDesktopTheme(catalog, null);
-    const tiles = [
-      themeTile(attrs, null, `Workspace default (${defaultTheme.name})`, defaultTheme, null),
-      ...catalog.themes.map((record) =>
-        themeTile(
-          attrs,
-          record.id,
-          record.name,
-          record,
-          record.available ? null : `Unavailable: ${record.problems.join("; ")}`,
-        ),
+    // The standard look is the default when the catalog's own default is unavailable, and has no record of its own.
+    const listed = catalog.themes.some((record) => record.id === defaultTheme.id)
+      ? catalog.themes
+      : [defaultTheme, ...catalog.themes];
+    const tiles = listed.map((record) =>
+      themeTile(
+        attrs,
+        record,
+        record.id === defaultTheme.id,
+        record.available ? null : `Unavailable: ${record.problems.join("; ")}`,
       ),
-    ];
+    );
     return [
       m("div", { class: "mb-2 flex flex-wrap gap-2" }, [...tiles, makeThemeTile(attrs)]),
       attrs.onMakeTheme === null
