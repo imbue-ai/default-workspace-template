@@ -245,7 +245,7 @@ def test_an_agents_language_servers_and_test_runs_are_its_own_groups_with_everyt
         # An app's own test run is the app's: roles are an agent's.
         30: Process(30, 10, 0, ["notes-app"]),
         31: Process(31, 30, 0, ["pytest"]),
-        # The Screen's stack belongs to the Screen's service, whose Quit ends it.
+        # The Screen's stack belongs to the Screen's service, which starts it.
         40: Process(40, 10, 0, ["screen"]),
         41: Process(41, 10, 0, ["Xorg", ":99"]),
         42: Process(42, 41, 0, ["xfce4-session"]),

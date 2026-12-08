@@ -96,7 +96,7 @@ AGENT_SUBPROCESS: Final[int] = 900
 # memory and brings the stack back with Chromium's tabs.
 SCREEN_STACK: Final[int] = 850
 # The stack's programs: the ``screen-stack`` group in system/supervisord.conf.d/screen.conf, which the Screen
-# service starts and its Quit ends.
+# service starts.
 SCREEN_STACK_PROGRAMS: Final[tuple[str, ...]] = (
     "screen-xorg",
     "screen-session",

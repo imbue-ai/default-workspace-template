@@ -1,7 +1,8 @@
-"""Tests for reading the owners' facts, against the documents the chat app's and the Screen service's own response
-models write, so a field either renames is caught here rather than on a live workspace."""
+"""Tests for where the owners answer, and for reading their facts against the documents the chat app's and the Screen
+service's own response models write, so a field either renames is caught here rather than on a live workspace."""
 
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -153,3 +154,27 @@ def test_the_screens_lease_reads_as_who_drives_it() -> None:
         owners.read_screen_control(
             _SCREEN_URL, _answering(url, {"lifecycle": "running"})
         )
+
+
+def test_the_screen_comes_from_the_registry_under_the_repo_root_unless_overridden(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MINDS_APPS_FILE", raising=False)
+    registry = tmp_path / "data" / ".state" / "apps.toml"
+    registry.parent.mkdir(parents=True)
+    registry.write_text(
+        '[[apps]]\nname = "screen"\nprogram = "screen"\nurl = "http://127.0.0.1:8091"\n'
+    )
+
+    assert (
+        owners.resolve_screen_service_url(tmp_path, {}),
+        owners.resolve_shell_url({}),
+    ) == ("http://127.0.0.1:8091", "http://127.0.0.1:8000")
+    overrides = {
+        "MINDS_SCREEN_SERVICE_URL": "http://screen.test/",
+        "MINDS_WORKSPACE_SERVER_URL": "http://shell.test/",
+    }
+    assert (
+        owners.resolve_screen_service_url(tmp_path, overrides),
+        owners.resolve_shell_url(overrides),
+    ) == ("http://screen.test", "http://shell.test")

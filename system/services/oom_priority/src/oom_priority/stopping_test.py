@@ -332,23 +332,3 @@ def test_language_servers_stop_as_asked_and_a_test_run_only_when_forced(
     assert refused.value.detail == (
         "In use: a test or check in progress: the agent sees it fail"
     )
-
-
-def test_the_screen_comes_from_the_registry_under_the_repo_root_unless_overridden(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("MINDS_APPS_FILE", raising=False)
-    _write_registry(tmp_path, "http://127.0.0.1:8091")
-
-    assert (
-        owner_facts.resolve_screen_service_url(tmp_path, {}),
-        owner_facts.resolve_shell_url({}),
-    ) == ("http://127.0.0.1:8091", "http://127.0.0.1:8000")
-    overrides = {
-        "MINDS_SCREEN_SERVICE_URL": "http://screen.test/",
-        "MINDS_WORKSPACE_SERVER_URL": "http://shell.test/",
-    }
-    assert (
-        owner_facts.resolve_screen_service_url(tmp_path, overrides),
-        owner_facts.resolve_shell_url(overrides),
-    ) == ("http://screen.test", "http://shell.test")
