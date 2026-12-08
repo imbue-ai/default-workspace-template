@@ -1,1 +1,0 @@
-Claude Code re-runs the status line every 10 seconds rather than every 2, which takes about 0.024 of a core off each idle chat. A change made in the model bar still shows at once; only its confirmation from the session can take up to 10 seconds.
