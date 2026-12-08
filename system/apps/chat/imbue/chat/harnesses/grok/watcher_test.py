@@ -13,6 +13,7 @@ from imbue.chat.harnesses.grok.testing import observation_record
 from imbue.chat.harnesses.grok.testing import read_fixture_lines
 from imbue.chat.harnesses.grok.testing import step_record
 from imbue.chat.harnesses.grok.testing import tool_call
+from imbue.chat.harnesses.grok.transcript import guard_refusals_path
 from imbue.chat.harnesses.grok.watcher import GrokSessionWatcher
 from imbue.chat.harnesses.grok.watcher import GrokTranscriptLoader
 
@@ -221,6 +222,19 @@ def test_a_refusal_file_with_no_line_for_the_call_leaves_it_with_no_result_and_n
     result = loader.get_all_events()[2]
 
     detail = loader.get_event_detail(result["event_id"])
+    assert detail is not None and detail["output"] == "Grok gave no result for this call."
+
+
+def test_a_refusal_file_that_cannot_be_read_leaves_the_transcript_read_as_it_is(tmp_path: Path) -> None:
+    agent_info = build_agent_info(tmp_path / "state")
+    append_transcript_lines(agent_info.agent_state_dir, read_fixture_lines("guard_refused_call"))
+    guard_refusals_path(agent_info.agent_state_dir).mkdir()
+    loader = GrokTranscriptLoader.build_loader(agent_info)
+
+    events = loader.get_all_events()
+
+    assert len(events) == 4
+    detail = loader.get_event_detail(events[2]["event_id"])
     assert detail is not None and detail["output"] == "Grok gave no result for this call."
 
 

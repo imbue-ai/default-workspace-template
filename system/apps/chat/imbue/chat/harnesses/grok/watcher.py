@@ -57,10 +57,14 @@ class GrokTranscriptLoader(StoreBackedTranscriptLoader):
     def _refresh_guard_refusals_locked(self) -> None:
         try:
             size = self._guard_refusals_path.stat().st_size
-            if size == self._guard_refusals_size:
-                return
+        except OSError:
+            return
+        if size == self._guard_refusals_size:
+            return
+        try:
             text = self._guard_refusals_path.read_text(errors="replace")
         except OSError:
+            logger.debug("grok watcher: failed to read {}", self._guard_refusals_path)
             return
         self._guard_refusals_size = size
         self._parser.guard_refusal_reasons = parse_guard_refusals(text)
