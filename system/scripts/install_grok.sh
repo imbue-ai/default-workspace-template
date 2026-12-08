@@ -3,9 +3,8 @@
 # per-arch sha256s below.
 #
 # To bump, set GROK_VERSION to the version mngr's grok plugin is tested with,
-# each sha256 to the unpacked binary's, as xAI publishes it at
-# https://x.ai/cli/unified/agent-host-<version>-linux-<arch>.sha256, and
-# agent_types.grok.version in .mngr/settings.toml to GROK_VERSION.
+# and each sha256 to the unpacked binary's, as xAI publishes it at
+# https://x.ai/cli/unified/agent-host-<version>-linux-<arch>.sha256.
 set -euo pipefail
 
 GROK_VERSION="2.0.13"
