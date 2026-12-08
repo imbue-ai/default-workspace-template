@@ -19,6 +19,7 @@ from app_install.operations import check
 from app_install.operations import list_apps
 from app_install.operations import regenerate
 from app_install.operations import uninstall_app
+from app_install.ports import is_port_bound
 from app_install.runtime import WorkspaceRuntime
 from app_install.testing import commit_all
 from app_install.testing import make_workspace_repository
@@ -565,8 +566,10 @@ def test_the_command_says_what_it_did_in_one_json_line_and_exits_non_zero_when_r
     runner = CliRunner()
     package = write_user_app(tmp_path, "notes")
     root = ["--repo-root", str(tmp_path)]
+    # The command probes the real loopback, where an app of the machine running the test may hold any one port.
+    requested_port = next(port for port in range(8093, 9000) if not is_port_bound(port))
 
-    added = runner.invoke(main, [*root, "add", package, "--port", "8093"])
+    added = runner.invoke(main, [*root, "add", package, "--port", str(requested_port)])
     again = runner.invoke(main, [*root, "add", package])
     listed = runner.invoke(main, [*root, "list"])
     consistent = runner.invoke(main, [*root, "check"])
@@ -582,7 +585,7 @@ def test_the_command_says_what_it_did_in_one_json_line_and_exits_non_zero_when_r
             "result": "added",
             "name": "notes",
             "package": "notes",
-            "port": 8093,
+            "port": requested_port,
             "ports": {},
             "changed_paths": ["system/config/apps/notes.toml", "system/supervisord.conf.d/notes.conf"],
         },
