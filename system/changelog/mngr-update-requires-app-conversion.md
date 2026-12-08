@@ -1,0 +1,1 @@
+The root suite fails on an app the workspace built that has no record under `system/config/apps/` (`test_every_app_the_workspace_built_has_a_record`), naming each such app's directory, so an update cannot land one unconverted.

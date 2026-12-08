@@ -66,15 +66,59 @@ minds-v0.5.1, and a fleet check).
 
 ## Apps from before app records
 
-An app the workspace's agent built before apps had records (the test is item
-1 of `worker/validation.md`, "The workspace's apps") is converted with `uv
-run --no-sync app-install migrate <package>`, after its `--dry-run`, whose
-output goes in your report. `migrated` moved the app's routines into its
-directory and wrote its record, which lists what the app's manifest named
-under `[[references]]`, skills included; commit what it changed
-(`update-self: convert the <name> app`). `unconverted` changed nothing and
-lists why under `problems`: that app's follow-up, reported as
-`worker/validation.md` says.
+Each app item 1 of `worker/validation.md` ("The workspace's apps") names is
+converted in your branch, and the update does not land until it is.
+
+**An app with no `app.toml`** predates manifests. Write one first, at
+`system/apps/<package>/app.toml`, as the `build-app` skill does when it wraps
+an existing server: `name` is the one its program file registers it under
+(`--name`), `display_name` what the user sees, `icon` the file `--icon-file`
+names (relative to the app's directory), `program` the program file's
+`[program:<name>]`, and `priority` the band its `oom_tag_service.py` gives.
+Then convert it as below.
+
+**Convert it**, dry run first, whose output goes in your report:
+
+```bash
+uv run --no-sync app-install migrate <package> --dry-run
+uv run --no-sync app-install migrate <package>
+```
+
+`migrated` moved the app's routines into its directory, wrote its record
+(listing what the app's manifest named under `[[references]]`, skills
+included), and replaced its program file with the generated one; commit what
+it changed, the manifest you wrote included (`update-self: convert the <name>
+app`).
+
+`unconverted` changed nothing and lists why under `problems`. A program file
+the generated one would change is brought in line from the manifest, never by
+editing the program file. Read the old file against the generated one, and
+take each thing it does that the generated one does not:
+
+- **Something the app needs to run.** Declare it in the app's `app.toml`:
+  `[run]` for its command (`command`, one word: the program alone), its
+  arguments (`args`) and its environment (`env`), `[[services]]` for a
+  background program, `[[secrets]]` for a secret file it runs under.
+  `{port:main}` is the app's port wherever it appears. A `[run]` table
+  replaces the default start, which passed the port as
+  `<PACKAGE_UPPER>_PORT`, so one with an `env` passes it too:
+  `<PACKAGE_UPPER>_PORT = "{port:main}"` beside the variables the old file
+  set.
+- **Something only an app from before records could say**, which the
+  generated file's own setting replaces: a `startretries` of its own, the
+  `forward_port.py --name/--icon-file` registration of an app from before
+  manifests, `autostart=false` on an app the user turned off. An app the user
+  turned off comes back running on demand: set `stop_when_no_windows = true`
+  in its manifest, so the shell stops it while no window shows it, and move
+  any work it must finish after its window closes into a routine the app
+  declares (the `manage-routines` skill) rather than keep it running.
+
+Then convert it again. When what still differs is only the second kind, pass
+`--replace-program-files`: the old file is replaced, and each of its lines the
+generated one drops is one of the outcome's `notes`. Name each under the
+report's **Customization survival**, in the user's terms ("Apartment Hunt was
+switched off; it now runs while its window is open"). An app you cannot bring
+in line holds the update, as `worker/validation.md` says.
 
 CLEANUP: remove this section and item 1 of `worker/validation.md`'s "The
 workspace's apps" once the floor reaches the first release whose pass
