@@ -101,6 +101,7 @@ import { SwitchDialog } from "./SwitchDialog";
 import { hasLandedLiveSwitch, hasOpenHandoffRequest, isTailTurnSettled, liveCompactionOf } from "./turn-grouping";
 import { closeRunningCompactionChips } from "./compaction-chips";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { toastClass } from "@imbue/workspace-ui/src/components/notice";
 
 // The terminal output a page shows in place of a transcript: what mngr printed when a create
 // failed, or the tmux screen of an agent with no session. Shared so the two read the same.
@@ -1011,11 +1012,8 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 },
                 m(
                   "div",
-                  {
-                    class:
-                      "chat-drop-overlay-label rounded-full border border-border-selected bg-surface-raised px-4 py-2.5 " +
-                      "type-label text-content shadow-overlay",
-                  },
+                  // Shown only while files are dragged over the chat: a status, so the floating notice (a toast).
+                  { class: toastClass("chat-drop-overlay-label") },
                   "Drop files to attach",
                 ),
               )
