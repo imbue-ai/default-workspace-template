@@ -470,12 +470,11 @@ function railRow(attrs: ChatRailAttrs, row: ChatRow): m.Vnode {
         // A finger's height in the drawer; the rail's rows stay dense under a pointer.
         attrs.isTouch ? "min-h-control-touch" : "",
         isAgentStarted(row) ? "chat-rail-row--nested pr-2 pl-5" : "px-2",
-        // The selected row wears the same grey as a not-yours bubble (one fill for "where you are" and "what
-        // someone else said", per the design); the others take the neutral hover and pressed fills.
+        // The selected row wears the selected fill; the others take the neutral hover and pressed fills.
         status === "done"
-          ? `chat-rail-row--done font-bold text-content-success ${isSelected ? "bg-surface-sunken" : ROW_STATES}`
+          ? `chat-rail-row--done font-bold text-content-success ${isSelected ? "bg-surface-selected" : ROW_STATES}`
           : isSelected
-            ? "chat-rail-row--selected bg-surface-sunken text-content"
+            ? "chat-rail-row--selected bg-surface-selected text-content"
             : `text-content ${ROW_STATES}`,
         // Stopped works, but is not running: dimmed.
         row.status === "stopped" ? "chat-rail-row--stopped opacity-dimmed" : "",
@@ -668,7 +667,7 @@ function renameRow(row: ChatRow, isSelected: boolean, isTouch: boolean): m.Vnode
         "chat-rail-row chat-rail-row--renaming flex w-full items-center gap-1.5 rounded-md py-1.5",
         isTouch ? "min-h-control-touch" : "",
         isAgentStarted(row) ? "pr-2 pl-5" : "px-2",
-        isSelected ? "bg-surface-sunken text-content" : "text-content",
+        isSelected ? "bg-surface-selected text-content" : "text-content",
       ].join(" "),
       "data-chat-id": row.chatId,
     },
