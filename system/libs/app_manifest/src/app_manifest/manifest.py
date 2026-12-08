@@ -151,6 +151,16 @@ class EntryMode(LowerCaseStrEnum):
     FLOATING = auto()
 
 
+class WindowChrome(LowerCaseStrEnum):
+    """How the shell draws the frame around the app's windows."""
+
+    # The title bar every window wears: the window menu, Refresh, the centred title, minimize, maximize, and close.
+    STANDARD = auto()
+    # A small panel's: the title at the left, minimize and close, no rule under the bar, and no way to maximize,
+    # snap, or go fullscreen; the window may be smaller than a standard one.
+    MINIMAL = auto()
+
+
 class Pin(FrozenModel):
     """An app's pinned taskbar entry (pinned-taskbar-entries plan section 3.1): one window of the app on every
     desktop, never closed, drawn in the bar or floating."""
@@ -813,6 +823,11 @@ class AppManifest(FrozenModel):
         "an app without one follows every ranked app",
     )
     pin: Pin | None = Field(default=None, description="The app's pinned taskbar entry, when it declares one")
+    window_chrome: WindowChrome = Field(
+        default=WindowChrome.STANDARD,
+        description="How the shell draws the frame around the app's windows: the standard title bar, or the minimal "
+        "one of a small panel",
+    )
     window_closed_path: LaunchPathValue | None = Field(
         default=None,
         description="The path under the app's origin the shell posts to when a window of the app closes; "

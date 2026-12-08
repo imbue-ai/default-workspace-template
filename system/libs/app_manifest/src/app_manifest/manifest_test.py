@@ -16,6 +16,7 @@ from app_manifest.manifest import PreviewSpec
 from app_manifest.manifest import RESERVED_LAUNCH_PARAM_NAMES
 from app_manifest.manifest import ShortcutMode
 from app_manifest.manifest import ThemingMode
+from app_manifest.manifest import WindowChrome
 from app_manifest.manifest import load_manifest
 from app_manifest.manifest import manifest_icon_path
 from app_manifest.manifest import scaffold_preview_spec
@@ -63,6 +64,7 @@ def _full_manifest_data() -> dict[str, object]:
             "scope": "independent",
             "default_mode": "floating",
         },
+        "window_chrome": "minimal",
         "window_closed_path": "/api/window-closed",
         "suggestion_settings_path": "/api/settings/suggestions",
         "chat_message_path": "/api/chats/{chat_id}/message",
@@ -96,6 +98,31 @@ def test_full_manifest_round_trips_every_field() -> None:
     assert manifest.chat_message_path == "/api/chats/{chat_id}/message"
     assert manifest.stop_when_no_windows is True
     assert manifest.uses_microphone is True
+    assert manifest.window_chrome is WindowChrome.MINIMAL
+
+
+def test_an_apps_windows_wear_the_standard_chrome_unless_its_manifest_names_another() -> None:
+    bare = {"name": "news", "display_name": "News", "icon": "icon.svg"}
+
+    assert AppManifest.model_validate(bare).window_chrome is WindowChrome.STANDARD
+    assert AppManifest.model_validate({**bare, "window_chrome": "standard"}).window_chrome is WindowChrome.STANDARD
+    assert AppManifest.model_validate({**bare, "window_chrome": "minimal"}).window_chrome is WindowChrome.MINIMAL
+
+
+@pytest.mark.parametrize("window_chrome", ["compact", "MINIMAL", "", True])
+def test_a_window_chrome_outside_the_vocabulary_is_refused(window_chrome: object) -> None:
+    with pytest.raises(ValidationError, match="window_chrome"):
+        AppManifest.model_validate(
+            {"name": "news", "display_name": "News", "icon": "icon.svg", "window_chrome": window_chrome}
+        )
+
+
+def test_a_user_apps_manifest_may_ask_for_the_minimal_chrome_in_the_strict_mode(tmp_path: Path) -> None:
+    manifest_path = _write_manifest_beside_its_icon(
+        tmp_path, 'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\nwindow_chrome = "minimal"\n'
+    )
+
+    assert load_manifest(manifest_path, mode=ManifestReadMode.STRICT).window_chrome is WindowChrome.MINIMAL
 
 
 def test_an_app_seeds_its_shortcuts_unless_its_manifest_says_otherwise() -> None:

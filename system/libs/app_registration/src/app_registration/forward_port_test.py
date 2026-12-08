@@ -813,6 +813,7 @@ seeds_shortcuts = false
 system = true
 priority = "files"
 launcher_rank = 20
+window_chrome = "minimal"
 window_closed_path = "/api/window-closed"
 suggestion_settings_path = "/api/settings/suggestions"
 chat_message_path = "/api/chats/{chat_id}/message"
@@ -917,6 +918,7 @@ def test_manifest_registration_copies_every_field_onto_the_row(tmp_path: Path) -
     # Written in the order the contract spells the inline table (tomllib keeps file order).
     assert list(row["default_shortcuts"][0]) == ["launch", "mode"]
     assert row["launcher_rank"] == 20
+    assert row["window_chrome"] == "minimal"
     assert row["window_closed_path"] == "/api/window-closed"
     assert row["suggestion_settings_path"] == "/api/settings/suggestions"
     assert row["chat_message_path"] == "/api/chats/{chat_id}/message"
@@ -1158,6 +1160,11 @@ def test_manifest_registration_copies_the_theming_mode_and_leaves_it_off_an_app_
             "pin.scope must be a string",
             id="pin-scope-not-a-string",
         ),
+        pytest.param(
+            "window_chrome = true\n",
+            "window_chrome must be a string",
+            id="window-chrome-not-a-string",
+        ),
     ],
 )
 def test_manifest_registration_refuses_a_malformed_manifest_declaration(
@@ -1219,6 +1226,7 @@ def test_manifest_registration_is_authoritative_on_every_call(tmp_path: Path) ->
         "launch_paths",
         "launcher_rank",
         "pin",
+        "window_chrome",
         "window_closed_path",
         "suggestion_settings_path",
         "chat_message_path",
