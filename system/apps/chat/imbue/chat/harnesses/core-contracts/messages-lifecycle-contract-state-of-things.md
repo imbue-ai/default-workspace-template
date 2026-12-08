@@ -40,6 +40,19 @@ than no entry, because the next person plans around it.
   (nothing is parked inside agy to retract), keeping the restart only as the hammer for a
   cancel that cannot be trusted to have landed.
 
+- **grok (mid-turn messages are held by the chat; not registered as a harness yet):** grok
+  queues a message sent during a turn where only its screen shows it, and its Ctrl+C runs what
+  is queued there at once. So a message sent while mngr reports a turn running is held in the
+  agent's outbox (`harnesses/grok/outbox.py`, antigravity's queue with grok's journal) and
+  shows as a chip. One typist at a time types through mngr: a send that finds grok free types
+  at once, behind anything still held, and its request fails with mngr's reason and kind when
+  mngr did not deliver it; the outbox's worker types the held block once mngr reports grok
+  alive with no turn running (WAITING, or RUNNING_BACKGROUND). delivered = mngr confirmed the
+  send, which sends once more when it cannot confirm. A send to a grok that is down goes
+  straight to mngr, which starts it. stop = one Ctrl+C through mngr, which returns once the
+  turn has ended by its own records, then the held messages go back to the composer. tap =
+  that Ctrl+C, then the held block is typed.
+
 The target is to make them converge on the clean, single-path shape; claude's heuristic
 path is what most needs to move toward it.
 
@@ -305,6 +318,22 @@ reload re-reads real state; stopping the agent returns the message to the compos
 
 The scope is deliberately minimal: this is reachable only when the backend keeps running but
 stops publishing for a given agent, which is not a state ordinary failures produce.
+
+### E17. grok — what the chat cannot see or take back
+- **A3 identity is unreachable**, as for antigravity (E11): the displayed queue is the chat's
+  own. A message typed in grok's terminal, or sent with `mngr message`, during a turn sits in
+  grok's own queue, which the chat does not show.
+- **A turn that starts between the typist's check and its typing takes the block into grok's
+  own queue.** mngr confirms such a send, so the chat counts it delivered; a stop before grok
+  runs it makes grok run it at once rather than hand it back.
+- **A message being typed is not returned by stop.** mngr presses the stop's Ctrl+C after the
+  send, so the turn that message opened is the one cancelled, and the message stays Delivered.
+- **A held block mngr did not deliver stays Queued.** The worker types it again only with a
+  newer message; a send to a free grok or a tap types it again and reports mngr's reason. One
+  mngr refused outright can be tried without limit; one grok may have taken is typed three
+  times at most (antigravity's bound, E14), after which only stop returns it.
+- **A new grok process starts with nothing held:** messages still held when grok was stopped
+  are dropped when it starts again, as for antigravity.
 
 ---
 

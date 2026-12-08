@@ -1,13 +1,27 @@
-"""Test helpers for the grok harness: its recorded transcripts, and records built in the shape mngr writes."""
+"""Test helpers for the grok harness: its recorded transcripts, records built in the shape mngr writes, and a
+scripted agent for its session to send to."""
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 from typing import Final
+from typing import NoReturn
 
+from imbue.chat.activity_state import ACTIVE_MARKER_FILENAME
 from imbue.chat.agent_discovery import AgentInfo
+from imbue.chat.agent_discovery import SendFailedError
+from imbue.chat.agent_discovery import SendFailure
+from imbue.chat.harnesses.grok.activity import GrokActivityTracker
+from imbue.chat.harnesses.grok.outbox import GrokOutbox
+from imbue.chat.harnesses.grok.outbox import drop_outbox
+from imbue.chat.harnesses.grok.outbox import get_outbox
+from imbue.chat.harnesses.grok.session import GrokHarnessSession
 from imbue.chat.harnesses.grok.transcript import GrokTranscriptParser
 from imbue.chat.harnesses.grok.transcript import transcript_path
+from imbue.chat.harnesses.harness_type import HarnessType
+from imbue.chat.harnesses.session import SendOutcome
+from imbue.chat.harnesses.session import SessionDeps
 
 _FIXTURES_DIR: Final[Path] = Path(__file__).parent / "fixtures"
 SESSION_ID: Final[str] = "11111111-1111-4111-8111-111111111111"
@@ -91,3 +105,115 @@ def observation_record(
             }
         ],
     }
+
+
+def _unused(*args: object, **kwargs: object) -> NoReturn:
+    raise AssertionError("unused")
+
+
+class ScriptedGrokAgent:
+    """A grok agent as its session reaches it: the state mngr reports, and what mngr was asked to type and press.
+
+    A typed message is delivered unless ``send_failures`` holds a failure to answer it with; a pressed key lands
+    unless ``press_failures`` holds one. ``on_typed`` runs inside the send, as mngr's own typing would.
+    """
+
+    state_dir: Path
+    lifecycle_state: str | None
+    typed: list[str]
+    pressed: list[str]
+    send_failures: list[SendFailedError]
+    send_outcome: SendOutcome
+    press_failures: list[SendFailure]
+    published: list[list[dict[str, Any]]]
+    change_notices: list[None]
+    on_typed: Any
+    on_pressed: Any
+
+    @classmethod
+    def build(cls, state_dir: Path, lifecycle_state: str | None = "WAITING") -> "ScriptedGrokAgent":
+        self = cls.__new__(cls)
+        state_dir.mkdir(parents=True, exist_ok=True)
+        (state_dir / GrokActivityTracker.marker_filename).touch()
+        drop_outbox(state_dir)
+        self.state_dir = state_dir
+        self.lifecycle_state = lifecycle_state
+        self.typed = []
+        self.pressed = []
+        self.send_failures = []
+        self.send_outcome = SendOutcome.OK
+        self.press_failures = []
+        self.published = []
+        self.change_notices = []
+        self.on_typed = None
+        self.on_pressed = None
+        return self
+
+    def start_turn(self) -> None:
+        """A top-level turn starts, as mngr reports one: its ``active`` marker and RUNNING."""
+        (self.state_dir / ACTIVE_MARKER_FILENAME).touch()
+        self.lifecycle_state = "RUNNING"
+
+    def end_turn(self, lifecycle_state: str = "WAITING") -> None:
+        (self.state_dir / ACTIVE_MARKER_FILENAME).unlink(missing_ok=True)
+        self.lifecycle_state = lifecycle_state
+
+    def restart_process(self) -> None:
+        """mngr starts grok again, which moves its process-start marker."""
+        marker = self.state_dir / GrokActivityTracker.marker_filename
+        started = marker.stat()
+        # Set explicitly: a touch within the same clock tick would leave the mtime as it was.
+        os.utime(marker, ns=(started.st_atime_ns, started.st_mtime_ns + 1_000_000_000))
+        self.end_turn()
+
+    def _send(self, text: str, is_resent_when_unsure: bool) -> SendOutcome:
+        self.typed.append(text)
+        if self.on_typed is not None:
+            self.on_typed(text)
+        if self.send_failures:
+            raise self.send_failures.pop(0)
+        return self.send_outcome
+
+    def _press(self, key: str) -> SendFailure | None:
+        self.pressed.append(key)
+        if self.on_pressed is not None:
+            self.on_pressed(key)
+        return self.press_failures.pop(0) if self.press_failures else None
+
+    def deps(self) -> SessionDeps:
+        return SessionDeps(
+            # No harness type names grok until the chat registers it; the session reads this only to report it.
+            harness=HarnessType.CLAUDE,
+            state_dir=self.state_dir,
+            model_state_path=self.state_dir / "model_state.json",
+            send_to_harness=self._send,
+            notify_agents_changed=lambda: self.change_notices.append(None),
+            is_harness_starting_up=lambda: False,
+            is_tracked=lambda: True,
+            on_queue_snapshot=self.published.append,
+            on_user_turn=lambda event: None,
+            recompute_activity=lambda: None,
+            clear_queue_state=lambda: None,
+            catalog_options=lambda: (),
+            build_interrupter=_unused,
+            build_shoulder_tap=lambda agent_info: None,
+            read_lifecycle_state=lambda: self.lifecycle_state,
+            find_key_press_failure=self._press,
+        )
+
+    def session(self) -> GrokHarnessSession:
+        return GrokHarnessSession.build(self.deps())
+
+    def outbox(self) -> GrokOutbox:
+        """The agent's outbox, the instance its session and watcher share, bound to this agent as a session binds it."""
+        outbox = get_outbox(self.state_dir)
+        outbox.bind(
+            deliver=self._send,
+            read_lifecycle_state=lambda: self.lifecycle_state,
+            publish=self.published.append,
+            notify_changed=lambda: self.change_notices.append(None),
+        )
+        return outbox
+
+    def queued(self) -> list[str]:
+        return [str(entry["content"]) for entry in self.outbox().queue.snapshot()]
