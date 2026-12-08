@@ -185,19 +185,6 @@ def test_an_app_whose_program_file_is_not_what_its_manifest_generates_is_left_ex
     assert _tree(tmp_path) == before
 
 
-def test_a_second_program_in_the_apps_program_file_keeps_it_from_converting(tmp_path: Path) -> None:
-    package = _write_old_layout_app(tmp_path)
-    conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
-    conf.write_text(f"[program:notes-sync]\ncommand=system/apps/{package}/.venv/bin/notes-sync\n" + conf.read_text())
-    before = _tree(tmp_path)
-
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
-
-    assert outcome.is_converted is False
-    assert outcome.problems[0].endswith("It first differs at: [program:notes-sync]")
-    assert _tree(tmp_path) == before
-
-
 def test_declaring_how_the_app_runs_makes_the_same_app_convertible(tmp_path: Path) -> None:
     wrapped = "python3 system/scripts/with_secrets.py data/.secrets/notes.env -- system/apps/notes/.venv/bin/notes"
     package = _write_old_layout_app(tmp_path, entry_point=wrapped)

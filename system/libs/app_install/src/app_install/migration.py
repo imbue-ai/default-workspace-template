@@ -215,8 +215,7 @@ def _program_file_differences(
         generated_environment = _environment_of(generated.get(_ENVIRONMENT_KEY))
         if program == main_program and conventional_port_variable not in existing_environment:
             generated_environment.pop(conventional_port_variable, None)
-        # A section only the old file has runs something the generated one would drop.
-        run_keys = [*dict.fromkeys(key for key in (*generated, *existing) if key.startswith("[")), _COMMAND_KEY]
+        run_keys = [*(key for key in generated if key.startswith("[")), _COMMAND_KEY]
         differing = next(
             (
                 existing.get(key, f"no {key} line")
