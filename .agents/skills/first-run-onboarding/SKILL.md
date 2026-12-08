@@ -42,7 +42,7 @@ A message that holds more than the suggestion's words is "anything else".
 A scripted reply is conversation, not work:
 
 - Create no progress steps for it (no `tk create --step`) and send no notification.
-- Use no tools, except the commands and the one file read path C names and the one file read path B names.
+- Use no tools, except the commands and the one file read path C names and the file reads path B names.
 - Send the text as written here, or in the file the path names: the same words, headings, bold and list, with nothing before or after it.
 - Do not mention this skill, or that the reply was prepared.
 
