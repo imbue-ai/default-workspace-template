@@ -22,8 +22,8 @@ either of the two rule records under Validation.
 - **Customization survival**: each touched creation classified per Step 4b,
   with evidence paths for anything not plainly intact, and the scope-file
   evidence for the manifest apps: which carried local content and which the
-  update reached. Each `note` of an app `migrate` converted, a supervisord
-  setting of the user's the generated program file replaces, goes here.
+  update reached. Each line of an old program file `migrate
+  --replace-program-files` dropped (its `notes`) goes here.
 - **Built frontend bundles**: when you built them, the absolute paths of all
   eight; omit the section when you did not build.
   - `<your work_dir>/system/apps/system_interface/imbue/system_interface/static`

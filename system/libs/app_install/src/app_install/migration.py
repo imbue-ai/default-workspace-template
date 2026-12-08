@@ -10,7 +10,8 @@ joins an app only when the app is published.
 A conversion either completes or changes nothing. It is planned in full before anything is
 written, every step it then takes is undone if a later one fails, and an app whose existing
 program file is not what its manifest generates is left as it is, with the reason, for an agent
-to bring its manifest in line.
+to bring its manifest in line. Once the manifest says how the app should run, the agent converts
+it with the program file replaced, which notes each line of the old file the generated one drops.
 """
 
 import re
@@ -144,14 +145,24 @@ def _meaningful_lines(text: str) -> list[str]:
     return [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith(_COMMENT_PREFIXES)]
 
 
-def _program_file_problems(repo_root: Path, record: AppRecord, manifest: AppManifest) -> list[str]:
-    """Why each existing program file of the app cannot be replaced by the generated one; empty when all can: the
-    two must say the same thing, apart from comments and the port the main program's generated file passes in
-    the environment, which an app built before the port left its code already has as its default."""
+class _ProgramFileDifference(FrozenModel):
+    """An existing program file of the app that is not what the generated one would say."""
+
+    path: str = Field(description="The program file, repo-root-relative")
+    first_difference: str = Field(description="The old file's first line that differs from the generated one")
+    dropped_lines: tuple[str, ...] = Field(description="The old file's lines the generated one does not have")
+
+
+def _program_file_differences(
+    repo_root: Path, record: AppRecord, manifest: AppManifest
+) -> list[_ProgramFileDifference]:
+    """Each existing program file of the app that the generated one would change; empty when none would: the two
+    must say the same thing, apart from comments and the port the main program's generated file passes in the
+    environment, which an app built before the port left its code already has as its default."""
     generated_by_path = derive_files(repo_root, record, manifest).text_by_path
     main_program = str(manifest.program)
     conventional_environment = f'environment={scaffold_env_prefix(manifest.name)}_PORT="{record.port}"'
-    problems: list[str] = []
+    differences: list[_ProgramFileDifference] = []
     for program in program_names(manifest):
         conf = program_conf_path(repo_root, program)
         if not conf.is_file():
@@ -166,7 +177,7 @@ def _program_file_problems(repo_root: Path, record: AppRecord, manifest: AppMani
         existing_lines = _meaningful_lines(conf.read_text(encoding="utf-8"))
         if existing_lines == generated_lines:
             continue
-        differing = next(
+        first_difference = next(
             (
                 existing
                 for existing, expected in zip(existing_lines, generated_lines, strict=False)
@@ -174,16 +185,23 @@ def _program_file_problems(repo_root: Path, record: AppRecord, manifest: AppMani
             ),
             "a line the other does not have",
         )
-        problems.append(
-            f"{relative_conf} is not what the app's manifest generates, so it is kept as it is; say how the app "
-            "runs in app.toml ([run], [[services]], [[secrets]]) and convert it again. It first differs at: "
-            f"{differing}"
+        differences.append(
+            _ProgramFileDifference(
+                path=relative_conf,
+                first_difference=first_difference,
+                dropped_lines=tuple(line for line in existing_lines if line not in generated_lines),
+            )
         )
-    return problems
+    return differences
 
 
-def plan_migration(repo_root: Path, package: str, is_bound: Callable[[int], bool]) -> MigrationPlan:
+def plan_migration(
+    repo_root: Path, package: str, is_bound: Callable[[int], bool], is_program_file_replaced: bool
+) -> MigrationPlan:
     """What converting the app at ``system/apps/<package>`` would do.
+
+    An existing program file the generated one would change keeps the app from converting, unless
+    ``is_program_file_replaced``, when the change is a note naming each line the generated file drops.
 
     Raises AppNotFoundError for a directory with no manifest and AppAlreadyRegisteredError for an app that
     already has a record.
@@ -227,7 +245,18 @@ def plan_migration(repo_root: Path, package: str, is_bound: Callable[[int], bool
             f"its manifest gives the ports {fixed_port_names} a number; the workspace allocates the ports of an "
             "app with a record, so take each number out and convert it again"
         )
-    problems.extend(_program_file_problems(repo_root, record, manifest))
+    for difference in _program_file_differences(repo_root, record, manifest):
+        if is_program_file_replaced:
+            notes.append(
+                f"{difference.path} is replaced by the generated file, which drops: {list(difference.dropped_lines)}"
+            )
+        else:
+            problems.append(
+                f"{difference.path} is not what the app's manifest generates, so it is kept as it is; say how the "
+                "app runs in app.toml ([run], [[services]], [[secrets]]) and convert it again, with "
+                "--replace-program-files once what differs is only what it should stop doing. It first differs "
+                f"at: {difference.first_difference}"
+            )
 
     moves: list[tuple[str, str]] = []
     for routine in _routine_files_of(repo_root, name):
@@ -340,13 +369,19 @@ def _apply(repo_root: Path, plan: MigrationPlan, steps: list[_UndoStep]) -> tupl
     )
 
 
-def migrate_app(repo_root: Path, package: str, is_bound: Callable[[int], bool], is_dry_run: bool) -> MigrateOutcome:
+def migrate_app(
+    repo_root: Path,
+    package: str,
+    is_bound: Callable[[int], bool],
+    is_dry_run: bool,
+    is_program_file_replaced: bool = False,
+) -> MigrateOutcome:
     """Convert the app at ``system/apps/<package>`` into a user app, or leave it exactly as it was.
 
     Raises AppNotFoundError for a directory with no manifest and AppAlreadyRegisteredError for an app that
     already has a record; anything else that keeps the app from converting is in the outcome's problems.
     """
-    plan = plan_migration(repo_root, package, is_bound)
+    plan = plan_migration(repo_root, package, is_bound, is_program_file_replaced)
     if plan.problems or is_dry_run:
         return MigrateOutcome(plan=plan, is_converted=False, problems=plan.problems)
     steps: list[_UndoStep] = []

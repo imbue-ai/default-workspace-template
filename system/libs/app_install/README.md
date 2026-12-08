@@ -14,7 +14,7 @@ uv run --no-sync app-install install <url> [--branch <ref>] [--hand-over-to-firs
 uv run --no-sync app-install update <name> [--branch <ref>] [--continue]
 uv run --no-sync app-install regenerate [<name>]
 uv run --no-sync app-install uninstall <name>
-uv run --no-sync app-install migrate <package> [--dry-run]
+uv run --no-sync app-install migrate <package> [--dry-run] [--replace-program-files]
 uv run --no-sync app-install link <name> [--refresh] [--create-dev-repo]
 uv run --no-sync app-install reference add <name> <path> [--note <text>]
 uv run --no-sync app-install reference remove <name> <path>
@@ -110,6 +110,7 @@ What it could not do outside the tree, such as reaching a supervisord that is no
 
 A conversion either completes or changes nothing.
 An app whose existing program file is not what its manifest generates (it runs under a secret file the manifest does not declare, say, or with a command of its own) is left exactly as it was, and the result says where the two differ: declare how the app runs in `app.toml` (`[run]`, `[[services]]`, `[[secrets]]`) and convert it again.
+Once what still differs is only what the app should stop doing (`autostart=false`, a `startretries` of its own, the old `forward_port.py --name/--icon-file` registration of an app from before manifests), `--replace-program-files` converts it with the program file replaced, and lists each line of the old file the generated one drops under `notes`.
 `--dry-run` prints what would happen.
 
 ## Installing an app from a repository

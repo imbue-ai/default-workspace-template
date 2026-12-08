@@ -197,6 +197,52 @@ def test_declaring_how_the_app_runs_makes_the_same_app_convertible(tmp_path: Pat
     assert check(tmp_path) == ()
 
 
+def test_a_switched_off_app_converts_with_its_program_file_replaced_and_each_dropped_line_noted(
+    tmp_path: Path,
+) -> None:
+    package = _write_old_layout_app(tmp_path)
+    conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
+    conf.write_text(
+        conf.read_text().replace("autostart=true", "autostart=false").replace("autorestart=true", "autorestart=false")
+    )
+    before = _tree(tmp_path)
+
+    refused = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+    assert refused.is_converted is False
+    assert "--replace-program-files" in refused.problems[0]
+    assert _tree(tmp_path) == before
+
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=True)
+
+    assert (outcome.is_converted, outcome.problems) == (True, ())
+    assert (
+        "system/supervisord.conf.d/notes.conf is replaced by the generated file, which drops: "
+        "['autostart=false', 'autorestart=false']"
+    ) in outcome.plan.notes
+    assert "autostart=true" in conf.read_text()
+    assert check(tmp_path) == ()
+
+
+def test_an_app_registered_without_a_manifest_converts_on_its_old_port_once_it_has_one(tmp_path: Path) -> None:
+    write_app_file(tmp_path, "shelf", "app.toml", 'name = "shelf"\ndisplay_name = "Shelf"\nicon = "icon.svg"\n')
+    write_app_file(tmp_path, "shelf", "icon.svg", "<svg/>")
+    write_workspace_file(
+        tmp_path,
+        "system/supervisord.conf.d/shelf.conf",
+        "[program:shelf]\n"
+        'command=bash -c "python3 system/scripts/forward_port.py --url http://localhost:8086 --name shelf '
+        '--icon-file system/apps/shelf/icon.svg && exec shelf"\n'
+        "startretries=1000000\n",
+    )
+
+    outcome = migrate_app(tmp_path, "shelf", never_bound, is_dry_run=False, is_program_file_replaced=True)
+
+    assert (outcome.is_converted, outcome.problems, outcome.plan.port) == (True, (), 8086)
+    assert any("startretries=1000000" in note for note in outcome.plan.notes)
+    assert load_record(tmp_path, "shelf").port == 8086
+    assert check(tmp_path) == ()
+
+
 def _write_old_layout_app_with_a_display_service(repo_root: Path, service_entry_point: str) -> str:
     """The old-layout app with a background program an agent gave a program file by hand, now declared as a
     service in its manifest."""
@@ -355,3 +401,11 @@ def test_the_command_reports_a_conversion_and_an_app_it_left_alone(tmp_path: Pat
     left_alone = json.loads(unconverted.output)
     assert (unconverted.exit_code, left_alone["result"]) == (1, "unconverted")
     assert "system/supervisord.conf.d/shelf.conf is not what the app's manifest generates" in left_alone["problems"][0]
+
+    replaced = runner.invoke(main, [*root, "migrate", "shelf", "--replace-program-files"])
+
+    replaced_report = json.loads(replaced.output)
+    assert (replaced.exit_code, replaced_report["result"]) == (0, "migrated")
+    assert any(
+        note.startswith("system/supervisord.conf.d/shelf.conf is replaced") for note in replaced_report["notes"]
+    )
