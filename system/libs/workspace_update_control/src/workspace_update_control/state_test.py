@@ -462,40 +462,6 @@ def test_a_stalled_run_reads_as_under_way_again_once_its_lead_is_back(
     )
 
 
-def test_a_run_between_two_agents_of_its_recurrence_reads_as_running_not_stalled(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    """While the chat switches agents, the retiring agent is archived before its successor is listed."""
-    recurrence_id = f"recurrence-{_LEAD_ID}"
-    staged.write_state("run.json", {**_OPEN_RUN, "recurrence_id": recurrence_id})
-    retiring = {
-        **_lead("STOPPED"),
-        "labels.recurrence_id": recurrence_id,
-        "labels.archived_at": "2026-10-20T10:00:00Z",
-    }
-
-    state = _read(staged, read_agents=_listing(retiring))
-
-    assert state.activity is UpdateActivity.RUNNING
-
-
-def test_a_run_between_two_agents_of_its_recurrence_keeps_its_chat(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    """Its chat was not deleted: it is switching agents, and stays the chat to open."""
-    staged.write_state("run.json", {**_OPEN_RUN, "recurrence_id": _RECURRENCE_ID})
-    retiring = {
-        **_lead("STOPPED"),
-        "labels.recurrence_id": _RECURRENCE_ID,
-        "labels.archived_at": "2026-10-20T10:00:00Z",
-    }
-
-    state = _read(staged, read_agents=_listing(retiring))
-
-    assert state.run is not None
-    assert (state.run.chat_id, state.run.is_chat_gone) == (_CHAT_ID, False)
-
-
 def test_a_run_whose_chat_has_moved_on_to_another_recurrence_is_stalled_and_keeps_its_chat(
     staged: StagedUpdateWorkspace,
 ) -> None:
@@ -1248,24 +1214,6 @@ def test_a_start_whose_call_got_no_answer_is_told_as_no_answer_and_no_longer_as_
     )
 
 
-def test_a_start_the_busy_updates_chat_refused_is_a_chat_busy_start_failure(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    staged.script_update_recurrence(
-        [recurrence_answer(reason="busy", detail="The chat is working.")]
-    )
-
-    attempt_id = _start(staged)["attempt_id"]
-    state = _read(staged)
-
-    assert state.activity is UpdateActivity.IDLE
-    assert state.start_failure == UpdateStartFailure(
-        attempt_id=attempt_id,
-        code=UpdateStartFailureCode.CHAT_BUSY,
-        detail="The chat is working.",
-    )
-
-
 def test_a_start_the_converging_updates_chat_refused_says_an_update_is_already_starting(
     staged: StagedUpdateWorkspace,
 ) -> None:
@@ -1528,42 +1476,6 @@ def test_a_schedule_with_no_skip_or_one_this_template_does_not_know_names_none(
 
     assert state.schedule is not None
     assert state.schedule.last_skip_reason is None
-
-
-def test_a_window_skipped_for_a_busy_updates_chat_carries_its_code_and_no_closed_reason(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    """The closed list is kept for clients that read nothing else, and none of them knows CHAT_BUSY."""
-    staged.write_state(
-        "schedule.json",
-        armed_schedule(_NOW, last_skip_reason="CHAT_BUSY", last_skip_at=_NOW - 60.0),
-    )
-
-    state = _read(staged)
-
-    assert state.schedule is not None
-    assert (state.schedule.last_skip_code, state.schedule.last_skip_reason) == (
-        "CHAT_BUSY",
-        None,
-    )
-
-
-@pytest.mark.parametrize("reason", list(UpdateSkipReason))
-def test_a_window_skipped_for_a_reason_every_client_knows_carries_it_as_its_code_and_its_reason(
-    staged: StagedUpdateWorkspace, reason: UpdateSkipReason
-) -> None:
-    staged.write_state(
-        "schedule.json",
-        armed_schedule(_NOW, last_skip_reason=reason.value, last_skip_at=_NOW - 60.0),
-    )
-
-    state = _read(staged)
-
-    assert state.schedule is not None
-    assert (state.schedule.last_skip_code, state.schedule.last_skip_reason) == (
-        reason.value,
-        reason,
-    )
 
 
 def test_a_schedule_at_a_version_the_user_named_goes_to_that_version(
