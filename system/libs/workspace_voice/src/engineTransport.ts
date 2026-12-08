@@ -55,8 +55,6 @@ export interface ChooseEngineTransportDeps {
   pageWorker: EngineTransport;
   /** The engine as the page's own registry pins it, which the app must hold the same to serve it. */
   engineIdentity(engineId: EngineId): StudioVoiceRequest["engine"];
-  /** How long the app has to say whether it offers its service. */
-  describeTimeoutMs?: number;
 }
 
 // A page's first ask decides where its engine runs for the page's life, so the wait is long enough to outlast an
@@ -77,26 +75,18 @@ function readServiceOffer(answer: unknown, protocol: number): StudioVoiceService
 }
 
 /** Ask the app whether it would serve the page and what a load would cost: its offer, or null for a refusal, an
- *  answer of any other shape, or none within ``timeoutMs``, since an app that does not answer must not keep the mic
- *  from being drawn, or a press from being acted on. Asking starts nothing in the app. */
-async function askService(
-  link: StudioVoiceLink,
-  request: StudioVoiceRequest,
-  timeoutMs: number,
-): Promise<StudioVoiceService | null> {
-  return readServiceOffer(await link.describe(request, timeoutMs), request.protocol);
+ *  answer of any other shape, or none within ``STUDIO_DESCRIBE_TIMEOUT_MS``, since an app that does not answer must
+ *  not keep the mic from being drawn, or a press from being acted on. Asking starts nothing in the app. */
+async function askService(link: StudioVoiceLink, request: StudioVoiceRequest): Promise<StudioVoiceService | null> {
+  return readServiceOffer(await link.describe(request, STUDIO_DESCRIBE_TIMEOUT_MS), request.protocol);
 }
 
 /** The app's service as a transport: one engine for every page the app serves. What a load costs and whether the
  *  engine is loaded are asked of the app afresh each time, since the app fetches files, loads its engine and lets
  *  it go without a word to a page that is not connected. An ask the app refuses, fails or leaves unanswered tells
  *  nothing, for that ask alone: whether the page stays on the service is for a connection to show. */
-export function studioTransport(
-  link: StudioVoiceLink,
-  request: StudioVoiceRequest,
-  describeTimeoutMs: number = STUDIO_DESCRIBE_TIMEOUT_MS,
-): EngineTransport {
-  const ask = (): Promise<StudioVoiceService | null> => askService(link, request, describeTimeoutMs);
+export function studioTransport(link: StudioVoiceLink, request: StudioVoiceRequest): EngineTransport {
+  const ask = (): Promise<StudioVoiceService | null> => askService(link, request);
   return {
     kind: "studio",
     isShared: true,
@@ -119,7 +109,6 @@ export function chooseEngineTransport(
 ): EngineTransport | Promise<EngineTransport> {
   const { studio, pageWorker } = deps;
   if (studio === null) return pageWorker;
-  const timeoutMs = deps.describeTimeoutMs ?? STUDIO_DESCRIBE_TIMEOUT_MS;
   if (!studio.isOffered()) return pageWorker;
   let request: StudioVoiceRequest;
   try {
@@ -128,7 +117,5 @@ export function chooseEngineTransport(
     return pageWorker;
   }
   const link = studioVoiceLinkOf(studio.channel);
-  return askService(link, request, timeoutMs).then((offer) =>
-    offer === null ? pageWorker : studioTransport(link, request, timeoutMs),
-  );
+  return askService(link, request).then((offer) => (offer === null ? pageWorker : studioTransport(link, request)));
 }

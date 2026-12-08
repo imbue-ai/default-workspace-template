@@ -190,21 +190,12 @@ export function studioVoiceLinkOf(channel: StudioVoiceChannel): StudioVoiceLink 
   return link;
 }
 
-export interface StudioVoicePortOptions {
-  /** How long the app has to answer the connect before it is taken for unreachable. */
-  connectTimeoutMs?: number;
-  /** How long the service has, once the app has answered, to say its first word on the connection. */
-  firstMessageTimeoutMs?: number;
-}
-
+/** How long the app has to answer the connect before it is taken for unreachable. */
 export const STUDIO_CONNECT_TIMEOUT_MS = 10_000;
+/** How long the service has, once the app has answered, to say its first word on the connection. */
 export const STUDIO_FIRST_MESSAGE_TIMEOUT_MS = 10_000;
 
-export function openStudioVoicePort(
-  link: StudioVoiceLink,
-  request: StudioVoiceRequest,
-  options: StudioVoicePortOptions = {},
-): EngineWorkerPort {
+export function openStudioVoicePort(link: StudioVoiceLink, request: StudioVoiceRequest): EngineWorkerPort {
   let connection: StudioVoiceConnection | null = null;
   let isAnswered = false;
   // What the page posted before the app answered, in order.
@@ -223,10 +214,7 @@ export function openStudioVoicePort(
     stopStartTimer();
     startTimer = setTimeout(() => fail(failure), ms);
   };
-  failUnlessWithin(
-    options.connectTimeoutMs ?? STUDIO_CONNECT_TIMEOUT_MS,
-    "The speech service did not answer the connection",
-  );
+  failUnlessWithin(STUDIO_CONNECT_TIMEOUT_MS, "The speech service did not answer the connection");
 
   /** Send ``message``, which every hop copies; one that cannot be copied (audio already moved to a worker, for one)
    *  ends the port rather than throwing at the page. */
@@ -293,10 +281,7 @@ export function openStudioVoicePort(
     }
     isAnswered = true;
     if (!hasServiceSpoken) {
-      failUnlessWithin(
-        options.firstMessageTimeoutMs ?? STUDIO_FIRST_MESSAGE_TIMEOUT_MS,
-        "The speech service said nothing on the connection",
-      );
+      failUnlessWithin(STUDIO_FIRST_MESSAGE_TIMEOUT_MS, "The speech service said nothing on the connection");
     }
     const posted = waiting;
     waiting = [];
