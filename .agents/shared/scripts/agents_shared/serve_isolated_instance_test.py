@@ -14,7 +14,6 @@ service registration routes the live UI at a dead port.
 
 from __future__ import annotations
 
-import contextlib
 import io
 import json
 import os
@@ -31,7 +30,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Callable, Generator, Sequence
+from typing import Callable, Sequence
 
 import pytest
 from app_registration import forward_port
@@ -39,7 +38,11 @@ from app_registration import forward_port
 from agents_shared import preview_wrapper_server as wrapper_mod
 from agents_shared import serve_isolated_instance as mod
 from agents_shared.preview_wrapper_server import FrameKind
-from agents_shared.testing import add_linked_worktree
+from agents_shared.testing import (
+    RecordingChatSender,
+    add_linked_worktree,
+    running_wrapper,
+)
 
 _SCRIPT = Path(__file__).resolve().parent / "serve_isolated_instance.py"
 
@@ -1430,34 +1433,6 @@ def test_wrapper_page_escapes_the_title() -> None:
     assert "&lt;b&gt;x&lt;/b&gt;" in html
 
 
-@contextlib.contextmanager
-def _running_wrapper(
-    apps_file: Path,
-    inner_service: str,
-    *,
-    kind: FrameKind = FrameKind.MOCK,
-    chat_id: str | None = None,
-    send_to_chat: wrapper_mod.ChatSender | None = None,
-) -> Generator[str]:
-    handler = wrapper_mod.make_handler(
-        apps_file=apps_file,
-        inner_service=inner_service,
-        title="Inbox",
-        kind=kind,
-        chat_id=chat_id,
-        send_to_chat=send_to_chat,
-    )
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}/"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join()
-
-
 def _framed_label(url: str) -> str:
     """The origin label the wrapper page at ``url`` frames."""
     with urllib.request.urlopen(url) as response:
@@ -1485,7 +1460,7 @@ def test_wrapper_frames_the_inner_service_at_its_current_registered_label(
     )
     first_label = _registered_label(apps_file, "inbox")
 
-    with _running_wrapper(apps_file, "inbox") as url:
+    with running_wrapper(apps_file, "inbox") as url:
         first_framed_label = _framed_label(url)
         forward_port.remove(apps_file, "inbox")
         forward_port.register(
@@ -1517,7 +1492,7 @@ def test_wrapper_frames_a_service_whose_label_predates_the_hyphen_rule(
         )
     )
 
-    with _running_wrapper(apps_file, "my_inbox") as url:
+    with running_wrapper(apps_file, "my_inbox") as url:
         framed_label = _framed_label(url)
 
     assert framed_label == "my_inbox-a1b2c3d4"
@@ -1561,7 +1536,7 @@ def test_wrapper_refuses_to_frame_a_service_with_no_valid_registered_label(
     apps_file = tmp_path / "apps.toml"
     apps_file.write_text(forward_port.dump_registry(rows))
 
-    with _running_wrapper(apps_file, "inbox") as url:
+    with running_wrapper(apps_file, "inbox") as url:
         status, body = _wrapper_error(url)
 
     assert status == 503
@@ -1579,25 +1554,11 @@ def test_wrapper_answers_503_when_the_registry_cannot_be_read(
     if contents is not None:
         apps_file.write_bytes(contents)
 
-    with _running_wrapper(apps_file, "inbox") as url:
+    with running_wrapper(apps_file, "inbox") as url:
         status, body = _wrapper_error(url)
 
     assert status == 503
     assert "could not be read" in body
-
-
-@dataclass
-class _RecordingChatSender:
-    """Stands in for the send to the chat app: records each send and answers ``result``."""
-
-    result: wrapper_mod.ChatSendResult = wrapper_mod.ChatSendResult(True, "")
-    sends: list[tuple[str, str, str | None]] = field(default_factory=list)
-
-    def __call__(
-        self, chat_id: str, text: str, identity_header: str | None
-    ) -> wrapper_mod.ChatSendResult:
-        self.sends.append((chat_id, text, identity_header))
-        return self.result
 
 
 _IDENTITY = '{"owner": false, "user_id": "u-1"}'
@@ -1618,9 +1579,9 @@ def _post_build_it(url: str, headers: dict[str, str]) -> tuple[int, dict[str, st
 def test_build_it_sends_the_confirmation_to_the_sketchs_chat_as_whoever_clicked(
     tmp_path: Path,
 ) -> None:
-    sender = _RecordingChatSender()
+    sender = RecordingChatSender()
 
-    with _running_wrapper(
+    with running_wrapper(
         tmp_path / "apps.toml", "inbox", chat_id="chat-a", send_to_chat=sender
     ) as url:
         status, body = _post_build_it(
@@ -1642,9 +1603,9 @@ def test_build_it_is_refused_from_any_page_but_the_sketchs_own(
 ) -> None:
     """Another app's page (a sibling origin of the same workspace) or another site must
     not be able to answer the sketch for the user."""
-    sender = _RecordingChatSender()
+    sender = RecordingChatSender()
 
-    with _running_wrapper(
+    with running_wrapper(
         tmp_path / "apps.toml", "inbox", chat_id="chat-a", send_to_chat=sender
     ) as url:
         status, _body = _post_build_it(url, headers)
@@ -1656,11 +1617,11 @@ def test_build_it_is_refused_from_any_page_but_the_sketchs_own(
 def test_build_it_reports_the_chats_refusal_so_the_page_can_say_to_answer_in_the_chat(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    sender = _RecordingChatSender(
+    sender = RecordingChatSender(
         result=wrapper_mod.ChatSendResult(False, "the chat is being handed off")
     )
 
-    with _running_wrapper(
+    with running_wrapper(
         tmp_path / "apps.toml", "inbox", chat_id="chat-a", send_to_chat=sender
     ) as url:
         status, body = _post_build_it(url, {"Sec-Fetch-Site": "same-origin"})
@@ -1678,9 +1639,9 @@ def test_build_it_reports_the_chats_refusal_so_the_page_can_say_to_answer_in_the
 def test_a_frame_with_no_answer_buttons_takes_no_build_it(
     tmp_path: Path, kind: FrameKind, chat_id: str | None
 ) -> None:
-    sender = _RecordingChatSender()
+    sender = RecordingChatSender()
 
-    with _running_wrapper(
+    with running_wrapper(
         tmp_path / "apps.toml", "inbox", kind=kind, chat_id=chat_id, send_to_chat=sender
     ) as url:
         status, _body = _post_build_it(url, {"Sec-Fetch-Site": "same-origin"})

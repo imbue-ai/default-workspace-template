@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
+import threading
+from collections.abc import Generator
+from dataclasses import dataclass, field
+from http.server import ThreadingHTTPServer
 from pathlib import Path
+
+from agents_shared import preview_wrapper_server
+from agents_shared.preview_wrapper_server import ChatSender, ChatSendResult, FrameKind
 
 
 def _hermetic_git_env() -> dict[str, str]:
@@ -42,3 +50,46 @@ def add_linked_worktree(live: Path, worktree: Path) -> None:
     _git(live, "add", "-A")
     _git(live, "commit", "-q", "-m", "workspace")
     _git(live, "worktree", "add", "-q", "-b", "mngr/change", str(worktree))
+
+
+@dataclass
+class RecordingChatSender:
+    """Stands in for a frame's send to the chat app: records each send and answers ``result``."""
+
+    result: ChatSendResult = ChatSendResult(True, "")
+    sends: list[tuple[str, str, str | None]] = field(default_factory=list)
+
+    def __call__(
+        self, chat_id: str, text: str, identity_header: str | None
+    ) -> ChatSendResult:
+        self.sends.append((chat_id, text, identity_header))
+        return self.result
+
+
+@contextlib.contextmanager
+def running_wrapper(
+    apps_file: Path,
+    inner_service: str,
+    *,
+    kind: FrameKind = FrameKind.MOCK,
+    chat_id: str | None = None,
+    send_to_chat: ChatSender | None = None,
+) -> Generator[str]:
+    """A frame's wrapper server titled "Inbox" on a free loopback port, yielding its URL; shut down on exit."""
+    handler = preview_wrapper_server.make_handler(
+        apps_file=apps_file,
+        inner_service=inner_service,
+        title="Inbox",
+        kind=kind,
+        chat_id=chat_id,
+        send_to_chat=send_to_chat,
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}/"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
