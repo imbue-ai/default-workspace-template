@@ -504,10 +504,9 @@ line whose `result` says what happened; quote it in your report.
 Finish with `uv run --no-sync app-install check`, which must answer
 `consistent`, then run each registered app's own checks on this release, as
 an update does for the apps it converts:
-`uv run --no-sync app-install verify <name> --template <this workspace's version>`
-(`git describe --tags --match 'minds-v*' --abbrev=0`). `verified` records the
-version on the app's record; `tests_failed` records nothing and is a summary
-item, not a reason to stop. Then
+`uv run --no-sync app-install verify <name>`. `verified` records the version
+this checkout is on in the app's record; `tests_failed` and `refused` record
+nothing and are summary items, not reasons to stop. Then
 `supervisorctl reread && supervisorctl update`. An app that will not come up gets
 a **bounded** repair attempt (read its stderr log, fix the obvious break, retry
 once or twice); whatever is still broken becomes an explicit summary item naming
