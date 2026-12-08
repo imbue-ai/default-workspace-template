@@ -41,9 +41,9 @@ def register_migrated_accounts(
 
     The rows come from the old workspace's own ``index.json``, so each keeps its lane, provider and
     name. Without its row, the chat app lists the account nowhere, and its next start removes the
-    folder as an abandoned sign-in, with the chats' session files inside it. A registered account's
-    harness settings are brought up to this build's, as the chat app's start does for every account
-    it lists (for claude, that it keeps the chats' session files).
+    folder as an abandoned sign-in, with the chats' session files inside it. Then every indexed
+    account's harness settings are brought up to this build's, as the chat app's start does (for
+    claude, that it keeps the chats' session files).
     """
     source = accounts.parse_index(source_index.read_text(encoding="utf-8"), source_index)
     registered: list[str] = []
