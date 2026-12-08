@@ -9,11 +9,10 @@ from imbue.chat.harnesses.activity import HarnessActivityTracker
 
 
 class GrokActivityTracker(HarnessActivityTracker):
-    """Grok: mngr's lifecycle and the shared ``active`` marker say whether a turn is in flight.
+    """Grok: mngr's lifecycle and the shared ``active`` marker alone say whether a turn is in flight.
 
-    The transcript says nothing about a running turn: mngr writes a step once grok has finished it, and a
-    tool call once it has its result. So a turn in flight reads THINKING throughout, and whether a dead
-    process was cut off mid-turn is the marker's to say.
+    mngr writes a step to the transcript once grok has finished it and a tool call once it has its result, so
+    the transcript's tail is never read: a turn in flight is THINKING throughout.
     """
 
     # Matches ``PROCESS_STARTED_MARKER_FILENAME`` in mngr_grok's grok_config.py.
