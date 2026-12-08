@@ -1569,7 +1569,8 @@ whether the page was approved, so the chooser shows the page with nothing to
 type back (`url_then_wait`) and waits, and the page can be approved from any
 device. grok decides the outcome: its clean exit with its "Signed in" line
 succeeds (on a reworded line, `grok whoami` decides), and its "Sign-in failed"
-or timed-out line is the failure shown. A grok chat binds to its account by
+line is the failure shown. grok itself waits on the page for longer than the
+flow's own deadline, which ends an unapproved sign-in. A grok chat binds to its account by
 `GROK_AUTH_PATH=<account>/auth.json` in its env file, which every agent on the
 account shares; mngr copies the consent answers in the `config.toml` beside it
 into each agent it provisions. In a grok chat, `/login` and `/logout` open the

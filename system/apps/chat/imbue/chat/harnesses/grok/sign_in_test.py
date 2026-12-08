@@ -26,7 +26,6 @@ _LOGIN_URL: Final = (
 # The words grok 2.0.13 carries for a finished sign-in. No sign-in was approved for the captures, so this line is
 # the binary's own string rather than a recorded screen.
 _SIGNED_IN_LINE: Final = "Signed in as someone@example.com\r\n"
-_TIMED_OUT_LINE: Final = "Error: Sign-in timed out waiting for the browser. Try again.\r\n"
 
 
 def _service(tmp_path: Path, process: FakePexpectProcess, probe_answer: SignedIn = SignedIn.YES) -> AuthFlowService:
@@ -98,28 +97,15 @@ def test_grok_finishing_its_sign_in_commits_a_grok_account(tmp_path: Path) -> No
     assert (account.lane, harness_for(account)) == ("grok", HarnessType.GROK)
 
 
-@pytest.mark.parametrize(
-    ("output", "detail"),
-    [
-        pytest.param(
-            _SCREENS["login_server_unreachable"].removeprefix(_SCREENS["login"]),
-            "couldn't reach the sign-in server. Check your connection and try again.",
-            id="server-unreachable",
-        ),
-        pytest.param(
-            _TIMED_OUT_LINE,
-            "The sign-in page wasn't approved in time. Start over to get a fresh link.",
-            id="timed-out",
-        ),
-    ],
-)
-def test_grok_saying_its_sign_in_failed_fails_the_flow_with_its_reason(
-    tmp_path: Path, output: str, detail: str
-) -> None:
-    service = _service(tmp_path, _finished_login(output, 1))
+def test_grok_saying_its_sign_in_failed_fails_the_flow_with_its_reason(tmp_path: Path) -> None:
+    failure = _SCREENS["login_server_unreachable"].removeprefix(_SCREENS["login"])
+    service = _service(tmp_path, _finished_login(failure, 1))
     started = service.start("grok", "cursor")
 
     status = service.poll(started.flow_id)
 
-    assert (status.state, status.detail) == (FlowState.FAILED, detail)
+    assert (status.state, status.detail) == (
+        FlowState.FAILED,
+        "couldn't reach the sign-in server. Check your connection and try again.",
+    )
     assert read_index(tmp_path).accounts == ()

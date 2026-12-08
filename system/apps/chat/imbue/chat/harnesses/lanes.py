@@ -385,13 +385,7 @@ _GROK_URL_SCRAPE = Scrape(
     strict=rf"https://cursor\.com/{_GROK_URL_CHARSET}*",
     continuation=rf"^{_GROK_URL_CHARSET}+$",
 )
-_GROK_FAILURES: Final = (
-    (
-        r"Sign-in timed out waiting for the browser",
-        "The sign-in page wasn't approved in time. Start over to get a fresh link.",
-    ),
-    (r"Sign-in failed: ?([^\r\n]*)", "{1}"),
-)
+_GROK_FAILURES: Final = ((r"Sign-in failed: ?([^\r\n]*)", "{1}"),)
 
 LANE_GROK = Lane(
     id="grok",
