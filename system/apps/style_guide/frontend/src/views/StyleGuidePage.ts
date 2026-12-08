@@ -24,7 +24,15 @@ function scrollTo(id: string): void {
   document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-function tocLink(id: string, label: string, className: string, isActive: boolean): m.Vnode {
+/** A contents entry: its own type and resting text colour, and when it is the current one, the selected fill with
+ *  full text (in place of the resting colour, which would otherwise win). */
+export function tocLink(
+  id: string,
+  label: string,
+  className: string,
+  restingColor: string,
+  isActive: boolean,
+): m.Vnode {
   return m(
     "a",
     {
@@ -36,7 +44,7 @@ function tocLink(id: string, label: string, className: string, isActive: boolean
         `${className} ${
           isActive
             ? "bg-surface-selected text-content"
-            : "hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed"
+            : `${restingColor} hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed`
         }`,
       onclick: (event: MouseEvent) => {
         event.preventDefault();
@@ -134,14 +142,14 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
           },
           groups.map((group) =>
             m("div", { class: "mb-5" }, [
-              tocLink(group.id, group.label, "type-title py-1.5 text-content-subtlest", activeId === group.id),
+              tocLink(group.id, group.label, "type-title py-1.5", "text-content-subtlest", activeId === group.id),
               m(
                 "ul",
                 { class: "mt-1 flex flex-col gap-px" },
                 group.sections.map((section) =>
                   m(
                     "li",
-                    tocLink(section.id, section.toc, "py-1 type-body text-content-subtle", activeId === section.id),
+                    tocLink(section.id, section.toc, "py-1 type-body", "text-content-subtle", activeId === section.id),
                   ),
                 ),
               ),

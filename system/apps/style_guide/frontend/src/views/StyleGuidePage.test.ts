@@ -12,7 +12,7 @@ import { readDesignTokens, roleName } from "../models/tokens";
 import { TOKENS_CSS as tokensCss } from "../testing/tokensCss";
 import { BADGE_TONES, BUTTON_VARIANTS, NOTICE_TONES } from "./components";
 import { TYPE_ROLES } from "./foundations";
-import { StyleGuidePage } from "./StyleGuidePage";
+import { StyleGuidePage, tocLink } from "./StyleGuidePage";
 import { PART_SECTIONS } from "./theming";
 
 afterEach(() => {
@@ -40,6 +40,20 @@ function typeInto(element: Element | null, value: string): void {
 }
 
 describe("StyleGuidePage", () => {
+  it("draws a current contents entry in the selected fill with full text, in place of its resting color", () => {
+    const current = tocLink("colors", "Colors", "type-title", "text-content-subtlest", true);
+    const resting = tocLink("colors", "Colors", "type-title", "text-content-subtlest", false);
+    const classes = (vnode: m.Vnode): string[] =>
+      String(
+        (vnode.attrs as { className?: string; class?: string }).className ?? (vnode.attrs as { class?: string }).class,
+      ).split(/\s+/);
+    expect(classes(current)).toEqual(expect.arrayContaining(["bg-surface-selected", "text-content"]));
+    expect(classes(current)).not.toContain("text-content-subtlest");
+    expect(classes(current).some((name) => name.startsWith("hover:"))).toBe(false);
+    expect(classes(resting)).toContain("text-content-subtlest");
+    expect(classes(resting)).not.toContain("bg-surface-selected");
+  });
+
   it("lists every section in the contents, each linking to a section that exists", () => {
     const root = mountPage();
     const targets = Array.from(
