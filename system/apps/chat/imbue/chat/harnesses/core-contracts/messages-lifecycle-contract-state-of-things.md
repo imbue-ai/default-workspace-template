@@ -330,7 +330,7 @@ stops publishing for a given agent, which is not a state ordinary failures produ
   send, so the turn that message opened is the one cancelled, and the message stays Delivered.
 - **A held block mngr did not deliver stays Queued.** The worker types it again only with a
   newer message; a send to a free grok or a tap types it again and reports mngr's reason. One
-  mngr refused outright can be tried without limit; one grok may have taken is typed three
+  mngr refused outright can be tried without limit; one grok may have taken is tried three
   times at most (antigravity's bound, E14), after which only stop returns it.
 - **A new grok process starts with nothing held:** messages still held when grok was stopped
   are dropped when it starts again, as for antigravity.

@@ -183,7 +183,7 @@ def test_a_failed_send_to_a_free_grok_raises_mngrs_reason_and_holds_nothing_of_i
 
 
 def test_a_refusal_costs_a_held_message_no_try_and_an_unconfirmed_send_does(tmp_path: Path) -> None:
-    """A message grok may have taken is typed three times at most; one mngr refused outright can always be retried."""
+    """A message grok may have taken is tried three times at most; one mngr refused outright can always be retried."""
     agent = _agent_holding(tmp_path, "held")
     agent.end_turn()
     queued_id = str(agent.outbox().queue.snapshot()[0]["queued_id"])
