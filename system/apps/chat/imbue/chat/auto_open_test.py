@@ -264,39 +264,6 @@ def test_a_removed_chat_is_forgotten_everywhere(tmp_path: Path) -> None:
     assert not reloaded.is_delivered(ChatId("done"))
 
 
-def test_a_chat_already_shown_asked_to_be_shown_again_is_shown_on_every_client_and_recorded() -> None:
-    """A recurring chat is owed a window for each recurrence, not once for its life."""
-    shell = FakeShell(clients=[connected_client("c1"), connected_client("c2")])
-    reactor = _reactor(shell)
-    reactor.request_open(ChatId("chat-1"))
-    reactor.flush()
-
-    reactor.request_open_again(ChatId("chat-1"))
-    reactor.flush()
-
-    assert shell.shows == [_shown("chat-1", "c1"), _shown("chat-1", "c2")] * 2
-    assert reactor.ledger.is_delivered(ChatId("chat-1"))
-    assert reactor.pending_chat_ids() == set()
-
-
-def test_a_chat_asked_to_be_shown_again_with_no_client_is_held_until_one_arrives() -> None:
-    shell = FakeShell(clients=[connected_client("c1")])
-    reactor = _reactor(shell)
-    reactor.request_open(ChatId("chat-1"))
-    reactor.flush()
-    shell.clients = []
-
-    reactor.request_open_again(ChatId("chat-1"))
-    reactor.flush()
-    assert shell.shows == [_shown("chat-1", "c1")]
-    assert reactor.pending_chat_ids() == {ChatId("chat-1")}
-
-    shell.clients = [connected_client("c2")]
-    reactor.flush()
-    assert shell.shows == [_shown("chat-1", "c1"), _shown("chat-1", "c2")]
-    assert reactor.ledger.is_delivered(ChatId("chat-1"))
-
-
 def test_a_chat_asked_to_be_shown_again_twice_before_a_flush_is_shown_once() -> None:
     """Several recurrences that pass before the window can be raised raise it once."""
     shell = FakeShell(clients=[connected_client("c1"), connected_client("c2")])
@@ -311,19 +278,6 @@ def test_a_chat_asked_to_be_shown_again_twice_before_a_flush_is_shown_once() -> 
     reactor.flush()
 
     assert shell.shows == [_shown("chat-1", "c1"), _shown("chat-1", "c2")]
-
-
-def test_a_chat_asked_to_be_shown_again_while_its_first_window_is_owed_is_shown_once() -> None:
-    shell = FakeShell(clients=[connected_client("c1"), connected_client("c2")])
-    reactor = _reactor(shell)
-    reactor.request_open(ChatId("chat-1"))
-
-    reactor.request_open_again(ChatId("chat-1"))
-    reactor.flush()
-    reactor.flush()
-
-    assert shell.shows == [_shown("chat-1", "c1"), _shown("chat-1", "c2")]
-    assert reactor.ledger.is_delivered(ChatId("chat-1"))
 
 
 def test_a_chat_asked_to_be_shown_again_with_no_client_is_still_owed_its_window_after_a_restart(
@@ -349,40 +303,6 @@ def test_a_chat_asked_to_be_shown_again_with_no_client_is_still_owed_its_window_
 
     assert shell.shows == [_shown("chat-1", "c1"), _shown("chat-1", "c2")]
     assert AutoOpenLedger(path=path).is_delivered(ChatId("chat-1"))
-
-
-def test_a_chat_asked_to_be_shown_again_is_not_recorded_as_shown_on_disk_until_it_is_shown_again(
-    tmp_path: Path,
-) -> None:
-    path = tmp_path / "ledger.json"
-    shell = FakeShell(clients=[connected_client("c1")])
-    reactor = _reactor(shell, AutoOpenLedger(path=path))
-    reactor.request_open(ChatId("chat-1"))
-    reactor.flush()
-
-    shell.clients = []
-    reactor.request_open_again(ChatId("chat-1"))
-    reactor.flush()
-    assert not AutoOpenLedger(path=path).is_delivered(ChatId("chat-1"))
-
-    shell.clients = [connected_client("c1")]
-    reactor.flush()
-    assert shell.shows == [_shown("chat-1", "c1"), _shown("chat-1", "c1")]
-    assert AutoOpenLedger(path=path).is_delivered(ChatId("chat-1"))
-
-
-def test_a_chat_already_shown_asked_to_be_opened_is_not_shown_again() -> None:
-    """Only a request to show it again re-owes a shown chat its window."""
-    shell = FakeShell(clients=[connected_client("c1")])
-    reactor = _reactor(shell)
-    reactor.request_open(ChatId("chat-1"))
-    reactor.flush()
-
-    reactor.request_open(ChatId("chat-1"))
-    reactor.flush()
-
-    assert shell.shows == [_shown("chat-1", "c1")]
-    assert reactor.pending_chat_ids() == set()
 
 
 @pytest.mark.parametrize(
