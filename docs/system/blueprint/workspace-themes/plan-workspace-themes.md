@@ -359,7 +359,7 @@ It is how a person or an agent judges a theme, and what the browser tests load t
 | Library vendoring | `system/libs/workspace_themes/scripts/vendor-css-library.mjs` |
 | Parts list, theme client, boot plugin | `system/libs/workspace_ui/src/themes/` |
 | Theme storage and routes | the shell's `desktops.py` (storage) and `theme_routes.py` |
-| Chrome slots, icons and their derivation, settings | the shell frontend's `TitleBar.ts`, `glyphs.ts`, `themeIcons.ts`, `DesktopSettingsDialog.ts` |
+| Chrome slots, icons and their derivation, the theme chooser | the shell frontend's `TitleBar.ts`, `glyphs.ts`, `themeIcons.ts`, `ThemeChooserDialog.ts` |
 | The gallery | the shell frontend's `gallery/` entry |
 | App theming modes | `app_manifest`'s `AppTheming`, each app's `app.toml` |
 | Themeable apps' On and Off | the shell's `app_theming.py` and `theme_routes.py`, the frontend's `livePages.ts` and the window menu's Theming submenu |
