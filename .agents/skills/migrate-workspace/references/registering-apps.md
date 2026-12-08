@@ -7,7 +7,18 @@ Nothing here is written by hand. Run each command from the repo root of the
 worktree you are migrating in; each prints one JSON line whose `result` says
 what happened.
 
-Take each migrated app by the case it is in.
+Every app comes over registered, whatever state it was in on the old
+workspace: none is left on a hand-written program file, as an update leaves
+none. An app you cannot register is a `question` to the lead, never a
+summary item.
+
+Take each migrated app by the case it is in:
+
+- It came with a record
+- It has an `app.toml` and a hand-written program file
+- It has an `app.toml` and no program file here
+- It has no `app.toml`
+- When all are registered
 
 ## It came with a record
 
@@ -59,8 +70,17 @@ the port its program file registered and what its manifest named under
   settled with the user (`decisions.md`);
 - a program file that is not what the app's manifest generates: the app runs
   in a way its `app.toml` does not say yet. Declare it there (`[run]` for its
-  command and arguments, `[[services]]` for a background program,
-  `[[secrets]]` for a secret file it runs under) and convert it again.
+  command, arguments and environment, `[[services]]` for a background
+  program, `[[secrets]]` for a secret file it runs under) and convert it
+  again.
+
+An app switched off on the old workspace (`autostart=false` and
+`autorestart=false` in its program file) has no such state here, so it comes
+over running on demand: set `stop_when_no_windows = true` in its manifest,
+move any work it must finish after its window closes into a routine the app
+declares (the `manage-routines` skill), set those two lines to
+`true` in its hand-written file, which `migrate` then replaces, and convert it
+again. Name each such app in your report.
 
 ## It has an `app.toml` and no program file here
 
@@ -80,7 +100,11 @@ start the way a scaffolded app does. In `[run]`, `command` is one word, the
 program itself; its arguments go in `args`, and `{port:main}` in `args` or
 `env` is where the app takes the port the workspace allocates. It is the
 manifest the `build-app` skill writes when it wraps an existing server, and
-that skill has the rest. Then `add` it as above.
+that skill has the rest; one that was switched off takes
+`stop_when_no_windows = true`, as above. Its program file registers it
+without a manifest, so `migrate` never matches it: delete that file and `add`
+the app as above, with `--port <the port that file registered>`, so its
+address is kept.
 
 ## When all are registered
 
