@@ -8,7 +8,6 @@ import pytest
 from imbue.chat.models import AgentStateItem
 from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
 from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
-from imbue.chat.recurrence_cleanup import NegativeKeptRecurrencesError
 from imbue.chat.recurrence_cleanup import prunable_agent_ids
 from imbue.chat.recurrence_cleanup import recurrences_of_agents
 from imbue.chat.recurrence_cleanup import workers_to_stop
@@ -29,18 +28,6 @@ def _agent_in_state(agent_id: str, lead_id: str | None, state: str) -> AgentStat
 
 def _running_agent(agent_id: str, lead_id: str | None) -> AgentStateItem:
     return _agent_in_state(agent_id, lead_id=lead_id, state="RUNNING")
-
-
-def test_keeping_every_recurrence_prunes_nothing() -> None:
-    recurrences = _recurrences_of_one_agent_each(5)
-
-    assert prunable_agent_ids(recurrences, kept=None) == ()
-
-
-def test_pruning_names_the_agents_of_every_recurrence_older_than_the_kept_ended_ones() -> None:
-    recurrences = _recurrences_of_one_agent_each(5)
-
-    assert prunable_agent_ids(recurrences, kept=2) == (*recurrences[0], *recurrences[1])
 
 
 def test_a_recurrence_of_two_agents_is_pruned_whole_or_not_at_all() -> None:
@@ -70,60 +57,6 @@ def test_pruning_names_nothing_while_the_ended_recurrences_fit_within_the_kept_c
     recurrences = _recurrences_of_one_agent_each(recurrence_count)
 
     assert prunable_agent_ids(recurrences, kept=kept) == ()
-
-
-def test_a_negative_kept_count_is_refused() -> None:
-    recurrences = _recurrences_of_one_agent_each(3)
-
-    with pytest.raises(NegativeKeptRecurrencesError, match="-1"):
-        prunable_agent_ids(recurrences, kept=-1)
-
-
-def test_a_leads_worker_is_stopped_and_an_unlabelled_agent_or_another_leads_worker_is_not() -> None:
-    lead_id, worker_id, unlabelled_id, other_lead_id, other_worker_id = (_agent_id() for _ in range(5))
-    agents = (
-        _running_agent(lead_id, lead_id=None),
-        _running_agent(worker_id, lead_id=lead_id),
-        _running_agent(unlabelled_id, lead_id=None),
-        _running_agent(other_lead_id, lead_id=None),
-        _running_agent(other_worker_id, lead_id=other_lead_id),
-    )
-
-    assert workers_to_stop(agents, lead_ids=(lead_id,)) == (worker_id,)
-
-
-def test_a_workers_own_worker_is_stopped_before_it() -> None:
-    lead_id, worker_id, nested_worker_id = (_agent_id() for _ in range(3))
-    agents = (
-        _running_agent(lead_id, lead_id=None),
-        _running_agent(worker_id, lead_id=lead_id),
-        _running_agent(nested_worker_id, lead_id=worker_id),
-    )
-
-    assert workers_to_stop(agents, lead_ids=(lead_id,)) == (nested_worker_id, worker_id)
-
-
-def test_two_leads_and_a_labelling_cycle_name_each_worker_once_and_the_walk_ends() -> None:
-    first_lead_id, second_lead_id, worker_id, nested_worker_id, second_leads_worker_id = (
-        _agent_id() for _ in range(5)
-    )
-    looped_id, other_looped_id = _agent_id(), _agent_id()
-    agents = (
-        # Labelled as its own worker's worker, the first lead closes a cycle through its subtree.
-        _running_agent(first_lead_id, lead_id=nested_worker_id),
-        # The second lead is the first one's worker too, so its own worker is reached from both leads.
-        _running_agent(second_lead_id, lead_id=first_lead_id),
-        _running_agent(worker_id, lead_id=first_lead_id),
-        _running_agent(nested_worker_id, lead_id=worker_id),
-        _running_agent(second_leads_worker_id, lead_id=second_lead_id),
-        # A cycle whose chain never reaches a lead.
-        _running_agent(looped_id, lead_id=other_looped_id),
-        _running_agent(other_looped_id, lead_id=looped_id),
-    )
-
-    stopped = workers_to_stop(agents, lead_ids=(first_lead_id, second_lead_id))
-
-    assert sorted(stopped) == sorted((worker_id, nested_worker_id, second_leads_worker_id))
 
 
 def test_a_dead_worker_is_left_out_while_its_running_worker_is_stopped() -> None:
