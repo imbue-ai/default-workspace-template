@@ -470,8 +470,8 @@ def get_tour() -> ResponseReturnValue:
 
 def set_tour() -> ResponseReturnValue:
     """Record that the tour has run, where it resumes, whether it is finished, and whether the checklist has been put
-    on screen (or clear them all, so a fresh visit offers the checklist again). A record written finished also sets
-    the ``tour_finished`` marker."""
+    on screen (or clear them, ``is_checklist_offered`` false included, so a fresh visit offers the checklist again).
+    A record written finished also sets the ``tour_finished`` marker."""
     get_state().shell.tour.write(parse_request_body(TourProgress))
     return model_response(get_state().shell.tour.read())
 
