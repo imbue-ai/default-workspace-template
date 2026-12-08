@@ -53,14 +53,14 @@ const ParticipantPicture: m.ClosureComponent<ParticipantPictureAttrs> = () => {
       // The size is the caller's geometry and the colour is the person's own (data), so both ride inline; the
       // monogram is caption at medium, or micro on a picture too small to hold it.
       const style =
-        `width: ${attrs.size}px; height: ${attrs.size}px` + (isColored ? `; background-color: ${color}` : "");
+        `width: ${attrs.size}px; height: ${attrs.size}px` + (isColored ? `; --fill-color: ${color}` : "");
       const monogramRole = attrs.size >= TURN_FACE_SIZE_PX ? "type-caption" : "type-micro";
       return m(
         "span",
         {
           class:
             `participant-picture flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full ${monogramRole} font-medium ` +
-            (isColored ? "text-content-on-primary " : "bg-surface-neutral text-content-subtle ") +
+            (isColored ? "bg-fill text-content-on-fill " : "bg-surface-neutral text-content-subtle ") +
             (attrs.extra ?? ""),
           style,
           title: attrs.name,

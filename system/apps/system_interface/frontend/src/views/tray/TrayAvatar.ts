@@ -71,13 +71,13 @@ export const TrayAvatar: m.ClosureComponent<TrayAvatarAttrs> = () => {
       // An empty URL is no picture, and a URL that failed to load falls back to the monogram too.
       const pictureUrl = entry.profile_picture_url || null;
       const hasPicture = pictureUrl !== null && pictureUrl !== failedUrl;
-      if (!hasPicture) style.backgroundColor = entry.color;
+      if (!hasPicture) style["--fill-color"] = entry.color;
       return m(
         "span",
         {
           class:
-            `${base}${MONOGRAM_CLASS}rounded-full bg-surface-raised ` +
-            (hasPicture ? "text-content-subtle" : "text-content-on-primary"),
+            `${base}${MONOGRAM_CLASS}rounded-full ` +
+            (hasPicture ? "bg-surface-raised text-content-subtle" : "bg-fill text-content-on-fill"),
           style,
           "data-tray-avatar": "person",
         },

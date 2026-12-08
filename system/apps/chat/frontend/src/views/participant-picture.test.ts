@@ -35,8 +35,8 @@ describe("participantPicture", () => {
   it("sits the monogram on the participant's colour when one is known, and on the neutral fill otherwise", () => {
     const colored = render(participantPicture({ name: "Bob", pictureUrl: null, color: "#3b5ba9", size: 24 }));
     const frame = colored.querySelector<HTMLElement>("[data-participant-picture]");
-    expect(frame?.style.backgroundColor).toBe("rgb(59, 91, 169)");
-    expect(frame?.className).toContain("text-content-on-primary");
+    expect(frame?.style.getPropertyValue("--fill-color")).toBe("#3b5ba9");
+    expect(frame?.className).toContain("bg-fill text-content-on-fill");
     expect(frame?.textContent).toBe("B");
     const neutral = render(participantPicture({ name: "Bob", pictureUrl: null, color: null, size: 24 }));
     expect(neutral.querySelector<HTMLElement>("[data-participant-picture]")?.className).toContain(
@@ -46,7 +46,7 @@ describe("participantPicture", () => {
     const pictured = render(
       participantPicture({ name: "Bob", pictureUrl: "https://p.example/b.png", color: "#3b5ba9", size: 24 }),
     );
-    expect(pictured.querySelector<HTMLElement>("[data-participant-picture]")?.style.backgroundColor).toBe("");
+    expect(pictured.querySelector<HTMLElement>("[data-participant-picture]")?.style.getPropertyValue("--fill-color")).toBe("");
   });
 
   it("treats an empty picture URL as no picture", () => {

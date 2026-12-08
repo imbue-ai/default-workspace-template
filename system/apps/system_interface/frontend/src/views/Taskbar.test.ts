@@ -251,7 +251,7 @@ describe("Taskbar", () => {
     expect(chip.getAttribute("data-viewing-desktop")).toBe("alice");
     expect(chip.textContent).toContain("Alice");
     expect(chip.textContent).toContain("Alice's desk");
-    expect(chip.style.backgroundColor).toBe("rgb(59, 91, 169)");
+    expect(chip.style.getPropertyValue("--fill-color")).not.toBe("");
     (chip.querySelector("[data-stop-viewing]") as HTMLElement).click();
     expect(onStopViewing).toHaveBeenCalledTimes(1);
   });

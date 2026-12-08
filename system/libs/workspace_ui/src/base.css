@@ -204,6 +204,16 @@
   font-family: var(--font-mono);
 }
 
+/* A fill whose colour is data, not a token (a person's roster colour), set inline as --fill-color:
+ * `bg-fill text-content-on-fill`. The text is black or white by the fill's lightness, the rule text-content-on-primary
+ * follows in tokens.css. */
+@utility bg-fill {
+  background-color: var(--fill-color);
+}
+@utility text-content-on-fill {
+  color: color-mix(in oklab, lch(from var(--fill-color) calc((67 - l) * infinity) 0 0) 96%, var(--fill-color));
+}
+
 /* Focus: 2px in the selection colour, never flush against another colour. Pick by what the thing is:
  *   focus-ring-edge    anything with its own visible border (secondary buttons, fields, dropdowns): replaces it
  *   focus-ring-gap     anything filled or bare (primary buttons, ghost icons, taskbar entries): 2px clear

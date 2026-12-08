@@ -22,6 +22,20 @@ describe("TrayAvatar", () => {
     expect(root.textContent).toBe("B");
   });
 
+  it("sits the monogram on the person's colour with text picked for it, and a picture on the raised surface", () => {
+    const root = document.createElement("div");
+    draw(root, null);
+    const monogram = root.querySelector<HTMLElement>("[data-tray-avatar='person']");
+    expect(monogram?.style.getPropertyValue("--fill-color")).not.toBe("");
+    expect(monogram?.className).toContain("bg-fill text-content-on-fill");
+    expect(monogram?.className).not.toContain("bg-surface-raised");
+
+    draw(root, "https://accounts.example.com/bob.png");
+    const pictured = root.querySelector<HTMLElement>("[data-tray-avatar='person']");
+    expect(pictured?.style.getPropertyValue("--fill-color")).toBe("");
+    expect(pictured?.className).toContain("bg-surface-raised");
+  });
+
   it("falls back to the monogram when the picture fails to load, and tries a new URL afresh", () => {
     const root = document.createElement("div");
     draw(root, "https://accounts.example.com/gone.png");
