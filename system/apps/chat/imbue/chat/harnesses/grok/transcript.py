@@ -12,7 +12,10 @@ which mngr builds from them and from grok's hooks, is what the chat reads.
                           ahead of them
     observation        -> one ``tool_result`` per result, joined to its call by ``tool_call_id``; the result of a
                           call grok did not run (``is_permission_denied`` or ``is_result_missing``) says why, with
-                          the reason the workspace's guards recorded for the call when they refused it
+                          the reason the workspace's guards recorded for the call when they refused it. A ``Task``
+                          call's result names the subagent's session (``extra.subagent_session_id``) and type
+                          (``extra.subagent_type``), and its call's event comes again ahead of it, linked to that
+                          session.
 
 A step's ``extra.session_id`` names its grok session, and ``extra.parent_session_id`` marks a subagent's.
 The agent step that ends a turn carries ``extra.finish_reason`` in grok's own words: ``end_turn``, a
@@ -75,6 +78,8 @@ _API_ERROR_KIND_BY_FINISH_REASON: Final[dict[str, str]] = {
 _INTERRUPTED_SNIPPET: Final[str] = "Interrupted."
 _PERMISSION_DENIED_TEXT: Final[str] = "Denied by a workspace rule."
 _GUARD_BLOCKED_LEAD: Final[str] = "Blocked by a workspace guard"
+# How most of the guards' reasons begin, which ``_GUARD_BLOCKED_LEAD`` already says.
+_GUARD_REASON_LEAD: Final[str] = "Blocked:"
 _NO_RESULT_TEXT: Final[str] = "Grok gave no result for this call."
 # The lead of the notice a system step becomes: the harness whose own text it is.
 _SYSTEM_STEP_LABEL: Final[str] = "Grok Build"
@@ -206,31 +211,10 @@ def _labelled_tool_call(tool_call: dict[str, Any]) -> dict[str, Any]:
         labelled["display"] = display.value
     if command is not None and is_tk_lifecycle_anywhere(command):
         labelled["tk_command"] = command
-    if tool_name == SUBAGENT_TOOL_NAME:
-        labelled.update(_subagent_card_fields(tool_call))
-    return labelled
-
-
-@pure
-def _subagent_card_fields(tool_call: dict[str, Any]) -> dict[str, Any]:
-    """What a sub-agent card draws from: the call's description and type, and its session once mngr linked it."""
-    tool_input = _as_dict(tool_call.get("arguments"))
-    extra = _as_dict(tool_call.get("extra"))
-    fields: dict[str, Any] = {}
     description = _as_text(tool_input.get("description"))
-    subagent_type = _as_text(extra.get("subagent_type")) or _as_text(tool_input.get("subagent_type"))
-    if description is not None:
-        fields["description"] = description
-    if subagent_type is not None:
-        fields["subagent_type"] = subagent_type
-    session_id = _as_text(extra.get("subagent_session_id"))
-    if session_id is not None:
-        fields["subagent_metadata"] = {
-            "agent_type": subagent_type or "",
-            "description": description or "",
-            "session_id": session_id,
-        }
-    return fields
+    if tool_name == SUBAGENT_TOOL_NAME and description is not None:
+        labelled["description"] = description
+    return labelled
 
 
 @pure
@@ -302,7 +286,9 @@ def _not_run_text(result: dict[str, Any], guard_refusal_reasons: dict[tuple[str,
         return None
     session_id = _as_text(result_extra.get("session_id")) or ""
     reason = guard_refusal_reasons.get((session_id, str(result.get("source_call_id") or "")))
-    return _NO_RESULT_TEXT if reason is None else f"{_GUARD_BLOCKED_LEAD}: {reason}"
+    if reason is None:
+        return _NO_RESULT_TEXT
+    return f"{_GUARD_BLOCKED_LEAD}: {reason.removeprefix(_GUARD_REASON_LEAD).lstrip()}"
 
 
 def _result_text(result: dict[str, Any], not_run_text: str | None) -> str:
@@ -323,7 +309,8 @@ class GrokTranscriptParser(MutableModel):
         default_factory=dict, description="Each top-level session's calls with no result yet, oldest first"
     )
     subagent_metadata_by_session_id: dict[str, dict[str, str]] = Field(
-        default_factory=dict, description="The type and description of each subagent session a Task call started"
+        default_factory=dict,
+        description="The type and description of each subagent session a Task call's result named",
     )
     tool_calls_event_by_id: dict[str, dict[str, Any]] = Field(
         default_factory=dict, description="Each assistant_message event that holds tool calls, as last emitted, by id"
@@ -386,8 +373,6 @@ class GrokTranscriptParser(MutableModel):
         if narrated_event is not None:
             events.insert(0, narrated_event)
 
-        for call in raw_tool_calls:
-            self._note_subagent(call)
         if session_id is None:
             return events
         calls = self.calls_by_session_id.setdefault(session_id, {})
@@ -421,13 +406,28 @@ class GrokTranscriptParser(MutableModel):
         self.tool_calls_event_by_id[tracked.calls_event_id] = narrated_event
         return narrated_event
 
-    def _note_subagent(self, tool_call: dict[str, Any]) -> None:
-        metadata = _subagent_card_fields(tool_call).get("subagent_metadata")
-        if metadata is not None:
-            self.subagent_metadata_by_session_id[metadata["session_id"]] = {
-                "agent_type": metadata["agent_type"],
-                "description": metadata["description"],
-            }
+    def _link_subagent(
+        self, call: _TrackedCall, tool_call_id: str, result_extra: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """The event of a ``Task`` call whose result named its subagent's session, with the call linked to that
+        session, or None for a result that names none."""
+        session_id = _as_text(result_extra.get("subagent_session_id"))
+        if session_id is None:
+            return None
+        calls_event = self.tool_calls_event_by_id[call.calls_event_id]
+        (labelled,) = [labelled for labelled in calls_event["tool_calls"] if labelled["tool_call_id"] == tool_call_id]
+        metadata = {
+            "agent_type": _as_text(result_extra.get("subagent_type")) or "",
+            "description": str(labelled.get("description") or ""),
+        }
+        self.subagent_metadata_by_session_id[session_id] = metadata
+        linked = {**labelled, "subagent_metadata": {**metadata, "session_id": session_id}}
+        linked_event = {
+            **calls_event,
+            "tool_calls": [linked if each is labelled else each for each in calls_event["tool_calls"]],
+        }
+        self.tool_calls_event_by_id[call.calls_event_id] = linked_event
+        return linked_event
 
     def _parse_observation(self, record: dict[str, Any], event_id: str) -> list[dict[str, Any]]:
         events: list[dict[str, Any]] = []
@@ -437,11 +437,15 @@ class GrokTranscriptParser(MutableModel):
             tool_call_id = _as_text(result.get("source_call_id"))
             if tool_call_id is None:
                 continue
-            session_id = _as_text(_as_dict(result.get("extra")).get("session_id")) or ""
+            result_extra = _as_dict(result.get("extra"))
+            session_id = _as_text(result_extra.get("session_id")) or ""
             call = self.calls_by_session_id.get(session_id, {}).get(tool_call_id)
             open_call_ids = self.open_call_ids_by_session_id.get(session_id, [])
             if tool_call_id in open_call_ids:
                 open_call_ids.remove(tool_call_id)
+            linked_event = None if call is None else self._link_subagent(call, tool_call_id, result_extra)
+            if linked_event is not None:
+                events.append(linked_event)
             result_event_id = call.result_event_id if call is not None else f"{event_id}-{index}"
             events.append(
                 _tool_result_event(record, result_event_id, tool_call_id, result, self.guard_refusal_reasons)
