@@ -556,7 +556,9 @@ KIND and NAME:
   dead-worker recovery does not take them for a crash and restart them, as it
   would after a plain `mngr stop`.
 - **A chat's code helpers**: the Stop button on the chat's Code helpers row in
-  the System Monitor app, which sends `SIGTERM` to every process of them. The
+  the System Monitor app, or its route, `POST /api/stop` with `{"kind":
+  "code-helpers", "id": <agent id>}` (the row's `agent_id` under `agents.roles`
+  in `list --json`), which sends `SIGTERM` to every process of them. The
   agent starts them again when it needs them.
 - **A browser**: `POST /browsers/<name>/stop` on the Screen service. This
   keeps the browser's profile and tabs; the browser launch path, `uv run --no-sync

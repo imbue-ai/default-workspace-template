@@ -59,7 +59,9 @@ others: `ps`, `top`, `free` and `/proc/meminfo` read several times wrong in a wo
    - `worker`: `uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py stop --name
      <NAME>`, which stops the workers under it too and marks them stopped on purpose, so their
      lead does not restart them.
-   - `code-helpers`: the Stop button on the chat's Code helpers row in the System Monitor app. The
+   - `code-helpers`: the System Monitor's own stop for them, `POST /api/stop` with
+     `{"kind": "code-helpers", "id": "<agent_id>"}` at the `system-monitor` app's address, where
+     `<agent_id>` is the `agent_id` of the row's entry under `agents.roles` in `list --json`. The
      chat starts them again when it needs them.
    - `app`: `supervisorctl stop <NAME>`. Opening the app starts it again.
    - `browser`: the Screen service's `POST /browsers/<NAME>/stop`, at the `screen` app's address
