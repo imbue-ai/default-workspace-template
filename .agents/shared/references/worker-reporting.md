@@ -50,7 +50,7 @@ At each gate or terminal status:
 
 1. Write the report **body** to a file in your worktree (the body only, no
    frontmatter): the message the user needs to see, addressing the user
-   directly.
+   directly, unless your flow's guide names your lead as its reader.
 
 2. Hand that file to the launcher, which builds the report, delivers it, and
    prints where it landed:
@@ -98,7 +98,8 @@ type: gate | status
 name: <skill-specific marker>
 ---
 
-<body: the message the user needs to see, addressing the user directly>
+<body: the message the user needs to see, addressing the user directly, or
+the lead where your flow's guide says so>
 ```
 
 `type: gate` means you are stopping for an answer; `type: status` is terminal.
@@ -155,6 +156,8 @@ name is always yours to pick.
    ---
 
    <what is usable now and how to use it, addressed to the user>
+
+   Retention: <only when this commit adds a limit on a store: which store, and the bound>
 
    ## Tested
    <what has been verified at this commit: the exact test commands or suites
@@ -248,7 +251,8 @@ user learns what changed. Write them for someone who has not seen the work:
   you make yourself.
 - `Retention:` names every limit you added on how much or how long a store
   keeps. Your lead checks it against what the store holds now before it
-  applies your work.
+  applies your work, which is why a milestone whose commit carries such a
+  limit names it too.
 
 A flow whose guide gives `done` a body of its own adds these lines only when
 that guide says so.
