@@ -2,10 +2,10 @@
 
 The user can dress the workspace in a theme (**Change theme...** on the desktop's right-click
 menu): the standard look, Classic Mac, Windows 2000, or one they made. A themeable app wears it
-the way the workspace's own apps do: its page loads the page kit, which puts the theme's stylesheet on the page and follows
-the theme the shell names. The user turns an app's theming on and off from its window menu
-(Theming, On or Off); while it is off, the shell names the standard theme to that app's pages,
-which puts nothing on them. The design is
+the way the workspace's own apps do: its page loads the page kit, which puts the theme's
+stylesheet on the page and follows the theme the shell names. The user turns an app's theming
+on and off from its window menu (Theming, On or Off); while it is off, the shell names the
+standard theme to that app's pages, which puts nothing on them. The design is
 `docs/system/blueprint/workspace-themes/plan-workspace-themes.md`, section 5.3.
 
 Making an app themeable means writing its look so every theme reaches it, while it keeps the look
