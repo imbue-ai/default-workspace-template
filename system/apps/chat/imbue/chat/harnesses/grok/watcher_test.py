@@ -17,7 +17,7 @@ from imbue.chat.harnesses.grok.transcript import guard_refusals_path
 from imbue.chat.harnesses.grok.watcher import GrokSessionWatcher
 from imbue.chat.harnesses.grok.watcher import GrokTranscriptLoader
 
-_FOREGROUND_SUBAGENT_SESSION_ID = "bf4a1cf5-ebbd-49a6-ac5e-be2692e867a4"
+_FOREGROUND_SUBAGENT_SESSION_ID = "ceeaebff-d806-426d-b141-61d15892291e"
 
 
 def _loader_over(tmp_path: Path, fixture_name: str) -> GrokTranscriptLoader:
@@ -61,7 +61,7 @@ def test_a_subagents_turns_are_read_by_its_session_and_kept_out_of_the_agents_ow
 
     assert [event.get("content") or event.get("text") for event in subagent_events] == [
         "say hi from the subagent",
-        "STUB_CHILD_REPLY k=3: hi from the subagent",
+        "STUB_CHILD_REPLY k=3: w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12",
     ]
     assert [event["type"] for event in main_events] == [
         "user_message",
@@ -96,7 +96,7 @@ def test_an_events_payloads_are_read_back_from_its_line_of_the_transcript(tmp_pa
 
 
 def test_an_interrupted_call_has_no_payload_of_its_own(tmp_path: Path) -> None:
-    loader = _loader_over(tmp_path, "cancelled_turn")
+    loader = _loader_over(tmp_path, "cancelled_tool")
     interrupted = loader.get_all_events()[2]
 
     assert interrupted["error_snippet"] == "Interrupted."
@@ -234,32 +234,47 @@ def test_a_refusal_file_that_cannot_be_read_leaves_the_transcript_read_as_it_is(
     assert detail is not None and detail["output"] == "Grok gave no result for this call."
 
 
-def test_the_watcher_emits_what_lands_after_it_started_and_tells_a_subagents_events_apart(tmp_path: Path) -> None:
+def test_the_watcher_emits_a_running_subagents_call_then_the_call_again_linked_once_its_result_lands(
+    tmp_path: Path,
+) -> None:
+    running_lines = read_fixture_lines("foreground_subagent_running")
     lines = read_fixture_lines("foreground_subagent")
+    assert lines[: len(running_lines)] == running_lines
     agent_info = build_agent_info(tmp_path / "state")
     append_transcript_lines(agent_info.agent_state_dir, lines[:1])
     emitted: queue.Queue[list[dict[str, Any]]] = queue.Queue()
     watcher = GrokSessionWatcher.build(agent_info, lambda _agent_id, events: emitted.put(events))
     watcher.start()
     try:
-        # The subagent's steps reach the transcript before its parent's Task call does.
-        append_transcript_lines(agent_info.agent_state_dir, lines[1:3])
-        subagent_events = emitted.get(timeout=10.0)
-        append_transcript_lines(agent_info.agent_state_dir, lines[3:])
-        main_events = emitted.get(timeout=10.0)
+        append_transcript_lines(agent_info.agent_state_dir, running_lines[1:])
+        running_events = emitted.get(timeout=10.0)
+        append_transcript_lines(agent_info.agent_state_dir, lines[len(running_lines) :])
+        ended_events = emitted.get(timeout=10.0)
     finally:
         watcher.stop()
 
-    assert [event["session_id"] for event in subagent_events] == [_FOREGROUND_SUBAGENT_SESSION_ID] * 2
-    assert not any(watcher.is_main_session_event(event) for event in subagent_events)
-    assert [event["type"] for event in main_events] == [
-        "user_message",
-        "assistant_message",
-        "tool_result",
-        "assistant_message",
+    assert [(event["type"], watcher.is_main_session_event(event)) for event in running_events] == [
+        ("user_message", True),
+        ("assistant_message", True),
+        ("user_message", False),
     ]
-    assert all(watcher.is_main_session_event(event) for event in main_events)
-    assert all(event["agent_id"] == agent_info.id for event in [*subagent_events, *main_events])
+    running_call_event = running_events[1]
+    assert "subagent_metadata" not in running_call_event["tool_calls"][0]
+    # The linked call comes again under its own id, for the page to upgrade the card it holds.
+    linked_call_event = ended_events[0]
+    assert linked_call_event["event_id"] == running_call_event["event_id"]
+    assert linked_call_event["tool_calls"][0]["subagent_metadata"]["session_id"] == _FOREGROUND_SUBAGENT_SESSION_ID
+    assert [(event["type"], watcher.is_main_session_event(event)) for event in ended_events[1:]] == [
+        ("tool_result", True),
+        ("assistant_message", True),
+        ("assistant_message", False),
+    ]
+    assert all(event["agent_id"] == agent_info.id for event in [*running_events, *ended_events])
+    # The linked call's inputs are still read from the line that made the call.
+    detail = watcher.get_event_detail(running_call_event["event_id"])
+    assert detail is not None and json.loads(detail["inputs_by_tool_call_id"]["call_stub_2"])["description"] == (
+        "stub subagent fg"
+    )
 
 
 def test_the_watcher_does_not_emit_the_backlog_it_started_on(tmp_path: Path) -> None:

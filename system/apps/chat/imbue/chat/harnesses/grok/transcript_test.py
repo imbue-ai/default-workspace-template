@@ -73,7 +73,7 @@ def test_a_shell_call_reads_as_the_prompt_the_call_its_output_and_the_reply() ->
 def test_every_event_names_its_grok_session() -> None:
     events = _events_of("shell_call")
 
-    assert {event["session_id"] for event in events} == {"7c88bef5-0af0-472f-bcc0-4701ca5febe7"}
+    assert {event["session_id"] for event in events} == {"6beca998-0d26-4291-8f19-1c1acf702aa2"}
 
 
 def test_a_call_grok_could_not_run_and_a_command_that_exited_non_zero_both_read_as_failed() -> None:
@@ -86,35 +86,59 @@ def test_a_call_grok_could_not_run_and_a_command_that_exited_non_zero_both_read_
     assert failed_command["output_chars"] == len("Exit code 3\nfailing-output\n")
 
 
-def test_a_foreground_subagent_reads_as_a_card_linked_to_its_own_lane() -> None:
+def test_a_foreground_subagent_reads_as_a_card_with_no_result_while_it_runs() -> None:
+    events = _events_of("foreground_subagent_running")
+
+    assert _shape(events) == [
+        ("user_message", "SUBAGENTFG delegate to a subagent"),
+        ("assistant_message", ""),
+        ("user_message", "say hi from the subagent"),
+    ]
+    (call,) = events[1]["tool_calls"]
+    assert (call["tool_name"], call["caption_label"], call["description"]) == (
+        "Task",
+        "Delegating to sub-agent…",
+        "stub subagent fg",
+    )
+    assert "subagent_metadata" not in call
+    assert events[2]["session_id"] != events[1]["session_id"]
+
+
+def test_a_foreground_subagents_result_links_its_card_to_its_own_lane() -> None:
     records = read_fixture_records("foreground_subagent")
     parser = GrokTranscriptParser()
     events_by_lane: dict[str, list[dict[str, Any]]] = {}
     for record in records:
         events_by_lane.setdefault(lane_id_of_record(record), []).extend(parser.parse_record(record))
 
-    subagent_session_id = "bf4a1cf5-ebbd-49a6-ac5e-be2692e867a4"
+    subagent_session_id = "ceeaebff-d806-426d-b141-61d15892291e"
     assert set(events_by_lane) == {MAIN_LANE_ID, subagent_session_id}
     assert _shape(events_by_lane[subagent_session_id]) == [
         ("user_message", "say hi from the subagent"),
-        ("assistant_message", "STUB_CHILD_REPLY k=3: hi from the subagent"),
+        ("assistant_message", "STUB_CHILD_REPLY k=3: w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12"),
     ]
     assert {event["session_id"] for event in events_by_lane[subagent_session_id]} == {subagent_session_id}
     # The subagent's last message closes its turn, which is what a subagent view reads as finished.
     assert events_by_lane[subagent_session_id][-1]["stop_reason"] == "success"
-    assert _shape(events_by_lane[MAIN_LANE_ID]) == [
+    main_events = events_by_lane[MAIN_LANE_ID]
+    assert _shape(main_events) == [
         ("user_message", "SUBAGENTFG delegate to a subagent"),
+        ("assistant_message", ""),
         ("assistant_message", ""),
         ("tool_result", "Task"),
         ("assistant_message", "STUB_REPLY k=4: tool finished"),
     ]
-    (call,) = events_by_lane[MAIN_LANE_ID][1]["tool_calls"]
-    assert (call["tool_name"], call["caption_label"]) == ("Task", "Delegating to sub-agent…")
-    assert (call["description"], call["subagent_type"]) == ("stub subagent fg", "general-purpose")
-    assert call["subagent_metadata"] == {
-        "agent_type": "general-purpose",
-        "description": "stub subagent fg",
-        "session_id": subagent_session_id,
+    running_call_event, linked_call_event = main_events[1], main_events[2]
+    assert linked_call_event["event_id"] == running_call_event["event_id"]
+    (running_call,) = running_call_event["tool_calls"]
+    (linked_call,) = linked_call_event["tool_calls"]
+    assert linked_call == {
+        **running_call,
+        "subagent_metadata": {
+            "agent_type": "general-purpose",
+            "description": "stub subagent fg",
+            "session_id": subagent_session_id,
+        },
     }
     assert parser.subagent_metadata_by_session_id == {
         subagent_session_id: {"agent_type": "general-purpose", "description": "stub subagent fg"}
@@ -129,38 +153,25 @@ def test_the_turn_grok_starts_itself_after_a_background_subagent_opens_on_a_noti
     assert [event["type"] for event in main_events] == [
         "user_message",
         "assistant_message",
+        "assistant_message",
         "tool_result",
         "assistant_message",
         "user_message",
         "assistant_message",
     ]
-    notice = main_events[4]
+    notice = main_events[5]
     assert (notice["role"], notice["display"], notice["display_label"]) == ("system", DisplayKind.NOTICE, "Grok Build")
     assert notice["content"].startswith("Perform any necessary follow-up actions in response to the subagent")
-    assert main_events[5]["text"] == "STUB_WAKE_REPLY k=6: acknowledged background completion"
-    # The spawn returned at once, so its call has a result while the subagent still runs.
-    assert main_events[2]["is_error"] is False
-
-
-def test_a_cancelled_turns_open_call_reads_as_interrupted_and_the_next_turn_as_usual() -> None:
-    events = _events_of("cancelled_turn")
-
-    assert _shape(events) == [
-        ("user_message", "SLOWTOOL run the slow tool"),
-        ("assistant_message", ""),
-        ("tool_result", "Shell"),
-        ("user_message", "reply after the cancel"),
-        ("assistant_message", "STUB_REPLY k=3: OK"),
-    ]
-    cancelled, interrupted = events[1], events[2]
-    assert cancelled["stop_reason"] == "user_interrupt"
-    assert (cancelled["is_api_error"], cancelled["is_auth_error"]) == (False, False)
-    assert interrupted["tool_call_id"] == cancelled["tool_calls"][0]["tool_call_id"]
-    assert (interrupted["is_error"], interrupted["error_snippet"], interrupted["output_chars"]) == (
-        True,
-        "Interrupted.",
-        0,
-    )
+    assert main_events[6]["text"] == "STUB_WAKE_REPLY k=6: acknowledged background completion"
+    # The spawn returned at once, so its call has a result, linked to the subagent, while the subagent still runs.
+    # Grok named the subagent's type only after that result, so the link has none.
+    assert main_events[3]["is_error"] is False
+    (linked_call,) = main_events[2]["tool_calls"]
+    assert linked_call["subagent_metadata"] == {
+        "agent_type": "",
+        "description": "stub subagent bg",
+        "session_id": "23023312-1258-4800-96c3-b4af041ab403",
+    }
 
 
 def test_a_tool_reads_as_its_call_while_it_runs_and_gets_its_output_under_the_same_call() -> None:
@@ -233,6 +244,24 @@ def test_a_call_a_workspace_guard_refused_says_so_with_the_reason_the_guard_reco
         "output": expected_output,
         "thinking": None,
     }
+
+
+def test_a_guard_reason_that_says_blocked_itself_is_led_by_blocked_once() -> None:
+    records = read_fixture_records("guard_refused_secret_read")
+    refusals = read_fixture_guard_refusals("guard_refused_secret_read")
+
+    events = parse_records(records, refusals)
+
+    result = _only(events, "tool_result")
+    (reason,) = refusals.values()
+    reason_lead = "Blocked: a secret file is read only by with_secrets.py"
+    assert reason.startswith(reason_lead)
+    (result_record,) = [record for record in records if record["type"] == "observation"]
+    detail = parse_event_detail(result, result_record, refusals)
+    assert detail is not None
+    assert detail["output"] == "Blocked by a workspace guard: a secret file is read only by with_secrets.py" + (
+        reason.removeprefix(reason_lead)
+    )
 
 
 def test_a_call_grok_gave_no_result_for_and_no_guard_recorded_says_only_that_it_has_none() -> None:
@@ -461,8 +490,9 @@ def test_a_call_made_through_call_dynamic_tool_reads_as_the_tool_it_names() -> N
     )
 
 
-def test_only_a_task_call_carries_the_fields_a_sub_agent_card_is_drawn_from() -> None:
-    """The page draws a card for any call with these fields, and a Shell call states a description too."""
+def test_only_a_task_call_carries_the_description_a_sub_agent_card_is_drawn_from() -> None:
+    """The page draws a card for any call with a description or a subagent link, and a Shell call states a
+    description too. A Task call's link and type come with its result."""
     record = step_record(
         "line-1-agent",
         "agent",
@@ -476,11 +506,8 @@ def test_only_a_task_call_carries_the_fields_a_sub_agent_card_is_drawn_from() ->
 
     shell_call, unlinked_task_call = event["tool_calls"]
     assert not {"description", "subagent_type", "subagent_metadata"} & shell_call.keys()
-    assert (unlinked_task_call["description"], unlinked_task_call["subagent_type"]) == (
-        "run the checks",
-        "generalPurpose",
-    )
-    assert "subagent_metadata" not in unlinked_task_call
+    assert unlinked_task_call["description"] == "run the checks"
+    assert not {"subagent_type", "subagent_metadata"} & unlinked_task_call.keys()
 
 
 def test_a_result_written_after_its_cancelled_turn_ended_takes_the_place_of_the_interrupted_one() -> None:
