@@ -60,7 +60,8 @@ others: `ps`, `top`, `free` and `/proc/meminfo` read several times wrong in a wo
      <NAME>`, which stops the workers under it too and marks them stopped on purpose, so their
      lead does not restart them.
    - `code-helpers`: the System Monitor's own stop for them, `POST /api/stop` with
-     `{"kind": "code-helpers", "id": "<agent_id>"}` at the `system-monitor` app's address, where
+     `{"kind": "code-helpers", "id": "<agent_id>"}` at the `system-monitor` app's address
+     (`resolve_app_url("system-monitor")`), where
      `<agent_id>` is the `agent_id` of the row's entry under `agents.roles` in `list --json`. While
      no window shows the System Monitor, the first request only starts it and answers 503: ask
      again after the `Retry-After` seconds it gives. The chat starts them again when it needs them.
