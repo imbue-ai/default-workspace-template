@@ -48,7 +48,6 @@ from imbue.chat.cloud_connections import CloudConnectionsOffer
 from imbue.chat.cloud_connections import ConnectorChoice
 from imbue.chat.cloud_connections import NO_OFFER
 from imbue.chat.cloud_connections import RequestedService
-from imbue.chat.cloud_connections import is_workspace_shared
 from imbue.chat.cloud_connections import offer_for
 from imbue.chat.cloud_connections import provider_name_of
 from imbue.chat.cloud_connections_bridge import ChatSendRefusedError
@@ -108,9 +107,6 @@ class CloudConnectionsSetting(FrozenModel):
 
     is_enabled: bool = Field(
         description="Whether agents load their provider account's cloud connections as they start"
-    )
-    is_changeable: bool = Field(
-        description="Whether the connections can be turned on here: never in a shared workspace or on a preview"
     )
 
 
@@ -186,7 +182,7 @@ def get_offer(chat_id: str) -> Response:
     requested = _requested_service()
     if requested is None:
         return model_response(NO_OFFER)
-    return model_response(offer_for(agent_info, requested, is_workspace_shared()))
+    return model_response(offer_for(agent_info, requested))
 
 
 def _withdraw_permission_request(request_id: str) -> bool:
@@ -223,7 +219,7 @@ def _send(chat_id: str, text: str, what: str) -> bool:
 def enable(chat_id: str) -> Response:
     """POST /api/chats/{chat_id}/cloud-connections/enable -- take the offer the card of ``request_id`` made.
 
-    403 for a visitor and in a shared workspace; 404 for an unknown chat; 400 for a chat whose harness or account
+    403 for a visitor; 404 for an unknown chat; 400 for a chat whose harness or account
     has no cloud connections; 409 for a secondary chat, a chat already loading them, and a chat that is switching
     agents; 500 when the switch could not be written or the agent would not restart.
     """
@@ -241,8 +237,6 @@ def enable(chat_id: str) -> Response:
     provider_name = provider_name_of(agent_info)
     if connections is None or provider_name is None:
         return error_response("This chat's account has no cloud connections to turn on.", 400)
-    if is_workspace_shared():
-        return error_response("Cloud connections cannot be turned on in a shared workspace.", 403)
     try:
         is_enabled = connections.is_enabled(agent_info.agent_state_dir)
     except CloudConnectionsError as e:
@@ -311,18 +305,13 @@ def _choose(choice: ConnectorChoice) -> None:
 
 def _setting() -> CloudConnectionsSetting:
     """The setting as it stands: the switch agents read. Raises ``CloudConnectionsError`` when it cannot be read."""
-    state = get_state()
-    return CloudConnectionsSetting(
-        is_enabled=is_switch_on(host_env_path_in(get_host_dir())),
-        is_changeable=not state.is_secondary and not is_workspace_shared(),
-    )
+    return CloudConnectionsSetting(is_enabled=is_switch_on(host_env_path_in(get_host_dir())))
 
 
 def get_setting() -> Response:
     """GET /api/cloud-connections -- whether the workspace's agents load their accounts' cloud connections.
 
-    For a settings page: ``is_enabled`` is the workspace's switch, and ``is_changeable`` says whether it can be
-    turned on here. Off covers both a user who chose to connect services through Imbue Studio and one who has yet
+    For a settings page: ``is_enabled`` is the workspace's switch. Off covers both a user who chose to connect services through Imbue Studio and one who has yet
     to be asked. 403 for a visitor; 500 when the switch cannot be read.
     """
     forbidden = forbid_unless_owner()
@@ -341,8 +330,8 @@ def put_setting() -> Response:
     Turning them off is the user's choice to connect services through Imbue Studio, the same as making it in the
     chat's dialog: it is kept, and no permission card offers the connectors, even for a user the dialog never
     asked. Either holds for every agent that starts from then on; no agent is restarted, so one that is running
-    keeps what it started with until it next starts. Answers the setting as it now stands. 403 for a visitor, and
-    for turning them on in a shared workspace; 409 on a preview; 500 when the switch cannot be written.
+    keeps what it started with until it next starts. Answers the setting as it now stands. 403 for a visitor; 409 on a
+    preview; 500 when the switch cannot be written.
     """
     forbidden = forbid_unless_owner()
     if forbidden is not None:
@@ -350,8 +339,6 @@ def put_setting() -> Response:
     body = parse_request_body(SetCloudConnectionsBody)
     if get_state().is_secondary:
         return error_response("This is a preview of the chat; change the setting in the live chat.", 409)
-    if body.is_enabled and is_workspace_shared():
-        return error_response("Cloud connections cannot be turned on in a shared workspace.", 403)
     try:
         _choose(ConnectorChoice.CLOUD if body.is_enabled else ConnectorChoice.STUDIO)
         setting = _setting()

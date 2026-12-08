@@ -96,9 +96,7 @@ def _client(
     is_secondary: bool = False,
     delete_status: int = 200,
 ) -> FlaskClient:
-    # The grants documents are read relative to the workspace root the app runs from.
     tmp_path.mkdir(parents=True, exist_ok=True)
-    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("LATCHKEY_GATEWAY", "http://gateway.invalid")
     monkeypatch.setenv("LATCHKEY_GATEWAY_PASSWORD", "secret")
     application = Flask(__name__)
@@ -119,12 +117,6 @@ def _client(
 def _workspace_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, agent_info: AgentInfo) -> None:
     """Make the agent's host the one the chat app itself runs on, which is the host a setting is written for."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(agent_info.agent_state_dir.parent.parent))
-
-
-def _share_workspace(tmp_path: Path) -> None:
-    secrets = tmp_path / "data" / ".secrets"
-    secrets.mkdir(parents=True)
-    (secrets / "share_grants.toml").write_text('[workspace]\nusers = ["user-erin-0001"]\n')
 
 
 def _offer(client: FlaskClient, scope: str = "google-gmail-api", headers: dict[str, str] | None = None) -> dict:
@@ -177,7 +169,7 @@ def test_the_offer_is_made_for_a_custom_service_by_its_domain_or_its_mcp_endpoin
     assert gateway_requests == []
 
 
-def test_no_offer_to_a_visitor_in_a_shared_workspace_on_a_preview_or_without_a_scope(
+def test_no_offer_to_a_visitor_on_a_preview_or_without_a_scope(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     agent_info = _claude_agent(tmp_path, ("Gmail",))
@@ -186,9 +178,6 @@ def test_no_offer_to_a_visitor_in_a_shared_workspace_on_a_preview_or_without_a_s
     assert _offer(client, headers={IDENTITY_HEADER: _VISITOR})["is_offered"] is False
     assert _offer(client, scope="")["is_offered"] is False
     assert client.get("/api/chats/agent-unknown/cloud-connections?scope=google-gmail-api").status_code == 404
-
-    _share_workspace(tmp_path)
-    assert _offer(client)["is_offered"] is False
 
     preview = _client(tmp_path / "preview", monkeypatch, bridge, [], is_secondary=True)
     assert _offer(preview)["is_offered"] is False
@@ -261,7 +250,7 @@ def test_a_restart_that_fails_is_a_500_with_the_switch_already_set(
 
 
 def test_taking_the_offer_is_refused_where_it_is_never_made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A visitor, a shared workspace, a preview, a chat that is switching, and a harness with no cloud connections:
+    """A visitor, a preview, a chat that is switching, and a harness with no cloud connections:
     each is refused before anything is written, withdrawn, or restarted."""
     agent_info = _claude_agent(tmp_path, ("Gmail",))
     pi_agent = AgentInfo(
@@ -289,8 +278,6 @@ def test_taking_the_offer_is_refused_where_it_is_never_made(tmp_path: Path, monk
     bridge.is_restart_refused = False
     preview = _client(tmp_path / "preview", monkeypatch, bridge, gateway_requests, is_secondary=True)
     assert preview.post(path, json=body).status_code == 409
-    _share_workspace(tmp_path / "preview")
-    assert client.post(path, json=body).status_code == 403
 
     assert _switch(agent_info) == "ENABLE_CLAUDEAI_MCP_SERVERS=false\n"
     assert gateway_requests == []
@@ -398,7 +385,7 @@ def test_the_setting_turns_the_connectors_on_and_off_and_off_ends_the_offer(
     gateway_requests: list[httpx.Request] = []
     client = _client(tmp_path, monkeypatch, bridge, gateway_requests)
     _workspace_host(tmp_path, monkeypatch, agent_info)
-    off = {"is_enabled": False, "is_changeable": True}
+    off = {"is_enabled": False}
     # Off reads the same before the user was ever asked and after they chose Imbue Studio in the dialog.
     assert client.get("/api/cloud-connections").get_json() == off
     client.post(f"/api/chats/{_CHAT}/cloud-connections/decline")
@@ -407,7 +394,7 @@ def test_the_setting_turns_the_connectors_on_and_off_and_off_ends_the_offer(
     turned_on = client.put("/api/cloud-connections", json={"is_enabled": True})
 
     assert turned_on.status_code == 200, turned_on.get_json()
-    assert turned_on.get_json() == {"is_enabled": True, "is_changeable": True}
+    assert turned_on.get_json() == {"is_enabled": True}
     assert _switch(agent_info) == "ENABLE_CLAUDEAI_MCP_SERVERS=true\n"
     assert client.get("/api/cloud-connections").get_json() == turned_on.get_json()
 
@@ -450,9 +437,7 @@ def test_the_setting_reads_the_switch_whatever_choice_is_kept(tmp_path: Path, mo
     assert client.get("/api/cloud-connections").get_json()["is_enabled"] is True
 
 
-def test_the_setting_is_refused_to_a_visitor_on_a_preview_and_cannot_be_turned_on_in_a_shared_workspace(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_setting_is_refused_to_a_visitor_and_on_a_preview(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     agent_info = _claude_agent(tmp_path, ("Gmail",))
     bridge = RecordingCloudConnectionsBridge(agents_by_chat_id={_CHAT: agent_info})
     client = _client(tmp_path, monkeypatch, bridge, [])
@@ -465,10 +450,26 @@ def test_the_setting_is_refused_to_a_visitor_on_a_preview_and_cannot_be_turned_o
     assert client.put("/api/cloud-connections", json={"is_enabled": "maybe"}).status_code == 400
     preview = _client(tmp_path / "preview", monkeypatch, bridge, [], is_secondary=True)
     assert preview.put("/api/cloud-connections", json=on).status_code == 409
-    assert preview.get("/api/cloud-connections").get_json()["is_changeable"] is False
-    _share_workspace(tmp_path / "preview")
-    assert client.put("/api/cloud-connections", json=on).status_code == 403
-    assert client.get("/api/cloud-connections").get_json()["is_changeable"] is False
     assert _switch(agent_info) == "ENABLE_CLAUDEAI_MCP_SERVERS=false\n"
-    # Turning them off is always allowed.
-    assert client.put("/api/cloud-connections", json={"is_enabled": False}).status_code == 200
+
+
+def test_a_shared_workspace_is_offered_the_connectors_and_can_turn_them_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whether anyone else is admitted to the workspace changes nothing: the owner is still asked, and can still
+    turn the connectors on, in the chat and from the setting."""
+    agent_info = _claude_agent(tmp_path, ("Gmail",))
+    bridge = RecordingCloudConnectionsBridge(agents_by_chat_id={_CHAT: agent_info})
+    client = _client(tmp_path, monkeypatch, bridge, [])
+    _workspace_host(tmp_path, monkeypatch, agent_info)
+    monkeypatch.chdir(tmp_path)
+    secrets = tmp_path / "data" / ".secrets"
+    secrets.mkdir(parents=True)
+    (secrets / "share_grants.toml").write_text('[workspace]\nusers = ["user-erin-0001"]\n')
+
+    assert _offer(client)["is_offered"] is True
+    assert client.put("/api/cloud-connections", json={"is_enabled": True}).get_json() == {"is_enabled": True}
+    client.put("/api/cloud-connections", json={"is_enabled": False})
+    taken = client.post(f"/api/chats/{_CHAT}/cloud-connections/enable", json={"request_id": "req-7"})
+    assert taken.status_code == 200, taken.get_json()
+    assert _switch(agent_info) == "ENABLE_CLAUDEAI_MCP_SERVERS=true\n"

@@ -151,11 +151,6 @@ class CloudConnectionsUnsupportedError(ShellError, LookupError):
     from before it could (answered 501)."""
 
 
-class CloudConnectionsRefusedError(ShellError, PermissionError):
-    """The app that holds the workspace's cloud connections setting refused the change, as it does for turning the
-    connections on in a shared workspace (answered 403)."""
-
-
 class ChatAppUnavailableError(ShellError, RuntimeError):
     """No registered app takes a message for a chat, or the one that does could not be handed it: it is not
     running, timed out, or answered something that is no answer to a message (answered 503)."""

@@ -119,7 +119,6 @@ from imbue.system_interface.shell.cloud_connections import change_cloud_connecti
 from imbue.system_interface.shell.cloud_connections import read_cloud_connections
 from imbue.system_interface.shell.desktop_routes import wallpaper_directories
 from imbue.system_interface.shell.errors import ChatAppUnavailableError
-from imbue.system_interface.shell.errors import CloudConnectionsRefusedError
 from imbue.system_interface.shell.errors import CloudConnectionsUnavailableError
 from imbue.system_interface.shell.errors import CloudConnectionsUnsupportedError
 from imbue.system_interface.shell.errors import SuggestionSettingsUnavailableError
@@ -149,7 +148,6 @@ from imbue.system_interface.workspace_api_models import BackupVerificationModel
 from imbue.system_interface.workspace_api_models import CODE_BACKUPS_NOT_CONFIGURED
 from imbue.system_interface.workspace_api_models import CODE_BACKUP_OPERATION_RUNNING
 from imbue.system_interface.workspace_api_models import CODE_CHAT_UNAVAILABLE
-from imbue.system_interface.workspace_api_models import CODE_CLOUD_CONNECTIONS_REFUSED
 from imbue.system_interface.workspace_api_models import CODE_CLOUD_CONNECTIONS_UNAVAILABLE
 from imbue.system_interface.workspace_api_models import CODE_CLOUD_CONNECTIONS_UNSUPPORTED
 from imbue.system_interface.workspace_api_models import CODE_EXPORT_RUNNING
@@ -1145,23 +1143,20 @@ def write_suggestions() -> ResponseReturnValue:
 
 
 def _cloud_connections_refusal(
-    error: CloudConnectionsUnavailableError | CloudConnectionsUnsupportedError | CloudConnectionsRefusedError,
+    error: CloudConnectionsUnavailableError | CloudConnectionsUnsupportedError,
 ) -> WorkspaceRouteRefusal:
     match error:
         case CloudConnectionsUnavailableError():
             return WorkspaceRouteRefusal(str(error), CODE_CLOUD_CONNECTIONS_UNAVAILABLE, HTTP_SERVICE_UNAVAILABLE)
         case CloudConnectionsUnsupportedError():
             return WorkspaceRouteRefusal(str(error), CODE_CLOUD_CONNECTIONS_UNSUPPORTED, HTTP_NOT_IMPLEMENTED)
-        case CloudConnectionsRefusedError():
-            return WorkspaceRouteRefusal(str(error), CODE_CLOUD_CONNECTIONS_REFUSED, HTTP_FORBIDDEN)
 
 
 def read_cloud_connections_setting() -> ResponseReturnValue:
     """Whether the workspace's agents load their provider accounts' cloud connections: the third-party services
     connected on the provider's own side, which reach a service without the permissions granted in the workspace.
 
-    ``is_enabled`` is the setting, and ``is_changeable`` says whether it can be turned on, which it never can in a
-    workspace that is shared. For the owner alone: anyone else is refused with 403 OWNER_ONLY. The setting is held
+    For the owner alone: anyone else is refused with 403 OWNER_ONLY. The setting is held
     by one of the workspace's apps, and the read is passed to it. When that app is not running or does not answer,
     the answer is 503 CLOUD_CONNECTIONS_UNAVAILABLE, and asking again later is right. When no app of the workspace
     holds a setting that can be read here, which is an app from before it could, the answer is 501
@@ -1170,10 +1165,10 @@ def read_cloud_connections_setting() -> ResponseReturnValue:
     _admit(is_changing_the_workspace=False)
     _require_owner(_CLOUD_CONNECTIONS_OWNER_ONLY_REFUSAL_DETAIL)
     try:
-        setting = read_cloud_connections(get_state().shell.inventory.entries())
-    except (CloudConnectionsUnavailableError, CloudConnectionsUnsupportedError, CloudConnectionsRefusedError) as e:
+        is_enabled = read_cloud_connections(get_state().shell.inventory.entries())
+    except (CloudConnectionsUnavailableError, CloudConnectionsUnsupportedError) as e:
         raise _cloud_connections_refusal(e) from e
-    return model_response(CloudConnectionsResponse.model_validate(setting))
+    return model_response(CloudConnectionsResponse(is_enabled=is_enabled))
 
 
 def write_cloud_connections_setting() -> ResponseReturnValue:
@@ -1182,18 +1177,17 @@ def write_cloud_connections_setting() -> ResponseReturnValue:
     Either holds for every agent that starts from then on; no agent is restarted, so one that is running keeps what
     it started with until it next starts. Turned off, no permission request offers the connections. For the owner
     alone, and passed to the app that holds the setting, so it is refused as the read is: 403 OWNER_ONLY, 503
-    CLOUD_CONNECTIONS_UNAVAILABLE, or 501 CLOUD_CONNECTIONS_UNSUPPORTED. Turning the connections on where they
-    cannot be, which is a workspace that is shared, is refused with 403 CLOUD_CONNECTIONS_REFUSED.
+    CLOUD_CONNECTIONS_UNAVAILABLE, or 501 CLOUD_CONNECTIONS_UNSUPPORTED.
     """
     _admit(is_changing_the_workspace=True)
     _require_owner(_CLOUD_CONNECTIONS_OWNER_ONLY_REFUSAL_DETAIL)
     body = _body(CloudConnectionsRequest)
     try:
-        setting = change_cloud_connections(get_state().shell.inventory.entries(), body.is_enabled)
-    except (CloudConnectionsUnavailableError, CloudConnectionsUnsupportedError, CloudConnectionsRefusedError) as e:
+        is_enabled = change_cloud_connections(get_state().shell.inventory.entries(), body.is_enabled)
+    except (CloudConnectionsUnavailableError, CloudConnectionsUnsupportedError) as e:
         raise _cloud_connections_refusal(e) from e
     logger.info("Turned the workspace's cloud connections {}", "on" if body.is_enabled else "off")
-    return model_response(CloudConnectionsResponse.model_validate(setting))
+    return model_response(CloudConnectionsResponse(is_enabled=is_enabled))
 
 
 # A message for a chat

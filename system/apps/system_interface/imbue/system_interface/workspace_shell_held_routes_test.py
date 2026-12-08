@@ -214,7 +214,7 @@ def test_an_app_that_answers_anything_but_its_settings_with_both_switches_is_tol
 # The cloud connections setting
 
 _CONNECTIONS_PATH = "/api/cloud-connections"
-_OFF = {"is_enabled": False, "is_changeable": True}
+_OFF = {"is_enabled": False}
 
 
 def _connections_holder_row(url: str) -> str:
@@ -235,7 +235,7 @@ def test_the_cloud_connections_setting_is_read_from_and_changed_in_the_app_that_
         turned_off = client.put(CLOUD_CONNECTIONS_ROUTE, json={"is_enabled": False})
 
     assert (read.status_code, read.get_json()) == (200, _OFF)
-    assert (turned_on.status_code, turned_on.get_json()) == (200, {"is_enabled": True, "is_changeable": True})
+    assert (turned_on.status_code, turned_on.get_json()) == (200, {"is_enabled": True})
     assert read_again.get_json() == turned_on.get_json()
     assert turned_off.get_json() == _OFF
     assert received == [{"is_enabled": True}, {"is_enabled": False}]
@@ -269,25 +269,6 @@ def test_the_cloud_connections_setting_is_the_owners_alone(tmp_path: Path, broad
     assert (read.status_code, read.get_json()["code"]) == (403, "OWNER_ONLY")
     assert (written.status_code, written.get_json()["code"]) == (403, "OWNER_ONLY")
     assert received == []
-
-
-def test_turning_cloud_connections_on_where_the_app_refuses_is_refused_with_its_reason(
-    tmp_path: Path, broadcaster: WebSocketBroadcaster
-) -> None:
-    received: list[dict[str, Any]] = []
-    shared = {"is_enabled": False, "is_changeable": False}
-    with serve_app(cloud_connections_app(dict(shared), received, _CONNECTIONS_PATH)) as served:
-        client = _shell_over(tmp_path, broadcaster, _connections_holder_row(served.http_url)).test_client()
-
-        read = client.get(CLOUD_CONNECTIONS_ROUTE)
-        refused = client.put(CLOUD_CONNECTIONS_ROUTE, json={"is_enabled": True})
-        turned_off = client.put(CLOUD_CONNECTIONS_ROUTE, json={"is_enabled": False})
-
-    assert read.get_json() == shared
-    assert (refused.status_code, refused.get_json()["code"]) == (403, "CLOUD_CONNECTIONS_REFUSED")
-    assert refused.get_json()["detail"] == "Cloud connections cannot be turned on in a shared workspace."
-    # Turning them off is always taken.
-    assert (turned_off.status_code, turned_off.get_json()) == (200, shared)
 
 
 def test_a_preview_shell_reads_the_cloud_connections_setting_and_refuses_to_change_it(
@@ -337,12 +318,10 @@ def test_a_workspace_whose_apps_declare_no_cloud_connections_setting_does_not_su
         # An app from before the path has no such route.
         (_app_answering("/api/other", {}, 200), 501, "CLOUD_CONNECTIONS_UNSUPPORTED"),
         # Anything that is not the whole setting is not the setting.
-        (_app_answering(_CONNECTIONS_PATH, {"is_enabled": True}, 200), 503, "CLOUD_CONNECTIONS_UNAVAILABLE"),
-        (
-            _app_answering(_CONNECTIONS_PATH, {"is_enabled": "yes", "is_changeable": True}, 200),
-            503,
-            "CLOUD_CONNECTIONS_UNAVAILABLE",
-        ),
+        (_app_answering(_CONNECTIONS_PATH, {}, 200), 503, "CLOUD_CONNECTIONS_UNAVAILABLE"),
+        (_app_answering(_CONNECTIONS_PATH, {"is_enabled": "yes"}, 200), 503, "CLOUD_CONNECTIONS_UNAVAILABLE"),
+        # A refusal from the app is no setting either: the shell admits the owner alone before it asks.
+        (_app_answering(_CONNECTIONS_PATH, {"detail": "no"}, 403), 503, "CLOUD_CONNECTIONS_UNAVAILABLE"),
         (_app_answering(_CONNECTIONS_PATH, [], 200), 503, "CLOUD_CONNECTIONS_UNAVAILABLE"),
         (_app_answering(_CONNECTIONS_PATH, "<html>starting</html>", 200), 503, "CLOUD_CONNECTIONS_UNAVAILABLE"),
         (

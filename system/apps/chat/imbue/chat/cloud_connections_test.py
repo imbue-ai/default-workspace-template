@@ -1,5 +1,5 @@
 """The cloud-connections offer: which connector stands for a service or for a custom service's domain, the list
-kept per account, when a workspace counts as shared, and the conditions under which a permission card makes the
+kept per account, and the conditions under which a permission card makes the
 offer."""
 
 import json
@@ -17,7 +17,6 @@ from imbue.chat.cloud_connections import ConnectorChoiceStore
 from imbue.chat.cloud_connections import RequestedService
 from imbue.chat.cloud_connections import find_custom_service_connector
 from imbue.chat.cloud_connections import find_service_connector
-from imbue.chat.cloud_connections import is_workspace_shared
 from imbue.chat.cloud_connections import offer_for
 from imbue.chat.cloud_connections import read_connected
 from imbue.chat.cloud_connections import record_connected
@@ -197,37 +196,12 @@ def test_an_unreadable_record_reads_as_no_connectors(tmp_path: Path) -> None:
     assert read_connected(account.id, tmp_path) == ()
 
 
-@pytest.mark.parametrize(
-    ("share_grants", "agent_grants", "expected"),
-    [
-        (None, None, False),
-        ("[workspace]\nusers = []\nemails = []\nemail_domains = []\n", None, False),
-        ('[workspace]\nusers = ["user-erin-0001"]\n', None, True),
-        ('[workspace]\nemail_domains = ["example.com"]\n', None, True),
-        ('[workspace]\nusers = []\n\n[services.chat]\nemails = ["erin@example.com"]\n', None, True),
-        ("not [toml", None, True),
-        (None, "not [toml", True),
-    ],
-)
-def test_a_workspace_is_shared_once_anyone_is_granted_any_of_it(
-    tmp_path: Path, share_grants: str | None, agent_grants: str | None, expected: bool
-) -> None:
-    """A document that cannot be read counts as shared: the offer is withheld rather than made to a visitor."""
-    share_grants_path = tmp_path / "share_grants.toml"
-    agent_grants_path = tmp_path / "agent_grants.toml"
-    if share_grants is not None:
-        share_grants_path.write_text(share_grants)
-    if agent_grants is not None:
-        agent_grants_path.write_text(agent_grants)
-    assert is_workspace_shared(share_grants_path, agent_grants_path) is expected
-
-
 def test_the_offer_is_made_for_a_service_the_agents_account_has_connected(tmp_path: Path) -> None:
     account = _account(tmp_path)
     record_connected(account, _scripted(("Gmail", "Slack")), tmp_path)
     agent_info = _claude_agent(tmp_path, account.id)
 
-    offer = offer_for(agent_info, _GMAIL, is_shared=False, home=tmp_path)
+    offer = offer_for(agent_info, _GMAIL, home=tmp_path)
 
     assert offer.is_offered
     assert offer.provider_name == "Anthropic"
@@ -239,9 +213,9 @@ def test_the_offer_is_made_for_a_custom_service_the_agents_account_has_connected
     record_connected(account, _scripted(("Gmail", "ClickUp")), tmp_path)
     agent_info = _claude_agent(tmp_path, account.id)
 
-    offer = offer_for(agent_info, RequestedService(domain="api.clickup.com"), is_shared=False, home=tmp_path)
-    other = offer_for(agent_info, RequestedService(domain="api.example.com"), is_shared=False, home=tmp_path)
-    unnamed = offer_for(agent_info, RequestedService(), is_shared=False, home=tmp_path)
+    offer = offer_for(agent_info, RequestedService(domain="api.clickup.com"), home=tmp_path)
+    other = offer_for(agent_info, RequestedService(domain="api.example.com"), home=tmp_path)
+    unnamed = offer_for(agent_info, RequestedService(), home=tmp_path)
 
     assert (offer.is_offered, offer.provider_name, offer.connector_name) == (True, "Anthropic", "ClickUp")
     assert (offer.account_name, offer.connector_names) == ("Claude", ("ClickUp", "Gmail"))
@@ -252,33 +226,26 @@ def test_the_offer_is_made_for_a_custom_service_the_agents_account_has_connected
 def test_no_offer_for_a_service_the_account_has_not_connected_or_was_never_asked_about(tmp_path: Path) -> None:
     account = _account(tmp_path)
     agent_info = _claude_agent(tmp_path, account.id)
-    assert not offer_for(agent_info, _GMAIL, is_shared=False, home=tmp_path).is_offered
+    assert not offer_for(agent_info, _GMAIL, home=tmp_path).is_offered
 
     record_connected(account, _scripted(("Slack",)), tmp_path)
-    assert not offer_for(agent_info, _GMAIL, is_shared=False, home=tmp_path).is_offered
-
-
-def test_no_offer_in_a_shared_workspace(tmp_path: Path) -> None:
-    account = _account(tmp_path)
-    record_connected(account, _scripted(("Gmail",)), tmp_path)
-    agent_info = _claude_agent(tmp_path, account.id)
-    assert not offer_for(agent_info, _GMAIL, is_shared=True, home=tmp_path).is_offered
+    assert not offer_for(agent_info, _GMAIL, home=tmp_path).is_offered
 
 
 def test_no_offer_to_an_agent_that_already_loads_its_connections(tmp_path: Path) -> None:
     account = _account(tmp_path)
     record_connected(account, _scripted(("Gmail",)), tmp_path)
     agent_info = _claude_agent(tmp_path, account.id, is_enabled=True)
-    assert not offer_for(agent_info, _GMAIL, is_shared=False, home=tmp_path).is_offered
+    assert not offer_for(agent_info, _GMAIL, home=tmp_path).is_offered
 
 
 def test_no_offer_to_an_agent_on_no_account_or_on_a_harness_without_cloud_connections(tmp_path: Path) -> None:
     account = _account(tmp_path)
     record_connected(account, _scripted(("Gmail",)), tmp_path)
-    assert not offer_for(_claude_agent(tmp_path, None), _GMAIL, is_shared=False, home=tmp_path).is_offered
+    assert not offer_for(_claude_agent(tmp_path, None), _GMAIL, home=tmp_path).is_offered
 
     signed_out = _claude_agent(tmp_path / "other", "0" * 32)
-    assert not offer_for(signed_out, _GMAIL, is_shared=False, home=tmp_path).is_offered
+    assert not offer_for(signed_out, _GMAIL, home=tmp_path).is_offered
 
     pi_agent = AgentInfo(
         id="agent-2",
@@ -289,7 +256,7 @@ def test_no_offer_to_an_agent_on_no_account_or_on_a_harness_without_cloud_connec
         labels={"account": account.id},
         harness=HarnessType.PI_CODING,
     )
-    assert not offer_for(pi_agent, _GMAIL, is_shared=False, home=tmp_path).is_offered
+    assert not offer_for(pi_agent, _GMAIL, home=tmp_path).is_offered
 
 
 def test_a_sign_in_on_a_harness_without_cloud_connections_starts_nothing() -> None:

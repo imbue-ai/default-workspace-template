@@ -483,8 +483,7 @@ def suggestion_settings_app(settings: dict[str, Any], received: list[dict[str, A
 def cloud_connections_app(setting: dict[str, Any], received: list[dict[str, Any]], path: str) -> Flask:
     """An app that holds whether the workspace's agents load their accounts' cloud connections, as the app that
     declares a ``cloud_connections_path`` does: ``GET path`` answers ``setting``, and ``PUT path`` sets
-    ``is_enabled`` from its body, appends the body to ``received``, and answers the setting. Turning the
-    connections on where ``setting`` says they cannot be changed is refused with 403, as in a shared workspace."""
+    ``is_enabled`` from its body, appends the body to ``received``, and answers the setting."""
     app = Flask("cloud-connections")
 
     def read() -> tuple[dict[str, Any], int]:
@@ -493,8 +492,6 @@ def cloud_connections_app(setting: dict[str, Any], received: list[dict[str, Any]
     def change() -> tuple[dict[str, Any], int]:
         body = request.get_json(force=True)
         received.append(body)
-        if body["is_enabled"] and not setting["is_changeable"]:
-            return {"detail": "Cloud connections cannot be turned on in a shared workspace."}, 403
         setting["is_enabled"] = body["is_enabled"]
         return dict(setting), 200
 

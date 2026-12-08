@@ -7787,21 +7787,20 @@ def test_the_path_the_manifest_names_reads_and_changes_the_cloud_connections_set
     client: FlaskClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The shell's workspace routes pass the owner's read and write to the manifest's ``cloud_connections_path``,
-    and read ``is_enabled`` and ``is_changeable`` out of what comes back."""
+    and read ``is_enabled`` out of what comes back."""
     path = load_manifest(Path(__file__).resolve().parents[2] / "app.toml").cloud_connections_path
     assert path is not None
     host_dir = tmp_path / "host"
     host_dir.mkdir()
     (host_dir / "env").write_text("ENABLE_CLAUDEAI_MCP_SERVERS=false\n")
     monkeypatch.setenv("MNGR_HOST_DIR", str(host_dir))
-    monkeypatch.chdir(tmp_path)
 
     read = client.get(path)
     changed = client.put(path, json={"is_enabled": True})
 
     assert (read.status_code, changed.status_code) == (200, 200)
-    assert read.get_json() == {"is_enabled": False, "is_changeable": True}
-    assert changed.get_json() == {"is_enabled": True, "is_changeable": True}
+    assert read.get_json() == {"is_enabled": False}
+    assert changed.get_json() == {"is_enabled": True}
     assert client.get(path).get_json() == changed.get_json()
 
 

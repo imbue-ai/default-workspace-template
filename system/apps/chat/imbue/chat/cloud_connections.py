@@ -17,9 +17,6 @@ Which connectors an account has is asked once, when the account signs in, on a t
 and kept in the account's folder; a failure leaves nothing there and no offer is ever made for the
 account. Whether an agent already loads them is read off the switch and the agent's start each time.
 
-Nothing is offered in a shared workspace: the connections are the account owner's, and an agent
-there takes messages from people who are not.
-
 The offer is a question the workspace asks once: a dialog ahead of the request's own review, where
 the user chooses between connecting the service through Imbue Studio and using the account's
 connectors. What they chose is kept (``ConnectorChoiceStore``), and a workspace that chose Imbue
@@ -29,8 +26,6 @@ Studio is never offered the connectors again.
 import re
 import threading
 from collections.abc import Sequence
-from datetime import datetime
-from datetime import timezone
 from enum import auto
 from pathlib import Path
 from typing import Final
@@ -40,11 +35,6 @@ from loguru import logger as _loguru_logger
 from pydantic import Field
 from pydantic import PrivateAttr
 from pydantic import ValidationError
-from share_grants.agent_grants import AGENT_GRANTS_FILE
-from share_grants.agent_grants import AgentGrantsError
-from share_grants.agent_grants import load_active_agent_grants
-from share_grants.grants import GrantsError
-from share_grants.grants import load_grants
 
 from imbue.chat import accounts
 from imbue.chat.account_labels import account_id_of
@@ -64,9 +54,6 @@ logger = _loguru_logger
 
 # Kept in the account's folder, beside the stamp of when it signed in.
 CONNECTED_FILENAME: Final = ".cloud_connections.json"
-# Relative to the workspace root every supervised program runs from.
-DEFAULT_SHARE_GRANTS_PATH: Final = Path("data/.secrets/share_grants.toml")
-DEFAULT_AGENT_GRANTS_PATH: Final = AGENT_GRANTS_FILE
 # Kept beside the chat app's other state.
 CONNECTOR_CHOICE_FILENAME: Final = "cloud_connections_choice.json"
 
@@ -349,31 +336,6 @@ def find_connector(requested: RequestedService, connectors: Sequence[CloudConnec
     return None
 
 
-def is_workspace_shared(
-    share_grants_path: Path = DEFAULT_SHARE_GRANTS_PATH,
-    agent_grants_path: Path = DEFAULT_AGENT_GRANTS_PATH,
-) -> bool:
-    """Whether anyone but the owner may be here: a person granted the workspace or one of its apps, or a visiting agent.
-
-    A grants document that cannot be read counts as shared, the way the gateway reading it admits nobody.
-    """
-    if share_grants_path.exists():
-        try:
-            grants = load_grants(share_grants_path)
-        except GrantsError as e:
-            logger.warning("Treating the workspace as shared: {} is unreadable: {}", share_grants_path, e)
-            return True
-        for grant_list in (grants.workspace, *grants.services.values()):
-            if grant_list.users or grant_list.emails or grant_list.email_domains:
-                return True
-    try:
-        agent_grants = load_active_agent_grants(agent_grants_path, datetime.now(timezone.utc))
-    except AgentGrantsError as e:
-        logger.warning("Treating the workspace as shared: {} is unreadable: {}", agent_grants_path, e)
-        return True
-    return bool(agent_grants)
-
-
 def provider_name_of(agent_info: AgentInfo, home: Path | None = None) -> str | None:
     """The provider the agent's account is with, or None for an agent on no account the index still has."""
     account_id = account_id_of(agent_info.harness, agent_info.labels)
@@ -410,17 +372,16 @@ def _is_switched_on_for(agent_info: AgentInfo, connections: CloudConnections) ->
 def offer_for(
     agent_info: AgentInfo,
     requested: RequestedService,
-    is_shared: bool,
     home: Path | None = None,
 ) -> CloudConnectionsOffer:
     """What the permission card of a request for a service offers on the chat this agent runs.
 
-    Offered only when the agent's harness has cloud connections it does not load yet, the workspace is not
-    shared, and the agent's account has a connector for the service (``find_connector``). When the workspace's
+    Offered only when the agent's harness has cloud connections it does not load yet and the agent's account has a
+    connector for the service (``find_connector``). When the workspace's
     switch is already on, the agent started before it was and only a restart is offered (``is_restart_only``).
     """
     connections = build_cloud_connections(agent_info.harness)
-    if connections is None or is_shared:
+    if connections is None:
         return NO_OFFER
     account_id = account_id_of(agent_info.harness, agent_info.labels)
     provider_name = provider_name_of(agent_info, home)

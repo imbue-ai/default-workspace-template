@@ -1627,8 +1627,7 @@ The card of a pending request for a service asks `GET /api/chats/<chat-id>/cloud
 `?scope=<scope>` for a service the gateway's catalog knows and `?domain=<domain>` for a custom
 service (plus `&mcp_endpoint=<url>` when the request signs in to the service's own MCP server, the
 `mcp` login flow). The offer is made when the chat's agent runs claude or codex, does not load its
-account's connections yet, the workspace is not shared (nobody is granted it or one of its apps,
-and no visiting agent is admitted), the request comes from the owner, and one of the account's
+account's connections yet, the request comes from the owner, and one of the account's
 connectors is taken to be for the service, and the user has not already chosen to connect services
 through Imbue Studio (below). The answer names that connector (`connector_name`), what the user
 calls the account (`account_name`: Claude, ChatGPT), and every connector on the account, that one
@@ -1680,7 +1679,7 @@ notice saying what happened. The notice carries the permission-resolution tag wi
 its own (`cloud_connections`), so the page draws no row for it and the card reads "Cloud
 connections enabled instead". Messages queued for the agent are sent again after the notice, and
 the choice is kept in the same file (`CLOUD`). The
-route answers 403 to a visitor and in a shared workspace, 409 for a chat that already loads the
+route answers 403 to a visitor, 409 for a chat that already loads the
 connections, is switching agents, or is a preview, and 500 when the switch cannot be written or
 the agent will not restart; the switch is written before the restart, so a failed restart still
 takes effect on the agent's next start.
@@ -1693,16 +1692,19 @@ connectors", is the same `enable` POST, which there leaves the switch as it is, 
 request, and restarts the chat.
 
 The same choice is a setting, for a settings page outside the chat (Imbue Studio's).
-`GET /api/cloud-connections` answers `is_enabled`, the workspace's switch, and `is_changeable`,
-which is false in a shared workspace and on a preview, where the connections cannot be turned on.
+`GET /api/cloud-connections` answers `is_enabled`, the workspace's switch.
 Off covers both a user who chose to connect services through Imbue Studio and one the dialog has
 yet to ask. `PUT /api/cloud-connections` with `{"is_enabled": true}` or `{"is_enabled": false}`
 writes the switch and keeps the choice that goes with it, and answers the setting as it then
 stands. Turning it off there is the choice of Imbue Studio, so no card offers the connectors
 afterwards, even for a user the dialog never asked: a settings page should send it only when the
 user changes the setting. It restarts no agent, so a chat that is running keeps what it started
-with until it restarts. Both answer 403 to a visitor; the PUT answers 403 for turning the
-connections on in a shared workspace and 409 on a preview.
+with until it restarts. Both answer 403 to a visitor, and the PUT answers 409 on a preview.
+
+Whether the workspace is shared makes no difference to any of this: the owner can turn the
+connections on, and is asked about them, in a workspace other people or visiting agents are
+admitted to. Only the owner is ever asked or can change the setting, but an agent that loads the
+connections uses them for whoever it takes a message from.
 
 A client outside the workspace cannot call this app, so the manifest names the path as
 `cloud_connections_path`, and the shell's workspace routes (`GET` and

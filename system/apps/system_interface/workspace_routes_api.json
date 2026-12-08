@@ -569,11 +569,6 @@
         "additionalProperties": false,
         "description": "The workspace's cloud connections setting, as it stands.",
         "properties": {
-          "is_changeable": {
-            "description": "Whether the connections can be turned on: never in a workspace that is shared",
-            "title": "Is Changeable",
-            "type": "boolean"
-          },
           "is_enabled": {
             "description": "Whether agents load their provider account's cloud connections as they start",
             "title": "Is Enabled",
@@ -581,8 +576,7 @@
           }
         },
         "required": [
-          "is_enabled",
-          "is_changeable"
+          "is_enabled"
         ],
         "title": "CloudConnectionsResponse",
         "type": "object"
@@ -3227,7 +3221,7 @@
     },
     "/api/workspace/cloud-connections": {
       "get": {
-        "description": "Whether the workspace's agents load their provider accounts' cloud connections: the third-party services\nconnected on the provider's own side, which reach a service without the permissions granted in the workspace.\n\n``is_enabled`` is the setting, and ``is_changeable`` says whether it can be turned on, which it never can in a\nworkspace that is shared. For the owner alone: anyone else is refused with 403 OWNER_ONLY. The setting is held\nby one of the workspace's apps, and the read is passed to it. When that app is not running or does not answer,\nthe answer is 503 CLOUD_CONNECTIONS_UNAVAILABLE, and asking again later is right. When no app of the workspace\nholds a setting that can be read here, which is an app from before it could, the answer is 501\nCLOUD_CONNECTIONS_UNSUPPORTED.",
+        "description": "Whether the workspace's agents load their provider accounts' cloud connections: the third-party services\nconnected on the provider's own side, which reach a service without the permissions granted in the workspace.\n\nFor the owner alone: anyone else is refused with 403 OWNER_ONLY. The setting is held\nby one of the workspace's apps, and the read is passed to it. When that app is not running or does not answer,\nthe answer is 503 CLOUD_CONNECTIONS_UNAVAILABLE, and asking again later is right. When no app of the workspace\nholds a setting that can be read here, which is an app from before it could, the answer is 501\nCLOUD_CONNECTIONS_UNSUPPORTED.",
         "operationId": "get_api_workspace_cloud-connections",
         "responses": {
           "200": {
@@ -3315,7 +3309,7 @@
         "x-workspace-operation": "cloud_connections.read"
       },
       "put": {
-        "description": "Turn the workspace's cloud connections on or off, and answer the setting as it then stands.\n\nEither holds for every agent that starts from then on; no agent is restarted, so one that is running keeps what\nit started with until it next starts. Turned off, no permission request offers the connections. For the owner\nalone, and passed to the app that holds the setting, so it is refused as the read is: 403 OWNER_ONLY, 503\nCLOUD_CONNECTIONS_UNAVAILABLE, or 501 CLOUD_CONNECTIONS_UNSUPPORTED. Turning the connections on where they\ncannot be, which is a workspace that is shared, is refused with 403 CLOUD_CONNECTIONS_REFUSED.",
+        "description": "Turn the workspace's cloud connections on or off, and answer the setting as it then stands.\n\nEither holds for every agent that starts from then on; no agent is restarted, so one that is running keeps what\nit started with until it next starts. Turned off, no permission request offers the connections. For the owner\nalone, and passed to the app that holds the setting, so it is refused as the read is: 403 OWNER_ONLY, 503\nCLOUD_CONNECTIONS_UNAVAILABLE, or 501 CLOUD_CONNECTIONS_UNSUPPORTED.",
         "operationId": "put_api_workspace_cloud-connections",
         "requestBody": {
           "content": {

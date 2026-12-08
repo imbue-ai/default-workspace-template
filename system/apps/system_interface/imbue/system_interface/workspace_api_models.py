@@ -123,7 +123,6 @@ CODE_SUGGESTIONS_UNAVAILABLE: Final[str] = "SUGGESTIONS_UNAVAILABLE"
 CODE_SUGGESTIONS_UNSUPPORTED: Final[str] = "SUGGESTIONS_UNSUPPORTED"
 CODE_CLOUD_CONNECTIONS_UNAVAILABLE: Final[str] = "CLOUD_CONNECTIONS_UNAVAILABLE"
 CODE_CLOUD_CONNECTIONS_UNSUPPORTED: Final[str] = "CLOUD_CONNECTIONS_UNSUPPORTED"
-CODE_CLOUD_CONNECTIONS_REFUSED: Final[str] = "CLOUD_CONNECTIONS_REFUSED"
 CODE_CHAT_UNAVAILABLE: Final[str] = "CHAT_UNAVAILABLE"
 CODE_NOT_AT_WORKSPACE_ROOT: Final[str] = "NOT_AT_WORKSPACE_ROOT"
 
@@ -458,9 +457,6 @@ class CloudConnectionsResponse(FrozenModel):
 
     is_enabled: bool = Field(
         description="Whether agents load their provider account's cloud connections as they start"
-    )
-    is_changeable: bool = Field(
-        description="Whether the connections can be turned on: never in a workspace that is shared"
     )
 
 

@@ -150,8 +150,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   (`shell/suggestion_settings.py`), naming no app. Whether the workspace's
   agents load their provider accounts' cloud connections (`cloud-connections`,
   for the owner alone) is passed the same way to whichever registered app
-  names a `cloud_connections_path` (`shell/cloud_connections.py`), and a
-  change that app refuses is refused here with its reason. A message for a chat is
+  names a `cloud_connections_path` (`shell/cloud_connections.py`). A message for a chat is
   passed the same way to whichever registered app names a `chat_message_path`
   (`shell/chat_messages.py`), with the identity the request arrived under, and
   what that app answers is passed back under its status. A preview shell names
