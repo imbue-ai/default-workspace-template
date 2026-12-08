@@ -1,8 +1,7 @@
 /**
  * The composer's "+": a small menu above it of what the user can bring into the chat. "Connect your data" asks the
  * Imbue Studio chrome to open where the user connects the workspace to an account of theirs (``models/connectData``),
- * and is left out where no chrome above this page opens one. "Attach files" opens the file picker, as the paperclip
- * the "+" replaced did.
+ * and is left out where no chrome above this page opens one. "Attach files" opens the file picker.
  *
  * The shared menu opens and closes the card. What a keyboard needs is added here, since the card is portalled to
  * <body> and so is out of the tab order: Enter or Space on the "+" opens it with focus on its first row, the arrow
