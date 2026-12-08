@@ -292,7 +292,9 @@ Then bring the whole picture to the user in one message:
   which account, which of them worked in a folder outside the checkout (they are
   recreated in that folder, so it has to come over first), and which agents are
   on a harness whose sessions the flow cannot enumerate, so they would come back
-  empty.
+  empty. Say how many deleted chats there are (`deleted_count`): they come over
+  as past conversations, not as chats, and any the user names comes back as a
+  chat.
 - **Billing-relevant AI decisions** (Step 8's review) and any scheduled job whose
   purpose is unclear.
 
