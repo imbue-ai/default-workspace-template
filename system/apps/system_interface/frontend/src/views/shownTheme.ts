@@ -1,5 +1,5 @@
 /**
- * The page wears the theme of the desktop on screen (Desktop settings), or the one Desktop settings previews. A theme
+ * The page wears the theme of the desktop on screen (the theme chooser), or the one the theme chooser previews. A theme
  * can redeclare metric tokens (the title bar height), so the metrics the geometry reads are taken again under it,
  * once its stylesheet has loaded. Until the store knows that theme, the page keeps the one the boot script put on.
  */
@@ -30,7 +30,7 @@ export function followShownTheme(
 ): () => void {
   return store.onShownThemeChanged(({ record, isPreview }) => {
     actions.setIconTheme(record);
-    // A preview is worn and not remembered, so a reload while Desktop settings is open comes back in the saved
+    // A preview is worn and not remembered, so a reload while the theme chooser is open comes back in the saved
     // theme; the saved one is remembered again when the preview ends.
     void actions
       .wear(themeRefOf(record), !isPreview)

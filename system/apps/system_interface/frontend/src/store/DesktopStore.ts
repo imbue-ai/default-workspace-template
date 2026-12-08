@@ -532,7 +532,7 @@ interface ReleasedWatchedDrag {
 
 type Listener = () => void;
 
-/** The theme this client wears, and whether it is a choice Desktop settings shows without having saved it. */
+/** The theme this client wears, and whether it is a choice the theme chooser shows without having saved it. */
 export interface ShownTheme {
   readonly record: ThemeRecord;
   readonly isPreview: boolean;

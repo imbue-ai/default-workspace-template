@@ -1,1 +1,1 @@
-The themeable-apps guide names **Change theme...** on the desktop's right-click menu as where the user picks a theme, in place of the Desktop settings dialog the theme chooser has left.
+The themeable-apps guide, the workspace-themes plan, the desktop-interface contracts and the page-kit contract's comments name the theme chooser (**Change theme...** on the desktop's right-click menu) as where the user picks and previews a theme, in place of the Desktop settings dialog the theme choice has left.

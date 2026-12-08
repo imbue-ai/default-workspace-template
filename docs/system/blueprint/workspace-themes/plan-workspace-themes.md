@@ -242,7 +242,7 @@ The desktop record carries `theme`, its own choice or null.
 
 ### 5.3 Pages
 
-The shell tells each page it frames which theme to wear with `shell:theme` `{"theme": "<id>", "revision": "<revision>", "isPreview": <bool>}`, after the handshake and again on every change; `isPreview` is true while Desktop settings shows a choice that is not saved yet.
+The shell tells each page it frames which theme to wear with `shell:theme` `{"theme": "<id>", "revision": "<revision>", "isPreview": <bool>}`, after the handshake and again on every change; `isPreview` is true while the theme chooser shows a choice that is not saved yet.
 `system/libs/workspace_ui/src/themes/themeClient.ts` is a page's side:
 
 - `wearTheme(theme)` (a `{id, revision}`) puts one `<link rel="stylesheet" data-workspace-theme>` at the end of `<head>` (render-blocking when the theme is put on while `<head>` is read, as the boot script and the page kit do) pointing at `/_static/themes/<id>/theme.css?v=<revision>` (none for `standard`), sets `data-ui-theme` on `<html>`, and remembers the choice in the origin's local storage under `workspace-theme`, unless the shell marks it a preview.
@@ -253,7 +253,7 @@ The shell tells each page it frames which theme to wear with `shell:theme` `{"th
 
 When a theme's files change, a theme folder is added or removed, or `POST /api/themes/default` sets the workspace's default, the shell sends `themes_changed` `{"catalog"}` (the `GET /api/themes` document) on its WebSocket; the desktop takes the new catalog, and a changed theme or revision reaches every page as a new `shell:theme`.
 
-The shell previews a theme by wearing it on its own page without remembering it, and sending it to the pages it frames with `isPreview: true`, which wear it without remembering it either (Desktop settings shows a theme the moment it is picked). Save sends it again with `isPreview: false`; Cancel puts the saved one back.
+The shell previews a theme by wearing it on its own page without remembering it, and sending it to the pages it frames with `isPreview: true`, which wear it without remembering it either (the theme chooser shows a theme the moment it is picked). Save sends it again with `isPreview: false`; Cancel puts the saved one back.
 
 ## 6. Icons
 
@@ -333,7 +333,7 @@ A themeable app's Theming submenu then turns its theming on and off (`POST /api/
 
 ### 8.1 The `create-theme` skill
 
-A user starts one in a chat, in their own words ("make it look like BeOS"), or from **Make your own...** at the end of Desktop settings' Theme row, which closes the dialog and drafts a theme request, unsent, into the pinned chat window, the way the avatar chooser's "Design your own..." does; with no window on the desktop that takes a draft, the row says to describe the look in a chat instead.
+A user starts one in a chat, in their own words ("make it look like BeOS"), or from **Make your own...** after the theme chooser's tiles, which closes the chooser and drafts a theme request, unsent, into the pinned chat window, the way the avatar chooser's "Design your own..." does; with no window on the desktop that takes a draft, the chooser says to describe the look in a chat instead.
 
 The agent makes a theme from a description or a picture:
 
@@ -341,7 +341,7 @@ The agent makes a theme from a description or a picture:
 2. The agent writes the tokens, the chrome slots, and the part styles, drawing on a CSS library where one fits (section 4.5). The theme wears its base's icons for now.
 3. `workspace-themes validate <id>` checks the folder against sections 3 and 4.
 4. It looks at the theme gallery under the theme, and fixes what reads badly.
-5. It shows the user the theme with the live preview in Desktop settings, and asks two things about icons, since an app can use its standard icon in any theme or have one drawn for each: whether to draw one in this theme for each app that has none now, and whether every app built later should get one too, which makes each build cost more and take longer.
+5. It shows the user the theme with the live preview in the theme chooser (**Change theme...** on the desktop's right-click menu), and asks two things about icons, since an app can use its standard icon in any theme or have one drawn for each: whether to draw one in this theme for each app that has none now, and whether every app built later should get one too, which makes each build cost more and take longer.
 6. A yes to the second adds one line naming the theme to the workspace's `AGENTS.md`, telling app building to draw the new app's icon for it in the background; it is the only thing that tells app building about a theme. With no such line, a new app uses its standard icon under every theme.
 7. A yes to the first writes the icon guide, adds `[icons]`, and draws the generic program icon (section 6.2) at once in the foreground, since a theme with icons of its own is unavailable until it has that one; then it makes the apps' icons in the background, until `workspace-themes icon missing <id>` names no app.
 
