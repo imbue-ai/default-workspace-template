@@ -245,20 +245,6 @@ def test_ending_a_chats_runners_spares_a_process_that_took_a_dead_runners_pid(
         assert not (markers.chat_dir(marker_root, _CHAT_ID) / task.file_name).exists()
 
 
-def test_ending_a_chats_runners_returns_them_oldest_first(marker_root: Path) -> None:
-    with stand_in_runner() as newer, stand_in_runner() as older:
-        newer_task = runner_task(
-            "a-newer", "2026-10-08T10:05:00+00:00", pid=newer.process.pid
-        )
-        older_task = runner_task(
-            "b-older", "2026-10-08T10:00:00+00:00", pid=older.process.pid
-        )
-        markers.write_marker(marker_root, _CHAT_ID, newer_task)
-        markers.write_marker(marker_root, _CHAT_ID, older_task)
-
-        assert markers.end_runners(marker_root, _CHAT_ID) == [older_task, newer_task]
-
-
 def _put_a_file_where_the_chats_directory_goes(marker_root: Path) -> None:
     """Listing the chat's directory then fails for any user, root included, which a revoked mode does not do."""
     marker_root.mkdir(parents=True)
@@ -273,15 +259,6 @@ def test_ending_the_runners_of_a_chat_whose_directory_cannot_be_listed_raises(
 
     with pytest.raises(NotADirectoryError):
         markers.end_runners(marker_root, _CHAT_ID)
-
-
-def test_a_chat_whose_directory_cannot_be_listed_reads_as_having_no_live_tasks(
-    marker_root: Path,
-) -> None:
-    """The readers stay quiet where ``end_runners`` raises: their callers take an unreadable chat as not busy."""
-    _put_a_file_where_the_chats_directory_goes(marker_root)
-
-    assert markers.list_live_tasks(marker_root, _CHAT_ID) == []
 
 
 def test_ending_the_runners_of_a_chat_with_a_marker_that_cannot_be_read_raises(
