@@ -397,7 +397,8 @@ def test_every_app_the_workspace_built_has_a_record() -> None:
     unrecorded = _apps_without_a_record(_REPO_ROOT)
 
     assert unrecorded == [], (
-        "apps with no record under system/config/apps; convert each with "
+        "apps with no record under system/config/apps; write an app.toml for one that has "
+        "none, then convert each with "
         f"`uv run --no-sync app-install migrate <package>`: {unrecorded}"
     )
 
