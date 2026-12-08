@@ -128,6 +128,10 @@ def chat_sender_through_chat_app(apps_file: Path) -> ChatSender:
             time.sleep,
             identity_header,
         )
+        if result.outcome is message_chat.Outcome.BLOCKED:
+            sys.stderr.write(
+                f"build it: chat {chat_id} took the message behind a dialog: {result.detail}\n"
+            )
         is_delivered = result.outcome in (
             message_chat.Outcome.DELIVERED,
             message_chat.Outcome.BLOCKED,

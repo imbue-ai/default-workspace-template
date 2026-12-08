@@ -1711,19 +1711,23 @@ def test_neither_the_chat_id_nor_the_path_can_close_the_frames_script() -> None:
     assert 'var chatId = "\\u003c!--\\u003cscript>";' in page
 
 
-def test_the_default_sender_posts_to_the_registered_chat_app_passing_the_identity_on(
-    tmp_path: Path,
-) -> None:
-    """The real send path: the chat app is found through the frame's own registry, and
-    the message reaches its send route said by the person whose request it passes on."""
-    received: list[tuple[str, dict[str, object], str | None]] = []
+_ChatAppRequest = tuple[str, dict[str, object], str | None]
+
+
+def _send_through_a_stub_chat_app(
+    tmp_path: Path, status: int, answer: dict[str, str]
+) -> tuple[wrapper_mod.ChatSendResult, list[_ChatAppRequest]]:
+    """The default sender's send of the build-it message, to a chat app registered in the
+    frame's registry that answers every send with ``status`` and ``answer``; returns the
+    result and each request the chat app received (path, body, identity header)."""
+    received: list[_ChatAppRequest] = []
+    payload = json.dumps(answer).encode("utf-8")
 
     class _ChatApp(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             received.append((self.path, body, self.headers.get("X-Imbue-Identity")))
-            payload = b"{}"
-            self.send_response(200)
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
@@ -1738,12 +1742,35 @@ def test_the_default_sender_posts_to_the_registered_chat_app_passing_the_identit
         result = wrapper_mod.chat_sender_through_chat_app(apps_file)(
             "chat-a", wrapper_mod.BUILD_IT_MESSAGE, _IDENTITY
         )
+    return result, received
+
+
+def test_the_default_sender_posts_to_the_registered_chat_app_passing_the_identity_on(
+    tmp_path: Path,
+) -> None:
+    """The real send path: the chat app is found through the frame's own registry, and
+    the message reaches its send route said by the person whose request it passes on."""
+    result, received = _send_through_a_stub_chat_app(tmp_path, 200, {})
 
     assert result.is_delivered
     [(path, body, identity)] = received
     assert path == "/api/chats/chat-a/message"
     assert body["message"] == wrapper_mod.BUILD_IT_MESSAGE
     assert identity == _IDENTITY
+
+
+def test_a_send_that_lands_behind_a_dialog_is_delivered_and_logged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The chat took the message, but it waits behind a dialog there: the frame's log says so."""
+    result, _received = _send_through_a_stub_chat_app(
+        tmp_path, 500, {"detail": "a dialog is open", "kind": "input_blocked"}
+    )
+
+    assert result.is_delivered
+    assert "chat-a took the message behind a dialog: a dialog is open" in (
+        capsys.readouterr().err
+    )
 
 
 def test_a_mock_wrapper_page_says_it_is_a_mock_and_shows_the_note_escaped() -> None:
