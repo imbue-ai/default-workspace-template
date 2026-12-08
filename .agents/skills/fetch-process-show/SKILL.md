@@ -186,7 +186,8 @@ when the sample is confirmed.
 While the worker runs:
 
 - **A reaction that changes what is fetched or how it is processed** goes to
-  the worker as a correction ("Re-fetch while crystallize is running").
+  the worker as a correction ("Re-fetch while crystallize is running"). Once
+  the pipeline is merged and its worker gone, it is an `update-creation` pass.
 - **A redirect of the basic idea** ends the pass: destroy the worker with its
   work (`create_worker.py destroy --name crystallize-$SLUG --delete-branches
   --discard-unmerged`), close its ticket, and put back anything of it you

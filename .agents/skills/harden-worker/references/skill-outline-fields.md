@@ -36,9 +36,8 @@ The outline contains:
   noticeable time** (a metered model call, a paid API, a slow batch). Do not
   guess: run one real unit, measure its actual cost and wall-clock, and
   extrapolate to a full run (`N x per-unit`, plus expected retries and any
-  per-call fees). An estimate is the one thing in an outline the lead always
-  takes to the user, so that they approve the run cost before the creation is
-  built. For a step that calls Claude, the AI-specific measurement technique
+  per-call fees). The lead always takes an estimate to the user, so that they
+  approve the run cost before the creation is built. For a step that calls Claude, the AI-specific measurement technique
   is in the `use-ai-integration` skill.
 - Your open questions, each with the answer you would pick.
 

@@ -14,7 +14,7 @@ Two things to settle before you launch, when they apply:
 
 - **You are a worker yourself**, leading a worker of your own (an intermediate
   lead). Everything below holds unchanged, and
-  `.agents/shared/references/lead-proxy/intermediate-lead.md` adds four rules:
+  `.agents/shared/references/lead-proxy/intermediate-lead.md` adds five rules:
   read it before you launch.
 - **The launcher's copy of the runtime dir to the worker went wrong, or you are
   writing a sync of your own.** `launch` makes that copy itself, so no lead
@@ -177,8 +177,8 @@ On `type: gate`:
   to answer it and how to read the `done` that follows it.
 
 A worker's report addresses the user directly unless its guide makes you its
-reader, as for an outline. When you answer, write
-your reply in the user's voice and forward it to the worker's chat. Write
+reader, as for an outline. Either way, write your reply as the answer the
+worker is waiting for, in the user's voice, and forward it to its chat. Write
 "approved" or "the user confirmed" only when the user's own reply says so: a
 gate you answer yourself carries your decision, not a claim about what the user
 said.
@@ -241,9 +241,7 @@ On `type: status`:
   before you merge. When applying the limit would remove records the store
   holds, ask the user first, in one line saying what would go, and merge only
   on their yes. On a no, send the worker their answer with `create_worker.py
-  reply` and re-arm the poll: it changes the limit and reports again. A lead
-  that is itself a worker skips this check and carries the line into its own
-  `done` ("After the go-live: one line to the user").
+  reply` and re-arm the poll: it changes the limit and reports again.
   Its `User will notice:` and `Decisions made:` lines are what you tell the
   user once the work is live ("After the go-live: one line to the user").
   Then, after the checks in "Before a merge", merge the worker's branch:
@@ -338,9 +336,6 @@ line carries comes from those two lines:
 > which you didn't ask for, and keeps the last 90 days of digests. I can put
 > either back the way it was.
 
-A lead that is itself a worker has no user to tell: it carries those lines,
-and any `Retention:` line, into its own `done`.
-
 ## Putting an applied pass back
 
 When the user wants a pass you applied put back, revert its merge, then run
@@ -353,6 +348,9 @@ git revert -m 1 <the merge commit of the worker's branch>
 A pass you merged in parts (a milestone, then `done`) has one merge commit per
 part: revert them newest first. Bring the venv up to date as after the merge
 when a revert changed a `pyproject.toml` or `uv.lock`.
+
+The revert puts back the code, not the user's stored data. If the pass already
+changed or removed records, say what stays as it is now.
 
 If later work built on the pass and a revert conflicts, `git revert --abort`.
 Tell the user it cannot be put back cleanly because later changes rely on it,
