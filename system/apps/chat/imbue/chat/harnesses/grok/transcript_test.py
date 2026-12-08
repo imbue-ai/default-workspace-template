@@ -1,19 +1,25 @@
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
+from workspace_bare_scripts import agent_grok_policy_guards
 
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.grok.testing import SESSION_ID
+from imbue.chat.harnesses.grok.testing import latest_events
 from imbue.chat.harnesses.grok.testing import observation_record
 from imbue.chat.harnesses.grok.testing import parse_records
+from imbue.chat.harnesses.grok.testing import read_fixture_guard_refusals
 from imbue.chat.harnesses.grok.testing import read_fixture_records
 from imbue.chat.harnesses.grok.testing import step_record
 from imbue.chat.harnesses.grok.testing import tool_call
 from imbue.chat.harnesses.grok.transcript import GrokTranscriptParser
 from imbue.chat.harnesses.grok.transcript import MAIN_LANE_ID
+from imbue.chat.harnesses.grok.transcript import guard_refusals_path
 from imbue.chat.harnesses.grok.transcript import lane_id_of_record
 from imbue.chat.harnesses.grok.transcript import parse_event_detail
+from imbue.chat.harnesses.grok.transcript import parse_guard_refusals
 
 
 def _events_of(name: str) -> list[dict[str, Any]]:
@@ -155,6 +161,157 @@ def test_a_cancelled_turns_open_call_reads_as_interrupted_and_the_next_turn_as_u
         "Interrupted.",
         0,
     )
+
+
+def test_a_tool_reads_as_its_call_while_it_runs_and_gets_its_output_under_the_same_call() -> None:
+    running = _events_of("slow_tool_running")
+    finished = _events_of("slow_tool")
+
+    assert _shape(running) == [("user_message", "SLOWTOOL run the slow tool"), ("assistant_message", "")]
+    assert _shape(finished) == [
+        *_shape(running),
+        ("tool_result", "Shell"),
+        ("assistant_message", "STUB_REPLY k=3: tool finished"),
+    ]
+    assert finished[:2] == running
+    call_event, result = finished[1], finished[2]
+    (call,) = call_event["tool_calls"]
+    assert (call["caption_label"], result["tool_call_id"]) == ("Running slow foreground sleep", call["tool_call_id"])
+    assert (result["is_error"], result["output_chars"]) == (False, len("slowtool-done\n"))
+
+
+def test_the_text_grok_writes_as_a_tool_ends_goes_ahead_of_the_calls_it_leads() -> None:
+    events = _events_of("narrated_tool")
+
+    held = latest_events(events)
+
+    assert _shape(held) == [
+        ("user_message", "SLOWTOOL NARRATETEST narrate the slow tool"),
+        ("assistant_message", "STUB_NARRATION before the tool"),
+        ("tool_result", "Shell"),
+        ("assistant_message", "STUB_REPLY k=3: tool finished"),
+    ]
+    first_read_calls, narrated_calls = [event for event in events if event["event_id"] == held[1]["event_id"]]
+    assert (first_read_calls["text"], narrated_calls["text"]) == ("", "STUB_NARRATION before the tool")
+    assert narrated_calls["tool_calls"] == first_read_calls["tool_calls"]
+    assert held[2]["tool_call_id"] == narrated_calls["tool_calls"][0]["tool_call_id"]
+
+
+def test_text_naming_calls_never_read_reads_as_a_message_of_its_own() -> None:
+    record = step_record("line-2-agent", "agent", "Running it now.", extra={"tool_call_ids": ["call-unseen"]})
+
+    (event,) = parse_records([record])
+
+    assert (event["text"], event["tool_calls"]) == ("Running it now.", [])
+
+
+def test_a_call_a_workspace_guard_refused_says_so_with_the_reason_the_guard_recorded() -> None:
+    records = read_fixture_records("guard_refused_call")
+    refusals = read_fixture_guard_refusals("guard_refused_call")
+
+    events = parse_records(records, refusals)
+
+    assert _shape(events) == [
+        ("user_message", "SLOWTOOL wait in the foreground"),
+        ("assistant_message", ""),
+        ("tool_result", "Shell"),
+        ("assistant_message", "STUB_REPLY k=3: tool finished"),
+    ]
+    result, result_record = events[2], records[3]
+    (((session_id, call_id), reason),) = refusals.items()
+    assert (result["session_id"], result["tool_call_id"]) == (session_id, call_id)
+    assert reason.startswith("Do not wait with a foreground `sleep`")
+    expected_output = f"Blocked by a workspace guard: {reason}"
+    # The workspace steered the agent, so, as for any refused call, no snippet reads it as a failure.
+    assert (result["is_error"], result["output_chars"], "error_snippet" in result) == (
+        True,
+        len(expected_output),
+        False,
+    )
+    assert parse_event_detail(result, result_record, refusals) == {
+        "inputs_by_tool_call_id": {},
+        "output": expected_output,
+        "thinking": None,
+    }
+
+
+def test_a_refused_call_with_no_recorded_reason_says_only_that_a_guard_blocked_it() -> None:
+    records = read_fixture_records("guard_refused_call")
+
+    result = parse_records(records)[2]
+
+    assert (result["is_error"], result["output_chars"]) == (True, len("Blocked by a workspace guard."))
+    detail = parse_event_detail(result, records[3], {})
+    assert detail is not None and detail["output"] == "Blocked by a workspace guard."
+
+
+def test_a_call_a_permission_rule_denied_says_a_workspace_rule_denied_it() -> None:
+    records = read_fixture_records("denied_read")
+
+    events = parse_records(records)
+
+    assert _shape(events) == [
+        ("user_message", "READTEST read the file"),
+        ("assistant_message", ""),
+        ("tool_result", "Read"),
+        ("assistant_message", "STUB_REPLY k=3: tool finished"),
+    ]
+    result = events[2]
+    assert (result["is_error"], result["output_chars"], "error_snippet" in result) == (
+        True,
+        len("Denied by a workspace rule."),
+        False,
+    )
+    detail = parse_event_detail(result, records[3], {})
+    assert detail is not None and detail["output"] == "Denied by a workspace rule."
+
+
+def test_a_turn_cancelled_while_its_tool_ran_reads_that_call_as_interrupted() -> None:
+    """The step with the call is out before the cancel; the turn's end comes on an empty step of its own."""
+    events = _events_of("cancelled_tool")
+
+    assert _shape(events) == [
+        ("user_message", "SLOWTOOL run the slow tool"),
+        ("assistant_message", ""),
+        ("tool_result", "Shell"),
+        ("user_message", "reply after the cancel"),
+        ("assistant_message", "STUB_REPLY k=3: OK"),
+    ]
+    call_event, interrupted = events[1], events[2]
+    assert interrupted["tool_call_id"] == call_event["tool_calls"][0]["tool_call_id"]
+    assert (interrupted["is_error"], interrupted["error_snippet"], interrupted["output_chars"]) == (
+        True,
+        "Interrupted.",
+        0,
+    )
+
+
+def test_a_refusal_is_read_by_its_session_and_call_and_a_partial_line_is_skipped() -> None:
+    text = "\n".join(
+        [
+            json.dumps({"session_id": "s-1", "tool_use_id": "call-1", "reason": "first"}),
+            json.dumps({"session_id": "s-2", "tool_use_id": "call-1", "reason": "second"}),
+            json.dumps({"session_id": "s-1", "tool_use_id": "call-2"}),
+            '{"session_id": "s-1", "tool_use',
+        ]
+    )
+
+    assert parse_guard_refusals(text) == {("s-1", "call-1"): "first", ("s-2", "call-1"): "second"}
+
+
+def test_a_refusal_the_guards_record_in_the_agents_state_dir_is_read_back_by_its_session_and_call(
+    tmp_path: Path,
+) -> None:
+    """The guards' dispatcher is standard-library only and cannot import this package, so its file and line are
+    pinned here."""
+    context = agent_grok_policy_guards.DispatchContext(scripts_dir=tmp_path, state_dir=tmp_path, environ={})
+    payload = {"session_id": "s-1", "tool_use_id": "call-1"}
+
+    agent_grok_policy_guards.record_refusal(payload, "Blocked: not here.\nSecond line.", context)
+
+    assert parse_guard_refusals(guard_refusals_path(tmp_path).read_text()) == {
+        ("s-1", "call-1"): "Blocked: not here.\nSecond line."
+    }
 
 
 def test_a_message_sent_during_a_turn_reads_as_the_next_turn_after_that_turns_reply() -> None:
@@ -456,8 +613,8 @@ def test_an_events_detail_is_the_inputs_of_its_calls_or_the_output_of_its_result
     call_event, result_event = events[5], events[6]
     call_record, result_record = records[6], records[7]
 
-    call_detail = parse_event_detail(call_event, call_record)
-    result_detail = parse_event_detail(result_event, result_record)
+    call_detail = parse_event_detail(call_event, call_record, {})
+    result_detail = parse_event_detail(result_event, result_record, {})
 
     assert call_detail is not None and result_detail is not None
     assert json.loads(call_detail["inputs_by_tool_call_id"]["call_stub_5"]) == {
@@ -471,8 +628,8 @@ def test_an_events_detail_is_the_inputs_of_its_calls_or_the_output_of_its_result
         "thinking": None,
     }
     # A record that is not the event's own holds nothing for it.
-    assert parse_event_detail(result_event, call_record) is None
-    assert parse_event_detail(events[4], records[5]) is None
+    assert parse_event_detail(result_event, call_record, {}) is None
+    assert parse_event_detail(events[4], records[5], {}) is None
 
 
 def test_the_header_and_a_record_with_no_id_add_nothing() -> None:
