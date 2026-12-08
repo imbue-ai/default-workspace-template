@@ -1,0 +1,3 @@
+The onboarding checklist is a plain compact list of five items, in order: "Take a quick tour", "Build an app", "Connect your data", "Access Studio on mobile" and "Work in parallel". A done item is checked and crossed off, and one that turns done while the page is open pops its check in (not under reduced motion). The page has no heading and paints its body in the surface colour.
+
+A click on "Take a quick tour" starts the desktop's tour, again when it is done. The page tells the desktop how tall its list is, so the window fits it, and a checklist the desktop raises reloads, so a finished tour shows checked at once.
