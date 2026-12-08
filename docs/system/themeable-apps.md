@@ -64,23 +64,23 @@ Replace each literal in the app's CSS, markup, and scripts with the matching tok
 today's value as the fallback, so the app looks as it does now when no theme is on the page:
 
 ```css
-.card { background: var(--surface-raised, #ffffff); color: var(--content, #25211a); }
+.card { background: var(--color-surface-raised, #ffffff); color: var(--color-content, #25211a); }
 ```
 
 The tokens are the design system's (`docs/system/design-system.md`; values in
 `system/libs/workspace_ui/src/tokens.css`):
 
-- Colors: the roles in `tokens.css`: `--surface-page`, `--surface-raised`, `--content`,
-  `--content-secondary`, `--border-default`, `--primary-surface`, `--danger-surface`, and the
+- Colors: the roles in `tokens.css`: `--color-surface`, `--color-surface-raised`, `--color-content`,
+  `--color-content-subtle`, `--color-border`, `--color-surface-primary-bold`, `--color-border-danger`, and the
   rest there.
 - Type: `--font-sans` for text, `--font-control` for the words on controls, `--font-mono` for
-  code, and the `--weight-*` steps. Sizes come from the type roles (`type-body`, ... on the page
-  kit), not from tokens.
-- Shape: `--radius-xs` to `--radius-xl`, and the `--shadow-raised` and `--shadow-overlay`
+  code, the `--font-weight-*` steps, and each role's `--text-<role>` size with its `--text-<role>--line-height`
+  (or the `type-body`, ... classes on the page kit).
+- Shape: `--radius-sm` to `--radius-xl`, and the `--shadow-raised` and `--shadow-overlay`
   shadows.
 
 Pick each token by what the value means, not by matching colors: the app's main action is
-`--primary-surface`, its page background `--surface-page`. Never copy the current theme's
+`--color-surface-primary-bold`, its page background `--color-surface`. Never copy the current theme's
 values into the app; the point is that the app changes when the theme does.
 
 Never define a workspace token yourself (no `--surface-*`, `--font-*`, or `--radius-*` declared
@@ -90,7 +90,7 @@ under every theme it does not fully cover. The fallback inside `var()` is the on
 value belongs.
 
 An app that defines its own variables (`--accent: #d26645;`) can keep them, defined from the
-tokens: `--accent: var(--primary-surface, #d26645);`.
+tokens: `--accent: var(--color-surface-primary-bold, #d26645);`.
 
 An app written before the design system reads contract 1's names (`--c-bg`, `--c-accent`, ...).
 The page kit still answers to them, and the theming lint flags them: rename the file once with

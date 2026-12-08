@@ -10,11 +10,11 @@ outer app) is out of scope. There is no dark mode.
 
 ## Principles
 
-- **Roles, not components.** A token says what a value is for (`content-secondary`, `radius-lg`), never which
+- **Roles, not components.** A token says what a value is for (`content-subtle`, `radius-lg`), never which
   component uses it.
 - **One colour in, everything out.** The workspace colour is the primary. Six keys are computed from it, and every
   other colour is a fixed step on one shared lightness ladder.
-- **Every `X-surface` and `X-content` pair is readable** (it meets its contrast target).
+- **Every surface has its content colours, and each pair is readable** (it meets its contrast target).
 - **States are computed, never stored.** Hover and pressed move along the colour's own family; disabled and dimmed
   are opacities.
 - **No two colours touch.** A ring or an edge replaces a border, or stands clear of it with a gap.
@@ -27,11 +27,11 @@ off, so a class that is off the system (`text-sm`, `bg-gray-100`, `rounded-2xl`,
 
 | For | Use |
 |---|---|
-| Colour | the token names: `bg-surface-page`, `text-content-secondary`, `bg-primary-surface text-primary-content`, `border-default`, `border-selected`; states `hover:bg-neutral-hover active:bg-neutral-pressed` (and `primary-`, `accent-`, `danger-`, `inverse-` hover/pressed) |
-| Text | a type role: `type-display`, `type-heading`, `type-title`, `type-label`, `type-body`, `type-control`, `type-caption`, `type-micro`, plus `type-literal` for keys, paths, URLs, IDs and code |
-| Size | `h-control-md` (34), `h-control-sm` (28), `size-control-xs` (20), `h-row` (32), `min-h-touch` (44), `size-icon-sm/md/lg/xl` (12/14/16/20) |
+| Colour | the token names: `bg-surface`, `text-content-subtle`, `bg-surface-primary-bold text-content-on-primary`, `border-border`, `outline-border-focused`; states `hover:bg-neutral-hover active:bg-neutral-pressed` (and `primary-`, `accent-`, `danger-`, `inverse-` hover/pressed) |
+| Text | a type role: `type-display`, `type-heading`, `type-title`, `type-label`, `type-body`, `type-control`, `type-caption`, `type-caption-tight` (badges), `type-micro`, plus `type-literal` for keys, paths, URLs, IDs and code |
+| Size | `h-control-md` (36), `h-control-sm` (28), `size-control-xs` (20), `h-control-row` (32), `min-h-control-touch` (44), `size-icon` (16, every interface icon), `size-icon-lg` (20) |
 | Spacing | any step on the 4px grid (`p-3`, `gap-4`), or a half-step where alignment needs one (`p-1.5`, `px-2.5`) |
-| Shape | `rounded-xs` 4, `-sm` 6, `-md` 8, `-lg` 12, `-xl` 16, `-full`, `-squircle` (32%, app icons) |
+| Shape | `rounded-sm` 6 (badges, 20px controls), `-md` 8 (rows, thumbnails, tooltips, segments, 28px controls), `-lg` 12 (36px controls, windows, toasts), `-xl` 16 (cards, menus, dialogs), `-full`, `-squircle` (32%, app icons). A control's corner steps down with its height. |
 | Depth | `shadow-raised` (things you press, cards), `shadow-overlay` (menus, dialogs, popovers, windows), `drop-shadow-legible` (content over imagery) |
 | Motion | `duration-fast` 80 (a press), `-base` 120 (hover, colour), `-slow` 200 (appearing, leaving, moving), `-gesture` 300 (a deliberate gesture); `ease-out`, and `ease-emphasized` for things that travel across the screen |
 | Layers | `z-content`, `z-floating` (above windows), `z-overlay` (modals, toasts), `z-popover` (menus), `z-tooltip`; small local numbers (1, 2, 3) inside a component |
@@ -79,12 +79,13 @@ text inputs, selects, checkboxes, and elements marked `data-part="tile"`, `"list
 | `label` | 14/17 medium | field labels; section headers, in sentence case |
 | `body` | 14/20 regular | all reading text, including menus, lists, dropdown options, the chat and empty states |
 | `control` | mono 13/16 medium | buttons, segmented controls, window titles, taskbar entries |
-| `caption` | 12/17 regular | helper text, statuses, tooltips, the tray bubble; badges at 12/14 (`leading-tight`); monograms at medium |
+| `caption` | 12/17 regular | helper text, statuses, tooltips, the tray bubble; badges at 12/14 (`caption-tight`); monograms at medium |
 | `micro` | 10/12 regular | the resource gauge's labels, tags |
 | literal | mono, at the size of its text | keys, paths, URLs, IDs, code |
 
-Line height is a ratio, rounded to whole pixels: reading 1.4, tight 1.2. A role sets `--leading`, and the base
-layer applies it. Weights are regular 400, medium 500 and bold 700; there is no 600. There is no letter-spacing.
+Each role is three tokens in Tailwind's shape: `--text-<role>` (the size), `--text-<role>--line-height` (the size
+times 1.4 for reading or 1.2 for tight, rounded to whole pixels) and `--text-<role>--font-weight`; the face is
+`--font-sans`, or `--font-control` for the control role. Weights are regular 400, medium 500 and bold 700; there is no 600. There is no letter-spacing.
 The faces are ABC Diatype: Diatype for reading, Diatype Semi-Mono for controls and Diatype Mono for literal text.
 The files are Imbue's, on imbue.com; every app serves them from its own origin at `/_static/fonts/`
 (`workspace_themes.fonts`), fetching each from imbue.com the first time and keeping it under `data/.state/fonts/`.
@@ -93,23 +94,36 @@ medium label role draws at regular.
 
 ## Colour
 
-`tokens.css` derives twelve steps per family (neutral, primary, accent, success, warning, danger) from six keys,
-then names the roles: `primary-surface/-content`, `accent-surface/-content` (the send button, links),
-`accent-tint-surface/-content` (your chat bubble), `X-surface/-content` and `X-subtle-surface/-content` for each
-status and for neutral, `surface-page/-raised/-sunken/-overlay`, `content`, `content-secondary`, `content-faint`,
-`inverse-surface/-content/-content-secondary`, `border-subtle/-default/-strong/-selected`, `fill-subtle`,
-`fill-selected` and `scrim`.
+`tokens.css` derives twelve steps per family (`--color-neutral-1` ... `--color-danger-12`) from six keys
+(`--color-key-*`), then names the roles layer first, each a `--color-*` variable and so a Tailwind colour:
 
-- Coloured text on the page (a link, a red Delete, an error line) uses the solid colour, `X-surface`.
+- **Surfaces:** `surface` (the page), `surface-raised` (fields, cards), `surface-sunken` (side panels, code, an
+  unfocused title bar, the other speaker's bubble), `surface-overlay`, `surface-inverse` (toasts, tooltips),
+  `surface-selected`, `surface-primary-bold` (main actions), and for accent, success, warning, danger a pale
+  `surface-<role>` and a solid `surface-<role>-bold`; `surface-neutral` for status-less badges and banners.
+- **Content:** `content`, `content-subtle`, `content-subtlest`, `content-inverse`, `content-inverse-subtle`,
+  `content-on-primary`, and per role `content-<role>` (that colour as text on the page) and `content-on-<role>`
+  (text on its pale surface).
+- **Borders:** `border`, `border-subtle`, `border-strong`, `border-selected`, `border-focused` (the focus ring),
+  `border-danger` (an invalid field's edge and ring).
+- `scrim`, the dim layer behind a dialog.
+
+Which content goes on which surface: a pale `surface-<role>` takes `content-on-<role>`; every bold surface and
+`surface-inverse` take `content-inverse`; `surface-primary-bold` takes `content-on-primary`; the base surfaces take
+`content`, `content-subtle` and `content-subtlest` (but not `content-subtlest` on `surface-sunken`).
+
+- Solid colours are step 9 of their family; only the primary is the user's exact colour.
 - The accent is the chat's own voice: the send button, your bubble, and links. Nothing else.
-- Focus and selection use `border-selected`: the primary, never lighter than L 0.6.
-- There are no status borders. Tinted things have no coloured edge; an invalid field's edge is `danger-surface`.
+- Focus and selection use `border-focused` / `border-selected`: the primary, never lighter than L 0.6.
+- There are no status borders. Tinted things have no coloured edge; an invalid field's edge is `border-danger`.
 
 **The workspace colour.** The shell reads the colour Imbue Studio keeps for the workspace. Every app serves its keys
 at `/_static/workspace_color.css`, computed by `workspace_themes.workspace_color`, a port of the spec's recipe. The
 TypeScript port is `themes/workspaceColor.ts`, which the Style Guide's picker uses. Before a colour arrives, the
 defaults in `tokens.css` are Imbue's own, Courage (#492222). A primary that couldn't carry readable text is moved to
-the nearer readable lightness.
+the nearer readable lightness. An accent that would read as a warning swaps hues with warning when warning has
+leaned toward green; otherwise it turns just far enough to stay clear of the warm band and 30 degrees from warning and
+danger. A grey primary (chroma under 0.02) gives grey neutrals, statuses that don't lean, and a fixed blue accent.
 
 ## Themes
 
@@ -138,9 +152,10 @@ its reason: app artwork, the terminal's palette, colours that encode data. "It w
 defaults) does not require the system while it is compared against other approaches; the tokens, components and
 page kit are there for any app that uses them. These checks never run in a workspace's test gate.
 
-Code written against contract 1's names (`--c-*`, `text-primary`, `bg-surface`, ...) keeps working on a plain page
+Code written against contract 1's names (`--c-*`, `text-primary`, ...) keeps working on a plain page
 through the page kit's compatibility block, and the theming lint flags those names.
-`uv run --no-sync workspace-themes rename-tokens <file>` renames a file once.
+`uv run --no-sync workspace-themes rename-tokens <file>` renames a file once. Contract 1's `bg-surface` was white;
+it becomes `bg-surface-raised`, since `bg-surface` is now the page.
 
 ## Decided while bringing it in
 

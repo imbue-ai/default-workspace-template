@@ -50,11 +50,11 @@ style, chrome setting, and icon its base has, and sets only what differs.
 - **`tokens.css`**: the tokens under `:root`. Only contract tokens (section 4.1), plus private
   ones named `--theme-*` for values the part styles share. Metric tokens stay inside their
   ranges. A part's rule in `parts.css` may set a token too, for what is drawn inside that part:
-  a selection filled in the primary sets `--primary-surface` to a colour that shows on it, as both
+  a selection filled in the primary sets `--color-surface-primary-bold` to a colour that shows on it, as both
   retro themes do in a selected row. The tokens are the design system's (theme contract 2,
   `docs/system/design-system.md`): colour roles, the six colour keys, type families and
   weights, radii and shadows. A theme with a palette of its own sets the keys too
-  (`--key-neutral`, `--key-primary`, ... with their `-c`, `-h` and `-l` numbers), so the
+  (`--color-key-neutral`, `--color-key-primary`, ... with their `-c`, `-h` and `-l` numbers), so the
   computed hover and pressed states take its hues; Classic Mac and Windows 2000 show how.
 - **`parts.css`**: the part styles, selected only as `[data-part="..."]`, combined with the
   parts' own attributes (`data-variant`, `data-focused`, `data-control`, ... as section 4.2
