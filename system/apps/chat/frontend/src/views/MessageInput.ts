@@ -741,8 +741,9 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
   // the load's progress as the page's cache holds them, observed for as long as the composer is on the page.
   let speechModelLoad: QueryObserver<SpeechModel, Error> | null = null;
   let speechModelProgress: QueryObserver<SpeechModelProgress | null, Error> | null = null;
-  // What a load costs once the page's speech models have moved the engine to the page's own worker, which they
-  // do when an engine an embedding app offered fails: nothing until then, and null while that is being found out.
+  // What a load costs once the page's speech models have moved the engine: to the page's own worker when an engine
+  // an embedding app offered fails, or to the app's engine on the app's late word that it offers one. Nothing until
+  // then, and null while the page's own worker's store is being asked.
   let speechModelFallBack: QueryObserver<EngineLoadProbe | null, Error> | null = null;
   let stopObservingSpeechModel: (() => void) | null = null;
   let lastShownProgressPercent = -1;
@@ -912,8 +913,8 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         m.redraw();
       }
     });
-    // What a load costs changes under a page only when its engine moves to the page's own worker: the page's
-    // speech models then keep the answer here, null while that worker's store is being asked.
+    // What a load costs changes under a page only when its engine moves: the page's speech models then keep the
+    // answer here, null while the page's own worker's store is being asked.
     speechModelFallBack = new QueryObserver<EngineLoadProbe | null, Error>(queryClient, {
       queryKey: models.fallBackProbeQueryKey(options),
       queryFn: skipToken,

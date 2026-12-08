@@ -158,7 +158,7 @@ export const IMMERSIVE_REQUEST: "minds:immersive-request" =
 export const IMMERSIVE_CHANGED: "minds:immersive-changed" =
   "IMMERSIVE_CHANGED" in embedContract ? embedContract.IMMERSIVE_CHANGED : "minds:immersive-changed";
 
-// The voice service's eight types (contract v21; the voice-over-embed-contract design in the mngr repository),
+// The voice service's types (contract v21; the voice-over-embed-contract design in the mngr repository),
 // probed the same way. A page asks the chrome, through the relays above it, to transcribe audio it supplies; each id
 // is one the page draws, and each relay delivers an answer to the frame that drew its id (``voiceRoutes.ts``).
 // Workspace -> embedder: would the service serve this page, and what would a load cost. Payload: { callId, request }.

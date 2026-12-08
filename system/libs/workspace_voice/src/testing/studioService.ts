@@ -28,7 +28,6 @@ export interface FakeStudioConnect {
   readonly request: StudioVoiceRequest;
   /** Every engine-protocol message the page sent on the connection, in order. */
   readonly posted: unknown[];
-  /** Whether the page closed the connection. */
   isClosedByPage: boolean;
   /** The app accepts the connection. */
   accept(): void;

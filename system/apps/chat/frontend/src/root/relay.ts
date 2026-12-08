@@ -194,7 +194,7 @@ export function startInnerFrameRelay(
   };
 }
 
-/** ``data`` when it is one of the eight voice messages, else null. */
+/** ``data`` when it is one of the voice messages, else null. */
 function voiceMessageOf(
   data: unknown,
   voiceRoutes: ReturnType<typeof createVoiceRoutes<MessageEventSource>>,

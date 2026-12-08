@@ -87,7 +87,6 @@ export interface SpeechModelsDeps {
   /** The transport an engine starts on (``engineTransport.ts``): given at once, or promised while an embedding
    *  app is asked whether it offers an engine of its own. */
   chooseTransport(engineId: EngineId): EngineTransport | Promise<EngineTransport>;
-  /** The page's own worker. */
   pageWorker: EngineTransport;
   /** Whether an embedding app has said it offers its speech service, which a page can learn late; null where the
    *  page's app handed in no way to one. */
@@ -196,7 +195,6 @@ const JOBS_LOST_BEFORE_FALLING_BACK = 2;
 
 interface EngineConnection {
   readonly client: EngineWorkerClient;
-  /** Where the connection goes. */
   readonly transport: EngineTransport;
   /** Settles once the worker has said what it holds, or is lost before it could. */
   readonly greeted: Promise<void>;

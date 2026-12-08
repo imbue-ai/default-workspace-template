@@ -1,8 +1,8 @@
 /**
- * The library as a bundler leaves it. A test of the source cannot see what a build takes out, and the chat's build
- * once took out the two calls by which a port to an app's speech service hands on what it hears (see
- * ``MadeEnginePort`` in ``workerClient.ts``): the service answered, and the page heard nothing. So these tests
- * build the library with the bundler the chat's frontend uses, set as that build sets it, and drive what comes out.
+ * The library as a bundler leaves it. A test of the source cannot see what a build takes out, and a build can take
+ * out the calls by which a port the library makes hands on what it hears (see ``MadeEnginePort`` in
+ * ``workerClient.ts``). So these tests build the library with the bundler the chat's frontend uses, set as that
+ * build sets it, and drive what comes out.
  */
 
 import fs from "node:fs";

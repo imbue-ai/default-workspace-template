@@ -1,6 +1,6 @@
 /**
  * A speech engine an embedding app hosts and offers the page (the studio voice service design in the mngr
- * repository), reached with the embed contract's eight voice messages (contract v21). The page sends and hears
+ * repository), reached with the embed contract's voice messages (contract v21). The page sends and hears
  * them through functions its app hands in (``StudioVoiceChannel``: the chat's ``sendToEmbedder`` and
  * ``setEmbedderMessageHandler``) and calls no ``postMessage`` for them itself. Each ask carries an id the page
  * draws, the relays above the page deliver it only the answers to its own ids, and the link here tells its
@@ -34,7 +34,7 @@ export type StudioVoiceOffer =
     }
   | { readonly offered: false; readonly reason: string };
 
-/** The eight voice message types, as the embed contract names them. */
+/** The voice message types, as the embed contract names them. */
 export interface StudioVoiceMessageTypes {
   readonly describe: string;
   readonly connect: string;
@@ -227,8 +227,7 @@ export function openStudioVoicePort(link: StudioVoiceLink, request: StudioVoiceR
     }
   };
 
-  // A ``MadeEnginePort`` and not an object literal with its handlers born null: a build deleted the two calls on
-  // such a literal's handlers below, and this port then heard nothing (see the class, in ``workerClient.ts``).
+  // A ``MadeEnginePort``, and not an object literal, for the reason that class gives (``workerClient.ts``).
   const port = new MadeEnginePort(
     // The transfer list is the page's word that it is done with a buffer. Every hop copies what it is handed and
     // moves nothing, so the list has nothing to do here, and the buffer stays whole on the page.

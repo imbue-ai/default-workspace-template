@@ -863,7 +863,7 @@ describe("falling back from the app's speech service to the page's own worker", 
     await vi.advanceTimersByTimeAsync(9_999);
     expect(pagePorts).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
-    // Well short of the three minutes a load may go quiet for.
+    // Well short of the time a load may go quiet for (``DEFAULT_LOAD_STALL_TIMEOUT_MS``).
     expect(observer.getCurrentResult()).toMatchObject({ status: "pending", fetchStatus: "fetching" });
     expect(studio.connection().isClosedByPage).toBe(true);
     expect(pagePort().loadsAsked()).toBe(1);

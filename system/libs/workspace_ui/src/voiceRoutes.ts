@@ -2,14 +2,14 @@
  * How a relay routes the embed contract's voice messages (contract v21; the voice-over-embed-contract design in the
  * mngr repository) between the frames under it and the frame above it. Each answer carries what a person said, so
  * it goes to the one frame that asked and to no other, where every other message from the chrome is broadcast.
- * The rules are the same at every relay, the shell's and the chat root's, so a chat page works whichever frames it.
+ * The rules are the same at every relay, so a chat page works whichever relay frames it.
  *
  * A frame's describe and connect name an id the page drew: the relay notes which frame drew it, and later takes a
  * send or a close for that connection only from that frame, and delivers each answer to that frame alone. This
  * module decides; the relay that holds it moves the messages.
  */
 
-/** The eight voice message types, as the embed contract names them. */
+/** The voice message types, as the embed contract names them. */
 export interface VoiceMessageTypes {
   readonly describe: string;
   readonly connect: string;
@@ -42,9 +42,9 @@ export interface VoiceRoutes<Owner> {
   ownerOf(message: Message): Owner | null;
   /** ``owner`` went or loaded afresh: its ids are forgotten, and these closes are to go up for its connections. */
   release(owner: Owner): { type: string; connectionId: string }[];
-  /** Whether ``type`` is one of the four a page sends. */
+  /** Whether ``type`` is one of the types a page sends. */
   isAsk(type: string): boolean;
-  /** Whether ``type`` is one of the four the chrome answers with. */
+  /** Whether ``type`` is one of the types the chrome answers with. */
   isAnswer(type: string): boolean;
 }
 

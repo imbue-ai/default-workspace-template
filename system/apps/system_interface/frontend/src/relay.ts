@@ -13,12 +13,14 @@
  *   (`voiceRoutes.ts`): a describe or a connect is taken only from a frame in the workspace's own
  *   origin family and noted for it, a send or a close only from the frame that owns its
  *   connection, and each of the chrome's answers goes to the frame that asked and to nothing else.
- *   When a frame goes or loads afresh, livePages has its connections closed (`releaseVoiceOf`). A frame the shell does not greet (the first run's cover) is created after the
+ *   When a frame goes or loads afresh, its connections are closed (`releaseVoiceOf`).
+ *   A frame the shell does not greet (the first run's cover) is created after the
  *   chrome has said what it can do, so the shell repeats that one message to it when it loads
  *   (`repeatEmbedderCapabilitiesTo`). A chrome message of a type the embed contract does not define (an app
  *   message, such as a notification's destination) is also handed to the app-message handler,
  *   since the contract's endpoint in `embed.ts` drops it before its observer; a contract type
- *   reaches that observer instead, so neither is relayed twice. No payload is inspected.
+ *   reaches that observer instead, so neither is relayed twice. Beyond the fields that route a
+ *   voice message, no payload is inspected.
  * - The shell side of the app contract. `shell:` messages from a child frame are dispatched
  *   to the handler registered for their type, with the frame that posted them; the shell's
  *   own messages to a frame (`shell:handshake`, `shell:shown`, ...) are sent through

@@ -1,9 +1,8 @@
 /**
  * An entry for the as-built test (``asBuilt.test.ts``) to have bundled: each of the library's ports of its own
- * making, handed on through a promise. That is how the page's speech models once came by a port's factory, and
- * what made the chat's build lose a port's handlers: Rollup does not take a value handed to a promise (through the
- * ``resolve`` of its executor, or ``Promise.resolve``) for one that leaves the bundle's sight, so it believed that
- * nothing ever set them.
+ * making, handed on through a promise. Rollup does not take a value handed to a promise (through the ``resolve`` of
+ * its executor, or ``Promise.resolve``) for one that leaves the bundle's sight, so a port handed on this way is one
+ * it can believe nothing ever sets the handlers of.
  */
 
 import type { EngineId } from "../engines";
