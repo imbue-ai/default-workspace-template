@@ -326,8 +326,7 @@ function colorsSection(tokens: DesignTokens, preview: ColorPreview): CatalogSect
       "; hand-written CSS reads ",
       code("var(--color-surface-primary-bold)"),
       ". A pale surface takes its content-on color, a bold surface and the inverse surface take content-inverse, " +
-        "and the primary takes content-on-primary; each content swatch is drawn on the surface it goes on, with the " +
-        "value the page wears.",
+        "and the primary takes content-on-primary; each content color is written on the surface it goes on.",
     ],
     body: () => {
       const seen = new Set<string>();
