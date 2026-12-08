@@ -782,15 +782,18 @@ describe("the first-run chat's opening", () => {
     expect(mocks.submitSuggestion).toHaveBeenCalledWith(CHAT, "Change the plan");
   });
 
-  it("marks the pill the composer's arrow keys reached", async () => {
+  it("marks the pill the composer's arrow keys reached, and reads it out to a screen reader", async () => {
     opening();
     await drawPageAndSettle();
+    const announcement = (): HTMLElement | null => docked()!.querySelector<HTMLElement>("[aria-live='polite']");
+    expect(announcement()?.textContent).toBe("");
 
     pressOpeningKey(CHAT, { key: "ArrowUp", isPlain: true, isDraftEmpty: true }, 2);
     drawPage();
 
     const pills = [...docked()!.querySelectorAll<HTMLElement>(".suggestion-pill")];
     expect(pills.map((pill) => pill.getAttribute("data-reached"))).toEqual([null, "true"]);
+    expect(announcement()?.textContent).toBe("Change the plan, suggestion 2 of 2");
   });
 
   it("keeps the empty line while something holds it back, and rises in once it is let go", async () => {

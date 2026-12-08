@@ -900,7 +900,8 @@ composer's placeholder is "Or something else...", and its keys walk them while i
 ArrowUp from an empty draft reaches the pill nearest the composer and climbs, ArrowDown comes
 back and, past the nearest, returns to the text, Enter sends the one reached as a click would,
 and Escape or any other key lets it go, the key then going on to the draft. The reached pill
-wears the composer's focus ring. The opening waits while the first run's provider page is still
+wears the composer's focus ring, and a polite live region reads its label and place out to a
+screen reader, since the keyboard never leaves the composer. The opening waits while the first run's provider page is still
 up, so the pills rise once the welcome's question is on screen, and while something still
 introduces the chat holds it back (`holdOpening`, `models/FirstRunOpening.ts`): the footer keeps
 its empty line, the keys and the placeholder are the composer's usual ones, and the pills rise
