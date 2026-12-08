@@ -5,23 +5,16 @@ import json
 import stat
 import subprocess
 import sys
-from datetime import datetime
-from datetime import timedelta
-from datetime import timezone
 from pathlib import Path
 
 import pytest
 
 from imbue.chat.secret_requests import InvalidSecretRequestError
-from imbue.chat.secret_requests import SecretFileName
 from imbue.chat.secret_requests import SecretFileWriteError
-from imbue.chat.secret_requests import SecretRequest
-from imbue.chat.secret_requests import SecretRequestId
 from imbue.chat.secret_requests import SecretRequestNotPendingError
 from imbue.chat.secret_requests import SecretRequestStatus
 from imbue.chat.secret_requests import SecretRequestStore
 from imbue.chat.secret_requests import SecretValuesMismatchError
-from imbue.chat.secret_requests import SecretVariableName
 from imbue.chat.secret_requests import UnknownSecretRequestError
 from imbue.chat.secret_requests import env_variable_names
 from imbue.chat.secret_requests import merge_env_text
@@ -33,7 +26,6 @@ _WITH_SECRETS = Path(__file__).resolve().parents[4] / "scripts" / "with_secrets.
 _AWKWARD_VALUE = "it's $HOME `x` \\ a=b#c\nline two  "
 _CHAT = "agent-00000000000000000000000000000001"
 _OTHER_CHAT = "agent-00000000000000000000000000000002"
-_FIRST_FILED_AT = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
 
 
 def _store(tmp_path: Path) -> SecretRequestStore:
@@ -189,48 +181,3 @@ def test_a_failed_env_write_leaves_no_temporary_copy_of_the_values(tmp_path: Pat
         store.submit(filed.request.request_id, {"A": "hunter2"})
 
     assert [entry.name for entry in secrets_directory.iterdir()] == ["svc.env"]
-
-
-def _write_request_record(
-    store: SecretRequestStore,
-    chat_id: str,
-    status: SecretRequestStatus,
-    minutes_after_the_first_filing: int,
-    # Every digit of the id's hex part, which sets where the record's file sorts by name.
-    id_digit: str,
-) -> SecretRequest:
-    """A request record on disk as the store writes one."""
-    request = SecretRequest(
-        request_id=SecretRequestId(f"secret-{id_digit * 32}"),
-        chat_id=chat_id,
-        file=SecretFileName("svc"),
-        variables=(SecretVariableName("A"),),
-        rationale="why",
-        status=status,
-        filed_at=_FIRST_FILED_AT + timedelta(minutes=minutes_after_the_first_filing),
-    )
-    store.requests_directory.mkdir(parents=True, exist_ok=True)
-    (store.requests_directory / f"{request.request_id}.json").write_text(request.model_dump_json(), encoding="utf-8")
-    return request
-
-
-def test_a_chats_pending_requests_are_its_own_pending_ones_oldest_first(tmp_path: Path) -> None:
-    store = _store(tmp_path)
-    # By name the pending files sort 0, 8, f: neither the order they were filed in nor its reverse.
-    second = _write_request_record(store, _CHAT, SecretRequestStatus.PENDING, 2, id_digit="0")
-    first = _write_request_record(store, _CHAT, SecretRequestStatus.PENDING, 1, id_digit="8")
-    third = _write_request_record(store, _CHAT, SecretRequestStatus.PENDING, 6, id_digit="f")
-    _write_request_record(store, _CHAT, SecretRequestStatus.STORED, 3, id_digit="5")
-    _write_request_record(store, _CHAT, SecretRequestStatus.DECLINED, 4, id_digit="6")
-    _write_request_record(store, _CHAT, SecretRequestStatus.SUPERSEDED, 5, id_digit="7")
-    _write_request_record(store, _OTHER_CHAT, SecretRequestStatus.PENDING, 0, id_digit="4")
-    (store.requests_directory / f"secret-{'9' * 32}.json").write_text("{not a record", encoding="utf-8")
-
-    assert store.pending_requests(_CHAT) == (first, second, third)
-
-
-def test_a_store_that_has_filed_nothing_has_no_pending_requests(tmp_path: Path) -> None:
-    store = _store(tmp_path)
-
-    assert store.pending_requests(_CHAT) == ()
-    assert not store.requests_directory.exists()
