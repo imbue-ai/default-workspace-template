@@ -716,8 +716,8 @@ def test_python3_invocations_name_bare_entry_points() -> None:
         "These run a script with the system python3, but it is not a bare entry point (or does not exist): "
         "the system python3 has no venv. Run it with `uv run --no-sync <path>` instead "
         "(see .agents/shared/references/running-python.md). A script only an earlier release "
-        "ships is named in a `CLEANUP:` paragraph of its markdown section:\n"
-        + "\n".join(offenders)
+        "ships is named, by its path from the repo root, in a `CLEANUP:` paragraph of its "
+        "markdown section:\n" + "\n".join(offenders)
     )
 
 
@@ -796,8 +796,8 @@ def test_uv_run_invocations_name_scripts_that_exist() -> None:
     assert not offenders, (
         "These run a script that is not in the tree, likely one that moved into its package "
         "(see .agents/shared/references/running-python.md). A script only an earlier release "
-        "ships is named in a `CLEANUP:` paragraph of its markdown section:\n"
-        + "\n".join(offenders)
+        "ships is named, by its path from the repo root, in a `CLEANUP:` paragraph of its "
+        "markdown section:\n" + "\n".join(offenders)
     )
 
 
