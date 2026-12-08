@@ -1,6 +1,0 @@
-# Written by the chat app from the provider account store: the account a `mngr create` in this workspace runs on when it names none. The keys under [commands.create] that the chat app manages are rewritten on every account change; anything else here is left alone.
-
-[commands.create]
-type = "claude"
-label__extend = ["account=d4fd03638cfc4a20bf83fe7fe624e592"]
-env__extend = ["CLAUDE_CONFIG_DIR=/var/folders/sf/jx85bzh93cvbgj7fybqj32tm0000gn/T/tmpzv15hv29/.minds/accounts/d4fd03638cfc4a20bf83fe7fe624e592"]
