@@ -48,8 +48,13 @@ class VendoredSkillError(Exception):
 
 
 def _git(
-    repo: Path, pin: GitPin, *args: str, env: Mapping[str, str] | None = None
+    repo: Path,
+    pin: GitPin,
+    *args: str,
+    source: str,
+    env: Mapping[str, str] | None = None,
 ) -> str:
+    """Run git in ``repo``; ``source`` names, in its error, where the skill is read from."""
     try:
         return subprocess.run(
             ["git", "-C", str(repo), *args],
@@ -62,12 +67,16 @@ def _git(
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         detail = (getattr(exc, "stderr", None) or str(exc)).strip()
         raise VendoredSkillError(
-            f"could not read {SKILL_SOURCE_DIR} at {pin.rev[:12]} from {pin.git_url if env is not None else repo}: {detail}"
+            f"could not read {SKILL_SOURCE_DIR} at {pin.rev[:12]} from {source}: {detail}"
         ) from exc
 
 
-def checkout_skill_reader(mngr_repo: Path) -> SkillReader:
-    """A reader that takes the skill from a local mngr checkout at the pinned commit."""
+def checkout_skill_reader(mngr_repo: Path, source: str | None = None) -> SkillReader:
+    """A reader that takes the skill from a local mngr checkout at the pinned commit.
+
+    ``source`` names where the checkout came from in errors; by default, the checkout itself.
+    """
+    named = source or str(mngr_repo)
 
     def read(pin: GitPin) -> dict[str, str]:
         listing = _git(
@@ -80,15 +89,16 @@ def checkout_skill_reader(mngr_repo: Path) -> SkillReader:
             pin.rev,
             "--",
             SKILL_SOURCE_DIR,
+            source=named,
         )
         paths = [path for path in listing.split("\0") if path]
         if not paths:
             raise VendoredSkillError(
-                f"{SKILL_SOURCE_DIR} holds no file at {pin.rev[:12]} in {mngr_repo}"
+                f"{SKILL_SOURCE_DIR} holds no file at {pin.rev[:12]} in {named}"
             )
         return {
             path.removeprefix(f"{SKILL_SOURCE_DIR}/"): _git(
-                mngr_repo, pin, "show", f"{pin.rev}:{path}"
+                mngr_repo, pin, "show", f"{pin.rev}:{path}", source=named
             )
             for path in paths
         }
@@ -139,8 +149,8 @@ def read_skill_from_pinned_repo(pin: GitPin) -> dict[str, str]:
             # The blob filter leaves the skill's files to be fetched at checkout.
             ("checkout", "-q", "FETCH_HEAD"),
         ):
-            _git(repo, pin, *args, env=env)
-        return checkout_skill_reader(repo)(pin)
+            _git(repo, pin, *args, source=pin.git_url, env=env)
+        return checkout_skill_reader(repo, source=pin.git_url)(pin)
 
 
 def read_vendored_skill(root: Path) -> dict[str, str]:

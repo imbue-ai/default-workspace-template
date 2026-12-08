@@ -199,6 +199,21 @@ def test_the_pinned_repo_reader_names_the_repo_and_commit_it_cannot_fetch(
     assert f"at {_PUBLIC_SHA[:12]} from {pinned_repo}" in str(error.value)
 
 
+def test_a_pinned_commit_without_the_skill_fails_naming_the_pinned_repo(
+    tmp_path: Path,
+) -> None:
+    pinned_repo, sha = _mngr_checkout_with_skill(tmp_path / "mngr", {})
+    _git(pinned_repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+    _git(pinned_repo, "config", "uploadpack.allowFilter", "true")
+
+    with pytest.raises(vendor_mngr_skill.VendoredSkillError) as error:
+        vendor_mngr_skill.read_skill_from_pinned_repo(
+            GitPin(git_url=str(pinned_repo), rev=sha)
+        )
+
+    assert f"holds no file at {sha[:12]} in {pinned_repo}" in str(error.value)
+
+
 def test_a_private_pin_s_credential_reaches_git_as_a_url_rewrite_after_the_caller_s_own() -> (
     None
 ):
