@@ -388,6 +388,30 @@ def commit_account(
     return account
 
 
+def adopt_account(account: Account, home: Path | None = None) -> Account:
+    """Index an account folder brought in whole from another workspace, as that workspace's index described it.
+
+    The folder must already be here: a migration copies it in, credential and chat history alike, and this
+    is the row that makes it an account. Without the row, boot's ``reconcile`` takes the folder for an
+    abandoned sign-in and removes it, chat history included. The lane, the provider noun and the name the
+    user gave it are kept; the seq is renumbered for this index. Neither the default nor the most recently
+    used account moves, and the folder keeps the sign-in time it arrived with. Idempotent: an id already
+    indexed returns the existing row.
+    """
+    path = account_dir(account.id, home)
+    if not path.is_dir():
+        raise AccountError(f"cannot adopt account {account.id}: {path} does not exist")
+    with _index_lock(home):
+        index = read_index(home)
+        existing = next((a for a in index.accounts if a.id == account.id), None)
+        if existing is not None:
+            return existing
+        adopted = account.model_copy_update(to_update(account.field_ref().seq, _next_seq(index, account.lane)))
+        _write_index(index.model_copy_update(to_update(index.field_ref().accounts, (*index.accounts, adopted))), home)
+    logger.info("Adopted account {} on lane {} (seq {})", adopted.id, adopted.lane, adopted.seq)
+    return adopted
+
+
 # The one subdirectory of an account folder that is the user's, not the credential's.
 # claude is bound by pointing CLAUDE_CONFIG_DIR at the account, and it writes its session
 # JSONLs to `<config dir>/projects/` -- so the folder holds chat history as well as a

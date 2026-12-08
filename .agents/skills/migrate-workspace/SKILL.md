@@ -243,13 +243,17 @@ never lists, and a migration regularly needs:
   every one has to be decided (brought over, or named as left behind).
 - **Directories outside the checkout.** The user's own clones and worktrees
   live under their home, not under the repo, and the apps that serve from them
-  break here without them. Inventory the top-level home directories with
-  `du -sh <home>/*/ 2>/dev/null` over the SSH session (`<home>` is the
-  checkout's parent, `/home/user` on a current source), set aside the ones the
-  template owns (the checkout itself, `.mngr`, `.minds`, `.cache` and the like),
-  and bring the rest to the user as part of Step 5's inventory, with their
-  sizes, so they say which come over -- to the same paths here, which is where
-  anything that references them expects them.
+  break here without them. Inventory the top-level home directories, hidden
+  ones included, with `du -sh <home>/*/ <home>/.[!.]*/ 2>/dev/null` over the SSH
+  session (`<home>` is the checkout's parent, `/home/user` on a current source).
+  Set aside the ones the template or the harnesses own, which this workspace has
+  its own of: compare with `ls -A <home>` here (the checkout itself, `.mngr`,
+  `.minds`, `.cache`, `.claude`, `.local`, `.config` and the like). Bring the
+  rest to the user as part of Step 5's inventory, with their sizes, so they say
+  which come over -- to the same paths here, which is where anything that
+  references them expects them. A hidden directory is as likely to be the
+  user's as a visible one: a tool they set up keeps its sign-in and settings in
+  one.
 
 ## 5. Inventory and audit -- ask everything now
 
@@ -410,8 +414,14 @@ own update runs under `data/.state/update-apply/` (`run.json`, `schedule.json`,
 `watchdog.json`, `dispatch-attempt.json`): this workspace arms its own updates
 from those files, so a copied one would hold an update back, or start one here
 that the old workspace had scheduled. The update settings (`settings.json`) and
-the version the owner skipped (`skipped-target.json`) do come over. The script
-owns the list, so take the excludes from it:
+the version the owner skipped (`skipped-target.json`) do come over. So is what
+the old workspace's agents kept of their own runs: the scratch of the update
+and migration flows (`data/.tasks/update-self/`, `data/.tasks/migrate-workspace/`),
+whose single-flight checks would take it for a run in flight here, the records
+of the background commands its chats started (`data/.tasks/run-in-background/`),
+and every step record in `data/.tickets/` (`*-step-*`), the progress markers
+private to the chat turn that made them. The owner's regular tickets come over.
+The script owns the list, so take the excludes from it:
 
 ```bash
 rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
@@ -423,12 +433,34 @@ rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
 (`<data_root>` is `<repo_root>/data` on a current source and `<repo_root>/runtime`
 on a pre-declutter one.)
 
+A regular ticket still in progress may be a lease one of the old workspace's
+flows held (`updating workspace`, an `editing service ...`, a harden pass's
+`update ...` or `crystallize ...`). Its holder stayed behind, so close each one
+the copy brought: `tk close <id> "Carried over from <old name>; its holder
+stayed there."`. Leave the owner's own tickets as they are.
+
 **Accounts.** The chat app keeps one folder per signed-in provider account under
 `<home>/.minds/accounts/`; a chat's sign-in lives there, and so do a claude
 chat's transcripts, so the recreated chats need the same folders here. Bring
 them over before the agents, per "Accounts" in
-[references/agent-recreation.md](references/agent-recreation.md), and tell the
-user which account was the old workspace's default.
+[references/agent-recreation.md](references/agent-recreation.md), which also
+registers each folder with the chat app: one it has no row for is removed, chat
+history and all, the next time the chat app starts. Tell the user which account
+was the old workspace's default.
+
+**Deleted chats.** The old workspace's deleted chats are in
+`<host_dir>/preserved/` (`list-agents` counts them as `deleted_count`), each
+with its transcript. They come over whole, to the same place here, and are not
+recreated as chats: the `find-transcripts` skill reads them here as it did
+there. Never overwrite an archive already here:
+
+```bash
+rsync -a --ignore-existing -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
+    "<user>@<host>:<host_dir>/preserved/" "$HOME/.mngr/preserved/"
+```
+
+A deleted chat the user asks for by name is recreated like a live one: clear
+its `excluded_because` in the inventory you hand `recreate-agents`.
 
 **Creations.** Each app lands under `system/apps/<package>/` in the shape
 `build-app` writes today: a standalone uv project with its own lock and venv,
@@ -468,7 +500,12 @@ other app is registered with `app-install add`. Each command prints one JSON
 line whose `result` says what happened; quote it in your report.
 
 Finish with `uv run --no-sync app-install check`, which must answer
-`consistent`, and
+`consistent`, then run each registered app's own checks on this release, as
+an update does for the apps it converts:
+`uv run --no-sync app-install verify <name> --template <this workspace's version>`
+(`git describe --tags --match 'minds-v*' --abbrev=0`). `verified` records the
+version on the app's record; `tests_failed` records nothing and is a summary
+item, not a reason to stop. Then
 `supervisorctl reread && supervisorctl update`. An app that will not come up gets
 a **bounded** repair attempt (read its stderr log, fix the obvious break, retry
 once or twice); whatever is still broken becomes an explicit summary item naming

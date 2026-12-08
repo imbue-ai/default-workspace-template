@@ -7,7 +7,7 @@ regardless of process state, and a dormant agent revives on its first message. S
 every old chat can be recreated faithfully and left **stopped** -- full history, no
 running processes, no tab clutter.
 
-Bring **every** agent over rather than curating a subset. Recreation is cheap and
+Bring **every** live agent over rather than curating a subset. Recreation is cheap and
 reversible; pruning is the user's call, and they make it *after* seeing the
 inventory (the skill's Step 8), not before. This is version-agnostic: it applies
 whether the source is pre-declutter or current-layout.
@@ -32,8 +32,11 @@ does this in one batched remote read. What it reads, and why:
   harness (`type`) and the folder the agent worked in (`work_dir`).
 - **`<host_dir>/preserved/<agent_name>--<agent_id>/`** -- agents that were
   destroyed. mngr preserves their session transcripts and history file on destroy
-  precisely so they stay recoverable, so a destroyed chat the user still cares
-  about is migratable.
+  precisely so they stay recoverable, and names the agent in the archive's
+  `manifest.json` (an archive from before the manifest has a `data.json`). They
+  are listed with `is_preserved` and an `excluded_because`: the skill copies the
+  archives whole rather than recreating them, and recreates one only when the
+  user asks for it by name.
 - **`<host_dir>/{agents,preserved}/*/claude_session_id_history`** -- the
   append-only `"<session_id> <source>"` log a SessionStart hook writes, oldest
   first, for a claude agent.
@@ -133,9 +136,23 @@ rsync -a --ignore-existing -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyCh
 
 When accounts already exist here (a sign-in made while setting up the
 migration, say), the same command brings over only the folders this workspace
-lacks and leaves the index alone, since the index is the app's to write: tell
-the user which accounts arrived and which was the old workspace's default, and
-they register and pick a default from the app's own account list.
+lacks and leaves the index alone. Each folder it brought then needs its row,
+taken from the old workspace's own index: an account folder the chat app has
+no row for is listed nowhere, and the chat app's next start removes it as an
+abandoned sign-in, with the session files of every chat bound to it.
+
+```bash
+rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
+    "<user>@<host>:<home>/.minds/accounts/index.json" \
+    data/.tasks/migrate-workspace/source-accounts-index.json
+uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/register_accounts.py \
+    --source-index data/.tasks/migrate-workspace/source-accounts-index.json
+```
+
+It keeps each account's provider and the name the user gave it, and moves
+neither this workspace's default nor the account new chats start on. Its
+`source_default` is the old workspace's default: tell the user, who picks the
+default from the app's own account list.
 
 ## 3. Stage the session files locally
 

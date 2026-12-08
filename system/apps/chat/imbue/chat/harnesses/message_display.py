@@ -514,6 +514,22 @@ def classify_user_message(content: str, *, is_meta: bool = False) -> MessageDisp
     ``_visible_text``); see the module docstring for the precedence rules.
     """
     visible = _visible_text(content)
+    seed = _SEED_CONTEXT_RE.match(visible)
+    if seed is not None:
+        # The seed rides the first message delivered after it was left pending, which need not be the user's own
+        # words: what follows the block is classified as it would be without it.
+        behind_seed = content[seed.end() :]
+        decision_behind_seed = classify_user_message(behind_seed)
+        if decision_behind_seed is not None:
+            is_bare_chip = (
+                decision_behind_seed.display in (DisplayKind.CHIP, DisplayKind.PERSON_CHIP)
+                and decision_behind_seed.display_body is None
+            )
+            if is_bare_chip:
+                return decision_behind_seed.model_copy_update(
+                    to_update(decision_behind_seed.field_ref().display_body, behind_seed.strip())
+                )
+            return decision_behind_seed
     decision: MessageDisplay | None = None
     for detect in _DETECTORS:
         decision = detect(visible)
@@ -571,6 +587,17 @@ def classify_delivered_message(content: str, *, is_meta: bool = False) -> Messag
     if decision is None and author_name is not None:
         return MessageDisplay(display=DisplayKind.PROMPT_WITH_CONTEXT, display_body=spoken)
     return decision
+
+
+@pure
+def is_spoken_turn(content: str) -> bool:
+    """Whether a message about to be delivered is someone's own words, as the transcript will show it.
+
+    A request's verdict, a background command's report, a workspace-update note, a bash-mode block or a command
+    the chat app sends is not: each is drawn as something other than a turn of the conversation.
+    """
+    decision = classify_delivered_message(content)
+    return decision is None or decision.display is DisplayKind.PROMPT_WITH_CONTEXT
 
 
 @pure
