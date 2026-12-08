@@ -27,6 +27,8 @@ export function noteConnectDataCapabilities(capabilities: ConnectDataCapabilitie
  */
 export function connectDataOpener(): (() => void) | null {
   if (said.opensConnections) return () => sendToEmbedder(OPEN_CONNECTIONS);
+  // CLEANUP: drop the Local files fallback (and opensLocalFiles here) once no supported Imbue Studio desktop app
+  // predates embed contract version 21.
   if (said.opensLocalFiles) return () => sendToEmbedder(OPEN_LOCAL_FILES);
   return null;
 }
