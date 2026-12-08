@@ -129,6 +129,14 @@ uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.p
   copies of the live data and the live secrets. A private instance boots the
   app alone: it takes no `--with`, since a sibling is framed at the origin its
   window registers, and a private instance registers none.
+- **A workspace restart stops every preview** (and every mock's frame). Its
+  window stays, says the preview stopped, and offers **Start it again** (which
+  boots it again as its last `up` did, over a fresh copy of the live data, with
+  the window still on it), **Ask in chat**, and **Close**. To do the same
+  yourself, run `uv run --no-sync
+  .agents/skills/update-app/python/update_app_skill/preview_app.py revive --app
+  <name>`; never boot a stopped preview again with a hand-written supervisord
+  program.
 
 For a contained change exercised against a data copy, the throwaway instance
 above, run from the live tree, is the cheaper shape, and it is the only shape
