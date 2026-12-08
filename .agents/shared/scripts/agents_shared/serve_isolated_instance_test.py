@@ -29,7 +29,7 @@ import tomllib
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, Generator, Sequence
 
@@ -1431,12 +1431,21 @@ def test_wrapper_page_escapes_the_title() -> None:
 
 
 @contextlib.contextmanager
-def _running_wrapper(apps_file: Path, inner_service: str) -> Generator[str]:
+def _running_wrapper(
+    apps_file: Path,
+    inner_service: str,
+    *,
+    kind: FrameKind = FrameKind.MOCK,
+    chat_id: str | None = None,
+    send_to_chat: wrapper_mod.ChatSender | None = None,
+) -> Generator[str]:
     handler = wrapper_mod.make_handler(
         apps_file=apps_file,
         inner_service=inner_service,
         title="Inbox",
-        kind=FrameKind.MOCK,
+        kind=kind,
+        chat_id=chat_id,
+        send_to_chat=send_to_chat,
     )
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -1577,6 +1586,181 @@ def test_wrapper_answers_503_when_the_registry_cannot_be_read(
     assert "could not be read" in body
 
 
+@dataclass
+class _RecordingChatSender:
+    """Stands in for the send to the chat app: records each send and answers ``result``."""
+
+    result: wrapper_mod.ChatSendResult = wrapper_mod.ChatSendResult(True, "")
+    sends: list[tuple[str, str, str | None]] = field(default_factory=list)
+
+    def __call__(
+        self, chat_id: str, text: str, identity_header: str | None
+    ) -> wrapper_mod.ChatSendResult:
+        self.sends.append((chat_id, text, identity_header))
+        return self.result
+
+
+_IDENTITY = '{"owner": false, "user_id": "u-1"}'
+
+
+def _post_build_it(url: str, headers: dict[str, str]) -> tuple[int, dict[str, str]]:
+    request = urllib.request.Request(
+        url + "api/build-it", data=b"", method="POST", headers=headers
+    )
+    try:
+        with urllib.request.urlopen(request) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        with error:
+            return error.code, json.loads(error.read())
+
+
+def test_build_it_sends_the_confirmation_to_the_sketchs_chat_as_whoever_clicked(
+    tmp_path: Path,
+) -> None:
+    sender = _RecordingChatSender()
+
+    with _running_wrapper(
+        tmp_path / "apps.toml", "inbox", chat_id="chat-a", send_to_chat=sender
+    ) as url:
+        status, body = _post_build_it(
+            url,
+            {"Sec-Fetch-Site": "same-origin", "X-Imbue-Identity": _IDENTITY},
+        )
+
+    assert status == 200, body
+    assert sender.sends == [("chat-a", wrapper_mod.BUILD_IT_MESSAGE, _IDENTITY)]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}, {}],
+    ids=["cross-site", "sibling-app-origin", "no-fetch-metadata"],
+)
+def test_build_it_is_refused_from_any_page_but_the_sketchs_own(
+    tmp_path: Path, headers: dict[str, str]
+) -> None:
+    """Another app's page (a sibling origin of the same workspace) or another site must
+    not be able to answer the sketch for the user."""
+    sender = _RecordingChatSender()
+
+    with _running_wrapper(
+        tmp_path / "apps.toml", "inbox", chat_id="chat-a", send_to_chat=sender
+    ) as url:
+        status, _body = _post_build_it(url, headers)
+
+    assert status == 403
+    assert sender.sends == []
+
+
+def test_build_it_reports_the_chats_refusal_so_the_page_can_say_to_answer_in_the_chat(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sender = _RecordingChatSender(
+        result=wrapper_mod.ChatSendResult(False, "the chat is being handed off")
+    )
+
+    with _running_wrapper(
+        tmp_path / "apps.toml", "inbox", chat_id="chat-a", send_to_chat=sender
+    ) as url:
+        status, body = _post_build_it(url, {"Sec-Fetch-Site": "same-origin"})
+
+    assert status == 502
+    assert body["detail"] == "the chat is being handed off"
+    assert "the chat is being handed off" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("kind", "chat_id"),
+    [(FrameKind.MOCK, None), (FrameKind.CHANGE, "chat-a")],
+    ids=["sketch-with-no-chat", "change-preview"],
+)
+def test_a_frame_with_no_answer_buttons_takes_no_build_it(
+    tmp_path: Path, kind: FrameKind, chat_id: str | None
+) -> None:
+    sender = _RecordingChatSender()
+
+    with _running_wrapper(
+        tmp_path / "apps.toml", "inbox", kind=kind, chat_id=chat_id, send_to_chat=sender
+    ) as url:
+        status, _body = _post_build_it(url, {"Sec-Fetch-Site": "same-origin"})
+
+    assert status == 404
+    assert sender.sends == []
+
+
+def test_only_a_sketch_that_knows_its_chat_carries_the_answer_buttons() -> None:
+    with_chat = wrapper_mod.build_wrapper_html(
+        "inbox", "Inbox", kind=FrameKind.MOCK, chat_id="chat-a"
+    )
+    without_chat = wrapper_mod.build_wrapper_html("inbox", "Inbox", kind=FrameKind.MOCK)
+    change_preview = wrapper_mod.build_wrapper_html(
+        "inbox", "Inbox", kind=FrameKind.CHANGE, chat_id="chat-a"
+    )
+
+    assert 'id="build-it"' in with_chat and 'id="request-changes"' in with_chat
+    assert 'var chatId = "chat-a";' in with_chat
+    for page in (without_chat, change_preview):
+        assert 'id="build-it"' not in page
+        assert 'class="hint"' in page
+        assert "var chatId = null;" in page
+
+
+def test_the_chat_id_cannot_close_the_frames_script() -> None:
+    page = wrapper_mod.build_wrapper_html(
+        "inbox", "Inbox", kind=FrameKind.MOCK, chat_id="</script><script>alert(1)"
+    )
+
+    assert "</script><script>alert(1)" not in page
+
+
+def test_the_default_sender_posts_to_the_registered_chat_app_passing_the_identity_on(
+    tmp_path: Path,
+) -> None:
+    """The real send path: the chat app is found through the frame's own registry, and
+    the message reaches its send route said by the person whose request it passes on."""
+    received: list[tuple[str, dict[str, object], str | None]] = []
+
+    class _ChatApp(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            received.append((self.path, body, self.headers.get("X-Imbue-Identity")))
+            payload = b"{}"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    chat_app = ThreadingHTTPServer(("127.0.0.1", 0), _ChatApp)
+    thread = threading.Thread(target=chat_app.serve_forever, daemon=True)
+    thread.start()
+    apps_file = tmp_path / "apps.toml"
+    forward_port.register(
+        apps_file,
+        "chat",
+        f"http://127.0.0.1:{chat_app.server_address[1]}",
+        is_icon_declined=True,
+    )
+    try:
+        result = wrapper_mod.chat_sender_through_chat_app(apps_file)(
+            "chat-a", wrapper_mod.BUILD_IT_MESSAGE, _IDENTITY
+        )
+    finally:
+        chat_app.shutdown()
+        chat_app.server_close()
+        thread.join()
+
+    assert result.is_delivered
+    [(path, body, identity)] = received
+    assert path == "/api/chats/chat-a/message"
+    assert body["message"] == wrapper_mod.BUILD_IT_MESSAGE
+    assert identity == _IDENTITY
+
+
 def test_a_mock_wrapper_page_says_it_is_a_mock_and_shows_the_note_escaped() -> None:
     page = wrapper_mod.build_wrapper_html(
         "inbox",
@@ -1675,6 +1859,7 @@ def _frame(
     http: _FakeHttp | None = None,
     spawner: _FakeSpawner | None = None,
     note: str | None = "Sample data; refresh does not work yet.",
+    chat_id: str | None = None,
 ) -> int:
     return mod.frame(
         _FRAME_NAME,
@@ -1685,6 +1870,7 @@ def _frame(
         display_name="Inbox (UI sketch)",
         kind=FrameKind.MOCK,
         note=note,
+        chat_id=chat_id,
         runner=runner or _RecordingRunner(),
         registry=registry or _RecordingRegistry(),
         http=http or _FakeHttp(_all_healthy),
@@ -1912,9 +2098,35 @@ def test_a_frame_records_what_it_was_booted_with_until_it_comes_down(
         kind=FrameKind.MOCK,
         note="Sample data; refresh does not work yet.",
         inner_path="/",
+        chat_id=None,
     )
     assert mod.down(_FRAME_NAME, tmp_path, runner=runner, registry=registry) == 0
     assert mod.read_frame(_FRAME_NAME, tmp_path) is None
+
+
+def test_a_sketchs_chat_reaches_its_wrapper_and_is_recorded(
+    tmp_path: Path,
+) -> None:
+    spawner = _FakeSpawner()
+    assert _frame(tmp_path, spawner=spawner, chat_id="chat-a") == 0
+
+    [wrapper_argv] = spawner.detached_spawns
+    assert _wrapper_arg(wrapper_argv, "--chat-id") == "chat-a"
+    recorded = mod.read_frame(_FRAME_NAME, tmp_path)
+    assert recorded is not None and recorded.chat_id == "chat-a"
+
+
+def test_a_frame_recorded_before_frames_had_a_chat_still_reads(tmp_path: Path) -> None:
+    """A sketch up across an update must still refresh, with no answer buttons."""
+    assert _frame(tmp_path) == 0
+    state_path = mod._state_path(tmp_path, _FRAME_NAME)
+    state = json.loads(state_path.read_text())
+    del state[mod.FRAME_STATE_KEY]["chat_id"]
+    state_path.write_text(json.dumps(state))
+
+    recorded = mod.read_frame(_FRAME_NAME, tmp_path)
+
+    assert recorded is not None and recorded.chat_id is None
 
 
 def test_reading_a_frame_from_a_state_that_records_none_is_an_error(

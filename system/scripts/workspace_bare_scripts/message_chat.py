@@ -116,6 +116,10 @@ CHAT_APP_FALLBACK_URL = "http://127.0.0.1:8010"
 # (and the frontend's copy); a test in the chat app pins the two equal.
 BROWSER_FLEET_TAG = "use-browser"
 
+# The header the proxy that admitted a request vouches for its sender in (``imbue.app_sdk.identity``). A send
+# that passes it on is said by that person; one without it is the owner's.
+IDENTITY_HEADER = "X-Imbue-Identity"
+
 # ``mngr message``'s exit codes (``imbue/mngr/cli/exit_codes.py``).
 EXIT_DELIVERED = 0
 EXIT_FAILED = 1
@@ -317,7 +321,12 @@ def get_json(base_url: str, path: str) -> ChatAppAnswer:
     return _answer_of(response.status, raw)
 
 
-def post_json(base_url: str, path: str, body: Mapping[str, object]) -> ChatAppAnswer:
+def post_json(
+    base_url: str,
+    path: str,
+    body: Mapping[str, object],
+    identity_header: str | None = None,
+) -> ChatAppAnswer:
     """POST ``body`` and wait for the answer, however long it takes.
 
     Raises ``ChatAppUnreachableError`` only when the connection itself cannot be made;
@@ -338,15 +347,13 @@ def post_json(base_url: str, path: str, body: Mapping[str, object]) -> ChatAppAn
         if connection.sock is not None:
             connection.sock.settimeout(None)
         payload = json.dumps(body).encode("utf-8")
-        connection.request(
-            "POST",
-            path,
-            body=payload,
-            headers={
-                "Content-Type": "application/json",
-                "Content-Length": str(len(payload)),
-            },
-        )
+        headers = {
+            "Content-Type": "application/json",
+            "Content-Length": str(len(payload)),
+        }
+        if identity_header is not None:
+            headers[IDENTITY_HEADER] = identity_header
+        connection.request("POST", path, body=payload, headers=headers)
         response = connection.getresponse()
         raw = response.read()
     finally:
@@ -360,6 +367,7 @@ def _post_until_answered(
     body: Mapping[str, object],
     clock: Callable[[], float],
     sleep: Callable[[float], None],
+    identity_header: str | None = None,
 ) -> ChatAppAnswer | SendResult:
     """POST until the chat app gives an answer that is not a not-ready or not-found one.
 
@@ -371,7 +379,7 @@ def _post_until_answered(
     unknown_since: float | None = None
     while True:
         try:
-            answer = post_json(base_url, path, body)
+            answer = post_json(base_url, path, body, identity_header)
         except ChatAppUnreachableError as exc:
             return SendResult(Outcome.UNREACHABLE, str(exc))
         except (OSError, http.client.HTTPException) as exc:
@@ -400,11 +408,18 @@ def send_through_chat_app(
     message_id: str,
     clock: Callable[[], float],
     sleep: Callable[[float], None],
+    identity_header: str | None = None,
 ) -> SendResult:
-    """Post the message to the chat app's send route, retrying the not-ready answers, and report how it ended."""
+    """Post the message to the chat app's send route, retrying the not-ready answers, and report how it ended.
+
+    ``identity_header`` is the ``X-Imbue-Identity`` value of the request this send passes on, so the message is
+    said by whoever made that request; None sends it as the owner's.
+    """
     path = f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/message"
     body = {"message": text, "message_id": message_id}
-    answer = _post_until_answered(base_url, path, body, clock, sleep)
+    answer = _post_until_answered(
+        base_url, path, body, clock, sleep, identity_header
+    )
     if isinstance(answer, SendResult):
         return answer
     if 200 <= answer.status < 300:

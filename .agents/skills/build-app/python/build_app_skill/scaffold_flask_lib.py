@@ -352,7 +352,9 @@ DESCRIPTION = {description_literal}
 # the shell, reports where the page is on the handshake so the shell can reopen
 # this app's window at the same place, and installs the element context menu.
 # A page visited outside the shell runs it harmlessly: nothing arrives, and the
-# menu's Explain and Modify rows grey out.
+# menu's Explain and Modify rows grey out. While the app is a UI sketch, a control
+# marked ``data-not-built`` does nothing when used but have the sketch's frame say
+# it is not built yet.
 SHELL_PAGE_SCRIPT_BODY = """
   import {{ connectToShell }} from "/_static/app_contract.js";
   import {{ installElementContextMenu }} from "/_static/context_menu.js";
@@ -364,6 +366,12 @@ SHELL_PAGE_SCRIPT_BODY = """
     }},
   }});
   installElementContextMenu({{ connection, handshake: () => handshake }});
+  document.addEventListener("click", (event) => {{
+    if (!(event.target instanceof Element) || event.target.closest("[data-not-built]") === null) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.parent.postMessage({{ type: "sketch:not-built" }}, "*");
+  }}, true);
 """
 SHELL_PAGE_SCRIPT = f'<script type="module">{{SHELL_PAGE_SCRIPT_BODY}}</script>'
 

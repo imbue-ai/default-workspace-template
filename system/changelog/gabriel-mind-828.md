@@ -1,0 +1,1 @@
+- `message_chat.send_through_chat_app` (and `post_json`) can pass on an `X-Imbue-Identity` header, so a message relayed for someone, such as a UI sketch's "Looks good, build it" button, is said by them rather than by the owner.

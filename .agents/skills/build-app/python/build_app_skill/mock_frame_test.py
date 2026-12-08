@@ -31,6 +31,7 @@ class _FrameCall:
     app: mock_frame.FramedApp
     note: str
     inner_path: str
+    chat_id: str | None = None
 
 
 @dataclass
@@ -47,13 +48,20 @@ class _RecordingFrames(mock_frame.Frames):
     current: mock_frame.RecordedFrame | None = None
 
     def up(
-        self, app: mock_frame.FramedApp, note: str, inner_path: str, repo_root: Path
+        self,
+        app: mock_frame.FramedApp,
+        note: str,
+        inner_path: str,
+        chat_id: str | None,
+        repo_root: Path,
     ) -> int:
-        self.ups.append(_FrameCall(app, note, inner_path))
+        self.ups.append(_FrameCall(app, note, inner_path, chat_id))
         if self.registry is not None:
             self.row_at_up = _row(self.registry)
         if self.up_code == 0 or self.current is not None:
-            self.current = mock_frame.RecordedFrame(note=note, inner_path=inner_path)
+            self.current = mock_frame.RecordedFrame(
+                note=note, inner_path=inner_path, chat_id=chat_id
+            )
         return self.up_code
 
     def recorded(
@@ -338,6 +346,123 @@ def test_up_without_a_note_keeps_the_frames_note_and_a_first_frame_needs_one(
         (_NOTE, "/"),
         (_NOTE, "/archive"),
     ]
+
+
+def test_the_answer_buttons_stay_on_the_chat_that_first_put_the_sketch_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A re-frame from elsewhere (a worker restarting the app, another chat) must not move
+    "Looks good, build it" to a chat that is not iterating on the sketch; once the frame
+    is down, the next sketch answers to whoever puts it up."""
+    _registered_app(tmp_path, monkeypatch)
+    frames = _RecordingFrames()
+    layout = _RecordingLayout()
+
+    assert (
+        mock_frame.up(
+            _APP,
+            _NOTE,
+            tmp_path,
+            surface="open",
+            caller_chat_id="chat-a",
+            frames=frames,
+            layout=layout,
+        )
+        == 0
+    )
+    assert (
+        mock_frame.up(
+            _APP,
+            None,
+            tmp_path,
+            caller_chat_id="worker-b",
+            frames=frames,
+            layout=layout,
+        )
+        == 0
+    )
+    assert mock_frame.refresh(_APP, tmp_path, frames=frames, layout=layout) == 0
+    assert mock_frame.down(_APP, tmp_path, frames=frames, layout=layout) == 0
+    assert (
+        mock_frame.up(
+            _APP,
+            _NOTE,
+            tmp_path,
+            caller_chat_id="chat-c",
+            frames=frames,
+            layout=layout,
+        )
+        == 0
+    )
+
+    assert [call.chat_id for call in frames.ups] == [
+        "chat-a",
+        "chat-a",
+        "chat-a",
+        "chat-c",
+    ]
+
+
+def test_closing_between_rounds_hides_the_sketch_and_the_next_round_reopens_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While the agent changes the sketch the user sees no window at all, and the next
+    round comes back with the same note, page and chat without being told them."""
+    registry = _registered_app(tmp_path, monkeypatch)
+    frames = _RecordingFrames(registry=registry)
+    layout = _RecordingLayout()
+    assert (
+        mock_frame.up(
+            _APP,
+            _NOTE,
+            tmp_path,
+            inner_path="/inbox",
+            surface="open",
+            caller_chat_id="chat-a",
+            frames=frames,
+            layout=layout,
+        )
+        == 0
+    )
+    framed_row = _row(registry)
+
+    assert mock_frame.close(_APP, tmp_path, frames=frames, layout=layout) == 0
+    assert layout.ops[-1] == ["close", "inbox-status-sketch"]
+    assert frames.downs == []
+    assert _row(registry) == framed_row
+
+    assert (
+        mock_frame.up(_APP, None, tmp_path, surface="open", frames=frames, layout=layout)
+        == 0
+    )
+    assert layout.ops[-1] == ["open", "inbox-status-sketch", "--beside"]
+    assert frames.ups[-1].note == _NOTE
+    assert frames.ups[-1].inner_path == "/inbox"
+    assert frames.ups[-1].chat_id == "chat-a"
+
+
+def test_closing_a_window_the_user_already_closed_still_succeeds_and_needs_a_frame(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _registered_app(tmp_path, monkeypatch)
+    frames = _RecordingFrames()
+
+    assert (
+        mock_frame.close(_APP, tmp_path, frames=frames, layout=_RecordingLayout()) == 1
+    )
+    assert (
+        mock_frame.up(_APP, _NOTE, tmp_path, frames=frames, layout=_RecordingLayout())
+        == 0
+    )
+    assert (
+        mock_frame.close(
+            _APP,
+            tmp_path,
+            frames=frames,
+            layout=_RecordingLayout(codes_by_verb={"close": 1}),
+        )
+        == 0
+    )
 
 
 def test_down_closes_the_mock_window_removes_the_frame_and_restores_the_app(
