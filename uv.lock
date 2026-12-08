@@ -735,6 +735,7 @@ dependencies = [
     { name = "imbue-mngr-autocompact" },
     { name = "imbue-mngr-claude" },
     { name = "imbue-mngr-codex" },
+    { name = "imbue-mngr-grok" },
     { name = "imbue-mngr-opencode" },
     { name = "imbue-mngr-pi-coding" },
     { name = "latchkey-access" },
@@ -789,6 +790,7 @@ requires-dist = [
     { name = "imbue-mngr-autocompact", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_autocompact&rev=b0a636003a182d5098d4f2a842d9a965bab6c177" },
     { name = "imbue-mngr-claude", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_claude&rev=b0a636003a182d5098d4f2a842d9a965bab6c177" },
     { name = "imbue-mngr-codex", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_codex&rev=b0a636003a182d5098d4f2a842d9a965bab6c177" },
+    { name = "imbue-mngr-grok", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_grok&rev=b0a636003a182d5098d4f2a842d9a965bab6c177" },
     { name = "imbue-mngr-opencode", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_opencode&rev=b0a636003a182d5098d4f2a842d9a965bab6c177" },
     { name = "imbue-mngr-pi-coding", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_pi_coding&rev=b0a636003a182d5098d4f2a842d9a965bab6c177" },
     { name = "latchkey-access", editable = "system/libs/latchkey_access" },
@@ -1081,6 +1083,7 @@ dev = [
     { name = "imbue-mngr-autocompact" },
     { name = "imbue-mngr-claude" },
     { name = "imbue-mngr-codex" },
+    { name = "imbue-mngr-grok" },
     { name = "imbue-mngr-opencode" },
     { name = "imbue-mngr-pi-coding" },
     { name = "inline-snapshot" },
@@ -1135,6 +1138,7 @@ dev = [
     { name = "imbue-mngr-autocompact", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_autocompact&rev=b0a636003a182d5098d4f2a842d9a965bab6c177" },
     { name = "imbue-mngr-claude", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_claude&rev=b0a636003a182d5098d4f2a842d9a965bab6c177" },
     { name = "imbue-mngr-codex", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_codex&rev=b0a636003a182d5098d4f2a842d9a965bab6c177" },
+    { name = "imbue-mngr-grok", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_grok&rev=b0a636003a182d5098d4f2a842d9a965bab6c177" },
     { name = "imbue-mngr-opencode", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_opencode&rev=b0a636003a182d5098d4f2a842d9a965bab6c177" },
     { name = "imbue-mngr-pi-coding", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_pi_coding&rev=b0a636003a182d5098d4f2a842d9a965bab6c177" },
     { name = "inline-snapshot", specifier = ">=0.31" },
@@ -1999,6 +2003,14 @@ source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_code
 dependencies = [
     { name = "imbue-mngr" },
     { name = "websockets" },
+]
+
+[[package]]
+name = "imbue-mngr-grok"
+version = "0.1.0"
+source = { git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_grok&rev=b0a636003a182d5098d4f2a842d9a965bab6c177#b0a636003a182d5098d4f2a842d9a965bab6c177" }
+dependencies = [
+    { name = "imbue-mngr" },
 ]
 
 [[package]]
