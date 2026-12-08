@@ -256,7 +256,8 @@ Then invoke one skill, once, for the whole change:
   service as `service:<package>`, each skill the same change edited as
   `skill:<name>`. Two apps changed to work together are one pass with one
   worker. It opens the ticket, dispatches the harden worker on its own branch,
-  proxies the gates, merges, and refreshes each window on go-live.
+  merges its finished work, refreshes each window, and tells the user in one
+  line what changed.
 - **`heal-creation`**, when the app or service errored or gave a wrong result
   and you worked around it. Again once, covering every creation the failure
   spans.

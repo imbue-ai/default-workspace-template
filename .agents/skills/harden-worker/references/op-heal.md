@@ -5,8 +5,9 @@ delivered the correct result but did not, and you apply a minimal root-cause
 fix. Load this alongside `harden-creation.md` (the universal contract) and your
 creation reference (where it lives, how to test it, what not to touch).
 
-A heal has a **single final gate** -- no outline gate. The creation already
-exists; you are not redesigning it, just repairing it.
+A heal has **no gate of its own**: no outline, and no approval of the finished
+fix. The creation already exists; you are not redesigning it, just repairing
+it, and you report `done` when the fix is verified.
 
 ## Contents
 
@@ -17,21 +18,21 @@ exists; you are not redesigning it, just repairing it.
 - Stage 3: Apply the minimal fix
 - Stage 4: Re-run 2-3 fresh scenarios
 - Stage 5: Review gates
-- Stage 6: Final gate, then commit and hand off
+- Stage 6: Commit and hand off
 - If you cannot fix it
 
 ## Valid report `name:` values
 
-- Gates: `final-creation` (Stage 6), and `question` mid-flight, whenever the
-  answer is not in your task file or the repo.
+- Gate: `question`, mid-flight, when
+  `.agents/shared/references/worker-reporting.md`'s rule for one applies.
 - Terminal statuses: `done`, `stuck`.
 
 ## Critical-app exception
 
 When the creation is a critical app (the shell, the
 chat, the terminal, or an app whose manifest says so; see `type-app.md`,
-"Critical apps"), emit **no `final-creation` gate**: user approval happens
-through the lead's live preview, not a worker gate. Run Stages 1-5 as written,
+"Critical apps"), your `done` is not applied as it stands: the user approves
+the fix through the lead's live preview. Run Stages 1-5 as written,
 then -- once the fix is implemented and verified per `type-app.md` -- report
 `done` with a body that summarizes the work so the lead can frame the preview:
 
@@ -86,21 +87,27 @@ code paths to confirm the fix didn't regress anything. Scenario specifics
 
 ## Stage 5: Review gates
 
-Ensure all review gates have been run per `harden-creation.md`, before the final gate
-report, so the user sees a single report that already reflects the verdicts.
+Ensure all review gates have been run per `harden-creation.md`, before your
+`done` report, so it already reflects the verdicts.
 
-## Stage 6: Final gate, then commit and hand off
+## Stage 6: Commit and hand off
 
-Write a `type: gate`, `name: final-creation` report plus "Approve the fix? (yes /
-no with notes)", with the body keyed to your creation:
+Commit on your branch and emit a `name: done` terminal report. There is no
+approval to wait for: the lead applies the fix and tells the user what changed
+from the `User will notice:`, `Decisions made:` and `Retention:` lines, which
+`.agents/shared/references/worker-reporting.md` ("Terminal status report
+bodies") says how to write. The body is keyed to your creation:
 
 **Skill:**
 
 ```
-Fixed `<name>`:
+Fixed `<name>`. Committed on branch `<branch-name>`. Ready to merge.
 - Root cause: <one-sentence>
 - Change: <one-sentence>
 - Scenarios run: <list, all pass>
+- User will notice: <nothing | look and wording only | each change to what it does or stores, marked "asked for" or "not asked for">
+- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
+- Retention: <none, or each new limit on a store: which store, and the bound>
 - References registered: <none, or one path per line>
 - Outside footprint: <none, or one path per line with why it changed>
 - Undeclared couplings: <none, or each built-in suite select-tests missed, and the path it observes>
@@ -110,10 +117,13 @@ Fixed `<name>`:
 **App or service:**
 
 ```
-Fixed app or service `<name>`:
+Fixed app or service `<name>`. Committed on branch `<branch-name>`. Ready to merge.
 - Change: <one-sentence (root cause + fix)>
 - Routes affected: <list>
 - Scenarios / tests run: <list, all pass>
+- User will notice: <nothing | look and wording only | each change to what it does or stores, marked "asked for" or "not asked for">
+- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
+- Retention: <none, or each new limit on a store: which store, and the bound>
 - References registered: <none, or one path per line>
 - Outside footprint: <none, or one path per line with why it changed>
 - Undeclared couplings: <none, or each built-in suite select-tests missed, and the path it observes>
@@ -128,9 +138,6 @@ the task lists them; the lines about the pass as a whole (the scenarios and test
 run, `Outside footprint`, which the scope file judges against every creation at
 once, `Undeclared couplings`, `Flaky tests`) may instead come once, after the
 last block.
-
-Deliver it and stop. On approval, commit on your branch and emit a `name: done`
-terminal report.
 
 ## If you cannot fix it
 

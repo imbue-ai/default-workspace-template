@@ -7,18 +7,19 @@ metadata:
 
 # Crystallizing a creation into existence
 
-This is the **create** lead of the creation lifecycle. The user has signed off
-on a shape -- a process from the just-finished turn, a confirmed data sample,
-an app confirmed live -- and you put in the thorough, expensive pass that turns
-it into a hardened, committed, reviewed creation, in the background. You
-dispatch the build to a harden worker; your role is to package context, launch,
-proxy gates, merge, and go live.
+This is the **create** lead of the creation lifecycle. There is a shape to
+build on -- a process from the just-finished turn, real data fetched for the
+user's ask, an app confirmed live -- and you put in the thorough, expensive
+pass that turns it into a hardened, committed, reviewed creation, in the
+background. You dispatch the build to a harden worker; your role is to package
+context, launch, answer the worker, merge, go live, and say what changed.
 
 Standing instructions:
 
 - **Never crystallize without explicit user go-ahead**: a yes to Step 1, the
-  user's explicit invocation, or a confirmed handoff from `build-app` or
-  `fetch-process-show`.
+  user's explicit invocation, or a handoff from `build-app` or
+  `fetch-process-show`. It covers the finished result too: nobody approves
+  that again.
 - **Never crystallize a turn whose process would not repeat recognizably on a
   re-run.** Model-judgement steps within a stable process do NOT disqualify it.
 - **Never harden inline.** Hardening always runs in the background worker.
@@ -28,7 +29,7 @@ Standing instructions:
   its structure unless something is clearly wrong.
 - **You own the poll** from launch until the worker's terminal status, even
   when another skill invoked you and you moved on to other work: without it,
-  gate reports never reach the user and the worker deadlocks.
+  the worker's questions go unanswered and its finished work is never applied.
 - **After a compaction**, re-read the shared references below before you handle
   the worker's next report.
 
@@ -41,7 +42,7 @@ How you got here decides where you start:
 | on your own, after a turn | a **skill** reconstructed from the transcript (the common case) | Step 1 |
 | by the user ("crystallize this", `/crystallize-creation`) | the same | Step 2 |
 | by `build-app`, with `type=app` | an **app** `build-app` already built and the user confirmed live | Step 2 |
-| by `fetch-process-show`, with `type=skill` and a `source_artifacts_dir` of staged scripts and `sample.json` | a **skill** from a confirmed data sample | Step 2 |
+| by `fetch-process-show`, with `type=skill` and a `source_artifacts_dir` of staged scripts and `sample.json` | a **skill** from a fetched data sample | Step 2 |
 
 1. Confirm (skill, standalone only)
 2. Name the creation and open a tracking ticket
@@ -49,7 +50,7 @@ How you got here decides where you start:
 4. Launch the worker
 5. Background-poll for worker reports. *Ends the turn each time the poll is
    armed.*
-6. Go live, on `done`
+6. Go live and tell the user, on `done`
 
 Three shared references carry the detail, and each step names the section it
 needs:
@@ -69,8 +70,7 @@ The creation's type drives which **gates** the worker emits (Step 5) and the
 **Skip this when the user explicitly invoked crystallize** (typed
 `/crystallize-creation`, said "crystallize this / make a skill out of this" in
 the prior turn) **or when `build-app` or `fetch-process-show` invoked this
-skill** after the user approved a sample or a working app. In those cases go
-straight to Step 2.
+skill**. In those cases go straight to Step 2.
 
 Otherwise read `references/when-to-crystallize.md` if you have not, then
 decide by its guidelines whether the work qualifies. **Default to asking the
@@ -185,8 +185,8 @@ section say exactly what you ran there and what you have not.
 
 ## Success criteria
 - The creation is committed on your branch, tested, and passes the review gates.
-- For a reconstructed skill: the user approved the outline (Gate 1) and the
-  final creation (Gate 2), each via a delivered report.
+- For a reconstructed skill: the lead approved the outline, via a delivered
+  report.
 BODY_EOF
 } > data/.tasks/harden/crystallize-$NAME/task.md
 ```
@@ -235,10 +235,10 @@ decisions, the "do not interrupt more recent user work" rule, terminal
 statuses), and re-arm this poll after every gate and every milestone. For a
 crystallize pass:
 
-- Gates: **skill** → `outline-approval` (Gate 1) and `final-creation` (Gate 2,
-  approved only by the user's answer to it);
-  **app** → none, since the user confirmed the live app already (the worker
-  goes straight to `done`). A `question` gate can arrive at any point.
+- Gates: **skill** → `outline-approval`, which you answer yourself
+  (`lead-proxy.md` names the two cases that reach the user); **app** → none,
+  since the user confirmed the live app already. A `question` gate can arrive
+  at any point.
 - Milestones: any name, non-blocking → read
   `.agents/shared/references/lead-proxy/milestones.md` and merge provisionally
   as it says, after the checks before a merge (below). Provisional go-live is
@@ -260,7 +260,7 @@ directory exists on your branch (an earlier milestone brought it, or another
 chat made a skill of that name), run it like any other. The lease wait and
 never resolving a conflicted merge yourself hold for every merge.
 
-## Step 6: Go live
+## Step 6: Go live and tell the user
 
 A provisional milestone merge does not change this step: it runs only on `done`,
 and the `done` merge brings the remainder of the branch.
@@ -284,3 +284,6 @@ go live by the creation's type as it says, with what a new creation adds:
 - **app**: refresh its window so the user sees the merged build, then close
   the ticket.
 - **service**: restart its programs, then close the ticket.
+
+Then tell the user in one line what changed, as `lead-proxy.md` ("After the
+go-live: one line to the user") says.

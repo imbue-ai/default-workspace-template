@@ -143,9 +143,9 @@ to a harden lead:
 - **The names it asks for** are in "Names and paths" above: the worker, its
   branch and the reports dir.
 - **You own the poll for as long as the worker runs**, even if you reached
-  your skill from another one and moved on to other work: without it, gate
-  reports never reach the user and the worker deadlocks. Re-arm it after every
-  gate and every milestone. End your turn once it is armed, unless work that
+  your skill from another one and moved on to other work: without it, a
+  question the worker asks is never answered and its finished work is never
+  applied. Re-arm it after every gate and every milestone. End your turn once it is armed, unless work that
   is already yours remains: later steps of a skill that invoked yours
   (`fetch-process-show` goes on to build its surfaces), or something else the
   user asked for.

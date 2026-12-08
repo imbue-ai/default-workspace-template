@@ -68,9 +68,7 @@ still there. `lead-proxy.md` below is
    is:
    - A `gate` or `question` was never answered. Read `lead-proxy.md`
      ("Deciding: answer gate yourself vs. escalate") and handle it as it
-     says. A `final-creation` gate goes to the user, with a sentence saying
-     it comes from an earlier check of this creation that has been waiting on
-     them.
+     says.
    - A `done` was never merged: take the dispatching skill's own step for
      `done` now, to its end. In `update-creation` and `heal-creation` that is
      Step 4: its checks before merge ("Before merge: lease, freshness,

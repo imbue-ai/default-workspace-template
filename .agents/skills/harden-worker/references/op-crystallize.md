@@ -9,31 +9,33 @@ There are two shapes, selected by which creation you are crystallizing:
 
 | Creation | Shape | Gates |
 |---|---|---|
-| skill | **Reconstruct** -- does not yet exist on disk; build it from the lead's transcript and/or a handed-off sample | outline gate (Stage 2) + final gate (Stage 6) |
-| app | **Pre-existing, confirmed-live** -- already on disk; the user signed off on its shape live | none -- the live confirmation stands in for the final gate |
+| skill | **Reconstruct** -- does not yet exist on disk; build it from the lead's transcript and/or a handed-off sample | outline gate (Stage 2) |
+| app | **Pre-existing, confirmed-live** -- already on disk; the user signed off on its shape live | none |
 
-- **Reconstruct**: you build the creation from scratch, so both the
-  outline gate and the final gate apply.
+- **Reconstruct**: you build the creation from scratch, so the outline gate
+  applies.
 - **Pre-existing, confirmed-live**: nothing is reconstructed and there
   is no outline gate; harden it and report `done`.
+
+Neither shape asks anyone to approve the finished work: you commit it and
+report `done`.
 
 ## Contents
 
 - Valid report `name:` values
 - Stage 1: Reconstruct (reconstruct shape only)
-- Stage 2: Propose an outline, then Gate 1 (reconstruct shape only)
+- Stage 2: Propose an outline, then the outline gate (reconstruct shape only)
 - Stage 3: Build / harden the creation
 - Stage 4: Scenarios
 - Stage 5: Review gates
-- Stage 6: Final gate, then commit and hand off
+- Stage 6: Commit and hand off
 - If you need to give up
 
 ## Valid report `name:` values
 
-- Gates (reconstruct shape only): `outline-approval` (Stage 2),
-  `final-creation` (Stage 6).
-- Gate, either shape: `question`, mid-flight, whenever the answer is not in
-  your task file or the repo.
+- Gate (reconstruct shape only): `outline-approval` (Stage 2).
+- Gate, either shape: `question`, mid-flight, when
+  `.agents/shared/references/worker-reporting.md`'s rule for one applies.
 - Milestones: `type: milestone`, any slug you choose (see
   `.agents/shared/references/worker-reporting.md`); non-blocking -- you never
   stop your turn for one.
@@ -50,7 +52,7 @@ In the pre-existing/confirmed-live shape, emit no stage gates -- just
    then locate the work in the lead's transcript as it says.
 3. Research the relevant APIs, libraries, and existing utilities you will need.
    Prefer reusing existing functions over reimplementing.
-4. If anything is unclear, add your question to the list you surface at Gate 1.
+4. If anything is unclear, add your question to the list in your outline.
 
 If your task frontmatter sets `source_artifacts_dir`, the calling skill has
 pre-staged scripts and sample data at that path. Read those first so you reuse
@@ -58,10 +60,11 @@ working code instead of rebuilding from scratch. **You are not bound to the
 sample's data shape** -- crystallization is exactly the moment to reconsider how
 the task should be done, including improving the output shape, field names, or
 structure. When your planned output differs from the handed-off sample, call
-that out explicitly at the outline (Stage 2) and again at the final gate (Stage
-6): the lead may have surfaces built on the old shape that need reconciling.
+that out explicitly in the outline (Stage 2) and again in your `done` report
+(Stage 6): the lead may have surfaces built on the old shape that need
+reconciling.
 
-## Stage 2: Propose an outline, then Gate 1 (reconstruct shape only)
+## Stage 2: Propose an outline, then the outline gate (reconstruct shape only)
 
 The reconstruct shape applies only to skills, so the outline is a skill
 outline. Before you write it, read
@@ -72,9 +75,16 @@ step-by-step flow with each step tagged `[script]` / `[ai-script]` /
 hand-craft). Include any edge cases you foresaw but chose not to handle, and
 why.
 
+Your lead reads the outline and answers it. It takes it to the user only for a
+spend decision, so write it for the lead:
+
+- Say plainly, in its first lines, when it carries a cost or long-run estimate
+  the user will incur.
+- List your open questions, each with the answer you would pick.
+
 Write a `type: gate`, `name: outline-approval` report whose body is the outline
 plus an explicit "Approve this outline? (yes / no with notes)" prompt. Deliver
-it and stop. If the user asks for changes, iterate and emit a fresh
+it and stop. If the reply asks for changes, iterate and emit a fresh
 `outline-approval` report. Do not proceed without an explicit yes.
 
 ## Stage 3: Build / harden the creation
@@ -96,9 +106,9 @@ deliver it and go straight on. For an app, the first work after it is the phone
 and sharing checks (`type-app.md`, "Phone and sharing checks"), so the user
 gets the hardened core first; then Stage 4.
 
-**Reconstruct shape:** do not declare a milestone yet. The user has
-approved only an outline. As an example, a skill whose scenarios have never run is not
-worth putting in front of them; the milestone comes at the end of Stage 4.
+**Reconstruct shape:** do not declare a milestone yet. Only an outline has
+been approved. As an example, a skill whose scenarios have never run is not
+worth putting in front of the user; the milestone comes at the end of Stage 4.
 
 ## Stage 4: Scenarios
 
@@ -116,43 +126,51 @@ as it says. Name it for what is true at that commit; its
 `## Tested` section lists the scenarios you ran and their results, the
 validation, and what you have not run (the review gates are still ahead). The
 lead may merge that commit so the user can start using the skill while you run
-the review gates and prepare the final gate, so do not stop your turn: deliver
-it and go straight on to Stage 5. Declaring a further milestone later is at your
+the review gates, so do not stop your turn: deliver it and go straight on to
+Stage 5. Declaring a further milestone later is at your
 discretion.
 
 ## Stage 5: Review gates
 
-Ensure all review gates have been run per `harden-creation.md`, before the final gate
-report, so the user sees a single report that already reflects the verdicts.
+Ensure all review gates have been run per `harden-creation.md`, before your
+`done` report, so it already reflects the verdicts.
 
-## Stage 6: Final gate, then commit and hand off
+## Stage 6: Commit and hand off
 
-In the **reconstruct shape** (skill), write a `type: gate`, `name: final-creation`
-report with this body plus an "Approve and save? (yes / no with notes)" prompt:
+Once tests and gates pass, commit on your branch and emit a `name: done`
+terminal report. There is no approval to wait for: the lead applies your work
+and tells the user what changed from the `User will notice:`, `Decisions
+made:` and `Retention:` lines, which
+`.agents/shared/references/worker-reporting.md` ("Terminal status report
+bodies") says how to write. The footprint lines come from the scope file
+(`harden-creation.md`).
+
+In the **reconstruct shape** (skill), the body is:
 
 ```
-<Built | Created> `<name>`:
+<Built | Created> `<name>`. Committed on branch `<branch-name>`. Ready to merge.
 - SKILL.md: <one-line summary, or "unchanged">
 - Scripts: <one-line summary per script, or "none -- pure prose skill">
 - Scenarios run: <list, with pass/fail>
 - Shape changes from the sample: <none, or the output-schema / field / CLI /
   exit-code deltas a consumer or surface would need to adapt to>
+- User will notice: <nothing | look and wording only | each change to what it does or stores, marked "asked for" or "not asked for">
+- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
+- Retention: <none, or each new limit on a store: which store, and the bound>
 - References registered: <none, or one path per line>
 - Outside footprint: <none, or one path per line with why it changed>
 - Undeclared couplings: <none, or each built-in suite select-tests missed, and the path it observes>
 - Flaky tests: <none, or each test that failed in the gate and passed when rerun alone>
 ```
 
-Deliver it and stop. On approval, commit on your branch and emit a `name: done`
-terminal report.
-
-In the **pre-existing/confirmed-live shape**, skip the final gate: commit and
-emit `name: done` once tests and gates pass. The user already confirmed the
-shape live, and the lead reveals/refreshes after merge. The `done` body carries
-the two footprint lines from `harden-creation.md`:
+In the **pre-existing/confirmed-live shape**, the user already confirmed the
+shape live, and the lead reveals/refreshes after merge. The body is:
 
 ```
 Committed on branch `<branch-name>`. Ready to merge.
+- User will notice: <nothing | look and wording only | each change to what it does or stores, marked "asked for" or "not asked for">
+- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
+- Retention: <none, or each new limit on a store: which store, and the bound>
 - References registered: <none, or one path per line>
 - Outside footprint: <none, or one path per line with why it changed>
 - Undeclared couplings: <none, or each built-in suite select-tests missed, and the path it observes>

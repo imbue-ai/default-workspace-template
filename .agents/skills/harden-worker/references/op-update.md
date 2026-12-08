@@ -12,12 +12,15 @@ already committed:
 - **Committed** -- the lead and the user discussed the change live and it is
   already committed on the branch (you branched off it, so it is present in your
   worktree). The design was approved organically in chat, so **skip the design
-  gate**; read the committed change as ground truth, verify it, and present the
-  final gate.
+  gate**; read the committed change as ground truth, verify it, and report
+  `done`.
 - **Emergent** -- a skill ran but additional *repeatable* work had to be done by
   hand, with no design conversation. **Run the design gate first**: reconstruct
   the incident from the lead's transcript, propose a design, and get it approved
   before implementing.
+
+Neither path asks anyone to approve the finished work: you commit it and
+report `done`.
 
 Read the toggle from the task file's `## Change origin` marker (`ORIGIN:
 committed` or `ORIGIN: emergent`). The marker is required -- fail loudly if
@@ -35,9 +38,9 @@ absent or unrecognized.
 
 ## Valid report `name:` values
 
-- Gates: `outline-approval` (emergent only -- the design gate), `final-creation`
-  (both), and `question` mid-flight in every shape, whenever the answer is not
-  in your task file or the repo.
+- Gates: `outline-approval` (emergent only -- the design gate), and `question`
+  mid-flight in every shape, when
+  `.agents/shared/references/worker-reporting.md`'s rule for one applies.
 - Terminal statuses: `done`, `stuck`, `no-update-needed`.
 
 ## Critical-app handoff
@@ -92,7 +95,7 @@ and service task.
    as it says.
 3. Read the creation's current state on disk per your creation reference.
 
-### Stage 2: Design and Gate 1
+### Stage 2: Design and the design gate
 
 For a **skill** creation, first read
 `.agents/skills/harden-worker/references/update-vs-create-new.md` and decide
@@ -104,10 +107,19 @@ Propose one outline covering every creation in the pass. For a **skill**, read
 `.agents/skills/harden-worker/references/skill-outline-fields.md`, which
 defines the outline contents, before you write it; add the update decision
 (update-in-place vs. new sibling). For an **app** (or a service), the
-outline is the decision, what changes, and the routes/scenarios affected. Write a
-`type: gate`, `name: outline-approval` report with the outline plus "Approve this
-outline? (yes / no with notes)". Deliver it and stop. Wait for an explicit yes
-before coding.
+outline is the decision, what changes, and the routes/scenarios affected.
+
+Your lead reads the outline and answers it, so write it for the lead:
+
+- Say, in a line of its own, whether the design changes what the user sees or
+  what the creation does. That line decides whether the lead takes the design
+  to the user, so judge it from the user's side.
+- Say plainly when it carries a cost or long-run estimate the user will incur.
+- List your open questions, each with the answer you would pick.
+
+Write a `type: gate`, `name: outline-approval` report with the outline plus
+"Approve this outline? (yes / no with notes)". Deliver it and stop. Wait for an
+explicit yes before coding.
 
 ### Stage 3: Implement
 
@@ -134,8 +146,10 @@ Cross-check the committed change against the stated design rationale: does the
 diff implement what the rationale describes (fidelity)? Does the edited creation
 stay coherent -- no orphaned references, broken links, or cross-reference drift
 (consistency)? If the rationale claims backward compatibility, do existing
-callers still work? Do not redesign; note any divergence as a final-gate finding
-for the user to adjudicate.
+callers still work? Do not redesign. Where the diff and the rationale diverge,
+decide which stands and name it on your `done` report's `Decisions made:` line,
+or raise a `question` when `.agents/shared/references/worker-reporting.md`'s
+rule for one applies.
 
 ## Both paths
 
@@ -156,23 +170,29 @@ store slips in, since the harden attention is otherwise on the changed path.
 
 ### Review gates
 
-Ensure all review gates have been run per `harden-creation.md`, before the final gate
-report, so the user sees a single report that already reflects the verdicts.
+Ensure all review gates have been run per `harden-creation.md`, before your
+`done` report, so it already reflects the verdicts.
 
-### Final gate, then hand off
+### Commit and hand off
 
-Write a `type: gate`, `name: final-creation` report plus "Approve and save? (yes
-/ no with notes)", with the body keyed to your creation:
+Commit on your branch and emit a `name: done` terminal report. There is no
+approval to wait for: the lead applies the change and tells the user what is
+different from the `User will notice:`, `Decisions made:` and `Retention:`
+lines, which `.agents/shared/references/worker-reporting.md` ("Terminal status
+report bodies") says how to write. The body is keyed to your creation:
 
 **Skill:**
 
 ```
-<Updated | Created> `<name>`:
+<Updated | Created> `<name>`. Committed on branch `<branch-name>`. Ready to merge.
 - SKILL.md: <one-line summary, or "unchanged">
 - Scripts: <one-line summary per script, or "none -- pure prose skill">
 - Scenarios run: <list, with pass/fail>
 - Shape changes: <none, or the output-schema / field / CLI / exit-code deltas a
   consumer or surface would need to adapt to>
+- User will notice: <nothing | look and wording only | each change to what it does or stores, marked "asked for" or "not asked for">
+- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
+- Retention: <none, or each new limit on a store: which store, and the bound>
 - References registered: <none, or one path per line>
 - Outside footprint: <none, or one path per line with why it changed>
 - Undeclared couplings: <none, or each built-in suite select-tests missed, and the path it observes>
@@ -182,10 +202,13 @@ Write a `type: gate`, `name: final-creation` report plus "Approve and save? (yes
 **App or service:**
 
 ```
-Updated app or service `<name>`:
+Updated app or service `<name>`. Committed on branch `<branch-name>`. Ready to merge.
 - Change: <one-sentence>
 - Routes affected: <list>
 - Scenarios / tests run: <list, all pass>
+- User will notice: <nothing | look and wording only | each change to what it does or stores, marked "asked for" or "not asked for">
+- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
+- Retention: <none, or each new limit on a store: which store, and the bound>
 - References registered: <none, or one path per line>
 - Outside footprint: <none, or one path per line with why it changed>
 - Undeclared couplings: <none, or each built-in suite select-tests missed, and the path it observes>
@@ -201,9 +224,9 @@ run, `Outside footprint`, which the scope file judges against every creation at
 once, `Undeclared couplings`, `Flaky tests`) may instead come once, after the
 last block.
 
-Deliver it and stop. On approval, emit a `name: done` terminal report. In the
-committed path a clean verification may produce no new worker commits -- that is
-fine; the merge still brings the live commit forward.
+In the committed path a clean verification may produce no new worker commits
+-- that is fine; say "Verified on branch" in place of "Committed on branch",
+and the merge still brings the live commit forward.
 
 ## If no change is needed
 

@@ -107,10 +107,20 @@ name: <skill-specific marker>
 
 Whatever `name:` values your worker SKILL.md and operation reference list,
 `question` (`type: gate`) is always available in addition to them: any worker
-may stop mid-flight and ask its lead, on every operation. Use it when the
-answer is not in your task file or the repo. Your lead answers what it can
-itself; a lead that is itself a worker re-raises the question to its own lead
-and forwards the answer back down.
+may stop mid-flight and ask its lead, on every operation. Use it for what you
+cannot go on without and cannot find in your task file or the repo.
+
+A choice between options is rarely that. Pick the option you would recommend,
+carry on, and name the choice and the alternative on your `done` report's
+`Decisions made:` line, so it can be changed afterwards. Ask about a choice
+only when:
+
+- choosing wrong cannot be put back later (data lost, something sent, money
+  spent); or
+- you cannot name an option you would recommend.
+
+Your lead answers what it can itself; a lead that is itself a worker re-raises
+the question to its own lead and forwards the answer back down.
 
 ## Milestone reports (non-blocking)
 
@@ -218,11 +228,30 @@ shapes are shared:
 
 ```
 Committed on branch `<branch-name>`. Ready to merge.
+- User will notice: <nothing | look and wording only | each change to what it does or stores, one per line, marked "asked for" or "not asked for">
+- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
+- Retention: <none, or each new limit on a store: which store, and the bound>
 ```
 
 For verify-only flows (no new worker commits), substitute "Verified on branch
 `<branch-name>`. Ready to merge." and optionally add: "No follow-up commits
 needed; the substantive change is already on the branch from the live commit."
+
+Nobody approves your work before it is applied, so the three lines are how the
+user learns what changed. Write them for someone who has not seen the work:
+
+- `User will notice:` is judged from the user's side of the creation. Tests,
+  restructuring and sturdier failure handling are `nothing`. A behaviour or
+  storage change is "not asked for" unless the user's own request called for
+  it.
+- `Decisions made:` lists the choices this file's rule for a `question` had
+  you make yourself.
+- `Retention:` names every limit you added on how much or how long a store
+  keeps. Your lead checks it against what the store holds now before it
+  applies your work.
+
+A flow whose guide gives `done` a body of its own adds these lines only when
+that guide says so.
 
 ### `name: stuck`
 
