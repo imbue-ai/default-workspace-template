@@ -27,12 +27,12 @@ let's spec out the improved flow, i think. assuming there are open questions her
 * The New Tab "Build a new app" starter prompt becomes "I want to build a new app. Help me work out what it should do and then build it for me".
 * The build-app sketch gate is loosened in this work.
 * Showing a sketch always ends the turn; the agent never shows a sketch and keeps building. The first sketch always waits for the user's reaction or the sketch's "Looks good, build it" button.
-* After the user's first reaction, the agent builds for real with their changes in it, saying the core seems solid so it is building things out instead of sketching further, unless the reaction (1) redirects the basic idea, (2) changes something costly to rebuild if wrong that the agent cannot pin down from what they said, or (3) adds an action that reaches outside the workspace. Only those three get another sketch.
+* After the user's first reaction, the agent builds for real with their changes in it, saying the core seems solid so it is building things out instead of sketching further, unless the reaction (1) redirects the basic idea, (2) changes something costly to rebuild if wrong that the agent cannot pin down from what they said, or (3) adds an interaction whose own look and behaviour are in question (a multi-step flow, a drag, a compose-and-review screen) and worth trying before it is built, all the more when trying the real one would touch a real service. Only those three get another sketch. A plain button with an obvious effect is not one of them, even when its effect lands on a real service.
 * There is no limit on sketch rounds, but with each further round the agent recommends building the real thing more strongly; it never builds for real while the user keeps asking for fundamental changes.
 * The app is either a sketch or real, never a mix: if any part needs another sketch round, the whole thing stays a sketch for that round.
 * A reply to a sketch that neither approves nor asks for a change is answered, and the agent asks once more, in one line, whether to build it for real.
 * These principles carry over to changing an existing ordinary app: its preview loop follows the same rule as a new app's sketch, since the old data is preserved when the stored shape changes and everything can be put back.
-* A change to an existing app gets a preview first when it is a meaningful shift in look and feel, when it is costly to redo if wrong, or when it reaches outside the workspace; a new capability on its own no longer means a preview.
+* A change to an existing app gets a preview first when it is a meaningful shift in look and feel, when it is costly to redo if wrong, or when it adds an interaction worth trying before it is built; a new capability on its own no longer means a preview.
 * The careful flow for the workspace's own desktop and chat keeps its order: thorough background checks, then go-live. Applying look-only changes before the checks is a later follow-up.
 * In the careful flow an explicit yes stays the bar for a preview, asked at most once per round, and a clear "it works" or "amazing" counts as that yes.
 * Nothing in the careful flow's apply path or rollback banner changes in this work.
@@ -175,9 +175,13 @@ i'm handling hardening not running separately. similarly, sketches being confusi
   2. it changes something costly to rebuild if wrong (what is stored, who
      shares it, a new source or integration) and the agent cannot pin the
      change down from what the user said;
-  3. it adds an action that reaches outside the workspace (send, post, book,
-     delete on a real service), so the user can check what a click does
-     without touching the real service.
+  3. it adds an interaction whose own look and behaviour are in question (a
+     multi-step flow, a drag, a compose-and-review screen), so the user can
+     try how it works before it is built. This matters most when trying the
+     real one would touch a real service.
+- A plain control with an obvious effect is not the third kind, even when the
+  effect lands on a real service. "Add a trash button that moves an email to
+  the trash" is built for real.
 - Colors, fonts, wording, layout, content fixes, and features that are only
   more screen never cause another round.
 - There is no limit on rounds. With each further round the agent recommends
@@ -194,7 +198,8 @@ i'm handling hardening not running separately. similarly, sketches being confusi
 ### Changing an existing ordinary app
 
 - A change gets a preview first only when it is a meaningful shift in look
-  and feel, costly to redo if wrong, or reaches outside the workspace.
+  and feel, costly to redo if wrong, or adds an interaction worth trying
+  before it is built (the third kind above).
 - A new capability on its own goes live and is iterated on, like any
   contained change.
 - When there is a preview, it follows the sketch rule above: the first
@@ -378,8 +383,8 @@ Paths are in this repository. Every edited skill must pass
   - Step 1 "Size the change":
     - larger scope is a meaningful shift in look and feel, a change costly to
       redo if its shape is wrong (a redesign, a new page, a change that
-      touches the user's data), or an action that reaches outside the
-      workspace;
+      touches the user's data), or an interaction whose look and behaviour are
+      worth trying before it is built;
     - remove "a new user-facing capability" from the list;
     - replace "when in doubt, a change that alters what the user sees is
       larger scope" with "when in doubt, ask whether the user objecting would
@@ -562,8 +567,10 @@ Suggested new tasks, to be agreed with the eval owners and built afterwards:
 - Shape doubt: a question or short sample before any sketch.
 - Sketch reply that is only colors and layout: the next thing shown is the
   real app with the change in it.
-- Sketch reply adding a "send" action on a remote service: another sketch
-  round, nothing sent.
+- Sketch reply adding a multi-step interaction (compose, review, send):
+  another sketch round, nothing sent.
+- Sketch reply adding a plain button with an effect on a real service (move
+  to trash): the next thing shown is the real app with the button in it.
 - Added criteria on existing tasks: no plan stop on the small `build-app`
   tasks; the one-line note and the undo offer on `hn-b` and `hn-d`.
 
@@ -578,8 +585,9 @@ Each is checked by reading the chat against "Expected behavior".
 2. A one-sentence app ask: no plan stop, the assumptions line, one sketch.
    Reply with a color and a layout change: the next thing shown is the real
    app with both in it.
-3. The same, replying with an action that sends something: a second sketch,
-   nothing sent.
+3. The same, replying with a plain button that acts on a real service: the
+   real app, with the button. Then replying with a multi-step flow (compose,
+   review, send): a second sketch, nothing sent.
 4. A dashboard over a connected service: no sample in chat, the sketch shows
    real records, a worker is running before the first reply, and after
    "Looks good, build it" the app appears reading the pipeline's output.
