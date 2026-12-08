@@ -755,6 +755,7 @@ describe("MessageInput on the first-run chat's opening", () => {
     mocks.isFirstRun = true;
     mocks.openingSet = LABELS.map((label) => ({ label }));
     mocks.hasUserMessage = false;
+    mocks.accountsLoaded = true;
     resetFirstRunOpeningForTests();
     localStorage.clear();
   });
@@ -804,6 +805,10 @@ describe("MessageInput on the first-run chat's opening", () => {
     expect(placeholder()).toBe("Type a message...");
     mocks.isFirstRunProviderStepPending = false;
 
+    mocks.accountsLoaded = false;
+    expect(placeholder()).toBe("Type a message...");
+    mocks.accountsLoaded = true;
+
     mocks.hasUserMessage = true;
     expect(placeholder()).toBe("Type a message...");
     mocks.hasUserMessage = false;
@@ -840,6 +845,18 @@ describe("MessageInput on the first-run chat's opening", () => {
 
     press(component, "ArrowUp");
     expect(press(component, "h")).toBe(false);
+    expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
+  });
+
+  it("lets go when the composer loses focus, and when its draft changes without a key", () => {
+    const component = MessageInput();
+
+    press(component, "ArrowUp");
+    (findByTag(render(component), "textarea")?.attrs?.onblur as () => void)();
+    expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
+
+    press(component, "ArrowUp");
+    typeDraft(component, "Pasted from the menu");
     expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
   });
 
