@@ -3,6 +3,7 @@ import pytest
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.harnesses.activity import HarnessActivityTracker
 from imbue.chat.harnesses.grok.activity import GrokActivityTracker
+from imbue.chat.harnesses.grok.testing import observation_record
 from imbue.chat.harnesses.grok.testing import parse_records
 from imbue.chat.harnesses.grok.testing import read_fixture_records
 from imbue.chat.harnesses.grok.testing import step_record
@@ -76,6 +77,25 @@ def test_a_call_with_no_result_yet_is_never_a_turn_cut_off() -> None:
     tracker.observe(parse_records(read_fixture_records("slow_tool_running")))
 
     assert tracker.is_tail_mid_turn(process_started_at=None) is False
+
+
+def test_a_finished_call_stays_finished_when_its_text_lands_after_its_result() -> None:
+    """The step carrying a quick tool's text, which names the call, can come after the call's result."""
+    tracker = GrokActivityTracker.build()
+    tracker.observe(
+        parse_records(
+            [
+                step_record("line-0-user", "user", "run a quick tool"),
+                step_record("line-1-agent", "agent", tool_calls=[tool_call("call-1", "Shell", {"command": "true"})]),
+                observation_record(
+                    "result-1", "call-1", "Shell", '{"output":"","exitCode":0}', extra={"exit_code": 0}
+                ),
+                step_record("line-2-agent", "agent", "Running it now.", extra={"tool_call_ids": ["call-1"]}),
+            ]
+        )
+    )
+
+    assert _derive_mid_turn(tracker) == ActivityState.THINKING
 
 
 def test_a_call_a_guard_refused_stops_reading_as_running_once_its_missing_result_lands() -> None:
