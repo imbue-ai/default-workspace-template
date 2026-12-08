@@ -34,9 +34,9 @@ export interface DiskViewAttrs {
 }
 
 const TABLE_CLASS = "w-full border-collapse type-body tabular-nums";
-const CELL_CLASS = "border-b border-subtle py-1.5 text-left align-top";
+const CELL_CLASS = "border-b border-border-subtle py-1.5 text-left align-top";
 const NUM_CLASS = "w-[72px] text-right whitespace-nowrap max-[480px]:w-14";
-const ITEM_CLASS = "pl-4 text-content-secondary";
+const ITEM_CLASS = "pl-4 text-content-subtle";
 
 const SCAN_BUTTON_LABELS: Partial<Record<DiskScan["state"], string>> = {
   scanning: "Measuring…",
@@ -71,7 +71,7 @@ function scanTable(scan: DiskScan): m.Vnode {
         m("tr", { key: `row:${row.id}`, "data-group": row.id }, [
           m("td", { class: `${CELL_CLASS} font-medium text-content` }, [
             m("i", {
-              class: `mr-2 inline-block size-2 rounded-xs ${DISK_SHADES[row.id] ?? DISK_SHADE_FALLBACK}`,
+              class: `mr-2 inline-block size-2 rounded-sm ${DISK_SHADES[row.id] ?? DISK_SHADE_FALLBACK}`,
               "aria-hidden": "true",
             }),
             tagged(row.label, row.hint),
@@ -81,7 +81,7 @@ function scanTable(scan: DiskScan): m.Vnode {
         ...row.items.map((item, index) =>
           m("tr", { key: `item:${row.id}:${index}:${item.name}`, "data-item": item.name }, [
             m("td", { class: `${CELL_CLASS} ${ITEM_CLASS}` }, tagged(item.name, item.hint)),
-            m("td", { class: `${CELL_CLASS} ${NUM_CLASS} text-content-secondary` }, size(item.bytes)),
+            m("td", { class: `${CELL_CLASS} ${NUM_CLASS} text-content-subtle` }, size(item.bytes)),
           ]),
         ),
       ]),
@@ -97,7 +97,7 @@ function backupSummary(disk: DiskResponse): m.Children {
     m("span", { class: "type-body text-content" }, [m("b", { class: "font-bold" }, head), ` ${sub}`]),
     backups.state === "not_configured"
       ? null
-      : m("p", { class: "col-start-2 type-body text-content-secondary" }, backupSchedule(backups)),
+      : m("p", { class: "col-start-2 type-body text-content-subtle" }, backupSchedule(backups)),
     m(
       "a",
       {
@@ -136,7 +136,7 @@ export const DiskView: m.Component<DiskViewAttrs> = {
       section({}, [
         sectionHeading("What's using the disk"),
         m("div", { class: "mb-3 flex items-center justify-between gap-3" }, [
-          m("p", { class: "scan-note type-body text-content-secondary" }, scanNote(scan)),
+          m("p", { class: "scan-note type-body text-content-subtle" }, scanNote(scan)),
           m(
             Button,
             {

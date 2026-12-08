@@ -37,7 +37,7 @@ export const ViewingChip: m.Component<ViewingChipAttrs> = {
         "data-viewing-desktop": desktop.id,
         class:
           "tray-viewing -mr-2 flex items-center gap-2 self-stretch rounded-tl-xl pr-(--desk-viewing-outline) " +
-          "pb-(--desk-viewing-outline) pl-3 text-primary-content",
+          "pb-(--desk-viewing-outline) pl-3 text-content-on-primary",
         style: { backgroundColor: color },
       },
       [

@@ -215,9 +215,9 @@ export interface SecretCardHandlers {
 const CARD_CLASS = cardClass({ extra: "secret-request max-w-[560px] px-3.5 py-3" });
 
 const VERDICT_COLOR: Record<SecretResolution, string> = {
-  stored: "text-success-surface",
-  declined: "text-content-secondary",
-  superseded: "text-content-faint",
+  stored: "text-content-success",
+  declined: "text-content-subtle",
+  superseded: "text-content-subtlest",
 };
 
 function verdictLabel(resolution: SecretResolution): string {
@@ -227,8 +227,8 @@ function verdictLabel(resolution: SecretResolution): string {
 }
 
 function renderEyebrow(): m.Vnode {
-  return m("div", { class: "secret-request-eyebrow flex items-center gap-1.5 type-caption text-content-secondary" }, [
-    m.trust(icon("key", { size: 14, className: "secret-request-icon shrink-0" })),
+  return m("div", { class: "secret-request-eyebrow flex items-center gap-1.5 type-caption text-content-subtle" }, [
+    m.trust(icon("key", { size: 16, className: "secret-request-icon shrink-0" })),
     m("span", "Secret request"),
   ]);
 }
@@ -244,7 +244,7 @@ function renderVerdict(resolution: SecretResolution): m.Vnode {
         VERDICT_COLOR[resolution],
     },
     [
-      m.trust(icon(name, { size: 14, className: "secret-request-verdict-icon shrink-0" })),
+      m.trust(icon(name, { size: 16, className: "secret-request-verdict-icon shrink-0" })),
       m("span", verdictLabel(resolution)),
     ],
   );
@@ -260,7 +260,7 @@ function renderInputs(details: SecretRequestDetails, state: SecretCardState, han
     { class: "secret-request-inputs mt-2.5 flex flex-col gap-2" },
     details.variables.map((variable) => {
       const isRevealed = state.isRevealedByVariable[variable] ?? false;
-      return m("label", { class: "flex flex-col gap-1 type-caption text-content-secondary" }, [
+      return m("label", { class: "flex flex-col gap-1 type-caption text-content-subtle" }, [
         m("span", { class: "secret-request-variable type-literal" }, variable),
         m("div", { class: "flex items-center gap-1.5" }, [
           m("input", {
@@ -346,7 +346,7 @@ export function renderSecretCard(
         ),
         renderVerdict(resolution),
       ]),
-      note ? m("div", { class: "secret-request-note mt-1.5 type-caption text-content-secondary" }, note) : null,
+      note ? m("div", { class: "secret-request-note mt-1.5 type-caption text-content-subtle" }, note) : null,
     ]);
   }
 
@@ -355,7 +355,7 @@ export function renderSecretCard(
       renderEyebrow(),
       m(
         "div",
-        { class: "secret-request-status mt-2 type-body text-content-secondary" },
+        { class: "secret-request-status mt-2 type-body text-content-subtle" },
         hasResult
           ? "Couldn't read this request. Ask the agent to request it again."
           : "Waiting for the request to register…",
@@ -370,24 +370,24 @@ export function renderSecretCard(
     m("div", { class: "secret-request-body mt-2.5 flex flex-col gap-1" }, [
       renderTitle(details),
       details.rationale
-        ? m("div", { class: "secret-request-reason type-caption text-content-secondary" }, details.rationale)
+        ? m("div", { class: "secret-request-reason type-caption text-content-subtle" }, details.rationale)
         : null,
       details.overwrites.length > 0
         ? m(
             "div",
-            { class: "secret-request-overwrites type-caption text-warning-surface" },
+            { class: "secret-request-overwrites type-caption text-content-warning" },
             `Replaces the existing ${details.overwrites.join(", ")}.`,
           )
         : null,
       m(
         "div",
-        { class: "secret-request-privacy type-caption text-content-faint" },
+        { class: "secret-request-privacy type-caption text-content-subtlest" },
         "Stored on this workspace's disk for its programs to use; the agent never sees the values.",
       ),
     ]),
     state.isDeclining ? renderDeclineForm(state, handlers) : renderInputs(details, state, handlers),
     state.error
-      ? m("div", { class: "secret-request-error mt-2 type-caption text-danger-surface" }, state.error)
+      ? m("div", { class: "secret-request-error mt-2 type-caption text-content-danger" }, state.error)
       : null,
     state.isDeclining
       ? null

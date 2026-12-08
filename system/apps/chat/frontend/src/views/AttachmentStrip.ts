@@ -56,8 +56,8 @@ export function AttachmentStrip(): m.Component<AttachmentStripAttrs> {
           type: "button",
           class:
             `message-input-attachments-${side} absolute top-2 z-2 inline-flex size-6 cursor-pointer items-center ` +
-            "justify-center rounded-sm border border-transparent text-content-secondary focus-ring-gap " +
-            "transition-[color,background-color,border-color,box-shadow] duration-base ease-out hover:border-default " +
+            "justify-center rounded-sm border border-transparent text-content-subtle focus-ring-gap " +
+            "transition-[color,background-color,border-color,box-shadow] duration-base ease-out hover:border-border " +
             "hover:bg-surface-raised hover:text-content hover:shadow-raised active:bg-neutral-pressed " +
             (isLeft ? "-left-2.5" : "-right-2.5"),
           "aria-label": isLeft ? "Scroll attachments left" : "Scroll attachments right",

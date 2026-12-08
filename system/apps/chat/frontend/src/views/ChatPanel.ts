@@ -111,10 +111,10 @@ const READY_STATUS = "Your chat is ready.";
 const HISTORY_MISSING_NOTICE =
   "Some of this chat's messages are no longer available. Ask an agent in another chat to restore them.";
 const EMPTY_CONVERSATION_STATUS_CLASS =
-  "message-list-status pointer-events-none absolute inset-x-0 top-1/3 text-center type-body text-content-secondary";
+  "message-list-status pointer-events-none absolute inset-x-0 top-1/3 text-center type-body text-content-subtle";
 
 const TERMINAL_OUTPUT_CLASS =
-  "type-body type-literal bg-inverse-surface text-inverse-content p-4 rounded-md overflow-auto w-full max-h-96";
+  "type-body type-literal bg-surface-inverse text-content-inverse p-4 rounded-md overflow-auto w-full max-h-96";
 
 function getChatTerminalUrl(chatId: string): string {
   // The ttyd dispatch script is invoked as `bash -c "$SCRIPT" <args...>` where
@@ -586,7 +586,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
         ...renderFailedCreateHeldSends(chatId),
         m("p", { class: "type-heading text-content" }, "This chat could not be started"),
         m("pre", { class: `${TERMINAL_OUTPUT_CLASS} whitespace-pre-wrap` }, provisional.error ?? "mngr create failed"),
-        launchError !== null ? m("p", { class: "text-danger-surface type-body" }, launchError) : null,
+        launchError !== null ? m("p", { class: "text-content-danger type-body" }, launchError) : null,
         provisional.account_id !== ""
           ? m(
               Button,
@@ -760,17 +760,13 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
       fetchScreenCapture(chatId);
       return m("div", { class: "message-list-not-found flex flex-col items-center justify-center h-full gap-4 p-8" }, [
         m("p", { class: "type-heading text-content" }, "No conversation data"),
-        m(
-          "p",
-          { class: "text-content-secondary" },
-          "This agent has no Claude session. It may have crashed on startup.",
-        ),
+        m("p", { class: "text-content-subtle" }, "This agent has no Claude session. It may have crashed on startup."),
         screenLoading
-          ? m("p", { class: "text-content-secondary" }, "Loading terminal output...")
+          ? m("p", { class: "text-content-subtle" }, "Loading terminal output...")
           : screenContent
             ? m("pre", { class: `${TERMINAL_OUTPUT_CLASS} whitespace-pre` }, screenContent)
             : screenError
-              ? m("p", { class: "text-content-secondary type-body" }, `Could not capture terminal: ${screenError}`)
+              ? m("p", { class: "text-content-subtle type-body" }, `Could not capture terminal: ${screenError}`)
               : null,
       ]);
     }
@@ -802,7 +798,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
 
     if (hasNothingToShow && load.error !== null) {
       return m("div", { class: "message-list-error flex flex-col items-center justify-center h-full gap-3" }, [
-        m("p", { class: "text-danger-surface" }, `Error: ${load.error}`),
+        m("p", { class: "text-content-danger" }, `Error: ${load.error}`),
         m(Button, { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) }, "Refresh"),
       ]);
     }
@@ -816,29 +812,21 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     const failedReloadNotice =
       load.error === null
         ? null
-        : m(
-            "div",
-            { class: "message-list-stale-notice flex items-center gap-3 border-b border-default px-3 py-1.5" },
-            [
-              m(
-                "span",
-                { class: "type-body text-danger-surface" },
-                `Couldn't refresh this conversation: ${load.error}`,
-              ),
-              m(
-                Button,
-                { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) },
-                "Refresh",
-              ),
-            ],
-          );
+        : m("div", { class: "message-list-stale-notice flex items-center gap-3 border-b border-border px-3 py-1.5" }, [
+            m("span", { class: "type-body text-content-danger" }, `Couldn't refresh this conversation: ${load.error}`),
+            m(
+              Button,
+              { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) },
+              "Refresh",
+            ),
+          ]);
 
     const historyMissingNotice = isHistoryMissing(chatId)
       ? m(
           "div",
           {
             class:
-              "message-list-history-missing sticky top-0 z-(--layer-floating) border-b border-default bg-surface-page px-3 py-1.5 type-body text-content-secondary",
+              "message-list-history-missing sticky top-0 z-(--layer-floating) border-b border-border bg-surface px-3 py-1.5 type-body text-content-subtle",
           },
           HISTORY_MISSING_NOTICE,
         )
@@ -1019,14 +1007,14 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                   // included; a modal opened later still stacks over it.
                   class:
                     "chat-drop-overlay absolute inset-0 z-overlay m-2 flex items-center justify-center rounded-md " +
-                    "border-2 border-dashed border-selected bg-fill-selected pointer-events-none",
+                    "border-2 border-dashed border-border-selected bg-surface-selected pointer-events-none",
                 },
                 m(
                   "div",
                   {
                     class:
-                      "chat-drop-overlay-label rounded-full border border-selected bg-surface-raised px-4 py-2.5 " +
-                      "type-label text-primary-surface shadow-overlay",
+                      "chat-drop-overlay-label rounded-full border border-border-selected bg-surface-raised px-4 py-2.5 " +
+                      "type-label text-surface-primary-bold shadow-overlay",
                   },
                   "Drop files to attach",
                 ),
@@ -1053,7 +1041,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                     // transcript too. No padding at its end: what the transcript ends on brings its own margin,
                     // which is all that stands between it and the footer's line or the first pill.
                     class:
-                      "app-content transcript-scroll flex flex-1 flex-col overflow-y-auto bg-surface-page *:shrink-0 " +
+                      "app-content transcript-scroll flex flex-1 flex-col overflow-y-auto bg-surface *:shrink-0 " +
                       (isCompact ? "px-4 pt-4" : "px-6 pt-6"),
                     // Focusable so native keyboard scrolling (PageUp/Down, Home/End)
                     // works; the engine's listeners classify the input source.
@@ -1089,13 +1077,13 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                         class:
                           "message-list-window-loading absolute inset-0 flex items-center justify-center p-6 pointer-events-none",
                       },
-                      m("p", { class: "text-content-secondary" }, "Loading messages..."),
+                      m("p", { class: "text-content-subtle" }, "Loading messages..."),
                     )
                   : null,
               ]),
               // Present for every chat, a create in flight included: a message typed while the
               // chat is being created is held and delivered when it lands.
-              m("footer", { class: `app-footer shrink-0 bg-surface-page ${isCompact ? "px-4" : "px-6"}` }, [
+              m("footer", { class: `app-footer shrink-0 bg-surface ${isCompact ? "px-4" : "px-6"}` }, [
                 m(EmptySlot, { name: "conversation-before-input" }),
                 // The switch dialog a provider choice opens (spec 5.1), and why a switch
                 // failed, with a retry on any account (spec 5.10).
@@ -1127,7 +1115,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
           // on the composer and sits evenly in its own band.
           m(
             "div",
-            { class: `chat-under-bar shrink-0 bg-surface-page pb-2 ${isCompact ? "px-4" : "px-6"}` },
+            { class: `chat-under-bar shrink-0 bg-surface pb-2 ${isCompact ? "px-4" : "px-6"}` },
             m(
               "div",
               {

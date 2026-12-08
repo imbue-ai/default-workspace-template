@@ -31,8 +31,7 @@ export const Toasts: m.Component<ToastsAttrs> = {
         role: "status",
         "aria-live": "polite",
         class:
-          `toasts pointer-events-none inset-x-0 z-overlay flex flex-col items-center gap-2 px-4 ` +
-          placementClass,
+          `toasts pointer-events-none inset-x-0 z-overlay flex flex-col items-center gap-2 px-4 ` + placementClass,
       },
       toasts.map((toast) =>
         m(
@@ -58,7 +57,7 @@ export const Toasts: m.Component<ToastsAttrs> = {
                     "data-toast-dismiss": "",
                     onclick: () => onDismiss(toast.id),
                   },
-                  m.trust(icon("close", { size: 14 })),
+                  m.trust(icon("close", { size: 16 })),
                 ),
           ],
         ),

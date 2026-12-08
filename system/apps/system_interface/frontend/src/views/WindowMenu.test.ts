@@ -88,7 +88,7 @@ describe("windowMenuRows", () => {
     });
     const shareRow = rowOf(rows, "share");
     expect(shareRow.label).toBe("Share Docs");
-    expect(shareRow.icon).toEqual({ markup: shareIcon(14) });
+    expect(shareRow.icon).toEqual({ markup: shareIcon(16) });
     shareRow.onSelect();
     expect(share).toHaveBeenCalledTimes(1);
   });

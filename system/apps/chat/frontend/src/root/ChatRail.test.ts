@@ -88,7 +88,7 @@ describe("ChatRail status marks", () => {
 
     const row = rail.querySelector('[data-chat-id="agent-cut-off"]')!;
     expect(row.getAttribute("data-status")).toBe("interrupted");
-    expect(dotClassOf("agent-cut-off")).toContain("bg-danger-surface");
+    expect(dotClassOf("agent-cut-off")).toContain("bg-surface-danger-bold");
     expect(row.className).not.toContain("opacity-50");
   });
 });

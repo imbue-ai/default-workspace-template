@@ -38,11 +38,11 @@ export interface ButtonOptions {
   extra?: string;
 }
 
-// The spec's button (docs/system/design-system.md): 34 tall (small 28, icon-only 20), sides 14 (small 12), radius
-// lg, control text. Every property is emitted once, resolved in the builder: two utilities on one property
+// The spec's button (docs/system/design-system.md): 36 tall (small 28, icon-only 20), sides 14 (small 12), radius
+// lg (md small, sm at 20), control text, centred on the line. Every property is emitted once, resolved in the builder: two utilities on one property
 // tie-break by their order in the compiled bundle, not by class order.
 const BTN_BASE =
-  "btn inline-flex shrink-0 items-center justify-center gap-1.5 type-control whitespace-nowrap border " +
+  "btn inline-flex shrink-0 items-center justify-center gap-1.5 align-middle type-control whitespace-nowrap border " +
   "transition-[color,background-color,border-color] duration-base ease-out " +
   "disabled:opacity-disabled disabled:cursor-not-allowed " +
   "not-disabled:not-aria-disabled:active:translate-y-px";
@@ -58,30 +58,31 @@ const BTN_READONLY = "cursor-default";
 // or bare one's stands 2px clear.
 const BTN_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "focus-ring-gap bg-primary-surface text-primary-content border-transparent not-disabled:not-aria-disabled:hover:bg-primary-hover not-disabled:not-aria-disabled:active:bg-primary-pressed",
+    "focus-ring-gap bg-surface-primary-bold text-content-on-primary border-transparent not-disabled:not-aria-disabled:hover:bg-primary-hover not-disabled:not-aria-disabled:active:bg-primary-pressed",
   secondary:
-    "focus-ring-edge bg-surface-raised text-content border-default not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:active:bg-neutral-pressed",
+    "focus-ring-edge bg-surface-raised text-content border-border not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:active:bg-neutral-pressed",
   ghost:
-    "focus-ring-gap bg-transparent text-content-secondary border-transparent not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:hover:text-content not-disabled:not-aria-disabled:active:bg-neutral-pressed",
+    "focus-ring-gap bg-transparent text-content-subtle border-transparent not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:hover:text-content not-disabled:not-aria-disabled:active:bg-neutral-pressed",
   // The accent fills one button: the chat's send.
   accent:
-    "focus-ring-gap bg-accent-surface text-accent-content border-transparent not-disabled:not-aria-disabled:hover:bg-accent-hover not-disabled:not-aria-disabled:active:bg-accent-pressed",
+    "focus-ring-gap bg-surface-accent-bold text-content-inverse border-transparent not-disabled:not-aria-disabled:hover:bg-accent-hover not-disabled:not-aria-disabled:active:bg-accent-pressed",
   destructive:
-    "focus-ring-gap bg-danger-surface text-danger-content border-transparent not-disabled:not-aria-disabled:hover:bg-danger-hover not-disabled:not-aria-disabled:active:bg-danger-pressed",
+    "focus-ring-gap bg-surface-danger-bold text-content-inverse border-transparent not-disabled:not-aria-disabled:hover:bg-danger-hover not-disabled:not-aria-disabled:active:bg-danger-pressed",
   "ghost-destructive":
-    "focus-ring-gap bg-transparent text-danger-surface border-transparent not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:active:bg-neutral-pressed",
+    "focus-ring-gap bg-transparent text-content-danger border-transparent not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:active:bg-neutral-pressed",
   // A solid neutral: the composer's stop, a dark action on a light page.
   inverse:
-    "focus-ring-gap bg-inverse-surface text-inverse-content border-transparent not-disabled:not-aria-disabled:hover:bg-inverse-hover not-disabled:not-aria-disabled:active:bg-inverse-pressed",
+    "focus-ring-gap bg-surface-inverse text-content-inverse border-transparent not-disabled:not-aria-disabled:hover:bg-inverse-hover not-disabled:not-aria-disabled:active:bg-inverse-pressed",
   // Bare, for controls on a dark surface (the lightbox's scrim): the inverse family's text and states.
+  // On the dark toast the ring takes the toast's text colour, which reads there where the primary may not.
   "ghost-inverse":
-    "focus-ring-gap bg-transparent text-inverse-content-secondary border-transparent not-disabled:not-aria-disabled:hover:bg-inverse-hover not-disabled:not-aria-disabled:hover:text-inverse-content not-disabled:not-aria-disabled:active:bg-inverse-pressed",
+    "focus-ring-gap [--focus-color:var(--color-content-inverse)] bg-transparent text-content-inverse-subtle border-transparent not-disabled:not-aria-disabled:hover:bg-inverse-hover not-disabled:not-aria-disabled:hover:text-content-inverse not-disabled:not-aria-disabled:active:bg-inverse-pressed",
 };
 
 // The selected palette replaces the variant's colours outright -- the builder resolves the conflict in code instead
 // of leaning on the cascade. Exported for the one decorative copy of a selected control (the fast-mode modal's
 // inline illustration), so its tint cannot drift from the real thing. No edge: the fill alone says "on".
-export const BTN_SELECTED = "focus-ring-gap bg-fill-selected text-content border-transparent";
+export const BTN_SELECTED = "focus-ring-gap bg-surface-selected text-content border-transparent";
 // The neutral counterpart: the ghost variant's own pressed fill, held.
 export const BTN_PRESSED = "focus-ring-gap bg-neutral-pressed text-content border-transparent";
 
@@ -116,7 +117,8 @@ export function buttonClass(variant: ButtonVariant = "secondary", options: Butto
     readonly ? BTN_READONLY : BTN_INTERACTIVE,
     `btn--${variant}`,
     size,
-    round ? "rounded-full" : "rounded-lg",
+    // The corner steps down with the height: 36 lg, 28 md, 20 sm.
+    round ? "rounded-full" : xs ? "rounded-sm" : sm ? "rounded-md" : "rounded-lg",
     pressed ? BTN_PRESSED : selected ? BTN_SELECTED : BTN_VARIANTS[variant],
   ];
   if (block) parts.push("w-full");
@@ -153,18 +155,7 @@ const OWN_KEYS = [
 export function Button(): m.Component<ButtonAttrs> {
   return {
     view(vnode) {
-      const {
-        variant = "secondary",
-        sm,
-        xs,
-        icon,
-        round,
-        selected,
-        pressed,
-        readonly,
-        block,
-        extra,
-      } = vnode.attrs;
+      const { variant = "secondary", sm, xs, icon, round, selected, pressed, readonly, block, extra } = vnode.attrs;
       // The passthrough spread comes after `type` (so a caller can still opt
       // into type="submit" if a form ever appears) and after the readonly
       // aria-disabled default (so an explicit caller value wins).

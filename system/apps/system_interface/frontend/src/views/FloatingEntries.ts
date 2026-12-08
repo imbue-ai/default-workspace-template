@@ -70,11 +70,11 @@ export const FloatingEntries: m.Component<FloatingEntriesAttrs> = {
                   // longer has is the one drawing here that takes it.
                   "rounded-squircle border-0 bg-transparent p-0 [&>svg]:size-full transition-transform " +
                   "hover:scale-110 " +
-                  (entry.isFocused ? "text-content shadow-overlay " : "text-content-secondary shadow-raised ")) +
+                  (entry.isFocused ? "text-content shadow-overlay " : "text-content-subtle shadow-raised ")) +
               // Out of sight here either way: minimized, or shown in a desktop window of the chrome's own.
               // Not the avatar, though: dimming a character reads as unwell rather than as put away.
               (!isAvatar && (entry.isMinimized || entry.isDetached) ? "opacity-dimmed " : "") +
-              (isMenuOpen && !isAvatar ? "outline-2 outline-offset-2 outline-selected" : ""),
+              (isMenuOpen && !isAvatar ? "outline-2 outline-offset-2 outline-border-focused" : ""),
             style: rectStyle(rect),
             // Above for the avatar: it floats just over the taskbar, and the shared flip only fires
             // on viewport overflow, so the below placement would land the bubble on the bar.

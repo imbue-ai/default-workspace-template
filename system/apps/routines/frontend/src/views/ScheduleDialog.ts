@@ -80,7 +80,7 @@ export function ScheduleDialog(): m.Component<ScheduleDialogAttrs> {
               ])
             : [
                 m("div", { class: "flex flex-wrap items-center gap-2" }, [
-                  m("span", { class: "type-body text-content-secondary" }, "Run every"),
+                  m("span", { class: "type-body text-content-subtle" }, "Run every"),
                   m("input", {
                     class: inputClass({ extra: "w-20 text-right" }),
                     type: "number",
@@ -154,7 +154,7 @@ export function ScheduleDialog(): m.Component<ScheduleDialogAttrs> {
           m(
             "p",
             {
-              class: `type-caption mt-4 ${problem === null ? "text-content-secondary" : "text-danger-surface"}`,
+              class: `type-caption mt-4 ${problem === null ? "text-content-subtle" : "text-content-danger"}`,
               "data-reads": "",
             },
             problem ?? (sentence === "" ? "" : `${sentence}.`),

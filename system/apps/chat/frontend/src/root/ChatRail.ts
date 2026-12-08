@@ -73,11 +73,11 @@ export interface ChatRailAttrs {
  *  the user has not looked at, see ``chatUnread``) is a green check; attention is amber; idle
  *  is a hollow grey ring; error and interrupted (the agent stopped mid-turn) are red; stopped wears a pause mark. */
 const DOT_CLASS_BY_STATUS: Readonly<Record<string, string>> = {
-  working: "chat-rail-dot--pulse bg-primary-surface",
+  working: "chat-rail-dot--pulse bg-surface-primary-bold",
   background: "chat-rail-dot--dashed",
-  attention: "bg-warning-surface",
-  error: "bg-danger-surface",
-  interrupted: "bg-danger-surface",
+  attention: "bg-surface-warning-bold",
+  error: "bg-surface-danger-bold",
+  interrupted: "bg-surface-danger-bold",
 };
 
 function displayStatus(row: ChatRow): string {
@@ -260,7 +260,10 @@ function statusDot(row: ChatRow, extraClass: string): m.Vnode {
   if (status === "done") {
     return m(
       "span",
-      { class: `chat-rail-dot -mx-0.5 flex size-3 items-center text-success-surface ${extraClass}`, "data-status": status },
+      {
+        class: `chat-rail-dot -mx-0.5 flex size-3 items-center text-content-success ${extraClass}`,
+        "data-status": status,
+      },
       m.trust(icon("check", { size: 12, strokeWidth: 3 })),
     );
   }
@@ -296,7 +299,7 @@ export const ChatRail: m.Component<ChatRailAttrs> = {
       {
         class: [
           "chat-rail relative flex h-full flex-none flex-col",
-          attrs.isTouch ? "w-full" : "border-r border-default",
+          attrs.isTouch ? "w-full" : "border-r border-border",
           // The drawer leaves a strip of the scrim to click away on, however wide the list was dragged.
           attrs.isInDrawer && !attrs.isTouch ? "max-w-[calc(100vw-3rem)]" : "",
         ].join(" "),
@@ -329,7 +332,7 @@ function railGroups(attrs: ChatRailAttrs): m.Vnode[] {
   return [
     m(
       "div",
-      { key: "main", class: "chat-rail-main-group mb-1 border-b border-default pb-1" },
+      { key: "main", class: "chat-rail-main-group mb-1 border-b border-border pb-1" },
       attrs.rows.slice(0, split).map((row) => railRow(attrs, row)),
     ),
     m("div", { key: "rest" }, rest),
@@ -361,7 +364,7 @@ function resizeHandle(): m.Vnode {
   return m("div", {
     class:
       "chat-rail-resize absolute inset-y-0 -right-1 z-2 w-2 cursor-col-resize touch-none " +
-      "after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 after:-translate-x-1/2 after:bg-primary-surface after:opacity-0 " +
+      "after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 after:-translate-x-1/2 after:bg-surface-primary-bold after:opacity-0 " +
       "after:transition-opacity hover:after:opacity-100 focus-visible:after:opacity-100 focus-visible:outline-none",
     role: "separator",
     tabindex: 0,
@@ -408,8 +411,8 @@ function railHead(attrs: ChatRailAttrs): m.Vnode {
       {
         type: "button",
         class: [
-          "chat-rail-new flex h-row flex-none items-center gap-2 rounded-md px-2 focus-ring-inside",
-          "type-body text-content-secondary hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed",
+          "chat-rail-new flex h-control-row flex-none items-center gap-2 rounded-md px-2 focus-ring-inside",
+          "type-body text-content-subtle hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed",
         ].join(" "),
         "aria-label": "New chat",
         onclick: () => attrs.onNew(),
@@ -422,7 +425,7 @@ function railHead(attrs: ChatRailAttrs): m.Vnode {
 /** A button in the phone layout's bars on a touchscreen, the header's and the drawer's, which read as one bar: a
  *  ghost icon button at the touch size. */
 export const BAR_ICON_BUTTON_CLASS =
-  "flex size-touch flex-none items-center justify-center rounded-lg text-content transition-colors duration-base " +
+  "flex size-control-touch flex-none items-center justify-center rounded-lg text-content transition-colors duration-base " +
   "ease-out hover:bg-neutral-hover active:bg-neutral-pressed focus-ring-inside";
 
 /** The drawer's header: its name, and "New chat" as a plus at the far end. As tall as the phone header it opens
@@ -430,7 +433,10 @@ export const BAR_ICON_BUTTON_CLASS =
 function drawerHead(attrs: ChatRailAttrs): m.Vnode {
   return m(
     "div",
-    { class: "chat-rail-head flex h-touch flex-none items-center justify-between border-b border-default pr-2 pl-4" },
+    {
+      class:
+        "chat-rail-head flex h-control-touch flex-none items-center justify-between border-b border-border pr-2 pl-4",
+    },
     [
       m("h1", { class: "type-heading text-content" }, "Chats"),
       m(
@@ -462,14 +468,14 @@ function railRow(attrs: ChatRailAttrs, row: ChatRow): m.Vnode {
       class: [
         "chat-rail-row group flex w-full items-center gap-1.5 rounded-md py-1.5 text-left focus-ring-inside",
         // A finger's height in the drawer; the rail's rows stay dense under a pointer.
-        attrs.isTouch ? "min-h-touch" : "",
+        attrs.isTouch ? "min-h-control-touch" : "",
         isAgentStarted(row) ? "chat-rail-row--nested pr-2 pl-5" : "px-2",
         // The selected row wears the same grey as a not-yours bubble (one fill for "where you are" and "what
         // someone else said", per the design); the others take the neutral hover and pressed fills.
         status === "done"
-          ? `chat-rail-row--done font-bold text-success-surface ${isSelected ? "bg-fill-subtle" : ROW_STATES}`
+          ? `chat-rail-row--done font-bold text-content-success ${isSelected ? "bg-surface-sunken" : ROW_STATES}`
           : isSelected
-            ? "chat-rail-row--selected bg-fill-subtle text-content"
+            ? "chat-rail-row--selected bg-surface-sunken text-content"
             : `text-content ${ROW_STATES}`,
         // Stopped works, but is not running: dimmed.
         row.status === "stopped" ? "chat-rail-row--stopped opacity-dimmed" : "",
@@ -497,7 +503,7 @@ function railRow(attrs: ChatRailAttrs, row: ChatRow): m.Vnode {
       isRoom(row) && status === "idle"
         ? m(
             "span",
-            { class: "chat-rail-room-glyph -mx-0.5 flex size-3 flex-none items-center text-content-faint" },
+            { class: "chat-rail-room-glyph -mx-0.5 flex size-3 flex-none items-center text-content-subtlest" },
             peopleGlyph(14),
           )
         : statusDot(row, "flex-none"),
@@ -538,7 +544,7 @@ function mentionMark(): m.Vnode {
   return m(
     "span",
     {
-      class: "chat-rail-mention flex-none rounded-xs px-1 type-caption font-bold text-primary-surface",
+      class: "chat-rail-mention flex-none rounded-sm px-1 type-caption font-bold text-surface-primary-bold",
       "data-chat-row-mention": "",
       ...hoverTooltipAttrs("You were mentioned here", "above"),
     },
@@ -573,12 +579,12 @@ function renamePencil(row: ChatRow): m.Vnode {
       // the title shortens, only while the row is under the pointer or the pencil has the keyboard. Narrowed to
       // nothing rather than hidden, so a tab still reaches it.
       class:
-        "chat-rail-rename -ml-2 w-0 flex-none overflow-hidden rounded-xs p-0 text-content-faint opacity-0 focus-ring-inside " +
+        "chat-rail-rename -ml-2 w-0 flex-none overflow-hidden rounded-sm p-0 text-content-subtlest opacity-0 focus-ring-inside " +
         "hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed group-hover:ml-0 group-hover:w-auto group-hover:p-0.5 " +
         "group-hover:opacity-100 focus-visible:ml-0 focus-visible:w-auto focus-visible:p-0.5 focus-visible:opacity-100",
       ...innerButtonAttrs("Rename chat", () => beginRename(row)),
     },
-    m.trust(icon("edit", { size: 14 })),
+    m.trust(icon("edit", { size: 16 })),
   );
 }
 
@@ -588,7 +594,7 @@ function hoverKebab(row: ChatRow): m.Vnode {
     "span",
     {
       class:
-        "chat-rail-row-menu -ml-2 w-0 flex-none overflow-hidden rounded-xs p-0 text-content-faint opacity-0 focus-ring-inside " +
+        "chat-rail-row-menu -ml-2 w-0 flex-none overflow-hidden rounded-sm p-0 text-content-subtlest opacity-0 focus-ring-inside " +
         "hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed group-hover:ml-0 group-hover:w-auto group-hover:p-0.5 " +
         "group-hover:opacity-100 focus-visible:ml-0 focus-visible:w-auto focus-visible:p-0.5 focus-visible:opacity-100",
       "data-chat-row-menu": row.chatId,
@@ -604,7 +610,7 @@ function rowKebab(row: ChatRow): m.Vnode {
     "span",
     {
       class:
-        "chat-rail-row-menu -my-1 flex flex-none items-center justify-center rounded-sm p-1 text-content-faint " +
+        "chat-rail-row-menu -my-1 flex flex-none items-center justify-center rounded-sm p-1 text-content-subtlest " +
         "hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed focus-ring-inside",
       "data-chat-row-menu": row.chatId,
       ...innerButtonAttrs("Chat actions", (kebab) => openRowMenu(row, kebab)),
@@ -619,9 +625,9 @@ export function renameField(row: ChatRow): m.Vnode {
   if (state === null) throw new Error("renameField rendered with no rename in progress");
   return m("input", {
     class: [
-      "chat-rail-rename-input min-w-0 flex-1 rounded-xs border bg-surface-raised px-1 type-body text-content outline-none",
+      "chat-rail-rename-input min-w-0 flex-1 rounded-sm border bg-surface-raised px-1 type-body text-content outline-none",
       // The field has focus for as long as it is shown, so its edge is the selection colour; red while invalid.
-      state.error === null ? "border-selected" : "border-danger",
+      state.error === null ? "border-border-selected" : "border-border-danger",
     ].join(" "),
     type: "text",
     value: state.draft,
@@ -660,9 +666,9 @@ function renameRow(row: ChatRow, isSelected: boolean, isTouch: boolean): m.Vnode
       key: row.chatId,
       class: [
         "chat-rail-row chat-rail-row--renaming flex w-full items-center gap-1.5 rounded-md py-1.5",
-        isTouch ? "min-h-touch" : "",
+        isTouch ? "min-h-control-touch" : "",
         isAgentStarted(row) ? "pr-2 pl-5" : "px-2",
-        isSelected ? "bg-fill-subtle text-content" : "text-content",
+        isSelected ? "bg-surface-sunken text-content" : "text-content",
       ].join(" "),
       "data-chat-id": row.chatId,
     },

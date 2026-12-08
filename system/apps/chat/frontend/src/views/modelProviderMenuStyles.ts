@@ -38,13 +38,13 @@ export const MODEL_SUBMENU_MAX_HEIGHT =
 // The composer trigger
 export const TRIGGER =
   "flex h-control-sm items-center gap-1 rounded-lg px-2 type-caption whitespace-nowrap focus-ring-gap " +
-  "text-content-faint transition-colors duration-base ease-out hover:bg-neutral-hover hover:text-content-secondary " +
+  "text-content-subtlest transition-colors duration-base ease-out hover:bg-neutral-hover hover:text-content-subtle " +
   "active:bg-neutral-pressed cursor-pointer disabled:cursor-not-allowed disabled:opacity-disabled";
 /** The trigger's shape with nothing to open: a chat with no agent yet names its account. */
 export const PROVISIONAL_CHIP =
-  "flex h-control-sm items-center rounded-lg px-2 type-caption whitespace-nowrap text-content-faint";
+  "flex h-control-sm items-center rounded-lg px-2 type-caption whitespace-nowrap text-content-subtlest";
 /** The separators between the chip's parts, in the values' own faint colour. */
-export const TRIGGER_DOT = "text-content-faint";
+export const TRIGGER_DOT = "text-content-subtlest";
 
 /** The "next" badge: the mark on whatever states the account this chat's next message switches
  *  to. One recipe wherever it is drawn, since it is one mark; each site adds its own spacing
@@ -54,14 +54,14 @@ export const NEXT_BADGE = badgeClass("neutral");
 // The rows that are not plain rows
 /** A row that holds a control rather than a value: the same height and padding as the shared
  *  row, without its highlight -- a slider is not something one picks. */
-export const ROW_STATIC = "flex h-row items-center gap-2 px-3";
+export const ROW_STATIC = "flex h-control-row items-center gap-2 px-3";
 /** Labels sit at the values' own size, one colour step back -- the menu reads as a spec sheet. */
-export const ROW_LABEL = "text-content-secondary";
+export const ROW_LABEL = "text-content-subtle";
 export const ROW_VALUE_STATIC = "ml-auto flex items-center gap-2";
 /** The disclosure arrow on a row that opens a chooser of its own rather than a submenu -- the
  *  shared menu draws its own on the rows it owns, and this is the same glyph at the same
  *  weight, so the two kinds of row read alike. */
-export const ROW_CHEVRON = "shrink-0 text-content-faint";
+export const ROW_CHEVRON = "shrink-0 text-content-subtlest";
 /** Marks a row group as a tooltip host. */
 export const ROW_WRAP = "group/conn relative";
 
@@ -87,23 +87,23 @@ const SLIDER_TICK_SHAPE = "absolute top-0 size-0.5 -translate-x-1/2 -translate-y
  *  is drawn on is the green rather than the track. */
 export const SLIDER_TICK_ON_FILL = `${SLIDER_TICK_SHAPE} bg-surface-raised`;
 /** A dot above the thumb, over the unfilled track. */
-export const SLIDER_TICK_ON_TRACK = `${SLIDER_TICK_SHAPE} bg-content-secondary`;
+export const SLIDER_TICK_ON_TRACK = `${SLIDER_TICK_SHAPE} bg-content-subtle`;
 /** The thumb is the switch's knob: the raised surface with the strong edge, so it is found at rest on a light
  *  track. */
 export const SLIDER =
   "relative h-1.5 w-full cursor-pointer appearance-none rounded-full focus-ring-gap " +
   "disabled:cursor-not-allowed disabled:opacity-disabled " +
   "[&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border " +
-  "[&::-moz-range-thumb]:border-strong [&::-moz-range-thumb]:bg-surface-raised [&::-moz-range-thumb]:shadow-raised " +
+  "[&::-moz-range-thumb]:border-border-strong [&::-moz-range-thumb]:bg-surface-raised [&::-moz-range-thumb]:shadow-raised " +
   "[&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full " +
-  "[&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-strong " +
+  "[&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-border-strong " +
   "[&::-webkit-slider-thumb]:bg-surface-raised [&::-webkit-slider-thumb]:shadow-raised";
 
 // The phone layout
 /** The button at the composer's left that opens the card in the phone layout: as tall as the
  *  composer's one-line box, and lit while its card is up. */
 export const SETTINGS_BUTTON =
-  "flex h-touch w-10 shrink-0 items-center justify-center rounded-lg text-content-secondary transition-colors " +
+  "flex h-control-touch w-10 shrink-0 items-center justify-center rounded-lg text-content-subtle transition-colors " +
   "duration-base ease-out hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed focus-ring-gap " +
   "aria-expanded:bg-neutral-pressed aria-expanded:text-content cursor-pointer";
 /** The effort segments' row: the label over the segments, since the levels side by side need
@@ -112,13 +112,13 @@ export const EFFORT_SEGMENTS_ROW = "flex flex-col items-stretch gap-2 px-3 pt-1 
 /** A segmented control's well and segments, dressed as the shared `SegmentedControl` (an outlined well, control
  *  text, the chosen one on the neutral subtle pair), at the widths this menu needs: a level per column across the
  *  phone card, and fixed-width choices that end a row. */
-const SEGMENTS_WELL = "flex gap-0.5 rounded-md border border-default p-0.5";
+const SEGMENTS_WELL = "flex gap-0.5 rounded-md border border-border p-0.5";
 const SEGMENT_SHAPE =
   `flex min-w-0 items-center justify-center rounded-sm type-control transition-colors duration-base ease-out ` +
   `${MENU_ROW_FOCUS} disabled:cursor-not-allowed disabled:opacity-disabled`;
 const SEGMENT_OFF =
-  "text-content-secondary hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed cursor-pointer";
-const SEGMENT_ON = "bg-neutral-subtle-surface text-neutral-subtle-content";
+  "text-content-subtle hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed cursor-pointer";
+const SEGMENT_ON = "bg-surface-neutral text-content-on-neutral";
 export const EFFORT_SEGMENTS = SEGMENTS_WELL;
 const EFFORT_SEGMENT_SHAPE = `${SEGMENT_SHAPE} h-control-md flex-1`;
 export const EFFORT_SEGMENT = `${EFFORT_SEGMENT_SHAPE} ${SEGMENT_OFF}`;
@@ -131,7 +131,7 @@ export const EFFORT_SEGMENT_ON = `${EFFORT_SEGMENT_SHAPE} ${SEGMENT_ON}`;
  *  separating it from the list it filters -- above it the submenu's own padding is the gap. */
 export const SEARCH_WRAP = "relative mx-1.5 mb-1.5";
 export const SEARCH_ICON =
-  "pointer-events-none absolute left-2.5 top-1/2 z-content -translate-y-1/2 text-content-faint";
+  "pointer-events-none absolute left-2.5 top-1/2 z-content -translate-y-1/2 text-content-subtlest";
 /** Room for the magnifier. */
 export const SEARCH_INPUT_EXTRA = "py-0 pl-8";
 /** The list under the search field, the part of the submenu that scrolls. A slim, always-visible
@@ -142,7 +142,7 @@ export const SUBMENU_SCROLL = "model-submenu-scroll min-h-0 flex-1 overflow-y-au
 /** The shared row shape for the rows this menu draws itself: the menu's own slab and focus
  *  ring (the reasoning for each part lives with them), and the selected row keeps a steady
  *  fill. */
-const SUBMENU_ROW_SHAPE = `flex h-row items-center gap-1.5 ${MENU_ROW_SLAB} text-left ${MENU_ROW_FOCUS}`;
+const SUBMENU_ROW_SHAPE = `flex h-control-row items-center gap-1.5 ${MENU_ROW_SLAB} text-left ${MENU_ROW_FOCUS}`;
 /** An ACCOUNT row reserves its right edge for the star, the rename pencil and the bin, which are
  *  positioned against the row's WRAPPER rather than the row, so they stay put while the
  *  highlight insets around them, and the provider name never reflows when they appear. 80px is
@@ -159,13 +159,14 @@ export const SUBMENU_ROW_SELECTED = `${SUBMENU_ROW_SHAPE} bg-neutral-pressed tex
 export const ACCOUNT_ROW = `${ACCOUNT_ROW_BASE} text-content group-hover/conn:bg-neutral-hover active:bg-neutral-pressed cursor-pointer`;
 export const ACCOUNT_ROW_SELECTED = `${ACCOUNT_ROW_BASE} bg-neutral-pressed text-content cursor-pointer`;
 export const SUBMENU_ROW_NAME = "truncate";
-export const SUBMENU_ROW_SUB = "type-caption text-content-faint";
+export const SUBMENU_ROW_SUB = "type-caption text-content-subtlest";
 /** The MODEL row's tick: the last thing in the row, pushed out by `ml-auto` and so landing on
  *  the row's own `px-2` padding edge -- which is where the account rows' pinned tick sits too,
  *  13px in from the submenu's edge, so the two lists' ticks share one line. Both ticks stand
  *  centred in the same 20x20 box the row's control buttons do, so every mark at a row's end
  *  shares a centre line however it is drawn. */
-export const SUBMENU_CHECK = "ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center text-primary-surface";
+export const SUBMENU_CHECK =
+  "ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center text-surface-primary-bold";
 /** The same tick on a row that also carries controls: pinned to the row's right edge as a
  *  SIBLING of the button, since buttons cannot nest.
  *
@@ -174,10 +175,10 @@ export const SUBMENU_CHECK = "ml-auto inline-flex h-5 w-5 shrink-0 items-center 
  *  pointer leaves. */
 export const SUBMENU_CHECK_PINNED =
   "pointer-events-none absolute right-3 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center " +
-  "justify-center text-primary-surface group-hover/conn:hidden";
-export const SUBMENU_EMPTY = "type-caption text-content-faint px-3 py-2";
+  "justify-center text-surface-primary-bold group-hover/conn:hidden";
+export const SUBMENU_EMPTY = "type-caption text-content-subtlest px-3 py-2";
 /** "+ Add a provider" under the account list: the shared row, one colour step back. */
-export const SUBMENU_ADD = `${SUBMENU_ROW_SHAPE} gap-2 text-content-secondary hover:bg-neutral-hover active:bg-neutral-pressed cursor-pointer`;
+export const SUBMENU_ADD = `${SUBMENU_ROW_SHAPE} gap-2 text-content-subtle hover:bg-neutral-hover active:bg-neutral-pressed cursor-pointer`;
 
 // The fast-mode submenu
 /** A fast-mode row runs to two lines: what separates the modes is not their names but what each
@@ -193,10 +194,10 @@ export const FAST_ROW_SELECTED = `${FAST_ROW_SHAPE} bg-neutral-pressed text-cont
 /** The mode and its sentence, stacked. `min-w-0` so the sentence wraps inside the row instead of
  *  widening it. */
 export const FAST_ROW_TEXT = "flex min-w-0 flex-col";
-export const FAST_ROW_DETAIL = "type-caption text-content-faint";
+export const FAST_ROW_DETAIL = "type-caption text-content-subtlest";
 /** The turn-limit field's row. `whitespace-nowrap` because the words either side of the field
  *  are one sentence, and a menu row is one line. */
-export const FAST_LIMIT_ROW = `fast-mode-limit ${ROW_STATIC} whitespace-nowrap text-content-secondary`;
+export const FAST_LIMIT_ROW = `fast-mode-limit ${ROW_STATIC} whitespace-nowrap text-content-subtle`;
 /** The field's box. The width lives HERE rather than in the field's own `extra`, because the
  *  shared input recipe is already `w-full`; a box the field fills is the caller's either way. */
 export const FAST_LIMIT_FIELD = "inline-flex w-[72px] shrink-0";
@@ -227,18 +228,18 @@ export const DEFAULT_SEGMENT_ON = `${DEFAULT_SEGMENT_SHAPE} ${SEGMENT_ON}`;
  *  rest. */
 export const ROW_TRASH =
   "absolute right-3 top-1/2 hidden h-5 w-5 -translate-y-1/2 cursor-pointer items-center " +
-  "justify-center rounded-xs text-content-faint transition-colors duration-base ease-out hover:bg-neutral-hover " +
-  "hover:text-danger-surface active:bg-neutral-pressed focus-ring-inside group-hover/conn:inline-flex";
+  "justify-center rounded-sm text-content-subtlest transition-colors duration-base ease-out hover:bg-neutral-hover " +
+  "hover:text-content-danger active:bg-neutral-pressed focus-ring-inside group-hover/conn:inline-flex";
 /** The rename control: a SIBLING of the row button like the bin, one slot further in, so each
  *  control keeps its own lane and none of them ever displaces another. */
 export const ROW_PENCIL =
   "absolute right-9 top-1/2 hidden h-5 w-5 -translate-y-1/2 cursor-pointer items-center " +
-  "justify-center rounded-xs text-content-faint transition-colors duration-base ease-out hover:bg-neutral-hover " +
+  "justify-center rounded-sm text-content-subtlest transition-colors duration-base ease-out hover:bg-neutral-hover " +
   "hover:text-content active:bg-neutral-pressed focus-ring-inside group-hover/conn:inline-flex";
 /** The default toggle, in the outermost lane, shown on hover like the pencil and the bin. */
 export const ROW_STAR =
   "absolute right-15 top-1/2 hidden h-5 w-5 -translate-y-1/2 cursor-pointer items-center " +
-  "justify-center rounded-xs text-content-faint transition-colors duration-base ease-out hover:bg-neutral-hover " +
+  "justify-center rounded-sm text-content-subtlest transition-colors duration-base ease-out hover:bg-neutral-hover " +
   "hover:text-content active:bg-neutral-pressed focus-ring-inside group-hover/conn:inline-flex";
 /** The star of the account new chats open on: visible whether or not the row is hovered, since
  *  it is a fact about the account rather than a control that only matters under a pointer.
@@ -253,7 +254,7 @@ export const ROW_STAR =
 export function rowStarPinnedClass(hasTick: boolean): string {
   return (
     `absolute ${hasTick ? "right-9" : "right-3"} group-hover/conn:right-15 top-1/2 inline-flex ` +
-    "h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-xs text-primary-surface " +
+    "h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-surface-primary-bold " +
     "transition-colors duration-base ease-out hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed " +
     "focus-ring-inside [&>svg]:fill-current"
   );
@@ -263,7 +264,7 @@ export function rowStarPinnedClass(hasTick: boolean): string {
  *  keeps the row's height, so nothing shifts on the way in or out. */
 export const ROW_RENAME_WRAP = `${ROW_WRAP} px-1.5`;
 export const ROW_RENAME_INPUT =
-  "h-row w-full rounded-lg border border-default bg-surface-raised px-2 type-body text-content focus-ring-edge";
+  "h-control-row w-full rounded-lg border border-border bg-surface-raised px-2 type-body text-content focus-ring-edge";
 
 /* No tooltip classes here: a CSS bubble inside the menu is clipped by the submenu's
  * `overflow-hidden`, and the menu and the submenu are fixed boxes that are each their own

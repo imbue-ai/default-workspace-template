@@ -35,25 +35,25 @@ export const SCRATCH_EXPLANATION =
   "test run. They are kept in memory, so they count toward memory use. They are cleared when the workspace restarts.";
 
 const TABLE_CLASS = "w-full border-collapse type-body tabular-nums";
-const CELL_CLASS = "border-b border-subtle py-1.5 text-left align-top";
+const CELL_CLASS = "border-b border-border-subtle py-1.5 text-left align-top";
 const NUM_CLASS = "w-[72px] text-right whitespace-nowrap max-[480px]:w-14";
-const ITEM_CLASS = "pl-4 text-content-secondary";
+const ITEM_CLASS = "pl-4 text-content-subtle";
 const ACT_CLASS = "w-7 pl-2 text-right whitespace-nowrap";
 const STOP_BUTTON_EXTRA =
   "stop-button opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 max-[480px]:opacity-100";
 const INFO_CLASS =
-  "ml-1 inline-flex cursor-help rounded-xs align-middle text-content-faint transition-colors duration-base ease-out " +
-  "hover:text-content-secondary active:text-content focus-visible:text-content-secondary focus-ring-gap";
+  "ml-1 inline-flex cursor-help rounded-sm align-middle text-content-subtlest transition-colors duration-base ease-out " +
+  "hover:text-content-subtle active:text-content focus-visible:text-content-subtle focus-ring-gap";
 
 function figureCells(figures: UsageRow | UsageItem, columns: readonly UsageColumn[], isItem: boolean): m.Vnode[] {
   return columns.map((column) => {
-    const cellClass = `${CELL_CLASS} ${NUM_CLASS} ${isItem ? "text-content-secondary" : "font-medium text-content"}`;
+    const cellClass = `${CELL_CLASS} ${NUM_CLASS} ${isItem ? "text-content-subtle" : "font-medium text-content"}`;
     if (column === "mem") return m("td", { class: cellClass, "data-mem": "" }, size(figures.bytes));
     const share = sharePct(figures.cpu);
     return m(
       "td",
       { class: cellClass, "data-cpu": "" },
-      share === null ? m("span", { class: "text-content-faint" }, "–") : share,
+      share === null ? m("span", { class: "text-content-subtlest" }, "–") : share,
     );
   });
 }
@@ -78,7 +78,7 @@ function stopCell(item: UsageItem | null, onStop: UsageTableAttrs["onStop"]): m.
         ...hoverTooltipAttrs(verb),
         onclick: () => onStop(target, item.name),
       },
-      m.trust(icon("close", { size: 14 })),
+      m.trust(icon("close", { size: 16 })),
     ),
   );
 }
@@ -96,7 +96,7 @@ function rowHeading(row: UsageRow): m.Children {
             "aria-label": "What are temporary files?",
             ...hoverTooltipAttrs(SCRATCH_EXPLANATION, "below", { maxWidth: 260 }),
           },
-          m.trust(icon("info", { size: 14 })),
+          m.trust(icon("info", { size: 16 })),
         )
       : null,
     tag ? [" ", m("span", { class: `${TAG_CLASS} max-[480px]:hidden` }, tag)] : null,

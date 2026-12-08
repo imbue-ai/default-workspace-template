@@ -61,7 +61,7 @@ export function SendPicker(): m.Component<SendPickerAttrs> {
           title,
         },
         [
-          m("p", { class: "send-picker-text type-caption m-0 mb-3 truncate text-content-secondary" }, `“${text}”`),
+          m("p", { class: "send-picker-text type-caption m-0 mb-3 truncate text-content-subtle" }, `“${text}”`),
           m("input", {
             type: "text",
             "data-send-picker-search": "",
@@ -95,7 +95,11 @@ export function SendPicker(): m.Component<SendPickerAttrs> {
             "div",
             { class: "send-picker-rows mt-2 max-h-[40vh] overflow-y-auto", role: "listbox" },
             shown.length === 0
-              ? m("p", { class: "send-picker-no-match type-caption m-0 px-3 py-2 text-content-faint" }, NO_MATCH_MESSAGE)
+              ? m(
+                  "p",
+                  { class: "send-picker-no-match type-caption m-0 px-3 py-2 text-content-subtlest" },
+                  NO_MATCH_MESSAGE,
+                )
               : shown.map((row) =>
                   m(
                     "button",

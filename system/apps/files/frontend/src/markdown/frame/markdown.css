@@ -11,18 +11,19 @@ body {
   background: transparent;
 }
 
-/* Line height: the role's ratio of each element's own size, rounded to whole px, as everywhere else. */
+/* Line height: a ratio of each element's own size (1.4 for reading, 1.2 for headings), rounded to whole px, so
+   headings at any size keep the role's proportion. */
 * {
   line-height: round(calc(var(--leading) * 1em), 1px);
 }
 
 /* body: 14/20 */
 html {
-  color: var(--content);
+  color: var(--color-content);
   font-family: var(--font-sans);
   font-size: 14px;
-  font-weight: var(--weight-regular);
-  --leading: var(--leading-reading);
+  font-weight: var(--font-weight-regular);
+  --leading: 1.4;
   overflow-wrap: break-word;
 }
 
@@ -60,14 +61,14 @@ h4,
 h5,
 h6 {
   margin: 24px 0 16px;
-  font-weight: var(--weight-bold);
-  --leading: var(--leading-tight);
+  font-weight: var(--font-weight-bold);
+  --leading: 1.2;
 }
 
 h1,
 h2 {
   padding-bottom: 8px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--color-border-subtle);
 }
 
 h1 {
@@ -86,16 +87,16 @@ h6 {
 }
 
 h6 {
-  color: var(--content-secondary);
+  color: var(--color-content-subtle);
 }
 
 strong {
-  font-weight: var(--weight-bold);
+  font-weight: var(--font-weight-bold);
 }
 
 /* A link is the accent, the chat's own voice and the system's links. */
 a {
-  color: var(--accent-surface);
+  color: var(--color-content-accent);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -125,13 +126,13 @@ li > ol {
 .task-list-item input {
   margin: 0 4px 2px -1.5em;
   vertical-align: middle;
-  accent-color: var(--primary-surface);
+  accent-color: var(--color-surface-primary-bold);
 }
 
 blockquote {
   padding: 0 1em;
-  color: var(--content-secondary);
-  border-left: 4px solid var(--border-default);
+  color: var(--color-content-subtle);
+  border-left: 4px solid var(--color-border);
 }
 
 /* Literal text: the mono face at the size of the text it sits in. */
@@ -143,15 +144,15 @@ pre {
 
 code {
   padding: 2px 4px;
-  background: var(--surface-sunken);
-  border-radius: var(--radius-xs);
+  background: var(--color-surface-sunken);
+  border-radius: var(--radius-sm);
 }
 
 pre {
   padding: 16px;
   overflow: auto;
-  background: var(--surface-sunken);
-  border: 1px solid var(--border-default);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
 }
 
@@ -164,15 +165,15 @@ pre code {
 
 kbd {
   padding: 2px 4px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-xs);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
 }
 
 hr {
   height: 1px;
   margin: 24px 0;
   padding: 0;
-  background: var(--border-default);
+  background: var(--color-border);
   border: 0;
 }
 
@@ -189,12 +190,12 @@ table {
 th,
 td {
   padding: 6px 12px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--color-border);
 }
 
 th {
-  font-weight: var(--weight-bold);
-  background: var(--surface-sunken);
+  font-weight: var(--font-weight-bold);
+  background: var(--color-surface-sunken);
 }
 
 img {
@@ -207,8 +208,8 @@ img {
   display: inline-block;
   padding: 2px 8px;
   font-size: 12px;
-  color: var(--content-secondary);
-  border: 1px dashed var(--border-strong);
+  color: var(--color-content-subtle);
+  border: 1px dashed var(--color-border-strong);
   border-radius: var(--radius-sm);
 }
 
@@ -217,5 +218,5 @@ summary {
 }
 
 .markdown-front-matter {
-  color: var(--content-secondary);
+  color: var(--color-content-subtle);
 }

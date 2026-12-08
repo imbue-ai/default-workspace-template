@@ -18,7 +18,7 @@ export const PAGE_TITLE = "Onboarding checklist";
 /** The heading over the items, which says what a row does. */
 const PAGE_HEADING = "Click to learn more";
 
-const CHECK_GLYPH_SIZE = 14;
+const CHECK_GLYPH_SIZE = 16;
 const ARROW_GLYPH_SIZE = 16;
 const ROW_CLASS = "flex w-full items-center gap-3 rounded-md px-2 py-2 text-left type-body text-content";
 
@@ -40,7 +40,7 @@ function checkMark(isDone: boolean): m.Vnode {
       "data-checklist-check": "",
       class:
         "flex size-5 shrink-0 items-center justify-center rounded-full " +
-        (isDone ? "bg-primary-surface text-primary-content" : "border border-strong"),
+        (isDone ? "bg-surface-primary-bold text-content-on-primary" : "border border-border-strong"),
     },
     isDone ? m.trust(icon("check", { size: CHECK_GLYPH_SIZE })) : null,
   );
@@ -50,7 +50,7 @@ function checkMark(isDone: boolean): m.Vnode {
 function leadsOutArrow(): m.Vnode {
   return m(
     "span",
-    { "aria-hidden": "true", "data-checklist-arrow": "", class: "flex shrink-0 items-center text-content-secondary" },
+    { "aria-hidden": "true", "data-checklist-arrow": "", class: "flex shrink-0 items-center text-content-subtle" },
     m.trust(icon("arrow-up-right", { size: ARROW_GLYPH_SIZE })),
   );
 }
@@ -80,7 +80,7 @@ function itemRow(item: ChecklistItem, attrs: ChecklistPageAttrs): m.Vnode {
 export const ChecklistPage: m.Component<ChecklistPageAttrs> = {
   view(vnode) {
     const { items } = vnode.attrs;
-    return m("div", { class: "onboarding-checklist-page h-screen w-full overflow-y-auto bg-surface-page px-4 py-5" }, [
+    return m("div", { class: "onboarding-checklist-page h-screen w-full overflow-y-auto bg-surface px-4 py-5" }, [
       m("h1", { "data-checklist-title": "", class: "m-0 px-2 type-heading text-content" }, PAGE_HEADING),
       items === null
         ? null

@@ -146,7 +146,7 @@ def test_every_app_serves_the_kept_workspace_colour_as_keys_revalidated_on_each_
 
     assert none_kept.status_code == 200
     assert "--key-" not in none_kept.get_data(as_text=True)
-    assert "  --key-primary: #0b292b;\n" in teal.get_data(as_text=True)
+    assert "  --color-key-primary: #0b292b;\n" in teal.get_data(as_text=True)
     assert teal.mimetype == "text/css"
     assert teal.headers["Cache-Control"] == "no-cache"
     assert teal.headers["X-Content-Type-Options"] == "nosniff"

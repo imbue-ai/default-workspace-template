@@ -1,4 +1,3 @@
-
 /* Input.
  * One text-field style for <input> / <textarea>. Options: mono (id/token-like
  * fields), withAction (reserves room for a trailing inline action button),
@@ -24,13 +23,13 @@ export interface InputOptions {
   extra?: string;
 }
 
-// The spec's field: 34 tall, sides 12, text centred by the height (never by padding), body text, radius lg, the
+// The spec's field: 36 tall, sides 12, text centred by the height (never by padding), body text, radius lg, the
 // default edge darkening on hover. Focus takes the edge; an invalid field's edge and ring are red.
 const INPUT_BASE =
-  "input block w-full px-3 type-body text-content placeholder:text-content-faint " +
-  "bg-surface-raised border border-default rounded-lg focus-ring-edge " +
+  "input block w-full px-3 type-body text-content placeholder:text-content-subtlest " +
+  "bg-surface-raised border border-border rounded-lg focus-ring-edge " +
   "transition-[border-color] duration-base ease-out " +
-  "not-disabled:hover:border-strong aria-invalid:border-danger aria-invalid:hover:border-danger " +
+  "not-disabled:hover:border-border-strong aria-invalid:border-border-danger aria-invalid:hover:border-border-danger " +
   "disabled:opacity-disabled disabled:cursor-not-allowed";
 const SINGLE_LINE_CLASS = "h-control-md";
 const MULTILINE_CLASS = "min-h-control-md py-1.5";

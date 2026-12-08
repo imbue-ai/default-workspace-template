@@ -57,19 +57,29 @@ describe("StyleGuidePage", () => {
     const root = mountPage();
     const colors = tokens.colorGroups.flatMap((group) => group.colors);
     expect(root.querySelectorAll(".color-swatch")).toHaveLength(colors.length);
-    const primary = root.querySelector<HTMLElement>("#color-primary-surface [data-color-sample]");
-    expect(primary?.style.backgroundColor).toBe("var(--primary-surface)");
-    expect(root.querySelector("#color-primary-surface")?.textContent).toContain("bg-primary-surface");
-    expect(root.querySelector("#color-primary-surface")?.textContent).toContain("var(--key-primary)");
-    // A text colour is drawn as text on its own pair's surface; an edge as a border.
-    const onPrimary = root.querySelector<HTMLElement>("#color-primary-content [data-color-sample]");
-    expect(onPrimary?.style.color).toBe("var(--primary-content)");
-    expect(onPrimary?.style.backgroundColor).toBe("var(--primary-surface)");
-    expect(root.querySelector("#color-content-faint")?.textContent).toContain("text-content-faint");
+    const primary = root.querySelector<HTMLElement>("#color-surface-primary-bold [data-color-sample]");
+    expect(primary?.style.backgroundColor).toBe("var(--color-surface-primary-bold)");
+    expect(root.querySelector("#color-surface-primary-bold")?.textContent).toContain("bg-surface-primary-bold");
+    expect(root.querySelector("#color-surface-primary-bold")?.textContent).toContain("--color-surface-primary-bold");
+    expect(root.querySelector("#color-surface-primary-bold")?.textContent).toContain("var(--color-key-primary)");
+    // A content colour is drawn as text on the surface it goes on; an edge as a border.
+    const onSurface = (role: string): string | undefined =>
+      root.querySelector<HTMLElement>(`#color-${role} [data-color-sample]`)?.style.backgroundColor;
+    const onPrimary = root.querySelector<HTMLElement>("#color-content-on-primary [data-color-sample]");
+    expect(onPrimary?.style.color).toBe("var(--color-content-on-primary)");
+    expect(onPrimary?.style.backgroundColor).toBe("var(--color-surface-primary-bold)");
+    expect(onSurface("content-on-danger")).toBe("var(--color-surface-danger)");
+    expect(onSurface("content-on-accent")).toBe("var(--color-surface-accent)");
+    expect(onSurface("content-inverse")).toBe("var(--color-surface-inverse)");
+    expect(onSurface("content-inverse-subtle")).toBe("var(--color-surface-inverse)");
+    expect(onSurface("content-danger")).toBe("var(--color-surface)");
+    expect(onSurface("content-subtlest")).toBe("var(--color-surface)");
+    expect(root.querySelector("#color-content-subtlest")?.textContent).toContain("text-content-subtlest");
+    expect(root.querySelector("#color-border-focused")?.textContent).toContain("outline-border-focused");
     expect(root.querySelector<HTMLElement>("#color-border-strong [data-color-sample]")?.style.borderColor).toBe(
-      "var(--border-strong)",
+      "var(--color-border-strong)",
     );
-    expect(root.querySelector("#color-border-strong")?.textContent).toContain("border-strong");
+    expect(root.querySelector("#color-border-strong")?.textContent).toContain("border-border-strong");
   });
 
   it("draws every step of every colour family and both computed states of every family", () => {
@@ -81,7 +91,10 @@ describe("StyleGuidePage", () => {
         );
       }
     }
-    expect(root.querySelectorAll("[data-color-step]")).toHaveLength(72);
+    expect(root.querySelectorAll("[data-color-step]")).toHaveLength(tokens.families.length * 12);
+    expect(root.querySelector<HTMLElement>("#family-primary [data-color-key]")?.style.backgroundColor).toBe(
+      "var(--color-key-primary)",
+    );
     expect(tokens.states.length).toBeGreaterThanOrEqual(14);
     for (const token of tokens.states) {
       expect(
@@ -89,10 +102,19 @@ describe("StyleGuidePage", () => {
         token.name,
       ).toBe(`var(--${token.name})`);
     }
-    expect(root.querySelector<HTMLElement>("#state-neutral-rest")?.style.backgroundColor).toBe("var(--surface-page)");
+    expect(root.querySelector<HTMLElement>("#state-neutral-rest")?.style.backgroundColor).toBe("var(--color-surface)");
+    expect(root.querySelector<HTMLElement>("#state-primary-rest")?.style.backgroundColor).toBe(
+      "var(--color-surface-primary-bold)",
+    );
+    expect(root.querySelector<HTMLElement>("#state-danger-rest")?.style.backgroundColor).toBe(
+      "var(--color-surface-danger-bold)",
+    );
+    expect(root.querySelector<HTMLElement>("#state-inverse-rest")?.style.backgroundColor).toBe(
+      "var(--color-surface-inverse)",
+    );
   });
 
-  it("lists the eight type roles and literal with their specs, and no copy of the old system", () => {
+  it("lists the type roles and literal with their specs, and no copy of the old system", () => {
     const root = mountPage();
     expect(TYPE_ROLES.map((role) => [role.utility, role.spec])).toEqual([
       ["type-display", "24/29 bold"],
@@ -102,6 +124,7 @@ describe("StyleGuidePage", () => {
       ["type-body", "14/20 regular"],
       ["type-control", "mono 13/16 medium"],
       ["type-caption", "12/17 regular"],
+      ["type-caption-tight", "12/14 regular"],
       ["type-micro", "10/12 regular"],
     ]);
     for (const role of TYPE_ROLES) {
@@ -111,7 +134,15 @@ describe("StyleGuidePage", () => {
     }
     expect(root.querySelector("#role-type-literal .type-literal")?.textContent).toBe("data/reports/q4.md");
     const text = root.textContent ?? "";
-    for (const stale of ["--c-", "--font-size-", "semibold", "overline", "all caps", "base.css groups"]) {
+    for (const stale of [
+      "--c-",
+      "--font-size-",
+      "--leading-",
+      "semibold",
+      "overline",
+      "all caps",
+      "base.css groups",
+    ]) {
       expect(text, stale).not.toContain(stale);
     }
   });
@@ -122,12 +153,15 @@ describe("StyleGuidePage", () => {
       for (const token of section.tokens) expect(root.textContent, token.name).toContain(`--${token.name}`);
     }
     expect(root.querySelector<HTMLElement>("#token-radius-lg div")?.style.borderRadius).toBe("var(--radius-lg)");
-    expect(root.querySelector<HTMLElement>("#token-icon-xl div")?.style.width).toBe("var(--icon-xl)");
+    expect(root.querySelector<HTMLElement>("#token-icon-lg div")?.style.width).toBe("var(--icon-lg)");
+    expect(root.querySelector<HTMLElement>("#token-text-body span")?.style.lineHeight).toBe(
+      "var(--text-body--line-height)",
+    );
     expect(root.querySelector<HTMLElement>("#token-control-md div")?.style.height).toBe("var(--control-md)");
     expect(root.querySelector<HTMLElement>("#token-opacity-disabled div")?.style.opacity).toBe(
       "var(--opacity-disabled)",
     );
-    expect(root.querySelector("#sizes")?.textContent).toContain("min-h-touch");
+    expect(root.querySelector("#sizes")?.textContent).toContain("min-h-control-touch");
     expect(root.querySelector("#other-tokens")).toBeNull();
   });
 
@@ -136,9 +170,9 @@ describe("StyleGuidePage", () => {
     for (const utility of ["focus-ring-edge", "focus-ring-gap", "focus-ring-inside"]) {
       const pair = root.querySelectorAll(`#focus-${utility} > *`);
       expect(pair, utility).toHaveLength(2);
-      expect(pair[0].className).toContain("outline-selected");
+      expect(pair[0].className).toContain("outline-border-focused");
       expect(pair[1].className).toContain(utility);
-      expect(pair[1].className).not.toContain("outline-selected");
+      expect(pair[1].className).not.toContain("outline-border-focused");
     }
     expect(root.querySelector("#focus-invalid")?.getAttribute("aria-invalid")).toBe("true");
   });
@@ -150,7 +184,7 @@ describe("StyleGuidePage", () => {
 
     // A dark blue, whose white text reads as it is: the recipe keeps it.
     typeInto(root.querySelector("#color-picker-hex"), "#1F3A6B");
-    expect(html.style.getPropertyValue("--key-primary")).toBe("#1f3a6b");
+    expect(html.style.getPropertyValue("--color-key-primary")).toBe("#1f3a6b");
     for (const property of KEY_PROPERTIES) expect(html.style.getPropertyValue(property), property).not.toBe("");
     expect(root.querySelector("#color-picker-status")?.textContent).toContain("Trying #1f3a6b");
     expect(root.querySelector("#color-picker-reset")?.hasAttribute("disabled")).toBe(false);
@@ -168,12 +202,12 @@ describe("StyleGuidePage", () => {
     const status = root.querySelector("#color-picker-status")?.textContent ?? "";
     const moved = /^Moved to (#[0-9a-f]{6}) so its text reads\.$/.exec(status);
     expect(moved, status).not.toBeNull();
-    expect(document.documentElement.style.getPropertyValue("--key-primary")).toBe(moved?.[1]);
+    expect(document.documentElement.style.getPropertyValue("--color-key-primary")).toBe(moved?.[1]);
     expect(moved?.[1]).not.toBe("#4fa2c0");
 
     typeInto(root.querySelector("#color-picker-hex"), "#12");
     expect(root.querySelector("#color-picker-hex")?.getAttribute("aria-invalid")).toBe("true");
-    expect(document.documentElement.style.getPropertyValue("--key-primary")).toBe(moved?.[1]);
+    expect(document.documentElement.style.getPropertyValue("--color-key-primary")).toBe(moved?.[1]);
   });
 
   it("draws every icon, every button variant, badge tone and banner tone, a toast and every kind of field", () => {
@@ -209,7 +243,7 @@ describe("StyleGuidePage", () => {
     expect(root.querySelector("#pattern-header h1.type-display")?.textContent).toBe("Routines");
     expect(root.querySelector("#pattern-section-heading")?.className).toContain("type-label");
     expect(root.querySelectorAll(".pattern-list-row")).toHaveLength(3);
-    expect(root.querySelector("#pattern-link")?.className).toContain("text-accent-surface");
+    expect(root.querySelector("#pattern-link")?.className).toContain("text-content-accent");
     expect(root.querySelector("#pattern-stats")?.textContent).toContain("failing");
     expect(root.querySelector(".pattern-empty-state")?.textContent).toContain("No runs yet");
     expect(root.querySelector("#pattern-empty-note")?.textContent).toBe("Nothing is paused.");
@@ -286,13 +320,13 @@ describe("StyleGuidePage", () => {
     unmountViews();
     const theme = document.createElement("style");
     theme.setAttribute("data-workspace-theme", "");
-    theme.textContent = ":root { --primary-surface: #000080; }";
+    theme.textContent = ":root { --color-surface-primary-bold: #000080; }";
     document.head.appendChild(theme);
     try {
       const root = mountPage();
-      const swatch = root.querySelector("#color-primary-surface");
+      const swatch = root.querySelector("#color-surface-primary-bold");
       expect(swatch?.textContent).toContain("#000080");
-      expect(swatch?.querySelector(".line-through")?.textContent).toBe("var(--key-primary)");
+      expect(swatch?.querySelector(".line-through")?.textContent).toBe("var(--color-key-primary)");
       expect(root.querySelectorAll(".line-through")).toHaveLength(1);
     } finally {
       theme.remove();

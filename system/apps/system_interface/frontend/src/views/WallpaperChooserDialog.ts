@@ -75,7 +75,7 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
           "flex h-14 w-20 shrink-0 cursor-pointer flex-col items-center justify-end overflow-hidden rounded-md border bg-cover bg-center " +
           // The default tile shows the default itself: the theme's wallpaper on its backdrop.
           (url === null ? "bg-(--desk-backdrop) bg-(image:--desk-default-wallpaper) " : "") +
-          (isSelected ? "border-selected ring-2 ring-selected" : "border-default"),
+          (isSelected ? "border-border-selected ring-2 ring-border-selected" : "border-border"),
         style: url === null ? "" : `background-image: url("${url}")`,
         "aria-pressed": isSelected ? "true" : "false",
         onclick() {
@@ -87,7 +87,8 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
   }
 
   function wallpaperPicker(attrs: WallpaperChooserDialogAttrs): m.Children {
-    if (attrs.wallpapers === null) return m("p", { class: "type-caption text-content-faint" }, "Loading wallpapers…");
+    if (attrs.wallpapers === null)
+      return m("p", { class: "type-caption text-content-subtlest" }, "Loading wallpapers…");
     const selected = resolvedWallpaper(attrs.wallpapers);
     return m("div", { class: "flex flex-wrap gap-2" }, [
       wallpaperChoice("Default", null, null, selected),
@@ -127,7 +128,7 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
         [
           m("label", { class: MODAL_LABEL_CLASS }, `Wallpaper of ${attrs.desktop.name}`),
           m("div", { class: "mb-3" }, wallpaperPicker(attrs)),
-          error ? m("p", { class: "type-caption mt-1 text-danger-surface" }, error) : null,
+          error ? m("p", { class: "type-caption mt-1 text-content-danger" }, error) : null,
         ],
       );
     },

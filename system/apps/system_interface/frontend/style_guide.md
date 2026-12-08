@@ -24,7 +24,7 @@ say at the call site.
 
 - **Colors** come from the semantic utility layer (`text-primary`,
   `text-secondary`, `text-faint`, `bg-page`, `bg-surface`, `bg-fill-hover`,
-  `border-default`, `text-accent`, `bg-danger-surface`, …) — see the
+  `border-border`, `text-accent`, `bg-surface-danger-bold`, …) — see the
   `@theme inline` block in the library's `base.css`. Raw palette values live once, as
   `--c-*` on `:root`; hand-written CSS references those directly
   (`var(--c-accent)`), never a hex.

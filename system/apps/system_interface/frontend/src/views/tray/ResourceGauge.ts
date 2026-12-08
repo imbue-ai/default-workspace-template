@@ -38,17 +38,17 @@ export interface ResourceGaugeAttrs {
 }
 
 const BAR_FILL_CLASS: Readonly<Record<GaugeLevel, string>> = {
-  normal: "bg-primary-surface",
-  warning: "bg-warning-surface",
-  critical: "bg-danger-surface",
+  normal: "bg-surface-primary-bold",
+  warning: "bg-surface-warning-bold",
+  critical: "bg-surface-danger-bold",
   unknown: "bg-transparent",
 };
 
 const BAR_LABEL_CLASS: Readonly<Record<GaugeLevel, string>> = {
-  normal: "text-content-secondary",
+  normal: "text-content-subtle",
   warning: "font-bold text-content",
-  critical: "font-bold text-danger-surface",
-  unknown: "text-content-faint",
+  critical: "font-bold text-content-danger",
+  unknown: "text-content-subtlest",
 };
 
 function bar(
@@ -70,7 +70,7 @@ function bar(
       "data-level": level,
       class:
         "flex w-9 shrink-0 cursor-pointer flex-col items-stretch gap-1 rounded-sm border-0 bg-transparent px-1 py-1 " +
-        "hover:bg-neutral-hover active:bg-neutral-pressed focus-ring-gap in-data-touch:min-h-touch in-data-touch:justify-center",
+        "hover:bg-neutral-hover active:bg-neutral-pressed focus-ring-gap in-data-touch:min-h-control-touch in-data-touch:justify-center",
       "aria-label": describeBar(view, resource, isStale),
       onclick: () => onOpen(resource),
     },
@@ -85,7 +85,7 @@ function bar(
         {
           class:
             level === "unknown"
-              ? "relative block h-1 overflow-hidden rounded-full border border-dashed border-strong"
+              ? "relative block h-1 overflow-hidden rounded-full border border-dashed border-border-strong"
               : "relative block h-1 overflow-hidden rounded-full bg-neutral-pressed",
         },
         [
@@ -110,11 +110,9 @@ function pill(alert: ResourceAlert, extraCount: number, onOpen: (resource: Gauge
       "data-severity": alert.severity,
       class:
         // On its tone's subtle pair, like a badge, with no edge of its own.
-        "flex h-control-sm shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-0 px-2.5 in-data-touch:h-touch " +
+        "flex h-control-sm shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-0 px-2.5 in-data-touch:h-control-touch " +
         "type-label focus-ring-gap active:translate-y-px " +
-        (isCritical
-          ? "bg-danger-subtle-surface text-danger-subtle-content"
-          : "bg-warning-subtle-surface text-warning-subtle-content"),
+        (isCritical ? "bg-surface-danger text-content-on-danger" : "bg-surface-warning text-content-on-warning"),
 
       "aria-label": `${alert.headline}: ${alert.detail}`,
       onclick: () => onOpen(alert.resource),
@@ -123,7 +121,7 @@ function pill(alert: ResourceAlert, extraCount: number, onOpen: (resource: Gauge
       m("span", { "aria-hidden": "true", class: "font-bold" }, "!"),
       m("span", { class: "whitespace-nowrap" }, alert.headline),
       extraCount > 0
-        ? m("span", { class: "text-content-secondary", "data-resource-gauge-more": "" }, `+${extraCount}`)
+        ? m("span", { class: "text-content-subtle", "data-resource-gauge-more": "" }, `+${extraCount}`)
         : null,
     ],
   );

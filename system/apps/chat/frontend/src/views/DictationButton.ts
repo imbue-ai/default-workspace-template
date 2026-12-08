@@ -119,8 +119,8 @@ const MORPH_CLASS =
 // text's own box inside the clipped label.
 const LABEL_CLASS =
   "dictation-morph-label flex h-control-sm min-w-0 cursor-pointer appearance-none flex-col justify-center " +
-  "overflow-hidden rounded-sm border-0 bg-transparent p-0 text-left type-caption type-literal leading-tight " +
-  "text-content-secondary select-none whitespace-nowrap focus-ring-gap";
+  "overflow-hidden rounded-sm border-0 bg-transparent p-0 text-left type-caption-tight type-literal " +
+  "text-content-subtle select-none whitespace-nowrap focus-ring-gap";
 // The fade is on a span of its own rather than on the button, whose recipe carries a transition utility already;
 // two on one element resolve by their order in the compiled bundle.
 const MIC_CLASS =
@@ -131,7 +131,7 @@ const MIC_HIDDEN_CLASS = "pointer-events-none scale-60 opacity-0";
 // button's 1px border), ringed in the composer's surface so it separates from the glyph.
 const BADGE_CLASS =
   "dictation-setup-badge pointer-events-none absolute top-4 left-4 flex size-2.5 rounded-full " +
-  "bg-surface-raised text-warning-surface ring-2 ring-surface-raised";
+  "bg-surface-raised text-content-warning ring-2 ring-surface-raised";
 
 let instanceCounter = 0;
 
@@ -154,7 +154,7 @@ export function DictationButton(): m.Component<DictationButtonAttrs> {
     m(
       "svg",
       {
-        class: isFaint ? "dictation-glyph text-content-faint" : "dictation-glyph",
+        class: isFaint ? "dictation-glyph text-content-subtlest" : "dictation-glyph",
         width: 16,
         height: 16,
         viewBox: "0 0 24 24",
@@ -212,7 +212,7 @@ export function DictationButton(): m.Component<DictationButtonAttrs> {
       },
       [
         m("circle", {
-          class: "stroke-(--border-default)",
+          class: "stroke-(--color-border)",
           cx: 14,
           cy: 14,
           r: RING_RADIUS,
@@ -220,7 +220,7 @@ export function DictationButton(): m.Component<DictationButtonAttrs> {
           "stroke-width": 2,
         }),
         m("circle", {
-          class: "dictation-ring-arc stroke-primary-surface",
+          class: "dictation-ring-arc stroke-surface-primary-bold",
           cx: 14,
           cy: 14,
           r: RING_RADIUS,
@@ -259,7 +259,7 @@ export function DictationButton(): m.Component<DictationButtonAttrs> {
       m("span", { class: "flex flex-col px-1" }, [
         m("span", "Loading voice model"),
         m("span", {
-          class: "dictation-morph-bar mt-0.5 h-0.5 bg-primary-surface",
+          class: "dictation-morph-bar mt-0.5 h-0.5 bg-surface-primary-bold",
           style: { width: `${dictationProgressPercent(attrs.progress)}%` },
         }),
       ]),

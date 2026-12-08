@@ -94,13 +94,13 @@ export const CpuView: m.Component<ResourceViewAttrs> = {
 };
 
 function memoryLegend(): m.Vnode {
-  return m("div", { class: "mt-2 flex flex-wrap justify-center gap-3.5 type-caption text-content-secondary" }, [
+  return m("div", { class: "mt-2 flex flex-wrap justify-center gap-3.5 type-caption text-content-subtle" }, [
     m("span", { class: "inline-flex items-center gap-1.5" }, [
       m("i", { class: `inline-block h-0.5 w-3.5 ${INKS.memory.bar}` }),
       "In use",
     ]),
     m("span", { class: "inline-flex items-center gap-1.5" }, [
-      m("i", { class: "inline-block w-3.5 border-t border-dashed border-danger" }),
+      m("i", { class: "inline-block w-3.5 border-t border-dashed border-border-danger" }),
       "Programs stopped above this",
     ]),
   ]);
@@ -125,7 +125,7 @@ export const MemoryView: m.Component<ResourceViewAttrs> = {
           isShort ? MEMORY_SHORT_BAR : INKS.memory.bar,
           "guard-meter relative mt-2.5 mb-1.5 h-2",
           m("i", {
-            class: "absolute -top-[3px] -bottom-[3px] w-px bg-danger-surface opacity-dimmed",
+            class: "absolute -top-[3px] -bottom-[3px] w-px bg-surface-danger-bold opacity-dimmed",
             style: { left: `${GUARD_PERCENT}%` },
             ...hoverTooltipAttrs(`Above ${GUARD_PERCENT}% the workspace stops programs to free memory`),
           }),

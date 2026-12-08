@@ -17,9 +17,9 @@ export const LogPage: m.Component<LogPageAttrs> = {
     return m("div", { class: `${PAGE_COLUMN_CLASS} gap-5` }, [
       m("nav", { class: "type-caption" }, [
         m("a", { href: "/", class: CRUMB_LINK_CLASS }, "All routines"),
-        m("span", { class: "mx-2 text-content-faint" }, "/"),
+        m("span", { class: "mx-2 text-content-subtlest" }, "/"),
         m("a", { href: routinePathOf(run.routine_id), class: CRUMB_LINK_CLASS }, routineTitle),
-        m("span", { class: "mx-2 text-content-faint" }, "/"),
+        m("span", { class: "mx-2 text-content-subtlest" }, "/"),
         m(
           "a",
           { href: runPathOf(run.routine_id, run.run_id), class: CRUMB_LINK_CLASS },
@@ -31,7 +31,7 @@ export const LogPage: m.Component<LogPageAttrs> = {
         "pre",
         {
           class:
-            "rounded-md bg-inverse-surface p-3 type-caption type-literal whitespace-pre-wrap text-inverse-content",
+            "rounded-md bg-surface-inverse p-3 type-caption type-literal whitespace-pre-wrap text-content-inverse",
           "data-log": "",
         },
         log === "" ? "Nothing was printed." : log,

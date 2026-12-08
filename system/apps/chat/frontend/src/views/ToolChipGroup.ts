@@ -209,8 +209,8 @@ const DETAIL_HEADER_CLASS =
  *  `-mr-2` sets it nearer the panel's edge than its own padding would -- the gap that
  *  reads as right is the one to the glyph, not to the invisible box around it. */
 const DETAIL_CLOSE_CLASS =
-  "tool-chip-detail-close -mr-2 ml-auto flex shrink-0 cursor-pointer appearance-none items-center rounded-xs " +
-  "border-0 bg-transparent p-1 text-content-faint transition-colors duration-base ease-out hover:bg-neutral-hover " +
+  "tool-chip-detail-close -mr-2 ml-auto flex shrink-0 cursor-pointer appearance-none items-center rounded-sm " +
+  "border-0 bg-transparent p-1 text-content-subtlest transition-colors duration-base ease-out hover:bg-neutral-hover " +
   "hover:text-content active:bg-neutral-pressed focus-ring-gap";
 
 /** The code itself adds only how it wraps; the pane around it sets the face. */
@@ -227,7 +227,7 @@ function renderPane(marker: string, text: string, extra = "", verb?: string): m.
     // Beside the command rather than above it, so a one-line input stays one
     // line, and in the command's own face so the two read as one line rather
     // than as a label stuck to a value.
-    verb ? m("span", { class: "tool-call-verb text-content-secondary" }, verb) : null,
+    verb ? m("span", { class: "tool-call-verb text-content-subtle" }, verb) : null,
     verb ? " " : null,
     m(
       "pre",
@@ -293,7 +293,7 @@ function renderPaneNote(marker: string, state: "loading" | "unavailable", extra 
   return m(
     "div",
     {
-      class: `${marker} tool-call-payload-note py-0.5 type-caption italic text-content-secondary ${extra}`.trim(),
+      class: `${marker} tool-call-payload-note py-0.5 type-caption italic text-content-subtle ${extra}`.trim(),
     },
     state === "loading" ? "Loading…" : "No longer available",
   );
@@ -330,8 +330,8 @@ export function closeChip(entry: ChipEntry): void {
  *  the same kind of thing (a small control the reader may ignore). `-ml-1` cancels
  *  its own padding so its ink starts on the pane's, as the chip row's does. */
 const OUTPUT_TOGGLE_CLASS =
-  "tool-call-output-toggle -ml-1 mt-1 cursor-pointer appearance-none rounded-xs border-0 bg-transparent px-1 " +
-  "py-0.5 type-caption text-content-secondary transition-colors " +
+  "tool-call-output-toggle -ml-1 mt-1 cursor-pointer appearance-none rounded-sm border-0 bg-transparent px-1 " +
+  "py-0.5 type-caption text-content-subtle transition-colors " +
   "duration-base ease-out hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed focus-ring-gap";
 
 /** The lines of an output, without the empty one a trailing newline leaves behind --
@@ -386,7 +386,7 @@ function renderDetailHeader(entry: ChipEntry): m.Vnode {
       // `mt-0.5` centres the 14px glyph on the first line of the caption's 17px line box, which
       // matters only once the title wraps and `items-start` stops doing it.
       icon(entryIcon(entry), {
-        size: 14,
+        size: 16,
         strokeWidth: 1.75,
         className: "tool-chip-icon mt-0.5 shrink-0",
       }),
@@ -396,7 +396,7 @@ function renderDetailHeader(entry: ChipEntry): m.Vnode {
     m(
       "span",
       {
-        class: "tool-chip-detail-title min-w-0 text-content-secondary",
+        class: "tool-chip-detail-title min-w-0 text-content-subtle",
         title: entry.kind === "tool" ? entry.call.tool_name : undefined,
       },
       entry.kind === "tool" ? chipTitle(chipText(entry.call)) : entry.label,
@@ -410,7 +410,7 @@ function renderDetailHeader(entry: ChipEntry): m.Vnode {
         title: "Close",
         onclick: () => closeChip(entry),
       },
-      m.trust(icon("close", { size: 14, strokeWidth: 1.75 })),
+      m.trust(icon("close", { size: 16, strokeWidth: 1.75 })),
     ),
   ]);
 }
@@ -464,7 +464,7 @@ function toolDetailSections(chip: ChipCall, toolResult: ToolResultEvent | null, 
     sections.push(
       m(
         "div",
-        { class: "tool-call-payload-note py-0.5 type-caption italic text-content-secondary" },
+        { class: "tool-call-payload-note py-0.5 type-caption italic text-content-subtle" },
         "Nothing was recorded for this call.",
       ),
     );
@@ -524,13 +524,13 @@ function renderRunningChipFace(call: ToolCall, chatId: string): m.Children[] {
   return [
     m(
       "span",
-      { class: "tool-chip-running-mark flex size-icon-md shrink-0 items-center justify-center", "data-rail-icon": "" },
+      { class: "tool-chip-running-mark flex size-icon shrink-0 items-center justify-center", "data-rail-icon": "" },
       m("span", { class: activityDotClass("h-1.5 w-1.5", "accent") }),
     ),
     m("span", { class: CHIP_LABEL_CLASS, "aria-live": "polite" }, labelForToolCall(call)),
     elapsed === null
       ? null
-      : m("span", { class: "tool-chip-elapsed shrink-0 tabular-nums text-content-faint" }, `\u00b7 ${elapsed}`),
+      : m("span", { class: "tool-chip-elapsed shrink-0 tabular-nums text-content-subtlest" }, `\u00b7 ${elapsed}`),
   ];
 }
 
@@ -567,7 +567,7 @@ export const ToolChipGroup: m.Component<ToolChipGroupAttrs> = {
           // is open.
           const isRunning =
             chip.kind === "tool" && running !== null && chip.call.tool_call_id === running.tool_call_id;
-          const tone = isOpen ? "text-content" : isRunning ? "text-content-secondary" : "text-content-faint";
+          const tone = isOpen ? "text-content" : isRunning ? "text-content-subtle" : "text-content-subtlest";
           const fill = isOpen ? "tool-chip--selected bg-neutral-pressed" : "bg-transparent";
           const button = m(
             "button",
@@ -593,7 +593,7 @@ export const ToolChipGroup: m.Component<ToolChipGroupAttrs> = {
               : [
                   m.trust(
                     icon(entryIcon(chip), {
-                      size: 14,
+                      size: 16,
                       strokeWidth: 1.75,
                       className: "tool-chip-icon shrink-0",
                     }),

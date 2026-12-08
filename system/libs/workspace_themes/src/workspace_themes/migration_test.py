@@ -25,7 +25,7 @@ def test_a_contract_1_theme_is_renamed_and_moved_to_contract_2(tmp_path: Path) -
     migration = migrate_theme_folder(folder)
 
     assert (folder / "tokens.css").read_text(encoding="utf-8") == (
-        ":root {\n  --surface-page: #fefefe;\n  --primary-surface: #112233;\n}\n"
+        ":root {\n  --color-surface: #fefefe;\n  --color-surface-primary-bold: #112233;\n}\n"
     )
     assert "contract = 2" in (folder / "theme.toml").read_text(encoding="utf-8")
     assert migration.warnings == ()
@@ -58,6 +58,6 @@ def test_merged_colours_a_page_colour_and_a_display_face_are_reported() -> None:
     )
 
     assert any(
-        "--surface-page" in warning and "--c-bg-chat" in warning for warning in warnings
+        "--color-surface" in warning and "--c-bg-chat" in warning for warning in warnings
     )
     assert any("--font-display" in warning for warning in warnings)

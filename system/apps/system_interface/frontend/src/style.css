@@ -36,7 +36,7 @@
   outline: var(--focus-width) solid var(--focus-color);
   outline-offset: var(--focus-width);
   box-shadow:
-    0 0 0 var(--focus-width) var(--surface-overlay),
+    0 0 0 var(--focus-width) var(--color-surface-overlay),
     0 0 0 calc(2 * var(--focus-width)) var(--focus-color);
 }
 

@@ -148,7 +148,7 @@ describe("the next-step strip", () => {
     expect(toggle?.getAttribute("aria-expanded")).toBe("false");
     // The quiet look of a strip's disable link, at the line's right end.
     expect([...toggle!.classList]).toEqual(
-      expect.arrayContaining(["type-caption", "text-content-faint", "hover:underline"]),
+      expect.arrayContaining(["type-caption", "text-content-subtlest", "hover:underline"]),
     );
     expect(toggle!.closest(".suggestion-line")?.classList.contains("justify-end")).toBe(true);
     expect([...toggle!.parentElement!.children]).toEqual([toggle]);

@@ -95,7 +95,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
     if (url === null || icons === null) {
       return m(
         "span",
-        { class: "flex size-8 items-center justify-center text-content-secondary" },
+        { class: "flex size-8 items-center justify-center text-content-subtle" },
         m.trust(genericGlyph("app", 28)),
       );
     }
@@ -128,7 +128,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         class:
           "flex w-28 shrink-0 flex-col items-center gap-1 rounded-md border bg-transparent p-2 " +
           (isDisabled ? "cursor-not-allowed opacity-disabled " : "cursor-pointer ") +
-          (isSelected ? "border-selected ring-2 ring-selected" : "border-default"),
+          (isSelected ? "border-border-selected ring-2 ring-border-selected" : "border-border"),
         "aria-pressed": isSelected ? "true" : "false",
         "aria-disabled": isDisabled ? "true" : undefined,
         title: unavailableReason ?? undefined,
@@ -141,7 +141,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
       [
         themePicture(record, attrs.previewApp),
         m("span", { class: "type-caption text-center text-content" }, record.name),
-        isWorkspaceDefaultTheme ? m("span", { class: "type-caption text-content-secondary" }, "Default") : null,
+        isWorkspaceDefaultTheme ? m("span", { class: "type-caption text-content-subtle" }, "Default") : null,
       ],
     );
   }
@@ -158,7 +158,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         ...TILE_PART,
         class:
           "flex w-28 shrink-0 cursor-pointer flex-col items-center gap-1 rounded-md border border-dashed " +
-          "border-default bg-transparent p-2",
+          "border-border bg-transparent p-2",
         onclick: onMakeTheme,
       },
       [
@@ -166,7 +166,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
           "span",
           {
             "aria-hidden": "true",
-            class: "flex size-8 items-center justify-center type-display text-content-secondary",
+            class: "flex size-8 items-center justify-center type-display text-content-subtle",
           },
           "+",
         ),
@@ -182,7 +182,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
     const name = catalog.themes.find((record) => record.id === chosen)?.name ?? chosen;
     return m(
       "p",
-      { "data-theme-unavailable": "", class: "mb-2 type-caption text-content-secondary" },
+      { "data-theme-unavailable": "", class: "mb-2 type-caption text-content-subtle" },
       `This desktop's theme, ${name}, is not available, so it wears the standard look.`,
     );
   }
@@ -190,7 +190,11 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
   function themeRow(attrs: ThemeChooserDialogAttrs): m.Children {
     const catalog = attrs.themes;
     if (catalog === null) {
-      return m("p", { "data-themes-loading": "", class: "mb-3 type-caption text-content-faint" }, "Loading themes…");
+      return m(
+        "p",
+        { "data-themes-loading": "", class: "mb-3 type-caption text-content-subtlest" },
+        "Loading themes…",
+      );
     }
     const defaultTheme = resolveDesktopTheme(catalog, null);
     // The standard look is the default when the catalog's own default is unavailable, and has no record of its own.
@@ -210,7 +214,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
       attrs.onMakeTheme === null
         ? m(
             "p",
-            { "data-make-theme-hint": "", class: "mb-2 type-caption text-content-secondary" },
+            { "data-make-theme-hint": "", class: "mb-2 type-caption text-content-subtle" },
             MAKE_THEME_IN_CHAT_HINT,
           )
         : null,
@@ -218,7 +222,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         ? null
         : m(
             "p",
-            { "data-theme-preview-hint": "", class: "mb-2 type-caption text-content-secondary" },
+            { "data-theme-preview-hint": "", class: "mb-2 type-caption text-content-subtle" },
             THEME_PREVIEW_ELSEWHERE_HINT,
           ),
       unavailableChoiceNote(catalog),
@@ -271,7 +275,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         [
           m("label", { class: MODAL_LABEL_CLASS }, `Theme of ${attrs.desktop.name}`),
           themeRow(attrs),
-          error ? m("p", { class: "type-caption mt-1 text-danger-surface" }, error) : null,
+          error ? m("p", { class: "type-caption mt-1 text-content-danger" }, error) : null,
         ],
       );
     },

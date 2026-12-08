@@ -592,11 +592,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             onclick: () => pickRoom(),
           },
           [
-            m(
-              "span",
-              { class: "flex w-6 shrink-0 items-center justify-center text-content-secondary" },
-              peopleGlyph(20),
-            ),
+            m("span", { class: "flex w-6 shrink-0 items-center justify-center text-content-subtle" }, peopleGlyph(20)),
             m("span", { class: `${css.OPTION_ROW_NAME} min-w-0 flex-1 truncate` }, "Chat room (no provider)"),
           ],
         ),
@@ -694,7 +690,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             confirmingDelete = account.id;
           },
         },
-        m.trust(icon("trash", { size: 14 })),
+        m.trust(icon("trash", { size: 16 })),
       ),
     ];
   }
@@ -715,7 +711,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             activeStep = 2;
           },
         },
-        [m("span", label), m.trust(icon("external-link", { size: 14 }))],
+        [m("span", label), m.trust(icon("external-link", { size: 16 }))],
       ),
       m("p", { class: css.HINT }, [
         "Didn't open? ",

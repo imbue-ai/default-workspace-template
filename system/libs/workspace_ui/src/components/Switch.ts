@@ -17,7 +17,7 @@ const KNOB_CLASS = "size-3 rounded-full bg-surface-raised shadow-raised transiti
 /** The switch's track as a picture, for a control that is itself the switch (a menu row, a labelled toggle), since a
  *  button cannot hold another: the shape and its on or off colour. */
 export function switchTrackClass(isOn: boolean): string {
-  return `${TRACK_SHAPE} ${isOn ? "bg-primary-surface" : "bg-(--border-strong)"}`;
+  return `${TRACK_SHAPE} ${isOn ? "bg-surface-primary-bold" : "bg-(--color-border-strong)"}`;
 }
 
 /** The knob, at the end `isOn` puts it. */
@@ -41,7 +41,7 @@ export function Switch(): m.Component<SwitchAttrs> {
           role: "switch",
           "aria-checked": attrs.checked ? "true" : "false",
           ...SWITCH_PART,
-          class: `${TRACK_CLASS} ${attrs.checked ? "bg-primary-surface hover:bg-primary-hover" : "bg-(--border-strong)"}`,
+          class: `${TRACK_CLASS} ${attrs.checked ? "bg-surface-primary-bold hover:bg-primary-hover" : "bg-(--color-border-strong)"}`,
           onclick: () => attrs.onchange(!attrs.checked),
           ...rest,
         },

@@ -190,7 +190,7 @@ export function renderQueuedMessages(chatId: string, run: PendingBubbleRun = clo
       m(
         "span",
         {
-          class: "queued-header-label min-w-0 truncate type-caption font-medium text-content-secondary",
+          class: "queued-header-label min-w-0 truncate type-caption font-medium text-content-subtle",
         },
         "Queued messages",
       ),
@@ -200,7 +200,7 @@ export function renderQueuedMessages(chatId: string, run: PendingBubbleRun = clo
         "span",
         {
           class:
-            "queued-info shrink-0 cursor-help rounded-full type-caption text-content-faint hover:text-content-secondary focus-ring-gap",
+            "queued-info shrink-0 cursor-help rounded-full type-caption text-content-subtlest hover:text-content-subtle focus-ring-gap",
           tabindex: 0,
           ...hoverTooltipAttrs(QUEUED_INFO_TOOLTIP, "above"),
           "aria-label": QUEUED_INFO_TOOLTIP,

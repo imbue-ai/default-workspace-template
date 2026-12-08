@@ -35,7 +35,7 @@ export interface WindowsSheetAttrs {
 }
 
 const ROW_ACTION_CLASS =
-  "flex size-touch shrink-0 items-center justify-center rounded-full text-content-faint active:bg-neutral-pressed " +
+  "flex size-control-touch shrink-0 items-center justify-center rounded-full text-content-subtlest active:bg-neutral-pressed " +
   "focus-ring-inside";
 
 export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
@@ -58,7 +58,7 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
             Button,
             {
               variant: "ghost-destructive",
-              extra: "min-h-touch",
+              extra: "min-h-control-touch",
               "data-phone-close-all": "",
               disabled: closable === 0,
               onclick: onCloseAll,
@@ -73,9 +73,9 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
               "label",
               {
                 class:
-                  "mx-3 mb-1.5 flex h-touch shrink-0 items-center gap-2.5 rounded-lg border border-default bg-surface-raised px-3 " +
-                  "text-content-faint hover:border-strong focus-within:outline-2 focus-within:-outline-offset-1 " +
-                  "focus-within:outline-selected",
+                  "mx-3 mb-1.5 flex h-control-touch shrink-0 items-center gap-2.5 rounded-lg border border-border bg-surface-raised px-3 " +
+                  "text-content-subtlest hover:border-border-strong focus-within:outline-2 focus-within:-outline-offset-1 " +
+                  "focus-within:outline-border-focused",
               },
               [
                 m.trust(icon("search", { size: 20 })),
@@ -134,7 +134,7 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
                 ),
                 row.window.is_pinned
                   ? // Where the X would be, so the kebabs line up down the list.
-                    m("span", { class: "size-touch shrink-0" })
+                    m("span", { class: "size-control-touch shrink-0" })
                   : m(
                       "button",
                       {

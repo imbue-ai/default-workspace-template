@@ -33,7 +33,7 @@ _LITERAL_PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
         re.compile(
             r"(?<![\w&/-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![\w-])"
         ),
-        "a literal color; use a color token (text-content, bg-surface-raised, var(--content))",
+        "a literal color; use a color token (text-content, bg-surface-raised, var(--color-content))",
     ),
     (
         re.compile(r"\b(?:rgba?|hsla?|oklch|oklab)\("),

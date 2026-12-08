@@ -12,7 +12,7 @@ import { Button } from "./Button";
 export const PAGE_COLUMN_CLASS = "mx-auto flex max-w-[1040px] flex-col px-4 py-6 sm:px-7";
 
 /** A section's heading: label text, sentence case, faint. */
-export const SECTION_HEADING_CLASS = "type-label text-content-faint";
+export const SECTION_HEADING_CLASS = "type-label text-content-subtlest";
 
 /** A row of a list that opens something: the row radius, the neutral hover and pressed fills, the inside ring. */
 export const LIST_ROW_CLASS =
@@ -20,34 +20,34 @@ export const LIST_ROW_CLASS =
   "active:bg-neutral-pressed focus-ring-inside";
 
 /** A link that stands on its own (a "View conversation", a back link): the accent, underlined under the pointer. */
-export const LINK_CLASS = "text-accent-surface hover:underline active:text-accent-pressed focus-ring-gap";
+export const LINK_CLASS = "text-content-accent hover:underline active:text-accent-pressed focus-ring-gap";
 
 /** A link inside a sentence: the accent, always underlined so it reads apart from the words around it. */
 export const LINK_IN_TEXT_CLASS =
-  "text-accent-surface underline underline-offset-2 hover:text-accent-hover active:text-accent-pressed focus-ring-gap";
+  "text-content-accent underline underline-offset-2 hover:text-accent-hover active:text-accent-pressed focus-ring-gap";
 
 /** A link in a breadcrumb trail: quieter than a link in the text, since it only leads back. */
-export const CRUMB_LINK_CLASS = "text-content-secondary hover:text-content hover:underline focus-ring-gap";
+export const CRUMB_LINK_CLASS = "text-content-subtle hover:text-content hover:underline focus-ring-gap";
 
 /** The strip of controls across the top of a page: small ghost buttons and what they act on, on the page. */
-export const TOOLBAR_CLASS = "flex shrink-0 items-center gap-1 bg-surface-page px-3 py-1";
+export const TOOLBAR_CLASS = "flex shrink-0 items-center gap-1 bg-surface px-3 py-1";
 
 /** The line a section of a page shows in place of a list it has nothing for. */
-export const EMPTY_NOTE_CLASS = "type-body text-content-faint";
+export const EMPTY_NOTE_CLASS = "type-body text-content-subtlest";
 
 /** The top of a page: its one big title, and a line of what it is under it. */
 export function pageHeader(title: m.Children, subtitle: m.Children = null): m.Vnode {
   return m("header", { class: "flex flex-col gap-1" }, [
     m("h1", { class: "type-display text-content" }, title),
-    subtitle === null ? null : m("p", { class: "type-body text-content-secondary" }, subtitle),
+    subtitle === null ? null : m("p", { class: "type-body text-content-subtle" }, subtitle),
   ]);
 }
 
 /** One figure of a summary strip: the number large, what it counts under it. */
 export function statTile(value: string | number, label: string, isBad: boolean): m.Vnode {
   return m("div", { class: "flex flex-col gap-0.5" }, [
-    m("span", { class: `type-heading ${isBad ? "text-danger-surface" : "text-content"}` }, String(value)),
-    m("span", { class: "type-caption text-content-secondary" }, label),
+    m("span", { class: `type-heading ${isBad ? "text-content-danger" : "text-content"}` }, String(value)),
+    m("span", { class: "type-caption text-content-subtle" }, label),
   ]);
 }
 
@@ -65,8 +65,8 @@ export function emptyState(
   action: EmptyStateAction | null = null,
 ): m.Vnode {
   return m("div", { class: `flex flex-col items-center gap-1 text-center ${extra}` }, [
-    m("div", { class: "type-body text-content-secondary" }, title),
-    detail === "" ? null : m("div", { class: "max-w-[360px] type-caption text-content-faint" }, detail),
+    m("div", { class: "type-body text-content-subtle" }, title),
+    detail === "" ? null : m("div", { class: "max-w-[360px] type-caption text-content-subtlest" }, detail),
     action === null ? null : m(Button, { sm: true, extra: "mt-3", onclick: action.onclick }, action.label),
   ]);
 }

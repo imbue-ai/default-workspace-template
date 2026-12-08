@@ -226,20 +226,20 @@ const CARD_CLASS = cardClass({ extra: "permission-request max-w-[560px] px-3.5 p
 /** The rounded subject badge; the pending body uses the 32px form, the
  *  resolved receipt the 24px one. Size + radius are resolved per call site so
  *  no two utilities fight over one property. */
-const BADGE_BASE = "flex shrink-0 items-center justify-center bg-neutral-subtle-surface text-content-secondary";
+const BADGE_BASE = "flex shrink-0 items-center justify-center bg-surface-neutral text-content-subtle";
 
 /** The verdict's color says the outcome: approved reads in the success green;
  *  denied reads neutral (a decision, not an error); couldn't-complete warns. */
 const VERDICT_COLOR: Record<PermissionResolution, string> = {
-  granted: "text-success-surface",
-  denied: "text-content-secondary",
-  error: "text-warning-surface",
+  granted: "text-content-success",
+  denied: "text-content-subtle",
+  error: "text-content-warning",
 };
 
 /** The key that heads every card state's eyebrow. 14px is the size of the
  *  verdict glyphs it sits level with on the receipt row. */
 function renderKeyIcon(): m.Vnode {
-  return m.trust(icon("key", { size: 14, className: "permission-request-icon shrink-0" }));
+  return m.trust(icon("key", { size: 16, className: "permission-request-icon shrink-0" }));
 }
 
 /**
@@ -292,7 +292,7 @@ function permissionTitle(details: PermissionRequestDetails | null, scopeInfo: Sc
  *  (denied), or an exclamation (error / couldn't complete). */
 function renderVerdictIcon(resolution: PermissionResolution): m.Vnode {
   const name: IconName = resolution === "granted" ? "check" : resolution === "denied" ? "close" : "alert";
-  return m.trust(icon(name, { size: 14, className: "permission-request-verdict-icon shrink-0" }));
+  return m.trust(icon(name, { size: 16, className: "permission-request-verdict-icon shrink-0" }));
 }
 
 /** The label shown beside the verdict icon. "error" reads as "Couldn't
@@ -322,11 +322,10 @@ function renderPermissionVerdict(resolution: PermissionResolution): m.Vnode {
 
 /** The eyebrow row every card state shares: a small key + "Permission request". */
 function renderEyebrow(): m.Vnode {
-  return m(
-    "div",
-    { class: "permission-request-eyebrow flex items-center gap-1.5 type-caption text-content-secondary" },
-    [renderKeyIcon(), m("span", "Permission request")],
-  );
+  return m("div", { class: "permission-request-eyebrow flex items-center gap-1.5 type-caption text-content-subtle" }, [
+    renderKeyIcon(),
+    m("span", "Permission request"),
+  ]);
 }
 
 /** The plain-text "Show raw request" / "Hide raw request" toggle, or null when
@@ -338,7 +337,7 @@ function renderRawToggle(rawText: string, rawOpen: boolean, onToggleRaw: () => v
     {
       class:
         "permission-request-raw-toggle cursor-pointer border-none bg-transparent p-0 " +
-        "rounded-xs type-caption text-content-faint transition-[color] duration-base ease-out hover:text-content-secondary active:text-content focus-ring-gap",
+        "rounded-sm type-caption text-content-subtlest transition-[color] duration-base ease-out hover:text-content-subtle active:text-content focus-ring-gap",
       type: "button",
       onclick(e: Event) {
         e.preventDefault();
@@ -360,7 +359,7 @@ function renderRawBlock(rawText: string, rawOpen: boolean): m.Vnode | null {
       "pre",
       {
         class:
-          "overflow-auto rounded-sm bg-surface-sunken p-2 type-caption type-literal whitespace-pre-wrap text-content-secondary",
+          "overflow-auto rounded-sm bg-surface-sunken p-2 type-caption type-literal whitespace-pre-wrap text-content-subtle",
       },
       m("code", rawText),
     ),
@@ -430,7 +429,7 @@ export function renderPermissionCard(
       renderEyebrow(),
       m(
         "div",
-        { class: "permission-request-status mt-2 type-body text-content-secondary" },
+        { class: "permission-request-status mt-2 type-body text-content-subtle" },
         hasResult ? "Couldn't read this request — see the Permissions tab." : "Waiting for the request to register…",
       ),
       rawToggle ? m("div", { class: "permission-request-toggle-row mt-2 flex justify-end" }, rawToggle) : null,
@@ -449,7 +448,7 @@ export function renderPermissionCard(
       m("div", { class: "permission-request-info min-w-0 flex-1" }, [
         bodyTitle !== null ? m("div", { class: "permission-request-title type-title text-content" }, bodyTitle) : null,
         details.rationale
-          ? m("div", { class: "permission-request-reason type-caption text-content-secondary" }, details.rationale)
+          ? m("div", { class: "permission-request-reason type-caption text-content-subtle" }, details.rationale)
           : null,
       ]),
     ]),

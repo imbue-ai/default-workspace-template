@@ -21,12 +21,12 @@ export function renderDismissibleNotice(opts: {
     "div",
     {
       class:
-        `${opts.extraClass} flex max-w-[360px] items-start gap-2 rounded-lg border border-default bg-surface-overlay ` +
-        "px-3 py-2 type-caption text-content-secondary shadow-overlay",
+        `${opts.extraClass} flex max-w-[360px] items-start gap-2 rounded-lg border border-border bg-surface-overlay ` +
+        "px-3 py-2 type-caption text-content-subtle shadow-overlay",
       role: "status",
     },
     [
-      m("span", { class: "mt-0.5 shrink-0 text-primary-surface" }, m.trust(opts.iconHtml)),
+      m("span", { class: "mt-0.5 shrink-0 text-surface-primary-bold" }, m.trust(opts.iconHtml)),
       m("span", { class: "min-w-0" }, opts.text),
       m(
         Button,
@@ -38,7 +38,7 @@ export function renderDismissibleNotice(opts: {
           "aria-label": "Dismiss",
           onclick: opts.onDismiss,
         },
-        m.trust(icon("close", { size: 12, strokeWidth: 2.5 })),
+        m.trust(icon("close", { size: 16, strokeWidth: 2.5 })),
       ),
     ],
   );

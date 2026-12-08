@@ -509,9 +509,10 @@ const ChatRoot: m.Component = {
     return m(
       "div",
       {
-        class: ["chat-root relative flex h-screen w-screen overflow-hidden bg-surface-page", isCompact ? "flex-col" : ""].join(
-          " ",
-        ),
+        class: [
+          "chat-root relative flex h-screen w-screen overflow-hidden bg-surface",
+          isCompact ? "flex-col" : "",
+        ].join(" "),
         "data-compact": isCompact ? "true" : "false",
       },
       [
@@ -550,7 +551,7 @@ const ChatRoot: m.Component = {
                 "div",
                 {
                   class:
-                    "chat-root-empty absolute inset-0 flex items-center justify-center type-body text-content-secondary",
+                    "chat-root-empty absolute inset-0 flex items-center justify-center type-body text-content-subtle",
                 },
                 emptySlotContent(),
               )

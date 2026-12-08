@@ -33,8 +33,8 @@ export function describeStreamStatus(status: StreamStatus): string {
 
 // The strip is a page toolbar. Its height is fixed: the stage under it is what sizes the Screen (spec section 7.2),
 // so a control or the alert coming and going must never move it. `screen-strip*` classes are bare markers.
-const STRIP_CLASS = `screen-strip ${TOOLBAR_CLASS} h-10 border-b border-subtle`;
-const STATUS_CLASS = "screen-strip__status type-caption whitespace-nowrap text-content-secondary";
+const STRIP_CLASS = `screen-strip ${TOOLBAR_CLASS} h-10 border-b border-border-subtle`;
+const STATUS_CLASS = "screen-strip__status type-caption whitespace-nowrap text-content-subtle";
 // A refused verb's reason: a warning chip in the status's place, for a moment.
 const NOTICE_CLASS = badgeClass("warning", { extra: "screen-strip__status screen-strip__status--notice" });
 // As a banner (strip=off) the strip floats over the top of the stage on the inverse surface, with its own line in the
@@ -42,10 +42,10 @@ const NOTICE_CLASS = badgeClass("warning", { extra: "screen-strip__status screen
 // (`data-quiet`; the `screen-strip--banner-quiet` marker says the same for tests).
 const BANNER_CLASS =
   "screen-strip screen-strip--banner absolute inset-x-2 top-2 z-2 mx-auto flex w-fit flex-wrap items-center " +
-  "justify-center gap-2 rounded-lg bg-inverse-surface px-2 py-1 text-inverse-content shadow-overlay " +
+  "justify-center gap-2 rounded-lg bg-surface-inverse px-2 py-1 text-content-inverse shadow-overlay " +
   "data-[quiet=true]:bg-transparent data-[quiet=true]:p-0 data-[quiet=true]:shadow-none " +
   "data-[quiet=true]:opacity-dimmed data-[quiet=true]:hover:opacity-100 data-[quiet=true]:focus-within:opacity-100";
-const BANNER_STATUS_CLASS = "screen-strip__status type-caption text-inverse-content-secondary";
+const BANNER_STATUS_CLASS = "screen-strip__status type-caption text-content-inverse-subtle";
 // The screencast alert: a danger banner, compact enough to sit in the toolbar's row with its Retry.
 const ALERT_CLASS = `${bannerClass("screen-strip__alert", "danger", { compact: true })} inline-flex`;
 
@@ -122,7 +122,7 @@ export class Strip {
     this.element.dataset.screenStrip = "true";
     this.who.className = "screen-strip__who min-w-0 flex-1 truncate pr-2 type-body text-content";
     this.who.dataset.screenController = "true";
-    this.waiting.className = "screen-strip__waiting pr-2 type-body whitespace-nowrap text-content-secondary";
+    this.waiting.className = "screen-strip__waiting pr-2 type-body whitespace-nowrap text-content-subtle";
     this.status.className = this.isBanner ? BANNER_STATUS_CLASS : STATUS_CLASS;
     this.alert.className = ALERT_CLASS;
     this.alert.dataset.screenAlert = "true";

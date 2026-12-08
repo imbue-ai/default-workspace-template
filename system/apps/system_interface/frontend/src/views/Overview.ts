@@ -41,7 +41,7 @@ export const MAX_TILE_SCALE = 0.6;
 const THUMBNAIL_ROW_MIN_COUNT = 4;
 /** The glyph sizes of a tile's title strip and its caption, and of a thumbnail's mini windows. */
 const TILE_GLYPH_SIZE = 20;
-const CAPTION_GLYPH_SIZE = 14;
+const CAPTION_GLYPH_SIZE = 16;
 const MINI_WINDOW_GLYPH_SIZE = 6;
 const PLUS_GLYPH_SIZE = 20;
 /** The fraction of a thumbnail's width the plus takes. */
@@ -221,9 +221,9 @@ export function Overview(): m.Component<OverviewAttrs> {
             // The window's chrome as the live-page layer knows it: the page is laid over the content box below.
             "data-window-id": tile.window.id,
             class:
-              "overview-tile-frame relative flex flex-col overflow-hidden rounded-md bg-surface-page shadow-overlay " +
+              "overview-tile-frame relative flex flex-col overflow-hidden rounded-md bg-surface shadow-overlay " +
               "transition-[box-shadow,transform] duration-fast ease-out " +
-              "group-hover:scale-102 group-hover:ring-4 group-hover:ring-inverse-content-secondary " +
+              "group-hover:scale-102 group-hover:ring-4 group-hover:ring-content-inverse-subtle " +
               // Pressed: the tile settles back to its resting size under the press.
               "group-active:scale-100 " +
               (tile.isMinimized ? "opacity-dimmed" : ""),
@@ -234,7 +234,7 @@ export function Overview(): m.Component<OverviewAttrs> {
               "div",
               {
                 class:
-                  "flex shrink-0 items-center gap-2 border-b border-default bg-surface-raised px-2 type-title " +
+                  "flex shrink-0 items-center gap-2 border-b border-border bg-surface-raised px-2 type-title " +
                   "text-content",
                 style: { height: `${metrics.overviewTileTitle}px` },
               },
@@ -254,7 +254,7 @@ export function Overview(): m.Component<OverviewAttrs> {
           "span",
           {
             class:
-              "flex max-w-full items-center gap-1.5 rounded-full bg-scrim px-2.5 py-0.5 type-caption text-inverse-content",
+              "flex max-w-full items-center gap-1.5 rounded-full bg-scrim px-2.5 py-0.5 type-caption text-content-inverse",
           },
           [
             m(
@@ -263,7 +263,7 @@ export function Overview(): m.Component<OverviewAttrs> {
               m.trust(appGlyph(tile.app, CAPTION_GLYPH_SIZE)),
             ),
             m("span", { class: "truncate" }, tile.title),
-            tile.isMinimized ? m("span", { class: "text-inverse-content-secondary" }, "· minimized") : null,
+            tile.isMinimized ? m("span", { class: "text-content-inverse-subtle" }, "· minimized") : null,
           ],
         ),
       ],
@@ -285,7 +285,7 @@ export function Overview(): m.Component<OverviewAttrs> {
           {
             key: window.id,
             "data-overview-mini-window": window.id,
-            class: "absolute flex flex-col overflow-hidden rounded-xs bg-surface-raised shadow-raised",
+            class: "absolute flex flex-col overflow-hidden rounded-sm bg-surface-raised shadow-raised",
             style: {
               left: `${rect.x}px`,
               top: `${rect.y}px`,
@@ -295,7 +295,7 @@ export function Overview(): m.Component<OverviewAttrs> {
           },
           m(
             "div",
-            { class: "flex h-2 shrink-0 items-center border-b border-subtle px-0.5 [&>svg]:size-1.5" },
+            { class: "flex h-2 shrink-0 items-center border-b border-border-subtle px-0.5 [&>svg]:size-1.5" },
             m.trust(appGlyph(app, MINI_WINDOW_GLYPH_SIZE)),
           ),
         ),
@@ -368,7 +368,7 @@ export function Overview(): m.Component<OverviewAttrs> {
           ? m("span", {
               "data-overview-drop-gap": String(drag.gap),
               class:
-                "pointer-events-none absolute top-0 w-0.5 rounded-full bg-inverse-content " +
+                "pointer-events-none absolute top-0 w-0.5 rounded-full bg-content-inverse " +
                 (drag.gap === index ? "-left-2.5" : "-right-2.5"),
               style: { height: `${size.height}px` },
             })
@@ -385,7 +385,7 @@ export function Overview(): m.Component<OverviewAttrs> {
               "overview-thumbnail group relative cursor-pointer overflow-hidden rounded-(--desk-overview-thumbnail-radius) " +
               "border-0 bg-cover bg-center bg-(image:--desk-default-wallpaper) p-0 shadow-raised outline-offset-2 " +
               "transition-[transform,opacity] duration-fast ease-out hover:scale-104 active:scale-100 focus-ring-gap " +
-              (isActive ? "outline-2 outline-inverse-content " : "outline-0 ") +
+              (isActive ? "outline-2 outline-content-inverse " : "outline-0 ") +
               (drag?.desktopId === desktop.id ? "opacity-disabled" : ""),
             style: {
               width: `${size.width}px`,
@@ -438,7 +438,7 @@ export function Overview(): m.Component<OverviewAttrs> {
                   "max-w-40 truncate rounded-sm border-0 bg-transparent px-1.5 py-0.5 type-caption " +
                   "hover:bg-inverse-hover active:bg-inverse-pressed focus-ring-gap " +
                   (isReorderable ? "cursor-text " : "cursor-default ") +
-                  (isActive ? "font-bold text-inverse-content" : "text-inverse-content-secondary"),
+                  (isActive ? "font-bold text-content-inverse" : "text-content-inverse-subtle"),
                 ...hoverTooltipAttrs(isReorderable ? "Double-click to rename" : null, "above"),
                 ondblclick: () => {
                   if (isReorderable) attrs.onBeginRename(desktop.id);
@@ -455,7 +455,7 @@ export function Overview(): m.Component<OverviewAttrs> {
                 // hung below it would clip past the viewport, buttons first.
                 class:
                   "absolute bottom-full left-1/2 z-popover mb-1 flex w-56 -translate-x-1/2 flex-col gap-2 rounded-xl " +
-                  "border border-default bg-surface-overlay p-3 type-body text-content shadow-overlay",
+                  "border border-border bg-surface-overlay p-3 type-body text-content shadow-overlay",
               },
               [
                 m("div", ["Delete ", m("strong", desktop.name), "? Its windows close for everyone."]),
@@ -513,7 +513,7 @@ export function Overview(): m.Component<OverviewAttrs> {
             attrs.tiles.length === 0
               ? m(
                   "span",
-                  { "data-overview-no-windows": "", class: "type-body text-inverse-content-secondary" },
+                  { "data-overview-no-windows": "", class: "type-body text-content-inverse-subtle" },
                   `No windows open on ${attrs.desktop.name}`,
                 )
               : attrs.tiles.map((tile) => windowTile(attrs, tile)),
@@ -541,8 +541,7 @@ export function Overview(): m.Component<OverviewAttrs> {
                   m(
                     "span",
                     {
-                      class:
-                        "flex items-center justify-center text-inverse-content-secondary hover:text-inverse-content",
+                      class: "flex items-center justify-center text-content-inverse-subtle hover:text-content-inverse",
                       style: { width: `${size.width * PLUS_WIDTH_SHARE}px`, height: `${size.height}px` },
                     },
                     m.trust(icon("plus", { size: PLUS_GLYPH_SIZE })),
@@ -557,14 +556,14 @@ export function Overview(): m.Component<OverviewAttrs> {
                     "div",
                     {
                       "data-overview-left-behind": "",
-                      class: "ml-2 flex items-center gap-4 border-l border-inverse-content-secondary pl-6",
+                      class: "ml-2 flex items-center gap-4 border-l border-content-inverse-subtle pl-6",
                     },
                     [
                       m(
                         "span",
                         {
                           class:
-                            "shrink-0 type-caption text-inverse-content-secondary [writing-mode:vertical-rl] rotate-180",
+                            "shrink-0 type-caption text-content-inverse-subtle [writing-mode:vertical-rl] rotate-180",
                         },
                         "Left behind",
                       ),

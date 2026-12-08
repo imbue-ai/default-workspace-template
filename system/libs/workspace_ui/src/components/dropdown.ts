@@ -45,14 +45,14 @@ export const DROPDOWN_OPTION_ATTR = "data-dropdown-option";
 /** The field-shaped trigger. Sized and framed like a text input (see `inputClass`), so a
  *  dropdown and the field beside it read as one form. */
 const TRIGGER_CLASS =
-  "flex h-control-md w-full items-center justify-between gap-2 rounded-lg border border-default bg-surface-raised " +
+  "flex h-control-md w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface-raised " +
   "px-3 text-left type-body transition-[border-color] duration-base ease-out " +
-  "hover:border-strong focus-ring-edge cursor-pointer";
+  "hover:border-border-strong focus-ring-edge cursor-pointer";
 const TRIGGER_VALUE_CLASS = "flex min-w-0 items-baseline gap-2";
 const TRIGGER_LABEL_CLASS = "truncate text-content";
-const TRIGGER_DETAIL_CLASS = "shrink-0 type-literal type-caption text-content-faint";
-const TRIGGER_EMPTY_CLASS = "text-content-faint";
-const CARET_CLASS = "shrink-0 text-content-faint transition-transform duration-base ease-out";
+const TRIGGER_DETAIL_CLASS = "shrink-0 type-literal type-caption text-content-subtlest";
+const TRIGGER_EMPTY_CLASS = "text-content-subtlest";
+const CARET_CLASS = "shrink-0 text-content-subtlest transition-transform duration-base ease-out";
 const CARET_OPEN_CLASS = "rotate-180";
 
 /** The sheet under the open list. `dropdown-sheet` is a bare marker with no CSS attached. */
@@ -61,9 +61,9 @@ const SHEET_CLASS = "dropdown-sheet fixed inset-0 z-popover cursor-default";
 const LIST_CLASS = menuCardClass("fixed max-h-[280px] overflow-y-auto overscroll-contain");
 /** The shared menu row shape -- the menu's own slab and focus ring -- minus its hover: the
  *  picked row keeps its steady selected fill, so only the idle variant hovers. */
-const OPTION_CLASS = `flex h-row cursor-pointer items-center justify-between gap-3 ${MENU_ROW_SLAB} text-left ${MENU_ROW_FOCUS}`;
+const OPTION_CLASS = `flex h-control-row cursor-pointer items-center justify-between gap-3 ${MENU_ROW_SLAB} text-left ${MENU_ROW_FOCUS}`;
 const OPTION_IDLE_CLASS = "hover:bg-neutral-hover active:bg-neutral-pressed";
-const OPTION_PICKED_CLASS = "bg-fill-selected";
+const OPTION_PICKED_CLASS = "bg-surface-selected";
 const OPTION_LABEL_CLASS = "truncate type-body";
 const OPTION_LABEL_PICKED_CLASS = "truncate type-body text-content";
 
@@ -136,7 +136,7 @@ export function Dropdown<V extends string>(): m.Component<DropdownAttrs<V>> {
           },
           [
             m("span", { class: isPicked ? OPTION_LABEL_PICKED_CLASS : OPTION_LABEL_CLASS }, option.label),
-            isPicked ? m.trust(icon("check", { size: 14, strokeWidth: 2.5 })) : null,
+            isPicked ? m.trust(icon("check", { size: 16, strokeWidth: 2.5 })) : null,
           ],
         );
       }),
@@ -179,7 +179,7 @@ export function Dropdown<V extends string>(): m.Component<DropdownAttrs<V>> {
             m(
               "span",
               { class: `${CARET_CLASS} ${isOpen ? CARET_OPEN_CLASS : ""}` },
-              m.trust(icon("chevron-down", { size: 14 })),
+              m.trust(icon("chevron-down", { size: 16 })),
             ),
           ],
         ),

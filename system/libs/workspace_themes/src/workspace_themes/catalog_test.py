@@ -80,7 +80,7 @@ def test_a_theme_resolves_through_its_bases_style_files_chrome_and_icons(
         '\n[styles]\nfiles = ["dark.css"]\n\n[chrome]\ntrailing = ["minimize", "maximize"]\n',
     )
     (child / "dark.css").write_text(
-        ":root { --surface-page: #000000; }\n", encoding="utf-8"
+        ":root { --color-surface: #000000; }\n", encoding="utf-8"
     )
 
     entry = _catalog(tmp_path).find_available("dark-paper")

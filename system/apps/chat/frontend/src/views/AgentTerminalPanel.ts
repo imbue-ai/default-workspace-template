@@ -93,7 +93,7 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
             },
             [
               m("div", { class: "type-title text-content" }, chat.name),
-              m("div", { class: "type-body text-content-faint" }, handoffPhaseText(chat.handoff, agent.harness)),
+              m("div", { class: "type-body text-content-subtlest" }, handoffPhaseText(chat.handoff, agent.harness)),
             ],
           );
         }
@@ -110,7 +110,7 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
             m("div", { class: "flex w-fit max-w-full flex-col items-center gap-3 text-center" }, [
               m(
                 "div",
-                { class: "type-body text-content-faint" },
+                { class: "type-body text-content-subtlest" },
                 "This agent is stopped, so its terminal has nothing to attach to.",
               ),
               // A failed start leaves the agent dead, which lands back on this face --
@@ -119,7 +119,7 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
                 ? null
                 : m(
                     "div",
-                    { class: "agent-terminal-start-error w-0 min-w-full type-body text-danger-surface" },
+                    { class: "agent-terminal-start-error w-0 min-w-full type-body text-content-danger" },
                     `Could not start agent: ${startError}`,
                   ),
             ]),
@@ -145,7 +145,7 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
         return m("div", { class: "flex h-full flex-col" }, [
           m(
             "div",
-            { class: "agent-terminal-start-error flex-none px-2 py-1 type-caption text-danger-surface" },
+            { class: "agent-terminal-start-error flex-none px-2 py-1 type-caption text-content-danger" },
             `Could not start agent: ${startError}`,
           ),
           m(

@@ -84,9 +84,9 @@ const ROW_CLASS =
 const SHEET_ROW_CLASS =
   `launcher-row flex h-(--desk-phone-row-height) items-center gap-3 text-left type-body ` +
   `${MENU_ROW_SLAB} ${MENU_ROW_FOCUS} `;
-const CAPTION_CLASS = "type-caption shrink-0 truncate text-content-faint";
+const CAPTION_CLASS = "type-caption shrink-0 truncate text-content-subtlest";
 const ENTER_KEY_LABEL = "Enter";
-const NO_MATCH_CLASS = "launcher-no-matches my-0 mx-3 py-1 type-body text-content-faint";
+const NO_MATCH_CLASS = "launcher-no-matches my-0 mx-3 py-1 type-body text-content-subtlest";
 
 function rowAttrs(row: LauncherRow, index: number, attrs: LauncherSectionsAttrs): m.Attributes {
   const isEnabled = isRowEnabled(row);
@@ -101,7 +101,9 @@ function rowAttrs(row: LauncherRow, index: number, attrs: LauncherSectionsAttrs)
     "aria-disabled": isEnabled ? undefined : "true",
     class:
       (attrs.isSheet ? SHEET_ROW_CLASS : ROW_CLASS) +
-      (isEnabled ? "cursor-pointer text-content active:bg-neutral-pressed " : "cursor-default text-content-faint ") +
+      (isEnabled
+        ? "cursor-pointer text-content active:bg-neutral-pressed "
+        : "cursor-default text-content-subtlest ") +
       // The highlight is the menu's hover tint: the arrow keys move the same mark the pointer does.
       (isHighlighted ? "bg-neutral-hover" : ""),
     onpointerenter: isEnabled ? () => attrs.onHighlight(index) : undefined,
@@ -112,7 +114,7 @@ function rowAttrs(row: LauncherRow, index: number, attrs: LauncherSectionsAttrs)
 function glyphCell(markup: string, isSheet: boolean): m.Vnode {
   return m(
     "span",
-    { class: `flex shrink-0 items-center justify-center text-content-faint ${isSheet ? "size-8" : "size-6"}` },
+    { class: `flex shrink-0 items-center justify-center text-content-subtlest ${isSheet ? "size-8" : "size-6"}` },
     m.trust(markup),
   );
 }
@@ -183,7 +185,7 @@ function rowView(row: LauncherRow, index: number, attrs: LauncherSectionsAttrs):
           // A phone names no desktop and places what it shows minimized, so the sheet carries neither mark.
           m(
             "span",
-            { class: "min-w-0 flex-1 truncate" + (row.isMinimized && !attrs.isSheet ? " text-content-faint" : "") },
+            { class: "min-w-0 flex-1 truncate" + (row.isMinimized && !attrs.isSheet ? " text-content-subtlest" : "") },
             row.title,
           ),
           m("span", { class: CAPTION_CLASS }, row.app?.display_name ?? row.window.app),

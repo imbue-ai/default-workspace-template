@@ -65,7 +65,7 @@ export function fullscreenStripHint(immersive: ImmersiveControls | null): string
   return immersive.isKeyboardLocked ? "Every key reaches this window" : "Immersive, without the keyboard lock";
 }
 
-const STRIP_GLYPH_SIZE = 14;
+const STRIP_GLYPH_SIZE = 16;
 
 export interface WindowAttrs {
   readonly window: WindowRecord;
@@ -112,10 +112,10 @@ export function stoppedPlaceholder(app: AppRecord | undefined): m.Vnode {
   const detail = app !== undefined && app.program !== "" ? "stopped" : "not running (managed outside the workspace)";
   return m(
     "div",
-    { "data-stopped-app": "", class: "flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-page" },
+    { "data-stopped-app": "", class: "flex h-full w-full flex-col items-center justify-center gap-3 bg-surface" },
     [
       m("div", { class: "type-title text-content" }, label),
-      m("div", { class: "type-body text-content-faint" }, detail),
+      m("div", { class: "type-body text-content-subtlest" }, detail),
     ],
   );
 }
@@ -154,13 +154,13 @@ function fullscreenStrip(attrs: WindowAttrs): m.Vnode {
       {
         "data-fullscreen-strip-controls": "",
         class:
-          "hidden h-(--desk-title-bar-height) items-center gap-2 border-b border-default bg-surface-raised px-2 " +
+          "hidden h-(--desk-title-bar-height) items-center gap-2 border-b border-border bg-surface-raised px-2 " +
           "text-content group-focus-within:flex group-hover:flex",
       },
       [
         m(
           "span",
-          { "data-fullscreen-hint": "", class: "min-w-0 truncate type-body text-content-secondary" },
+          { "data-fullscreen-hint": "", class: "min-w-0 truncate type-body text-content-subtle" },
           fullscreenStripHint(immersive),
         ),
         m("span", { class: "flex-1" }),

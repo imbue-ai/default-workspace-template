@@ -50,7 +50,7 @@
   width: --spacing(2.5);
   height: --spacing(2.5);
   margin: -1px;
-  border: 1.5px dashed var(--primary-surface);
+  border: 1.5px dashed var(--color-surface-primary-bold);
   background: transparent;
   box-sizing: border-box;
   animation: chat-rail-spin 6s linear infinite;
@@ -68,7 +68,7 @@
    steady. */
 @keyframes coach-pulse {
   from {
-    box-shadow: 0 0 0 0 color-mix(in oklab, var(--border-selected) 55%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-border-selected) 55%, transparent);
   }
   to {
     box-shadow: 0 0 0 --spacing(2) transparent;
@@ -76,7 +76,7 @@
 }
 
 .coach-pulse {
-  outline: var(--focus-width) solid var(--border-selected);
+  outline: var(--focus-width) solid var(--color-border-selected);
   outline-offset: 2px;
   animation: coach-pulse 1.4s ease-out infinite;
 }
@@ -128,7 +128,7 @@
    size of the text it sits in (a fenced block at caption). Spacing is on the 4px grid. */
 .markdown-content {
   @apply type-body;
-  color: var(--content);
+  color: var(--color-content);
   /* A URL or key with nowhere to break wraps rather than running past the edge, wherever markdown is drawn. */
   overflow-wrap: break-word;
 }
@@ -143,7 +143,7 @@
 }
 
 .markdown-content strong {
-  font-weight: var(--weight-bold);
+  font-weight: var(--font-weight-bold);
 }
 
 .markdown-content em {
@@ -193,9 +193,9 @@
 
 .markdown-content code {
   @apply type-literal;
-  background-color: var(--surface-sunken);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-xs);
+  background-color: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
   padding: 0 --spacing(0.5);
 }
 
@@ -203,8 +203,8 @@
   margin-top: --spacing(3);
   margin-bottom: --spacing(3);
   padding: --spacing(3.5) --spacing(4);
-  background-color: var(--surface-sunken);
-  border: 1px solid var(--border-default);
+  background-color: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   overflow-x: auto;
 }
@@ -226,8 +226,8 @@
   margin-top: --spacing(3);
   margin-bottom: --spacing(3);
   padding-left: --spacing(3.5);
-  border-left: 2px solid var(--border-default);
-  color: var(--content-secondary);
+  border-left: 2px solid var(--color-border);
+  color: var(--color-content-subtle);
 }
 
 /* Inline chat images fit the message column and invite a click to enlarge
@@ -256,7 +256,12 @@
   background-color: var(--_state-hover-neutral);
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg opacity='0.45' fill='none' stroke='%23808080' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2.5'/%3E%3Ccircle cx='8.5' cy='9.5' r='1.6'/%3E%3Cpath d='M21 16l-5-5-9 9'/%3E%3C/g%3E%3C/svg%3E"),
-    linear-gradient(100deg, transparent 30%, color-mix(in oklab, var(--surface-raised) 60%, transparent) 50%, transparent 70%);
+    linear-gradient(
+      100deg,
+      transparent 30%,
+      color-mix(in oklab, var(--color-surface-raised) 60%, transparent) 50%,
+      transparent 70%
+    );
   background-size:
     36px 36px,
     250% 100%;
@@ -330,7 +335,7 @@
   /* Same role as the code it points at, so the two line boxes start together and the glyph sits on the first
      line rather than under it. */
   @apply type-caption type-literal;
-  color: var(--content-faint);
+  color: var(--color-content-subtlest);
   transition: transform var(--duration-base) var(--ease-out);
   pointer-events: none;
 }
@@ -347,20 +352,20 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* One line of the code's own leading (the base rule's line height). */
-  max-height: round(calc(var(--leading) * 1em), 1px);
+  /* One line of the code. */
+  max-height: 1lh;
 }
 
 .markdown-content hr {
   margin-top: --spacing(5);
   margin-bottom: --spacing(5);
   border: none;
-  border-top: 1px solid var(--border-default);
+  border-top: 1px solid var(--color-border);
 }
 
 /* Links are the chat's accent. */
 .markdown-content a {
-  color: var(--accent-surface);
+  color: var(--color-content-accent);
   text-decoration: underline;
 }
 
@@ -390,7 +395,7 @@
 
 .markdown-content th,
 .markdown-content td {
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--color-border);
   padding: --spacing(1.5) --spacing(2.5);
   text-align: left;
 }
@@ -404,8 +409,8 @@
 }
 
 .markdown-content th {
-  font-weight: var(--weight-bold);
-  background-color: var(--surface-sunken);
+  font-weight: var(--font-weight-bold);
+  background-color: var(--color-surface-sunken);
 }
 
 .app-content::-webkit-scrollbar {
@@ -417,19 +422,19 @@
 }
 
 .app-content::-webkit-scrollbar-thumb {
-  background: var(--border-default);
-  border-radius: var(--radius-xs);
+  background: var(--color-border);
+  border-radius: var(--radius-sm);
 }
 
 .app-content::-webkit-scrollbar-thumb:hover {
-  background: var(--content-faint);
+  background: var(--color-content-subtlest);
 }
 
 /* Chat panel: the chat document's front face */
 .chat-panel {
   /* The pane card's own surface: a chat fills its pane edge to edge, so anything
      else here would read as a second surface inside the card. */
-  background: var(--surface-raised);
+  background: var(--color-surface-raised);
 }
 
 .chat-panel .app-footer {
@@ -470,7 +475,7 @@
   isolation: isolate;
   /* Each face paints the surface, so the card reads as one solid object mid-turn rather than
      as a hole with two pictures behind it. */
-  background: var(--surface-raised);
+  background: var(--color-surface-raised);
   border-radius: inherit;
   /* No `overflow: hidden` here: every child that needs clipping does its own, so a clip at the
      face's edge would only ever trim what a child casts past it. */
@@ -548,20 +553,20 @@
   cursor: pointer;
   /* Faint, like the model chip beside it: a view setting under the composer is not something to
      draw the eye down there. */
-  color: var(--content-faint);
+  color: var(--color-content-subtlest);
   /* The model selector's role, so the two ends of the bar read as one line of text. */
   @apply type-caption focus-ring-gap;
   transition: color var(--duration-base) var(--ease-out);
 }
 .terminal-view-toggle:hover {
-  color: var(--content-secondary);
+  color: var(--color-content-subtle);
 }
 .terminal-view-toggle:active {
-  color: var(--content);
+  color: var(--color-content);
 }
 /* Switched ON is a state rather than a hover, and says so at full strength. */
 .terminal-view-toggle[aria-checked="true"] {
-  color: var(--content);
+  color: var(--color-content);
 }
 
 /* The model flyout's scroll region. A slim, always-visible track: the list is anchored at its
@@ -569,7 +574,7 @@
    and an overlay scrollbar that only appears mid-scroll says nothing until it is too late. */
 .model-submenu-scroll {
   scrollbar-width: thin;
-  scrollbar-color: var(--border-default) transparent;
+  scrollbar-color: var(--color-border) transparent;
 }
 .model-submenu-scroll::-webkit-scrollbar {
   width: 8px;
@@ -580,11 +585,11 @@
 .model-submenu-scroll::-webkit-scrollbar-thumb {
   background-clip: content-box;
   border: 2px solid transparent;
-  border-radius: var(--radius-xs);
-  background-color: var(--border-default);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-border);
 }
 .model-submenu-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: var(--content-faint);
+  background-color: var(--color-content-subtlest);
 }
 
 /* The composer's attachment row's edge fades (views/AttachmentStrip.ts): 4px of the composer's surface at the
@@ -594,13 +599,13 @@
   --_fade-to: to left;
   background-image: linear-gradient(
     var(--_fade-to),
-    var(--surface-raised) 4px,
-    color-mix(in oklab, var(--surface-raised) 72%, transparent) calc(4px + (100% - 4px) * 0.15),
-    color-mix(in oklab, var(--surface-raised) 49%, transparent) calc(4px + (100% - 4px) * 0.3),
-    color-mix(in oklab, var(--surface-raised) 30%, transparent) calc(4px + (100% - 4px) * 0.45),
-    color-mix(in oklab, var(--surface-raised) 16%, transparent) calc(4px + (100% - 4px) * 0.6),
-    color-mix(in oklab, var(--surface-raised) 6%, transparent) calc(4px + (100% - 4px) * 0.75),
-    color-mix(in oklab, var(--surface-raised) 1%, transparent) calc(4px + (100% - 4px) * 0.9),
+    var(--color-surface-raised) 4px,
+    color-mix(in oklab, var(--color-surface-raised) 72%, transparent) calc(4px + (100% - 4px) * 0.15),
+    color-mix(in oklab, var(--color-surface-raised) 49%, transparent) calc(4px + (100% - 4px) * 0.3),
+    color-mix(in oklab, var(--color-surface-raised) 30%, transparent) calc(4px + (100% - 4px) * 0.45),
+    color-mix(in oklab, var(--color-surface-raised) 16%, transparent) calc(4px + (100% - 4px) * 0.6),
+    color-mix(in oklab, var(--color-surface-raised) 6%, transparent) calc(4px + (100% - 4px) * 0.75),
+    color-mix(in oklab, var(--color-surface-raised) 1%, transparent) calc(4px + (100% - 4px) * 0.9),
     transparent 100%
   );
 }
@@ -622,17 +627,17 @@
   background: transparent;
   padding: 0;
   @apply type-caption focus-ring-gap;
-  color: var(--content-faint);
+  color: var(--color-content-subtlest);
   cursor: pointer;
   transition: color var(--duration-base) var(--ease-out);
 }
 
 .thinking-toggle:hover {
-  color: var(--content-secondary);
+  color: var(--color-content-subtle);
 }
 
 .thinking-toggle:active {
-  color: var(--content);
+  color: var(--color-content);
 }
 
 .thinking-disclosure--expanded .tool-call-chevron {
@@ -645,9 +650,9 @@
   display: none;
   margin: --spacing(0.5) 0 --spacing(1.5);
   padding: --spacing(1.5) --spacing(2.5);
-  border-left: 2px solid var(--border-default);
+  border-left: 2px solid var(--color-border);
   @apply type-body;
-  color: var(--content-secondary);
+  color: var(--color-content-subtle);
   white-space: pre-wrap;
 }
 
@@ -692,7 +697,7 @@
   padding-left: --spacing(0.5);
   @apply type-caption;
   font-style: italic;
-  color: var(--content);
+  color: var(--color-content);
 }
 
 /* The glint that sweeps across the live task -- its title AND its narration, so
@@ -701,9 +706,14 @@
    utility is the fallback where background-clip:text is unsupported. */
 .pv-tl-title--current > .pv-tl-title-text,
 .pv-tl-narration {
-  /* The highlight is the strong edge, deliberately lighter than --content-faint: it is one end of a moving
+  /* The highlight is the strong edge, deliberately lighter than --color-content-subtlest: it is one end of a moving
      gradient, not a text role, and at faint the sweep barely reads against the text it crosses. */
-  background: linear-gradient(90deg, var(--content) 0%, var(--border-strong) 40%, var(--content) 80%);
+  background: linear-gradient(
+    90deg,
+    var(--color-content) 0%,
+    var(--color-border-strong) 40%,
+    var(--color-content) 80%
+  );
   background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
@@ -726,7 +736,7 @@
   padding-left: --spacing(0.5);
   @apply type-caption;
   font-style: italic;
-  color: var(--content-secondary);
+  color: var(--color-content-subtle);
 }
 .pv-tl-narration p,
 .pv-tl-narration--static p {
@@ -740,10 +750,10 @@
 .pv-tl-narration--static code {
   @apply type-literal;
   padding: 0 --spacing(1);
-  background: var(--border-subtle);
-  border-radius: var(--radius-xs);
+  background: var(--color-border-subtle);
+  border-radius: var(--radius-sm);
   font-style: normal;
-  -webkit-text-fill-color: var(--content-secondary);
+  -webkit-text-fill-color: var(--color-content-subtle);
   -webkit-background-clip: padding-box;
   background-clip: padding-box;
 }
@@ -756,11 +766,11 @@
 .pv-tl-narration--static pre {
   margin: --spacing(1.5) 0;
   padding: --spacing(1.5) --spacing(2.5);
-  background: var(--border-subtle);
-  border-radius: var(--radius-xs);
+  background: var(--color-border-subtle);
+  border-radius: var(--radius-sm);
   overflow-x: auto;
   font-style: normal;
-  -webkit-text-fill-color: var(--content-secondary);
+  -webkit-text-fill-color: var(--color-content-subtle);
   -webkit-background-clip: padding-box;
   background-clip: padding-box;
 }
@@ -772,11 +782,11 @@
 /* A table in the live narration paints its own text, as a block of code does: the shimmer's gradient-clipped text
    does not reach into the table's scroller in WebKit, and its header cells' fill covers it everywhere. */
 .pv-tl-narration .markdown-table-scroll {
-  -webkit-text-fill-color: var(--content-secondary);
+  -webkit-text-fill-color: var(--color-content-subtle);
 }
 .pv-tl-narration a,
 .pv-tl-narration--static a {
-  color: var(--content-secondary);
+  color: var(--color-content-subtle);
   text-decoration: underline;
 }
 .pv-tl-narration ul,
@@ -796,7 +806,7 @@
    ProgressBlock.ts; these are its rendered-content children). */
 .pv-expanded p {
   margin: 0 0 --spacing(2);
-  color: var(--content);
+  color: var(--color-content);
 }
 .pv-expanded p:last-child {
   margin-bottom: 0;
@@ -848,13 +858,13 @@
   left: --spacing(0.5);
   right: --spacing(0.5);
   border-radius: var(--radius-full);
-  background: var(--border-default);
+  background: var(--color-border);
   pointer-events: none;
 }
 
 .transcript-scrollbar:hover .transcript-scrollbar-thumb,
 .transcript-scrollbar-shown .transcript-scrollbar-thumb {
-  background: var(--border-strong);
+  background: var(--color-border-strong);
 }
 
 /* The shape of a conversation whose transcript is loading (views/ChatPanel.ts). It fades in only
@@ -889,7 +899,7 @@
   width: 35%;
   height: --spacing(8);
   border-radius: var(--radius-xl);
-  background: var(--accent-tint-surface);
+  background: var(--color-surface-accent);
 }
 
 .message-list-skeleton-bar--short {
@@ -924,11 +934,11 @@
   /* 4 less the 1px border sets the label 16px in, as a bubble's px-4 sets its text: the pills' text ends where the
      bubbles' does. */
   padding: --spacing(1) calc(--spacing(4) - 1px);
-  border: 1px dashed var(--border-strong);
+  border: 1px dashed var(--color-border-strong);
   border-radius: var(--radius-sm);
-  background-color: var(--surface-page);
+  background-color: var(--color-surface);
   box-shadow: var(--shadow-raised);
-  color: var(--content);
+  color: var(--color-content);
   @apply type-body focus-ring-edge;
   text-align: left;
   overflow-wrap: anywhere;
@@ -947,8 +957,8 @@
 }
 
 .suggestion-pill--recommended {
-  border-color: var(--success-surface);
-  color: var(--success-surface);
+  border-color: var(--color-content-success);
+  color: var(--color-content-success);
 }
 
 /* The layer the open pills float in over the transcript's end (views/SuggestionLayer.ts). It takes no pointer
@@ -983,7 +993,7 @@
  * that toggle their label in the composer's draft, filled while the draft holds it.
  */
 .studio-picker-heading {
-  color: var(--content-faint);
+  color: var(--color-content-subtlest);
   @apply type-caption;
 }
 
@@ -993,10 +1003,10 @@
   gap: --spacing(1.5);
   max-width: 100%;
   padding: --spacing(1) --spacing(2.5);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
-  background: var(--surface-raised);
-  color: var(--content);
+  background: var(--color-surface-raised);
+  color: var(--color-content);
   @apply type-body focus-ring-edge;
   text-align: left;
   cursor: pointer;
@@ -1017,9 +1027,9 @@
 .studio-picker-pill--pressed,
 .studio-picker-pill--pressed:hover:not(:disabled),
 .studio-picker-pill--pressed:active:not(:disabled) {
-  border-color: var(--border-selected);
-  background: var(--fill-selected);
-  color: var(--content);
+  border-color: var(--color-border-selected);
+  background: var(--color-surface-selected);
+  color: var(--color-content);
 }
 
 .studio-picker-pill:disabled {
@@ -1029,8 +1039,8 @@
 
 .studio-picker-mark {
   flex: none;
-  width: var(--icon-lg);
-  height: var(--icon-lg);
+  width: var(--icon);
+  height: var(--icon);
 }
 
 /*
@@ -1047,13 +1057,13 @@
   justify-content: center;
   overflow-y: auto;
   padding: --spacing(12) --spacing(6);
-  background: var(--surface-page);
-  color: var(--content);
+  background: var(--color-surface);
+  color: var(--color-content);
 }
 .first-run-headline {
   font-family: "Besley", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   font-size: 40px;
-  font-weight: var(--weight-medium);
+  font-weight: var(--font-weight-medium);
   --leading: 1.15;
   text-wrap: balance;
 }
@@ -1074,6 +1084,5 @@
  */
 .first-run-dialog.modal-overlay,
 .first-run-dialog .modal-overlay {
-  background-color: color-mix(in oklab, var(--surface-page) 90%, transparent);
+  background-color: color-mix(in oklab, var(--color-surface) 90%, transparent);
 }
-

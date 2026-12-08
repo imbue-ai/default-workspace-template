@@ -16,13 +16,13 @@
   --files-family-image: #2f8f6b;
   --files-family-video: #7a5bc7;
   --files-family-audio: #c9507f;
-  --files-family-pdf: var(--danger-9);
-  --files-family-archive: var(--warning-10);
+  --files-family-pdf: var(--color-danger-9);
+  --files-family-archive: var(--color-warning-10);
   --files-family-code: #4a6fa5;
-  --files-family-data: var(--neutral-10);
-  --files-family-text: var(--neutral-9);
+  --files-family-data: var(--color-neutral-10);
+  --files-family-text: var(--color-neutral-9);
   --files-family-document: #2f62b5;
-  --files-family-spreadsheet: var(--success-9);
+  --files-family-spreadsheet: var(--color-success-9);
   --files-family-presentation: #d26a2a;
-  --files-family-other: var(--neutral-8);
+  --files-family-other: var(--color-neutral-8);
 }

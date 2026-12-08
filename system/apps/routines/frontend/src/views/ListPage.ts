@@ -59,25 +59,25 @@ function row(routine: RoutineRow): m.Vnode {
     [
       m("div", { class: "min-w-0" }, [
         m("div", { class: "type-title text-content" }, routine.title),
-        m("div", { class: "type-caption text-content-secondary" }, routine.what),
+        m("div", { class: "type-caption text-content-subtle" }, routine.what),
       ]),
-      m("div", { class: "type-caption text-content-secondary" }, [
+      m("div", { class: "type-caption text-content-subtle" }, [
         m("div", routine.schedule_text),
         routine.next_run_text === ""
           ? null
-          : m("div", { class: "text-content-faint" }, `Next: ${routine.next_run_text}`),
+          : m("div", { class: "text-content-subtlest" }, `Next: ${routine.next_run_text}`),
       ]),
-      m("div", { class: "flex flex-col items-start gap-1 type-caption text-content-secondary" }, [
+      m("div", { class: "flex flex-col items-start gap-1 type-caption text-content-subtle" }, [
         healthPill(routine),
-        routine.health_detail === "" ? null : m("div", { class: "text-content-faint" }, routine.health_detail),
-        m("div", { class: "text-content-faint" }, routine.last_run_text),
+        routine.health_detail === "" ? null : m("div", { class: "text-content-subtlest" }, routine.health_detail),
+        m("div", { class: "text-content-subtlest" }, routine.last_run_text),
         routine.last_run !== null && routine.last_run.summary !== ""
-          ? m("div", { class: "truncate text-content-faint" }, routine.last_run.summary)
+          ? m("div", { class: "truncate text-content-subtlest" }, routine.last_run.summary)
           : null,
         routine.last_run !== null && routine.last_run.warnings.includes("RESTARTED_PREVIOUS_RUN")
           ? m(
               "div",
-              { class: "text-warning-surface", "data-warning": "" },
+              { class: "text-content-warning", "data-warning": "" },
               "The previous run was still going and was cut off.",
             )
           : null,
@@ -125,7 +125,7 @@ export const ListPage: m.ClosureComponent<ListPageAttrs> = () => {
             m(Button, { variant: "primary", type: "submit" }, "Add"),
           ],
         ),
-        m("div", { class: "flex gap-7 border-b border-subtle pb-4", "data-summary": "" }, [
+        m("div", { class: "flex gap-7 border-b border-border-subtle pb-4", "data-summary": "" }, [
           statTile(summary.total, "Routines", false),
           statTile(summary.needs_attention, "Need attention", summary.needs_attention > 0),
           statTile(summary.running, "Running", false),

@@ -17,7 +17,7 @@ def test_with_no_colour_kept_the_desktop_is_drawn_in_imbue_s_own_wallpaper_famil
 ):
     svg = render_desktop_wallpaper_svg(WorkspaceColorRecord(hex=None))
     ElementTree.fromstring(svg)
-    # tokens.css's default --key-wallpaper: chroma 0.1104 at hue 71.15; the field is step 3, the word step 2.
+    # tokens.css's default --color-key-wallpaper: chroma 0.1104 at hue 71.15; the field is step 3, the word step 2.
     assert "fill: oklch(0.9556 0.0296 71.15)" in svg
     assert "fill: oklch(0.9798 0.0164 71.15)" in svg
 
@@ -31,7 +31,7 @@ def test_the_desktop_follows_the_workspace_colour() -> None:
 def test_the_colour_stylesheet_names_the_desktop_at_its_revision() -> None:
     css = render_workspace_color_css(WorkspaceColorRecord(hex="#0b292b"))
     assert (
-        '--workspace-wallpaper-image: url("/_static/desktop_wallpaper.svg?v=2-0b292b");'
+        '--workspace-wallpaper-image: url("/_static/desktop_wallpaper.svg?v=3-0b292b");'
         in css
     )
     assert "workspace-wallpaper-image" not in render_workspace_color_css(

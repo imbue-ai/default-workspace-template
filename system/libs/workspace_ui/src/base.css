@@ -2,10 +2,10 @@
  *
  * The values live in tokens.css; this file only names them for the markup. Style in the view, with utility class
  * strings on the m(...) markup:
- *   - colour: bg-surface-page, text-content-secondary, border-default, bg-primary-surface text-primary-content, ...
+ *   - colour: bg-surface, text-content-subtle, border-border, bg-surface-primary-bold text-content-on-primary, ...
  *     (the token names exactly), and hover/active:bg-neutral-hover / -pressed for the computed states
  *   - text: the type roles, type-display ... type-micro, and type-literal for keys, paths and code
- *   - size: h-control-md, h-row, size-icon-lg, min-h-touch; spacing on the 4px grid (p-3) or a half-step (p-1.5)
+ *   - size: h-control-md, h-control-row, size-icon, min-h-control-touch; spacing on the 4px grid (p-3) or a half-step (p-1.5)
  *   - shape, depth, motion, layers: rounded-lg, shadow-overlay, duration-base ease-out, z-popover
  *   - focus: focus-ring-edge, focus-ring-gap or focus-ring-inside, by what the thing is (see below)
  *   - disabled and dimmed: opacity-disabled, opacity-dimmed
@@ -36,18 +36,56 @@
   --ease-*: initial;
   --animate-*: initial;
   --spacing: var(--space-unit);
-  --font-weight-regular: 400;
-  --font-weight-medium: 500;
-  --font-weight-bold: 700;
 }
 
 /* Names that are both a token and a Tailwind variable: the utilities read the token (tokens.css) directly, and
- * `reference` keeps Tailwind from declaring them a second time. */
+ * `reference` keeps Tailwind from declaring them a second time. The colour tokens are Tailwind's colour namespace,
+ * so a class is a utility and a token name: bg-surface, text-content-subtle, border-border, outline-border-focused. */
 @theme reference {
+  --color-surface: var(--color-surface);
+  --color-surface-raised: var(--color-surface-raised);
+  --color-surface-sunken: var(--color-surface-sunken);
+  --color-surface-overlay: var(--color-surface-overlay);
+  --color-surface-inverse: var(--color-surface-inverse);
+  --color-surface-selected: var(--color-surface-selected);
+  --color-surface-primary-bold: var(--color-surface-primary-bold);
+  --color-surface-accent: var(--color-surface-accent);
+  --color-surface-accent-bold: var(--color-surface-accent-bold);
+  --color-surface-success: var(--color-surface-success);
+  --color-surface-success-bold: var(--color-surface-success-bold);
+  --color-surface-warning: var(--color-surface-warning);
+  --color-surface-warning-bold: var(--color-surface-warning-bold);
+  --color-surface-danger: var(--color-surface-danger);
+  --color-surface-danger-bold: var(--color-surface-danger-bold);
+  --color-surface-neutral: var(--color-surface-neutral);
+  --color-content: var(--color-content);
+  --color-content-subtle: var(--color-content-subtle);
+  --color-content-subtlest: var(--color-content-subtlest);
+  --color-content-inverse: var(--color-content-inverse);
+  --color-content-inverse-subtle: var(--color-content-inverse-subtle);
+  --color-content-on-primary: var(--color-content-on-primary);
+  --color-content-accent: var(--color-content-accent);
+  --color-content-on-accent: var(--color-content-on-accent);
+  --color-content-success: var(--color-content-success);
+  --color-content-on-success: var(--color-content-on-success);
+  --color-content-warning: var(--color-content-warning);
+  --color-content-on-warning: var(--color-content-on-warning);
+  --color-content-danger: var(--color-content-danger);
+  --color-content-on-danger: var(--color-content-on-danger);
+  --color-content-on-neutral: var(--color-content-on-neutral);
+  --color-border: var(--color-border);
+  --color-border-subtle: var(--color-border-subtle);
+  --color-border-strong: var(--color-border-strong);
+  --color-border-selected: var(--color-border-selected);
+  --color-border-focused: var(--color-border-focused);
+  --color-border-danger: var(--color-border-danger);
+  --color-scrim: var(--color-scrim);
   --font-sans: var(--font-sans);
   --font-control: var(--font-control);
   --font-mono: var(--font-mono);
-  --radius-xs: var(--radius-xs);
+  --font-weight-regular: var(--font-weight-regular);
+  --font-weight-medium: var(--font-weight-medium);
+  --font-weight-bold: var(--font-weight-bold);
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius-md);
   --radius-lg: var(--radius-lg);
@@ -62,40 +100,6 @@
 }
 
 @theme inline {
-  /* colour tokens: bg-*, text-*, fill-*, stroke-* */
-  --color-primary-surface: var(--primary-surface);
-  --color-primary-content: var(--primary-content);
-  --color-accent-surface: var(--accent-surface);
-  --color-accent-content: var(--accent-content);
-  --color-accent-tint-surface: var(--accent-tint-surface);
-  --color-accent-tint-content: var(--accent-tint-content);
-  --color-success-surface: var(--success-surface);
-  --color-success-content: var(--success-content);
-  --color-success-subtle-surface: var(--success-subtle-surface);
-  --color-success-subtle-content: var(--success-subtle-content);
-  --color-warning-surface: var(--warning-surface);
-  --color-warning-content: var(--warning-content);
-  --color-warning-subtle-surface: var(--warning-subtle-surface);
-  --color-warning-subtle-content: var(--warning-subtle-content);
-  --color-danger-surface: var(--danger-surface);
-  --color-danger-content: var(--danger-content);
-  --color-danger-subtle-surface: var(--danger-subtle-surface);
-  --color-danger-subtle-content: var(--danger-subtle-content);
-  --color-neutral-subtle-surface: var(--neutral-subtle-surface);
-  --color-neutral-subtle-content: var(--neutral-subtle-content);
-  --color-surface-page: var(--surface-page);
-  --color-surface-raised: var(--surface-raised);
-  --color-surface-sunken: var(--surface-sunken);
-  --color-surface-overlay: var(--surface-overlay);
-  --color-content: var(--content);
-  --color-content-secondary: var(--content-secondary);
-  --color-content-faint: var(--content-faint);
-  --color-inverse-surface: var(--inverse-surface);
-  --color-inverse-content: var(--inverse-content);
-  --color-inverse-content-secondary: var(--inverse-content-secondary);
-  --color-fill-subtle: var(--fill-subtle);
-  --color-fill-selected: var(--fill-selected);
-  --color-scrim: var(--scrim);
   /* computed states, never tokens of their own: hover:bg-neutral-hover active:bg-neutral-pressed, ... */
   --color-neutral-hover: var(--_state-hover-neutral);
   --color-neutral-pressed: var(--_state-pressed-neutral);
@@ -111,27 +115,14 @@
   --color-danger-pressed: var(--_state-pressed-danger);
   --color-inverse-hover: var(--_state-hover-inverse);
   --color-inverse-pressed: var(--_state-pressed-inverse);
-  /* edges: border-default / -subtle / -strong / -selected, and the same names for dividers, outlines and rings */
-  --border-color-default: var(--border-default);
-  --border-color-subtle: var(--border-subtle);
-  --border-color-strong: var(--border-strong);
-  --border-color-selected: var(--border-selected);
-  --border-color-danger: var(--danger-surface);
-  --divide-color-default: var(--border-default);
-  --divide-color-subtle: var(--border-subtle);
-  --outline-color-selected: var(--focus-color);
-  --outline-color-invalid: var(--focus-color-invalid);
-  --ring-color-selected: var(--border-selected);
-  /* sizes: h-control-md, size-icon-lg, min-h-touch, max-w-message-column */
+  /* sizes: h-control-md, h-control-row, size-icon, min-h-control-touch, max-w-message-column */
   --spacing-control-xs: var(--control-xs);
   --spacing-control-sm: var(--control-sm);
   --spacing-control-md: var(--control-md);
-  --spacing-row: var(--row);
-  --spacing-touch: var(--touch);
-  --spacing-icon-sm: var(--icon-sm);
-  --spacing-icon-md: var(--icon-md);
+  --spacing-control-row: var(--control-row);
+  --spacing-control-touch: var(--control-touch);
+  --spacing-icon: var(--icon);
   --spacing-icon-lg: var(--icon-lg);
-  --spacing-icon-xl: var(--icon-xl);
   --container-message-column: var(--width-message-column);
   /* depth, motion, layers, states */
   --drop-shadow-legible: var(--shadow-legible);
@@ -152,64 +143,63 @@
   --default-mono-font-family: var(--font-mono);
 }
 
-/* Type roles: size, weight, face and leading together; colour is separate (text-content, ...). Line height is the
- * role's ratio times its size, rounded to whole px (the rule in @layer base below). */
+/* Type roles: face, size, line height and weight together (the role's tokens, in Tailwind's shape); colour is
+ * separate (text-content, ...). type-caption-tight is the caption at 12/14, for badges. */
 @utility type-display {
   font-family: var(--font-sans);
-  font-size: 24px;
-  font-weight: var(--weight-bold);
-  --leading: var(--leading-tight);
+  font-size: var(--text-display);
+  line-height: var(--text-display--line-height);
+  font-weight: var(--text-display--font-weight);
 }
 @utility type-heading {
   font-family: var(--font-sans);
-  font-size: 20px;
-  font-weight: var(--weight-bold);
-  --leading: var(--leading-tight);
+  font-size: var(--text-heading);
+  line-height: var(--text-heading--line-height);
+  font-weight: var(--text-heading--font-weight);
 }
 @utility type-title {
   font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: var(--weight-bold);
-  --leading: var(--leading-tight);
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+  font-weight: var(--text-title--font-weight);
 }
 @utility type-label {
   font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: var(--weight-medium);
-  --leading: var(--leading-tight);
+  font-size: var(--text-label);
+  line-height: var(--text-label--line-height);
+  font-weight: var(--text-label--font-weight);
 }
 @utility type-body {
   font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: var(--weight-regular);
-  --leading: var(--leading-reading);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  font-weight: var(--text-body--font-weight);
 }
 @utility type-control {
   font-family: var(--font-control);
-  font-size: 13px;
-  font-weight: var(--weight-medium);
-  --leading: var(--leading-tight);
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+  font-weight: var(--text-control--font-weight);
 }
 @utility type-caption {
   font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: var(--weight-regular);
-  --leading: var(--leading-reading);
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  font-weight: var(--text-caption--font-weight);
+}
+@utility type-caption-tight {
+  font-family: var(--font-sans);
+  font-size: var(--text-caption-tight);
+  line-height: var(--text-caption-tight--line-height);
+  font-weight: var(--text-caption-tight--font-weight);
 }
 @utility type-micro {
   font-family: var(--font-sans);
-  font-size: 10px;
-  font-weight: var(--weight-regular);
-  --leading: var(--leading-tight);
+  font-size: var(--text-micro);
+  line-height: var(--text-micro--line-height);
+  font-weight: var(--text-micro--font-weight);
 }
-/* A role's leading, set apart from its size: a badge's caption at 12/14 is type-caption leading-tight. */
-@utility leading-tight {
-  --leading: var(--leading-tight);
-}
-@utility leading-reading {
-  --leading: var(--leading-reading);
-}
-/* Keys, paths, URLs, IDs, code: the mono face at the size and leading of the text it sits in. */
+/* Keys, paths, URLs, IDs, code: the mono face at the size and line height of the text it sits in. */
 @utility type-literal {
   font-family: var(--font-mono);
 }
@@ -242,23 +232,20 @@
 }
 
 @layer base {
-  /* Line height: a ratio of the element's own size, rounded to whole px. A type role sets --leading. */
-  * {
-    line-height: round(calc(var(--leading) * 1em), 1px);
-  }
   /* A bare border or divider is the default edge, not currentColor. */
   *,
   ::after,
   ::before,
   ::backdrop,
   ::file-selector-button {
-    border-color: var(--border-default);
+    border-color: var(--color-border);
   }
   body {
     font-family: var(--font-sans);
-    font-size: 14px;
-    color: var(--content);
-    background-color: var(--surface-page);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    color: var(--color-content);
+    background-color: var(--color-surface);
     margin: 0;
     height: 100vh;
     overflow: hidden;
@@ -279,16 +266,16 @@
 }
 .spinner {
   display: block;
-  width: var(--spinner-size, var(--icon-lg));
-  height: var(--spinner-size, var(--icon-lg));
-  border: var(--spinner-width, 2px) solid var(--spinner-track, var(--border-default));
-  border-top-color: var(--spinner-arc, var(--primary-surface));
+  width: var(--spinner-size, var(--icon));
+  height: var(--spinner-size, var(--icon));
+  border: var(--spinner-width, 2px) solid var(--spinner-track, var(--color-border));
+  border-top-color: var(--spinner-arc, var(--color-surface-primary-bold));
   border-radius: var(--radius-full);
   animation: spin 0.7s linear infinite;
   flex-shrink: 0;
 }
 .spinner--sm {
-  --spinner-size: var(--icon-sm);
+  --spinner-size: 12px;
 }
 .spinner--current {
   --spinner-track: currentColor;

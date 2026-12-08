@@ -138,14 +138,14 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
   html { height: 100%; }
   /* The terminal's own surround: ttyd's default background (the terminal palette, outside the design system), so
      the moment before it draws its terminal reads as the terminal. The rest is the design system's dark surface. */
-  body { display: flex; flex-direction: column; height: 100%; height: 100dvh; margin: 0; background: var(--term-background, #2b2b2b); color: var(--inverse-content, #fffdfa); font-family: var(--font-sans, system-ui, sans-serif); }
+  body { display: flex; flex-direction: column; height: 100%; height: 100dvh; margin: 0; background: var(--term-background, #2b2b2b); color: var(--color-content-inverse, #fffdfa); font-family: var(--font-sans, system-ui, sans-serif); }
   iframe { display: block; flex: 1 1 0; min-height: 0; width: 100%; border: 0; }
-  #empty { display: flex; flex: 1 1 0; align-items: center; justify-content: center; color: var(--inverse-content-secondary); }
+  #empty { display: flex; flex: 1 1 0; align-items: center; justify-content: center; color: var(--color-content-inverse-subtle); }
   /* The phone's key strip: the keys a soft keyboard lacks, under the terminal and so above the keyboard. Each key is
      a touch target on the inverse surface. */
-  #keys { display: none; flex: none; gap: 6px; padding: 6px; background: var(--inverse-surface); touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
-  #keys button { flex: 1 1 0; min-width: 0; height: var(--touch); padding: 0; }
-  #keys button[aria-pressed="true"] { background: var(--_state-pressed-inverse); color: var(--inverse-content); }
+  #keys { display: none; flex: none; gap: 6px; padding: 6px; background: var(--color-surface-inverse); touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  #keys button { flex: 1 1 0; min-width: 0; height: var(--control-touch); padding: 0; }
+  #keys button[aria-pressed="true"] { background: var(--_state-pressed-inverse); color: var(--color-content-inverse); }
   /* A finger on a phone-sized page, by the shell's phone rule: a mouse-driven desktop window that small never gets it. */
   @media (pointer: coarse) and (max-width: 500px) and (max-height: 1000px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) { #keys { display: flex; } }
   [hidden] { display: none !important; }

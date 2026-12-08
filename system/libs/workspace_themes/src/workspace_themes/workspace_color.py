@@ -26,7 +26,7 @@ from workspace_themes.primitives import HEX_COLOR_PATTERN
 # Imbue's own primary, Courage: what tokens.css's default keys are computed from.
 IMBUE_PRIMARY: Final[str] = "#492222"
 # Bumped whenever the recipe changes, so a page holding the old keys fetches the new ones.
-RECIPE_VERSION: Final[int] = 2
+RECIPE_VERSION: Final[int] = 3
 
 # color.js's RECIPE.
 NEUTRAL_TURN: Final[float] = 65
@@ -46,6 +46,18 @@ KEY_LIGHTNESS: Final[float] = 0.532
 # The desktop's own colour (scenery, a theme hook): the primary's hue turned this far, at this chroma.
 WALLPAPER_TURN: Final[float] = 50
 WALLPAPER_CHROMA: Final[float] = 0.11
+# A grey primary (chroma under this) has no hue to turn from: the neutral and wallpaper are grey, the statuses don't
+# lean, and the accent is a fixed calm blue, clear of every status colour.
+GREY_BELOW: Final[float] = 0.02
+GREY_ACCENT_HUE: Final[float] = 244
+# When the accent would read as a warning (an amber or orange hue), it and warning swap hues.
+WARM_ACCENT_FROM: Final[float] = 35
+WARM_ACCENT_TO: Final[float] = 100
+# Otherwise the accent turns just far enough to keep this far from warning and danger; warning keeps this far from
+# danger.
+ACCENT_STATUS_GAP: Final[float] = 30
+WARNING_DANGER_GAP: Final[float] = 25
+_ACCENT_NUDGE_STEP: Final[int] = 5
 
 # The primary's readability rule: text on it is white below CIE L* 67 and black at or above (tokens.css); a light
 # primary must clear 68, a degree clear of the switch so rounding cannot flip its text.
@@ -357,21 +369,62 @@ def readable_primary(hex_color: str) -> ReadablePrimary:
 
 
 @pure
+def _is_warm(hue: float) -> bool:
+    return WARM_ACCENT_FROM <= hue <= WARM_ACCENT_TO
+
+
+@pure
+def _keep_clear(hue: float, of: float, gap: float) -> float:
+    """``hue`` moved to stand ``gap`` from ``of``, on the side it is on, when it is closer than that."""
+    if _hue_gap(hue, of) >= gap:
+        return hue
+    side = -1 if _js_mod(hue - of + 540, 360) - 180 < 0 else 1
+    return _turn(of, side * gap)
+
+
+@pure
 def keys_for(primary: MeasuredColor) -> WorkspaceKeys:
     """The keys for a primary."""
-    accent_hue = _turn(primary.hue, ACCENT_TURN)
-    success_hue = _lean(SUCCESS_HUE, primary.hue, LEAN_DEGREES)
+    is_grey = primary.chroma < GREY_BELOW
+
+    def lean_to(hue: float) -> float:
+        return hue if is_grey else _lean(hue, primary.hue, LEAN_DEGREES)
+
+    accent_hue = GREY_ACCENT_HUE if is_grey else _turn(primary.hue, ACCENT_TURN)
+    warning_hue = lean_to(WARNING_HUE)
+    danger_hue = lean_to(DANGER_HUE)
+    # The flip: the accent reads as a warning (amber, orange) and warning has leaned toward green, so they swap.
+    if _is_warm(accent_hue) and warning_hue > WARNING_HUE:
+        accent_hue, warning_hue = warning_hue, accent_hue
+    warning_hue = _keep_clear(warning_hue, danger_hue, WARNING_DANGER_GAP)
+
+    # The accent stays clear of warning and danger, and out of the warm band: the smallest turn from where it landed.
+    def is_clear(hue: float) -> bool:
+        return (
+            not _is_warm(hue)
+            and _hue_gap(hue, warning_hue) >= ACCENT_STATUS_GAP
+            and _hue_gap(hue, danger_hue) >= ACCENT_STATUS_GAP
+        )
+
+    if not is_grey and not is_clear(accent_hue):
+        for degrees in range(_ACCENT_NUDGE_STEP, 181, _ACCENT_NUDGE_STEP):
+            up, down = _turn(accent_hue, degrees), _turn(accent_hue, -degrees)
+            if is_clear(up):
+                accent_hue = up
+                break
+            if is_clear(down):
+                accent_hue = down
+                break
+    success_hue = lean_to(SUCCESS_HUE)
     if _hue_gap(success_hue, accent_hue) < SUCCESS_GAP:
         side = -1 if _js_mod(success_hue - accent_hue + 540, 360) - 180 < 0 else 1
         success_hue = _turn(accent_hue, side * SUCCESS_GAP)
-    warning = fit(
-        KEY_LIGHTNESS,
-        WARNING_CHROMA,
-        _lean(WARNING_HUE, primary.hue, LEAN_DEGREES),
-    )
+    warning = fit(KEY_LIGHTNESS, WARNING_CHROMA, warning_hue)
     return WorkspaceKeys(
         neutral=fit(
-            NEUTRAL_LIGHTNESS, NEUTRAL_CHROMA, _turn(primary.hue, NEUTRAL_TURN)
+            NEUTRAL_LIGHTNESS,
+            0 if is_grey else NEUTRAL_CHROMA,
+            _turn(primary.hue, NEUTRAL_TURN),
         ),
         primary=primary,
         accent=fit(KEY_LIGHTNESS, max(primary.chroma, ACCENT_MIN_CHROMA), accent_hue),
@@ -381,12 +434,10 @@ def keys_for(primary: MeasuredColor) -> WorkspaceKeys:
         warning=warning.model_copy_update(
             to_update(warning.field_ref().chroma, max(warning.chroma, WARNING_CHROMA))
         ),
-        danger=fit(
-            KEY_LIGHTNESS, DANGER_CHROMA, _lean(DANGER_HUE, primary.hue, LEAN_DEGREES)
-        ),
-        wallpaper=fit(
-            KEY_LIGHTNESS, WALLPAPER_CHROMA, _turn(primary.hue, WALLPAPER_TURN)
-        ),
+        danger=fit(KEY_LIGHTNESS, DANGER_CHROMA, danger_hue),
+        wallpaper=fit(KEY_LIGHTNESS, 0, 0)
+        if is_grey
+        else fit(KEY_LIGHTNESS, WALLPAPER_CHROMA, _turn(primary.hue, WALLPAPER_TURN)),
     )
 
 
@@ -395,10 +446,10 @@ def key_properties(keys: WorkspaceKeys) -> tuple[tuple[str, str], ...]:
     """The custom properties color.js's ``applyPrimary`` sets, in its order and with its number formatting."""
     properties: list[tuple[str, str]] = []
     for name, key in keys.by_name():
-        properties.append((f"--key-{name}", key.hex))
-        properties.append((f"--key-{name}-c", to_fixed(key.chroma, 4)))
-        properties.append((f"--key-{name}-h", to_fixed(key.hue, 2)))
-    properties.append(("--key-primary-l", to_fixed(keys.primary.lightness, 4)))
+        properties.append((f"--color-key-{name}", key.hex))
+        properties.append((f"--color-key-{name}-c", to_fixed(key.chroma, 4)))
+        properties.append((f"--color-key-{name}-h", to_fixed(key.hue, 2)))
+    properties.append(("--color-key-primary-l", to_fixed(keys.primary.lightness, 4)))
     return tuple(properties)
 
 

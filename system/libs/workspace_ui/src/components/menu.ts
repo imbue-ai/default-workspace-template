@@ -58,7 +58,7 @@ import { MENU_ITEM_PART, MENU_PART, MENU_SEPARATOR_PART } from "../themes/parts"
 /** The floating card. Positioning is the caller's -- `fixed` here, `absolute` for a card that
  *  lives in its parent -- along with min-width and text size. */
 export function menuCardClass(extra = ""): string {
-  const parts = ["z-popover rounded-xl border border-default bg-surface-overlay py-1 shadow-overlay"];
+  const parts = ["z-popover rounded-xl border border-border bg-surface-overlay py-1 shadow-overlay"];
   if (extra !== "") parts.push(extra);
   return parts.join(" ");
 }
@@ -89,7 +89,7 @@ function rowGapClass(tightGap: boolean | undefined): string {
 
 export function menuRowClass(options: MenuRowOptions = {}): string {
   const parts = [
-    `flex h-row items-center ${MENU_ROW_SLAB} text-left hover:bg-neutral-hover active:bg-neutral-pressed ${MENU_ROW_FOCUS}`,
+    `flex h-control-row items-center ${MENU_ROW_SLAB} text-left hover:bg-neutral-hover active:bg-neutral-pressed ${MENU_ROW_FOCUS}`,
     options.inert === true ? "cursor-default" : "cursor-pointer",
     rowGapClass(options.tightGap),
   ];
@@ -98,13 +98,13 @@ export function menuRowClass(options: MenuRowOptions = {}): string {
 }
 
 /** A section label row: label type, the secondary content colour, set on the rows' text line. */
-const MENU_SECTION_CLASS = "flex h-row items-end px-3 pb-1.5 type-label text-content-secondary";
+const MENU_SECTION_CLASS = "flex h-control-row items-end px-3 pb-1.5 type-label text-content-subtle";
 /** The header slot: the card's own padding around content that lays itself out, ruled off from the rows. */
-const MENU_HEADER_CLASS = "mb-1 border-b border-subtle px-3 pt-2 pb-3 last:mb-0 last:border-b-0";
+const MENU_HEADER_CLASS = "mb-1 border-b border-border-subtle px-3 pt-2 pb-3 last:mb-0 last:border-b-0";
 
 /** The rule between two row groups. Full-bleed, since the card pads only vertically. */
 export function menuDividerClass(): string {
-  return "my-1 border-t border-default";
+  return "my-1 border-t border-border";
 }
 
 /** Text truncated from the FRONT, for a value whose tail is the part that tells one row from
@@ -292,20 +292,20 @@ const MENU_CARD_CLASS = menuCardClass(
 /** The flex column caps the scroll region beneath a pinned head (a search field). */
 const SUBMENU_CARD_CLASS = menuCardClass(`fixed flex flex-col overflow-hidden ${CARD_TEXT}`);
 
-const ICON_BOX_CLASS = "flex w-icon-lg shrink-0 items-center justify-center";
+const ICON_BOX_CLASS = "flex w-icon shrink-0 items-center justify-center";
 const ROW_LABEL_CLASS = "min-w-0 flex-1 truncate";
 /** A submenu row's or value row's label sits one colour step back from its value. */
-const KEY_LABEL_CLASS = "text-content-secondary";
+const KEY_LABEL_CLASS = "text-content-subtle";
 const KEY_VALUE_CLASS = "ml-auto flex min-w-0 items-center gap-1.5";
-const KEY_SUB_CLASS = "type-caption text-content-faint";
-const KEY_CHEVRON_CLASS = "shrink-0 text-content-faint";
+const KEY_SUB_CLASS = "type-caption text-content-subtlest";
+const KEY_CHEVRON_CLASS = "shrink-0 text-content-subtlest";
 
 const TONE_CLASS: Record<MenuRowTone, string> = {
   default: "text-content",
-  danger: "text-danger-surface",
-  quiet: "text-content-faint hover:text-content",
+  danger: "text-content-danger",
+  quiet: "text-content-subtlest hover:text-content",
 };
-const DISABLED_CLASS = "text-content-faint cursor-default hover:bg-transparent active:bg-transparent";
+const DISABLED_CLASS = "text-content-subtlest cursor-default hover:bg-transparent active:bg-transparent";
 
 /** The button inside a row that carries `trailing`: the slab, the hover and the tone live on
  *  the row's wrapper, so this is only the label's own line and its focus ring. */
@@ -771,7 +771,7 @@ export function createMenu(options: MenuOptions): Menu {
         m("span", { class: KEY_VALUE_CLASS }, [
           valueText(row.value, row.truncateValue),
           row.sub === undefined ? null : m("span", { class: KEY_SUB_CLASS }, `(${row.sub})`),
-          m("span", { class: KEY_CHEVRON_CLASS }, m.trust(icon("chevron-right", { size: 14 }))),
+          m("span", { class: KEY_CHEVRON_CLASS }, m.trust(icon("chevron-right", { size: 16 }))),
         ]),
       ],
     );
@@ -811,7 +811,7 @@ export function createMenu(options: MenuOptions): Menu {
       },
       [
         m(Checkbox, { checked: row.isChecked, onchange: () => row.onToggle() }),
-        iconBox(row.icon, "text-content-faint flex w-5 shrink-0 items-center justify-center"),
+        iconBox(row.icon, "text-content-subtlest flex w-5 shrink-0 items-center justify-center"),
         row.label,
       ],
     );
@@ -835,7 +835,11 @@ export function createMenu(options: MenuOptions): Menu {
       case "section":
         return m("div", { class: MENU_SECTION_CLASS, [MENU_PART_ATTR]: "section" }, row.label);
       case "header":
-        return m("div", { class: MENU_HEADER_CLASS, ...rowKeyAttr(row.key), [MENU_PART_ATTR]: "header" }, row.render());
+        return m(
+          "div",
+          { class: MENU_HEADER_CLASS, ...rowKeyAttr(row.key), [MENU_PART_ATTR]: "header" },
+          row.render(),
+        );
       case "custom":
         return m("div", { ...rowKeyAttr(row.key), ...hover }, row.render());
     }

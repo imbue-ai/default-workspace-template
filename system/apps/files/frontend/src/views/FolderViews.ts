@@ -33,8 +33,8 @@ function shareBadgeFor(app: FilesController, entry: Entry): IconBadge | undefine
 
 function stateClass(app: FilesController, entry: Entry): string {
   const model = app.model;
-  if (model.dropTarget === entry.path) return "bg-fill-selected outline-2 -outline-offset-2 outline-selected";
-  if (model.isSelected(entry.path)) return "bg-fill-selected";
+  if (model.dropTarget === entry.path) return "bg-surface-selected outline-2 -outline-offset-2 outline-border-focused";
+  if (model.isSelected(entry.path)) return "bg-surface-selected";
   return "hover:bg-neutral-hover active:bg-neutral-pressed";
 }
 
@@ -119,7 +119,7 @@ function ListHeader(): m.Component<{ app: FilesController }> {
         "div.files-list-header",
         {
           role: "row",
-          class: `sticky top-0 z-content mx-2 grid ${LIST_COLUMNS} gap-3 border-b border-subtle bg-surface-page px-3`,
+          class: `sticky top-0 z-content mx-2 grid ${LIST_COLUMNS} gap-3 border-b border-border-subtle bg-surface px-3`,
         },
         HEADERS.map((header) =>
           m(
@@ -128,7 +128,7 @@ function ListHeader(): m.Component<{ app: FilesController }> {
               type: "button",
               "data-sort": header.key,
               "aria-sort": sort.key === header.key ? (sort.descending ? "descending" : "ascending") : "none",
-              class: `flex h-7 min-w-0 cursor-pointer items-center gap-1 type-caption transition-colors duration-base ease-out focus-ring-inside ${sort.key === header.key ? "text-content" : "text-content-secondary hover:text-content"} ${header.extra}`,
+              class: `flex h-7 min-w-0 cursor-pointer items-center gap-1 type-caption transition-colors duration-base ease-out focus-ring-inside ${sort.key === header.key ? "text-content" : "text-content-subtle hover:text-content"} ${header.extra}`,
               onclick: () => app.model.sortBy(header.key),
             },
             [
@@ -168,7 +168,7 @@ export const ListView: m.Component<ViewAttrs> = {
                   : m("div.files-name", { class: "truncate type-body text-content" }, entry.name),
                 m(
                   "div",
-                  { class: "truncate type-caption text-content-faint" },
+                  { class: "truncate type-caption text-content-subtlest" },
                   [formatModified(entry.mtime, now), sizeText(entry)].filter((part) => part !== "").join(" · "),
                 ),
               ]),
@@ -199,13 +199,13 @@ export const ListView: m.Component<ViewAttrs> = {
                   ? m(RenameField, { app, extraClass: "h-6" })
                   : m("span.files-name", { class: "truncate text-content" }, entry.name),
               ]),
-              m("div", { class: "truncate text-content-secondary" }, formatModified(entry.mtime, now)),
+              m("div", { class: "truncate text-content-subtle" }, formatModified(entry.mtime, now)),
               m(
                 "div",
-                { class: "truncate text-right text-content-secondary tabular-nums" },
+                { class: "truncate text-right text-content-subtle tabular-nums" },
                 entry.isFolder ? "--" : formatSize(entry.size),
               ),
-              m("div", { class: "truncate text-content-secondary" }, kindLabelOf(entry.name, entry.isFolder)),
+              m("div", { class: "truncate text-content-subtle" }, kindLabelOf(entry.name, entry.isFolder)),
             ],
           );
         }),
@@ -226,7 +226,7 @@ function columnBody(
     return m("div", { class: "flex justify-center py-6" }, m("div.spinner"));
   }
   if (state.status === "error" && entries.length === 0) {
-    return m("div", { class: "px-3 py-4 type-caption text-danger-surface" }, state.error);
+    return m("div", { class: "px-3 py-4 type-caption text-content-danger" }, state.error);
   }
   if (entries.length === 0) {
     const notice = syncNoticeOf(app.model.connections, folder);
@@ -236,10 +236,10 @@ function columnBody(
         { role: "status", class: "flex flex-col gap-1 px-3 py-4 text-center type-caption" },
         [
           notice.tone === "warning"
-            ? m.trust(alertDotIcon(16, "mx-auto text-warning-surface"))
+            ? m.trust(alertDotIcon(16, "mx-auto text-content-warning"))
             : m("span.spinner.spinner--sm", { class: "mx-auto" }),
           m("div", { class: "type-label text-content" }, notice.title),
-          m("div", { class: "text-content-secondary" }, notice.detail),
+          m("div", { class: "text-content-subtle" }, notice.detail),
         ],
       );
     }
@@ -252,9 +252,9 @@ function columnBody(
     const isOnPath = entry.isFolder && isWithin(model.folder, entry.path) && !model.isSelected(entry.path);
     const highlight =
       model.dropTarget === entry.path
-        ? "bg-fill-selected outline-2 -outline-offset-2 outline-selected"
+        ? "bg-surface-selected outline-2 -outline-offset-2 outline-border-focused"
         : model.isSelected(entry.path)
-          ? "bg-fill-selected"
+          ? "bg-surface-selected"
           : isOnPath
             ? "bg-neutral-pressed"
             : "hover:bg-neutral-hover active:bg-neutral-pressed";
@@ -270,7 +270,9 @@ function columnBody(
         isRenaming
           ? m(RenameField, { app, extraClass: "h-6" })
           : m("span.files-name", { class: "min-w-0 flex-1 truncate text-content" }, entry.name),
-        entry.isFolder ? m.trust(icon("chevron-right", { size: 14, className: "shrink-0 text-content-faint" })) : null,
+        entry.isFolder
+          ? m.trust(icon("chevron-right", { size: 16, className: "shrink-0 text-content-subtlest" }))
+          : null,
       ],
     );
   });
@@ -306,7 +308,7 @@ export function ColumnView(): m.Component<{ app: FilesController }> {
               role: "listbox",
               [FOLDER_SURFACE_ATTR]: folder,
               [DROP_FOLDER_ATTR]: folder,
-              class: `flex w-[240px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-subtle py-1 ${model.dropTarget === folder ? "bg-fill-selected" : ""}`,
+              class: `flex w-[240px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border-subtle py-1 ${model.dropTarget === folder ? "bg-surface-selected" : ""}`,
               onclick: () => {
                 if (model.folder !== folder || model.selection.length > 0) {
                   model.navigate(folder, { history: "replace" });

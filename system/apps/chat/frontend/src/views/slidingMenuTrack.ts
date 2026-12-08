@@ -27,9 +27,9 @@ import { MENU_ITEM_PART, MENU_SEPARATOR_PART } from "@imbue/workspace-ui/src/the
  *  that sets none. */
 const SUBMENU_DEFAULT_MAX_HEIGHT = 2 * 5 + 10 * 32;
 
-const TONE_CLASS = { default: "text-content", danger: "text-danger-surface", quiet: "text-content-faint" } as const;
+const TONE_CLASS = { default: "text-content", danger: "text-content-danger", quiet: "text-content-subtlest" } as const;
 const KEY_VALUE_CLASS = "ml-auto flex min-w-0 items-center gap-1.5";
-const KEY_SUB_CLASS = "type-caption text-content-faint";
+const KEY_SUB_CLASS = "type-caption text-content-subtlest";
 
 export interface SlidingMenuTrackOptions {
   /** Run whenever the submenu shown changes, with its key or null: where state scoped to a submenu is reset. */
@@ -75,7 +75,7 @@ export function createSlidingMenuTrack(options: SlidingMenuTrackOptions = {}): S
             role: "menuitem",
             class: menuRowClass({
               tightGap: row.tightGap,
-              extra: `${isDisabled ? "text-content-faint cursor-default" : TONE_CLASS[row.tone ?? "default"]} ${row.extraClass ?? ""}`,
+              extra: `${isDisabled ? "text-content-subtlest cursor-default" : TONE_CLASS[row.tone ?? "default"]} ${row.extraClass ?? ""}`,
             }),
             ...MENU_ITEM_PART,
             "aria-disabled": isDisabled ? "true" : undefined,
@@ -93,7 +93,7 @@ export function createSlidingMenuTrack(options: SlidingMenuTrackOptions = {}): S
               : m(
                   "span",
                   { class: row.iconBoxClass ?? "flex w-4 shrink-0 items-center justify-center" },
-                  m.trust(typeof row.icon === "string" ? icon(row.icon, { size: 14 }) : row.icon.markup),
+                  m.trust(typeof row.icon === "string" ? icon(row.icon, { size: 16 }) : row.icon.markup),
                 ),
             m("span", { class: "min-w-0 flex-1 truncate" }, row.label),
             row.trailing ?? null,
@@ -118,11 +118,11 @@ export function createSlidingMenuTrack(options: SlidingMenuTrackOptions = {}): S
             },
           },
           [
-            m("span", { class: "text-content-secondary" }, row.label),
+            m("span", { class: "text-content-subtle" }, row.label),
             m("span", { class: KEY_VALUE_CLASS }, [
               valueText(row.value, row.truncateValue),
               row.sub === undefined ? null : m("span", { class: KEY_SUB_CLASS }, `(${row.sub})`),
-              m("span", { class: "shrink-0 text-content-faint" }, m.trust(icon("chevron-right", { size: 14 }))),
+              m("span", { class: "shrink-0 text-content-subtlest" }, m.trust(icon("chevron-right", { size: 16 }))),
             ]),
           ],
         );
@@ -137,7 +137,7 @@ export function createSlidingMenuTrack(options: SlidingMenuTrackOptions = {}): S
             ...keyAttrs(row.key, row.tooltip),
           },
           [
-            m("span", { class: "text-content-secondary" }, row.label),
+            m("span", { class: "text-content-subtle" }, row.label),
             m("span", { class: KEY_VALUE_CLASS }, [
               valueText(row.value, row.truncateValue),
               row.sub === undefined ? null : m("span", { class: KEY_SUB_CLASS }, `(${row.sub})`),
@@ -166,7 +166,7 @@ export function createSlidingMenuTrack(options: SlidingMenuTrackOptions = {}): S
         "button",
         {
           type: "button",
-          class: menuRowClass({ tightGap: true, extra: "text-content-secondary" }),
+          class: menuRowClass({ tightGap: true, extra: "text-content-subtle" }),
           ...MENU_ITEM_PART,
           "data-menu-track-back": "",
           onclick: (event: MouseEvent) => {
@@ -174,7 +174,7 @@ export function createSlidingMenuTrack(options: SlidingMenuTrackOptions = {}): S
             showSubmenu(null);
           },
         },
-        [m("span", { class: "flex shrink-0" }, m.trust(icon("chevron-left", { size: 14 }))), row.label],
+        [m("span", { class: "flex shrink-0" }, m.trust(icon("chevron-left", { size: 16 }))), row.label],
       ),
       m("div", { role: "separator", class: menuDividerClass(), ...MENU_SEPARATOR_PART }),
       m(

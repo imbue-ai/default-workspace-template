@@ -114,7 +114,7 @@ export function TemplateCard(): m.Component<TemplateCardAttrs> {
           m("span", { class: "mt-2 block truncate type-title text-content" }, caption.title),
           caption.author === ""
             ? null
-            : m("span", { class: "type-caption block truncate text-content-faint" }, `by ${caption.author}`),
+            : m("span", { class: "type-caption block truncate text-content-subtlest" }, `by ${caption.author}`),
         ],
       );
     },
@@ -217,10 +217,10 @@ export function TemplateShelves(): m.Component<TemplateShelvesAttrs> {
         {
           class:
             `new-tab-template-rail-arrow-circle absolute ${edge} flex h-6 w-6 -translate-y-1/2 items-center ` +
-            "justify-center rounded-full text-content-secondary transition-[background-color,color] " +
+            "justify-center rounded-full text-content-subtle transition-[background-color,color] " +
             "duration-base ease-out group-hover:bg-neutral-hover group-hover:text-content " +
             "group-active:bg-neutral-pressed group-focus-visible:outline-2 group-focus-visible:outline-offset-2 " +
-            "group-focus-visible:outline-selected",
+            "group-focus-visible:outline-border-focused",
           style: { top: railArrowTop(artCentre) },
         },
         m.trust(icon(isRight ? "chevron-right" : "chevron-left", { size: RAIL_ARROW_GLYPH_SIZE })),

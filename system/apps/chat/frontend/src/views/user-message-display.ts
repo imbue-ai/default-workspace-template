@@ -92,20 +92,20 @@ export const USER_MESSAGE_PART = appPartAttrs("chat", "user-message");
  *  another's at the top left where their picture sits). */
 const USER_BUBBLE_BASE = "message-user-bubble max-w-[80%] rounded-xl px-4 py-2.5 type-body wrap-break-word";
 /** The viewer's own bubble: the chat's accent tint and its text. */
-const OWN_BUBBLE_BASE = `${USER_BUBBLE_BASE} bg-accent-tint-surface text-accent-tint-content`;
+const OWN_BUBBLE_BASE = `${USER_BUBBLE_BASE} bg-surface-accent text-content-on-accent`;
 /** The viewer's own bubble, right-aligned in the own-message tint, opening a run of theirs. */
-export const USER_BUBBLE_CLASS = `${OWN_BUBBLE_BASE} rounded-br-xs`;
+export const USER_BUBBLE_CLASS = `${OWN_BUBBLE_BASE} rounded-br-[4px]`;
 /** The viewer's own bubble further down a run of theirs. */
 export const USER_BUBBLE_CONTINUED_CLASS = OWN_BUBBLE_BASE;
 /** Another person's bubble: left-aligned under their name, in the agent's grey (the subtle fill). */
-const OTHER_BUBBLE_BASE = `${USER_BUBBLE_BASE} bg-fill-subtle text-content`;
+const OTHER_BUBBLE_BASE = `${USER_BUBBLE_BASE} bg-surface-sunken text-content`;
 /** Another person's bubble opening a run of theirs, squared at its top-left where their picture sits. */
-export const OTHER_BUBBLE_CLASS = `${OTHER_BUBBLE_BASE} rounded-tl-xs`;
+export const OTHER_BUBBLE_CLASS = `${OTHER_BUBBLE_BASE} rounded-tl-[4px]`;
 /** Another person's bubble further down a run of theirs. */
 export const OTHER_BUBBLE_CONTINUED_CLASS = OTHER_BUBBLE_BASE;
 
 /** The small name over the first bubble of a run: "You" over the viewer's own, the author's name over another's. */
-const SPEAKER_LABEL_CLASS = "mb-1 type-caption text-content-faint";
+const SPEAKER_LABEL_CLASS = "mb-1 type-caption text-content-subtlest";
 
 /** "You", over the first of a run of the viewer's own bubbles. */
 function renderOwnSpeakerLabel(): m.Vnode {
@@ -188,10 +188,10 @@ export function renderNotice(label: string, body: string): m.Vnode {
   return m("div", { class: "message-notice flex items-start gap-1.5 type-caption" }, [
     m(
       "span",
-      { class: "mt-px shrink-0 text-primary-surface", ...railNodeAttrs("point") },
-      m.trust(icon("check", { size: 14, strokeWidth: 2.5 })),
+      { class: "mt-px shrink-0 text-surface-primary-bold", ...railNodeAttrs("point") },
+      m.trust(icon("check", { size: 16, strokeWidth: 2.5 })),
     ),
-    m("span", { class: "min-w-0 text-content-secondary" }, [
+    m("span", { class: "min-w-0 text-content-subtle" }, [
       m("span", { class: "font-medium text-content" }, `${label}:`),
       body ? ` ${body}` : null,
     ]),
@@ -286,7 +286,7 @@ function renderResentNote(eventId: string): m.Vnode {
   const expansionKey = `resent-note:${eventId}`;
   const isExpanded = isBlockExpanded(expansionKey);
   return m("div", { class: "message-resent-note mt-1 flex max-w-[80%] flex-col items-end gap-1" }, [
-    m("div", { class: "flex items-center gap-1 type-caption text-content-faint" }, [
+    m("div", { class: "flex items-center gap-1 type-caption text-content-subtlest" }, [
       m("span", "Sent again"),
       m(
         "button",
@@ -294,7 +294,7 @@ function renderResentNote(eventId: string): m.Vnode {
           type: "button",
           class:
             "message-resent-note-help flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full " +
-            "border border-current type-micro hover:text-content-secondary active:text-content focus-ring-gap",
+            "border border-current type-micro hover:text-content-subtle active:text-content focus-ring-gap",
           "aria-label": "What does sent again mean?",
           "aria-expanded": String(isExpanded),
           onclick: () => {
@@ -305,7 +305,7 @@ function renderResentNote(eventId: string): m.Vnode {
       ),
     ]),
     isExpanded
-      ? m("p", { class: "message-resent-note-text text-right type-caption text-content-secondary" }, RESENT_NOTE_HELP)
+      ? m("p", { class: "message-resent-note-text text-right type-caption text-content-subtle" }, RESENT_NOTE_HELP)
       : null,
   ]);
 }

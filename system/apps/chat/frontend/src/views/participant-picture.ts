@@ -60,7 +60,7 @@ const ParticipantPicture: m.ClosureComponent<ParticipantPictureAttrs> = () => {
         {
           class:
             `participant-picture flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full ${monogramRole} font-medium ` +
-            (isColored ? "text-primary-content " : "bg-neutral-subtle-surface text-content-secondary ") +
+            (isColored ? "text-content-on-primary " : "bg-surface-neutral text-content-subtle ") +
             (attrs.extra ?? ""),
           style,
           title: attrs.name,

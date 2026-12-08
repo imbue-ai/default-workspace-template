@@ -148,10 +148,10 @@ const CARD_STYLE = [
   "min-width: 180px",
   "max-width: 320px",
   "padding: 4px 0",
-  "border: 1px solid var(--border-default, #e9e4da)",
+  "border: 1px solid var(--color-border, #e9e4da)",
   "border-radius: var(--radius-xl, 16px)",
-  "background: var(--surface-overlay, #ffffff)",
-  "color: var(--content, #25211a)",
+  "background: var(--color-surface-overlay, #ffffff)",
+  "color: var(--color-content, #25211a)",
   "box-shadow: var(--shadow-overlay, 0 2px 6px -1px rgb(38 33 26 / 0.1), 0 8px 24px -4px rgb(38 33 26 / 0.12))",
   'font-family: var(--font-sans, "ABC Diatype", system-ui, sans-serif)',
   "font-size: 14px",
@@ -160,7 +160,7 @@ const CARD_STYLE = [
 const ROW_STYLE = [
   "display: block",
   "width: calc(100% - 8px)",
-  "height: var(--row, 32px)",
+  "height: var(--control-row, 32px)",
   "margin: 0 4px",
   "padding: 0 8px",
   "border: 0",
@@ -171,8 +171,8 @@ const ROW_STYLE = [
   "text-align: left",
   "cursor: pointer",
 ].join("; ");
-const DISABLED_ROW_STYLE = `${ROW_STYLE}; color: var(--content-faint, #706c64); cursor: default`;
-const DIVIDER_STYLE = "margin: 4px 0; border: 0; border-top: 1px solid var(--border-default, #e9e4da)";
+const DISABLED_ROW_STYLE = `${ROW_STYLE}; color: var(--color-content-subtlest, #706c64); cursor: default`;
+const DIVIDER_STYLE = "margin: 4px 0; border: 0; border-top: 1px solid var(--color-border, #e9e4da)";
 const ROW_HOVER_BACKGROUND = "var(--_state-hover-neutral, #f4f0e6)";
 /** Gap kept between the card and each viewport edge. */
 const EDGE_MARGIN = 6;

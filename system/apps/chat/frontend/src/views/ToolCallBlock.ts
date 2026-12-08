@@ -33,7 +33,7 @@ const BLOCK_CLASS = "tool-call-block group/tool overflow-hidden rounded-sm borde
 
 const HEADER_CLASS =
   "tool-call-header flex cursor-pointer items-center gap-1.5 px-2.5 py-0.5 " +
-  "type-caption type-literal text-content-secondary select-none transition-colors duration-base ease-out " +
+  "type-caption type-literal text-content-subtle select-none transition-colors duration-base ease-out " +
   "hover:bg-neutral-hover active:bg-neutral-pressed";
 
 const CHEVRON_CLASS =
@@ -65,8 +65,7 @@ function renderPaneNote(marker: string, state: "loading" | "unavailable", extra 
   return m(
     "div",
     {
-      class:
-        `${marker} tool-call-payload-note ${PANE_CLASS} type-caption italic text-content-secondary ${extra}`.trim(),
+      class: `${marker} tool-call-payload-note ${PANE_CLASS} type-caption italic text-content-subtle ${extra}`.trim(),
     },
     state === "loading" ? "Loading…" : "No longer available",
   );
@@ -123,7 +122,7 @@ export function renderToolBlock(options: {
     outputState,
     // The hairline between the panes exists exactly when both do --
     // resolved here instead of by a sibling-combinator rule.
-    `${inputSection ? "border-t border-subtle " : ""}${isError ? "text-danger-surface" : ""}`.trim(),
+    `${inputSection ? "border-t border-border-subtle " : ""}${isError ? "text-content-danger" : ""}`.trim(),
   );
   return m("div", { class: `${BLOCK_CLASS}${startExpanded ? " tool-call-block--expanded" : ""} ${extra}`.trim() }, [
     m(
@@ -153,7 +152,7 @@ export function renderToolBlock(options: {
       ? m(
           "div",
           {
-            class: "tool-call-error-snippet border-t px-2.5 py-0.5 type-caption type-literal text-danger-surface",
+            class: "tool-call-error-snippet border-t px-2.5 py-0.5 type-caption type-literal text-content-danger",
           },
           errorSnippet,
         )

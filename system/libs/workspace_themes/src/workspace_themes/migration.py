@@ -125,9 +125,9 @@ def find_merge_warnings(declared: Sequence[tuple[str, str]]) -> tuple[str, ...]:
             else f"{PAGE_TOKEN}, which the theme does not set"
         )
         warnings.append(
-            f"app pages are drawn in the page colour now, --surface-page (was {page_note}), so "
-            f"{_listed(unlike_page, values)} now colours only fields, cards and menus (--surface-raised); set "
-            "--surface-page to that colour if the pages should keep it"
+            f"app pages are drawn in the page colour now, --color-surface (was {page_note}), so "
+            f"{_listed(unlike_page, values)} now colours only fields, cards and menus (--color-surface-raised); set "
+            "--color-surface to that colour if the pages should keep it"
         )
     if _DISPLAY_FACE_TOKEN in values:
         warnings.append(

@@ -383,7 +383,7 @@ export function renderSubagentCard(
     : m(
         "svg",
         {
-          class: "subagent-card-status-check shrink-0 text-content-secondary",
+          class: "subagent-card-status-check shrink-0 text-content-subtle",
           width: 16,
           height: 16,
           viewBox: "0 0 16 16",
@@ -399,10 +399,10 @@ export function renderSubagentCard(
       );
 
   const cardTone = isRunning
-    ? "border-selected bg-fill-selected"
-    : "subagent-card--done border-default bg-surface-sunken";
+    ? "border-border-selected bg-surface-selected"
+    : "subagent-card--done border-border bg-surface-sunken";
   const linkBase =
-    "shrink-0 whitespace-nowrap rounded-xs type-body transition-[color] duration-base ease-out focus-ring-gap";
+    "shrink-0 whitespace-nowrap rounded-sm type-body transition-[color] duration-base ease-out focus-ring-gap";
   return m(
     "div",
     {
@@ -440,7 +440,7 @@ export function renderSubagentCard(
         : m(
             "span",
             {
-              class: `subagent-card-link subagent-card-link--pending ${linkBase} cursor-default text-content-faint hover:text-content-secondary`,
+              class: `subagent-card-link subagent-card-link--pending ${linkBase} cursor-default text-content-subtlest hover:text-content-subtle`,
             },
             "View conversation",
           ),
@@ -457,11 +457,11 @@ export function renderSubagentCard(
  * in, or picked, is what this chat moves to.
  */
 const REAUTH_ACTION_CLASS =
-  "message-api-error-action cursor-pointer rounded-xs text-accent-surface underline hover:text-accent-hover " +
+  "message-api-error-action cursor-pointer rounded-sm text-content-accent underline hover:text-accent-hover " +
   "active:text-accent-pressed focus-ring-gap disabled:cursor-not-allowed disabled:opacity-disabled";
 
 /** A note under an API error: why, and what to do about it. */
-const API_ERROR_NOTE_CLASS = "message-api-error-note mt-1.5 type-caption text-content-secondary";
+const API_ERROR_NOTE_CLASS = "message-api-error-note mt-1.5 type-caption text-content-subtle";
 
 function renderReauthAction(chatId: string): m.Children {
   const chat = getChatById(chatId);
@@ -552,17 +552,13 @@ function renderSignedInAgain(event: AssistantMessageEvent, chatId: string, text:
               offer.label,
             ),
           ];
-  return m(
-    "div",
-    { class: "message-auth-recovered rounded-lg bg-neutral-subtle-surface px-3 py-2 text-content-secondary" },
-    [
-      m("p", { class: "message-auth-recovered-lead" }, ["Signed in again.", action]),
-      m("details", { class: "message-auth-recovered-details mt-1.5 type-caption text-content-secondary" }, [
-        m("summary", { class: "cursor-pointer" }, "See details"),
-        m(MarkdownContent, { content: text, requestedAt: event.timestamp, expansionKeyPrefix: event.event_id }),
-      ]),
-    ],
-  );
+  return m("div", { class: "message-auth-recovered rounded-lg bg-surface-neutral px-3 py-2 text-content-subtle" }, [
+    m("p", { class: "message-auth-recovered-lead" }, ["Signed in again.", action]),
+    m("details", { class: "message-auth-recovered-details mt-1.5 type-caption text-content-subtle" }, [
+      m("summary", { class: "cursor-pointer" }, "See details"),
+      m(MarkdownContent, { content: text, requestedAt: event.timestamp, expansionKeyPrefix: event.event_id }),
+    ]),
+  ]);
 }
 
 /** The grey note shown under a provider-fault API error: the failure is the model
@@ -781,21 +777,17 @@ function appendEventParts(
       // throwing a sign-in screen over whatever the user was doing.
       children.push(
         onLineAsBox(
-          m(
-            "div",
-            { class: "message-api-error rounded-lg bg-danger-subtle-surface px-3 py-2 text-danger-subtle-content" },
-            [
-              m(MarkdownContent, {
-                content: textContent,
-                requestedAt: event.timestamp,
-                expansionKeyPrefix: event.event_id,
-              }),
-              event.is_provider_fault
-                ? m("div", { class: API_ERROR_NOTE_CLASS }, providerFaultNote(event.api_error_kind))
-                : null,
-              event.is_auth_error ? renderReauthAction(chatId) : null,
-            ],
-          ),
+          m("div", { class: "message-api-error rounded-lg bg-surface-danger px-3 py-2 text-content-on-danger" }, [
+            m(MarkdownContent, {
+              content: textContent,
+              requestedAt: event.timestamp,
+              expansionKeyPrefix: event.event_id,
+            }),
+            event.is_provider_fault
+              ? m("div", { class: API_ERROR_NOTE_CLASS }, providerFaultNote(event.api_error_kind))
+              : null,
+            event.is_auth_error ? renderReauthAction(chatId) : null,
+          ]),
           placement,
         ),
       );

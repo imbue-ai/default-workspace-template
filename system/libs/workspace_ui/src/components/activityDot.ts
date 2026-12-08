@@ -6,8 +6,8 @@
 export type ActivityDotTone = "accent" | "warning";
 
 const TONE_CLASS: Record<ActivityDotTone, string> = {
-  accent: "bg-primary-surface",
-  warning: "bg-warning-surface",
+  accent: "bg-surface-primary-bold",
+  warning: "bg-surface-warning-bold",
 };
 
 export function activityDotClass(extra = "", tone: ActivityDotTone = "accent"): string {

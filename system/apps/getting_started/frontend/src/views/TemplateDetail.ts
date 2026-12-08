@@ -18,7 +18,7 @@ import { listingCaption, listingMarker } from "./TemplateShelves";
 import { LINK_CLASS, SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 const ART_FALLBACK_GLYPH_SIZE = 20;
-const REQUIREMENT_GLYPH_SIZE = 14;
+const REQUIREMENT_GLYPH_SIZE = 16;
 const BACK_GLYPH_SIZE = 16;
 
 /** One line of the "Needs" list: what the adopter has to have in hand before the template or app runs. */
@@ -166,7 +166,7 @@ export function TemplateDetail(): m.Component<TemplateDetailAttrs> {
             m("h2", { class: "type-heading m-0 text-content" }, caption.title),
             caption.author === ""
               ? null
-              : m("p", { class: "type-caption m-0 mt-1 text-content-secondary" }, `by ${caption.author}`),
+              : m("p", { class: "type-caption m-0 mt-1 text-content-subtle" }, `by ${caption.author}`),
             listingParagraphs(listing).map((paragraph) => m("p", { class: "type-body mt-4 text-content" }, paragraph)),
             requirements.length === 0
               ? null
@@ -179,11 +179,11 @@ export function TemplateDetail(): m.Component<TemplateDetailAttrs> {
                       m("li", { class: "flex items-baseline gap-2 py-1 type-body text-content" }, [
                         m(
                           "span",
-                          { class: "flex shrink-0 items-center self-center text-content-faint" },
+                          { class: "flex shrink-0 items-center self-center text-content-subtlest" },
                           m.trust(icon("key", { size: REQUIREMENT_GLYPH_SIZE })),
                         ),
                         m("span", requirement.label),
-                        m("span", { class: "type-caption text-content-secondary" }, requirement.detail),
+                        m("span", { class: "type-caption text-content-subtle" }, requirement.detail),
                       ]),
                     ),
                   ),

@@ -40,8 +40,8 @@ export const StartSheet: m.Component<StartSheetAttrs> = {
           {
             class:
               // A field at the finger's height: the default edge, darker under the pointer, the focus ring on it.
-              "mx-3 mb-1.5 flex min-h-touch shrink-0 items-center rounded-lg border border-default bg-surface-raised px-3 " +
-              "hover:border-strong focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-selected",
+              "mx-3 mb-1.5 flex min-h-control-touch shrink-0 items-center rounded-lg border border-border bg-surface-raised px-3 " +
+              "hover:border-border-strong focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-border-focused",
           },
           m("textarea", {
             "data-phone-start-field": "",
@@ -52,7 +52,7 @@ export const StartSheet: m.Component<StartSheetAttrs> = {
             value: query,
             class:
               "max-h-30 min-w-0 flex-1 resize-none bg-transparent py-2.5 type-body " +
-              "text-content outline-none placeholder:text-content-faint",
+              "text-content outline-none placeholder:text-content-subtlest",
             oninput: (event: InputEvent) => onQuery((event.target as HTMLTextAreaElement).value),
             onkeydown: (event: KeyboardEvent) => {
               if (event.key !== "Enter" || isLineBreakChord(event) || event.isComposing) return;

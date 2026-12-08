@@ -55,12 +55,12 @@ function jumpTo(id: string): (event: MouseEvent) => void {
 
 function themeTokensSection(): CatalogSection {
   const sets: readonly [string, m.Children][] = [
-    ["Colour roles", ["the roles of the Colours section, ", code("--surface-page"), " to ", code("--scrim")]],
+    ["Colour roles", ["the roles of the Colours section, ", code("--color-surface"), " to ", code("--color-scrim")]],
     [
       "Colour keys",
       [
-        "the six ",
-        code("--key-*"),
+        "the ",
+        code("--color-key-*"),
         " with their ",
         code("-c"),
         " and ",
@@ -99,7 +99,7 @@ function themeTokensSection(): CatalogSection {
         { class: "grid grid-cols-[minmax(150px,auto)_1fr] items-baseline gap-x-6 gap-y-2" },
         sets.flatMap(([label, what]) => [
           m("span", { class: "type-label text-content" }, label),
-          m("span", { class: "type-body text-content-secondary" }, what),
+          m("span", { class: "type-body text-content-subtle" }, what),
         ]),
       ),
   };
@@ -125,7 +125,7 @@ function partsSection(labelOf: (sectionId: string) => string): CatalogSection {
           return [
             m("div", { id: `part-${part}` }, caption(part)),
             section === undefined
-              ? m("span", { class: "type-caption text-content-faint" }, drawnBy(part))
+              ? m("span", { class: "type-caption text-content-subtlest" }, drawnBy(part))
               : m(
                   "a",
                   {
@@ -188,7 +188,7 @@ function pageKitSection(preview: ColorPreview): CatalogSection {
         title: "A plain page wearing the page kit",
         [THEME_RELAY_ATTRIBUTE]: "",
         // A fixed demo frame, tall enough for the sample page.
-        class: "block h-180 w-full rounded-xl border border-default bg-surface-page",
+        class: "block h-180 w-full rounded-xl border border-border bg-surface",
         onload: (event: Event) => {
           const frame = event.currentTarget as HTMLIFrameElement;
           relayToLoadedFrame(frame);

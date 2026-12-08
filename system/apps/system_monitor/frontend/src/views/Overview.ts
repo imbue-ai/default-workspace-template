@@ -35,11 +35,15 @@ function tile(href: string, label: string, value: string, unit: string, graph: m
   return m("a", { ...TILE_PART, class: TILE_CLASS, href, "aria-label": `Open the ${label} view` }, [
     m("div", { class: "mb-1 flex items-center justify-between type-title text-content max-[480px]:mb-0.5" }, [
       m("span", label),
-      m("span", { class: "text-content-faint", "aria-hidden": "true" }, m.trust(icon("chevron-right", { size: 14 }))),
+      m(
+        "span",
+        { class: "text-content-subtlest", "aria-hidden": "true" },
+        m.trust(icon("chevron-right", { size: 16 })),
+      ),
     ]),
     m("div", { class: "type-heading whitespace-nowrap tabular-nums" }, [
       m("span", { "data-tile-value": label }, value),
-      m("small", { class: "ml-1 type-caption text-content-secondary" }, unit),
+      m("small", { class: "ml-1 type-caption text-content-subtle" }, unit),
     ]),
     graph,
   ]);

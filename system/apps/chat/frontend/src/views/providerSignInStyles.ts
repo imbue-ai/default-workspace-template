@@ -23,7 +23,7 @@ import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 /** The workspace's modal-card chrome (see MODAL_CARD_CLASS in components/Modal.ts) minus its
  *  fixed width and padding -- the panel carries the width and pads its own regions. */
 export const MODAL =
-  "overflow-hidden rounded-xl border border-default bg-surface-overlay shadow-overlay " +
+  "overflow-hidden rounded-xl border border-border bg-surface-overlay shadow-overlay " +
   "animate-[modal-card-in_var(--duration-slow)_var(--ease-emphasized)]";
 /** The panel's frame.
  *
@@ -73,22 +73,22 @@ export const CHOOSER_ROW_MARK = "flex w-11 shrink-0 items-center justify-center"
 export const CHOOSER_ROW_TEXT = "min-w-0 flex-1";
 export const CHOOSER_ROW_NAME = "block type-title text-content";
 export const CHOOSER_ROW_BODY = "mt-0.5 block type-body text-content";
-export const CHEVRON = "shrink-0 text-content-faint";
+export const CHEVRON = "shrink-0 text-content-subtlest";
 
 /** One sign-in method inside a lane. The chooser row's shape at one step less weight, since
  *  by here the provider is settled and only the method is in question. */
 export const OPTION_ROW = `${CHOOSER_ROW} justify-between`;
 export const OPTION_ROW_NAME = "type-label text-content";
-export const OPTION_ROW_DESC = "mt-0.5 type-caption text-content-secondary";
+export const OPTION_ROW_DESC = "mt-0.5 type-caption text-content-subtle";
 
-export const SECTION_LABEL = "mb-3.5 type-label text-content-secondary";
+export const SECTION_LABEL = "mb-3.5 type-label text-content-subtle";
 /** The break above a section that is an aside to the one before it, with equal air on both
  *  sides so the rule reads as a gap rather than as the lid on what follows.
  *
  *  DASHED, where the card's own section rules are solid: a solid line would split the screen
  *  into two halves of equal standing, and the fallbacks under it are not that -- they are the
  *  footnote to a method the screen has already picked out. */
-export const SECTION_BREAK = "mt-6 border-t border-dashed border-default pt-6";
+export const SECTION_BREAK = "mt-6 border-t border-dashed border-border pt-6";
 export const LEAD = "mb-4 type-body text-content";
 /** A link inside the lead. Where to GET the key, said in the sentence that explains the screen
  *  rather than promoted to a numbered step -- "go to a website if you have not already" is not
@@ -98,7 +98,7 @@ export const LEAD_LINK = LINK_IN_TEXT_CLASS;
  *  colour rather than a hint's faint, because skipping it fails the sign-in. */
 export const NOTE =
   "-mt-2 mb-4 type-caption text-content " +
-  "[&_a]:text-accent-surface [&_a]:underline [&_a]:underline-offset-2 [&_a]:hover:text-accent-hover " +
+  "[&_a]:text-content-accent [&_a]:underline [&_a]:underline-offset-2 [&_a]:hover:text-accent-hover " +
   "[&_a]:active:text-accent-pressed";
 
 /** The right-hand end of the header: the harness line and the close button, as one group.
@@ -111,7 +111,7 @@ export const HEADER_END = "ml-auto flex shrink-0 items-center gap-4";
  *  screen states rather than a control -- and helper size, not body, because it sits beside
  *  the heading as an aside rather than reading as a second title. */
 export const RUNS_ON = "inline-flex shrink-0 items-baseline gap-1.5 type-caption";
-export const RUNS_ON_PREFIX = "text-content-faint";
+export const RUNS_ON_PREFIX = "text-content-subtlest";
 /** The harness is the fact worth reading here, so it carries the weight and the full contrast;
  *  "Runs on" is just the label in front of it. */
 export const RUNS_ON_NAME = "font-bold text-content";
@@ -122,8 +122,8 @@ export const STEP_LAST = "transition-all duration-slow ease-out";
 export const STEP_DIMMED = "grayscale opacity-dimmed";
 export const STEP_LABEL = "mb-2 flex items-center gap-2 type-label text-content";
 export const STEP_NUM =
-  "inline-flex size-4.5 items-center justify-center rounded-full bg-primary-surface " +
-  "type-caption font-medium text-primary-content";
+  "inline-flex size-4.5 items-center justify-center rounded-full bg-surface-primary-bold " +
+  "type-caption font-medium text-content-on-primary";
 
 export const FIELD_ROW = "flex items-center gap-2";
 
@@ -134,15 +134,15 @@ export const FOOTER_ROW = "flex justify-end";
 export const RELAY_ACTIONS = "mt-4 flex flex-wrap gap-2";
 
 /** Secondary prose under a field or step. */
-export const HINT = "mt-1.5 type-caption text-content-faint";
+export const HINT = "mt-1.5 type-caption text-content-subtlest";
 /** The same line saying what went wrong. */
-export const HINT_ERROR = "mt-1.5 type-caption text-danger-surface";
+export const HINT_ERROR = "mt-1.5 type-caption text-content-danger";
 export const HINT_ACTION =
-  "rounded-xs underline underline-offset-2 hover:text-content-secondary active:text-content focus-ring-gap cursor-pointer";
+  "rounded-sm underline underline-offset-2 hover:text-content-subtle active:text-content focus-ring-gap cursor-pointer";
 
 /** Shown when a clipboard write was refused, so the value is still reachable by hand. */
 export const RAW_VALUE =
-  "mt-2 select-all break-all rounded-sm border border-default bg-surface-sunken p-2 " +
+  "mt-2 select-all break-all rounded-sm border border-border bg-surface-sunken p-2 " +
   "type-caption type-literal text-content";
 
 /** The device flow's one-time code. Label weight in the literal face: legible enough to read aloud and retype, and
@@ -156,13 +156,13 @@ export const CODE =
  *  header already names the screen, so the verdict only has to state the outcome. */
 export const STATUS = "flex flex-col items-center px-2 py-8 text-center";
 const STATUS_DISC = "mb-3 flex size-12 items-center justify-center rounded-full";
-export const STATUS_DISC_PENDING = `${STATUS_DISC} text-primary-surface`;
-export const STATUS_DISC_SUCCESS = `${STATUS_DISC} bg-success-subtle-surface text-success-surface`;
-export const STATUS_DISC_ERROR = `${STATUS_DISC} bg-danger-subtle-surface text-danger-surface`;
+export const STATUS_DISC_PENDING = `${STATUS_DISC} text-surface-primary-bold`;
+export const STATUS_DISC_SUCCESS = `${STATUS_DISC} bg-surface-success text-content-success`;
+export const STATUS_DISC_ERROR = `${STATUS_DISC} bg-surface-danger text-content-danger`;
 export const STATUS_TITLE = "type-label text-content";
-export const STATUS_DETAIL = "mt-1.5 max-w-[340px] type-body text-content-secondary";
+export const STATUS_DETAIL = "mt-1.5 max-w-[340px] type-body text-content-subtle";
 /** The provider's own mark, under the success check -- so "signed in" names WHICH. */
-export const STATUS_MARK = "mt-3 flex items-center justify-center gap-2 type-caption text-content-faint";
+export const STATUS_MARK = "mt-3 flex items-center justify-center gap-2 type-caption text-content-subtlest";
 
 /** A signed-in account: the chooser row's frame without its affordances, because the row is a
  *  listed fact rather than somewhere to navigate. Its actions carry the interactivity. */
@@ -174,7 +174,7 @@ export const ACCOUNT_ROW_PICKABLE =
   `${ACCOUNT_ROW} relative shadow-raised transition-colors duration-base ease-out ` +
   "has-[.account-pick:enabled]:hover:bg-neutral-hover has-[.account-pick:enabled]:active:bg-neutral-pressed " +
   "has-[.account-pick:focus-visible]:outline-2 has-[.account-pick:focus-visible]:outline-offset-2 " +
-  "has-[.account-pick:focus-visible]:outline-selected";
+  "has-[.account-pick:focus-visible]:outline-border-focused";
 /** The pick target. Its `after` box stretches over the whole row, so a click anywhere on the
  *  row that is not one of the actions lands here. */
 export const ACCOUNT_PICK =
@@ -182,8 +182,8 @@ export const ACCOUNT_PICK =
   "after:absolute after:inset-0 after:rounded-xl after:content-[''] disabled:cursor-default";
 /** Raises an action above the pick target's stretched box. */
 export const ACCOUNT_ACTION = "relative";
-export const ACCOUNT_NEUTRAL_NOTE = "shrink-0 type-caption text-content-secondary";
-export const ACCOUNT_FAILING_NOTE = "shrink-0 type-caption text-danger-surface";
+export const ACCOUNT_NEUTRAL_NOTE = "shrink-0 type-caption text-content-subtle";
+export const ACCOUNT_FAILING_NOTE = "shrink-0 type-caption text-content-danger";
 
 /** On the root of a dialog the first run's provider page opens: the page fades into its own ground behind the
  *  dialog, in place of the workspace's scrim (`.first-run-dialog` in style.css). */

@@ -56,10 +56,10 @@ function resourceRow(attrs: ResourceCardAttrs, resource: GaugeResource): MenuRow
         },
         [
           m("span", { class: "flex items-baseline justify-between gap-2" }, [
-            m("span", { class: "text-content-secondary" }, RESOURCE_LABELS[resource]),
+            m("span", { class: "text-content-subtle" }, RESOURCE_LABELS[resource]),
             m("span", { class: "font-bold", "data-resource-card-figure": "" }, figure),
           ]),
-          capacity === "" ? null : m("span", { class: "text-right type-caption text-content-faint" }, capacity),
+          capacity === "" ? null : m("span", { class: "text-right type-caption text-content-subtlest" }, capacity),
           alert === null
             ? null
             : m(
@@ -68,7 +68,7 @@ function resourceRow(attrs: ResourceCardAttrs, resource: GaugeResource): MenuRow
                   "data-resource-card-alert": "",
                   class:
                     alert.severity === "critical"
-                      ? "type-caption font-medium text-danger-surface"
+                      ? "type-caption font-medium text-content-danger"
                       : "type-caption font-medium text-content",
                 },
                 `! ${alert.headline}`,
@@ -92,7 +92,7 @@ export function resourceCardRows(attrs: ResourceCardAttrs): MenuRow[] {
         label: stop.what.charAt(0).toUpperCase() + stop.what.slice(1),
         trailing: m(
           "span",
-          { class: "shrink-0 type-caption text-content-faint" },
+          { class: "shrink-0 type-caption text-content-subtlest" },
           formatAgo(stop.at, attrs.now.getTime()),
         ),
         onSelect: () => attrs.onOpen("memory"),
@@ -105,7 +105,7 @@ export function resourceCardRows(attrs: ResourceCardAttrs): MenuRow[] {
       kind: "custom",
       key: "hint",
       render: () =>
-        m("div", { class: "px-3 py-1 type-caption text-content-faint" }, "Click a row to see what is using it."),
+        m("div", { class: "px-3 py-1 type-caption text-content-subtlest" }, "Click a row to see what is using it."),
     },
   );
   if (attrs.canChangeSettings) {

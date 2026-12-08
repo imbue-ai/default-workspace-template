@@ -30,7 +30,14 @@ import { KEY_NAMES } from "@imbue/workspace-ui/src/themes/workspaceColor";
 import { normalizeHex, type ColorPreview } from "../models/colorPreview";
 import { resolvedColor } from "../models/resolvedColor";
 import { themeValue } from "../models/themeValues";
-import { sectionTokens, sentenceCase, type ColorGroup, type DeclaredToken, type DesignTokens } from "../models/tokens";
+import {
+  roleName,
+  sectionTokens,
+  sentenceCase,
+  type ColorGroup,
+  type DeclaredToken,
+  type DesignTokens,
+} from "../models/tokens";
 import { caption, code, demoRow, subCaption, type CatalogGroup, type CatalogSection } from "./catalog";
 
 /** A type role: its utility (written out in full so the scanner sees it), its spec, and what it is for. */
@@ -90,7 +97,14 @@ export const TYPE_ROLES: readonly TypeRole[] = [
     className: "type-caption text-content",
     sample: "Caption: helper text, statuses, tooltips, the tray bubble.",
     spec: "12/17 regular",
-    use: "helper text, statuses, tooltips; badges at 12/14",
+    use: "helper text, statuses, tooltips",
+  },
+  {
+    utility: "type-caption-tight",
+    className: "type-caption-tight text-content",
+    sample: "Caption tight: badges",
+    spec: "12/14 regular",
+    use: "badges",
   },
   {
     utility: "type-micro",
@@ -107,6 +121,7 @@ const SPACING_STEPS: readonly number[] = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 
 /** The token sections a section of this group draws; any other section of ``tokens.css`` gets a table of its own. */
 const SHOWN_SECTIONS: readonly string[] = [
   "Type",
+  "Type roles",
   "Spacing",
   "Sizes",
   "Shape",
@@ -127,8 +142,8 @@ function inlineValue(name: string, declared: string): m.Children {
   const value = (text: string, extra: string): m.Vnode =>
     m("code", { class: `type-caption type-literal wrap-break-word ${extra}` }, text);
   return themed === null || themed === declared
-    ? value(declared, "text-content-secondary")
-    : [value(themed, "text-content-secondary"), " ", value(declared, "text-content-faint line-through")];
+    ? value(declared, "text-content-subtle")
+    : [value(themed, "text-content-subtle"), " ", value(declared, "text-content-subtlest line-through")];
 }
 
 /** A token's value as the page wears it, and, when a theme has changed it, the standard value under it. */
@@ -138,7 +153,7 @@ function valueCaptions(name: string, declared: string): m.Children {
     ? subCaption(declared)
     : [
         subCaption(themed),
-        m("code", { class: "block type-caption type-literal text-content-faint line-through" }, declared),
+        m("code", { class: "block type-caption type-literal text-content-subtlest line-through" }, declared),
       ];
 }
 
@@ -146,22 +161,31 @@ function valueCaptions(name: string, declared: string): m.Children {
 function noteLine(token: DeclaredToken, groupLabel = ""): m.Children {
   const note = token.note;
   if (note === "" || note.toLowerCase() === groupLabel.toLowerCase() || !note.includes(" ")) return null;
-  return m("p", { class: "type-caption text-content-faint" }, note);
+  return m("p", { class: "type-caption text-content-subtlest" }, note);
 }
 
 // ---- Colour --------------------------------------------------------------------------------------------------
 
-/** The utility a view writes for a colour role. */
+/** The utility a view writes for a colour role (``color-content-subtle`` is ``text-content-subtle``). */
 export function colorUtility(name: string): string {
-  if (name.startsWith("border-")) return name;
-  if (name === "content" || name.startsWith("content-") || name.includes("-content")) return `text-${name}`;
-  return `bg-${name}`;
+  const role = roleName(name);
+  if (role === "border-focused") return `outline-${role}`;
+  if (role === "border" || role.startsWith("border-")) return `border-${role}`;
+  if (role === "content" || role.startsWith("content-")) return `text-${role}`;
+  return `bg-${role}`;
 }
 
-/** The surface a text colour sits on: its own pair's, or the page. */
+/** The surface a content colour is drawn on: a pale surface takes its ``content-on-<role>``, the primary's bold surface
+ *  ``content-on-primary``, the inverse surface the inverse content; everything else sits on the page. */
 function surfaceFor(name: string, roles: ReadonlySet<string>): string {
-  const pair = name.replace(/-content(-secondary)?$/, "-surface");
-  return pair !== name && roles.has(pair) ? pair : "surface-page";
+  const role = roleName(name);
+  if (role === "content-inverse" || role.startsWith("content-inverse-")) return "color-surface-inverse";
+  const on = /^content-on-([a-z]+)$/.exec(role);
+  if (on !== null) {
+    const pair = on[1] === "primary" ? `color-surface-${on[1]}-bold` : `color-surface-${on[1]}`;
+    if (roles.has(pair)) return pair;
+  }
+  return "color-surface";
 }
 
 /** A colour's sample, drawn with the value the page wears: text as a word on its surface, an edge as a border, a
@@ -189,7 +213,7 @@ function colorSample(color: DeclaredToken, roles: ReadonlySet<string>): m.Vnode 
   }
   return m("div", {
     ...sample,
-    class: "h-8 w-14 rounded-sm border border-subtle",
+    class: "h-8 w-14 rounded-sm border border-border-subtle",
     style: { backgroundColor: `var(--${color.name})` },
   });
 }
@@ -197,12 +221,12 @@ function colorSample(color: DeclaredToken, roles: ReadonlySet<string>): m.Vnode 
 /** One row of the role table: the sample, the utility and its variable, the value as written, the colour now. */
 function colorRow(color: DeclaredToken, group: ColorGroup, roles: ReadonlySet<string>, revision: number): m.Vnode {
   const now = resolvedColor(color.name, revision);
-  return m("tr", { id: `color-${color.name}`, class: "color-swatch border-t border-subtle" }, [
+  return m("tr", { id: `color-${roleName(color.name)}`, class: "color-swatch border-t border-border-subtle" }, [
     m("td", { class: "py-1.5 pr-4 align-middle" }, colorSample(color, roles)),
     m("td", { class: "py-1.5 pr-6 align-middle" }, [
       m("div", { class: "whitespace-nowrap" }, [
         m("code", { class: "type-caption type-literal text-content select-all" }, colorUtility(color.name)),
-        m("code", { class: "ml-2 type-caption type-literal text-content-faint select-all" }, `--${color.name}`),
+        m("code", { class: "ml-2 type-caption type-literal text-content-subtlest select-all" }, `--${color.name}`),
       ]),
       noteLine(color, group.label),
     ]),
@@ -234,7 +258,7 @@ function colorPicker(preview: ColorPreview): m.Vnode {
         "aria-label": "Pick a colour",
         value: preview.picked ?? workspaceHex,
         class:
-          "h-control-md w-14 cursor-pointer rounded-lg border border-default bg-surface-raised p-1 focus-ring-edge",
+          "h-control-md w-14 cursor-pointer rounded-lg border border-border bg-surface-raised p-1 focus-ring-edge",
         oninput: (event: Event) => {
           const value = (event.target as HTMLInputElement).value;
           if (preview.pick(value)) preview.draft = value;
@@ -263,17 +287,17 @@ function colorPicker(preview: ColorPreview): m.Vnode {
         "Use the workspace's colour",
       ),
     ]),
-    m("p", { id: "color-picker-status", class: "type-caption text-content-secondary" }, status),
+    m("p", { id: "color-picker-status", class: "type-caption text-content-subtle" }, status),
     m(
       "div",
       { class: "flex flex-wrap gap-4" },
       KEY_NAMES.map((name) =>
         m("div", { id: `key-${name}`, class: "flex items-center gap-1.5" }, [
           m("span", {
-            class: "size-icon-lg rounded-xs",
-            style: { backgroundColor: `var(--key-${name})` },
+            class: "size-icon rounded-sm",
+            style: { backgroundColor: `var(--color-key-${name})` },
           }),
-          m("code", { class: "type-caption type-literal text-content-secondary" }, `--key-${name}`),
+          m("code", { class: "type-caption type-literal text-content-subtle" }, `--color-key-${name}`),
         ]),
       ),
     ),
@@ -287,16 +311,18 @@ function colorsSection(tokens: DesignTokens, preview: ColorPreview): CatalogSect
     toc: "Colours",
     title: "Colour roles",
     desc: [
-      "The workspace colour is the primary; six keys are computed from it, and every other colour is a step of their " +
-        "families. Views use the roles: ",
-      code("bg-primary-surface text-primary-content"),
+      "The workspace colour is the primary; the other keys are computed from it, and every other colour is a step of " +
+        "their families. Roles are named by the layer they paint: surface, content, border. Views use them: ",
+      code("bg-surface-primary-bold text-content-on-primary"),
       ", ",
-      code("text-content-secondary"),
+      code("text-content-subtle"),
       ", ",
-      code("border-default"),
+      code("border-border"),
       "; hand-written CSS reads ",
-      code("var(--primary-surface)"),
-      ". Every surface and content pair reads. Each swatch is drawn with the value the page wears.",
+      code("var(--color-surface-primary-bold)"),
+      ". A pale surface takes its content-on colour, a bold surface and the inverse surface take content-inverse, " +
+        "and the primary takes content-on-primary; each content swatch is drawn on the surface it goes on, with the " +
+        "value the page wears.",
     ],
     body: () => [
       colorPicker(preview),
@@ -304,10 +330,10 @@ function colorsSection(tokens: DesignTokens, preview: ColorPreview): CatalogSect
         m(
           "thead",
           m("tr", [
-            m("th", { class: "pb-1 pr-4 type-label text-content-faint" }, "Swatch"),
-            m("th", { class: "pb-1 pr-6 type-label text-content-faint" }, "Name"),
-            m("th", { class: "pb-1 pr-4 type-label text-content-faint" }, "Value"),
-            m("th", { class: "pb-1 type-label text-content-faint" }, "Now"),
+            m("th", { class: "pb-1 pr-4 type-label text-content-subtlest" }, "Swatch"),
+            m("th", { class: "pb-1 pr-6 type-label text-content-subtlest" }, "Name"),
+            m("th", { class: "pb-1 pr-4 type-label text-content-subtlest" }, "Value"),
+            m("th", { class: "pb-1 type-label text-content-subtlest" }, "Now"),
           ]),
         ),
         tokens.colorGroups.map((group) =>
@@ -329,9 +355,9 @@ function familiesSection(tokens: DesignTokens, preview: ColorPreview): CatalogSe
     desc: [
       "Twelve steps per family, 1 the lightest, on one lightness ladder shared by every family, at its key's hue. The " +
         "roles above name steps of these (",
-      code("--surface-page"),
+      code("--color-surface"),
       " is ",
-      code("--neutral-1"),
+      code("--color-neutral-1"),
       "); a view uses a role, not a step. The first chip is the key.",
     ],
     body: () =>
@@ -344,26 +370,31 @@ function familiesSection(tokens: DesignTokens, preview: ColorPreview): CatalogSe
             m("div", { class: "flex items-end gap-1" }, [
               m("div", { class: "flex w-14 shrink-0 flex-col items-center gap-1" }, [
                 m("div", {
+                  "data-color-key": "",
                   class: "h-10 w-full rounded-sm",
-                  style: { backgroundColor: `var(--key-${family.name})` },
-                  ...hoverTooltipAttrs(`--key-${family.name}`, "below", {
-                    detail: resolvedColor(`key-${family.name}`, preview.revision),
+                  style: { backgroundColor: `var(--color-key-${family.name})` },
+                  ...hoverTooltipAttrs(`--color-key-${family.name}`, "below", {
+                    detail: resolvedColor(`color-key-${family.name}`, preview.revision),
                   }),
                 }),
-                m("span", { class: "type-caption text-content-faint" }, "key"),
+                m("span", { class: "type-caption text-content-subtlest" }, "key"),
               ]),
               family.steps.map((step) =>
                 m("div", { class: "flex min-w-0 flex-1 flex-col items-center gap-1" }, [
                   m("div", {
                     id: `step-${step.name}`,
                     "data-color-step": "",
-                    class: "h-10 w-full rounded-sm border border-subtle",
+                    class: "h-10 w-full rounded-sm border border-border-subtle",
                     style: { backgroundColor: `var(--${step.name})` },
                     ...hoverTooltipAttrs(`--${step.name}`, "below", {
                       detail: resolvedColor(step.name, preview.revision) ?? step.value,
                     }),
                   }),
-                  m("span", { class: "type-caption text-content-faint" }, step.name.slice(family.name.length + 1)),
+                  m(
+                    "span",
+                    { class: "type-caption text-content-subtlest" },
+                    step.name.slice(`color-${family.name}-`.length),
+                  ),
                 ]),
               ),
             ]),
@@ -373,11 +404,12 @@ function familiesSection(tokens: DesignTokens, preview: ColorPreview): CatalogSe
   };
 }
 
-/** The colour a family's states start from: the page for neutral, the solid for the rest. */
+/** The surface a family's states start from: the page for neutral, the inverse surface for inverse, the bold
+ *  surface for the rest. */
 function restingSurface(family: string): string {
-  if (family === "neutral") return "surface-page";
-  if (family === "inverse") return "inverse-surface";
-  return `${family}-surface`;
+  if (family === "neutral") return "color-surface";
+  if (family === "inverse") return "color-surface-inverse";
+  return `color-surface-${family}-bold`;
 }
 
 function statesSection(tokens: DesignTokens): CatalogSection {
@@ -386,10 +418,10 @@ function statesSection(tokens: DesignTokens): CatalogSection {
     m("div", { class: "flex flex-col items-center gap-1" }, [
       m("div", {
         id,
-        class: "h-10 w-20 rounded-lg border border-subtle",
+        class: "h-10 w-20 rounded-lg border border-border-subtle",
         style: { backgroundColor: `var(--${variable})` },
       }),
-      m("span", { class: "type-caption text-content-faint" }, label),
+      m("span", { class: "type-caption text-content-subtlest" }, label),
     ]);
   return {
     id: "color-states",
@@ -443,18 +475,42 @@ function tokenTable(
   );
 }
 
+/** A type role's sample in its own size, line height and weight, for the ``--text-<role>`` row of the role table. */
+function roleTokenDemo(token: DeclaredToken): m.Children {
+  if (!token.name.startsWith("text-") || token.name.includes("--")) return null;
+  const variable = `var(--${token.name})`;
+  return m(
+    "span",
+    {
+      style: {
+        fontSize: variable,
+        lineHeight: `var(--${token.name}--line-height)`,
+        fontWeight: `var(--${token.name}--font-weight)`,
+      },
+    },
+    "The quick brown fox",
+  );
+}
+
 function typeSection(tokens: DesignTokens): CatalogSection {
-  const type = sectionTokens(tokens, "Type");
+  const faces = sectionTokens(tokens, "Type");
+  const roles = sectionTokens(tokens, "Type roles");
   return {
     id: "type",
     toc: "Type",
     title: "Type roles",
     desc: [
-      "Eight roles and literal, one utility each, bundling face, size, weight and line height. Colour is separate: " +
+      "The roles and literal, one utility each, bundling face, size, weight and line height. Colour is separate: " +
         "compose a role with a text colour, as in ",
-      code("type-caption text-content-secondary"),
-      ". Line height is a ratio rounded to whole pixels: 1.4 for reading, 1.2 tight. Weights are regular, medium " +
-        "and bold; there is no letter-spacing, and section headers are in sentence case.",
+      code("type-caption text-content-subtle"),
+      ". Each role is three tokens, ",
+      code("--text-body"),
+      ", ",
+      code("--text-body--line-height"),
+      " and ",
+      code("--text-body--font-weight"),
+      "; the line height is the size times 1.4 for reading or 1.2 tight, in whole pixels. Weights are regular, " +
+        "medium and bold; there is no letter-spacing, and section headers are in sentence case.",
     ],
     body: () => [
       m(
@@ -477,16 +533,20 @@ function typeSection(tokens: DesignTokens): CatalogSection {
           caption("type-literal -- mono, at the size of its text -- keys, paths, URLs, IDs, code"),
         ]),
       ),
-      m("h4", { class: "mt-8 mb-2 type-label text-content-faint" }, "Faces, weights and leading"),
-      tokenTable(type, (token) => {
+      m("h4", { class: "mt-8 mb-2 type-label text-content-subtlest" }, "Faces and weights"),
+      tokenTable(faces, (token) => {
+        if (token.name.startsWith("font-weight-")) {
+          return m("span", { style: { fontWeight: `var(--${token.name})` } }, "The quick brown fox");
+        }
         if (token.name.startsWith("font-")) {
           return m("span", { style: { fontFamily: `var(--${token.name})` } }, "The quick brown fox, 0123");
         }
-        if (token.name.startsWith("weight-")) {
-          return m("span", { style: { fontWeight: `var(--${token.name})` } }, "The quick brown fox");
-        }
         return null;
       }),
+      m("h4", { class: "mt-8 mb-2 type-label text-content-subtlest" }, "Role tokens"),
+      tokenTable(roles, roleTokenDemo, (token) =>
+        token.name.includes("--") ? null : `type-${token.name.slice("text-".length)}`,
+      ),
     ],
   };
 }
@@ -522,7 +582,7 @@ function spacingSection(tokens: DesignTokens): CatalogSection {
           subCaption(`${step * 4}px`),
           m("div", {
             id: `spacing-${step}`,
-            class: "h-3 rounded-xs bg-primary-surface",
+            class: "h-3 rounded-sm bg-surface-primary-bold",
             style: { width: `calc(var(--spacing) * ${step})` },
           }),
         ]),
@@ -530,23 +590,28 @@ function spacingSection(tokens: DesignTokens): CatalogSection {
   };
 }
 
-/** The utility for a size token: ``size-icon-lg``, ``max-w-message-column``, ``h-control-md``. */
+function isIconSize(token: DeclaredToken): boolean {
+  return token.name === "icon" || token.name.startsWith("icon-");
+}
+
+/** The utility for a size token: ``size-icon``, ``max-w-message-column``, ``min-h-control-touch``, ``h-control-md``. */
 function sizeUtility(token: DeclaredToken): string {
-  if (token.name.startsWith("icon-")) return `size-${token.name}`;
+  if (isIconSize(token)) return `size-${token.name}`;
+  if (token.name === "control-touch") return `min-h-${token.name}`;
   if (token.name.startsWith("width-")) return `max-w-${token.name.slice("width-".length)}`;
   return `h-${token.name}`;
 }
 
 function sizeDemo(token: DeclaredToken): m.Children {
   const length = `var(--${token.name})`;
-  if (token.name.startsWith("icon-")) {
-    return m("div", { class: "rounded-xs bg-primary-surface", style: { width: length, height: length } });
+  if (isIconSize(token)) {
+    return m("div", { class: "rounded-sm bg-surface-primary-bold", style: { width: length, height: length } });
   }
   if (token.name.startsWith("width-")) {
-    return m("div", { class: "h-2 max-w-full rounded-xs bg-content-faint", style: { width: length } });
+    return m("div", { class: "h-2 max-w-full rounded-sm bg-content-subtlest", style: { width: length } });
   }
   return m("div", {
-    class: "w-32 rounded-lg border border-default bg-surface-raised",
+    class: "w-32 rounded-lg border border-border bg-surface-raised",
     style: { height: length },
   });
 }
@@ -560,10 +625,14 @@ function sizesSection(tokens: DesignTokens): CatalogSection {
       "Few sizes, named by size: a value outside them is a bug. ",
       code("h-control-md"),
       " for buttons, fields, dropdowns, title bars and taskbar entries; ",
-      code("h-row"),
+      code("h-control-row"),
       " for menu rows and dropdown options; ",
-      code("min-h-touch"),
-      " for every target in touch mode. Icons come in four sizes.",
+      code("min-h-control-touch"),
+      " for every target in touch mode. Icons come in two sizes: ",
+      code("size-icon"),
+      " for every interface icon, ",
+      code("size-icon-lg"),
+      " for the few larger ones.",
     ],
     body: () => tokenTable(sectionTokens(tokens, "Sizes"), sizeDemo, sizeUtility),
   };
@@ -575,13 +644,11 @@ function radiusSection(tokens: DesignTokens): CatalogSection {
     toc: "Corner radius",
     title: "Corner radius",
     desc: [
-      "Radii by size: ",
-      code("rounded-xs"),
-      " a checkbox and tooltips, ",
+      "Radii by size, a control's stepping down with its height: ",
       code("rounded-sm"),
-      " badges and segments, ",
+      " badges and 20px controls, ",
       code("rounded-md"),
-      " rows and thumbnails, ",
+      " rows, thumbnails, tooltips, segments and 28px controls, ",
       code("rounded-lg"),
       " controls, windows, menu rows, toasts and banners, ",
       code("rounded-xl"),
@@ -596,7 +663,7 @@ function radiusSection(tokens: DesignTokens): CatalogSection {
         sectionTokens(tokens, "Shape").map((token) =>
           m("div", { id: `token-${token.name}`, class: "flex w-24 flex-col items-center gap-1.5 text-center" }, [
             m("div", {
-              class: "size-16 border border-default bg-surface-sunken",
+              class: "size-16 border border-border bg-surface-sunken",
               style: { borderRadius: `var(--${token.name})` },
             }),
             caption(`rounded-${token.name.slice("radius-".length)}`),
@@ -632,10 +699,10 @@ function elevationSection(tokens: DesignTokens): CatalogSection {
             isDropShadow
               ? m(
                   "div",
-                  { class: "flex h-20 w-40 items-center justify-center rounded-lg bg-accent-surface" },
+                  { class: "flex h-20 w-40 items-center justify-center rounded-lg bg-surface-accent-bold" },
                   m(
                     "span",
-                    { class: "type-title text-inverse-content", style: { filter: `var(--${token.name})` } },
+                    { class: "type-title text-content-inverse", style: { filter: `var(--${token.name})` } },
                     "Over a picture",
                   ),
                 )
@@ -657,26 +724,26 @@ function focusSection(tokens: DesignTokens): CatalogSection {
   const placements: readonly { utility: string; drawn: string; demo: (extra: string) => m.Children; use: string }[] = [
     {
       utility: "focus-ring-edge",
-      drawn: "outline-2 -outline-offset-1 outline-selected",
+      drawn: "outline-2 -outline-offset-1 outline-border-focused",
       use: "anything with its own border (secondary buttons, fields, dropdowns): the ring replaces the edge",
       demo: (extra) => m(Button, { extra }, "Secondary"),
     },
     {
       utility: "focus-ring-gap",
-      drawn: "outline-2 outline-offset-2 outline-selected",
+      drawn: "outline-2 outline-offset-2 outline-border-focused",
       use: "anything filled or bare (primary and ghost buttons, taskbar entries): 2px clear of it",
       demo: (extra) => m(Button, { variant: "primary", extra }, "Primary"),
     },
     {
       utility: "focus-ring-inside",
-      drawn: "outline-2 -outline-offset-2 outline-selected",
+      drawn: "outline-2 -outline-offset-2 outline-border-focused",
       use: "rows and segments: inside the row",
       demo: (extra) =>
         m(
           "button",
           {
             type: "button",
-            class: `flex h-row w-48 items-center rounded-lg px-2 type-body text-content hover:bg-neutral-hover active:bg-neutral-pressed ${extra}`,
+            class: `flex h-control-row w-48 items-center rounded-lg px-2 type-body text-content hover:bg-neutral-hover active:bg-neutral-pressed ${extra}`,
           },
           "A menu row",
         ),
@@ -688,7 +755,7 @@ function focusSection(tokens: DesignTokens): CatalogSection {
     title: "Focus",
     desc: [
       "A 2px ring in ",
-      code("border-selected"),
+      code("border-border-selected"),
       " (the primary, never lighter than L 0.6), red on an invalid field. It never sits flush against another " +
         "colour: pick the placement by what the thing is. The first of each pair draws the ring always; press Tab to " +
         "reach the second.",
@@ -700,7 +767,7 @@ function focusSection(tokens: DesignTokens): CatalogSection {
             placement.demo(placement.drawn),
             placement.demo(placement.utility),
           ]),
-          m("span", { class: "type-caption text-content-secondary" }, placement.use),
+          m("span", { class: "type-caption text-content-subtle" }, placement.use),
         ]),
       ),
       demoRow("An invalid field", [
@@ -716,9 +783,9 @@ function focusSection(tokens: DesignTokens): CatalogSection {
             "aria-label": "An invalid field",
           }),
         ),
-        m("span", { class: "type-caption text-content-secondary" }, "Its edge and its ring are the danger colour."),
+        m("span", { class: "type-caption text-content-subtle" }, "Its edge and its ring are the danger colour."),
       ]),
-      m("h4", { class: "mt-6 mb-2 type-label text-content-faint" }, "Tokens"),
+      m("h4", { class: "mt-6 mb-2 type-label text-content-subtlest" }, "Tokens"),
       tokenTable(sectionTokens(tokens, "Focus"), () => null),
     ],
   };
@@ -764,7 +831,7 @@ function motionSection(tokens: DesignTokens): CatalogSection {
         { class: "relative h-6 w-64 rounded-full bg-surface-sunken" },
         m("div", {
           class:
-            "absolute top-1 left-1 size-4 rounded-full bg-primary-surface transition-transform group-hover:translate-x-[232px]",
+            "absolute top-1 left-1 size-4 rounded-full bg-surface-primary-bold transition-transform group-hover:translate-x-[232px]",
           style,
         }),
       ),
@@ -842,7 +909,7 @@ function otherTokensSection(tokens: DesignTokens): CatalogSection | null {
     desc: "Tokens of a kind this page has no drawing for yet, as tokens.css declares them.",
     body: () =>
       others.map((section) => [
-        m("h4", { class: "mt-4 mb-2 type-label text-content-faint" }, section.label),
+        m("h4", { class: "mt-4 mb-2 type-label text-content-subtlest" }, section.label),
         tokenTable(section.tokens, () => null),
       ]),
   };
@@ -853,7 +920,7 @@ function iconsSection(): CatalogSection {
   const special: readonly [string, string][] = [
     ["stopIcon", stopIcon(16)],
     ["warningIcon", warningIcon(20)],
-    ["alertDotIcon", alertDotIcon(14, "text-danger-surface")],
+    ["alertDotIcon", alertDotIcon(14, "text-content-danger")],
     ["spinnerIcon", spinnerIcon(16)],
     ["statusDoneIcon", statusDoneIcon()],
     ["statusRingIcon", statusRingIcon()],
@@ -891,7 +958,7 @@ function iconsSection(): CatalogSection {
           ]),
         ),
       ),
-      m("h4", { class: "mt-6 mb-2 type-label text-content-faint" }, "Glyphs with their own builders"),
+      m("h4", { class: "mt-6 mb-2 type-label text-content-subtlest" }, "Glyphs with their own builders"),
       m(
         "div",
         { class: "grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-3" },

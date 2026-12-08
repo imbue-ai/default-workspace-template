@@ -31,7 +31,7 @@ export interface PhoneBarAttrs {
 // Bare glyphs at rest; a circle comes up under a press.
 const CONTROL_CLASS =
   "phone-control relative flex h-(--desk-phone-control-height) w-(--desk-phone-control-width) shrink-0 " +
-  "items-center justify-center text-content disabled:text-content-faint " +
+  "items-center justify-center text-content disabled:text-content-subtlest " +
   "before:absolute before:size-(--desk-phone-control-height) before:rounded-full before:content-[''] " +
   "not-disabled:active:before:bg-neutral-pressed [&>svg]:relative";
 
@@ -51,7 +51,7 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
         "data-phone-bar": "",
         class:
           "phone-bar relative z-content flex shrink-0 items-center justify-center gap-2 border-t " +
-          "border-default bg-surface-page px-(--desk-phone-bar-padding) pt-(--desk-phone-bar-padding) " +
+          "border-border bg-surface px-(--desk-phone-bar-padding) pt-(--desk-phone-bar-padding) " +
           "pb-(--desk-phone-safe-bottom)",
       },
       [
@@ -86,7 +86,7 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
               {
                 class:
                   "phone-pill-title min-w-0 flex-1 truncate type-title " +
-                  (pill.kind === "opening" ? "animate-pulse text-content-secondary" : ""),
+                  (pill.kind === "opening" ? "animate-pulse text-content-subtle" : ""),
               },
               pill.title,
             ),
@@ -98,7 +98,7 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
                     "data-phone-count": String(count),
                     class:
                       "phone-pill-count ml-auto flex h-6 min-w-6 shrink-0 items-center justify-center " +
-                      "rounded-full bg-neutral-subtle-surface px-1.5 type-caption font-bold text-neutral-subtle-content",
+                      "rounded-full bg-surface-neutral px-1.5 type-caption font-bold text-content-on-neutral",
                   },
                   String(count),
                 ),

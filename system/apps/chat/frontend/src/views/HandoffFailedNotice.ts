@@ -134,7 +134,7 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
             ),
           ]),
           retryError !== null
-            ? m("p", { class: "handoff-retry-error type-body text-danger-surface" }, retryError)
+            ? m("p", { class: "handoff-retry-error type-body text-content-danger" }, retryError)
             : null,
         ]),
       );

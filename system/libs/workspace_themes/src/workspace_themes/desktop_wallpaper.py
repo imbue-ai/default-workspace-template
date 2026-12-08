@@ -32,7 +32,7 @@ DESKTOP_WALLPAPER_ROUTE_TABLE: Final[RouteTable] = {
     ),
 }
 
-# The wallpaper family's steps the desktop is drawn in (tokens.css's --wallpaper-3 and --wallpaper-2): the field,
+# The wallpaper family's steps the desktop is drawn in (tokens.css's --color-wallpaper-3 and --color-wallpaper-2): the field,
 # and the wordmark a step lighter. Each is (lightness, the key chroma's multiplier).
 _FIELD_STEP: Final[tuple[float, float]] = (0.9556, 0.268)
 _MARK_STEP: Final[tuple[float, float]] = (0.9798, 0.149)

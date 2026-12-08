@@ -100,7 +100,7 @@ function renderStepCaption(step: StepNode, isExpanded: boolean, draft: Assistant
       ? m(
           "div",
           // Faint, matching the greyed-out title of the closed step it belongs to.
-          { class: "pv-tl-summary mt-0.5 pl-0.5 type-caption text-content-faint" },
+          { class: "pv-tl-summary mt-0.5 pl-0.5 type-caption text-content-subtlest" },
           step.summary,
         )
       : null;

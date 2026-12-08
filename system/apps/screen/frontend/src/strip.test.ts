@@ -106,7 +106,7 @@ describe("Strip", () => {
     expect(status.textContent).toBe("the human has control");
     // The reason is a warning chip for its moment, and the quiet line goes back to plain text after it.
     expect(status.classList.contains("badge")).toBe(true);
-    expect(status.classList.contains("bg-warning-subtle-surface")).toBe(true);
+    expect(status.classList.contains("bg-surface-warning")).toBe(true);
     strip.update(NOBODY, "s1", false, "connecting", null);
     expect(status.classList.contains("badge")).toBe(false);
     expect(status.classList.contains("screen-strip__status")).toBe(true);
@@ -124,10 +124,10 @@ describe("Strip", () => {
     expect(details.getAttribute("aria-pressed")).toBe("false");
     details.click();
     expect(details.getAttribute("aria-pressed")).toBe("true");
-    expect(details.classList.contains("bg-fill-selected")).toBe(true);
+    expect(details.classList.contains("bg-surface-selected")).toBe(true);
     details.click();
     expect(details.getAttribute("aria-pressed")).toBe("false");
-    expect(details.classList.contains("bg-fill-selected")).toBe(false);
+    expect(details.classList.contains("bg-surface-selected")).toBe(false);
     expect(onToggleDetails.mock.calls).toEqual([[true], [false]]);
   });
 });

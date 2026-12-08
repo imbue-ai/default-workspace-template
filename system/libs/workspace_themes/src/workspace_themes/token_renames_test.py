@@ -13,7 +13,7 @@ def test_a_custom_property_is_renamed_where_declared_and_where_read() -> None:
 
     assert (
         result.text
-        == ":root { --surface-page: #fff; }\n.a { color: var(--content-secondary); }"
+        == ":root { --color-surface: #fff; }\n.a { color: var(--color-content-subtle); }"
     )
     assert result.declared == (("--c-bg", "#fff"),)
 
@@ -29,10 +29,10 @@ def test_a_declared_hover_is_dropped_and_a_read_one_reads_the_computed_state() -
 
 
 def test_radii_are_renamed_by_value_in_one_pass() -> None:
-    text = ".a { border-radius: var(--radius-sm); } .b { border-radius: var(--radius-md); }"
+    text = ".a { border-radius: var(--radius-md); } .b { border-radius: var(--radius-lg); }"
 
     assert rename_css_tokens(text).text == (
-        ".a { border-radius: var(--radius-xs); } .b { border-radius: var(--radius-sm); }"
+        ".a { border-radius: var(--radius-sm); } .b { border-radius: var(--radius-md); }"
     )
 
 
@@ -44,11 +44,11 @@ def test_a_type_size_reads_its_value() -> None:
 
 
 def test_an_old_name_that_is_also_a_new_one_is_renamed_once() -> None:
-    source = 'const a = "bg-danger bg-danger-surface";'
+    source = 'const a = "bg-surface bg-page";'
 
     assert (
         rename_utilities_in_source(source)
-        == 'const a = "bg-danger-surface bg-danger-subtle-surface";'
+        == 'const a = "bg-surface-raised bg-surface";'
     )
 
 
@@ -58,7 +58,7 @@ def test_utilities_keep_their_variants_and_opacity_and_dropped_ones_take_their_s
     source = 'const a = "flex hover:bg-fill-hover leading-none bg-accent/20 [&_a]:text-accent";'
 
     assert rename_utilities_in_source(source) == (
-        'const a = "flex hover:bg-neutral-hover bg-primary-surface/20 [&_a]:text-primary-surface";'
+        'const a = "flex hover:bg-neutral-hover bg-surface-primary-bold/20 [&_a]:text-surface-primary-bold";'
     )
 
 
@@ -74,7 +74,7 @@ def test_only_string_literals_are_renamed_and_comments_and_regexes_are_left_alon
     assert rename_utilities_in_source(source) == (
         "// don't touch text-primary\n"
         "const re = /a'b/g;\n"
-        'const s = `p-2 ${on ? "text-content-faint" : `${x} text-primary-surface`}`;\n'
+        'const s = `p-2 ${on ? "text-content-subtlest" : `${x} text-surface-primary-bold`}`;\n'
     )
 
 
@@ -86,7 +86,7 @@ def test_prose_in_a_string_is_not_read_as_classes() -> None:
 
 def test_a_stylesheet_gets_only_the_custom_property_renames() -> None:
     assert rename_source(".text-primary { color: var(--c-accent); }", ".css") == (
-        ".text-primary { color: var(--primary-surface); }"
+        ".text-primary { color: var(--color-surface-primary-bold); }"
     )
 
 

@@ -2,7 +2,7 @@
  * The colour picker's preview: a colour tried on the page before it is the workspace's.
  *
  * Picking runs the workspace colour's recipe (``themes/workspaceColor.ts``, the same one the server runs for the
- * workspace's own colour) and sets the six keys it computes as inline custom properties on ``<html>``, where they win
+ * workspace's own colour) and sets the keys it computes as inline custom properties on ``<html>``, where they win
  * over the workspace's own (``/_static/workspace_color.css``) and a theme's. Every colour on the page is derived from
  * those keys, so every swatch and every component recolours at once. Resetting removes the inline keys, and the
  * workspace's own colour shows again. The page's same-origin frames (the page kit sample) take the same keys.
@@ -14,8 +14,8 @@ import { THEME_RELAY_ATTRIBUTE } from "./themeRelay";
 
 /** The custom properties ``applyPrimary`` sets, which a reset removes. */
 export const KEY_PROPERTIES: readonly string[] = [
-  ...KEY_NAMES.flatMap((name) => [`--key-${name}`, `--key-${name}-c`, `--key-${name}-h`]),
-  "--key-primary-l",
+  ...KEY_NAMES.flatMap((name) => [`--color-key-${name}`, `--color-key-${name}-c`, `--color-key-${name}-h`]),
+  "--color-key-primary-l",
 ];
 
 const HEX = /^#?([0-9a-f]{6})$/i;
@@ -41,7 +41,7 @@ export class ColorPreview {
   /** The workspace's own primary as the page wears it now (before any pick), or "" when it can't be read. */
   workspaceHex(): string {
     if (this.picked !== null) return "";
-    const value = getComputedStyle(this.doc.documentElement).getPropertyValue("--key-primary");
+    const value = getComputedStyle(this.doc.documentElement).getPropertyValue("--color-key-primary");
     return normalizeHex(value) ?? "";
   }
 

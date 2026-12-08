@@ -7,7 +7,7 @@
 
 /* A file dragged over the stage: the selection colour's dashed edge, drawn inside it. */
 .screen-stage--dropping {
-  outline: var(--focus-width) dashed var(--border-selected);
+  outline: var(--focus-width) dashed var(--color-border-selected);
   outline-offset: calc(-1 * var(--focus-width));
 }
 

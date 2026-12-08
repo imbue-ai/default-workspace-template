@@ -58,7 +58,7 @@ function ToolResultImage(): m.Component<ToolResultImageAttrs> {
           {
             class:
               "tool-result-image-error rounded-md border border-dashed px-3 py-2 " +
-              "type-caption italic text-content-secondary",
+              "type-caption italic text-content-subtle",
           },
           "Couldn't load this image.",
         );

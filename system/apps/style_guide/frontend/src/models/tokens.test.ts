@@ -22,46 +22,39 @@ describe("readDesignTokens over the shared tokens", () => {
     expect(roles.map((color) => color.name)).not.toContain("_on-primary");
   });
 
-  it("groups the roles by their first word, in the stylesheet's order", () => {
-    expect(tokens.colorGroups.map((group) => group.label)).toEqual([
-      "Primary",
-      "Accent",
-      "Success",
-      "Warning",
-      "Danger",
-      "Neutral",
-      "Surface",
-      "Content",
-      "Inverse",
-      "Border",
-      "Fill",
-      "Scrim",
-    ]);
+  it("groups the roles by the layer they paint, in the stylesheet's order", () => {
+    expect(tokens.colorGroups.map((group) => group.label)).toEqual(["Surface", "Content", "Border", "Scrim"]);
     expect(tokens.colorGroups.find((group) => group.label === "Border")?.colors.map((color) => color.name)).toEqual([
-      "border-subtle",
-      "border-default",
-      "border-strong",
-      "border-selected",
+      "color-border",
+      "color-border-subtle",
+      "color-border-strong",
+      "color-border-selected",
+      "color-border-focused",
+      "color-border-danger",
     ]);
+    expect(tokens.colorGroups.find((group) => group.label === "Content")?.colors.map((color) => color.name)).toContain(
+      "color-content-on-primary",
+    );
   });
 
   it("keeps each role's value as written and the comment that says what it is for", () => {
     const byName = new Map(roles.map((color) => [color.name, color]));
-    expect(byName.get("primary-surface")?.value).toBe("var(--key-primary)");
-    expect(byName.get("surface-page")?.value).toBe("var(--neutral-1)");
-    expect(byName.get("accent-tint-surface")?.note).toBe("your chat bubble");
-    expect(byName.get("primary-surface")?.note).toContain("the user's colour");
+    expect(byName.get("color-surface-primary-bold")?.value).toBe("var(--color-key-primary)");
+    expect(byName.get("color-surface")?.value).toBe("var(--color-neutral-1)");
+    expect(byName.get("color-surface-accent")?.note).toContain("your chat bubble");
+    expect(byName.get("color-surface-primary-bold")?.note).toContain("the user's colour");
   });
 
-  it("reads the six keys, and the twelve steps of each of the six families", () => {
-    expect(tokensWithPrefix(tokens.keys, "key-").map((token) => token.name)).toContain("key-primary-l");
-    expect(tokens.keys.filter((token) => /^key-[a-z]+$/.test(token.name)).map((token) => token.name)).toEqual([
-      "key-neutral",
-      "key-primary",
-      "key-accent",
-      "key-success",
-      "key-warning",
-      "key-danger",
+  it("reads the keys, and the twelve steps of each family", () => {
+    expect(tokensWithPrefix(tokens.keys, "color-key-").map((token) => token.name)).toContain("color-key-primary-l");
+    expect(tokens.keys.filter((token) => /^color-key-[a-z]+$/.test(token.name)).map((token) => token.name)).toEqual([
+      "color-key-neutral",
+      "color-key-primary",
+      "color-key-accent",
+      "color-key-success",
+      "color-key-warning",
+      "color-key-wallpaper",
+      "color-key-danger",
     ]);
     expect(tokens.families.map((family) => family.name)).toEqual([
       "neutral",
@@ -70,10 +63,11 @@ describe("readDesignTokens over the shared tokens", () => {
       "success",
       "warning",
       "danger",
+      "wallpaper",
     ]);
     for (const family of tokens.families) {
       expect(family.steps.map((step) => step.name)).toEqual(
-        Array.from({ length: 12 }, (_, index) => `${family.name}-${index + 1}`),
+        Array.from({ length: 12 }, (_, index) => `color-${family.name}-${index + 1}`),
       );
     }
   });
@@ -93,6 +87,7 @@ describe("readDesignTokens over the shared tokens", () => {
   it("reads every scale into its section, and reads no colour there", () => {
     expect(tokens.sections.map((section) => section.label)).toEqual([
       "Type",
+      "Type roles",
       "Spacing",
       "Sizes",
       "Shape",
@@ -106,16 +101,24 @@ describe("readDesignTokens over the shared tokens", () => {
       "control-xs",
       "control-sm",
       "control-md",
-      "row",
-      "touch",
-      "icon-sm",
-      "icon-md",
+      "control-row",
+      "control-touch",
+      "icon",
       "icon-lg",
-      "icon-xl",
       "width-message-column",
     ]);
+    expect(sectionTokens(tokens, "Type roles").map((token) => token.name)).toContain(
+      "text-caption-tight--line-height",
+    );
+    expect(sectionTokens(tokens, "Type").map((token) => token.name)).toEqual([
+      "font-sans",
+      "font-control",
+      "font-mono",
+      "font-weight-regular",
+      "font-weight-medium",
+      "font-weight-bold",
+    ]);
     expect(sectionTokens(tokens, "Shape").map((token) => token.value)).toEqual([
-      "4px",
       "6px",
       "8px",
       "12px",
@@ -154,52 +157,54 @@ describe("readDesignTokens over a small stylesheet", () => {
   const css = `
     :root {
       /* ---- Colour keys (set elsewhere) ---------- */
-      --key-ink: #111;
+      --color-key-ink: #111;
       /* ---- Colour families: two steps */
-      --ink-1: oklch(0.9 0 0);
-      --ink-2: oklch(0.2 0 0);
-      /* ---- Colour tokens (2). Each pair reads. ---- */
+      --color-ink-1: oklch(0.9 0 0);
+      --color-ink-2: oklch(0.2 0 0);
+      /* ---- Colour tokens (3), named layer first. Each pair reads. ---- */
       /* ink: the one colour */
-      --ink-surface: var(--ink-1);
-      --_on-ink: var(--ink-2);
-      --ink-content: var(--_on-ink);   /* text on it */
-      --glow-surface: var(--ink-2);
+      --color-surface-ink: var(--color-ink-1);
+      --_on-ink: var(--color-ink-2);
+      --color-content-on-ink: var(--_on-ink);   /* text on it */
+      /* glow */
+      --color-glow-ink: var(--color-ink-2); /* a soft light */
       /* ---- States: computed */
       --_state-hover-ink: oklch(0.8 0 0);
       /* ---- Sparkle: a kind of token nobody draws yet ---- */
       --sparkle-amount: 3;
       /* ---- Sizes: heights */
-      --row: 32px;
+      --control-row: 32px;
     }`;
   const tokens = readDesignTokens(css);
 
   it("puts a new role, a new family and a new section where they belong, with no list to edit", () => {
-    expect(tokens.keys.map((token) => token.name)).toEqual(["key-ink"]);
+    expect(tokens.keys.map((token) => token.name)).toEqual(["color-key-ink"]);
     expect(tokens.families).toEqual([
       {
         name: "ink",
         steps: [
-          { name: "ink-1", value: "oklch(0.9 0 0)", note: "" },
-          { name: "ink-2", value: "oklch(0.2 0 0)", note: "" },
+          { name: "color-ink-1", value: "oklch(0.9 0 0)", note: "" },
+          { name: "color-ink-2", value: "oklch(0.2 0 0)", note: "" },
         ],
       },
     ]);
     expect(tokens.colorGroups).toEqual([
       {
-        label: "Ink",
-        colors: [
-          { name: "ink-surface", value: "var(--ink-1)", note: "ink: the one colour" },
-          { name: "ink-content", value: "var(--_on-ink)", note: "text on it" },
-        ],
+        label: "Surface",
+        colors: [{ name: "color-surface-ink", value: "var(--color-ink-1)", note: "ink: the one colour" }],
       },
-      { label: "Glow", colors: [{ name: "glow-surface", value: "var(--ink-2)", note: "" }] },
+      {
+        label: "Content",
+        colors: [{ name: "color-content-on-ink", value: "var(--_on-ink)", note: "text on it" }],
+      },
+      { label: "Glow", colors: [{ name: "color-glow-ink", value: "var(--color-ink-2)", note: "a soft light" }] },
     ]);
     expect(tokens.states).toEqual([
       { name: "_state-hover-ink", value: "oklch(0.8 0 0)", note: "", family: "ink", state: "hover" },
     ]);
     expect(tokens.sections).toEqual([
       { label: "Sparkle", tokens: [{ name: "sparkle-amount", value: "3", note: "" }] },
-      { label: "Sizes", tokens: [{ name: "row", value: "32px", note: "" }] },
+      { label: "Sizes", tokens: [{ name: "control-row", value: "32px", note: "" }] },
     ]);
   });
 });

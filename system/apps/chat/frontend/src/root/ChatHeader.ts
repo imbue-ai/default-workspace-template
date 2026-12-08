@@ -54,8 +54,8 @@ export function ChatHeader(): m.Component<ChatHeaderAttrs> {
         "header",
         {
           class: [
-            "chat-header flex flex-none items-center gap-1 border-b border-default bg-surface-page",
-            attrs.isTouch ? "h-touch pr-2 pl-1.5" : "h-control-md pr-1 pl-1",
+            "chat-header flex flex-none items-center gap-1 border-b border-border bg-surface",
+            attrs.isTouch ? "h-control-touch pr-2 pl-1.5" : "h-control-md pr-1 pl-1",
           ].join(" "),
         },
         [
@@ -75,8 +75,7 @@ export function ChatHeader(): m.Component<ChatHeaderAttrs> {
             : m(
                 "span",
                 {
-                  class:
-                    "chat-header-title ml-1 min-w-0 flex-1 truncate type-title text-content",
+                  class: "chat-header-title ml-1 min-w-0 flex-1 truncate type-title text-content",
                 },
                 row?.title ?? "Chats",
               ),

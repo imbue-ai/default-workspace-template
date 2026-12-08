@@ -162,7 +162,7 @@ describe("ShortcutIcon", () => {
   it("draws an unknown app as connecting only while no app list has landed", () => {
     const connecting = render({ app: undefined, isAppsLoaded: false });
     expect(connecting.getAttribute("data-connecting")).toBe("true");
-    expect(connecting.className).toContain("text-content-faint");
+    expect(connecting.className).toContain("text-content-subtlest");
     expect(connecting.querySelector(".shortcut-label")?.textContent).toBe("docs");
     unmountViews();
     const unregistered = render({ app: undefined, isAppsLoaded: true });

@@ -27,10 +27,10 @@ import type { AppRecord, WindowState } from "../model/records";
 import type { ChromeSlot, ThemeChrome } from "../model/themes";
 import { appGlyph, glyph } from "./glyphs";
 
-const CONTROL_GLYPH_SIZE = 14;
+const CONTROL_GLYPH_SIZE = 16;
 /** The bar's own actions (the window menu, Refresh, the balloon, Share): the window controls' glyph size, in a box
  *  the same size as theirs. */
-const TITLE_ACTION_GLYPH_SIZE = 14;
+const TITLE_ACTION_GLYPH_SIZE = 16;
 /** The app's own tile, taller than any glyph in the bar: it is a picture rather than a mark, and
  *  at a control's size it reads as mud. 20 in a 34 bar leaves 7 above and below. */
 const APP_GLYPH_SIZE = 20;
@@ -374,10 +374,10 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
           "data-focused": isFocused ? "true" : "false",
           class:
             "title-bar pointer-events-auto relative flex h-(--desk-title-bar-height) shrink-0 items-center border-b " +
-            "border-default pr-1 pl-1.5 touch-none select-none " +
+            "border-border pr-1 pl-1.5 touch-none select-none " +
             // The open hand says the bar is the handle. The controls carry their own cursor.
             "cursor-grab " +
-            (isFocused ? "bg-(--desk-title-bar-surface) text-content" : "bg-surface-sunken text-content-secondary"),
+            (isFocused ? "bg-(--desk-title-bar-surface) text-content" : "bg-surface-sunken text-content-subtle"),
           ondblclick: (event: MouseEvent) => {
             if ((event.target as Element).closest("[data-window-control]") !== null) return;
             onDoubleClick();

@@ -60,11 +60,11 @@ const TOOLTIP_MARGIN = 6;
  * ``showBubble`` toggles `display` inline -- and there is deliberately no
  * transition. `z-tooltip` clears the modal overlays. */
 const TOOLTIP_CLASS =
-  "hover-tooltip type-caption pointer-events-none fixed z-tooltip hidden max-w-[480px] items-center gap-1.5 rounded-xs bg-inverse-surface px-2 py-1 text-center whitespace-normal text-inverse-content shadow-overlay";
+  "hover-tooltip type-caption pointer-events-none fixed z-tooltip hidden max-w-[480px] items-center gap-1.5 rounded-md bg-surface-inverse px-2 py-1 text-center whitespace-normal text-content-inverse shadow-overlay";
 
 /** The second line: the bubble's own text, quieter, and cut off after two lines with an ellipsis -- a glance, not the
  * place to read a long error in full. */
-const DETAIL_CLASS = "hover-tooltip-detail line-clamp-2 text-inverse-content-secondary";
+const DETAIL_CLASS = "hover-tooltip-detail line-clamp-2 text-content-inverse-subtle";
 
 /** The part of a ``DOMRect`` the placement needs. */
 export interface TooltipAnchor {

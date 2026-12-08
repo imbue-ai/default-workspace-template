@@ -19,44 +19,44 @@
    keeps working and takes the new look. Write new pages against the names in tokens.css. (Contract 1's --radius-sm
    and --radius-md are contract 2's names too, so a page reading them gets the new, one-step-larger corner.) */
 :root {
-  --c-bg: var(--surface-page);
-  --c-bg-chat: var(--surface-page);
-  --c-bg-sidebar: var(--surface-sunken);
-  --c-surface-secondary: var(--surface-sunken);
-  --c-bg-code: var(--surface-sunken);
-  --c-surface: var(--surface-raised);
-  --c-bg-composer: var(--surface-raised);
-  --c-text-primary: var(--content);
-  --c-text-secondary: var(--content-secondary);
-  --c-text-faint: var(--content-faint);
-  --c-border: var(--border-default);
-  --c-border-code: var(--border-default);
-  --c-border-strong: var(--border-strong);
-  --c-border-faint: var(--border-subtle);
-  --c-accent: var(--primary-surface);
+  --c-bg: var(--color-surface);
+  --c-bg-chat: var(--color-surface);
+  --c-bg-sidebar: var(--color-surface-sunken);
+  --c-surface-secondary: var(--color-surface-sunken);
+  --c-bg-code: var(--color-surface-sunken);
+  --c-surface: var(--color-surface-raised);
+  --c-bg-composer: var(--color-surface-raised);
+  --c-text-primary: var(--color-content);
+  --c-text-secondary: var(--color-content-subtle);
+  --c-text-faint: var(--color-content-subtlest);
+  --c-border: var(--color-border);
+  --c-border-code: var(--color-border);
+  --c-border-strong: var(--color-border-strong);
+  --c-border-faint: var(--color-border-subtle);
+  --c-accent: var(--color-surface-primary-bold);
   --c-accent-hover: var(--_state-hover-primary);
-  --c-accent-light: var(--fill-selected);
-  --c-text-on-accent: var(--primary-content);
-  --c-bg-user-bubble: var(--accent-tint-surface);
-  --c-bubble-other: var(--fill-subtle);
-  --c-fill-faint: var(--fill-subtle);
+  --c-accent-light: var(--color-surface-selected);
+  --c-text-on-accent: var(--color-content-on-primary);
+  --c-bg-user-bubble: var(--color-surface-accent);
+  --c-bubble-other: var(--color-surface-sunken);
+  --c-fill-faint: var(--color-surface-sunken);
   --c-fill-hover: var(--_state-hover-neutral);
   --c-fill-active: var(--_state-pressed-neutral);
-  --c-danger: var(--danger-surface);
+  --c-danger: var(--color-surface-danger-bold);
   --c-danger-hover: var(--_state-hover-danger);
-  --c-danger-bg: var(--danger-subtle-surface);
-  --c-danger-border: var(--danger-subtle-surface);
-  --c-warning: var(--warning-surface);
-  --c-warning-bg: var(--warning-subtle-surface);
-  --c-success: var(--success-surface);
-  --c-success-bg: var(--success-subtle-surface);
-  --c-success-border: var(--success-subtle-surface);
-  --c-inverse-surface: var(--inverse-surface);
+  --c-danger-bg: var(--color-surface-danger);
+  --c-danger-border: var(--color-surface-danger);
+  --c-warning: var(--color-surface-warning-bold);
+  --c-warning-bg: var(--color-surface-warning);
+  --c-success: var(--color-surface-success-bold);
+  --c-success-bg: var(--color-surface-success);
+  --c-success-border: var(--color-surface-success);
+  --c-inverse-surface: var(--color-surface-inverse);
   --c-inverse-surface-hover: var(--_state-hover-inverse);
-  --c-stop-button: var(--inverse-surface);
+  --c-stop-button: var(--color-surface-inverse);
   --c-stop-button-hover: var(--_state-hover-inverse);
-  --c-step-done: var(--success-surface);
-  --c-step-pending: var(--border-strong);
+  --c-step-done: var(--color-surface-success-bold);
+  --c-step-pending: var(--color-border-strong);
   --c-shadow-raised: var(--shadow-raised);
   --c-shadow-overlay: var(--shadow-overlay);
   --font-display: var(--font-sans);
@@ -66,7 +66,7 @@
   --font-size-row: 14px;
   --font-size-helper: 12px;
   --font-size-tag: 10px;
-  --weight-semibold: var(--weight-bold);
+  --weight-semibold: var(--font-weight-bold);
   --dur-fast: var(--duration-fast);
   --dur-base: var(--duration-base);
   --dur-slow: var(--duration-slow);
@@ -78,17 +78,14 @@
 }
 
 @layer workspace-page-kit {
-  /* Line height: a ratio of the element's own size, rounded to whole px. A type role sets --leading. */
-  * {
-    line-height: round(calc(var(--leading) * 1em), 1px);
-  }
   body {
     margin: 0;
     font-family: var(--font-sans);
-    font-size: 14px;
-    font-weight: var(--weight-regular);
-    color: var(--content);
-    background: var(--surface-page);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    font-weight: var(--font-weight-regular);
+    color: var(--color-content);
+    background: var(--color-surface);
     -webkit-font-smoothing: antialiased;
   }
 
@@ -96,55 +93,55 @@
   h1,
   .type-display {
     font-family: var(--font-sans);
-    font-size: 24px;
-    font-weight: var(--weight-bold);
-    --leading: var(--leading-tight);
+    font-size: var(--text-display);
+    font-weight: var(--text-display--font-weight);
+    line-height: var(--text-display--line-height);
   }
   h2,
   .type-heading {
     font-family: var(--font-sans);
-    font-size: 20px;
-    font-weight: var(--weight-bold);
-    --leading: var(--leading-tight);
+    font-size: var(--text-heading);
+    font-weight: var(--text-heading--font-weight);
+    line-height: var(--text-heading--line-height);
   }
   h3,
   .type-title {
     font-family: var(--font-sans);
-    font-size: 14px;
-    font-weight: var(--weight-bold);
-    --leading: var(--leading-tight);
+    font-size: var(--text-title);
+    font-weight: var(--text-title--font-weight);
+    line-height: var(--text-title--line-height);
   }
   label,
   .type-label {
     font-family: var(--font-sans);
-    font-size: 14px;
-    font-weight: var(--weight-medium);
-    --leading: var(--leading-tight);
+    font-size: var(--text-title);
+    font-weight: var(--font-weight-medium);
+    line-height: var(--text-title--line-height);
   }
   .type-body {
     font-family: var(--font-sans);
-    font-size: 14px;
-    font-weight: var(--weight-regular);
-    --leading: var(--leading-reading);
+    font-size: var(--text-body);
+    font-weight: var(--text-body--font-weight);
+    line-height: var(--text-body--line-height);
   }
   .type-control {
     font-family: var(--font-control);
-    font-size: 13px;
-    font-weight: var(--weight-medium);
-    --leading: var(--leading-tight);
+    font-size: var(--text-control);
+    font-weight: var(--text-control--font-weight);
+    line-height: var(--text-control--line-height);
   }
   small,
   .type-caption {
     font-family: var(--font-sans);
-    font-size: 12px;
-    font-weight: var(--weight-regular);
-    --leading: var(--leading-reading);
+    font-size: var(--text-caption);
+    font-weight: var(--text-caption--font-weight);
+    line-height: var(--text-caption--line-height);
   }
   .type-micro {
     font-family: var(--font-sans);
-    font-size: 10px;
-    font-weight: var(--weight-regular);
-    --leading: var(--leading-tight);
+    font-size: var(--text-micro);
+    font-weight: var(--text-micro--font-weight);
+    line-height: var(--text-micro--line-height);
   }
   code,
   pre,
@@ -156,24 +153,24 @@
   code,
   kbd {
     padding: 0 4px;
-    border-radius: var(--radius-xs);
-    background: var(--surface-sunken);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface-sunken);
   }
   pre {
     padding: 12px;
     border-radius: var(--radius-md);
-    background: var(--surface-sunken);
+    background: var(--color-surface-sunken);
     overflow: auto;
   }
   a {
-    color: var(--accent-surface);
+    color: var(--color-content-accent);
   }
   a:hover {
     color: var(--_state-hover-accent);
   }
   hr {
     border: none;
-    border-top: 1px solid var(--border-subtle);
+    border-top: 1px solid var(--color-border-subtle);
   }
 
   /* A push button: <button>, or <button data-variant="primary|secondary|ghost|accent|destructive|ghost-inverse">;
@@ -186,14 +183,14 @@
     gap: 6px;
     height: var(--control-md);
     padding: 0 14px;
-    border: 1px solid var(--border-default);
+    border: 1px solid var(--color-border);
     border-radius: var(--radius-lg);
-    background: var(--surface-raised);
-    color: var(--content);
+    background: var(--color-surface-raised);
+    color: var(--color-content);
     font-family: var(--font-control);
-    font-size: 13px;
-    font-weight: var(--weight-medium);
-    --leading: var(--leading-tight);
+    font-size: var(--text-control);
+    font-weight: var(--font-weight-medium);
+    line-height: var(--text-control--line-height);
     white-space: nowrap;
     cursor: pointer;
     transition:
@@ -228,11 +225,11 @@
   }
   /* Filled and bare buttons: no edge, and the focus ring stands 2px clear. */
   :is([data-part="button"], button:not([data-part])):is(
-      [data-variant="primary"],
-      [data-variant="accent"],
-      [data-variant="destructive"],
-      [data-variant="ghost"]
-    ) {
+    [data-variant="primary"],
+    [data-variant="accent"],
+    [data-variant="destructive"],
+    [data-variant="ghost"]
+  ) {
     border-color: transparent;
   }
   :is([data-part="button"], button:not([data-part])):is(
@@ -244,8 +241,8 @@
     outline-offset: 2px;
   }
   :is([data-part="button"], button:not([data-part]))[data-variant="primary"] {
-    background: var(--primary-surface);
-    color: var(--primary-content);
+    background: var(--color-surface-primary-bold);
+    color: var(--color-content-on-primary);
   }
   :is([data-part="button"], button:not([data-part]))[data-variant="primary"]:not(:disabled):hover {
     background: var(--_state-hover-primary);
@@ -254,8 +251,8 @@
     background: var(--_state-pressed-primary);
   }
   :is([data-part="button"], button:not([data-part]))[data-variant="accent"] {
-    background: var(--accent-surface);
-    color: var(--accent-content);
+    background: var(--color-surface-accent-bold);
+    color: var(--color-content-inverse);
   }
   :is([data-part="button"], button:not([data-part]))[data-variant="accent"]:not(:disabled):hover {
     background: var(--_state-hover-accent);
@@ -264,8 +261,8 @@
     background: var(--_state-pressed-accent);
   }
   :is([data-part="button"], button:not([data-part]))[data-variant="destructive"] {
-    background: var(--danger-surface);
-    color: var(--danger-content);
+    background: var(--color-surface-danger-bold);
+    color: var(--color-content-inverse);
   }
   :is([data-part="button"], button:not([data-part]))[data-variant="destructive"]:not(:disabled):hover {
     background: var(--_state-hover-danger);
@@ -275,21 +272,21 @@
   }
   :is([data-part="button"], button:not([data-part]))[data-variant="ghost"] {
     background: transparent;
-    color: var(--content-secondary);
+    color: var(--color-content-subtle);
   }
   :is([data-part="button"], button:not([data-part]))[data-variant="ghost"]:not(:disabled):hover {
     background: var(--_state-hover-neutral);
-    color: var(--content);
+    color: var(--color-content);
   }
   /* Bare, on a dark surface (the inverse surface, a scrim, the terminal). */
   :is([data-part="button"], button:not([data-part]))[data-variant="ghost-inverse"] {
     border-color: transparent;
     background: transparent;
-    color: var(--inverse-content-secondary);
+    color: var(--color-content-inverse-subtle);
   }
   :is([data-part="button"], button:not([data-part]))[data-variant="ghost-inverse"]:not(:disabled):hover {
     background: var(--_state-hover-inverse);
-    color: var(--inverse-content);
+    color: var(--color-content-inverse);
   }
   :is([data-part="button"], button:not([data-part]))[data-variant="ghost-inverse"]:not(:disabled):active {
     background: var(--_state-pressed-inverse);
@@ -318,13 +315,13 @@
     box-sizing: border-box;
     height: var(--control-md);
     padding: 0 12px;
-    border: 1px solid var(--border-default);
+    border: 1px solid var(--color-border);
     border-radius: var(--radius-lg);
-    background: var(--surface-raised);
-    color: var(--content);
+    background: var(--color-surface-raised);
+    color: var(--color-content);
     font-family: var(--font-sans);
-    font-size: 14px;
-    --leading: var(--leading-reading);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
     transition: border-color var(--duration-base) var(--ease-out);
   }
   textarea:not([data-part]),
@@ -333,42 +330,64 @@
     min-height: var(--control-md);
     padding: 6px 12px;
   }
-  :is([data-part="field"], [data-part="select"], input:not([data-part]), textarea:not([data-part]), select:not([data-part])):not(
-      :disabled
-    ):hover {
-    border-color: var(--border-strong);
+  :is(
+      [data-part="field"],
+      [data-part="select"],
+      input:not([data-part]),
+      textarea:not([data-part]),
+      select:not([data-part])
+    ):not(:disabled):hover {
+    border-color: var(--color-border-strong);
   }
-  :is([data-part="field"], [data-part="select"], input:not([data-part]), textarea:not([data-part]), select:not([data-part])):focus-visible {
+  :is(
+    [data-part="field"],
+    [data-part="select"],
+    input:not([data-part]),
+    textarea:not([data-part]),
+    select:not([data-part])
+  ):focus-visible {
     outline: var(--focus-width) solid var(--focus-color);
     outline-offset: -1px;
   }
-  :is([data-part="field"], [data-part="select"], input:not([data-part]), textarea:not([data-part]), select:not([data-part]))[aria-invalid="true"] {
-    border-color: var(--danger-surface);
+  :is(
+    [data-part="field"],
+    [data-part="select"],
+    input:not([data-part]),
+    textarea:not([data-part]),
+    select:not([data-part])
+  )[aria-invalid="true"] {
+    border-color: var(--color-border-danger);
     outline-color: var(--focus-color-invalid);
   }
-  :is([data-part="field"], [data-part="select"], input:not([data-part]), textarea:not([data-part]), select:not([data-part])):disabled {
+  :is(
+    [data-part="field"],
+    [data-part="select"],
+    input:not([data-part]),
+    textarea:not([data-part]),
+    select:not([data-part])
+  ):disabled {
     opacity: var(--opacity-disabled);
     cursor: not-allowed;
   }
   ::placeholder {
-    color: var(--content-faint);
+    color: var(--color-content-subtlest);
   }
 
   /* A checkbox: the native one, ticked in the primary. */
   input[type="checkbox"]:not([data-part]),
   [data-part="checkbox"] {
-    width: var(--icon-lg);
-    height: var(--icon-lg);
+    width: var(--icon);
+    height: var(--icon);
     margin: 0;
-    accent-color: var(--primary-surface);
+    accent-color: var(--color-surface-primary-bold);
   }
 
   /* A card that opens something, and a selectable row (aria-current="true" on the current one). */
   [data-part="tile"] {
     padding: 16px;
-    border: 1px solid var(--border-default);
+    border: 1px solid var(--color-border);
     border-radius: var(--radius-xl);
-    background: var(--surface-raised);
+    background: var(--color-surface-raised);
     color: inherit;
     text-align: left;
   }
@@ -386,7 +405,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: var(--row);
+    min-height: var(--control-row);
     padding: 0 8px;
     border-radius: var(--radius-lg);
   }
@@ -406,23 +425,23 @@
     height: 18px;
     padding: 0 6px;
     border-radius: var(--radius-sm);
-    background: var(--neutral-subtle-surface);
-    color: var(--neutral-subtle-content);
-    font-size: 12px;
-    --leading: var(--leading-tight);
+    background: var(--color-surface-neutral);
+    color: var(--color-content-on-neutral);
+    font-size: var(--text-caption-tight);
+    line-height: var(--text-caption-tight--line-height);
     white-space: nowrap;
   }
   [data-part="badge"][data-tone="success"] {
-    background: var(--success-subtle-surface);
-    color: var(--success-subtle-content);
+    background: var(--color-surface-success);
+    color: var(--color-content-on-success);
   }
   [data-part="badge"][data-tone="warning"] {
-    background: var(--warning-subtle-surface);
-    color: var(--warning-subtle-content);
+    background: var(--color-surface-warning);
+    color: var(--color-content-on-warning);
   }
   [data-part="badge"][data-tone="danger"] {
-    background: var(--danger-subtle-surface);
-    color: var(--danger-subtle-content);
+    background: var(--color-surface-danger);
+    color: var(--color-content-on-danger);
   }
 
   /* A notice: class="banner" sits in the page on its data-tone's subtle pair; class="toast" floats on the inverse
@@ -434,27 +453,28 @@
     gap: 12px;
     padding: 8px 12px;
     border-radius: var(--desk-toast-radius, var(--radius-lg));
-    font-size: 14px;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
   }
   .banner {
-    background: var(--neutral-subtle-surface);
-    color: var(--neutral-subtle-content);
+    background: var(--color-surface-neutral);
+    color: var(--color-content-on-neutral);
   }
   .banner[data-tone="success"] {
-    background: var(--success-subtle-surface);
-    color: var(--success-subtle-content);
+    background: var(--color-surface-success);
+    color: var(--color-content-on-success);
   }
   .banner[data-tone="warning"] {
-    background: var(--warning-subtle-surface);
-    color: var(--warning-subtle-content);
+    background: var(--color-surface-warning);
+    color: var(--color-content-on-warning);
   }
   .banner[data-tone="danger"] {
-    background: var(--danger-subtle-surface);
-    color: var(--danger-subtle-content);
+    background: var(--color-surface-danger);
+    color: var(--color-content-on-danger);
   }
   .toast {
-    background: var(--inverse-surface);
-    color: var(--inverse-content);
+    background: var(--color-surface-inverse);
+    color: var(--color-content-inverse);
     box-shadow: var(--shadow-overlay);
   }
 
@@ -462,27 +482,27 @@
   [data-part="dialog"],
   dialog:not([data-part]) {
     padding: 24px;
-    border: 1px solid var(--border-default);
+    border: 1px solid var(--color-border);
     border-radius: var(--radius-xl);
-    background: var(--surface-overlay);
-    color: var(--content);
+    background: var(--color-surface-overlay);
+    color: var(--color-content);
     box-shadow: var(--shadow-overlay);
   }
   dialog:not([data-part])::backdrop {
-    background: var(--scrim);
+    background: var(--color-scrim);
   }
   [data-part="menu"] {
     padding: 4px 0;
-    border: 1px solid var(--border-default);
+    border: 1px solid var(--color-border);
     border-radius: var(--radius-xl);
-    background: var(--surface-overlay);
+    background: var(--color-surface-overlay);
     box-shadow: var(--shadow-overlay);
   }
   [data-part="menu-item"] {
     display: flex;
     align-items: center;
     gap: 8px;
-    height: var(--row);
+    height: var(--control-row);
     margin: 0 4px;
     padding: 0 8px;
     border-radius: var(--radius-lg);
@@ -496,14 +516,15 @@
   }
   [data-part="menu-separator"] {
     margin: 4px 0;
-    border-top: 1px solid var(--border-default);
+    border-top: 1px solid var(--color-border);
   }
   [data-part="tooltip"] {
     padding: 4px 8px;
-    border-radius: var(--radius-xs);
-    background: var(--inverse-surface);
-    color: var(--inverse-content);
-    font-size: 12px;
+    border-radius: var(--radius-md);
+    background: var(--color-surface-inverse);
+    color: var(--color-content-inverse);
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
     box-shadow: var(--shadow-overlay);
   }
 }

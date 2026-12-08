@@ -105,7 +105,7 @@ function shortcutContent(app: AppRecord | undefined, label: string, isLifted: bo
       m(
         "span",
         {
-          class: "line-clamp-2 rounded-xs type-title text-inverse-content",
+          class: "line-clamp-2 rounded-sm type-title text-content-inverse",
         },
         label,
       ),
@@ -182,7 +182,7 @@ export function ShortcutIcon(): m.Component<ShortcutIconAttrs> {
             (isSliding && lift === null
               ? "motion-safe:transition-[left,top] duration-(--desk-shortcut-slide) ease-out "
               : "") +
-            (isStopped || isConnecting ? "text-content-faint" : "text-content"),
+            (isStopped || isConnecting ? "text-content-subtlest" : "text-content"),
           style: { ...rectStyle(rect), ...liftStyle(lift) },
           ...hoverTooltipAttrs(shortcutTooltip(label, isStopped, isConnecting)),
           onclick: isRunOnClick ? onRun : onSelect,
@@ -210,8 +210,8 @@ export function ShortcutIcon(): m.Component<ShortcutIconAttrs> {
           {
             class:
               "shortcut-highlight flex w-full flex-col items-center gap-3 rounded-md p-1 " +
-              "group-focus-visible:outline-2 group-focus-visible:outline-selected " +
-              (isSelected ? "bg-primary-surface/15 outline-1 outline-selected" : ""),
+              "group-focus-visible:outline-2 group-focus-visible:outline-border-focused " +
+              (isSelected ? "bg-surface-primary-bold/15 outline-1 outline-border-focused" : ""),
           },
           shortcutContent(app, label, lift !== null),
         ),

@@ -85,18 +85,18 @@ const NAMED_KEYSYMS: Record<string, number> = {
 // The phone's modifier bar (spec section 14), below the stage: touch-sized keys, a latched modifier shown selected.
 // `screen-mobile-bar*` classes are bare markers.
 const BAR_CLASS =
-  "screen-mobile-bar flex shrink-0 flex-col gap-1.5 border-t border-subtle bg-surface-page px-2 py-1.5";
+  "screen-mobile-bar flex shrink-0 flex-col gap-1.5 border-t border-border-subtle bg-surface px-2 py-1.5";
 const TEXT_ROW_CLASS = "screen-mobile-bar__row screen-mobile-bar__row--text m-0 flex items-center gap-2";
 const KEY_ROW_CLASS = "screen-mobile-bar__row screen-mobile-bar__row--keys flex items-center gap-2 overflow-x-auto";
 // 16px, a step over body text: a smaller field makes iOS zoom the page when it takes focus.
-const TEXT_INPUT_CLASS = inputClass({ extra: "screen-mobile-bar__text h-touch min-w-0 flex-1 text-[16px]" });
+const TEXT_INPUT_CLASS = inputClass({ extra: "screen-mobile-bar__text h-control-touch min-w-0 flex-1 text-[16px]" });
 
 function setKeyPressed(button: HTMLButtonElement, isPressed: boolean): void {
   button.setAttribute("aria-pressed", String(isPressed));
   button.className = buttonClass("secondary", {
     selected: isPressed,
     // A held key (Backspace) repeats: the press must not select the label or open the browser's menu for it.
-    extra: "screen-mobile-bar__key min-h-touch min-w-12 touch-manipulation select-none",
+    extra: "screen-mobile-bar__key min-h-control-touch min-w-12 touch-manipulation select-none",
   });
 }
 
@@ -228,7 +228,7 @@ export class MobileControls {
     this.sendButton.type = "submit";
     // Busy while the text is typed on the Screen: the spinner shows and the button rests at the progress cursor.
     this.sendButton.className = buttonClass("primary", {
-      extra: "screen-mobile-bar__action min-h-touch aria-busy:cursor-progress",
+      extra: "screen-mobile-bar__action min-h-control-touch aria-busy:cursor-progress",
     });
     this.sendButton.dataset.screenTextSend = "true";
     const spinner = document.createElement("span");

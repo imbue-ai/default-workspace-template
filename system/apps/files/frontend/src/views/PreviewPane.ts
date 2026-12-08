@@ -71,7 +71,7 @@ export function PreviewPane(): m.Component<{ app: FilesController; entry: Entry 
           "pre.files-preview-text",
           {
             class:
-              "h-full w-full overflow-hidden rounded-md border border-subtle bg-surface-raised p-3 type-caption type-literal whitespace-pre-wrap break-words text-content-secondary shadow-raised",
+              "h-full w-full overflow-hidden rounded-md border border-border-subtle bg-surface-raised p-3 type-caption type-literal whitespace-pre-wrap break-words text-content-subtle shadow-raised",
           },
           snippet.text,
         );
@@ -89,12 +89,12 @@ export function PreviewPane(): m.Component<{ app: FilesController; entry: Entry 
         m("div", { class: "w-full text-center type-title break-words text-content" }, entry.name),
         m(
           "div",
-          { class: "type-caption text-content-secondary" },
+          { class: "type-caption text-content-subtle" },
           `${kindLabelOf(entry.name, false)} · ${formatSize(entry.size)}`,
         ),
         m("dl", { class: "grid w-full grid-cols-[auto_1fr] gap-x-3 gap-y-1 type-caption" }, [
-          m("dt", { class: "text-content-faint" }, "Modified"),
-          m("dd", { class: "m-0 text-right text-content-secondary" }, formatModified(entry.mtime)),
+          m("dt", { class: "text-content-subtlest" }, "Modified"),
+          m("dd", { class: "m-0 text-right text-content-subtle" }, formatModified(entry.mtime)),
         ]),
         m("div", { class: "flex w-full gap-2" }, [
           m(

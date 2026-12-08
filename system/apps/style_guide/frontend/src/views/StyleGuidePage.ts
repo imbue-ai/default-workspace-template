@@ -119,7 +119,7 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
       // The page kit is the Theming group's own section, so it is named here rather than looked up.
       labels.set("page-kit", "Plain pages");
       const groups: readonly CatalogGroup[] = [...catalog, themingGroup((id) => labels.get(id) ?? id, preview)];
-      return m("div", { class: "style-guide flex h-screen bg-surface-page" }, [
+      return m("div", { class: "style-guide flex h-screen bg-surface" }, [
         m(
           "nav",
           {
@@ -132,14 +132,14 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
           },
           groups.map((group) =>
             m("div", { class: "mb-5" }, [
-              tocLink(group.id, group.label, "type-label py-1.5 text-content-faint", activeId === group.id),
+              tocLink(group.id, group.label, "type-label py-1.5 text-content-subtlest", activeId === group.id),
               m(
                 "ul",
                 { class: "mt-1 flex flex-col gap-px" },
                 group.sections.map((section) =>
                   m(
                     "li",
-                    tocLink(section.id, section.toc, "py-1 type-body text-content-secondary", activeId === section.id),
+                    tocLink(section.id, section.toc, "py-1 type-body text-content-subtle", activeId === section.id),
                   ),
                 ),
               ),
@@ -152,7 +152,7 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
           m("main", { class: "mx-auto max-w-5xl px-8 py-10" }, [
             m("header", { class: "mb-10" }, [
               m("h1", { class: "type-display text-content" }, "Workspace Style Guide"),
-              m("p", { class: "type-body mt-1 max-w-[640px] text-content-secondary" }, [
+              m("p", { class: "type-body mt-1 max-w-[640px] text-content-subtle" }, [
                 "The design system every workspace app draws with, live. Every value is in ",
                 m("code", { class: "type-literal text-content" }, "system/libs/workspace_ui/src/tokens.css"),
                 ", named as utilities in ",
@@ -163,7 +163,7 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
                 m("code", { class: "type-literal text-content" }, "docs/system/design-system.md"),
                 " says how to use them.",
               ]),
-              m("p", { id: "worn-theme", class: "type-caption mt-2 text-content-secondary" }, [
+              m("p", { id: "worn-theme", class: "type-caption mt-2 text-content-subtle" }, [
                 "Showing the ",
                 m("code", { class: "type-literal text-content" }, wornThemeId()),
                 " theme, the one this desktop wears; values a theme changed show the standard one struck through.",
@@ -174,11 +174,11 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
                 "div",
                 {
                   id: group.id,
-                  class: `catalog-group mb-8 scroll-mt-8 ${index === 0 ? "" : "mt-16 border-t border-default pt-12"}`,
+                  class: `catalog-group mb-8 scroll-mt-8 ${index === 0 ? "" : "mt-16 border-t border-border pt-12"}`,
                 },
                 [
                   m("h2", { class: "type-heading text-content" }, group.label),
-                  m("p", { class: "type-body mt-1 text-content-secondary" }, group.description),
+                  m("p", { class: "type-body mt-1 text-content-subtle" }, group.description),
                 ],
               ),
               group.sections.map(renderSection),

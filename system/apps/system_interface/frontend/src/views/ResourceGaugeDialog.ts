@@ -166,7 +166,7 @@ export function ResourceGaugeDialog(): m.Component<ResourceGaugeDialogAttrs> {
           },
         }),
       ]),
-      m("span", { class: "w-6 text-content-secondary" }, UNITS[resource]),
+      m("span", { class: "w-6 text-content-subtle" }, UNITS[resource]),
     ]);
   }
 
@@ -229,13 +229,13 @@ export function ResourceGaugeDialog(): m.Component<ResourceGaugeDialogAttrs> {
           ),
           m(
             "p",
-            { class: "mt-2 mb-0 text-content-secondary type-body" },
+            { class: "mt-2 mb-0 text-content-subtle type-body" },
             "A disk or memory warning sends one notification to Imbue Studio; every warning tells the agents " +
               "working here. The disk also warns when it is on course to fill within 15 minutes.",
           ),
           error === null
             ? null
-            : m("p", { class: "mt-2 mb-0 text-danger-surface type-body", "data-gauge-error": "" }, error),
+            : m("p", { class: "mt-2 mb-0 text-content-danger type-body", "data-gauge-error": "" }, error),
         ],
       );
     },

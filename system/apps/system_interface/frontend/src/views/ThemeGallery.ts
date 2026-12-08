@@ -81,7 +81,10 @@ export function galleryStateOf(
 }
 
 function section(title: string, ...children: m.Children[]): m.Vnode {
-  return m("section", { class: "mb-8" }, [m("h2", { class: "type-label mb-3 text-content-secondary" }, title), ...children]);
+  return m("section", { class: "mb-8" }, [
+    m("h2", { class: "type-label mb-3 text-content-subtle" }, title),
+    ...children,
+  ]);
 }
 
 function windowSpecimen(state: GalleryState, isFocused: boolean, title: string): m.Vnode {
@@ -92,7 +95,7 @@ function windowSpecimen(state: GalleryState, isFocused: boolean, title: string):
       "div",
       {
         "data-gallery-page": "",
-        class: "absolute inset-x-0 bottom-0 top-(--desk-title-bar-height) bg-surface-page p-3 type-body",
+        class: "absolute inset-x-0 bottom-0 top-(--desk-title-bar-height) bg-surface p-3 type-body",
       },
       "The app's page shows through here.",
     ),
@@ -129,11 +132,17 @@ function windowSpecimen(state: GalleryState, isFocused: boolean, title: string):
 function buttons(): m.Children {
   return m("div", { class: "flex flex-col gap-2" }, [
     ...BUTTON_VARIANTS.map((variant) =>
-      m("div", { class: `flex items-center gap-2${ON_DARK_VARIANTS.has(variant) ? " w-fit rounded-md bg-inverse-surface p-2" : ""}` }, [
-        m(Button, { variant }, variant),
-        m(Button, { variant, disabled: true }, "disabled"),
-        m(Button, { variant, icon: true, sm: true, "aria-label": variant }, m.trust("&#9733;")),
-      ]),
+      m(
+        "div",
+        {
+          class: `flex items-center gap-2${ON_DARK_VARIANTS.has(variant) ? " w-fit rounded-md bg-surface-inverse p-2" : ""}`,
+        },
+        [
+          m(Button, { variant }, variant),
+          m(Button, { variant, disabled: true }, "disabled"),
+          m(Button, { variant, icon: true, sm: true, "aria-label": variant }, m.trust("&#9733;")),
+        ],
+      ),
     ),
     // An icon toggle on and off, as the taskbar's desktop switches are.
     m("div", { class: "flex items-center gap-2" }, [
@@ -206,7 +215,7 @@ function taskbar(state: GalleryState): m.Children {
         {
           ...partAttrs("launcher-field"),
           class:
-            "launcher-field flex h-9 w-(--desk-launcher-field-width) max-w-[40vw] shrink-0 items-center overflow-hidden rounded-full border border-strong bg-surface-raised px-3 type-body whitespace-nowrap text-content-faint",
+            "launcher-field flex h-9 w-(--desk-launcher-field-width) max-w-[40vw] shrink-0 items-center overflow-hidden rounded-full border border-border-strong bg-surface-raised px-3 type-body whitespace-nowrap text-content-subtlest",
         },
         "Open an app or send a message",
       ),
@@ -240,7 +249,7 @@ function desktop(state: GalleryState): m.Children {
         m(
           "span",
           { ...partAttrs("shortcut-label"), class: "relative w-full [filter:var(--desk-shortcut-label-shadow)]" },
-          m("span", { class: "rounded-xs px-1 type-caption text-primary-content" }, app.display_name),
+          m("span", { class: "rounded-sm px-1 type-caption text-content-on-primary" }, app.display_name),
         ),
       ]),
     ),
@@ -252,10 +261,10 @@ function tilesAndRows(): m.Children {
     m("div", { class: "grid w-96 grid-cols-2 gap-3" }, [
       m(
         "button",
-        { ...TILE_PART, type: "button", class: "rounded-xl border border-default bg-surface-raised p-4 text-left" },
+        { ...TILE_PART, type: "button", class: "rounded-xl border border-border bg-surface-raised p-4 text-left" },
         [
           m("div", { class: "type-label" }, "A tile"),
-          m("div", { class: "type-caption text-content-secondary" }, "That opens something."),
+          m("div", { class: "type-caption text-content-subtle" }, "That opens something."),
         ],
       ),
       m(
@@ -264,11 +273,11 @@ function tilesAndRows(): m.Children {
           ...TILE_PART,
           type: "button",
           "aria-pressed": "true",
-          class: "rounded-xl border border-selected bg-surface-raised p-4 text-left",
+          class: "rounded-xl border border-border-selected bg-surface-raised p-4 text-left",
         },
         [
           m("div", { class: "type-label" }, "A chosen tile"),
-          m("div", { class: "type-caption text-content-secondary" }, "Pressed."),
+          m("div", { class: "type-caption text-content-subtle" }, "Pressed."),
         ],
       ),
     ]),
@@ -284,7 +293,10 @@ function tilesAndRows(): m.Children {
         m("span", { class: badgeClass("success"), ...BADGE_PART }, "success"),
         m(
           "span",
-          { ...partAttrs("tooltip"), class: "rounded-xs bg-inverse-surface px-2 py-1 type-caption text-inverse-content" },
+          {
+            ...partAttrs("tooltip"),
+            class: "rounded-md bg-surface-inverse px-2 py-1 type-caption text-content-inverse",
+          },
           "A tooltip",
         ),
       ]),
@@ -319,7 +331,7 @@ function terminalPalette(): m.Children {
   if (!isPaletteSet) {
     return m(
       "p",
-      { "data-gallery-terminal": "own", class: "type-caption text-content-faint" },
+      { "data-gallery-terminal": "own", class: "type-caption text-content-subtlest" },
       "The terminal keeps its own colors.",
     );
   }
@@ -329,7 +341,7 @@ function terminalPalette(): m.Children {
     TERMINAL_TOKENS.map((token) =>
       m("span", {
         title: token,
-        class: "h-6 w-6 border border-default",
+        class: "h-6 w-6 border border-border",
         style: `background: var(${token}, transparent)`,
       }),
     ),
@@ -341,40 +353,44 @@ export function ThemeGallery(): m.Component<{ state: GalleryState }> {
     view(vnode) {
       const { state } = vnode.attrs;
       const { theme } = state;
-      return m("main", { "data-gallery-ready": theme.id, class: "h-dvh overflow-y-auto bg-surface-page p-8 text-content" }, [
-        m("header", { class: "mb-8" }, [
-          m("h1", { class: "type-display" }, theme.name),
-          m("p", { class: "type-body text-content-secondary" }, theme.description),
-          m(
-            "p",
-            { "data-gallery-origin": "", class: "type-caption text-content-faint" },
-            `${theme.id} · ${theme.source === "builtin" ? "built in" : "made in this workspace"} · revision ${theme.revision}`,
-          ),
-          theme.problems.length === 0
-            ? null
-            : m(
-                "ul",
-                { "data-gallery-problems": "", class: "mt-2 type-caption text-danger-surface" },
-                theme.problems.map((problem) => m("li", problem)),
-              ),
-        ]),
-        section(
-          "Windows",
-          m("div", { class: "flex flex-wrap gap-8" }, [
-            windowSpecimen(state, true, "A focused window"),
-            windowSpecimen(state, false, "A window in the background"),
+      return m(
+        "main",
+        { "data-gallery-ready": theme.id, class: "h-dvh overflow-y-auto bg-surface p-8 text-content" },
+        [
+          m("header", { class: "mb-8" }, [
+            m("h1", { class: "type-display" }, theme.name),
+            m("p", { class: "type-body text-content-subtle" }, theme.description),
+            m(
+              "p",
+              { "data-gallery-origin": "", class: "type-caption text-content-subtlest" },
+              `${theme.id} · ${theme.source === "builtin" ? "built in" : "made in this workspace"} · revision ${theme.revision}`,
+            ),
+            theme.problems.length === 0
+              ? null
+              : m(
+                  "ul",
+                  { "data-gallery-problems": "", class: "mt-2 type-caption text-content-danger" },
+                  theme.problems.map((problem) => m("li", problem)),
+                ),
           ]),
-        ),
-        section("Buttons", buttons()),
-        section("Fields", fields()),
-        section("Menus and dialogs", m("div", { class: "flex flex-wrap items-start gap-8" }, [menu(), dialog()])),
-        section("The desktop", desktop(state)),
-        section("The taskbar", taskbar(state)),
-        section("Tiles, rows, badges, and tooltips", tilesAndRows()),
-        section("The avatar", avatars()),
-        section("The terminal", terminalPalette()),
-        m("p", { class: "type-caption text-content-faint" }, `Contract 1 parts: ${PARTS.join(", ")}`),
-      ]);
+          section(
+            "Windows",
+            m("div", { class: "flex flex-wrap gap-8" }, [
+              windowSpecimen(state, true, "A focused window"),
+              windowSpecimen(state, false, "A window in the background"),
+            ]),
+          ),
+          section("Buttons", buttons()),
+          section("Fields", fields()),
+          section("Menus and dialogs", m("div", { class: "flex flex-wrap items-start gap-8" }, [menu(), dialog()])),
+          section("The desktop", desktop(state)),
+          section("The taskbar", taskbar(state)),
+          section("Tiles, rows, badges, and tooltips", tilesAndRows()),
+          section("The avatar", avatars()),
+          section("The terminal", terminalPalette()),
+          m("p", { class: "type-caption text-content-subtlest" }, `Contract 1 parts: ${PARTS.join(", ")}`),
+        ],
+      );
     },
   };
 }

@@ -40,7 +40,7 @@ export const SoloView: m.Component<SoloViewAttrs> = {
               "div",
               {
                 "data-solo-window-gone": "",
-                class: "flex h-full items-center justify-center type-body text-content-faint",
+                class: "flex h-full items-center justify-center type-body text-content-subtlest",
               },
               "This window is no longer open.",
             ),

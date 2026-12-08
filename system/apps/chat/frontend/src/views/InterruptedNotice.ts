@@ -50,11 +50,11 @@ export function InterruptedNotice(): m.Component<{ chatId: string }> {
         {
           class:
             "interrupted-notice mx-auto mb-3 flex w-full max-w-(--width-message-column) flex-wrap items-center gap-2 " +
-            "rounded-md border border-transparent bg-danger-subtle-surface p-3",
+            "rounded-md border border-transparent bg-surface-danger p-3",
           role: "alert",
         },
         [
-          m("p", { class: "interrupted-notice-title type-label flex-1 text-danger-surface" }, INTERRUPTED_TITLE),
+          m("p", { class: "interrupted-notice-title type-label flex-1 text-content-danger" }, INTERRUPTED_TITLE),
           m(
             Button,
             {
@@ -67,7 +67,7 @@ export function InterruptedNotice(): m.Component<{ chatId: string }> {
             "Resume",
           ),
           resumeError !== null
-            ? m("p", { class: "interrupted-resume-error w-full type-body text-danger-surface" }, resumeError)
+            ? m("p", { class: "interrupted-resume-error w-full type-body text-content-danger" }, resumeError)
             : null,
         ],
       );

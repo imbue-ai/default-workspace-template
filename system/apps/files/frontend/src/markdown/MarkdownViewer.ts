@@ -27,10 +27,10 @@ export interface MarkdownViewerAttrs {
 function failedView(message: string): m.Vnode {
   return m(
     "div.files-markdown-failed",
-    { class: "flex h-full flex-col items-center justify-center gap-1 overflow-auto bg-surface-page p-6 text-center" },
+    { class: "flex h-full flex-col items-center justify-center gap-1 overflow-auto bg-surface p-6 text-center" },
     [
-      m("div", { class: "type-label text-content-secondary" }, "Can't show this file formatted"),
-      m("div", { class: "type-caption text-content-faint" }, `${message} Edit shows its text.`),
+      m("div", { class: "type-label text-content-subtle" }, "Can't show this file formatted"),
+      m("div", { class: "type-caption text-content-subtlest" }, `${message} Edit shows its text.`),
     ],
   );
 }

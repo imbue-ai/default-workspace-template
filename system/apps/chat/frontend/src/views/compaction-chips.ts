@@ -87,7 +87,7 @@ function renderExplanation(cause: CompactionCause | null): m.Vnode {
     // same element it would beat these utilities with its body size and primary colour.
     m(
       "div",
-      { class: "py-0.5 type-caption text-content-secondary" },
+      { class: "py-0.5 type-caption text-content-subtle" },
       m.trust(renderMarkdown(compactionExplanation(cause))),
     ),
   );

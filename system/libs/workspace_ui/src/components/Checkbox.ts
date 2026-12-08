@@ -3,20 +3,20 @@ import { icon } from "./icons";
 import { splitAttrs } from "./attrs";
 import { CHECKBOX_PART } from "../themes/parts";
 
-/* Checkbox (docs/system/design-system.md): 16 square, radius xs, the strong edge while empty, the primary once
+/* Checkbox (docs/system/design-system.md): 16 square, a 4px corner of its own, the strong edge while empty, the primary once
  * ticked, with a 12px tick in the primary's text colour. A real <input type="checkbox"> drawn over, so it keeps
  * the browser's keyboard and form behaviour; its focus ring stands 2px clear.
  *
  * The Tailwind scanner reads utility names from the literals in this file: keep every utility name a contiguous
  * literal. */
 
-const BOX_CLASS = "checkbox relative inline-flex size-icon-lg shrink-0 items-center justify-center";
+const BOX_CLASS = "checkbox relative inline-flex size-icon shrink-0 items-center justify-center";
 const INPUT_CLASS =
-  "peer absolute inset-0 m-0 size-icon-lg cursor-pointer appearance-none rounded-xs border transition-colors " +
+  "peer absolute inset-0 m-0 size-icon cursor-pointer appearance-none rounded-[4px] border transition-colors " +
   "duration-base ease-out focus-ring-gap disabled:cursor-not-allowed disabled:opacity-disabled";
-const INPUT_EMPTY_CLASS = "border-strong bg-surface-raised hover:bg-neutral-hover";
-const INPUT_TICKED_CLASS = "border-transparent bg-primary-surface hover:bg-primary-hover";
-const TICK_CLASS = "pointer-events-none relative flex text-primary-content";
+const INPUT_EMPTY_CLASS = "border-border-strong bg-surface-raised hover:bg-neutral-hover";
+const INPUT_TICKED_CLASS = "border-transparent bg-surface-primary-bold hover:bg-primary-hover";
+const TICK_CLASS = "pointer-events-none relative flex text-content-on-primary";
 
 export interface CheckboxAttrs extends m.Attributes {
   checked: boolean;

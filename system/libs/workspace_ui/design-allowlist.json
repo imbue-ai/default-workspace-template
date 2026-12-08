@@ -2,6 +2,21 @@
   "about": "Raw looks the design system's strict check (system/scripts/workspace_scripts/check_design_system.py) lets through in the template's own apps, each with why it cannot be a token. Keep it short: 'it was like that' is not a reason. An empty match covers a whole file: only for a page that cannot load the shared stylesheet.",
   "entries": [
     {
+      "path": "system/libs/workspace_ui/src/components/Checkbox.ts",
+      "match": "rounded-[4px]",
+      "reason": "The checkbox's corner is its own size, not a step of the radius scale (spec, Radius)."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/views/user-message-display.ts",
+      "match": "-[4px]`",
+      "reason": "A chat bubble's tail corner: the bubble radii are an open question in the spec, so it keeps its 4px until they are decided."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/views/machine-bubbles.ts",
+      "match": "rounded-tl-[4px]",
+      "reason": "A chat bubble's tail corner: the bubble radii are an open question in the spec, so it keeps its 4px until they are decided."
+    },
+    {
       "path": "system/libs/workspace_ui/src/context_menu.ts",
       "match": "var(--",
       "reason": "The framework-free right-click menu draws on pages an agent built, which may not load the tokens: each value is a token, with the token's default as its fallback."
@@ -83,7 +98,7 @@
     },
     {
       "path": "system/apps/chat/frontend/src/style.css",
-      "match": "box-shadow: 0 0 0 0 color-mix(in oklab, var(--border-selected)",
+      "match": "box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-border-selected)",
       "reason": "The coach mark's pulse ring is a looping flourish, drawn from the selection colour."
     },
     {
@@ -153,12 +168,12 @@
     },
     {
       "path": "system/apps/system_interface/frontend/src/views/SnapPreview.ts",
-      "match": "bg-primary-surface/15",
+      "match": "bg-surface-primary-bold/15",
       "reason": "A selection drawn over the wallpaper must let the picture show through; the system's selected fill is opaque."
     },
     {
       "path": "system/apps/system_interface/frontend/src/views/ShortcutIcon.ts",
-      "match": "bg-primary-surface/15",
+      "match": "bg-surface-primary-bold/15",
       "reason": "A selection drawn over the wallpaper must let the picture show through; the system's selected fill is opaque."
     },
     {

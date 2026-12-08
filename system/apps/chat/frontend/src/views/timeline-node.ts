@@ -30,7 +30,7 @@ export function timelineSpinnerBullet(): m.Vnode {
     "span",
     {
       class:
-        "pv-icon pv-icon--active inline-flex size-icon-lg shrink-0 items-center justify-center text-primary-surface " +
+        "pv-icon pv-icon--active inline-flex size-icon shrink-0 items-center justify-center text-surface-primary-bold " +
         "[--spinner-width:1.5px]",
     },
     m("span.spinner.spinner--sm.spinner--current"),
@@ -80,13 +80,13 @@ export const TIMELINE_BODY_CLASS = "pv-tl-body min-w-0 flex-1";
  * title and not the whole row.
  */
 const TITLE_BASE =
-  "pv-tl-title flex w-fit cursor-pointer items-center appearance-none rounded-xs border-0 bg-transparent p-0 " +
+  "pv-tl-title flex w-fit cursor-pointer items-center appearance-none rounded-sm border-0 bg-transparent p-0 " +
   "text-left type-body font-medium focus-ring-gap disabled:cursor-default";
 
 /** The title's tone. `pv-tl-title--current` is the hook for the shimmer, which
  *  is a keyframe + background-clip machine and so lives in style.css. */
 export function timelineTitleClass(tone: TimelineTone): string {
-  if (tone === "done") return `${TITLE_BASE} text-content-faint`;
+  if (tone === "done") return `${TITLE_BASE} text-content-subtlest`;
   if (tone === "current") return `${TITLE_BASE} pv-tl-title--current text-content`;
   return `${TITLE_BASE} text-content`;
 }
@@ -105,8 +105,8 @@ export function renderTimelineChevron(isExpanded: boolean): m.Vnode {
   return m(
     "span",
     {
-      class: `${TIMELINE_CHEVRON_CLASS} ${isExpanded ? "pv-chev--open rotate-90 text-content" : "text-content-secondary"}`,
+      class: `${TIMELINE_CHEVRON_CLASS} ${isExpanded ? "pv-chev--open rotate-90 text-content" : "text-content-subtle"}`,
     },
-    m.trust(icon("chevron-right", { size: 14 })),
+    m.trust(icon("chevron-right", { size: 16 })),
   );
 }

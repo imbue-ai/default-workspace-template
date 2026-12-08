@@ -124,8 +124,20 @@ describe("the chat header", () => {
   });
 
   it.each([
-    { device: "a touchscreen", isTouch: true, height: "h-touch", otherHeight: "h-control-md", buttonSize: "size-touch" },
-    { device: "a mouse", isTouch: false, height: "h-control-md", otherHeight: "h-touch", buttonSize: "size-control-sm" },
+    {
+      device: "a touchscreen",
+      isTouch: true,
+      height: "h-control-touch",
+      otherHeight: "h-control-md",
+      buttonSize: "size-control-touch",
+    },
+    {
+      device: "a mouse",
+      isTouch: false,
+      height: "h-control-md",
+      otherHeight: "h-control-touch",
+      buttonSize: "size-control-sm",
+    },
   ])("is $height with $buttonSize buttons under $device", ({ isTouch, height, otherHeight, buttonSize }) => {
     root = document.createElement("div");
     document.body.appendChild(root);

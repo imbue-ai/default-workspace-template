@@ -35,7 +35,7 @@ export const MODAL_OVERLAY_CLASS =
   "animate-[modal-overlay-in_var(--duration-slow)_var(--ease-out)]";
 
 export const MODAL_CARD_CLASS =
-  "modal-card w-[420px] max-w-[90vw] p-6 bg-surface-overlay border border-default rounded-xl shadow-overlay " +
+  "modal-card w-[420px] max-w-[90vw] p-6 bg-surface-overlay border border-border rounded-xl shadow-overlay " +
   "animate-[modal-card-in_var(--duration-slow)_var(--ease-emphasized)]";
 
 export const MODAL_HEADER_CLASS = "modal-header mb-4 flex items-center gap-2";

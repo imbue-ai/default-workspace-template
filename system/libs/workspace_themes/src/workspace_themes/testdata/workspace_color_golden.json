@@ -46,28 +46,28 @@
       }
     },
     "properties": {
-      "--key-neutral": "#aca79d",
-      "--key-neutral-c": "0.0153",
-      "--key-neutral-h": "84.59",
-      "--key-primary": "#492222",
-      "--key-primary-c": "0.0595",
-      "--key-primary-h": "21.14",
-      "--key-accent": "#007f6a",
-      "--key-accent-c": "0.0999",
-      "--key-accent-h": "175.70",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#876800",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "88.03",
-      "--key-danger": "#c2272f",
-      "--key-danger-c": "0.1899",
-      "--key-danger-h": "24.39",
-      "--key-wallpaper": "#94600d",
-      "--key-wallpaper-c": "0.1104",
-      "--key-wallpaper-h": "71.15",
-      "--key-primary-l": "0.3062"
+      "--color-key-neutral": "#aca79d",
+      "--color-key-neutral-c": "0.0153",
+      "--color-key-neutral-h": "84.59",
+      "--color-key-primary": "#492222",
+      "--color-key-primary-c": "0.0595",
+      "--color-key-primary-h": "21.14",
+      "--color-key-accent": "#007f6a",
+      "--color-key-accent-c": "0.0999",
+      "--color-key-accent-h": "175.70",
+      "--color-key-success": "#31802f",
+      "--color-key-success-c": "0.1400",
+      "--color-key-success-h": "142.91",
+      "--color-key-warning": "#876800",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "88.03",
+      "--color-key-danger": "#c2272f",
+      "--color-key-danger-c": "0.1899",
+      "--color-key-danger-h": "24.39",
+      "--color-key-wallpaper": "#94600d",
+      "--color-key-wallpaper-c": "0.1104",
+      "--color-key-wallpaper-h": "71.15",
+      "--color-key-primary-l": "0.3062"
     }
   },
   "#0b292b": {
@@ -117,28 +117,28 @@
       }
     },
     "properties": {
-      "--key-neutral": "#a3a8b2",
-      "--key-neutral-c": "0.0155",
-      "--key-neutral-h": "264.47",
-      "--key-primary": "#0b292b",
-      "--key-primary-c": "0.0352",
-      "--key-primary-h": "201.32",
-      "--key-accent": "#99526e",
-      "--key-accent-c": "0.0999",
-      "--key-accent-h": "356.00",
-      "--key-success": "#00805f",
-      "--key-success-c": "0.1090",
-      "--key-success-h": "167.06",
-      "--key-warning": "#6f7200",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "111.59",
-      "--key-danger": "#b83e00",
-      "--key-danger-c": "0.1676",
-      "--key-danger-h": "39.87",
-      "--key-wallpaper": "#376faa",
-      "--key-wallpaper-c": "0.1105",
-      "--key-wallpaper-h": "251.69",
-      "--key-primary-l": "0.2597"
+      "--color-key-neutral": "#a3a8b2",
+      "--color-key-neutral-c": "0.0155",
+      "--color-key-neutral-h": "264.47",
+      "--color-key-primary": "#0b292b",
+      "--color-key-primary-c": "0.0352",
+      "--color-key-primary-h": "201.32",
+      "--color-key-accent": "#99526e",
+      "--color-key-accent-c": "0.0999",
+      "--color-key-accent-h": "356.00",
+      "--color-key-success": "#00805f",
+      "--color-key-success-c": "0.1090",
+      "--color-key-success-h": "167.06",
+      "--color-key-warning": "#6f7200",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "111.59",
+      "--color-key-danger": "#b83e00",
+      "--color-key-danger-c": "0.1676",
+      "--color-key-danger-h": "39.87",
+      "--color-key-wallpaper": "#376faa",
+      "--color-key-wallpaper-c": "0.1105",
+      "--color-key-wallpaper-h": "251.69",
+      "--color-key-primary-l": "0.2597"
     }
   },
   "#3c3d06": {
@@ -188,28 +188,28 @@
       }
     },
     "properties": {
-      "--key-neutral": "#9eaba7",
-      "--key-neutral-c": "0.0157",
-      "--key-neutral-h": "175.54",
-      "--key-primary": "#3c3d06",
-      "--key-primary-c": "0.0718",
-      "--key-primary-h": "110.70",
-      "--key-accent": "#516aa6",
-      "--key-accent-c": "0.0994",
-      "--key-accent-h": "265.96",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#766f00",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "105.26",
-      "--key-danger": "#b83e00",
-      "--key-danger-c": "0.1676",
-      "--key-danger-h": "39.87",
-      "--key-wallpaper": "#1b7f57",
-      "--key-wallpaper-c": "0.1090",
-      "--key-wallpaper-h": "161.03",
-      "--key-primary-l": "0.3479"
+      "--color-key-neutral": "#9eaba7",
+      "--color-key-neutral-c": "0.0157",
+      "--color-key-neutral-h": "175.54",
+      "--color-key-primary": "#3c3d06",
+      "--color-key-primary-c": "0.0718",
+      "--color-key-primary-h": "110.70",
+      "--color-key-accent": "#516aa6",
+      "--color-key-accent-c": "0.0994",
+      "--color-key-accent-h": "265.96",
+      "--color-key-success": "#31802f",
+      "--color-key-success-c": "0.1400",
+      "--color-key-success-h": "142.91",
+      "--color-key-warning": "#766f00",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "105.26",
+      "--color-key-danger": "#b83e00",
+      "--color-key-danger-c": "0.1676",
+      "--color-key-danger-h": "39.87",
+      "--color-key-wallpaper": "#1b7f57",
+      "--color-key-wallpaper-c": "0.1090",
+      "--color-key-wallpaper-h": "161.03",
+      "--color-key-primary-l": "0.3479"
     }
   },
   "#6b5bd6": {
@@ -228,10 +228,10 @@
         "h": 284.6819825062673
       },
       "accent": {
-        "hex": "#8e6400",
-        "L": 0.5332397437364225,
-        "C": 0.110509500768598,
-        "h": 79.79773209391163
+        "hex": "#647600",
+        "L": 0.5321056726393205,
+        "C": 0.12595767220447868,
+        "h": 119.71177160622426
       },
       "success": {
         "hex": "#00805f",
@@ -259,28 +259,28 @@
       }
     },
     "properties": {
-      "--key-neutral": "#b0a4a9",
-      "--key-neutral-c": "0.0155",
-      "--key-neutral-h": "350.26",
-      "--key-primary": "#6b5bd6",
-      "--key-primary-c": "0.1816",
-      "--key-primary-h": "284.68",
-      "--key-accent": "#8e6400",
-      "--key-accent-c": "0.1105",
-      "--key-accent-h": "79.80",
-      "--key-success": "#00805f",
-      "--key-success-c": "0.1090",
-      "--key-success-h": "167.06",
-      "--key-warning": "#876800",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "88.03",
-      "--key-danger": "#c12545",
-      "--key-danger-c": "0.1895",
-      "--key-danger-h": "16.04",
-      "--key-wallpaper": "#925286",
-      "--key-wallpaper-c": "0.1098",
-      "--key-wallpaper-h": "334.29",
-      "--key-primary-l": "0.5525"
+      "--color-key-neutral": "#b0a4a9",
+      "--color-key-neutral-c": "0.0155",
+      "--color-key-neutral-h": "350.26",
+      "--color-key-primary": "#6b5bd6",
+      "--color-key-primary-c": "0.1816",
+      "--color-key-primary-h": "284.68",
+      "--color-key-accent": "#647600",
+      "--color-key-accent-c": "0.1260",
+      "--color-key-accent-h": "119.71",
+      "--color-key-success": "#00805f",
+      "--color-key-success-c": "0.1090",
+      "--color-key-success-h": "167.06",
+      "--color-key-warning": "#876800",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "88.03",
+      "--color-key-danger": "#c12545",
+      "--color-key-danger-c": "0.1895",
+      "--color-key-danger-h": "16.04",
+      "--color-key-wallpaper": "#925286",
+      "--color-key-wallpaper-c": "0.1098",
+      "--color-key-wallpaper-h": "334.29",
+      "--color-key-primary-l": "0.5525"
     }
   },
   "#c2272f": {
@@ -330,28 +330,28 @@
       }
     },
     "properties": {
-      "--key-neutral": "#aca79d",
-      "--key-neutral-c": "0.0153",
-      "--key-neutral-h": "84.59",
-      "--key-primary": "#c2272f",
-      "--key-primary-c": "0.1899",
-      "--key-primary-h": "24.39",
-      "--key-accent": "#007e6e",
-      "--key-accent-c": "0.0965",
-      "--key-accent-h": "179.78",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#876800",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "88.03",
-      "--key-danger": "#c2282a",
-      "--key-danger-c": "0.1898",
-      "--key-danger-h": "26.07",
-      "--key-wallpaper": "#916108",
-      "--key-wallpaper-c": "0.1098",
-      "--key-wallpaper-h": "74.42",
-      "--key-primary-l": "0.5314"
+      "--color-key-neutral": "#aca79d",
+      "--color-key-neutral-c": "0.0153",
+      "--color-key-neutral-h": "84.59",
+      "--color-key-primary": "#c2272f",
+      "--color-key-primary-c": "0.1899",
+      "--color-key-primary-h": "24.39",
+      "--color-key-accent": "#007e6e",
+      "--color-key-accent-c": "0.0965",
+      "--color-key-accent-h": "179.78",
+      "--color-key-success": "#31802f",
+      "--color-key-success-c": "0.1400",
+      "--color-key-success-h": "142.91",
+      "--color-key-warning": "#876800",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "88.03",
+      "--color-key-danger": "#c2282a",
+      "--color-key-danger-c": "0.1898",
+      "--color-key-danger-h": "26.07",
+      "--color-key-wallpaper": "#916108",
+      "--color-key-wallpaper-c": "0.1098",
+      "--color-key-wallpaper-h": "74.42",
+      "--color-key-primary-l": "0.5314"
     }
   },
   "#ff0000": {
@@ -401,28 +401,28 @@
       }
     },
     "properties": {
-      "--key-neutral": "#aba89d",
-      "--key-neutral-c": "0.0159",
-      "--key-neutral-h": "94.26",
-      "--key-primary": "#e80000",
-      "--key-primary-c": "0.2399",
-      "--key-primary-h": "29.23",
-      "--key-accent": "#007e73",
-      "--key-accent-c": "0.0943",
-      "--key-accent-h": "184.26",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#876800",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "88.03",
-      "--key-danger": "#c22921",
-      "--key-danger-c": "0.1901",
-      "--key-danger-h": "28.61",
-      "--key-wallpaper": "#8e6301",
-      "--key-wallpaper-c": "0.1101",
-      "--key-wallpaper-h": "78.81",
-      "--key-primary-l": "0.5846"
+      "--color-key-neutral": "#aba89d",
+      "--color-key-neutral-c": "0.0159",
+      "--color-key-neutral-h": "94.26",
+      "--color-key-primary": "#e80000",
+      "--color-key-primary-c": "0.2399",
+      "--color-key-primary-h": "29.23",
+      "--color-key-accent": "#007e73",
+      "--color-key-accent-c": "0.0943",
+      "--color-key-accent-h": "184.26",
+      "--color-key-success": "#31802f",
+      "--color-key-success-c": "0.1400",
+      "--color-key-success-h": "142.91",
+      "--color-key-warning": "#876800",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "88.03",
+      "--color-key-danger": "#c22921",
+      "--color-key-danger-c": "0.1901",
+      "--color-key-danger-h": "28.61",
+      "--color-key-wallpaper": "#8e6301",
+      "--color-key-wallpaper-c": "0.1101",
+      "--color-key-wallpaper-h": "78.81",
+      "--color-key-primary-l": "0.5846"
     }
   },
   "#00ff00": {
@@ -472,28 +472,28 @@
       }
     },
     "properties": {
-      "--key-neutral": "#9dabad",
-      "--key-neutral-c": "0.0160",
-      "--key-neutral-h": "207.09",
-      "--key-primary": "#00ff00",
-      "--key-primary-c": "0.2948",
-      "--key-primary-h": "142.50",
-      "--key-accent": "#8700f9",
-      "--key-accent-c": "0.2886",
-      "--key-accent-h": "297.31",
-      "--key-success": "#1a813b",
-      "--key-success-c": "0.1390",
-      "--key-success-h": "148.92",
-      "--key-warning": "#6f7200",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "111.59",
-      "--key-danger": "#b83e00",
-      "--key-danger-c": "0.1676",
-      "--key-danger-h": "39.87",
-      "--key-wallpaper": "#007d7a",
-      "--key-wallpaper-c": "0.0915",
-      "--key-wallpaper-h": "191.82",
-      "--key-primary-l": "0.8664"
+      "--color-key-neutral": "#9dabad",
+      "--color-key-neutral-c": "0.0160",
+      "--color-key-neutral-h": "207.09",
+      "--color-key-primary": "#00ff00",
+      "--color-key-primary-c": "0.2948",
+      "--color-key-primary-h": "142.50",
+      "--color-key-accent": "#8700f9",
+      "--color-key-accent-c": "0.2886",
+      "--color-key-accent-h": "297.31",
+      "--color-key-success": "#1a813b",
+      "--color-key-success-c": "0.1390",
+      "--color-key-success-h": "148.92",
+      "--color-key-warning": "#6f7200",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "111.59",
+      "--color-key-danger": "#b83e00",
+      "--color-key-danger-c": "0.1676",
+      "--color-key-danger-h": "39.87",
+      "--color-key-wallpaper": "#007d7a",
+      "--color-key-wallpaper-c": "0.0915",
+      "--color-key-wallpaper-h": "191.82",
+      "--color-key-primary-l": "0.8664"
     }
   },
   "#0000ff": {
@@ -512,10 +512,10 @@
         "h": 264.052020638055
       },
       "accent": {
-        "hex": "#a05700",
-        "L": 0.5321417727425755,
-        "C": 0.1256867584340015,
-        "h": 59.285132265411505
+        "hex": "#6f7200",
+        "L": 0.5316335422743212,
+        "C": 0.11733517512213197,
+        "h": 111.59405162452401
       },
       "success": {
         "hex": "#00805f",
@@ -524,10 +524,10 @@
         "h": 167.0582257850965
       },
       "warning": {
-        "hex": "#6f7200",
-        "L": 0.5316335422743212,
+        "hex": "#a05700",
+        "L": 0.5321417727425755,
         "C": 0.2,
-        "h": 111.59405162452401
+        "h": 59.285132265411505
       },
       "danger": {
         "hex": "#c12545",
@@ -543,28 +543,28 @@
       }
     },
     "properties": {
-      "--key-neutral": "#aea4ad",
-      "--key-neutral-c": "0.0171",
-      "--key-neutral-h": "328.85",
-      "--key-primary": "#0000ff",
-      "--key-primary-c": "0.3132",
-      "--key-primary-h": "264.05",
-      "--key-accent": "#a05700",
-      "--key-accent-c": "0.1257",
-      "--key-accent-h": "59.29",
-      "--key-success": "#00805f",
-      "--key-success-c": "0.1090",
-      "--key-success-h": "167.06",
-      "--key-warning": "#6f7200",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "111.59",
-      "--key-danger": "#c12545",
-      "--key-danger-c": "0.1895",
-      "--key-danger-h": "16.04",
-      "--key-wallpaper": "#835799",
-      "--key-wallpaper-c": "0.1112",
-      "--key-wallpaper-h": "313.72",
-      "--key-primary-l": "0.4520"
+      "--color-key-neutral": "#aea4ad",
+      "--color-key-neutral-c": "0.0171",
+      "--color-key-neutral-h": "328.85",
+      "--color-key-primary": "#0000ff",
+      "--color-key-primary-c": "0.3132",
+      "--color-key-primary-h": "264.05",
+      "--color-key-accent": "#6f7200",
+      "--color-key-accent-c": "0.1173",
+      "--color-key-accent-h": "111.59",
+      "--color-key-success": "#00805f",
+      "--color-key-success-c": "0.1090",
+      "--color-key-success-h": "167.06",
+      "--color-key-warning": "#a05700",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "59.29",
+      "--color-key-danger": "#c12545",
+      "--color-key-danger-c": "0.1895",
+      "--color-key-danger-h": "16.04",
+      "--color-key-wallpaper": "#835799",
+      "--color-key-wallpaper-c": "0.1112",
+      "--color-key-wallpaper-h": "313.72",
+      "--color-key-primary-l": "0.4520"
     }
   },
   "#ff00ff": {
@@ -614,28 +614,28 @@
       }
     },
     "properties": {
-      "--key-neutral": "#b1a4a1",
-      "--key-neutral-c": "0.0158",
-      "--key-neutral-h": "33.08",
-      "--key-primary": "#ff67fc",
-      "--key-primary-c": "0.2475",
-      "--key-primary-h": "328.47",
-      "--key-accent": "#5e7800",
-      "--key-accent-c": "0.1312",
-      "--key-accent-h": "123.36",
-      "--key-success": "#00805f",
-      "--key-success-c": "0.1090",
-      "--key-success-h": "167.06",
-      "--key-warning": "#876800",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "88.03",
-      "--key-danger": "#c12545",
-      "--key-danger-c": "0.1895",
-      "--key-danger-h": "16.04",
-      "--key-wallpaper": "#a24f53",
-      "--key-wallpaper-c": "0.1100",
-      "--key-wallpaper-h": "18.54",
-      "--key-primary-l": "0.7562"
+      "--color-key-neutral": "#b1a4a1",
+      "--color-key-neutral-c": "0.0158",
+      "--color-key-neutral-h": "33.08",
+      "--color-key-primary": "#ff67fc",
+      "--color-key-primary-c": "0.2475",
+      "--color-key-primary-h": "328.47",
+      "--color-key-accent": "#5e7800",
+      "--color-key-accent-c": "0.1312",
+      "--color-key-accent-h": "123.36",
+      "--color-key-success": "#00805f",
+      "--color-key-success-c": "0.1090",
+      "--color-key-success-h": "167.06",
+      "--color-key-warning": "#876800",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "88.03",
+      "--color-key-danger": "#c12545",
+      "--color-key-danger-c": "0.1895",
+      "--color-key-danger-h": "16.04",
+      "--color-key-wallpaper": "#a24f53",
+      "--color-key-wallpaper-c": "0.1100",
+      "--color-key-wallpaper-h": "18.54",
+      "--color-key-primary-l": "0.7562"
     }
   },
   "#ffcc00": {
@@ -685,38 +685,38 @@
       }
     },
     "properties": {
-      "--key-neutral": "#a0aba3",
-      "--key-neutral-c": "0.0168",
-      "--key-neutral-h": "154.35",
-      "--key-primary": "#ffcc00",
-      "--key-primary-c": "0.1768",
-      "--key-primary-h": "90.38",
-      "--key-accent": "#0071b5",
-      "--key-accent-c": "0.1359",
-      "--key-accent-h": "245.73",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#806b00",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "95.43",
-      "--key-danger": "#b83e00",
-      "--key-danger-c": "0.1676",
-      "--key-danger-h": "39.87",
-      "--key-wallpaper": "#477c3c",
-      "--key-wallpaper-c": "0.1105",
-      "--key-wallpaper-h": "140.24",
-      "--key-primary-l": "0.8652"
+      "--color-key-neutral": "#a0aba3",
+      "--color-key-neutral-c": "0.0168",
+      "--color-key-neutral-h": "154.35",
+      "--color-key-primary": "#ffcc00",
+      "--color-key-primary-c": "0.1768",
+      "--color-key-primary-h": "90.38",
+      "--color-key-accent": "#0071b5",
+      "--color-key-accent-c": "0.1359",
+      "--color-key-accent-h": "245.73",
+      "--color-key-success": "#31802f",
+      "--color-key-success-c": "0.1400",
+      "--color-key-success-h": "142.91",
+      "--color-key-warning": "#806b00",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "95.43",
+      "--color-key-danger": "#b83e00",
+      "--color-key-danger-c": "0.1676",
+      "--color-key-danger-h": "39.87",
+      "--color-key-wallpaper": "#477c3c",
+      "--color-key-wallpaper-c": "0.1105",
+      "--color-key-wallpaper-h": "140.24",
+      "--color-key-primary-l": "0.8652"
     }
   },
   "#f5f0e6": {
     "moved": false,
     "keys": {
       "neutral": {
-        "hex": "#a1aba2",
-        "L": 0.7306120237242543,
-        "C": 0.017027101403175197,
-        "h": 148.33080884715037
+        "hex": "#a8a8a8",
+        "L": 0.7315949801397452,
+        "C": 2.7269468159078483e-8,
+        "h": 89.87556325941995
       },
       "primary": {
         "hex": "#f5f0e6",
@@ -725,59 +725,59 @@
         "h": 84.58343691864314
       },
       "accent": {
-        "hex": "#2a73a0",
-        "L": 0.5313121324170492,
-        "C": 0.10022658179322232,
-        "h": 239.86776344368502
+        "hex": "#3272a2",
+        "L": 0.5326513996807302,
+        "C": 0.0998673319550958,
+        "h": 244.0368722850275
       },
       "success": {
-        "hex": "#31802f",
-        "L": 0.5324932755960893,
-        "C": 0.14001942341099152,
-        "h": 142.9134826890546
+        "hex": "#008249",
+        "L": 0.5328244016688316,
+        "C": 0.13175778819321915,
+        "h": 154.9871826123881
       },
       "warning": {
-        "hex": "#836a00",
-        "L": 0.5332650934041706,
+        "hex": "#7c6d00",
+        "L": 0.5325117901533081,
         "C": 0.2,
-        "h": 92.50992696269918
+        "h": 99.77232401265269
       },
       "danger": {
-        "hex": "#b83e00",
-        "L": 0.5326216674459305,
-        "C": 0.1676111817069892,
-        "h": 39.86814380531956
+        "hex": "#c22924",
+        "L": 0.5316408115107033,
+        "C": 0.18974448759197315,
+        "h": 27.872292314627657
       },
       "wallpaper": {
-        "hex": "#507a34",
-        "L": 0.5319092259539275,
-        "C": 0.11029650525837881,
-        "h": 134.46334000184913
+        "hex": "#6c6c6c",
+        "L": 0.5312817994338657,
+        "C": 1.980299542976261e-8,
+        "h": 89.8755624181735
       }
     },
     "properties": {
-      "--key-neutral": "#a1aba2",
-      "--key-neutral-c": "0.0170",
-      "--key-neutral-h": "148.33",
-      "--key-primary": "#f5f0e6",
-      "--key-primary-c": "0.0143",
-      "--key-primary-h": "84.58",
-      "--key-accent": "#2a73a0",
-      "--key-accent-c": "0.1002",
-      "--key-accent-h": "239.87",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#836a00",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "92.51",
-      "--key-danger": "#b83e00",
-      "--key-danger-c": "0.1676",
-      "--key-danger-h": "39.87",
-      "--key-wallpaper": "#507a34",
-      "--key-wallpaper-c": "0.1103",
-      "--key-wallpaper-h": "134.46",
-      "--key-primary-l": "0.9563"
+      "--color-key-neutral": "#a8a8a8",
+      "--color-key-neutral-c": "0.0000",
+      "--color-key-neutral-h": "89.88",
+      "--color-key-primary": "#f5f0e6",
+      "--color-key-primary-c": "0.0143",
+      "--color-key-primary-h": "84.58",
+      "--color-key-accent": "#3272a2",
+      "--color-key-accent-c": "0.0999",
+      "--color-key-accent-h": "244.04",
+      "--color-key-success": "#008249",
+      "--color-key-success-c": "0.1318",
+      "--color-key-success-h": "154.99",
+      "--color-key-warning": "#7c6d00",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "99.77",
+      "--color-key-danger": "#c22924",
+      "--color-key-danger-c": "0.1897",
+      "--color-key-danger-h": "27.87",
+      "--color-key-wallpaper": "#6c6c6c",
+      "--color-key-wallpaper-c": "0.0000",
+      "--color-key-wallpaper-h": "89.88",
+      "--color-key-primary-l": "0.9563"
     }
   },
   "#ffe4e1": {
@@ -827,28 +827,28 @@
       }
     },
     "properties": {
-      "--key-neutral": "#aba79d",
-      "--key-neutral-c": "0.0149",
-      "--key-neutral-h": "88.71",
-      "--key-primary": "#ffe4e1",
-      "--key-primary-c": "0.0301",
-      "--key-primary-h": "25.28",
-      "--key-accent": "#007e6f",
-      "--key-accent-c": "0.0960",
-      "--key-accent-h": "180.66",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#876800",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "88.03",
-      "--key-danger": "#c22828",
-      "--key-danger-c": "0.1900",
-      "--key-danger-h": "26.63",
-      "--key-wallpaper": "#916207",
-      "--key-wallpaper-c": "0.1100",
-      "--key-wallpaper-h": "75.42",
-      "--key-primary-l": "0.9400"
+      "--color-key-neutral": "#aba79d",
+      "--color-key-neutral-c": "0.0149",
+      "--color-key-neutral-h": "88.71",
+      "--color-key-primary": "#ffe4e1",
+      "--color-key-primary-c": "0.0301",
+      "--color-key-primary-h": "25.28",
+      "--color-key-accent": "#007e6f",
+      "--color-key-accent-c": "0.0960",
+      "--color-key-accent-h": "180.66",
+      "--color-key-success": "#31802f",
+      "--color-key-success-c": "0.1400",
+      "--color-key-success-h": "142.91",
+      "--color-key-warning": "#876800",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "88.03",
+      "--color-key-danger": "#c22828",
+      "--color-key-danger-c": "0.1900",
+      "--color-key-danger-h": "26.63",
+      "--color-key-wallpaper": "#916207",
+      "--color-key-wallpaper-c": "0.1100",
+      "--color-key-wallpaper-h": "75.42",
+      "--color-key-primary-l": "0.9400"
     }
   },
   "#e0f7fa": {
@@ -898,38 +898,38 @@
       }
     },
     "properties": {
-      "--key-neutral": "#a4a7b2",
-      "--key-neutral-c": "0.0162",
-      "--key-neutral-h": "273.77",
-      "--key-primary": "#e0f7fa",
-      "--key-primary-c": "0.0244",
-      "--key-primary-h": "206.20",
-      "--key-accent": "#9b5269",
-      "--key-accent-c": "0.1001",
-      "--key-accent-h": "0.95",
-      "--key-success": "#00805f",
-      "--key-success-c": "0.1090",
-      "--key-success-h": "167.06",
-      "--key-warning": "#6f7200",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "111.59",
-      "--key-danger": "#b83e00",
-      "--key-danger-c": "0.1676",
-      "--key-danger-h": "39.87",
-      "--key-wallpaper": "#3f6dab",
-      "--key-wallpaper-c": "0.1105",
-      "--key-wallpaper-h": "256.37",
-      "--key-primary-l": "0.9602"
+      "--color-key-neutral": "#a4a7b2",
+      "--color-key-neutral-c": "0.0162",
+      "--color-key-neutral-h": "273.77",
+      "--color-key-primary": "#e0f7fa",
+      "--color-key-primary-c": "0.0244",
+      "--color-key-primary-h": "206.20",
+      "--color-key-accent": "#9b5269",
+      "--color-key-accent-c": "0.1001",
+      "--color-key-accent-h": "0.95",
+      "--color-key-success": "#00805f",
+      "--color-key-success-c": "0.1090",
+      "--color-key-success-h": "167.06",
+      "--color-key-warning": "#6f7200",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "111.59",
+      "--color-key-danger": "#b83e00",
+      "--color-key-danger-c": "0.1676",
+      "--color-key-danger-h": "39.87",
+      "--color-key-wallpaper": "#3f6dab",
+      "--color-key-wallpaper-c": "0.1105",
+      "--color-key-wallpaper-h": "256.37",
+      "--color-key-primary-l": "0.9602"
     }
   },
   "#808080": {
     "moved": true,
     "keys": {
       "neutral": {
-        "hex": "#a0aba3",
-        "L": 0.7301245915615644,
-        "C": 0.01680548170352464,
-        "h": 154.34908534821693
+        "hex": "#a8a8a8",
+        "L": 0.7315949801397452,
+        "C": 2.7269468159078483e-8,
+        "h": 89.87556325941995
       },
       "primary": {
         "hex": "#737373",
@@ -938,69 +938,69 @@
         "h": 89.87556342076948
       },
       "accent": {
-        "hex": "#3372a2",
-        "L": 0.5330226599408453,
-        "C": 0.09941735036531144,
-        "h": 244.33880602333045
+        "hex": "#3272a2",
+        "L": 0.5326513996807302,
+        "C": 0.0998673319550958,
+        "h": 244.0368722850275
       },
       "success": {
-        "hex": "#31802f",
-        "L": 0.5324932755960893,
-        "C": 0.14001942341099152,
-        "h": 142.9134826890546
+        "hex": "#008249",
+        "L": 0.5328244016688316,
+        "C": 0.13175778819321915,
+        "h": 154.9871826123881
       },
       "warning": {
-        "hex": "#806b00",
-        "L": 0.5322110858198003,
+        "hex": "#7c6d00",
+        "L": 0.5325117901533081,
         "C": 0.2,
-        "h": 95.42606146490391
+        "h": 99.77232401265269
       },
       "danger": {
-        "hex": "#b83e00",
-        "L": 0.5326216674459305,
-        "C": 0.1676111817069892,
-        "h": 39.86814380531956
+        "hex": "#c22924",
+        "L": 0.5316408115107033,
+        "C": 0.18974448759197315,
+        "h": 27.872292314627657
       },
       "wallpaper": {
-        "hex": "#477b3b",
-        "L": 0.5303476934610158,
-        "C": 0.11000614663901012,
-        "h": 139.88402793260911
+        "hex": "#6c6c6c",
+        "L": 0.5312817994338657,
+        "C": 1.980299542976261e-8,
+        "h": 89.8755624181735
       }
     },
     "properties": {
-      "--key-neutral": "#a0aba3",
-      "--key-neutral-c": "0.0168",
-      "--key-neutral-h": "154.35",
-      "--key-primary": "#737373",
-      "--key-primary-c": "0.0000",
-      "--key-primary-h": "89.88",
-      "--key-accent": "#3372a2",
-      "--key-accent-c": "0.0994",
-      "--key-accent-h": "244.34",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#806b00",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "95.43",
-      "--key-danger": "#b83e00",
-      "--key-danger-c": "0.1676",
-      "--key-danger-h": "39.87",
-      "--key-wallpaper": "#477b3b",
-      "--key-wallpaper-c": "0.1100",
-      "--key-wallpaper-h": "139.88",
-      "--key-primary-l": "0.5555"
+      "--color-key-neutral": "#a8a8a8",
+      "--color-key-neutral-c": "0.0000",
+      "--color-key-neutral-h": "89.88",
+      "--color-key-primary": "#737373",
+      "--color-key-primary-c": "0.0000",
+      "--color-key-primary-h": "89.88",
+      "--color-key-accent": "#3272a2",
+      "--color-key-accent-c": "0.0999",
+      "--color-key-accent-h": "244.04",
+      "--color-key-success": "#008249",
+      "--color-key-success-c": "0.1318",
+      "--color-key-success-h": "154.99",
+      "--color-key-warning": "#7c6d00",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "99.77",
+      "--color-key-danger": "#c22924",
+      "--color-key-danger-c": "0.1897",
+      "--color-key-danger-h": "27.87",
+      "--color-key-wallpaper": "#6c6c6c",
+      "--color-key-wallpaper-c": "0.0000",
+      "--color-key-wallpaper-h": "89.88",
+      "--color-key-primary-l": "0.5555"
     }
   },
   "#777777": {
     "moved": true,
     "keys": {
       "neutral": {
-        "hex": "#a0aba3",
-        "L": 0.7301245915615644,
-        "C": 0.01680548170352464,
-        "h": 154.34908534821693
+        "hex": "#a8a8a8",
+        "L": 0.7315949801397452,
+        "C": 2.7269468159078483e-8,
+        "h": 89.87556325941995
       },
       "primary": {
         "hex": "#737373",
@@ -1009,69 +1009,69 @@
         "h": 89.87556342076948
       },
       "accent": {
-        "hex": "#3372a2",
-        "L": 0.5330226599408453,
-        "C": 0.09941735036531144,
-        "h": 244.33880602333045
+        "hex": "#3272a2",
+        "L": 0.5326513996807302,
+        "C": 0.0998673319550958,
+        "h": 244.0368722850275
       },
       "success": {
-        "hex": "#31802f",
-        "L": 0.5324932755960893,
-        "C": 0.14001942341099152,
-        "h": 142.9134826890546
+        "hex": "#008249",
+        "L": 0.5328244016688316,
+        "C": 0.13175778819321915,
+        "h": 154.9871826123881
       },
       "warning": {
-        "hex": "#806b00",
-        "L": 0.5322110858198003,
+        "hex": "#7c6d00",
+        "L": 0.5325117901533081,
         "C": 0.2,
-        "h": 95.42606146490391
+        "h": 99.77232401265269
       },
       "danger": {
-        "hex": "#b83e00",
-        "L": 0.5326216674459305,
-        "C": 0.1676111817069892,
-        "h": 39.86814380531956
+        "hex": "#c22924",
+        "L": 0.5316408115107033,
+        "C": 0.18974448759197315,
+        "h": 27.872292314627657
       },
       "wallpaper": {
-        "hex": "#477b3b",
-        "L": 0.5303476934610158,
-        "C": 0.11000614663901012,
-        "h": 139.88402793260911
+        "hex": "#6c6c6c",
+        "L": 0.5312817994338657,
+        "C": 1.980299542976261e-8,
+        "h": 89.8755624181735
       }
     },
     "properties": {
-      "--key-neutral": "#a0aba3",
-      "--key-neutral-c": "0.0168",
-      "--key-neutral-h": "154.35",
-      "--key-primary": "#737373",
-      "--key-primary-c": "0.0000",
-      "--key-primary-h": "89.88",
-      "--key-accent": "#3372a2",
-      "--key-accent-c": "0.0994",
-      "--key-accent-h": "244.34",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#806b00",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "95.43",
-      "--key-danger": "#b83e00",
-      "--key-danger-c": "0.1676",
-      "--key-danger-h": "39.87",
-      "--key-wallpaper": "#477b3b",
-      "--key-wallpaper-c": "0.1100",
-      "--key-wallpaper-h": "139.88",
-      "--key-primary-l": "0.5555"
+      "--color-key-neutral": "#a8a8a8",
+      "--color-key-neutral-c": "0.0000",
+      "--color-key-neutral-h": "89.88",
+      "--color-key-primary": "#737373",
+      "--color-key-primary-c": "0.0000",
+      "--color-key-primary-h": "89.88",
+      "--color-key-accent": "#3272a2",
+      "--color-key-accent-c": "0.0999",
+      "--color-key-accent-h": "244.04",
+      "--color-key-success": "#008249",
+      "--color-key-success-c": "0.1318",
+      "--color-key-success-h": "154.99",
+      "--color-key-warning": "#7c6d00",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "99.77",
+      "--color-key-danger": "#c22924",
+      "--color-key-danger-c": "0.1897",
+      "--color-key-danger-h": "27.87",
+      "--color-key-wallpaper": "#6c6c6c",
+      "--color-key-wallpaper-c": "0.0000",
+      "--color-key-wallpaper-h": "89.88",
+      "--color-key-primary-l": "0.5555"
     }
   },
   "#cccccc": {
     "moved": false,
     "keys": {
       "neutral": {
-        "hex": "#a0aba3",
-        "L": 0.7301245915615644,
-        "C": 0.01680548170352464,
-        "h": 154.34908534821693
+        "hex": "#a8a8a8",
+        "L": 0.7315949801397452,
+        "C": 2.7269468159078483e-8,
+        "h": 89.87556325941995
       },
       "primary": {
         "hex": "#cccccc",
@@ -1080,69 +1080,69 @@
         "h": 89.87556329570873
       },
       "accent": {
-        "hex": "#3372a2",
-        "L": 0.5330226599408453,
-        "C": 0.09941735036531144,
-        "h": 244.33880602333045
+        "hex": "#3272a2",
+        "L": 0.5326513996807302,
+        "C": 0.0998673319550958,
+        "h": 244.0368722850275
       },
       "success": {
-        "hex": "#31802f",
-        "L": 0.5324932755960893,
-        "C": 0.14001942341099152,
-        "h": 142.9134826890546
+        "hex": "#008249",
+        "L": 0.5328244016688316,
+        "C": 0.13175778819321915,
+        "h": 154.9871826123881
       },
       "warning": {
-        "hex": "#806b00",
-        "L": 0.5322110858198003,
+        "hex": "#7c6d00",
+        "L": 0.5325117901533081,
         "C": 0.2,
-        "h": 95.42606146490391
+        "h": 99.77232401265269
       },
       "danger": {
-        "hex": "#b83e00",
-        "L": 0.5326216674459305,
-        "C": 0.1676111817069892,
-        "h": 39.86814380531956
+        "hex": "#c22924",
+        "L": 0.5316408115107033,
+        "C": 0.18974448759197315,
+        "h": 27.872292314627657
       },
       "wallpaper": {
-        "hex": "#477b3b",
-        "L": 0.5303476934610158,
-        "C": 0.11000614663901012,
-        "h": 139.88402793260911
+        "hex": "#6c6c6c",
+        "L": 0.5312817994338657,
+        "C": 1.980299542976261e-8,
+        "h": 89.8755624181735
       }
     },
     "properties": {
-      "--key-neutral": "#a0aba3",
-      "--key-neutral-c": "0.0168",
-      "--key-neutral-h": "154.35",
-      "--key-primary": "#cccccc",
-      "--key-primary-c": "0.0000",
-      "--key-primary-h": "89.88",
-      "--key-accent": "#3372a2",
-      "--key-accent-c": "0.0994",
-      "--key-accent-h": "244.34",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#806b00",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "95.43",
-      "--key-danger": "#b83e00",
-      "--key-danger-c": "0.1676",
-      "--key-danger-h": "39.87",
-      "--key-wallpaper": "#477b3b",
-      "--key-wallpaper-c": "0.1100",
-      "--key-wallpaper-h": "139.88",
-      "--key-primary-l": "0.8452"
+      "--color-key-neutral": "#a8a8a8",
+      "--color-key-neutral-c": "0.0000",
+      "--color-key-neutral-h": "89.88",
+      "--color-key-primary": "#cccccc",
+      "--color-key-primary-c": "0.0000",
+      "--color-key-primary-h": "89.88",
+      "--color-key-accent": "#3272a2",
+      "--color-key-accent-c": "0.0999",
+      "--color-key-accent-h": "244.04",
+      "--color-key-success": "#008249",
+      "--color-key-success-c": "0.1318",
+      "--color-key-success-h": "154.99",
+      "--color-key-warning": "#7c6d00",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "99.77",
+      "--color-key-danger": "#c22924",
+      "--color-key-danger-c": "0.1897",
+      "--color-key-danger-h": "27.87",
+      "--color-key-wallpaper": "#6c6c6c",
+      "--color-key-wallpaper-c": "0.0000",
+      "--color-key-wallpaper-h": "89.88",
+      "--color-key-primary-l": "0.8452"
     }
   },
   "#050505": {
     "moved": false,
     "keys": {
       "neutral": {
-        "hex": "#a0aba3",
-        "L": 0.7301245915615644,
-        "C": 0.01680548170352464,
-        "h": 154.34908534821693
+        "hex": "#a8a8a8",
+        "L": 0.7315949801397452,
+        "C": 2.7269468159078483e-8,
+        "h": 89.87556325941995
       },
       "primary": {
         "hex": "#050505",
@@ -1151,69 +1151,69 @@
         "h": 89.87556292958124
       },
       "accent": {
-        "hex": "#3372a2",
-        "L": 0.5330226599408453,
-        "C": 0.09941735036531144,
-        "h": 244.33880602333045
+        "hex": "#3272a2",
+        "L": 0.5326513996807302,
+        "C": 0.0998673319550958,
+        "h": 244.0368722850275
       },
       "success": {
-        "hex": "#31802f",
-        "L": 0.5324932755960893,
-        "C": 0.14001942341099152,
-        "h": 142.9134826890546
+        "hex": "#008249",
+        "L": 0.5328244016688316,
+        "C": 0.13175778819321915,
+        "h": 154.9871826123881
       },
       "warning": {
-        "hex": "#806b00",
-        "L": 0.5322110858198003,
+        "hex": "#7c6d00",
+        "L": 0.5325117901533081,
         "C": 0.2,
-        "h": 95.42606146490391
+        "h": 99.77232401265269
       },
       "danger": {
-        "hex": "#b83e00",
-        "L": 0.5326216674459305,
-        "C": 0.1676111817069892,
-        "h": 39.86814380531956
+        "hex": "#c22924",
+        "L": 0.5316408115107033,
+        "C": 0.18974448759197315,
+        "h": 27.872292314627657
       },
       "wallpaper": {
-        "hex": "#477b3b",
-        "L": 0.5303476934610158,
-        "C": 0.11000614663901012,
-        "h": 139.88402793260911
+        "hex": "#6c6c6c",
+        "L": 0.5312817994338657,
+        "C": 1.980299542976261e-8,
+        "h": 89.8755624181735
       }
     },
     "properties": {
-      "--key-neutral": "#a0aba3",
-      "--key-neutral-c": "0.0168",
-      "--key-neutral-h": "154.35",
-      "--key-primary": "#050505",
-      "--key-primary-c": "0.0000",
-      "--key-primary-h": "89.88",
-      "--key-accent": "#3372a2",
-      "--key-accent-c": "0.0994",
-      "--key-accent-h": "244.34",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#806b00",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "95.43",
-      "--key-danger": "#b83e00",
-      "--key-danger-c": "0.1676",
-      "--key-danger-h": "39.87",
-      "--key-wallpaper": "#477b3b",
-      "--key-wallpaper-c": "0.1100",
-      "--key-wallpaper-h": "139.88",
-      "--key-primary-l": "0.1149"
+      "--color-key-neutral": "#a8a8a8",
+      "--color-key-neutral-c": "0.0000",
+      "--color-key-neutral-h": "89.88",
+      "--color-key-primary": "#050505",
+      "--color-key-primary-c": "0.0000",
+      "--color-key-primary-h": "89.88",
+      "--color-key-accent": "#3272a2",
+      "--color-key-accent-c": "0.0999",
+      "--color-key-accent-h": "244.04",
+      "--color-key-success": "#008249",
+      "--color-key-success-c": "0.1318",
+      "--color-key-success-h": "154.99",
+      "--color-key-warning": "#7c6d00",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "99.77",
+      "--color-key-danger": "#c22924",
+      "--color-key-danger-c": "0.1897",
+      "--color-key-danger-h": "27.87",
+      "--color-key-wallpaper": "#6c6c6c",
+      "--color-key-wallpaper-c": "0.0000",
+      "--color-key-wallpaper-h": "89.88",
+      "--color-key-primary-l": "0.1149"
     }
   },
   "#000000": {
     "moved": false,
     "keys": {
       "neutral": {
-        "hex": "#afa69d",
-        "L": 0.7301381193109413,
-        "C": 0.016521287615474688,
-        "h": 67.56501360169642
+        "hex": "#a8a8a8",
+        "L": 0.7315949801397452,
+        "C": 2.7269468159078483e-8,
+        "h": 89.87556325941995
       },
       "primary": {
         "hex": "#000000",
@@ -1222,69 +1222,69 @@
         "h": 0
       },
       "accent": {
-        "hex": "#347d52",
-        "L": 0.5313847697904338,
-        "C": 0.10001068179995076,
-        "h": 154.96093924125285
+        "hex": "#3272a2",
+        "L": 0.5326513996807302,
+        "C": 0.0998673319550958,
+        "h": 244.0368722850275
       },
       "success": {
-        "hex": "#397f28",
-        "L": 0.5320526740051932,
-        "C": 0.14053026144973543,
-        "h": 139.99345999850198
+        "hex": "#008249",
+        "L": 0.5328244016688316,
+        "C": 0.13175778819321915,
+        "h": 154.9871826123881
       },
       "warning": {
-        "hex": "#876800",
-        "L": 0.5334011175221546,
+        "hex": "#7c6d00",
+        "L": 0.5325117901533081,
         "C": 0.2,
-        "h": 88.02656189077993
+        "h": 99.77232401265269
       },
       "danger": {
-        "hex": "#c12545",
-        "L": 0.5317128266134776,
-        "C": 0.18946299908919764,
-        "h": 16.04346636256463
+        "hex": "#c22924",
+        "L": 0.5316408115107033,
+        "C": 0.18974448759197315,
+        "h": 27.872292314627657
       },
       "wallpaper": {
-        "hex": "#9e572b",
-        "L": 0.5319992075570016,
-        "C": 0.11010232990108433,
-        "h": 50.15062610816011
+        "hex": "#6c6c6c",
+        "L": 0.5312817994338657,
+        "C": 1.980299542976261e-8,
+        "h": 89.8755624181735
       }
     },
     "properties": {
-      "--key-neutral": "#afa69d",
-      "--key-neutral-c": "0.0165",
-      "--key-neutral-h": "67.57",
-      "--key-primary": "#000000",
-      "--key-primary-c": "0.0000",
-      "--key-primary-h": "0.00",
-      "--key-accent": "#347d52",
-      "--key-accent-c": "0.1000",
-      "--key-accent-h": "154.96",
-      "--key-success": "#397f28",
-      "--key-success-c": "0.1405",
-      "--key-success-h": "139.99",
-      "--key-warning": "#876800",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "88.03",
-      "--key-danger": "#c12545",
-      "--key-danger-c": "0.1895",
-      "--key-danger-h": "16.04",
-      "--key-wallpaper": "#9e572b",
-      "--key-wallpaper-c": "0.1101",
-      "--key-wallpaper-h": "50.15",
-      "--key-primary-l": "0.0000"
+      "--color-key-neutral": "#a8a8a8",
+      "--color-key-neutral-c": "0.0000",
+      "--color-key-neutral-h": "89.88",
+      "--color-key-primary": "#000000",
+      "--color-key-primary-c": "0.0000",
+      "--color-key-primary-h": "0.00",
+      "--color-key-accent": "#3272a2",
+      "--color-key-accent-c": "0.0999",
+      "--color-key-accent-h": "244.04",
+      "--color-key-success": "#008249",
+      "--color-key-success-c": "0.1318",
+      "--color-key-success-h": "154.99",
+      "--color-key-warning": "#7c6d00",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "99.77",
+      "--color-key-danger": "#c22924",
+      "--color-key-danger-c": "0.1897",
+      "--color-key-danger-h": "27.87",
+      "--color-key-wallpaper": "#6c6c6c",
+      "--color-key-wallpaper-c": "0.0000",
+      "--color-key-wallpaper-h": "89.88",
+      "--color-key-primary-l": "0.0000"
     }
   },
   "#fafafa": {
     "moved": false,
     "keys": {
       "neutral": {
-        "hex": "#a0aba3",
-        "L": 0.7301245915615644,
-        "C": 0.01680548170352464,
-        "h": 154.34908534821693
+        "hex": "#a8a8a8",
+        "L": 0.7315949801397452,
+        "C": 2.7269468159078483e-8,
+        "h": 89.87556325941995
       },
       "primary": {
         "hex": "#fafafa",
@@ -1293,69 +1293,69 @@
         "h": 89.8755632174757
       },
       "accent": {
-        "hex": "#3372a2",
-        "L": 0.5330226599408453,
-        "C": 0.09941735036531144,
-        "h": 244.33880602333045
+        "hex": "#3272a2",
+        "L": 0.5326513996807302,
+        "C": 0.0998673319550958,
+        "h": 244.0368722850275
       },
       "success": {
-        "hex": "#31802f",
-        "L": 0.5324932755960893,
-        "C": 0.14001942341099152,
-        "h": 142.9134826890546
+        "hex": "#008249",
+        "L": 0.5328244016688316,
+        "C": 0.13175778819321915,
+        "h": 154.9871826123881
       },
       "warning": {
-        "hex": "#806b00",
-        "L": 0.5322110858198003,
+        "hex": "#7c6d00",
+        "L": 0.5325117901533081,
         "C": 0.2,
-        "h": 95.42606146490391
+        "h": 99.77232401265269
       },
       "danger": {
-        "hex": "#b83e00",
-        "L": 0.5326216674459305,
-        "C": 0.1676111817069892,
-        "h": 39.86814380531956
+        "hex": "#c22924",
+        "L": 0.5316408115107033,
+        "C": 0.18974448759197315,
+        "h": 27.872292314627657
       },
       "wallpaper": {
-        "hex": "#477b3b",
-        "L": 0.5303476934610158,
-        "C": 0.11000614663901012,
-        "h": 139.88402793260911
+        "hex": "#6c6c6c",
+        "L": 0.5312817994338657,
+        "C": 1.980299542976261e-8,
+        "h": 89.8755624181735
       }
     },
     "properties": {
-      "--key-neutral": "#a0aba3",
-      "--key-neutral-c": "0.0168",
-      "--key-neutral-h": "154.35",
-      "--key-primary": "#fafafa",
-      "--key-primary-c": "0.0000",
-      "--key-primary-h": "89.88",
-      "--key-accent": "#3372a2",
-      "--key-accent-c": "0.0994",
-      "--key-accent-h": "244.34",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#806b00",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "95.43",
-      "--key-danger": "#b83e00",
-      "--key-danger-c": "0.1676",
-      "--key-danger-h": "39.87",
-      "--key-wallpaper": "#477b3b",
-      "--key-wallpaper-c": "0.1100",
-      "--key-wallpaper-h": "139.88",
-      "--key-primary-l": "0.9851"
+      "--color-key-neutral": "#a8a8a8",
+      "--color-key-neutral-c": "0.0000",
+      "--color-key-neutral-h": "89.88",
+      "--color-key-primary": "#fafafa",
+      "--color-key-primary-c": "0.0000",
+      "--color-key-primary-h": "89.88",
+      "--color-key-accent": "#3272a2",
+      "--color-key-accent-c": "0.0999",
+      "--color-key-accent-h": "244.04",
+      "--color-key-success": "#008249",
+      "--color-key-success-c": "0.1318",
+      "--color-key-success-h": "154.99",
+      "--color-key-warning": "#7c6d00",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "99.77",
+      "--color-key-danger": "#c22924",
+      "--color-key-danger-c": "0.1897",
+      "--color-key-danger-h": "27.87",
+      "--color-key-wallpaper": "#6c6c6c",
+      "--color-key-wallpaper-c": "0.0000",
+      "--color-key-wallpaper-h": "89.88",
+      "--color-key-primary-l": "0.9851"
     }
   },
   "#ffffff": {
     "moved": false,
     "keys": {
       "neutral": {
-        "hex": "#a0aba3",
-        "L": 0.7301245915615644,
-        "C": 0.01680548170352464,
-        "h": 154.34908534821693
+        "hex": "#a8a8a8",
+        "L": 0.7315949801397452,
+        "C": 2.7269468159078483e-8,
+        "h": 89.87556325941995
       },
       "primary": {
         "hex": "#ffffff",
@@ -1364,59 +1364,59 @@
         "h": 89.87556309590241
       },
       "accent": {
-        "hex": "#3372a2",
-        "L": 0.5330226599408453,
-        "C": 0.09941735036531144,
-        "h": 244.33880602333045
+        "hex": "#3272a2",
+        "L": 0.5326513996807302,
+        "C": 0.0998673319550958,
+        "h": 244.0368722850275
       },
       "success": {
-        "hex": "#31802f",
-        "L": 0.5324932755960893,
-        "C": 0.14001942341099152,
-        "h": 142.9134826890546
+        "hex": "#008249",
+        "L": 0.5328244016688316,
+        "C": 0.13175778819321915,
+        "h": 154.9871826123881
       },
       "warning": {
-        "hex": "#806b00",
-        "L": 0.5322110858198003,
+        "hex": "#7c6d00",
+        "L": 0.5325117901533081,
         "C": 0.2,
-        "h": 95.42606146490391
+        "h": 99.77232401265269
       },
       "danger": {
-        "hex": "#b83e00",
-        "L": 0.5326216674459305,
-        "C": 0.1676111817069892,
-        "h": 39.86814380531956
+        "hex": "#c22924",
+        "L": 0.5316408115107033,
+        "C": 0.18974448759197315,
+        "h": 27.872292314627657
       },
       "wallpaper": {
-        "hex": "#477b3b",
-        "L": 0.5303476934610158,
-        "C": 0.11000614663901012,
-        "h": 139.88402793260911
+        "hex": "#6c6c6c",
+        "L": 0.5312817994338657,
+        "C": 1.980299542976261e-8,
+        "h": 89.8755624181735
       }
     },
     "properties": {
-      "--key-neutral": "#a0aba3",
-      "--key-neutral-c": "0.0168",
-      "--key-neutral-h": "154.35",
-      "--key-primary": "#ffffff",
-      "--key-primary-c": "0.0000",
-      "--key-primary-h": "89.88",
-      "--key-accent": "#3372a2",
-      "--key-accent-c": "0.0994",
-      "--key-accent-h": "244.34",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#806b00",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "95.43",
-      "--key-danger": "#b83e00",
-      "--key-danger-c": "0.1676",
-      "--key-danger-h": "39.87",
-      "--key-wallpaper": "#477b3b",
-      "--key-wallpaper-c": "0.1100",
-      "--key-wallpaper-h": "139.88",
-      "--key-primary-l": "1.0000"
+      "--color-key-neutral": "#a8a8a8",
+      "--color-key-neutral-c": "0.0000",
+      "--color-key-neutral-h": "89.88",
+      "--color-key-primary": "#ffffff",
+      "--color-key-primary-c": "0.0000",
+      "--color-key-primary-h": "89.88",
+      "--color-key-accent": "#3272a2",
+      "--color-key-accent-c": "0.0999",
+      "--color-key-accent-h": "244.04",
+      "--color-key-success": "#008249",
+      "--color-key-success-c": "0.1318",
+      "--color-key-success-h": "154.99",
+      "--color-key-warning": "#7c6d00",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "99.77",
+      "--color-key-danger": "#c22924",
+      "--color-key-danger-c": "0.1897",
+      "--color-key-danger-h": "27.87",
+      "--color-key-wallpaper": "#6c6c6c",
+      "--color-key-wallpaper-c": "0.0000",
+      "--color-key-wallpaper-h": "89.88",
+      "--color-key-primary-l": "1.0000"
     }
   },
   "#7fb3d5": {
@@ -1435,10 +1435,10 @@
         "h": 237.7204533362799
       },
       "accent": {
-        "hex": "#9e5546",
-        "L": 0.5326629304976193,
-        "C": 0.1000960845604177,
-        "h": 32.70661985032967
+        "hex": "#94547c",
+        "L": 0.5332258792763888,
+        "C": 0.09960914020341348,
+        "h": 342.8557714392726
       },
       "success": {
         "hex": "#00805f",
@@ -1466,28 +1466,28 @@
       }
     },
     "properties": {
-      "--key-neutral": "#a9a5b0",
-      "--key-neutral-c": "0.0163",
-      "--key-neutral-h": "302.46",
-      "--key-primary": "#7fb3d5",
-      "--key-primary-c": "0.0737",
-      "--key-primary-h": "237.72",
-      "--key-accent": "#9e5546",
-      "--key-accent-c": "0.1001",
-      "--key-accent-h": "32.71",
-      "--key-success": "#00805f",
-      "--key-success-c": "0.1090",
-      "--key-success-h": "167.06",
-      "--key-warning": "#6f7200",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "111.59",
-      "--key-danger": "#c12545",
-      "--key-danger-c": "0.1895",
-      "--key-danger-h": "16.04",
-      "--key-wallpaper": "#6a61a8",
-      "--key-wallpaper-c": "0.1094",
-      "--key-wallpaper-h": "287.91",
-      "--key-primary-l": "0.7427"
+      "--color-key-neutral": "#a9a5b0",
+      "--color-key-neutral-c": "0.0163",
+      "--color-key-neutral-h": "302.46",
+      "--color-key-primary": "#7fb3d5",
+      "--color-key-primary-c": "0.0737",
+      "--color-key-primary-h": "237.72",
+      "--color-key-accent": "#94547c",
+      "--color-key-accent-c": "0.0996",
+      "--color-key-accent-h": "342.86",
+      "--color-key-success": "#00805f",
+      "--color-key-success-c": "0.1090",
+      "--color-key-success-h": "167.06",
+      "--color-key-warning": "#6f7200",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "111.59",
+      "--color-key-danger": "#c12545",
+      "--color-key-danger-c": "0.1895",
+      "--color-key-danger-h": "16.04",
+      "--color-key-wallpaper": "#6a61a8",
+      "--color-key-wallpaper-c": "0.1094",
+      "--color-key-wallpaper-h": "287.91",
+      "--color-key-primary-l": "0.7427"
     }
   },
   "#9fbbd3": {
@@ -1506,10 +1506,10 @@
         "h": 244.27427607789974
       },
       "accent": {
-        "hex": "#9d563f",
-        "L": 0.5317021178990817,
-        "C": 0.10049299130833979,
-        "h": 38.651143606927064
+        "hex": "#6e7223",
+        "L": 0.5325492757518955,
+        "C": 0.10065375007735225,
+        "h": 112.16133630615468
       },
       "success": {
         "hex": "#00805f",
@@ -1518,10 +1518,10 @@
         "h": 167.0582257850965
       },
       "warning": {
-        "hex": "#6f7200",
-        "L": 0.5316335422743212,
+        "hex": "#b64000",
+        "L": 0.5316916057393158,
         "C": 0.2,
-        "h": 111.59405162452401
+        "h": 40.87929551963714
       },
       "danger": {
         "hex": "#c12545",
@@ -1537,28 +1537,28 @@
       }
     },
     "properties": {
-      "--key-neutral": "#aba5af",
-      "--key-neutral-c": "0.0157",
-      "--key-neutral-h": "312.20",
-      "--key-primary": "#9fbbd3",
-      "--key-primary-c": "0.0460",
-      "--key-primary-h": "244.27",
-      "--key-accent": "#9d563f",
-      "--key-accent-c": "0.1005",
-      "--key-accent-h": "38.65",
-      "--key-success": "#00805f",
-      "--key-success-c": "0.1090",
-      "--key-success-h": "167.06",
-      "--key-warning": "#6f7200",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "111.59",
-      "--key-danger": "#c12545",
-      "--key-danger-c": "0.1895",
-      "--key-danger-h": "16.04",
-      "--key-wallpaper": "#715ea5",
-      "--key-wallpaper-c": "0.1100",
-      "--key-wallpaper-h": "294.69",
-      "--key-primary-l": "0.7791"
+      "--color-key-neutral": "#aba5af",
+      "--color-key-neutral-c": "0.0157",
+      "--color-key-neutral-h": "312.20",
+      "--color-key-primary": "#9fbbd3",
+      "--color-key-primary-c": "0.0460",
+      "--color-key-primary-h": "244.27",
+      "--color-key-accent": "#6e7223",
+      "--color-key-accent-c": "0.1007",
+      "--color-key-accent-h": "112.16",
+      "--color-key-success": "#00805f",
+      "--color-key-success-c": "0.1090",
+      "--color-key-success-h": "167.06",
+      "--color-key-warning": "#b64000",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "40.88",
+      "--color-key-danger": "#c12545",
+      "--color-key-danger-c": "0.1895",
+      "--color-key-danger-h": "16.04",
+      "--color-key-wallpaper": "#715ea5",
+      "--color-key-wallpaper-c": "0.1100",
+      "--color-key-wallpaper-h": "294.69",
+      "--color-key-primary-l": "0.7791"
     }
   },
   "#e07a5f": {
@@ -1608,28 +1608,28 @@
       }
     },
     "properties": {
-      "--key-neutral": "#aaa89d",
-      "--key-neutral-c": "0.0157",
-      "--key-neutral-h": "98.37",
-      "--key-primary": "#f18a6e",
-      "--key-primary-c": "0.1324",
-      "--key-primary-h": "36.09",
-      "--key-accent": "#007d79",
-      "--key-accent-c": "0.0917",
-      "--key-accent-h": "190.84",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#876800",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "88.03",
-      "--key-danger": "#c22b11",
-      "--key-danger-c": "0.1905",
-      "--key-danger-h": "32.00",
-      "--key-wallpaper": "#886700",
-      "--key-wallpaper-c": "0.1089",
-      "--key-wallpaper-h": "86.47",
-      "--key-primary-l": "0.7381"
+      "--color-key-neutral": "#aaa89d",
+      "--color-key-neutral-c": "0.0157",
+      "--color-key-neutral-h": "98.37",
+      "--color-key-primary": "#f18a6e",
+      "--color-key-primary-c": "0.1324",
+      "--color-key-primary-h": "36.09",
+      "--color-key-accent": "#007d79",
+      "--color-key-accent-c": "0.0917",
+      "--color-key-accent-h": "190.84",
+      "--color-key-success": "#31802f",
+      "--color-key-success-c": "0.1400",
+      "--color-key-success-h": "142.91",
+      "--color-key-warning": "#876800",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "88.03",
+      "--color-key-danger": "#c22b11",
+      "--color-key-danger-c": "0.1905",
+      "--color-key-danger-h": "32.00",
+      "--color-key-wallpaper": "#886700",
+      "--color-key-wallpaper-c": "0.1089",
+      "--color-key-wallpaper-h": "86.47",
+      "--color-key-primary-l": "0.7381"
     }
   },
   "#8fbc8f": {
@@ -1679,28 +1679,28 @@
       }
     },
     "properties": {
-      "--key-neutral": "#9dabad",
-      "--key-neutral-c": "0.0160",
-      "--key-neutral-h": "207.09",
-      "--key-primary": "#8fbc8f",
-      "--key-primary-c": "0.0797",
-      "--key-primary-h": "144.73",
-      "--key-accent": "#755e9e",
-      "--key-accent-c": "0.1007",
-      "--key-accent-h": "299.53",
-      "--key-success": "#13823d",
-      "--key-success-c": "0.1402",
-      "--key-success-h": "149.94",
-      "--key-warning": "#6f7200",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "111.59",
-      "--key-danger": "#b83e00",
-      "--key-danger-c": "0.1676",
-      "--key-danger-h": "39.87",
-      "--key-wallpaper": "#007c7c",
-      "--key-wallpaper-c": "0.0906",
-      "--key-wallpaper-h": "194.77",
-      "--key-primary-l": "0.7509"
+      "--color-key-neutral": "#9dabad",
+      "--color-key-neutral-c": "0.0160",
+      "--color-key-neutral-h": "207.09",
+      "--color-key-primary": "#8fbc8f",
+      "--color-key-primary-c": "0.0797",
+      "--color-key-primary-h": "144.73",
+      "--color-key-accent": "#755e9e",
+      "--color-key-accent-c": "0.1007",
+      "--color-key-accent-h": "299.53",
+      "--color-key-success": "#13823d",
+      "--color-key-success-c": "0.1402",
+      "--color-key-success-h": "149.94",
+      "--color-key-warning": "#6f7200",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "111.59",
+      "--color-key-danger": "#b83e00",
+      "--color-key-danger-c": "0.1676",
+      "--color-key-danger-h": "39.87",
+      "--color-key-wallpaper": "#007c7c",
+      "--color-key-wallpaper-c": "0.0906",
+      "--color-key-wallpaper-h": "194.77",
+      "--color-key-primary-l": "0.7509"
     }
   },
   "#cecd0c": {
@@ -1750,38 +1750,38 @@
       }
     },
     "properties": {
-      "--key-neutral": "#9eaba7",
-      "--key-neutral-c": "0.0157",
-      "--key-neutral-h": "175.54",
-      "--key-primary": "#cecd0c",
-      "--key-primary-c": "0.1771",
-      "--key-primary-h": "109.38",
-      "--key-accent": "#3663d1",
-      "--key-accent-c": "0.1773",
-      "--key-accent-h": "264.38",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#776f00",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "104.60",
-      "--key-danger": "#b83e00",
-      "--key-danger-c": "0.1676",
-      "--key-danger-h": "39.87",
-      "--key-wallpaper": "#1f7f55",
-      "--key-wallpaper-c": "0.1096",
-      "--key-wallpaper-h": "159.47",
-      "--key-primary-l": "0.8222"
+      "--color-key-neutral": "#9eaba7",
+      "--color-key-neutral-c": "0.0157",
+      "--color-key-neutral-h": "175.54",
+      "--color-key-primary": "#cecd0c",
+      "--color-key-primary-c": "0.1771",
+      "--color-key-primary-h": "109.38",
+      "--color-key-accent": "#3663d1",
+      "--color-key-accent-c": "0.1773",
+      "--color-key-accent-h": "264.38",
+      "--color-key-success": "#31802f",
+      "--color-key-success-c": "0.1400",
+      "--color-key-success-h": "142.91",
+      "--color-key-warning": "#776f00",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "104.60",
+      "--color-key-danger": "#b83e00",
+      "--color-key-danger-c": "0.1676",
+      "--color-key-danger-h": "39.87",
+      "--color-key-wallpaper": "#1f7f55",
+      "--color-key-wallpaper-c": "0.1096",
+      "--color-key-wallpaper-h": "159.47",
+      "--color-key-primary-l": "0.8222"
     }
   },
   "#a0a0a0": {
     "moved": true,
     "keys": {
       "neutral": {
-        "hex": "#9eaba6",
-        "L": 0.7294687170298128,
-        "C": 0.016252868209294592,
-        "h": 170.86115525877665
+        "hex": "#a8a8a8",
+        "L": 0.7315949801397452,
+        "C": 2.7269468159078483e-8,
+        "h": 89.87556325941995
       },
       "primary": {
         "hex": "#a6a6a5",
@@ -1790,59 +1790,272 @@
         "h": 106.43476070942654
       },
       "accent": {
-        "hex": "#4b6ca6",
-        "L": 0.5326455798521117,
-        "C": 0.09944723649821739,
-        "h": 261.0961745968826
+        "hex": "#3272a2",
+        "L": 0.5326513996807302,
+        "C": 0.0998673319550958,
+        "h": 244.0368722850275
       },
       "success": {
-        "hex": "#31802f",
-        "L": 0.5324932755960893,
-        "C": 0.14001942341099152,
-        "h": 142.9134826890546
+        "hex": "#008249",
+        "L": 0.5328244016688316,
+        "C": 0.13175778819321915,
+        "h": 154.9871826123881
       },
       "warning": {
-        "hex": "#786e00",
-        "L": 0.5307354681346935,
+        "hex": "#7c6d00",
+        "L": 0.5325117901533081,
         "C": 0.2,
-        "h": 103.22694723030156
+        "h": 99.77232401265269
       },
       "danger": {
-        "hex": "#b83e00",
-        "L": 0.5326216674459305,
-        "C": 0.1676111817069892,
-        "h": 39.86814380531956
+        "hex": "#c22924",
+        "L": 0.5316408115107033,
+        "C": 0.18974448759197315,
+        "h": 27.872292314627657
       },
       "wallpaper": {
-        "hex": "#277f51",
-        "L": 0.5323320854023952,
-        "C": 0.1102948615015087,
-        "h": 156.2739683449131
+        "hex": "#6c6c6c",
+        "L": 0.5312817994338657,
+        "C": 1.980299542976261e-8,
+        "h": 89.8755624181735
       }
     },
     "properties": {
-      "--key-neutral": "#9eaba6",
-      "--key-neutral-c": "0.0163",
-      "--key-neutral-h": "170.86",
-      "--key-primary": "#a6a6a5",
-      "--key-primary-c": "0.0014",
-      "--key-primary-h": "106.43",
-      "--key-accent": "#4b6ca6",
-      "--key-accent-c": "0.0994",
-      "--key-accent-h": "261.10",
-      "--key-success": "#31802f",
-      "--key-success-c": "0.1400",
-      "--key-success-h": "142.91",
-      "--key-warning": "#786e00",
-      "--key-warning-c": "0.2000",
-      "--key-warning-h": "103.23",
-      "--key-danger": "#b83e00",
-      "--key-danger-c": "0.1676",
-      "--key-danger-h": "39.87",
-      "--key-wallpaper": "#277f51",
-      "--key-wallpaper-c": "0.1103",
-      "--key-wallpaper-h": "156.27",
-      "--key-primary-l": "0.7249"
+      "--color-key-neutral": "#a8a8a8",
+      "--color-key-neutral-c": "0.0000",
+      "--color-key-neutral-h": "89.88",
+      "--color-key-primary": "#a6a6a5",
+      "--color-key-primary-c": "0.0014",
+      "--color-key-primary-h": "106.43",
+      "--color-key-accent": "#3272a2",
+      "--color-key-accent-c": "0.0999",
+      "--color-key-accent-h": "244.04",
+      "--color-key-success": "#008249",
+      "--color-key-success-c": "0.1318",
+      "--color-key-success-h": "154.99",
+      "--color-key-warning": "#7c6d00",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "99.77",
+      "--color-key-danger": "#c22924",
+      "--color-key-danger-c": "0.1897",
+      "--color-key-danger-h": "27.87",
+      "--color-key-wallpaper": "#6c6c6c",
+      "--color-key-wallpaper-c": "0.0000",
+      "--color-key-wallpaper-h": "89.88",
+      "--color-key-primary-l": "0.7249"
+    }
+  },
+  "#1b2a4a": {
+    "moved": false,
+    "keys": {
+      "neutral": {
+        "hex": "#aea4ad",
+        "L": 0.7298868752102641,
+        "C": 0.01709213051824983,
+        "h": 328.848920573775
+      },
+      "primary": {
+        "hex": "#1b2a4a",
+        "L": 0.28945370085383465,
+        "C": 0.06221670644947015,
+        "h": 263.94716468223857
+      },
+      "accent": {
+        "hex": "#6e7223",
+        "L": 0.5325492757518955,
+        "C": 0.10065375007735225,
+        "h": 112.16133630615468
+      },
+      "success": {
+        "hex": "#00805f",
+        "L": 0.5323497432568447,
+        "C": 0.10902278836601365,
+        "h": 167.0582257850965
+      },
+      "warning": {
+        "hex": "#a15700",
+        "L": 0.5335661781485673,
+        "C": 0.2,
+        "h": 58.867163187426684
+      },
+      "danger": {
+        "hex": "#c12545",
+        "L": 0.5317128266134776,
+        "C": 0.18946299908919764,
+        "h": 16.04346636256463
+      },
+      "wallpaper": {
+        "hex": "#835899",
+        "L": 0.532717164521552,
+        "C": 0.10942899050098835,
+        "h": 313.51988741875806
+      }
+    },
+    "properties": {
+      "--color-key-neutral": "#aea4ad",
+      "--color-key-neutral-c": "0.0171",
+      "--color-key-neutral-h": "328.85",
+      "--color-key-primary": "#1b2a4a",
+      "--color-key-primary-c": "0.0622",
+      "--color-key-primary-h": "263.95",
+      "--color-key-accent": "#6e7223",
+      "--color-key-accent-c": "0.1007",
+      "--color-key-accent-h": "112.16",
+      "--color-key-success": "#00805f",
+      "--color-key-success-c": "0.1090",
+      "--color-key-success-h": "167.06",
+      "--color-key-warning": "#a15700",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "58.87",
+      "--color-key-danger": "#c12545",
+      "--color-key-danger-c": "0.1895",
+      "--color-key-danger-h": "16.04",
+      "--color-key-wallpaper": "#835899",
+      "--color-key-wallpaper-c": "0.1094",
+      "--color-key-wallpaper-h": "313.52",
+      "--color-key-primary-l": "0.2895"
+    }
+  },
+  "#22336b": {
+    "moved": false,
+    "keys": {
+      "neutral": {
+        "hex": "#aea4ac",
+        "L": 0.7295736025388427,
+        "C": 0.01607868568677145,
+        "h": 332.3297707294569
+      },
+      "primary": {
+        "hex": "#22336b",
+        "L": 0.3400803599111542,
+        "C": 0.09988103463316884,
+        "h": 268.05235297360935
+      },
+      "accent": {
+        "hex": "#6e7223",
+        "L": 0.5325492757518955,
+        "C": 0.10065375007735225,
+        "h": 112.16133630615468
+      },
+      "success": {
+        "hex": "#00805f",
+        "L": 0.5323497432568447,
+        "C": 0.10902278836601365,
+        "h": 167.0582257850965
+      },
+      "warning": {
+        "hex": "#9d5a00",
+        "L": 0.5333178054234708,
+        "C": 0.2,
+        "h": 62.871943691536956
+      },
+      "danger": {
+        "hex": "#c12545",
+        "L": 0.5317128266134776,
+        "C": 0.18946299908919764,
+        "h": 16.04346636256463
+      },
+      "wallpaper": {
+        "hex": "#875695",
+        "L": 0.531774626800425,
+        "C": 0.1103423851379945,
+        "h": 318.50341481513055
+      }
+    },
+    "properties": {
+      "--color-key-neutral": "#aea4ac",
+      "--color-key-neutral-c": "0.0161",
+      "--color-key-neutral-h": "332.33",
+      "--color-key-primary": "#22336b",
+      "--color-key-primary-c": "0.0999",
+      "--color-key-primary-h": "268.05",
+      "--color-key-accent": "#6e7223",
+      "--color-key-accent-c": "0.1007",
+      "--color-key-accent-h": "112.16",
+      "--color-key-success": "#00805f",
+      "--color-key-success-c": "0.1090",
+      "--color-key-success-h": "167.06",
+      "--color-key-warning": "#9d5a00",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "62.87",
+      "--color-key-danger": "#c12545",
+      "--color-key-danger-c": "0.1895",
+      "--color-key-danger-h": "16.04",
+      "--color-key-wallpaper": "#875695",
+      "--color-key-wallpaper-c": "0.1103",
+      "--color-key-wallpaper-h": "318.50",
+      "--color-key-primary-l": "0.3401"
+    }
+  },
+  "#3a5a8c": {
+    "moved": false,
+    "keys": {
+      "neutral": {
+        "hex": "#ada4ad",
+        "L": 0.7290299584158787,
+        "C": 0.016351036724379462,
+        "h": 325.74347659885524
+      },
+      "primary": {
+        "hex": "#3a5a8c",
+        "L": 0.46688480616256,
+        "C": 0.09006230835870503,
+        "h": 259.017816920041
+      },
+      "accent": {
+        "hex": "#6e7223",
+        "L": 0.5325492757518955,
+        "C": 0.10065375007735225,
+        "h": 112.16133630615468
+      },
+      "success": {
+        "hex": "#00805f",
+        "L": 0.5323497432568447,
+        "C": 0.10902278836601365,
+        "h": 167.0582257850965
+      },
+      "warning": {
+        "hex": "#a65200",
+        "L": 0.5323532335083688,
+        "C": 0.2,
+        "h": 53.60570081515414
+      },
+      "danger": {
+        "hex": "#c12545",
+        "L": 0.5317128266134776,
+        "C": 0.18946299908919764,
+        "h": 16.04346636256463
+      },
+      "wallpaper": {
+        "hex": "#7f599c",
+        "L": 0.5316575055384091,
+        "C": 0.1097062172927883,
+        "h": 309.2142989819972
+      }
+    },
+    "properties": {
+      "--color-key-neutral": "#ada4ad",
+      "--color-key-neutral-c": "0.0164",
+      "--color-key-neutral-h": "325.74",
+      "--color-key-primary": "#3a5a8c",
+      "--color-key-primary-c": "0.0901",
+      "--color-key-primary-h": "259.02",
+      "--color-key-accent": "#6e7223",
+      "--color-key-accent-c": "0.1007",
+      "--color-key-accent-h": "112.16",
+      "--color-key-success": "#00805f",
+      "--color-key-success-c": "0.1090",
+      "--color-key-success-h": "167.06",
+      "--color-key-warning": "#a65200",
+      "--color-key-warning-c": "0.2000",
+      "--color-key-warning-h": "53.61",
+      "--color-key-danger": "#c12545",
+      "--color-key-danger-c": "0.1895",
+      "--color-key-danger-h": "16.04",
+      "--color-key-wallpaper": "#7f599c",
+      "--color-key-wallpaper-c": "0.1097",
+      "--color-key-wallpaper-h": "309.21",
+      "--color-key-primary-l": "0.4669"
     }
   }
 }

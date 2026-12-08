@@ -10,7 +10,7 @@ export interface CardOptions {
   extra?: string;
 }
 
-const CARD_BASE = "card rounded-xl border border-default bg-surface-raised";
+const CARD_BASE = "card rounded-xl border border-border bg-surface-raised";
 const CARD_INTERACTIVE =
   "cursor-pointer text-left shadow-raised transition-colors duration-base ease-out hover:bg-neutral-hover " +
   "active:bg-neutral-pressed focus-ring-gap";

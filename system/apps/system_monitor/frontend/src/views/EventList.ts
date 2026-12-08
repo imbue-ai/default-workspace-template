@@ -15,9 +15,9 @@ import { EMPTY_NOTE_CLASS } from "@imbue/workspace-ui/src/components/page";
 import type { EventRecord, StopRecord } from "../models/api";
 import { capitalized, when } from "../models/format";
 
-const LINE_CLASS = "grid grid-cols-[64px_1fr_auto] gap-x-3 border-b border-subtle py-2 type-body";
-const EMPTY_CLASS = `border-b border-subtle py-2 ${EMPTY_NOTE_CLASS}`;
-const TIME_CLASS = "text-content-secondary tabular-nums";
+const LINE_CLASS = "grid grid-cols-[64px_1fr_auto] gap-x-3 border-b border-border-subtle py-2 type-body";
+const EMPTY_CLASS = `border-b border-border-subtle py-2 ${EMPTY_NOTE_CLASS}`;
+const TIME_CLASS = "text-content-subtle tabular-nums";
 
 function time(iso: string): m.Vnode {
   return m("time", { class: TIME_CLASS, datetime: iso }, when(iso));
@@ -40,7 +40,7 @@ export const EventList: m.Component<EventListAttrs> = {
         const causes = event.top?.length
           ? m(
               "small",
-              { class: "block type-caption text-content-faint" },
+              { class: "block type-caption text-content-subtlest" },
               event.top.map((cause) => `${cause.name} ${Math.round(cause.share * 100)}%`).join(" · "),
             )
           : null;
@@ -109,7 +109,7 @@ export const StopList: m.Component<StopListAttrs> = {
                       "stop-details col-span-2 col-start-2 mt-2 flex flex-col gap-2.5 rounded-md bg-surface-sunken px-3 py-2.5",
                   },
                   m("div", [
-                    m("div", { class: "mb-0.5 type-label text-content-secondary" }, "Command"),
+                    m("div", { class: "mb-0.5 type-label text-content-subtle" }, "Command"),
                     m(
                       "pre",
                       { class: "m-0 type-caption type-literal whitespace-pre-wrap wrap-anywhere text-content" },

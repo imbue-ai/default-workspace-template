@@ -68,7 +68,7 @@ export const TaskbarEntry: m.Component<TaskbarEntryAttrs> = {
           // the text stays out of it. Faint is a different thing -- the window is out of sight, not
           // merely not in front -- and it lifts under the pointer, which is the one moment the entry
           // is being read rather than scanned.
-          (isDimmed ? "text-content-faint hover:text-content " : "text-content "),
+          (isDimmed ? "text-content-subtlest hover:text-content " : "text-content "),
         // The bubble carries the whole of a title the chip had to cut short.
         ...hoverTooltipAttrs(entry.title, "above"),
         onclick: onClick,
@@ -101,7 +101,7 @@ export const TaskbarEntry: m.Component<TaskbarEntryAttrs> = {
         entry.isDetached
           ? m(
               "span",
-              { class: "flex shrink-0 items-center text-content-faint", "aria-label": "In its own window" },
+              { class: "flex shrink-0 items-center text-content-subtlest", "aria-label": "In its own window" },
               m.trust(icon("external-link", { size: DETACHED_GLYPH_SIZE })),
             )
           : null,

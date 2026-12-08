@@ -237,7 +237,7 @@ export function TourCard(): m.Component<TourCardAttrs> {
                 : state.place.target
               : undefined,
           class:
-            "tour-card fixed z-popover rounded-xl border border-default bg-surface-overlay p-4 shadow-overlay " +
+            "tour-card fixed z-popover rounded-xl border border-border bg-surface-overlay p-4 shadow-overlay " +
             (size === null ? "invisible" : ""),
           style: { left: `${placement.left}px`, top: `${placement.top}px`, width: `${width}px` },
         },
@@ -246,7 +246,7 @@ export function TourCard(): m.Component<TourCardAttrs> {
             ? null
             : m("span", {
                 "aria-hidden": "true",
-                class: "tour-arrow absolute rotate-45 border border-default bg-surface-overlay",
+                class: "tour-arrow absolute rotate-45 border border-border bg-surface-overlay",
                 style: { ...arrow, width: `${ARROW_SIZE_PX}px`, height: `${ARROW_SIZE_PX}px` },
               }),
           m("div", { class: "flex items-start gap-3" }, [

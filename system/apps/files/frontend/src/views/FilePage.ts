@@ -136,7 +136,7 @@ function body(page: FilePageModel): m.Children {
   const name = nameOf(path);
   const url = server.urlOf(path);
   const preview = previewKindOf(name, page.options.isText);
-  const centred = "flex h-full items-center justify-center overflow-auto bg-surface-page p-6";
+  const centred = "flex h-full items-center justify-center overflow-auto bg-surface p-6";
   if (page.isDeleted) {
     return m(
       "div.files-file-deleted",
@@ -146,7 +146,7 @@ function body(page: FilePageModel): m.Children {
   }
   switch (preview) {
     case "image":
-      return m(ZoomableImage, { src: url, alt: name, frameClass: "h-full bg-surface-page" });
+      return m(ZoomableImage, { src: url, alt: name, frameClass: "h-full bg-surface" });
     case "video":
       return m("div", { class: centred }, m("video", { src: url, controls: true, class: "max-h-full max-w-full" }));
     case "audio":
@@ -178,7 +178,7 @@ function body(page: FilePageModel): m.Children {
 function textBody(page: FilePageModel, centred: string, ready: (saved: string) => m.Children): m.Children {
   const text = page.text;
   if (text.status === "loading") return m("div", { class: centred }, m("div.spinner"));
-  if (text.status === "error") return m("div", { class: `${centred} type-body text-danger-surface` }, text.error);
+  if (text.status === "error") return m("div", { class: `${centred} type-body text-content-danger` }, text.error);
   return ready(text.saved);
 }
 
@@ -233,15 +233,21 @@ export function FilePage(): m.Component<{ page: FilePageModel }> {
       const name = nameOf(path);
       // The server calls any small file that decodes as text editable; Edit is offered only on one named as text.
       const canEdit = page.showsText && page.text.status === "ready" && isTextLike(name);
-      return m("div.files-file-page", { class: "flex h-screen min-h-0 flex-col bg-surface-page text-content" }, [
+      return m("div.files-file-page", { class: "flex h-screen min-h-0 flex-col bg-surface text-content" }, [
         m("header.files-toolbar", { class: TOOLBAR_CLASS }, [
           m("div", { class: "flex min-w-0 flex-1 items-center gap-2" }, [
             m(FileIcon, { entry: { name, path, isFolder: false, isSymlink: false, size: 0, mtime: 0 }, size: 20 }),
             m("span.files-file-name", { class: "truncate type-title" }, name),
-            page.isDirty ? m("span.files-file-dirty", { class: "type-caption text-content-faint" }, "Edited") : null,
+            page.isDirty
+              ? m("span.files-file-dirty", { class: "type-caption text-content-subtlest" }, "Edited")
+              : null,
             page.size === null
               ? null
-              : m("span.files-file-size", { class: "shrink-0 type-caption text-content-faint" }, formatSize(page.size)),
+              : m(
+                  "span.files-file-size",
+                  { class: "shrink-0 type-caption text-content-subtlest" },
+                  formatSize(page.size),
+                ),
           ]),
           kind === "edit"
             ? [

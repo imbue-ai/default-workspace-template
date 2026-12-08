@@ -110,14 +110,14 @@ export class ComponentDemos {
               "span",
               {
                 class:
-                  "flex size-control-sm shrink-0 items-center justify-center rounded-full bg-neutral-subtle-surface " +
-                  "type-caption font-medium text-neutral-subtle-content",
+                  "flex size-control-sm shrink-0 items-center justify-center rounded-full bg-surface-neutral " +
+                  "type-caption font-medium text-content-on-neutral",
               },
               "QR",
             ),
             m("div", { class: "min-w-0" }, [
               m("div", { class: "type-title text-content" }, "Quarterly report"),
-              m("div", { class: "type-caption text-content-secondary" }, "A project, made 2 days ago"),
+              m("div", { class: "type-caption text-content-subtle" }, "A project, made 2 days ago"),
             ]),
           ]),
       },
@@ -134,7 +134,7 @@ export class ComponentDemos {
             kind: "action" as const,
             key: name,
             label: name,
-            trailing: name === this.model ? m.trust(icon("check", { size: 14 })) : null,
+            trailing: name === this.model ? m.trust(icon("check", { size: 16 })) : null,
             onSelect: () => {
               this.model = name;
               this.lastMenuPick = `Model: ${name}`;
@@ -194,7 +194,7 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
       ),
       demoRow(
         "On a dark surface",
-        m("div", { class: "flex items-center gap-2 rounded-lg bg-inverse-surface p-3" }, [
+        m("div", { class: "flex items-center gap-2 rounded-lg bg-surface-inverse p-3" }, [
           m(Button, { variant: "ghost-inverse", id: "button-ghost-inverse" }, "ghost-inverse"),
           m(
             Button,
@@ -207,7 +207,7 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
         m(Button, { variant: "primary" }, "Default (34px)"),
         m(Button, { variant: "primary", sm: true }, "Small (28px)"),
         m(Button, { icon: true, "aria-label": "Settings" }, m.trust(icon("settings", { size: 16 }))),
-        m(Button, { icon: true, sm: true, "aria-label": "Refresh" }, m.trust(icon("refresh", { size: 14 }))),
+        m(Button, { icon: true, sm: true, "aria-label": "Refresh" }, m.trust(icon("refresh", { size: 16 }))),
         m(
           Button,
           { variant: "ghost", icon: true, xs: true, "aria-label": "Close" },
@@ -221,9 +221,9 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
         ),
       ]),
       demoRow("With a glyph", [
-        m(Button, { variant: "primary" }, [m.trust(icon("plus", { size: 14 })), "New chat"]),
-        m(Button, {}, [m.trust(icon("download", { size: 14 })), "Download"]),
-        m(Button, { variant: "ghost" }, [m.trust(icon("external-link", { size: 14 })), "Open"]),
+        m(Button, { variant: "primary" }, [m.trust(icon("plus", { size: 16 })), "New chat"]),
+        m(Button, {}, [m.trust(icon("download", { size: 16 })), "Download"]),
+        m(Button, { variant: "ghost" }, [m.trust(icon("external-link", { size: 16 })), "Open"]),
       ]),
       demoRow("States", [
         m(
@@ -278,7 +278,7 @@ function field(label: string, control: m.Children, helper: string | null = null)
   return m("label", { class: "block" }, [
     m("span", { class: MODAL_LABEL_CLASS }, label),
     control,
-    helper === null ? null : m("span", { class: "mt-1 block type-caption text-content-secondary" }, helper),
+    helper === null ? null : m("span", { class: "mt-1 block type-caption text-content-subtle" }, helper),
   ]);
 }
 
@@ -395,7 +395,7 @@ function choicesSection(demos: ComponentDemos): CatalogSection {
           m(Checkbox, { checked: false, onchange: () => undefined }),
           "Not ticked",
         ]),
-        m("label", { class: "flex items-center gap-2 type-body text-content-secondary" }, [
+        m("label", { class: "flex items-center gap-2 type-body text-content-subtle" }, [
           m(Checkbox, { checked: true, disabled: true, onchange: () => undefined }),
           "Disabled",
         ]),
@@ -410,7 +410,7 @@ function choicesSection(demos: ComponentDemos): CatalogSection {
           }),
           "Show previews",
         ]),
-        m("label", { class: "flex items-center gap-2 type-body text-content-secondary" }, [
+        m("label", { class: "flex items-center gap-2 type-body text-content-subtle" }, [
           m(Switch, { checked: false, disabled: true, onchange: () => undefined, "aria-label": "Disabled" }),
           "Disabled",
         ]),
@@ -487,9 +487,9 @@ function menuSection(demos: ComponentDemos): CatalogSection {
       m("div", { class: "flex items-center gap-4" }, [
         m(Button, { id: "demo-menu-trigger", ...demos.menu.triggerAttrs() }, [
           "Open the menu",
-          m.trust(icon("chevron-down", { size: 14 })),
+          m.trust(icon("chevron-down", { size: 16 })),
         ]),
-        m("span", { class: "type-caption text-content-secondary" }, ["Last pick: ", m("strong", demos.lastMenuPick)]),
+        m("span", { class: "type-caption text-content-subtle" }, ["Last pick: ", m("strong", demos.lastMenuPick)]),
         demos.menu.view(demos.menuRows()),
       ]),
   };
@@ -503,7 +503,7 @@ function tooltipsSection(): CatalogSection {
     desc: [
       "Spread ",
       code("hoverTooltipAttrs(text, placement)"),
-      " in place of a native title: caption text on the inverse surface, radius xs. Centred below by default; above " +
+      " in place of a native title: caption text on the inverse surface, radius md. Centred below by default; above " +
         "where below has no room; right only for the rail. A ",
       code("detail"),
       " option adds a quieter second line under the text, cut to two lines.",
@@ -644,11 +644,11 @@ function noticesSection(demos: ComponentDemos): CatalogSection {
         ),
       ]),
       demoRow("Activity dots", [
-        m("span", { class: "flex items-center gap-2 type-body text-content-secondary" }, [
+        m("span", { class: "flex items-center gap-2 type-body text-content-subtle" }, [
           m("span", { class: activityDotClass("size-2") }),
           "Working",
         ]),
-        m("span", { class: "flex items-center gap-2 type-body text-content-secondary" }, [
+        m("span", { class: "flex items-center gap-2 type-body text-content-subtle" }, [
           m("span", { class: activityDotClass("size-2", "warning") }),
           "Waiting to come up",
         ]),
@@ -656,10 +656,10 @@ function noticesSection(demos: ComponentDemos): CatalogSection {
       demoRow("Spinners", [
         m("span", { class: "spinner" }),
         m("span", { class: "spinner spinner--sm" }),
-        m("span", { class: "text-primary-surface" }, m.trust(spinnerIcon(20))),
+        m("span", { class: "text-surface-primary-bold" }, m.trust(spinnerIcon(20))),
         m(
           "span",
-          { class: "flex items-center gap-2 rounded-lg bg-inverse-surface px-3 py-2 type-body text-inverse-content" },
+          { class: "flex items-center gap-2 rounded-lg bg-surface-inverse px-3 py-2 type-body text-content-inverse" },
           [m("span", { class: "spinner spinner--sm spinner--current" }), "On a coloured surface"],
         ),
       ]),
@@ -682,7 +682,7 @@ function cardsSection(): CatalogSection {
       m("div", { class: "grid max-w-[640px] grid-cols-2 gap-4" }, [
         m("div", { id: "card-static", class: cardClass({ extra: "flex flex-col gap-1 p-4" }) }, [
           m("h4", { class: "type-title text-content" }, "Backups"),
-          m("p", { class: "type-body text-content-secondary" }, "Every file in the workspace, kept for 30 days."),
+          m("p", { class: "type-body text-content-subtle" }, "Every file in the workspace, kept for 30 days."),
         ]),
         m(
           "button",
@@ -694,11 +694,7 @@ function cardsSection(): CatalogSection {
           },
           [
             m("span", { class: "type-title text-content" }, "Weekly report"),
-            m(
-              "span",
-              { class: "type-body text-content-secondary" },
-              "A tile that opens something. Hover and press it.",
-            ),
+            m("span", { class: "type-body text-content-subtle" }, "A tile that opens something. Hover and press it."),
           ],
         ),
       ]),
@@ -790,66 +786,62 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
         "or a section says when it has nothing to show. This frame is one such page.",
     ],
     body: () =>
-      m(
-        "div",
-        { id: "page-pattern-frame", class: "overflow-hidden rounded-xl border border-default bg-surface-page" },
-        [
-          m("div", { id: "pattern-toolbar", class: `${TOOLBAR_CLASS} border-b border-subtle` }, [
-            m(Button, { variant: "ghost", sm: true }, [m.trust(icon("plus", { size: 14 })), "New routine"]),
-            m(Button, { variant: "ghost", sm: true }, [m.trust(icon("refresh", { size: 14 })), "Refresh"]),
+      m("div", { id: "page-pattern-frame", class: "overflow-hidden rounded-xl border border-border bg-surface" }, [
+        m("div", { id: "pattern-toolbar", class: `${TOOLBAR_CLASS} border-b border-border-subtle` }, [
+          m(Button, { variant: "ghost", sm: true }, [m.trust(icon("plus", { size: 16 })), "New routine"]),
+          m(Button, { variant: "ghost", sm: true }, [m.trust(icon("refresh", { size: 16 })), "Refresh"]),
+        ]),
+        m("div", { class: `${PAGE_COLUMN_CLASS} gap-6` }, [
+          m("nav", { id: "pattern-crumbs", class: "flex items-center gap-1.5 type-body text-content-subtlest" }, [
+            m("a", { href: "#page-patterns", class: CRUMB_LINK_CLASS }, "Routines"),
+            "/",
+            m("span", { class: "text-content" }, "Morning summary"),
           ]),
-          m("div", { class: `${PAGE_COLUMN_CLASS} gap-6` }, [
-            m("nav", { id: "pattern-crumbs", class: "flex items-center gap-1.5 type-body text-content-faint" }, [
-              m("a", { href: "#page-patterns", class: CRUMB_LINK_CLASS }, "Routines"),
-              "/",
-              m("span", { class: "text-content" }, "Morning summary"),
-            ]),
-            m("div", { id: "pattern-header" }, pageHeader("Routines", "Everything that runs on a schedule.")),
-            m("div", { id: "pattern-stats", class: "flex gap-10" }, [
-              statTile(12, "routines", false),
-              statTile(2, "failing", true),
-              statTile("3m", "since the last run", false),
-            ]),
-            m("section", { class: "flex flex-col gap-2" }, [
-              m("h2", { id: "pattern-section-heading", class: SECTION_HEADING_CLASS }, "This week"),
-              m(
-                "div",
-                { class: "flex flex-col" },
-                rows.map((label, index) =>
-                  m(
-                    "a",
-                    {
-                      ...LIST_ROW_PART,
-                      href: "#page-patterns",
-                      class: `pattern-list-row flex items-center justify-between px-3 py-2 ${LIST_ROW_CLASS}`,
-                      onclick: (event: MouseEvent) => event.preventDefault(),
-                    },
-                    [
-                      m("span", { class: "type-body text-content" }, label),
-                      m("span", { class: "type-caption text-content-secondary" }, `${index + 1}h ago`),
-                    ],
-                  ),
+          m("div", { id: "pattern-header" }, pageHeader("Routines", "Everything that runs on a schedule.")),
+          m("div", { id: "pattern-stats", class: "flex gap-10" }, [
+            statTile(12, "routines", false),
+            statTile(2, "failing", true),
+            statTile("3m", "since the last run", false),
+          ]),
+          m("section", { class: "flex flex-col gap-2" }, [
+            m("h2", { id: "pattern-section-heading", class: SECTION_HEADING_CLASS }, "This week"),
+            m(
+              "div",
+              { class: "flex flex-col" },
+              rows.map((label, index) =>
+                m(
+                  "a",
+                  {
+                    ...LIST_ROW_PART,
+                    href: "#page-patterns",
+                    class: `pattern-list-row flex items-center justify-between px-3 py-2 ${LIST_ROW_CLASS}`,
+                    onclick: (event: MouseEvent) => event.preventDefault(),
+                  },
+                  [
+                    m("span", { class: "type-body text-content" }, label),
+                    m("span", { class: "type-caption text-content-subtle" }, `${index + 1}h ago`),
+                  ],
                 ),
               ),
-              m("p", { class: "type-body text-content-secondary" }, [
-                "A link in the text: ",
-                m("a", { id: "pattern-link", href: "#page-patterns", class: LINK_CLASS }, "see every run"),
-                ".",
-              ]),
-            ]),
-            m("section", { class: "flex flex-col gap-2" }, [
-              m("h2", { class: SECTION_HEADING_CLASS }, "Paused"),
-              m("p", { id: "pattern-empty-note", class: EMPTY_NOTE_CLASS }, "Nothing is paused."),
-            ]),
-            emptyState(
-              "pattern-empty-state rounded-xl bg-surface-sunken py-10",
-              "No runs yet",
-              "A routine's runs show here once it has run.",
-              { label: "Run it now", onclick: () => demos.toasts.show("An empty state's way out ran") },
             ),
+            m("p", { class: "type-body text-content-subtle" }, [
+              "A link in the text: ",
+              m("a", { id: "pattern-link", href: "#page-patterns", class: LINK_CLASS }, "see every run"),
+              ".",
+            ]),
           ]),
-        ],
-      ),
+          m("section", { class: "flex flex-col gap-2" }, [
+            m("h2", { class: SECTION_HEADING_CLASS }, "Paused"),
+            m("p", { id: "pattern-empty-note", class: EMPTY_NOTE_CLASS }, "Nothing is paused."),
+          ]),
+          emptyState(
+            "pattern-empty-state rounded-xl bg-surface-sunken py-10",
+            "No runs yet",
+            "A routine's runs show here once it has run.",
+            { label: "Run it now", onclick: () => demos.toasts.show("An empty state's way out ran") },
+          ),
+        ]),
+      ]),
   };
 }
 
@@ -863,21 +855,21 @@ function surfacesSection(): CatalogSection {
         "above it all. Hover and pressed are the neutral's computed states, opaque in its hue.",
     ],
     body: () =>
-      m("div", { class: "flex h-64 overflow-hidden rounded-xl border border-default" }, [
+      m("div", { class: "flex h-64 overflow-hidden rounded-xl border border-border" }, [
         m("div", { id: "surface-sidebar", class: "flex w-52 flex-col gap-0.5 bg-surface-sunken p-2" }, [
           m("div", { class: `px-2 py-1.5 type-body text-content ${LIST_ROW_CLASS}`, tabindex: 0 }, "A row (hover me)"),
           m("div", { class: "rounded-md bg-neutral-pressed px-2 py-1.5 type-body text-content" }, "The current row"),
           m(
             "div",
-            { class: `px-2 py-1.5 type-body text-content-secondary ${LIST_ROW_CLASS}`, tabindex: 0 },
+            { class: `px-2 py-1.5 type-body text-content-subtle ${LIST_ROW_CLASS}`, tabindex: 0 },
             "Another row",
           ),
           caption("bg-surface-sunken", "mt-auto"),
         ]),
-        m("div", { id: "surface-page", class: "relative flex flex-1 flex-col gap-3 bg-surface-page p-4" }, [
+        m("div", { id: "surface-page", class: "relative flex flex-1 flex-col gap-3 bg-surface p-4" }, [
           m("div", { class: cardClass({ extra: "max-w-64 p-4 shadow-raised" }) }, [
             m("p", { class: "type-title text-content" }, "A card"),
-            m("p", { class: "type-caption text-content-secondary" }, "bg-surface-raised, border-default"),
+            m("p", { class: "type-caption text-content-subtle" }, "bg-surface-raised, border-border"),
           ]),
           m(
             "div",
@@ -887,7 +879,7 @@ function surfacesSection(): CatalogSection {
             },
             [
               m("p", { class: "type-title text-content" }, "An overlay"),
-              m("p", { class: "type-caption text-content-secondary" }, "bg-surface-overlay, shadow-overlay"),
+              m("p", { class: "type-caption text-content-subtle" }, "bg-surface-overlay, shadow-overlay"),
             ],
           ),
           m(
@@ -895,7 +887,7 @@ function surfacesSection(): CatalogSection {
             { class: "rounded-md bg-surface-sunken p-3 type-caption type-literal text-content" },
             "const sunken = true;",
           ),
-          caption("bg-surface-page", "mt-auto"),
+          caption("bg-surface", "mt-auto"),
         ]),
       ]),
   };

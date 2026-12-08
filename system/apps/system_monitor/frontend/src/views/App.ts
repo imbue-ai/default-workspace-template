@@ -38,14 +38,14 @@ function header(model: MonitorModel): m.Vnode {
               "aria-label": "Back to the overview",
               class: `inline-flex w-fit items-center gap-1 type-body ${CRUMB_LINK_CLASS}`,
             },
-            [m.trust(icon("chevron-left", { size: 14 })), APP_TITLE],
+            [m.trust(icon("chevron-left", { size: 16 })), APP_TITLE],
           ),
       pageHeader(model.view === "overview" ? APP_TITLE : VIEW_TITLES[model.view]),
     ]),
     model.isOffline
       ? m(
           "span",
-          { class: "offline flex items-center gap-1.5 pt-1.5 type-caption text-danger-surface", role: "status" },
+          { class: "offline flex items-center gap-1.5 pt-1.5 type-caption text-content-danger", role: "status" },
           [dot("bad"), "Can't reach the workspace, retrying"],
         )
       : null,

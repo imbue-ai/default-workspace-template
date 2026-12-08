@@ -86,7 +86,7 @@ export function Chart(): m.Component<ChartAttrs> {
         };
       };
       return m("div", { class: "chart mt-3 rounded-md bg-surface-sunken px-3 pt-3 pb-2" }, [
-        m("div", { class: "mb-2 flex items-center justify-between gap-2 type-caption text-content-secondary" }, [
+        m("div", { class: "mb-2 flex items-center justify-between gap-2 type-caption text-content-subtle" }, [
           m("span", attrs.title),
           m(SegmentedControl<Span>, {
             label: attrs.spanLabel,
@@ -99,11 +99,11 @@ export function Chart(): m.Component<ChartAttrs> {
           m(
             "div",
             {
-              class: "relative h-27.5 w-8 type-caption text-content-faint tabular-nums",
+              class: "relative h-27.5 w-8 type-caption text-content-subtlest tabular-nums",
               "aria-hidden": "true",
             },
             AXIS_STEPS.map(([top, label]) =>
-              m("span", { class: "absolute right-0 -translate-y-1/2 leading-tight", style: { top } }, label),
+              m("span", { class: "absolute right-0 -translate-y-1/2 type-caption-tight", style: { top } }, label),
             ),
           ),
           m(
@@ -119,20 +119,20 @@ export function Chart(): m.Component<ChartAttrs> {
             [
               m("path", {
                 d: `M0 ${BOX_HEIGHT / 2} H${BOX_WIDTH}`,
-                class: "stroke-(--border-subtle)",
+                class: "stroke-(--color-border-subtle)",
                 "stroke-width": "1",
                 "vector-effect": "non-scaling-stroke",
               }),
               m("path", {
                 d: `M0 ${BOX_HEIGHT} H${BOX_WIDTH}`,
-                class: "stroke-(--border-default)",
+                class: "stroke-(--color-border)",
                 "stroke-width": "1",
                 "vector-effect": "non-scaling-stroke",
               }),
               attrs.isGuarded
                 ? m("path", {
                     d: `M0 ${BOX_HEIGHT - GUARD_PERCENT} H${BOX_WIDTH}`,
-                    class: "guard-line stroke-danger-surface",
+                    class: "guard-line stroke-content-danger",
                     "stroke-dasharray": "3 3",
                     "stroke-width": "1",
                     "vector-effect": "non-scaling-stroke",
@@ -152,7 +152,7 @@ export function Chart(): m.Component<ChartAttrs> {
               readout === null
                 ? null
                 : m("line", {
-                    class: "stroke-content-faint",
+                    class: "stroke-content-subtlest",
                     x1: readout.cursorX,
                     x2: readout.cursorX,
                     y1: 0,
@@ -167,7 +167,7 @@ export function Chart(): m.Component<ChartAttrs> {
                 "div",
                 {
                   class:
-                    "no-readings absolute inset-0 flex items-center justify-center type-caption text-content-faint",
+                    "no-readings absolute inset-0 flex items-center justify-center type-caption text-content-subtlest",
                 },
                 "No readings yet",
               )
@@ -178,7 +178,7 @@ export function Chart(): m.Component<ChartAttrs> {
                 "div",
                 {
                   class:
-                    "spark-readout pointer-events-none absolute z-tooltip -translate-x-1/2 -translate-y-[calc(100%+8px)] rounded-xs bg-inverse-surface px-2 py-1 type-caption whitespace-nowrap text-inverse-content shadow-overlay",
+                    "spark-readout pointer-events-none absolute z-tooltip -translate-x-1/2 -translate-y-[calc(100%+8px)] rounded-sm bg-surface-inverse px-2 py-1 type-caption whitespace-nowrap text-content-inverse shadow-overlay",
                   style: { left: `${readout.left}px`, top: `${readout.top}px` },
                 },
                 readout.text,

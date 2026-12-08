@@ -815,7 +815,7 @@ export function App(): m.Component<AppAttrs> {
             kind: "action" as const,
             key: `default-mode-${mode}`,
             label: SHORTCUT_MODE_LABELS[mode],
-            trailing: shortcut.mode === mode ? m.trust(icon("check", { size: 14 })) : null,
+            trailing: shortcut.mode === mode ? m.trust(icon("check", { size: 16 })) : null,
             onSelect: () => {
               if (shortcut.mode !== mode) void current.setShortcut(desktop.id, { ...shortcut, mode });
             },
@@ -1124,7 +1124,7 @@ export function App(): m.Component<AppAttrs> {
     return {
       desktop: viewed,
       owner,
-      color: owner?.color ?? "var(--content-faint)",
+      color: owner?.color ?? "var(--color-content-subtlest)",
       onStopViewing: () => void current.stopViewing(),
     };
   }
@@ -1478,7 +1478,7 @@ export function App(): m.Component<AppAttrs> {
       const soloWindowId = current.getSoloWindowId();
       if (soloWindowId !== null) {
         // A pulled-out window's own desktop window: that one window edge to edge, and the banners above it.
-        return m("div", { class: "app-layout flex h-dvh flex-col overflow-clip bg-surface-page" }, [
+        return m("div", { class: "app-layout flex h-dvh flex-col overflow-clip bg-surface" }, [
           m(UpdateStalenessBanner),
           m(UpdateNoticeBanner, { store: current }),
           m(SoloView, {
@@ -1563,7 +1563,7 @@ export function App(): m.Component<AppAttrs> {
               desktop === null
                 ? m(
                     "div",
-                    { class: "flex h-full items-center justify-center type-body text-content-faint" },
+                    { class: "flex h-full items-center justify-center type-body text-content-subtlest" },
                     state.isDesktopsLoaded ? "No desktop yet." : "Loading…",
                   )
                 : m(Backdrop, {

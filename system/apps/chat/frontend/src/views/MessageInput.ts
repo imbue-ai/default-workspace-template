@@ -150,8 +150,8 @@ export const MAX_TEXTAREA_HEIGHT_PX = 240;
  *  Its corners are a control's (radius lg). */
 const INPUT_BOX_CLASS =
   "message-input-box flex flex-col gap-0.5 rounded-lg border bg-surface-raised p-1.5 " +
-  "transition-[border-color] duration-base ease-out focus-within:border-selected focus-within:outline-2 " +
-  "focus-within:-outline-offset-1 focus-within:outline-selected";
+  "transition-[border-color] duration-base ease-out focus-within:border-border-selected focus-within:outline-2 " +
+  "focus-within:-outline-offset-1 focus-within:outline-border-focused";
 
 /** The text and its buttons: paperclip | text | toolbar. ``fitComposer`` sets ``data-stacked`` on the row once
  *  the text needs a second line or there are attachments (``data-attachments``); the text then takes the full
@@ -174,7 +174,7 @@ const ATTACHMENT_DETAIL_CLASS = "composer-attachment-detail truncate type-micro"
  *  chip is under the pointer or the button has the keyboard. Each caller adds its own horizontal place. */
 const CHIP_CORNER_BUTTON_CLASS =
   "absolute -top-2.5 z-1 inline-flex size-5 cursor-pointer items-center justify-center rounded-full " +
-  "bg-inverse-surface text-inverse-content opacity-0 shadow-raised focus-ring-gap " +
+  "bg-surface-inverse text-content-inverse opacity-0 shadow-raised focus-ring-gap " +
   "transition-[opacity,background-color] duration-base ease-out hover:bg-inverse-hover active:bg-inverse-pressed " +
   "group-hover/chip:opacity-100 focus-visible:opacity-100";
 
@@ -1230,14 +1230,14 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
             src: thumbnailUrl,
             alt: attachment.fileName,
           }),
-          m("span", { class: "pointer-events-none absolute inset-0 rounded-sm border border-subtle" }),
+          m("span", { class: "pointer-events-none absolute inset-0 rounded-sm border border-border-subtle" }),
           isUploading
             ? m(
                 "span",
                 {
                   class:
                     "composer-attachment-uploading absolute inset-0 flex items-center justify-center rounded-sm " +
-                    "bg-scrim text-inverse-content",
+                    "bg-scrim text-content-inverse",
                   "aria-label": "Uploading",
                   role: "img",
                 },
@@ -1252,30 +1252,26 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
     const detail = isError
       ? m(
           "span",
-          { class: `${ATTACHMENT_DETAIL_CLASS} composer-attachment-detail--error text-danger-surface` },
+          { class: `${ATTACHMENT_DETAIL_CLASS} composer-attachment-detail--error text-content-danger` },
           "Upload failed",
         )
       : summary === undefined
         ? null
-        : m(
-            "span",
-            { class: `${ATTACHMENT_DETAIL_CLASS} composer-attachment-summary text-content-secondary` },
-            summary,
-          );
+        : m("span", { class: `${ATTACHMENT_DETAIL_CLASS} composer-attachment-summary text-content-subtle` }, summary);
     return m(
       "div",
       {
         key: attachment.localId,
         class:
           `${chipMarker} group/chip relative flex ${ATTACHMENT_CHIP_HEIGHT_CLASS} max-w-[160px] flex-none items-center ` +
-          "gap-1 rounded-sm border border-subtle bg-surface-sunken pr-1.5 pl-1",
+          "gap-1 rounded-sm border border-border-subtle bg-surface-sunken pr-1.5 pl-1",
       },
       [
         m(
           "span",
           {
             class:
-              "composer-attachment-icon inline-flex size-icon-lg flex-none items-center justify-center text-content-secondary",
+              "composer-attachment-icon inline-flex size-icon flex-none items-center justify-center text-content-subtle",
           },
           isUploading
             ? m("span", { class: "composer-attachment-uploading", "aria-label": "Uploading", role: "img" }, spinner)
@@ -1285,7 +1281,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           m(
             "span",
             {
-              class: "composer-attachment-name truncate type-caption leading-tight text-content",
+              class: "composer-attachment-name truncate type-caption-tight text-content",
             },
             attachment.fileName,
           ),
@@ -2213,7 +2209,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           {
             class:
               "message-input-switch-strip mx-1 mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 " +
-              "type-caption text-content-secondary",
+              "type-caption text-content-subtle",
             role: "status",
           },
           [
@@ -2476,7 +2472,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                     class:
                       "message-input-textbox col-start-2 row-start-1 w-full resize-none border-none bg-transparent " +
                       "px-1 py-1 type-body text-content focus:outline-none " +
-                      "placeholder:text-content-faint group-data-stacked/row:col-span-3 group-data-stacked/row:col-start-1 " +
+                      "placeholder:text-content-subtlest group-data-stacked/row:col-span-3 group-data-stacked/row:col-start-1 " +
                       "disabled:cursor-not-allowed disabled:opacity-disabled",
                     // A switch off a room holds the message like any switch, so its wording comes first.
                     placeholder:
@@ -2593,7 +2589,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                             "aria-label": stopButtonLabel,
                             onclick: handleStopToComposer,
                           },
-                          m.trust(stopIcon(14)),
+                          m.trust(stopIcon(16)),
                         )
                       : null,
                     isDictationShown
@@ -2631,7 +2627,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                             m(
                               "span",
                               { class: "ml-1.5 inline-flex items-center" },
-                              m.trust(icon("send", { size: 14, strokeWidth: 2.5 })),
+                              m.trust(icon("send", { size: 16, strokeWidth: 2.5 })),
                             ),
                           ],
                         )

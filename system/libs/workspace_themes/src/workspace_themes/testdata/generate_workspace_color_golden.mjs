@@ -2,7 +2,7 @@
 // colours, which workspace_color_test.py (the Python port) and workspaceColor.test.ts (the TypeScript port) must match.
 //
 // color.mjs beside this script is design-spec/color.js from the studio-design-system repository, copied verbatim
-// (from commit 6e6981e6952f93351eb37c5e5c49227440f36dd8). When the recipe changes, copy the new color.js over it, run
+// (as of commit 9351169, the 2026-12-07 changes). When the recipe changes, copy the new color.js over it, run
 //   node system/libs/workspace_themes/src/workspace_themes/testdata/generate_workspace_color_golden.mjs
 // from the repo root, port the change to both ports, and bump RECIPE_VERSION in workspace_color.py.
 
@@ -45,6 +45,10 @@ const PICKS = [
   "#8fbc8f",
   "#cecd0c",
   "#a0a0a0",
+  // Navy and blues, whose accent would land in the warm band: the flip, and the nudge clear of it.
+  "#1b2a4a",
+  "#22336b",
+  "#3a5a8c",
 ];
 
 /** Records what applyPrimary sets, as a stand-in for an element's style. */

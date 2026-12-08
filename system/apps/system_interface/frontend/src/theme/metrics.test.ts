@@ -78,8 +78,8 @@ const CONTRACT_TOKENS: Record<string, string> = {
   "--desk-overview-thumbnail-width": "200px",
 };
 
-/** The theme file's own defaults: the contract's metrics, with the title bar at the system's control height. */
-const DEFAULT_TOKENS: Record<string, string> = { ...CONTRACT_TOKENS, "--desk-title-bar-height": "34px" };
+/** The theme file's own defaults: the contract's metrics (the title bar at the system's control height, 36). */
+const DEFAULT_TOKENS: Record<string, string> = CONTRACT_TOKENS;
 
 describe("the theme file", () => {
   it("declares the contract's default metrics on :root", () => {

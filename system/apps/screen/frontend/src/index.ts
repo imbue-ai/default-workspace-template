@@ -79,8 +79,8 @@ const SEND_NOT_READY_NOTICE = "The screen is still reconnecting: try Send again"
 // The stage is the dark ground the picture is letterboxed on; the video and the screencast fill it. The
 // `screen-*` classes are bare markers (`screen-stage--dropping` is the one style.css draws).
 // The stage clips a pinch-zoomed picture, so it never spills over the phone bar below it.
-const STAGE_CLASS = "screen-stage relative min-h-0 flex-1 overflow-hidden bg-inverse-surface outline-none";
-const PICTURE_CLASS = "absolute inset-0 size-full bg-inverse-surface object-contain";
+const STAGE_CLASS = "screen-stage relative min-h-0 flex-1 overflow-hidden bg-surface-inverse outline-none";
+const PICTURE_CLASS = "absolute inset-0 size-full bg-surface-inverse object-contain";
 
 class Viewer {
   private readonly root = document.createElement("div");

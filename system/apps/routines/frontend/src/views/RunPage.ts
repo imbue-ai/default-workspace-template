@@ -5,7 +5,13 @@ import m from "mithril";
 import type { RunDetail } from "../models/api";
 import { chatUrlOf } from "../models/chatLink";
 import { logPathOf, routinePathOf } from "../models/routing";
-import { CRUMB_LINK_CLASS, LINK_CLASS, PAGE_COLUMN_CLASS, pageHeader, SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
+import {
+  CRUMB_LINK_CLASS,
+  LINK_CLASS,
+  PAGE_COLUMN_CLASS,
+  pageHeader,
+  SECTION_HEADING_CLASS,
+} from "@imbue/workspace-ui/src/components/page";
 
 export interface RunPageAttrs {
   detail: RunDetail;
@@ -27,7 +33,7 @@ export const RunPage: m.ClosureComponent<RunPageAttrs> = () => {
       return m("div", { class: `${PAGE_COLUMN_CLASS} gap-5` }, [
         m("nav", { class: "type-caption" }, [
           m("a", { href: "/", class: CRUMB_LINK_CLASS }, "All routines"),
-          m("span", { class: "mx-2 text-content-faint" }, "/"),
+          m("span", { class: "mx-2 text-content-subtlest" }, "/"),
           m("a", { href: routinePathOf(run.routine_id), class: CRUMB_LINK_CLASS }, routineTitle),
         ]),
         m("div", { class: "flex flex-col gap-1" }, [
@@ -40,7 +46,7 @@ export const RunPage: m.ClosureComponent<RunPageAttrs> = () => {
           run.warnings.includes("RESTARTED_PREVIOUS_RUN")
             ? m(
                 "p",
-                { class: "type-caption text-warning-surface" },
+                { class: "type-caption text-content-warning" },
                 "The previous run was still going and was cut off so this one could start.",
               )
             : null,
@@ -59,13 +65,13 @@ export const RunPage: m.ClosureComponent<RunPageAttrs> = () => {
             m("a", { href: logPathOf(run.routine_id, run.run_id), class: `type-caption ${LINK_CLASS}` }, "Whole log"),
           ]),
           detail.is_log_truncated
-            ? m("p", { class: "type-caption text-content-faint" }, "Only the end is shown here.")
+            ? m("p", { class: "type-caption text-content-subtlest" }, "Only the end is shown here.")
             : null,
           m(
             "pre",
             {
               class:
-                "max-h-[70vh] overflow-auto rounded-md bg-inverse-surface p-3 type-caption type-literal whitespace-pre-wrap text-inverse-content",
+                "max-h-[70vh] overflow-auto rounded-md bg-surface-inverse p-3 type-caption type-literal whitespace-pre-wrap text-content-inverse",
               "data-log": "",
               oncreate: ({ dom }) => {
                 dom.scrollTop = dom.scrollHeight;

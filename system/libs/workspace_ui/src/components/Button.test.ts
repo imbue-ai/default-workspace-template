@@ -77,7 +77,7 @@ describe("Button text", () => {
 describe("Button selected option", () => {
   it("swaps the ghost palette for the selected fill, dropping the hover utilities", () => {
     const element = renderButton({ variant: "ghost", selected: true });
-    expect(element.classList.contains("bg-fill-selected")).toBe(true);
+    expect(element.classList.contains("bg-surface-selected")).toBe(true);
     expect(element.classList.contains("text-content")).toBe(true);
     const hoverUtilities = Array.from(element.classList).filter((name) => name.includes("hover:"));
     expect(hoverUtilities).toEqual([]);
@@ -96,14 +96,14 @@ describe("Button pressed option", () => {
     const element = renderButton({ variant: "ghost", pressed: true });
     expect(element.classList.contains("bg-neutral-pressed")).toBe(true);
     expect(element.classList.contains("text-content")).toBe(true);
-    expect(element.classList.contains("bg-fill-selected")).toBe(false);
+    expect(element.classList.contains("bg-surface-selected")).toBe(false);
     expect(Array.from(element.classList).filter((name) => name.includes("hover:"))).toEqual([]);
   });
 
   it("wins over selected", () => {
     const element = renderButton({ variant: "ghost", pressed: true, selected: true });
     expect(element.classList.contains("bg-neutral-pressed")).toBe(true);
-    expect(element.classList.contains("bg-fill-selected")).toBe(false);
+    expect(element.classList.contains("bg-surface-selected")).toBe(false);
   });
 });
 

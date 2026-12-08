@@ -244,12 +244,12 @@ function renderPicker(dialog: OpenDialog): m.Children {
   const whenNothingIsPicked =
     dialog.kind === "rebind" ? `${harness} keeps its current model` : `${harness} starts on its default model`;
   if (dialog.options === null) {
-    return m("p", { class: "switch-dialog-loading type-caption text-content-secondary" }, "Loading models…");
+    return m("p", { class: "switch-dialog-loading type-caption text-content-subtle" }, "Loading models…");
   }
   if (dialog.optionsError !== null) {
     return m(
       "p",
-      { class: "switch-dialog-models-failed type-caption text-content-secondary" },
+      { class: "switch-dialog-models-failed type-caption text-content-subtle" },
       `Could not load ${harness}'s models (${dialog.optionsError}). ` +
         `${whenNothingIsPicked}; you can change it once it is running.`,
     );
@@ -257,7 +257,7 @@ function renderPicker(dialog: OpenDialog): m.Children {
   if (dialog.options.length === 0) {
     return m(
       "p",
-      { class: "switch-dialog-no-models type-caption text-content-secondary" },
+      { class: "switch-dialog-no-models type-caption text-content-subtle" },
       `${whenNothingIsPicked}; you can change it once it is running.`,
     );
   }

@@ -78,7 +78,9 @@ function designCell(design: AvatarDesign, attrs: AvatarChooserDialogAttrs): m.Vn
       class:
         "flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-md border p-2 text-center type-caption " +
         "hover:bg-neutral-hover active:bg-neutral-pressed " +
-        (isSelected ? "border-selected bg-neutral-pressed text-content" : "border-transparent text-content-secondary"),
+        (isSelected
+          ? "border-border-selected bg-neutral-pressed text-content"
+          : "border-transparent text-content-subtle"),
       onclick: () => attrs.onSelect(design.id),
     },
     [designPicture(design), m("span", { class: "w-full truncate" }, design.label)],
@@ -87,10 +89,10 @@ function designCell(design: AvatarDesign, attrs: AvatarChooserDialogAttrs): m.Vn
 
 function designGrid(attrs: AvatarChooserDialogAttrs): m.Children {
   if (attrs.loadError !== null) {
-    return m("p", { class: "type-caption text-danger-surface", role: "alert" }, attrs.loadError);
+    return m("p", { class: "type-caption text-content-danger", role: "alert" }, attrs.loadError);
   }
   if (attrs.designs === null)
-    return m("p", { class: "type-caption text-content-faint", role: "status" }, "Loading designs…");
+    return m("p", { class: "type-caption text-content-subtlest", role: "status" }, "Loading designs…");
   return m(
     "div",
     { class: "grid grid-cols-4 gap-1" },
@@ -100,7 +102,7 @@ function designGrid(attrs: AvatarChooserDialogAttrs): m.Children {
 
 function designOwnRow(attrs: AvatarChooserDialogAttrs): m.Children {
   const isDisabled = attrs.onDesignOwn === null;
-  return m("div", { class: "mt-4 border-t border-default pt-3" }, [
+  return m("div", { class: "mt-4 border-t border-border pt-3" }, [
     m(
       "span",
       { class: "inline-block", ...hoverTooltipAttrs(isDisabled ? NO_DRAFT_TARGET_REASON : null) },
@@ -116,7 +118,7 @@ function designOwnRow(attrs: AvatarChooserDialogAttrs): m.Children {
     ),
     m(
       "p",
-      { class: "type-caption mt-1 text-content-secondary" },
+      { class: "type-caption mt-1 text-content-subtle" },
       "Puts a request to draw your avatar into your chat, for you to edit and send.",
     ),
   ]);

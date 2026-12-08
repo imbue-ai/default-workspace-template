@@ -145,7 +145,7 @@ const MODEL_SEARCH_CAP = 100;
 
 /** The slider's filled portion, deepening with effort: from the success family's pale step toward its solid. */
 function effortFillColor(fraction: number): string {
-  return `color-mix(in oklab, var(--success-surface) ${Math.round(40 + 60 * fraction)}%, var(--success-subtle-surface))`;
+  return `color-mix(in oklab, var(--color-content-success) ${Math.round(40 + 60 * fraction)}%, var(--color-surface-success))`;
 }
 
 /** The chip with no provider signed in: it says so, and a press opens the provider chooser with ``intent``. */
@@ -410,7 +410,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
             value: position,
             style:
               `background: linear-gradient(to right, ${effortFillColor(pct / 100)} ${pct}%, ` +
-              `var(--border-default) ${pct}%)`,
+              `var(--color-border) ${pct}%)`,
             oninput: (event: Event) => {
               draggingEffortIndex = Number((event.target as HTMLInputElement).value);
             },
@@ -508,7 +508,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         m("span", { class: css.ROW_LABEL }, opts.label),
         m("span", { class: css.ROW_VALUE_STATIC }, [
           m("span", { class: "truncate" }, opts.value),
-          m("span", { class: css.ROW_CHEVRON }, m.trust(icon("chevron-right", { size: 14 }))),
+          m("span", { class: css.ROW_CHEVRON }, m.trust(icon("chevron-right", { size: 16 }))),
         ]),
       ],
     );
@@ -573,13 +573,13 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                   // without it this row would read "Auto" while the row that opened the submenu,
                   // stating the same mode, reads "Auto (off now)".
                   isCurrent && mode === "auto" && state.is_switched
-                    ? m("span", { class: "ml-1.5 type-caption text-content-faint" }, "(off now)")
+                    ? m("span", { class: "ml-1.5 type-caption text-content-subtlest" }, "(off now)")
                     : null,
                 ]),
                 m("span", { class: css.FAST_ROW_DETAIL }, fastModeDetail(mode, limit)),
               ]),
               isCurrent
-                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 14, strokeWidth: 2.5 })))
+                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16, strokeWidth: 2.5 })))
                 : null,
             ],
           );
@@ -721,7 +721,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
             [
               m("span", { class: css.SUBMENU_ROW_NAME }, autocompactLabel(isEnabled)),
               isCurrent
-                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 14, strokeWidth: 2.5 })))
+                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16, strokeWidth: 2.5 })))
                 : null,
             ],
           );
@@ -729,7 +729,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       ),
       m(
         "p",
-        { class: "autocompact-help px-3 py-1.5 type-caption text-content-faint" },
+        { class: "autocompact-help px-3 py-1.5 type-caption text-content-subtlest" },
         "Saves ~50% by compacting right before the cache expires.",
       ),
       m("div", { role: "separator", class: menuDividerClass(), ...MENU_SEPARATOR_PART }),
@@ -926,7 +926,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
             kind: "action" as const,
             key: `model-${option.id}`,
             label: option.label,
-            trailing: option.id === picked?.id ? m.trust(icon("check", { size: 14 })) : undefined,
+            trailing: option.id === picked?.id ? m.trust(icon("check", { size: 16 })) : undefined,
             onSelect: () => choose(account.id, { model_id: option.id, effort: startingEffort(option), fast: false }),
           })),
       },
@@ -974,7 +974,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       // it stays put while the list scrolls beneath it.
       hasSearchField
         ? m("div", { class: css.SEARCH_WRAP }, [
-            m("span", { class: css.SEARCH_ICON }, m.trust(icon("search", { size: 14 }))),
+            m("span", { class: css.SEARCH_ICON }, m.trust(icon("search", { size: 16 }))),
             m("input", {
               class: inputClass({ extra: css.SEARCH_INPUT_EXTRA }),
               ...FIELD_PART,
@@ -1020,7 +1020,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                     // Front-truncated: an openrouter id is a path whose tail tells rows apart.
                     startTruncated(option.label),
                     isCurrent
-                      ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 14, strokeWidth: 2.5 })))
+                      ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16, strokeWidth: 2.5 })))
                       : null,
                   ],
                 );

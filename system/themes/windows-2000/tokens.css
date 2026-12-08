@@ -2,46 +2,47 @@
    Windows, and Linux falls back to its own sans), and a plain blue desktop. */
 :root {
   /* Colour roles: the 3D face gray, navy selection, white fields and documents. */
-  --surface-page: #d4d0c8;
-  --surface-raised: #d4d0c8;
-  --surface-sunken: #d4d0c8;
-  --surface-overlay: #d4d0c8;
-  --content: #000000;
-  --content-secondary: #000000;
-  --content-faint: #808080;
-  --border-subtle: #d4d0c8;
-  --border-default: #808080;
-  --border-strong: #404040;
-  --border-selected: #0a246a;
-  --primary-surface: #0a246a;
-  --primary-content: #ffffff;
-  --accent-surface: #0a246a;
-  --accent-content: #ffffff;
+  --color-surface: #d4d0c8;
+  --color-surface-raised: #d4d0c8;
+  --color-surface-sunken: #d4d0c8;
+  --color-surface-overlay: #d4d0c8;
+  --color-content: #000000;
+  --color-content-subtle: #000000;
+  --color-content-subtlest: #808080;
+  --color-border-subtle: #d4d0c8;
+  --color-border: #808080;
+  --color-border-strong: #404040;
+  --color-border-selected: #0a246a;
+  --color-surface-primary-bold: #0a246a;
+  --color-content-on-primary: #ffffff;
+  /* A face-gray button for the send button: black ink is the text on every bold colour here, since it is the text
+     on the tooltip yellow too. */
+  --color-surface-accent-bold: #d4d0c8;
+  --color-content-accent: #0a246a;
   /* Tooltip yellow, for the user's own words. */
-  --accent-tint-surface: #ffffe1;
-  --accent-tint-content: #000000;
-  --inverse-surface: #ffffe1;
-  --inverse-content: #000000;
-  --inverse-content-secondary: #404040;
+  --color-surface-accent: #ffffe1;
+  --color-content-on-accent: #000000;
+  --color-surface-inverse: #ffffe1;
+  --color-content-inverse: #000000;
+  --color-content-inverse-subtle: #404040;
   /* A tint, not the navy selection itself: the interface sets primary (black) text on it. */
-  --fill-selected: rgb(10 36 106 / 0.12);
+  --color-surface-selected: rgb(10 36 106 / 0.12);
   /* Keys: the face gray's neutral and the navy, so computed hovers stay in the theme's own hues. */
-  --key-neutral: #808080;
-  --key-neutral-c: 0.0118;
-  --key-neutral-h: 84.58;
-  --key-primary: #0a246a;
-  --key-primary-c: 0.1261;
-  --key-primary-h: 264.24;
-  --key-primary-l: 0.2948;
-  --key-accent: #0a246a;
-  --key-accent-c: 0.1261;
-  --key-accent-h: 264.24;
+  --color-key-neutral: #808080;
+  --color-key-neutral-c: 0.0118;
+  --color-key-neutral-h: 84.58;
+  --color-key-primary: #0a246a;
+  --color-key-primary-c: 0.1261;
+  --color-key-primary-h: 264.24;
+  --color-key-primary-l: 0.2948;
+  --color-key-accent: #0a246a;
+  --color-key-accent-c: 0.1261;
+  --color-key-accent-h: 264.24;
   --shadow-raised: var(--theme-raised);
   --shadow-overlay: var(--theme-raised), 1px 1px 0 #000000;
   --font-sans: Tahoma, "MS Sans Serif", "DejaVu Sans", Verdana, sans-serif;
   --font-mono: "Lucida Console", "Courier New", "DejaVu Sans Mono", monospace;
   --font-control: Tahoma, "MS Sans Serif", "DejaVu Sans", Verdana, sans-serif;
-  --radius-xs: 0px;
   --radius-sm: 0px;
   --radius-md: 0px;
   --radius-lg: 0px;

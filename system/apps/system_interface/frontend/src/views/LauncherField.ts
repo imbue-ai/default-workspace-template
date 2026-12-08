@@ -22,7 +22,7 @@ import { glyph } from "./glyphs";
 
 export const LAUNCHER_PLACEHOLDER = "Open an app or send a message";
 export const LAUNCHER_SENDING_LABEL = "Sending";
-const FIELD_GLYPH_SIZE = 14;
+const FIELD_GLYPH_SIZE = 16;
 /** The field's own emblem: a plus rather than a magnifier, since the field starts things at least as
  *  often as it finds them. The same size and the same weight as the plus a free-text row wears in the
  *  menu above -- one mark in two places, not two marks. */
@@ -118,20 +118,17 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
           "aria-busy": isSending ? "true" : undefined,
           ...partAttrs("launcher-field"),
           class:
-            // Fully round, and padded so its mark lands under the mark of the menu row above it: a
-            // card row's glyph sits 14px inside the card's border, so the field's mark wants 14 too.
-            "launcher-field absolute inset-x-0 bottom-0 flex min-h-control-md items-end gap-2 rounded-full " +
-            // A heavier edge than a panel seam: this is a control you type into, and it has to read
-            // as one against a bar of the same colour. Open is the focus ring on that edge, as a
-            // focused field's is.
-            "border border-strong bg-surface-raised pr-2.5 pl-3.5 " +
-            (isOpen ? "outline-2 -outline-offset-1 outline-selected" : ""),
+            // A field: the field's edge, corner and hover, with the plus 12px inside its left edge. Open is the focus
+            // ring on that edge, as a focused field's is.
+            "launcher-field absolute inset-x-0 bottom-0 flex min-h-control-md items-end gap-2 rounded-lg " +
+            "border border-border bg-surface-raised pr-2.5 pl-3 transition-[border-color] duration-base ease-out " +
+            (isOpen ? "outline-2 -outline-offset-1 outline-border-focused" : "hover:border-border-strong"),
         },
         [
           // The field's one-row height inside its edge, so the mark stays on the first line as the field grows.
           m(
             "span",
-            { class: "flex h-8 shrink-0 items-center text-content-faint" },
+            { class: "flex h-8 shrink-0 items-center text-content-subtlest" },
             m.trust(glyph("plus", FIELD_MARK_SIZE)),
           ),
           m("textarea", {
@@ -144,8 +141,8 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
               // Body text: this is a line being written. Its one line centred in the field's one row: body's 20px
               // line and 6px above and below fill the 32 inside the edge. Quieter while it is being sent.
               "launcher-input min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1.5 " +
-              "type-body outline-none placeholder:text-content-faint " +
-              (isSending ? "text-content-secondary" : "text-content"),
+              "type-body outline-none placeholder:text-content-subtlest " +
+              (isSending ? "text-content-subtle" : "text-content"),
             oncreate: (created: m.VnodeDOM) => fit(created.dom as HTMLTextAreaElement, vnode.attrs),
             // A row that ran closed the menu under a focused field: the focus goes with it, so the next keys do not
             // land in the field, and a click on the field (already focused, so no focus event) opens the menu again.

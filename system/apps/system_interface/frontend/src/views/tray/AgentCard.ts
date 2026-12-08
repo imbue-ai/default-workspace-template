@@ -24,8 +24,8 @@ export interface AgentCardAttrs {
 }
 
 /** A chat's status dot, as a row's leading glyph. Spelled out whole so the class scanner sees each one. */
-const WORKING_DOT = '<span class="inline-block size-2 rounded-full bg-primary-surface"></span>';
-const NEEDS_YOU_DOT = '<span class="inline-block size-2 rounded-full bg-warning-surface"></span>';
+const WORKING_DOT = '<span class="inline-block size-2 rounded-full bg-surface-primary-bold"></span>';
+const NEEDS_YOU_DOT = '<span class="inline-block size-2 rounded-full bg-surface-warning-bold"></span>';
 
 function chatRows(
   label: string,
@@ -72,9 +72,9 @@ export function agentCardRows(attrs: AgentCardAttrs): MenuRow[] {
           ),
           m("div", { class: "flex min-w-0 flex-col gap-0.5" }, [
             m("span", { class: "truncate type-title text-content", "data-tray-card-name": "" }, name),
-            m("div", { class: "flex items-center gap-1.5 type-caption text-content-secondary" }, [
+            m("div", { class: "flex items-center gap-1.5 type-caption text-content-subtle" }, [
               m("span", {
-                class: `inline-block size-2 shrink-0 rounded-full ${isWorking ? "bg-primary-surface" : "bg-content-faint"}`,
+                class: `inline-block size-2 shrink-0 rounded-full ${isWorking ? "bg-surface-primary-bold" : "bg-content-subtlest"}`,
               }),
               m("span", { "data-tray-card-status": "" }, isWorking ? "Working" : "Idle"),
             ]),

@@ -20,7 +20,7 @@ export interface TrayAvatarAttrs {
   readonly isFaded: boolean;
 }
 
-const ENVELOPE_GLYPH_SIZE = 14;
+const ENVELOPE_GLYPH_SIZE = 16;
 const SILHOUETTE_GLYPH_SIZE = 20;
 const BASE_CLASS = "tray-avatar flex shrink-0 items-center justify-center overflow-hidden select-none ";
 /** A monogram, in place of a picture: caption at medium. */
@@ -39,7 +39,7 @@ export const TrayAvatar: m.ClosureComponent<TrayAvatarAttrs> = () => {
         return m(
           "span",
           {
-            class: `${base}rounded-full border border-dashed border-strong bg-surface-raised text-content-faint`,
+            class: `${base}rounded-full border border-dashed border-border-strong bg-surface-raised text-content-subtlest`,
             style,
             "data-tray-avatar": "invited",
           },
@@ -50,7 +50,7 @@ export const TrayAvatar: m.ClosureComponent<TrayAvatarAttrs> = () => {
         return m(
           "span",
           {
-            class: `${base}${MONOGRAM_CLASS}rounded-squircle bg-surface-sunken text-content-secondary`,
+            class: `${base}${MONOGRAM_CLASS}rounded-squircle bg-surface-sunken text-content-subtle`,
             style,
             "data-tray-avatar": "visiting-agent",
           },
@@ -61,7 +61,7 @@ export const TrayAvatar: m.ClosureComponent<TrayAvatarAttrs> = () => {
         return m(
           "span",
           {
-            class: `${base}rounded-full bg-surface-sunken text-content-secondary`,
+            class: `${base}rounded-full bg-surface-sunken text-content-subtle`,
             style,
             "data-tray-avatar": "owner",
           },
@@ -77,7 +77,7 @@ export const TrayAvatar: m.ClosureComponent<TrayAvatarAttrs> = () => {
         {
           class:
             `${base}${MONOGRAM_CLASS}rounded-full bg-surface-raised ` +
-            (hasPicture ? "text-content-secondary" : "text-primary-content"),
+            (hasPicture ? "text-content-subtle" : "text-content-on-primary"),
           style,
           "data-tray-avatar": "person",
         },

@@ -14,14 +14,13 @@ export interface BadgeOptions {
   extra?: string;
 }
 
-const BADGE_BASE =
-  "badge inline-flex h-4.5 items-center gap-1 rounded-sm px-1.5 type-caption leading-tight whitespace-nowrap";
+const BADGE_BASE = "badge inline-flex h-4.5 items-center gap-1 rounded-sm px-1.5 type-caption-tight whitespace-nowrap";
 
 const BADGE_TONES: Record<BadgeTone, string> = {
-  neutral: "bg-neutral-subtle-surface text-neutral-subtle-content",
-  success: "bg-success-subtle-surface text-success-subtle-content",
-  warning: "bg-warning-subtle-surface text-warning-subtle-content",
-  danger: "bg-danger-subtle-surface text-danger-subtle-content",
+  neutral: "bg-surface-neutral text-content-on-neutral",
+  success: "bg-surface-success text-content-on-success",
+  warning: "bg-surface-warning text-content-on-warning",
+  danger: "bg-surface-danger text-content-on-danger",
 };
 
 export function badgeClass(tone: BadgeTone, options: BadgeOptions = {}): string {

@@ -9,7 +9,7 @@ import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverToolt
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { OPEN_SHARE_SETTINGS, sendToEmbedder } from "@imbue/workspace-ui/src/embed";
 
-const PLUS_GLYPH_SIZE = 14;
+const PLUS_GLYPH_SIZE = 16;
 
 export function openWorkspaceShareSettings(): void {
   sendToEmbedder(OPEN_SHARE_SETTINGS, {});
@@ -24,8 +24,8 @@ export const ShareButton: m.Component = {
         "data-tray-share": "",
         class:
           "tray-share flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-dashed " +
-          "in-data-touch:size-touch " +
-          "border-strong bg-transparent p-0 text-content-secondary hover:bg-neutral-hover hover:text-content " +
+          "in-data-touch:size-control-touch " +
+          "border-border-strong bg-transparent p-0 text-content-subtle hover:bg-neutral-hover hover:text-content " +
           "active:bg-neutral-pressed focus-ring-gap",
 
         "aria-label": "Share this workspace",

@@ -32,7 +32,7 @@ function definedTokens(namespace: string): Set<string> {
 }
 
 /** The namespaces each utility prefix reads, besides the shared `--color-*`: the edges have names of their own
- *  (`border-default`, `outline-selected`). */
+ *  (`border-border`, `outline-border-focused`). */
 const EDGE_NAMESPACES: Readonly<Record<string, string>> = {
   border: "border-color",
   divide: "divide-color",

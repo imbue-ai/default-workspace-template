@@ -21,6 +21,15 @@ export const RECIPE = {
   lean: 12,
   wallpaperTurn: 50, wallpaperChroma: 0.11,   // the desktop's own colour (scenery, a theme hook)
   keyL: 0.532,
+  // A grey primary (chroma under this) has no hue to turn from: the neutral and wallpaper are grey, the statuses
+  // don't lean, and the accent is a fixed calm blue (244°), clear of every status colour.
+  greyBelow: 0.02, greyAccentHue: 244,
+  // When the accent would read as a warning (an amber or orange hue), it and warning swap hues: warning takes the
+  // orange, the accent takes warning's hue.
+  flipWarmAccent: true, warmAccentFrom: 35, warmAccentTo: 100,
+  // Otherwise the accent turns just far enough to keep this far from warning and danger; warning keeps this far
+  // from danger.
+  accentStatusGap: 30, warningDangerGap: 25,
 };
 
 // ---- OKLCH (Björn Ottosson's matrices) ---------------------------------------------------------------------
@@ -114,36 +123,66 @@ export function readablePrimary(hex) {
 /** The six keys for a primary. Each is { hex, L, C, h }; `C` is what CSS multiplies the steps by. */
 export function keysFor(primary, r = RECIPE) {
   const at = (h, C) => fit({ L: r.keyL, C, h });
-  const accentH = turn(primary.h, r.accentTurn);
-  let successH = lean(r.successHue, primary.h, r.lean);
+  const isGrey = r.greyBelow > 0 && primary.C < r.greyBelow;
+  const leanTo = (h) => (isGrey ? h : lean(h, primary.h, r.lean));
+  let accentH = isGrey ? r.greyAccentHue : turn(primary.h, r.accentTurn);
+  let warningH = leanTo(r.warningHue);
+  const dangerH = leanTo(r.dangerHue);
+  const isWarm = (h) => h >= r.warmAccentFrom && h <= r.warmAccentTo;
+  // The flip: the accent reads as a warning (amber, orange) and warning has leaned toward green, so they swap.
+  const flipped = r.flipWarmAccent && isWarm(accentH) && warningH > r.warningHue;
+  if (flipped) [accentH, warningH] = [warningH, accentH];
+  // Warning stays clear of danger.
+  if (hueGap(warningH, dangerH) < r.warningDangerGap) {
+    const side = ((warningH - dangerH + 540) % 360) - 180 < 0 ? -1 : 1;
+    warningH = turn(dangerH, side * r.warningDangerGap);
+  }
+  // The accent stays clear of warning and danger, and out of the warm band (amber, orange): the smallest turn from
+  // where it landed that does.
+  const clear = (h) => !isWarm(h) && hueGap(h, warningH) >= r.accentStatusGap && hueGap(h, dangerH) >= r.accentStatusGap;
+  let nudged = false;
+  if (!isGrey && !clear(accentH)) {
+    for (let d = 5; d <= 180; d += 5) {
+      const [up, down] = [turn(accentH, d), turn(accentH, -d)];
+      if (clear(up)) { accentH = up; nudged = true; break; }
+      if (clear(down)) { accentH = down; nudged = true; break; }
+    }
+  }
+  let successH = leanTo(r.successHue);
   if (hueGap(successH, accentH) < r.successGap) {
     const side = ((successH - accentH + 540) % 360) - 180 < 0 ? -1 : 1;
     successH = turn(accentH, side * r.successGap);
   }
   const keys = {
-    neutral: fit({ L: r.neutralL, C: r.neutralChroma, h: turn(primary.h, r.neutralTurn) }),
+    neutral: fit({ L: r.neutralL, C: isGrey ? 0 : r.neutralChroma, h: turn(primary.h, r.neutralTurn) }),
     primary,
     accent: at(accentH, Math.max(primary.C, r.accentMinChroma)),
     success: at(successH, r.successChroma),
-    warning: at(lean(r.warningHue, primary.h, r.lean), r.warningChroma),
-    danger: at(lean(r.dangerHue, primary.h, r.lean), r.dangerChroma),
-    wallpaper: at(turn(primary.h, r.wallpaperTurn), r.wallpaperChroma),
+    warning: at(warningH, r.warningChroma),
+    danger: at(dangerH, r.dangerChroma),
+    wallpaper: isGrey ? fit({ L: r.keyL, C: 0, h: 0 }) : at(turn(primary.h, r.wallpaperTurn), r.wallpaperChroma),
   };
   // Warning asks for more chroma than its mid-lightness key can show, so its light steps are yellow, not beige;
   // the browser keeps the darker steps in gamut.
   keys.warning = { ...keys.warning, C: Math.max(keys.warning.C, r.warningChroma) };
+  Object.defineProperty(keys, "notes", { value: { isGrey, flipped, nudged }, enumerable: false });
   return keys;
+}
+
+/** Set the --color-key-* custom properties tokens.css reads, from a set of keys. */
+export function applyKeys(el, keys) {
+  for (const [name, k] of Object.entries(keys)) {
+    el.style.setProperty(`--color-key-${name}`, k.hex);
+    el.style.setProperty(`--color-key-${name}-c`, k.C.toFixed(4));
+    el.style.setProperty(`--color-key-${name}-h`, k.h.toFixed(2));
+  }
+  el.style.setProperty("--color-key-primary-l", keys.primary.L.toFixed(4));
 }
 
 /** Apply a picked colour to an element (usually :root): sets the --key-* custom properties tokens.css reads. */
 export function applyPrimary(el, hex) {
   const { primary, moved } = readablePrimary(hex);
   const keys = keysFor(primary);
-  for (const [name, k] of Object.entries(keys)) {
-    el.style.setProperty(`--key-${name}`, k.hex);
-    el.style.setProperty(`--key-${name}-c`, k.C.toFixed(4));
-    el.style.setProperty(`--key-${name}-h`, k.h.toFixed(2));
-  }
-  el.style.setProperty("--key-primary-l", primary.L.toFixed(4));
+  applyKeys(el, keys);
   return { keys, primary, moved };
 }

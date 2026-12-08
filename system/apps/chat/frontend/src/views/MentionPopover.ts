@@ -92,16 +92,16 @@ export function mentionPopover(attrs: MentionPopoverAttrs): m.Vnode | null {
         },
         [
           handle.kind === "chat"
-            ? m("span", { class: "flex w-4 shrink-0 justify-center text-content-faint" }, peopleGlyph(14))
+            ? m("span", { class: "flex w-4 shrink-0 justify-center text-content-subtlest" }, peopleGlyph(14))
             : null,
           m("span", { class: "min-w-0 flex-1 truncate" }, [
             m("span", { class: "font-medium" }, `@${handle.handle}`),
             handle.display_name !== handle.handle
-              ? m("span", { class: "ml-2 text-content-secondary" }, handle.display_name)
+              ? m("span", { class: "ml-2 text-content-subtle" }, handle.display_name)
               : null,
           ]),
           kindLabel(handle)
-            ? m("span", { class: "shrink-0 type-caption text-content-faint" }, kindLabel(handle))
+            ? m("span", { class: "shrink-0 type-caption text-content-subtlest" }, kindLabel(handle))
             : null,
         ],
       ),

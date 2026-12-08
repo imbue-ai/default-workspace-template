@@ -32,10 +32,10 @@ export interface RoutinePageAttrs {
 }
 
 const OUTCOME_CLASS: Record<Outcome, string> = {
-  SUCCEEDED: "text-success-surface",
-  FAILED: "text-danger-surface",
-  TIMED_OUT: "text-danger-surface",
-  INTERRUPTED: "text-warning-surface",
+  SUCCEEDED: "text-content-success",
+  FAILED: "text-content-danger",
+  TIMED_OUT: "text-content-danger",
+  INTERRUPTED: "text-content-warning",
 };
 
 /** One run as a row that is a link to its page, like a routine's row on the list (its chat is linked there). */
@@ -51,17 +51,13 @@ function runRow(run: RunRecord): m.Vnode {
     },
     [
       m("div", { class: "whitespace-nowrap text-content" }, run.when_text),
-      m(
-        "div",
-        { class: "whitespace-nowrap text-content-secondary" },
-        run.trigger === "MANUAL" ? "manual" : "automatic",
-      ),
+      m("div", { class: "whitespace-nowrap text-content-subtle" }, run.trigger === "MANUAL" ? "manual" : "automatic"),
       m("div", { class: `font-bold whitespace-nowrap ${outcomeClass}` }, run.outcome_text),
-      m("div", { class: "whitespace-nowrap text-content-secondary" }, run.duration_text),
-      m("div", { class: "min-w-0 text-content-secondary" }, [
+      m("div", { class: "whitespace-nowrap text-content-subtle" }, run.duration_text),
+      m("div", { class: "min-w-0 text-content-subtle" }, [
         run.summary,
         run.warnings.includes("RESTARTED_PREVIOUS_RUN")
-          ? m("span", { class: "ml-2 text-warning-surface" }, "The previous run was still going and was cut off.")
+          ? m("span", { class: "ml-2 text-content-warning" }, "The previous run was still going and was cut off.")
           : null,
       ]),
     ],
@@ -83,29 +79,29 @@ export const RoutinePage: m.Component<RoutinePageAttrs> = {
           m("h1", { class: "type-display text-content" }, row.title),
           healthPill(row),
         ]),
-        m("p", { class: "type-body text-content-secondary" }, row.what),
+        m("p", { class: "type-body text-content-subtle" }, row.what),
         row.health_detail === ""
           ? null
-          : m("p", { class: "type-caption text-content-secondary", "data-health-detail": "" }, row.health_detail),
+          : m("p", { class: "type-caption text-content-subtle", "data-health-detail": "" }, row.health_detail),
       ]),
       m("dl", { class: "grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 type-caption" }, [
-        m("dt", { class: "text-content-faint" }, "Schedule"),
+        m("dt", { class: "text-content-subtlest" }, "Schedule"),
         m("dd", { class: "text-content" }, [
           row.schedule_text,
           row.next_run_text === "" ? "" : ` (next: ${row.next_run_text})`,
           row.has_schedule_override
             ? m(
                 "div",
-                { class: "text-content-secondary", "data-schedule-override": "" },
+                { class: "text-content-subtle", "data-schedule-override": "" },
                 `You changed this. The app's own schedule: ${row.app_schedule_text}.`,
               )
             : null,
         ]),
-        m("dt", { class: "text-content-faint" }, "Last run"),
+        m("dt", { class: "text-content-subtlest" }, "Last run"),
         m("dd", { class: "text-content" }, row.last_run_text),
         m(
           "dt",
-          { class: "text-content-faint" },
+          { class: "text-content-subtlest" },
           isBroken ? "Problem" : row.kind === "SKILL" ? "Runs the skill" : "Runs",
         ),
         m(
@@ -113,15 +109,15 @@ export const RoutinePage: m.Component<RoutinePageAttrs> = {
           { class: "type-literal text-content" },
           isBroken ? row.error : row.kind === "SKILL" ? `/${row.skill}` : row.command.join(" "),
         ),
-        app === null ? null : m("dt", { class: "text-content-faint" }, "App"),
+        app === null ? null : m("dt", { class: "text-content-subtlest" }, "App"),
         app === null ? null : m("dd", { class: "text-content" }, app),
-        m("dt", { class: "text-content-faint" }, "Definition"),
+        m("dt", { class: "text-content-subtlest" }, "Definition"),
         m("dd", { class: "type-literal text-content" }, detail.definition_path),
       ]),
       row.is_schedule_only
         ? m(
             "p",
-            { class: "type-caption text-content-secondary", "data-app-owned": "" },
+            { class: "type-caption text-content-subtle", "data-app-owned": "" },
             `This routine is part of the app ${row.owning_app}. You can change its schedule and turn it on or ` +
               "off here; anything else about it, removing it included, is a change to the app.",
           )
@@ -171,7 +167,7 @@ export const RoutinePage: m.Component<RoutinePageAttrs> = {
               m(
                 "div",
                 {
-                  class: `hidden gap-x-4 px-3 pb-1 type-caption text-content-faint sm:grid ${RUN_COLUMNS}`,
+                  class: `hidden gap-x-4 px-3 pb-1 type-caption text-content-subtlest sm:grid ${RUN_COLUMNS}`,
                 },
                 ["When", "Started", "Result", "Took", "Summary"].map((heading) => m("div", heading)),
               ),

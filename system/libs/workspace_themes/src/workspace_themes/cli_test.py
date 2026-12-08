@@ -432,7 +432,7 @@ def test_lint_app_finds_literal_looks_in_a_tokens_mode_app(tmp_path: Path) -> No
         encoding="utf-8",
     )
     (source / "style.css").write_text(
-        ".x { font-family: Comic Sans; }\n.y { color: var(--primary-surface); }\n"
+        ".x { font-family: Comic Sans; }\n.y { color: var(--color-surface-primary-bold); }\n"
         ".z { font-family: var(--font-sans); }\nbutton { font-family: inherit; }\n"
         ".r { box-shadow: var(--shadow-raised); }\n.n { box-shadow: none; }\n"
         ".s { box-shadow: 0 1px 2px black; }\n* { box-shadow: 0 0 2px black; }\n"
@@ -466,10 +466,10 @@ def test_lint_app_lints_an_outside_mode_app_and_accepts_the_fallbacks_its_tokens
     assets = app / "assets"
     assets.mkdir()
     (assets / "app.css").write_text(
-        ".card { background: var(--surface-raised, #ffffff); color: var(--content, rgb(42, 37, 34)); }\n"
+        ".card { background: var(--color-surface-raised, #ffffff); color: var(--color-content, rgb(42, 37, 34)); }\n"
         ".lift { box-shadow: var(--shadow-raised, 0 1px 2px rgba(0, 0, 0, 0.2)); }\n"
-        "--accent: var(--primary-surface, #d26645);\n"
-        ".edge { border: 1px solid var(--border-default, #e1e6df); color: #123456; }\n"
+        "--accent: var(--color-surface-primary-bold, #d26645);\n"
+        ".edge { border: 1px solid var(--color-border, #e1e6df); color: #123456; }\n"
         "#add-form, #fade-in { display: flex; }\n",
         encoding="utf-8",
     )

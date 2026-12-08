@@ -81,24 +81,24 @@ export function domainOf(email: string | null): string | null {
 function statusDotClass(state: ReturnType<typeof presenceStateOf>): string {
   switch (state) {
     case "active":
-      return "bg-success-surface";
+      return "bg-surface-success-bold";
     case "idle":
-      return "bg-warning-surface";
+      return "bg-surface-warning-bold";
     case "offline":
-      return "bg-content-faint";
+      return "bg-content-subtlest";
     case "invited":
-      return "border border-dashed border-strong bg-transparent";
+      return "border border-dashed border-border-strong bg-transparent";
   }
 }
 
 /** The header's line of what they are looking at, or null when there is nothing to say. */
 function lookingAtLine(looking: LookingAt, isIdle: boolean): m.Vnode {
   return m("div", { class: "mt-2 flex flex-col gap-1", "data-tray-card-looking": looking.window.id }, [
-    m("div", { class: "type-caption text-content-faint" }, isIdle ? "Last seen in" : "Looking at"),
+    m("div", { class: "type-caption text-content-subtlest" }, isIdle ? "Last seen in" : "Looking at"),
     m("div", { class: "flex items-center gap-1.5" }, [
       m(
         "span",
-        { class: "flex size-icon-lg shrink-0 items-center [&>svg]:size-full" },
+        { class: "flex size-icon shrink-0 items-center [&>svg]:size-full" },
         m.trust(appGlyph(looking.app, LOOKING_AT_ICON_SIZE)),
       ),
       m(
@@ -122,7 +122,7 @@ function desktopMarks(
       ? m(
           "span",
           {
-            class: "flex shrink-0 items-center gap-1 type-caption text-content-faint",
+            class: "flex shrink-0 items-center gap-1 type-caption text-content-subtlest",
             "data-tray-card-there": desktop.id,
           },
           [
@@ -136,7 +136,7 @@ function desktopMarks(
         )
       : null,
     desktop.id === activeDesktopId
-      ? m("span", { class: "shrink-0 type-caption text-content-faint" }, "Viewing")
+      ? m("span", { class: "shrink-0 type-caption text-content-subtlest" }, "Viewing")
       : null,
   ];
 }
@@ -165,7 +165,7 @@ export function personCardRows(attrs: PersonCardAttrs): MenuRow[] {
           m(TrayAvatar, { entry, sizePx: CARD_PICTURE_SIZE_PX, isFaded: false }),
           m("div", { class: "flex min-w-0 flex-col gap-0.5" }, [
             m("div", { class: "truncate type-title text-content", "data-tray-card-name": "" }, name),
-            m("div", { class: "flex items-center gap-1.5 type-caption text-content-secondary" }, [
+            m("div", { class: "flex items-center gap-1.5 type-caption text-content-subtle" }, [
               m("span", { class: `inline-block size-2 shrink-0 rounded-full ${statusDotClass(state)}` }),
               m(
                 "span",
@@ -178,7 +178,7 @@ export function personCardRows(attrs: PersonCardAttrs): MenuRow[] {
             entry.is_admitted_by_domain
               ? m(
                   "div",
-                  { class: "type-caption text-content-faint", "data-tray-card-domain": "" },
+                  { class: "type-caption text-content-subtlest", "data-tray-card-domain": "" },
                   `Here through ${domainOf(entry.email) ?? "a domain grant"}`,
                 )
               : null,

@@ -20,15 +20,15 @@ export function mayCancelPendingUrl(control: ControlDocument, session: NekoSessi
 // solid button, the one that stands out on a dark surface; the dim's Cancel is the dark solid one, which still
 // holds over a bright picture. `screen-overlay*` classes are bare markers.
 const COVER_CLASS =
-  "screen-overlay absolute inset-0 flex flex-col items-center justify-center gap-4 bg-inverse-surface p-8 " +
-  "text-center text-inverse-content";
+  "screen-overlay absolute inset-0 flex flex-col items-center justify-center gap-4 bg-surface-inverse p-8 " +
+  "text-center text-content-inverse";
 const DIM_CLASS =
   "screen-overlay screen-overlay--dim pointer-events-none absolute inset-0 flex flex-col items-center justify-end " +
-  "gap-4 bg-scrim p-8 pb-10 text-center text-inverse-content";
+  "gap-4 bg-scrim p-8 pb-10 text-center text-content-inverse";
 const TITLE_CLASS = "screen-overlay__title type-heading";
-const DETAIL_CLASS = "screen-overlay__detail max-w-[576px] type-body text-inverse-content-secondary";
+const DETAIL_CLASS = "screen-overlay__detail max-w-[576px] type-body text-content-inverse-subtle";
 const DIM_TITLE_CLASS = `${TITLE_CLASS} drop-shadow-legible`;
-const DIM_DETAIL_CLASS = "screen-overlay__detail max-w-[576px] type-body text-inverse-content drop-shadow-legible";
+const DIM_DETAIL_CLASS = "screen-overlay__detail max-w-[576px] type-body text-content-inverse drop-shadow-legible";
 const MAIN_ACTION_CLASS = buttonClass("secondary", { extra: "pointer-events-auto" });
 const SIDE_ACTION_CLASS = buttonClass("inverse", { extra: "pointer-events-auto" });
 

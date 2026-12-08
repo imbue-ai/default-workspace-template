@@ -73,7 +73,7 @@ export function BackgroundTasksLine(): m.Component<BackgroundTasksLineAttrs> {
             type: "button",
             class:
               "background-tasks-line__summary flex w-full items-center gap-1.5 pr-1 text-left " +
-              "type-caption text-content-secondary hover:text-content active:text-content focus-ring-gap rounded-xs",
+              "type-caption text-content-subtle hover:text-content active:text-content focus-ring-gap rounded-sm",
             "aria-expanded": String(isExpanded),
             onclick: () => {
               isExpanded = !isExpanded;
@@ -83,7 +83,7 @@ export function BackgroundTasksLine(): m.Component<BackgroundTasksLineAttrs> {
             // The ring in an icon's box, so it sits on the stretch's line where a chip's icon does.
             m(
               "span",
-              { class: "flex size-icon-md flex-none items-center justify-center", ...railNodeAttrs("point") },
+              { class: "flex size-icon flex-none items-center justify-center", ...railNodeAttrs("point") },
               m("span", { class: "background-tasks-line__ring chat-rail-dot--dashed flex-none rounded-full" }),
             ),
             m("span", { class: "background-tasks-line__label truncate" }, waitSummary(tasks.length)),
@@ -91,12 +91,12 @@ export function BackgroundTasksLine(): m.Component<BackgroundTasksLineAttrs> {
               ? null
               : m(
                   "span",
-                  { class: "background-tasks-line__elapsed flex-none text-content-faint" },
+                  { class: "background-tasks-line__elapsed flex-none text-content-subtlest" },
                   `· ${oldestElapsed}`,
                 ),
             m(
               "span",
-              { class: `flex-none text-content-faint transition-transform ${isExpanded ? "rotate-180" : ""}` },
+              { class: `flex-none text-content-subtlest transition-transform ${isExpanded ? "rotate-180" : ""}` },
               m.trust(icon("chevron-down", { size: 12 })),
             ),
           ],
@@ -111,7 +111,7 @@ export function BackgroundTasksLine(): m.Component<BackgroundTasksLineAttrs> {
                   "li",
                   {
                     key: `${task.source}-${task.harness}-${task.id}`,
-                    class: "background-tasks-line__task flex items-center gap-2 type-caption text-content-secondary",
+                    class: "background-tasks-line__task flex items-center gap-2 type-caption text-content-subtle",
                   },
                   [
                     m(
@@ -123,7 +123,7 @@ export function BackgroundTasksLine(): m.Component<BackgroundTasksLineAttrs> {
                       ? null
                       : m(
                           "span",
-                          { class: "background-tasks-line__task-elapsed flex-none text-content-faint" },
+                          { class: "background-tasks-line__task-elapsed flex-none text-content-subtlest" },
                           elapsed,
                         ),
                   ],

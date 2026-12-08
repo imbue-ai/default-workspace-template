@@ -25,9 +25,9 @@ describe("ColorPreview", () => {
 
     expect(preview.pick("#1f3a6b")).toBe(true);
     const style = document.documentElement.style;
-    expect(KEY_PROPERTIES).toHaveLength(19);
+    expect(KEY_PROPERTIES).toHaveLength(22);
     for (const property of KEY_PROPERTIES) expect(style.getPropertyValue(property), property).not.toBe("");
-    expect(style.getPropertyValue("--key-primary")).toBe("#1f3a6b");
+    expect(style.getPropertyValue("--color-key-primary")).toBe("#1f3a6b");
     expect(preview.movedTo).toBeNull();
     expect(preview.revision).toBe(1);
 
@@ -42,7 +42,7 @@ describe("ColorPreview", () => {
     preview.pick("#4fa2c0");
     expect(preview.movedTo).toMatch(/^#[0-9a-f]{6}$/);
     expect(preview.movedTo).not.toBe("#4fa2c0");
-    expect(document.documentElement.style.getPropertyValue("--key-primary")).toBe(preview.movedTo);
+    expect(document.documentElement.style.getPropertyValue("--color-key-primary")).toBe(preview.movedTo);
   });
 });
 

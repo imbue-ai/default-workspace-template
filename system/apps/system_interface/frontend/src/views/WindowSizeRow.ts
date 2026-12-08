@@ -82,7 +82,7 @@ function zoneGrid(actions: WindowSizeActions, onPlaced: () => void): m.Vnode {
           "aria-label": zone.label,
           title: zone.label,
           class:
-            "flex size-control-sm cursor-pointer items-center justify-center rounded-md text-content-secondary " +
+            "flex size-control-sm cursor-pointer items-center justify-center rounded-md text-content-subtle " +
             "hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed focus-ring-inside",
           onclick: (event: MouseEvent) => {
             event.stopPropagation();
@@ -106,7 +106,7 @@ export function windowSizeRow(actions: WindowSizeActions, onPlaced: () => void):
       m("div", { class: "mx-1 flex flex-col gap-1" }, [
         // Indented by a menu row's own `px-2`, which is where every other label in a menu starts,
         // and within a couple of pixels of where the pictograms' outlines start inside their tiles.
-        m("span", { class: "px-2 type-label text-content-secondary" }, "Move and resize"),
+        m("span", { class: "px-2 type-label text-content-subtle" }, "Move and resize"),
         zoneGrid(actions, onPlaced),
       ]),
   };

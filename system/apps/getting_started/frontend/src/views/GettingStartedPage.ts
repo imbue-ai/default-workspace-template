@@ -44,7 +44,7 @@ const TEMPLATES_LOADING_MESSAGE = "Loading templates…";
 const TEMPLATES_FAILED_MESSAGE = "Failed to load templates.";
 
 const START_GLYPH_SIZE = 24;
-const FIELD_GLYPH_SIZE = 14;
+const FIELD_GLYPH_SIZE = 16;
 
 export interface GettingStartedPageAttrs {
   readonly catalog: TemplateCatalogState;
@@ -101,8 +101,8 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
             class:
               "type-caption mt-1 block " +
               (isDisabled
-                ? "text-content-secondary"
-                : "text-content-secondary transition-colors duration-gesture ease-out group-hover:text-content"),
+                ? "text-content-subtle"
+                : "text-content-subtle transition-colors duration-gesture ease-out group-hover:text-content"),
           },
           option.description,
         ),
@@ -238,7 +238,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
     return m("div", { class: "getting-started-search relative" }, [
       m(
         "span",
-        { class: "pointer-events-none absolute inset-y-0 left-3 flex items-center text-content-faint" },
+        { class: "pointer-events-none absolute inset-y-0 left-3 flex items-center text-content-subtlest" },
         m.trust(icon("search", { size: FIELD_GLYPH_SIZE })),
       ),
       m("input", {
@@ -285,7 +285,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
             ];
       return m(
         "main",
-        { class: "getting-started-page h-screen w-full overflow-y-auto bg-surface-page px-6 py-5 text-content" },
+        { class: "getting-started-page h-screen w-full overflow-y-auto bg-surface px-6 py-5 text-content" },
         m("div", { class: "@container mx-auto w-full max-w-4xl" }, body),
       );
     },

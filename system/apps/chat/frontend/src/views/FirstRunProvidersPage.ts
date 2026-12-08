@@ -70,12 +70,12 @@ const MARK_SIZE = 26;
 const ACCOUNT_ROW_CLASS = "flex items-center gap-1";
 /** The row's account: its mark and name, and what it is to the default. A button in a row that can become it. */
 const ACCOUNT_IDENTITY_CLASS = "flex min-w-0 flex-1 items-center gap-3 px-4 py-2";
-const ACCOUNT_TAG_CLASS = "ml-auto shrink-0 pl-3 type-caption text-content-secondary";
+const ACCOUNT_TAG_CLASS = "ml-auto shrink-0 pl-3 type-caption text-content-subtle";
 /** A lane tile: a card you press. */
 const TILE_CLASS = cardClass({ interactive: true, extra: "first-run-tile flex items-center gap-3.5 px-4 py-3" });
 const TILE_MARK_CLASS = "first-run-tile-mark inline-flex size-6.5 shrink-0 items-center justify-center";
 const NAME_CLASS = "type-title";
-const LINE_CLASS = "type-caption text-content-secondary";
+const LINE_CLASS = "type-caption text-content-subtle";
 /** The row that makes an account the default: a row's neutral fills, its focus ring inside. */
 const ACCOUNT_CHOICE_CLASS =
   "first-run-account-choice cursor-pointer rounded-lg text-left transition-colors duration-base ease-out " +
@@ -247,7 +247,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
                   accounts.map((account) => accountRow(account, defaultAccountId)),
                 ),
                 m("h2", { class: "mt-6 px-4 type-label" }, FIRST_RUN_ADD_ANOTHER_HEADING),
-                m("p", { class: "mt-1 px-4 type-body text-content-secondary" }, FIRST_RUN_ADD_ANOTHER_LINE),
+                m("p", { class: "mt-1 px-4 type-body text-content-subtle" }, FIRST_RUN_ADD_ANOTHER_LINE),
               ])
             : null,
           m(
@@ -257,7 +257,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
           ),
           failure === ""
             ? null
-            : m("p", { class: "mt-6 text-center type-body text-danger-surface", role: "alert" }, failure),
+            : m("p", { class: "mt-6 text-center type-body text-content-danger", role: "alert" }, failure),
           // Skip is for leaving with nothing connected; once something is, Next is the one way on.
           m("div", { class: `mt-12 flex items-center ${hasAccount ? "justify-end" : "justify-between"}` }, [
             hasAccount
