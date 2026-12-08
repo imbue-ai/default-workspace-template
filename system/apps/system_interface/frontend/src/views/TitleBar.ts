@@ -374,7 +374,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
           "data-focused": isFocused ? "true" : "false",
           class:
             "title-bar pointer-events-auto relative flex h-(--desk-title-bar-height) shrink-0 items-center border-b " +
-            "border-border pr-1 pl-1.5 touch-none select-none " +
+            "border-border px-(--desk-window-control-inset) touch-none select-none " +
             // The open hand says the bar is the handle. The controls carry their own cursor.
             "cursor-grab " +
             (isFocused ? "bg-(--desk-title-bar-surface) text-content" : "bg-surface-sunken text-content-subtle"),
