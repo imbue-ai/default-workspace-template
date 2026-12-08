@@ -197,64 +197,6 @@ def test_declaring_how_the_app_runs_makes_the_same_app_convertible(tmp_path: Pat
     assert check(tmp_path) == ()
 
 
-def test_a_supervisord_setting_no_manifest_declares_is_replaced_by_the_generated_one_and_noted(tmp_path: Path) -> None:
-    # An app turned off by hand, which the generated file runs like every other app.
-    package = _write_old_layout_app(tmp_path)
-    conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
-    conf.write_text(conf.read_text().replace("autostart=true", "autostart=false").replace("startretries=5\n", ""))
-
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
-
-    assert (outcome.is_converted, outcome.problems) == (True, ())
-    assert (
-        "system/supervisord.conf.d/notes.conf: 'autostart=false' is replaced by the generated 'autostart=true'"
-        in outcome.plan.notes
-    )
-    assert "autostart=true" in conf.read_text().splitlines()
-    assert check(tmp_path) == ()
-
-
-def test_an_environment_its_program_file_sets_converts_once_run_declares_it_beside_the_port(tmp_path: Path) -> None:
-    package = _write_old_layout_app(tmp_path)
-    conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
-    conf.write_text(
-        conf.read_text().replace(
-            "directory=", 'environment=NOTES_ACCOUNTS="me@example.com,work@example.com"\ndirectory=', 1
-        )
-    )
-    unconverted = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
-    manifest = tmp_path / "system" / "apps" / package / "app.toml"
-    manifest.write_text(
-        manifest.read_text()
-        + '\n[run]\nenv = {NOTES_ACCOUNTS = "me@example.com,work@example.com", NOTES_PORT = "{port:main}"}\n'
-    )
-
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
-
-    assert unconverted.is_converted is False
-    assert "NOTES_ACCOUNTS" in unconverted.problems[0]
-    assert (outcome.is_converted, outcome.problems) == (True, ())
-    assert 'environment=NOTES_ACCOUNTS="me@example.com,work@example.com",NOTES_PORT="8087"' in conf.read_text()
-    assert check(tmp_path) == ()
-
-
-def test_an_app_registered_by_name_before_it_had_a_manifest_converts_once_given_one(tmp_path: Path) -> None:
-    package = _write_old_layout_app(tmp_path)
-    conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
-    conf.write_text(
-        conf.read_text().replace(
-            f"--manifest system/apps/{package}/app.toml --url http://localhost:8087",
-            f"--url http://localhost:8087 --name notes --icon-file system/apps/{package}/icon.svg --program notes",
-        )
-    )
-
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
-
-    assert (outcome.is_converted, outcome.problems, outcome.plan.port) == (True, (), 8087)
-    assert f"--manifest system/apps/{package}/app.toml --url http://localhost:8087" in conf.read_text()
-    assert check(tmp_path) == ()
-
-
 def _write_old_layout_app_with_a_display_service(repo_root: Path, service_entry_point: str) -> str:
     """The old-layout app with a background program an agent gave a program file by hand, now declared as a
     service in its manifest."""

@@ -109,9 +109,7 @@ What it could not do outside the tree, such as reaching a supervisord that is no
 - The record keeps the port the app already runs on, and the program file is replaced by the generated one.
 
 A conversion either completes or changes nothing.
-An app whose existing program file runs something other than what its manifest generates (under a secret file the manifest does not declare, say, with a command of its own, or with an environment variable `[run] env` does not set) is left exactly as it was, and the result says where the two differ: declare how the app runs in `app.toml` (`[run]`, `[[services]]`, `[[secrets]]`) and convert it again.
-The comparison leaves out how the program registers the app, which the generated file does from the manifest (an app from before manifests registered by name and icon), and the main program's `<PACKAGE_UPPER>_PORT` when the old file did not set it.
-Every other supervisord setting is the generated file's: one the old file set differently (`autostart=false`, a `startretries` of its own) is replaced, and the result lists each under `notes`.
+An app whose existing program file is not what its manifest generates (it runs under a secret file the manifest does not declare, say, or with a command of its own) is left exactly as it was, and the result says where the two differ: declare how the app runs in `app.toml` (`[run]`, `[[services]]`, `[[secrets]]`) and convert it again.
 `--dry-run` prints what would happen.
 
 ## Installing an app from a repository
