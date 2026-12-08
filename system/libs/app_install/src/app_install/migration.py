@@ -62,8 +62,8 @@ _REGISTERED_URL_PATTERN: Final[re.Pattern[str]] = re.compile(r"--url\s+http://(?
 _COMMENT_PREFIXES: Final[tuple[str, ...]] = ("#", ";")
 _COMMAND_KEY: Final[str] = "command"
 _ENVIRONMENT_KEY: Final[str] = "environment"
-# A step of a program's command that registers the app, up to the ``&&`` that follows it.
-_REGISTRATION_STEP_PATTERN: Final[re.Pattern[str]] = re.compile(r"python3 system/scripts/forward_port\.py[^&\"]*")
+# A step of a program's command that registers the app, up to the separator that ends it.
+_REGISTRATION_STEP_PATTERN: Final[re.Pattern[str]] = re.compile(r"python3 system/scripts/forward_port\.py[^&;|\"\n]*")
 _REGISTRATION_MARK: Final[str] = "<registration> "
 # One ``NAME=value`` pair of a supervisord ``environment=`` line, whose quoted values may hold commas.
 _ENVIRONMENT_PAIR_PATTERN: Final[re.Pattern[str]] = re.compile(r"""([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^,]*)""")
