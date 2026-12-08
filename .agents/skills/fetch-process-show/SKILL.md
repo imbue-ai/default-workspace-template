@@ -125,9 +125,9 @@ What the sample, and so the first surface, must show:
 
 Then, for a result with a web view, go on by what you doubt about the data:
 
-- **No specific doubt.** Hand `sample.json` to `build-app`, whose sketch
-  renders it. Do not paste a sample into the chat, and do not ask the user to
-  confirm the data first.
+- **No specific doubt.** Start the pipeline worker (below), then hand
+  `sample.json` to `build-app`, whose sketch renders it. Do not paste a sample
+  into the chat, and do not ask the user to confirm the data first.
 - **A doubt about the content** (which records belong, how they are
   categorized) while the shape is right. The same, and give `build-app` the
   one question to ask beside the sketch. If the user accepts the sketch
