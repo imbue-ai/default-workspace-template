@@ -67,6 +67,14 @@ describe("connectEmbedderToStore", () => {
     expect(store.getOpensWorkspaceSettings()).toBe(false);
   });
 
+  it("keeps whether the chrome opens its Add connection, off until it says so", () => {
+    expect(store.getOpensConnections()).toBe(false);
+    embedderSays({ type: "minds:embedder-capabilities", canPopOut: false, opensConnections: true });
+    expect(store.getOpensConnections()).toBe(true);
+    embedderSays({ type: "minds:embedder-capabilities", canPopOut: false });
+    expect(store.getOpensConnections()).toBe(false);
+  });
+
   it("keeps whether the chrome draws coach marks on its own controls, off until it says so", () => {
     expect(store.getShowsCoachMarks()).toBe(false);
     embedderSays({ type: "minds:embedder-capabilities", canPopOut: false, showsCoachMarks: true });

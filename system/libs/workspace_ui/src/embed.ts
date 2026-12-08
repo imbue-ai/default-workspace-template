@@ -93,9 +93,10 @@ export const DETACHED_WINDOWS: "minds:detached-windows" =
   "DETACHED_WINDOWS" in embedContract ? embedContract.DETACHED_WINDOWS : "minds:detached-windows";
 // Embedder -> workspace: what the chrome can do, right after WORKSPACE_READY. Payload: { canPopOut,
 // opensExternalLinks?, opensCustomSchemeLinks?, opensLocalFiles?, immersive?, opensWorkspaceSettings?,
-// showsCoachMarks?, declinesProviderRelay? }: whether it takes OPEN_EXTERNAL, custom-scheme links there,
-// OPEN_LOCAL_FILES, IMMERSIVE_REQUEST, and OPEN_WORKSPACE_SETTINGS, whether it draws a coach mark an
-// OPEN_SHARE_SETTINGS asks for, and whether it relays no provider sign-in (contract v20), so that none is asked of it.
+// showsCoachMarks?, declinesProviderRelay?, opensConnections? }: whether it takes OPEN_EXTERNAL, custom-scheme links
+// there, OPEN_LOCAL_FILES, IMMERSIVE_REQUEST, and OPEN_WORKSPACE_SETTINGS, whether it draws a coach mark an
+// OPEN_SHARE_SETTINGS asks for, whether it relays no provider sign-in (contract v20), so that none is asked of it, and
+// whether it takes OPEN_CONNECTIONS (contract v21).
 export const EMBEDDER_CAPABILITIES: "minds:embedder-capabilities" =
   "EMBEDDER_CAPABILITIES" in embedContract ? embedContract.EMBEDDER_CAPABILITIES : "minds:embedder-capabilities";
 // Embedder -> workspace: return a pulled-out window to the desktop. Payload: { windowId, frame? }.
@@ -144,6 +145,11 @@ export const OPEN_LOCAL_FILES: "minds:open-local-files" =
 // an embedder that said ``opensWorkspaceSettings`` with EMBEDDER_CAPABILITIES.
 export const OPEN_WORKSPACE_SETTINGS: "minds:open-workspace-settings" =
   "OPEN_WORKSPACE_SETTINGS" in embedContract ? embedContract.OPEN_WORKSPACE_SETTINGS : "minds:open-workspace-settings";
+// Workspace -> embedder (contract v21): open the chrome's settings where the user connects the workspace to an account
+// of theirs (its Permissions pane, at Add connection). Payload: {}. Sent only to an embedder that said
+// ``opensConnections`` with EMBEDDER_CAPABILITIES.
+export const OPEN_CONNECTIONS: "minds:open-connections" =
+  "OPEN_CONNECTIONS" in embedContract ? embedContract.OPEN_CONNECTIONS : "minds:open-connections";
 
 // The immersive-mode pair (contract v12, the Screen integration spec section 5), probed the same way.
 // Workspace -> embedder: take the app window Fullscreen-API fullscreen with the keyboard locked for this window

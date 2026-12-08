@@ -206,9 +206,9 @@ export function hasWorkspaceCoordinate(host: string): boolean {
 /**
  * What the shell says about the frame it created: the client, the window, its desktop, the app
  * the window belongs to, the path the window is at, whether the Imbue Studio chrome around the
- * shell opens its settings for the files shared from the user's computer and its workspace settings and draws coach
- * marks on its own controls (desktop-interface contracts.md section 7), and whether the window is being viewed on
- * somebody else's desktop. The
+ * shell opens its settings for the files shared from the user's computer, its workspace settings and its Add
+ * connection, and draws coach marks on its own controls (desktop-interface contracts.md section 7), and whether the
+ * window is being viewed on somebody else's desktop. The
  * client id is required; a text field the shell does not send, a page reads as "", and a flag it
  * does not send, as false.
  */
@@ -220,6 +220,7 @@ export interface ShellHandshake {
   path: string;
   opensLocalFiles: boolean;
   opensWorkspaceSettings: boolean;
+  opensConnections: boolean;
   showsCoachMarks: boolean;
   /** Whether the chrome said it relays no provider sign-in, so a page that signs in opens the provider's page
    *  itself and asks for no relay. False under a chrome that relays, and under one that never said. */
@@ -310,6 +311,7 @@ function readHandshake(data: Record<string, unknown>): ShellHandshake | null {
     path,
     opensLocalFiles,
     opensWorkspaceSettings,
+    opensConnections,
     showsCoachMarks,
     declinesProviderRelay,
     isViewing,
@@ -323,6 +325,7 @@ function readHandshake(data: Record<string, unknown>): ShellHandshake | null {
     path: optionalString(path),
     opensLocalFiles: opensLocalFiles === true,
     opensWorkspaceSettings: opensWorkspaceSettings === true,
+    opensConnections: opensConnections === true,
     showsCoachMarks: showsCoachMarks === true,
     declinesProviderRelay: declinesProviderRelay === true,
     isViewing: isViewing === true,

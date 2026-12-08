@@ -99,6 +99,7 @@ describe("connectToShell", () => {
       path: "/?chat=agent-1",
       opensLocalFiles: false,
       opensWorkspaceSettings: false,
+      opensConnections: false,
       showsCoachMarks: false,
       declinesProviderRelay: false,
       isViewing: false,
@@ -130,6 +131,7 @@ describe("connectToShell", () => {
       path: "",
       opensLocalFiles: false,
       opensWorkspaceSettings: false,
+      opensConnections: false,
       showsCoachMarks: false,
       declinesProviderRelay: false,
       isViewing: false,
@@ -152,6 +154,15 @@ describe("connectToShell", () => {
     deliver({ ...HANDSHAKE, opensWorkspaceSettings: true }, parent);
     deliver({ ...HANDSHAKE, opensWorkspaceSettings: 1 }, parent);
     expect(onHandshake.mock.calls.map((call) => call[0].opensWorkspaceSettings)).toEqual([true, false]);
+  });
+
+  it("reads whether the embedder opens its Add connection, and anything but true as no", () => {
+    const parent = framed();
+    const onHandshake = vi.fn();
+    connection = connectToShell({ onHandshake });
+    deliver({ ...HANDSHAKE, opensConnections: true }, parent);
+    deliver({ ...HANDSHAKE, opensConnections: "true" }, parent);
+    expect(onHandshake.mock.calls.map((call) => call[0].opensConnections)).toEqual([true, false]);
   });
 
   it("reads whether the embedder draws coach marks on its own controls, and anything but true as no", () => {
