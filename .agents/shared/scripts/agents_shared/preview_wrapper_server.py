@@ -339,12 +339,24 @@ def build_wrapper_html(
     var isViewing = false;
     var isSent = false;
     var statusTimer = null;
+    // A passing message gives way to the last lasting one (the send's outcome), not to nothing.
+    var lastingText = null;
     function say(text, isLasting) {{
       if (statusLine === null) return;
       clearTimeout(statusTimer);
       statusLine.textContent = text;
       statusLine.hidden = false;
-      if (!isLasting) statusTimer = setTimeout(function () {{ statusLine.hidden = true; }}, 4000);
+      if (isLasting) {{
+        lastingText = text;
+        return;
+      }}
+      statusTimer = setTimeout(function () {{
+        if (lastingText === null) {{
+          statusLine.hidden = true;
+        }} else {{
+          statusLine.textContent = lastingText;
+        }}
+      }}, 4000);
     }}
     function settleButtons() {{
       if (buildButton === null || requestButton === null) return;

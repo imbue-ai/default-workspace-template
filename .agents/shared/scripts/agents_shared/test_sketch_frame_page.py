@@ -110,6 +110,30 @@ def test_a_send_the_chat_refused_says_to_answer_in_the_chat_and_can_be_retried(
         expect(page.locator("#build-it")).to_be_enabled()
 
 
+def test_a_passing_notice_gives_way_to_what_the_send_last_said(
+    module_browser: Browser, tmp_path: Path
+) -> None:
+    """A "Not built yet" notice after a refused send must not erase the instruction to answer in the chat."""
+    refusal = "Could not reach the chat (the chat is being handed off). Say it in the chat instead."
+    sender = RecordingChatSender(
+        result=preview_wrapper_server.ChatSendResult(
+            False, "the chat is being handed off"
+        )
+    )
+
+    with _sketch_frame(module_browser, tmp_path, sender) as page:
+        page.locator("#build-it").click()
+        expect(page.locator("#sketch-status")).to_have_text(refusal)
+
+        page.frame_locator("#preview-frame").locator("#archive").click()
+        expect(page.locator("#sketch-status")).to_have_text(
+            "Not built yet: this sketch only shows how the app will look."
+        )
+
+        expect(page.locator("#sketch-status")).to_have_text(refusal, timeout=10_000)
+        expect(page.locator("#sketch-status")).to_be_visible()
+
+
 def test_someone_viewing_the_desktop_cannot_answer_the_sketch(
     module_browser: Browser, tmp_path: Path
 ) -> None:
