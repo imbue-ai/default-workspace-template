@@ -40,7 +40,7 @@ than no entry, because the next person plans around it.
   (nothing is parked inside agy to retract), keeping the restart only as the hammer for a
   cancel that cannot be trusted to have landed.
 
-- **grok (mid-turn messages are held by the chat; not registered as a harness yet):** grok
+- **grok (mid-turn messages are held by the chat):** grok
   queues a message sent during a turn where only its screen shows it, and its Ctrl+C runs what
   is queued there at once. So a message sent while mngr reports a turn running is held in the
   agent's outbox (`harnesses/grok/outbox.py`, antigravity's queue with grok's journal) and
