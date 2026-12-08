@@ -235,13 +235,15 @@ def record_refusal(
     payload: Mapping[str, object], reason: str, context: DispatchContext
 ) -> None:
     """Append the refused call, by the session and call ids grok gave, to ``REFUSALS_FILE_NAME``."""
+    if context.state_dir is None:
+        return
     session_id = payload.get("session_id")
     tool_use_id = payload.get("tool_use_id")
-    if (
-        context.state_dir is None
-        or not isinstance(session_id, str)
-        or not isinstance(tool_use_id, str)
-    ):
+    if not isinstance(session_id, str) or not isinstance(tool_use_id, str):
+        note(
+            context.state_dir,
+            "a refused call with no session or call id; its refusal is not recorded",
+        )
         return
     line = json.dumps(
         {"session_id": session_id, "tool_use_id": tool_use_id, "reason": reason}
