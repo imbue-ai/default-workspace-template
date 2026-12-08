@@ -451,7 +451,19 @@ def make_handler(
         # browser directly from the inner service's own origin and never reaches this
         # server; a POST is only ever the sketch's "build it" answer.
         def do_POST(self) -> None:
-            length = int(self.headers.get("Content-Length") or 0)
+            raw_length = self.headers.get("Content-Length") or "0"
+            try:
+                length = int(raw_length)
+            except ValueError:
+                length = -1
+            if length < 0:
+                sys.stderr.write(
+                    f"build it: refused a POST whose Content-Length is {raw_length!r}\n"
+                )
+                self._send_json(
+                    400, {"detail": f"Content-Length {raw_length!r} is not a length."}
+                )
+                return
             if length:
                 self.rfile.read(length)
             if self.path != BUILD_IT_PATH or answers_chat_id is None:

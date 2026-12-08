@@ -14,6 +14,7 @@ service registration routes the live UI at a dead port.
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import os
@@ -26,6 +27,7 @@ import threading
 import time
 import tomllib
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1611,6 +1613,34 @@ def test_build_it_is_refused_from_any_page_but_the_sketchs_own(
         status, _body = _post_build_it(url, headers)
 
     assert status == 403
+    assert sender.sends == []
+
+
+@pytest.mark.parametrize("content_length", ["nope", "-1"])
+def test_build_it_with_an_unreadable_content_length_is_refused_and_sends_nothing(
+    tmp_path: Path, content_length: str
+) -> None:
+    sender = RecordingChatSender()
+
+    with running_wrapper(
+        tmp_path / "apps.toml", "inbox", chat_id="chat-a", send_to_chat=sender
+    ) as url:
+        connection = http.client.HTTPConnection(
+            "127.0.0.1", urllib.parse.urlsplit(url).port, timeout=10
+        )
+        try:
+            connection.putrequest("POST", "/api/build-it")
+            connection.putheader("Content-Length", content_length)
+            connection.putheader("Sec-Fetch-Site", "same-origin")
+            connection.endheaders()
+            response = connection.getresponse()
+            status = response.status
+            body = json.loads(response.read())
+        finally:
+            connection.close()
+
+    assert status == 400
+    assert content_length in body["detail"]
     assert sender.sends == []
 
 
