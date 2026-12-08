@@ -1380,8 +1380,8 @@ describe("the desktop's wallpaper", () => {
   });
 
   it("paints a chosen wallpaper over the default, so a reference whose file is gone shows the default", () => {
-    chooseWallpaper("arcs");
-    expect(backdropAreaStyle()).toContain('url("/wallpapers/bundled/arcs")');
+    chooseWallpaper("harbour");
+    expect(backdropAreaStyle()).toContain('url("/wallpapers/bundled/harbour")');
     expect(backdropAreaStyle()).toContain("var(--desk-default-wallpaper)");
   });
 });

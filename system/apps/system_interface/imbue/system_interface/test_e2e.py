@@ -63,6 +63,7 @@ from imbue.system_interface.shell.testing import write_registry
 from imbue.system_interface.shell.testing import write_rollback_point
 from imbue.system_interface.shell.testing import write_stub_update_self_script
 from imbue.system_interface.shell.tour import OFFER_TOUR_FILENAME
+from imbue.system_interface.shell.wallpapers import DEFAULT_WALLPAPER_FILES_DIRECTORY
 from imbue.system_interface.testing import build_test_state
 from imbue.system_interface.testing import is_e2e_browser_installed
 from imbue.system_interface.testing import is_server_answering
@@ -293,6 +294,7 @@ def _running_e2e_server(
                 shell_state_directory=state_dir,
                 repo_root=repo_root,
                 agent_events_path=agent_events_path,
+                wallpaper_files_directory=repo_root / DEFAULT_WALLPAPER_FILES_DIRECTORY,
             )
             app = create_application(state)
             # Started here, inside the stubs' contexts, so the shutdown below owns it whatever fails first.
@@ -873,7 +875,7 @@ def _second_client(
 def test_fresh_browser_lands_on_home_with_the_seeded_shortcut_and_registers_as_a_client(
     e2e_server: E2EServer, page: Page
 ) -> None:
-    """A fresh browser lands on the home desktop over the bundled wallpaper: the seeded shortcut sits in the first
+    """A fresh browser lands on the home desktop over the default wallpaper: the seeded shortcut sits in the first
     cell, nothing is open, the taskbar carries the launcher field and the overview button, and the shell soon
     knows the client with home as its active desktop."""
     _land(page, e2e_server)
@@ -2285,15 +2287,18 @@ def test_the_overview_reorders_the_viewers_desktops_and_the_backdrop_menu_change
     page.keyboard.press("Escape")
     expect(overview).to_have_count(0)
 
+    wallpaper_files = e2e_server.repo_root / DEFAULT_WALLPAPER_FILES_DIRECTORY
+    wallpaper_files.mkdir(parents=True, exist_ok=True)
+    (wallpaper_files / "harbour.png").write_bytes(b"png")
     page.locator(".shortcut-grid").click(button="right", position={"x": 400, "y": 300})
     page.locator('[data-menu-row="change-wallpaper"]').click()
     chooser = page.locator(f'[data-wallpaper-chooser="{created["id"]}"]')
     expect(chooser).to_be_visible(timeout=5000)
-    chooser.locator('[data-wallpaper="bundled:arcs"]').click()
+    chooser.locator('[data-wallpaper="file:harbour"]').click()
     chooser.locator(".wallpaper-chooser-save").click()
     expect(chooser).to_be_hidden(timeout=5000)
     wait_for(
-        lambda: _desktop(e2e_server.base_url, created["id"])["wallpaper"] == {"kind": "bundled", "name": "arcs"},
+        lambda: _desktop(e2e_server.base_url, created["id"])["wallpaper"] == {"kind": "file", "name": "harbour"},
         timeout=10.0,
         poll_interval=0.1,
         error_message="the wallpaper never landed",

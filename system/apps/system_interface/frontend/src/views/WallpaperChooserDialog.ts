@@ -73,6 +73,8 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
         "data-wallpaper": value === null ? "default" : `${value.kind}:${value.name}`,
         class:
           "flex h-14 w-20 shrink-0 cursor-pointer flex-col items-center justify-end overflow-hidden rounded-md border bg-cover bg-center " +
+          // The default tile shows the default itself: the theme's wallpaper on its backdrop.
+          (url === null ? "bg-(--desk-backdrop) bg-(image:--desk-default-wallpaper) " : "") +
           (isSelected ? "border-selected ring-2 ring-selected" : "border-default"),
         style: url === null ? "" : `background-image: url("${url}")`,
         "aria-pressed": isSelected ? "true" : "false",
