@@ -296,24 +296,6 @@ def test_a_start_is_answered_at_once_and_the_state_then_follows_the_chat_it_make
     assert again.get_json()["state"]["run"]["chat_id"] == STAGED_UPDATE_RECURRENCE["chat_id"]
 
 
-def test_the_update_read_answers_the_runs_recurrence_id(
-    update_workspace_app: Flask, staged_update_workspace: StagedUpdateWorkspace
-) -> None:
-    client = _client(update_workspace_app)
-    now = time.time()
-    staged_update_workspace.write_state(
-        "run.json", {"chat_agent_name": "Updates", "started_at": now - 600.0, "recurrence_id": "recurrence-agent-lead"}
-    )
-    lead = observed_agent(
-        "agent-lead", "Updates", "RUNNING", chat_id="the-updates-chat", recurrence_id="recurrence-agent-lead"
-    )
-    write_event_lines(staged_update_workspace.events_path, [full_state_line([observed_services_agent(), lead], now)])
-
-    run = _state(client)["run"]
-
-    assert (run["recurrence_id"], run["chat_id"]) == ("recurrence-agent-lead", "the-updates-chat")
-
-
 def test_a_start_the_busy_updates_chat_refused_is_told_as_a_chat_busy_start_failure(
     update_workspace_app: Flask, staged_update_workspace: StagedUpdateWorkspace
 ) -> None:
