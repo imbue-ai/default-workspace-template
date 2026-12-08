@@ -235,14 +235,14 @@ def test_a_call_a_workspace_guard_refused_says_so_with_the_reason_the_guard_reco
     }
 
 
-def test_a_refused_call_with_no_recorded_reason_says_only_that_a_guard_blocked_it() -> None:
+def test_a_call_grok_gave_no_result_for_and_no_guard_recorded_says_only_that_it_has_none() -> None:
     records = read_fixture_records("guard_refused_call")
 
     result = parse_records(records)[2]
 
-    assert (result["is_error"], result["output_chars"]) == (True, len("Blocked by a workspace guard."))
+    assert (result["is_error"], result["output_chars"]) == (True, len("Grok gave no result for this call."))
     detail = parse_event_detail(result, records[3], {})
-    assert detail is not None and detail["output"] == "Blocked by a workspace guard."
+    assert detail is not None and detail["output"] == "Grok gave no result for this call."
 
 
 def test_a_call_a_permission_rule_denied_says_a_workspace_rule_denied_it() -> None:

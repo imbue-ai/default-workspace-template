@@ -345,11 +345,13 @@ starts, until its result lands, and the text grok writes with the call, which
 comes as the tool ends, goes in above the call. Each subagent session is a
 conversation of its own behind its `Task` call's card. The calls a cancelled
 turn left without a result read "Interrupted.", a call a permission rule denied
-reads "Denied by a workspace rule.", and one a workspace guard refused reads
+reads "Denied by a workspace rule.", one a workspace guard refused reads
 "Blocked by a workspace guard" with the reason the guards recorded in
-`grok_policy_refusals.jsonl` in the agent's state dir. A failed turn reads as an
-error message carrying grok's details: its `rate_limit` (a usage limit) as a
-rate-limit error, and its `authentication_failed` as a sign-in error.
+`grok_policy_refusals.jsonl` in the agent's state dir, and any other call grok
+gave no result for reads "Grok gave no result for this call.". A failed turn
+reads as an error message carrying grok's details: its `rate_limit` (a usage
+limit) as a rate-limit error, and its `authentication_failed` as a sign-in
+error.
 
 Every `/events` read also carries `history_missing`: whether a segment read so
 far holds history that existed and is gone. For Claude that is a session the

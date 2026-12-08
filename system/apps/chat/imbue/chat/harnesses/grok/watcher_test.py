@@ -14,6 +14,7 @@ from imbue.chat.harnesses.grok.testing import observation_record
 from imbue.chat.harnesses.grok.testing import read_fixture_lines
 from imbue.chat.harnesses.grok.testing import step_record
 from imbue.chat.harnesses.grok.testing import tool_call
+from imbue.chat.harnesses.grok.transcript import guard_refusals_path
 from imbue.chat.harnesses.grok.watcher import GrokSessionWatcher
 from imbue.chat.harnesses.grok.watcher import GrokTranscriptLoader
 from imbue.chat.harnesses.session import SendOutcome
@@ -211,19 +212,28 @@ def test_a_refused_call_reads_the_reason_the_guards_recorded_in_the_agents_state
     assert result["output_chars"] == len(detail["output"])
 
 
-def test_a_refusal_file_with_no_line_for_the_call_leaves_it_blocked_with_no_reason(tmp_path: Path) -> None:
-    agent_info = build_agent_info(tmp_path / "state")
+def test_a_refusal_file_with_no_line_for_the_call_leaves_it_with_no_result_and_no_reason(tmp_path: Path) -> None:
+    loader = _loader_over(tmp_path, "guard_refused_call")
     append_guard_refusal_lines(
-        agent_info.agent_state_dir,
+        tmp_path / "state",
         [json.dumps({"session_id": "another-session", "tool_use_id": "call_stub_2", "reason": "not this call"})],
     )
-    append_transcript_lines(agent_info.agent_state_dir, read_fixture_lines("guard_refused_call"))
-    loader = GrokTranscriptLoader.build_loader(agent_info)
 
     result = loader.get_all_events()[2]
 
     detail = loader.get_event_detail(result["event_id"])
-    assert detail is not None and detail["output"] == "Blocked by a workspace guard."
+    assert detail is not None and detail["output"] == "Grok gave no result for this call."
+
+
+def test_a_refusal_file_that_cannot_be_read_leaves_the_transcript_read_as_it_is(tmp_path: Path) -> None:
+    loader = _loader_over(tmp_path, "guard_refused_call")
+    guard_refusals_path(tmp_path / "state").mkdir()
+
+    events = loader.get_all_events()
+
+    assert len(events) == 4
+    detail = loader.get_event_detail(events[2]["event_id"])
+    assert detail is not None and detail["output"] == "Grok gave no result for this call."
 
 
 def test_the_watcher_emits_what_lands_after_it_started_and_tells_a_subagents_events_apart(tmp_path: Path) -> None:
