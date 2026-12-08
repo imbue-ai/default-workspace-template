@@ -69,13 +69,14 @@ def _just_fetched(name: str) -> AgyModelListSnapshot:
     return captured.model_copy_update(to_update(captured.field_ref().fetched_at, datetime.now(timezone.utc)))
 
 
-def _signed_in_account(tmp_path: Path, name: str, snapshot: AgyModelListSnapshot) -> Path:
-    """An account folder holding agy's token and the last fetch of its models."""
+def _signed_in_account(tmp_path: Path, name: str, snapshot: AgyModelListSnapshot | None) -> Path:
+    """An account folder holding agy's token and, unless ``snapshot`` is None, the last fetch of its models."""
     account_dir = tmp_path / "accounts" / name
     token_path = AntigravityAccountBinding().account_credential_path(account_dir)
     token_path.parent.mkdir(parents=True)
     token_path.write_text("{}")
-    write_agy_model_list(account_dir, snapshot)
+    if snapshot is not None:
+        write_agy_model_list(account_dir, snapshot)
     return account_dir
 
 
@@ -275,3 +276,24 @@ def test_an_agent_coming_up_fetches_its_list_once_its_agy_home_exists(tmp_path: 
     assert model_lists.fetch.called.wait(timeout=10)
     _come_up(agent_info, session)
     assert len(model_lists.fetch.homes) == 1
+
+
+def test_a_rebind_onto_an_account_with_no_list_fetches_that_accounts_list(tmp_path: Path) -> None:
+    """The sweep's first fetch is the account's, not the agent's: an agent that already fetched for
+    one account fetches again when a rebind moves it onto an account no list was kept for."""
+    agent_info = _agent_info(tmp_path)
+    first_dir = _signed_in_account(tmp_path, "first", None)
+    second_dir = _signed_in_account(tmp_path, "second", None)
+    binding = AntigravityAccountBinding()
+    binding.rebind_agent(first_dir, agent_info.agent_state_dir)
+    model_lists = _ModelLists(ScriptedAgyFetch(load_captured_model_list("starter_plan")))
+    session = _session(agent_info, model_lists)
+    _come_up(agent_info, session)
+    assert model_lists.fetch.called.wait(timeout=4)
+    model_lists.fetch.called.clear()
+
+    binding.rebind_agent(second_dir, agent_info.agent_state_dir)
+    session.ensure_live()
+
+    assert model_lists.fetch.called.wait(timeout=4)
+    assert model_lists.fetch.homes == [first_dir, second_dir]

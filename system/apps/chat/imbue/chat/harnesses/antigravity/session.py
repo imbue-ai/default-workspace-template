@@ -39,10 +39,11 @@ class AntigravityHarnessSession(FileHarnessSession):
     """agy's file session, offering the models the agent's account lists."""
 
     _model_list_for_home: Callable[[Path], AgyModelList]
-    _is_first_fetch_requested: bool
+    # Keyed by account home, as the list is: a rebind keeps the session but changes the account.
+    _first_fetch_requested_homes: set[Path]
     # The unlisted models a fetch has already been started for, so a model that stays unlisted
     # (one Google withdrew while the session runs on) is not fetched for on every sweep.
-    _unlisted_model_ids_fetched_for: set[str]
+    _unlisted_models_fetched_for: set[tuple[Path, str]]
 
     @classmethod
     def build(
@@ -51,8 +52,8 @@ class AntigravityHarnessSession(FileHarnessSession):
         self = cls.__new__(cls)
         self._init_file_session(deps)
         self._model_list_for_home = model_list_for_home
-        self._is_first_fetch_requested = False
-        self._unlisted_model_ids_fetched_for = set()
+        self._first_fetch_requested_homes = set()
+        self._unlisted_models_fetched_for = set()
         return self
 
     def _model_list(self) -> AgyModelList:
@@ -70,17 +71,18 @@ class AntigravityHarnessSession(FileHarnessSession):
         """
         if not get_agent_agy_home(self._deps.state_dir).is_dir():
             return
-        model_list = self._model_list()
+        account_home = get_agent_account_home(self._deps.state_dir)
+        model_list = self._model_list_for_home(account_home)
         if not model_list.has_fetched():
-            if not self._is_first_fetch_requested:
-                self._is_first_fetch_requested = True
+            if account_home not in self._first_fetch_requested_homes:
+                self._first_fetch_requested_homes.add(account_home)
                 model_list.request_refresh()
             return
         identity = read_model_identity(self._deps.model_state_path)
-        if identity is None or identity.model_id in self._unlisted_model_ids_fetched_for:
+        if identity is None or (account_home, identity.model_id) in self._unlisted_models_fetched_for:
             return
         if match_option(identity, model_list.options()) is None:
-            self._unlisted_model_ids_fetched_for.add(identity.model_id)
+            self._unlisted_models_fetched_for.add((account_home, identity.model_id))
             model_list.request_refresh()
 
     def send(self, text: str, message_id: str, is_resent_when_unsure: bool = True) -> SendOutcome:
