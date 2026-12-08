@@ -99,6 +99,7 @@ from imbue.chat.harnesses.session_watcher import TranscriptLoader
 from imbue.chat.harnesses.startup_readiness import StartupReadyMarker
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.mngr_grok.resources.grok_hook import SESSION_STARTED_FILENAME as GROK_SESSION_STARTED_FILENAME
 
 
 class PopupTrigger(StrEnum):
@@ -631,7 +632,7 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         tracker_class=GrokActivityTracker,
         process_started_marker_filename=GrokActivityTracker.marker_filename,
         # mngr's grok launch deletes the marker and grok's SessionStart hook writes it.
-        startup_ready_marker=StartupReadyMarker(filename="grok_session_started", is_deleted_at_launch=True),
+        startup_ready_marker=StartupReadyMarker(filename=GROK_SESSION_STARTED_FILENAME, is_deleted_at_launch=True),
         binding_class=GrokAccountBinding,
         resolver_class=PlaceholderModelResolver,
         catalog_factory=lambda: GROK_CATALOG,
