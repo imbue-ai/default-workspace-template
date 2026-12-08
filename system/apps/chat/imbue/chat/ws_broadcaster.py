@@ -32,6 +32,7 @@ def provisional_chat_created_message(provisional: ProvisionalChatAsShown) -> dic
         "type": "provisional_chat_created",
         **provisional.chat.model_dump(mode="json", exclude={"held_sends"}),
         "held_sends": [held.model_dump(mode="json") for held in provisional.held_sends],
+        "is_first_run": provisional.is_first_run,
     }
 
 
