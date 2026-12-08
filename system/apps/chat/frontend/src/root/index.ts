@@ -509,7 +509,7 @@ const ChatRoot: m.Component = {
     return m(
       "div",
       {
-        class: ["chat-root relative flex h-screen w-screen overflow-hidden bg-page", isCompact ? "flex-col" : ""].join(
+        class: ["chat-root relative flex h-svh w-screen overflow-hidden bg-page", isCompact ? "flex-col" : ""].join(
           " ",
         ),
         "data-compact": isCompact ? "true" : "false",

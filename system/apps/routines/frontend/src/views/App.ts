@@ -300,7 +300,7 @@ export const App: m.Component<AppAttrs> = {
     }
     return [
       // The shared base style pins the body to the window with its overflow hidden, so the page scrolls here.
-      m("main", { class: "h-screen overflow-y-auto", "data-scroller": "" }, body),
+      m("main", { class: "h-svh overflow-y-auto", "data-scroller": "" }, body),
       model.scheduleForm === null
         ? null
         : m(ScheduleDialog, {
