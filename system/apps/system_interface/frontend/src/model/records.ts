@@ -36,7 +36,7 @@ export type PinStyle = "plain" | "avatar";
 export type EntryMode = "bar" | "floating";
 
 /** How the shell draws the frame around an app's windows: the standard title bar, or the minimal one of a small
- *  panel (the title at the left, minimize and close, and no way to maximize, snap, or go fullscreen). */
+ *  panel. */
 export type WindowChrome = "standard" | "minimal";
 
 /** A window's rectangle in fractions of the backdrop, wholly inside the unit square. */
