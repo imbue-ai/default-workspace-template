@@ -60,6 +60,9 @@ from app_manifest.records import write_record
 
 _REGISTERED_URL_PATTERN: Final[re.Pattern[str]] = re.compile(r"--url\s+http://(?:localhost|127\.0\.0\.1):(\d+)")
 _COMMENT_PREFIXES: Final[tuple[str, ...]] = ("#", ";")
+# Lines of an old program file whose loss changes what runs, so replacing the file never drops one: the app's
+# manifest has to say it first.
+_NEVER_DROPPED_PREFIXES: Final[tuple[str, ...]] = ("[program:", "environment=")
 
 
 class _UndoKind(UpperCaseStrEnum):
@@ -246,7 +249,13 @@ def plan_migration(
             "app with a record, so take each number out and convert it again"
         )
     for difference in _program_file_differences(repo_root, record, manifest):
-        if is_program_file_replaced:
+        kept_lines = [line for line in difference.dropped_lines if line.startswith(_NEVER_DROPPED_PREFIXES)]
+        if is_program_file_replaced and kept_lines:
+            problems.append(
+                f"{difference.path} has lines the generated file would drop and replacing it never does: "
+                f"{kept_lines}; declare what they run in app.toml ([run] env, [[services]]) and convert it again"
+            )
+        elif is_program_file_replaced:
             notes.append(
                 f"{difference.path} is replaced by the generated file, which drops: {list(difference.dropped_lines)}"
             )
@@ -374,7 +383,7 @@ def migrate_app(
     package: str,
     is_bound: Callable[[int], bool],
     is_dry_run: bool,
-    is_program_file_replaced: bool = False,
+    is_program_file_replaced: bool,
 ) -> MigrateOutcome:
     """Convert the app at ``system/apps/<package>`` into a user app, or leave it exactly as it was.
 

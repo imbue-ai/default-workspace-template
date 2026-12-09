@@ -45,7 +45,9 @@ def test_a_port_held_by_a_program_a_registry_row_or_a_record_is_skipped(
         "system/supervisord.conf.d/digest.conf",
         '[program:digest]\ncommand=bash -c "forward_port.py --manifest x --url http://localhost:8080 && exec digest"\n',
     )
-    write_workspace_file(tmp_path, "data/.state/apps.toml", '[[apps]]\nname = "notes"\nurl = "http://127.0.0.1:8081"\n')
+    write_workspace_file(
+        tmp_path, "data/.state/apps.toml", '[[apps]]\nname = "notes"\nurl = "http://127.0.0.1:8081"\n'
+    )
     records = (_record("inbox", 8082),)
 
     assert ports_in_use(tmp_path, records) >= {8080, 8081, 8082}
@@ -76,9 +78,7 @@ def test_a_manifest_that_cannot_be_read_fixes_no_port(tmp_path: Path) -> None:
 
 
 def test_every_port_a_record_holds_is_in_use(tmp_path: Path) -> None:
-    records = (
-        AppRecord(name="notes", package="notes", port=8080, ports={"stream": 8081}, origin=AppOrigin.LOCAL),
-    )
+    records = (AppRecord(name="notes", package="notes", port=8080, ports={"stream": 8081}, origin=AppOrigin.LOCAL),)
 
     assert ports_in_use(tmp_path, records) == {8080, 8081}
     assert allocate_port(tmp_path, records, None, never_bound) == 8082
@@ -135,7 +135,9 @@ def test_a_registry_that_does_not_parse_names_no_port(tmp_path: Path, monkeypatc
 
 
 @pytest.mark.parametrize("requested_port", [-1, 0, 65536, 70000])
-def test_a_requested_number_that_is_no_port_is_refused_before_it_is_probed(tmp_path: Path, requested_port: int) -> None:
+def test_a_requested_number_that_is_no_port_is_refused_before_it_is_probed(
+    tmp_path: Path, requested_port: int
+) -> None:
     probed: list[int] = []
 
     with pytest.raises(PortUnavailableError, match="is not a port"):

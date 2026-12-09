@@ -51,6 +51,7 @@ from app_install.updating import data_snapshots_path
 from app_install.updating import discard_pending_update
 from app_install.updating import pending_update_paths
 from app_manifest.errors import AppManifestError
+from app_manifest.errors import RecordLoadError
 from app_manifest.manifest import AppManifest
 from app_manifest.manifest import ManifestReadMode
 from app_manifest.manifest import check_declares_no_record_tables
@@ -63,7 +64,7 @@ from app_manifest.records import load_all_records
 from app_manifest.records import load_record
 from app_manifest.records import record_path
 from app_manifest.records import write_record
-from app_manifest.scope import describe_record_reference_problem
+from app_manifest.scope import resolve_loaded_manifest
 from github_sync.app_sync import pushed_state_path
 from share_grants.grants import GrantsError
 from share_grants.grants import load_grants
@@ -320,9 +321,7 @@ def regenerate(repo_root: Path, name: str | None, is_bound: Callable[[int], bool
     derived_by_record: list[tuple[AppRecord, DerivedFiles]] = []
     for record_name in sorted(record_by_name):
         deduplicated_record = record_by_name[record_name]
-        is_regenerated = (
-            name is None or record_name == name or deduplicated_record != recorded_by_name[record_name]
-        )
+        is_regenerated = name is None or record_name == name or deduplicated_record != recorded_by_name[record_name]
         if not is_regenerated:
             continue
         manifest = load_app_manifest(repo_root, deduplicated_record.package, deduplicated_record.origin)
@@ -359,9 +358,9 @@ def check(repo_root: Path) -> tuple[str, ...]:
     A derived file that differs from what the generator writes, an app whose manifest cannot be read, a port
     recorded twice or recorded although something without a record holds it (an app that fixes it in its
     manifest, a program file that is no recorded app's and registers it), an app whose recorded ports are not
-    the ones its manifest declares, an app that collides with something else in the workspace, and a reference
-    a record lists that breaks a rule a reference is held to (a path that no longer exists, say) are each a
-    problem.
+    the ones its manifest declares, an app that collides with something else in the workspace, and a record the manifest library cannot load
+    (one listing a reference that breaks a rule a reference is held to, a path that no longer exists, say) are
+    each a problem.
     """
     problems: list[str] = []
     records = load_all_records(repo_root)
@@ -385,14 +384,10 @@ def check(repo_root: Path) -> tuple[str, ...]:
             f"{record.name}: {problem}"
             for problem in find_collisions(repo_root, record.package, manifest, frozenset())
         )
-        problems.extend(
-            f"{record.name}: {problem}"
-            for problem in (
-                describe_record_reference_problem(repo_root, record.package, reference)
-                for reference in record.references
-            )
-            if problem is not None
-        )
+        try:
+            resolve_loaded_manifest(repo_root, manifest_path(repo_root, record.package), manifest)
+        except RecordLoadError as e:
+            problems.append(f"{record.name}: {e}")
         declared_ports = sorted(declared.name for declared in manifest.ports)
         if sorted(record.ports) != declared_ports:
             problems.append(

@@ -99,9 +99,18 @@ def _installed_app_packages(repo_root: Path) -> frozenset[str]:
 _UNNAMED_BUILT_IN_APPS = (*_MANIFEST_ONLY_BUILT_IN_APPS, "datalib")
 
 
+_PROGRAM_APP_DIRECTORY_PATTERN = re.compile(r"system/apps/([A-Za-z0-9_.-]+)/")
+
+
 def _apps_without_a_record(repo_root: Path) -> list[str]:
-    """The directories under system/apps of the apps the workspace built that have no record: each holding a
-    manifest or a Python project that is no built-in app, which every app the workspace builds or installs has."""
+    """The directories under system/apps of the apps the workspace built that have no record: each one no
+    built-in app that holds a manifest or a Python project, which every app the workspace builds or installs
+    has, or that a supervisord program runs from, as an app built before either did."""
+    run_by_a_program = {
+        match.group(1)
+        for line in user_packages.program_commands(repo_root)
+        for match in _PROGRAM_APP_DIRECTORY_PATTERN.finditer(line.command)
+    }
     built_in = [
         *user_packages.built_in_members(repo_root),
         *user_packages.built_in_standalone_projects(repo_root),
@@ -116,6 +125,7 @@ def _apps_without_a_record(repo_root: Path) -> list[str]:
         and (
             (directory / MANIFEST_FILENAME).is_file()
             or (directory / "pyproject.toml").is_file()
+            or directory.name in run_by_a_program
         )
         and directory.name not in recorded
         and not any(
@@ -403,7 +413,7 @@ def test_every_app_the_workspace_built_has_a_record() -> None:
     )
 
 
-def test_an_app_with_a_manifest_or_a_project_and_no_record_is_found(
+def test_an_app_with_a_manifest_a_project_or_a_program_and_no_record_is_found(
     tmp_path: Path,
 ) -> None:
     (tmp_path / "pyproject.toml").write_text(
@@ -415,10 +425,18 @@ def test_an_app_with_a_manifest_or_a_project_and_no_record_is_found(
     ledger = tmp_path / "system" / "apps" / "ledger"
     ledger.mkdir()
     (ledger / "pyproject.toml").write_text('[project]\nname = "ledger"\n')
+    board = tmp_path / "system" / "apps" / "board"
+    board.mkdir()
+    (board / "server.js").write_text("")
+    dropins = tmp_path / "system" / "supervisord.conf.d"
+    dropins.mkdir(parents=True)
+    (dropins / "board.conf").write_text(
+        "[program:board]\ncommand=node system/apps/board/server.js\n"
+    )
     leftover = tmp_path / "system" / "apps" / "browser" / "src"
     leftover.mkdir(parents=True)
 
-    assert _apps_without_a_record(tmp_path) == ["journal", "ledger"]
+    assert _apps_without_a_record(tmp_path) == ["board", "journal", "ledger"]
 
 
 def test_a_tree_with_no_app_records_has_no_installed_app(tmp_path: Path) -> None:
@@ -480,7 +498,9 @@ def test_every_declared_wiring_program_has_a_supervisord_block() -> None:
             )
 
 
-def test_the_wiring_of_an_installed_app_is_not_held_to_this_tree(tmp_path: Path) -> None:
+def test_the_wiring_of_an_installed_app_is_not_held_to_this_tree(
+    tmp_path: Path,
+) -> None:
     wired = '[wiring]\nprograms = ["indexer-of-its-publisher"]\n'
     manifest_paths = {
         name: write_app_manifest(
@@ -830,7 +850,9 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     }
     # The composer's dictation (the workspace-voice-input spec in the mngr repository) is the one built-in that
     # listens, so the chat's frames alone are handed the microphone.
-    assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {"chat"}
+    assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {
+        "chat"
+    }
     # Where the minds Share tab lists each built-in: never for an internal one, under its System group for the
     # interfaces the workspace is built out of, and up front for the rest.
     assert {

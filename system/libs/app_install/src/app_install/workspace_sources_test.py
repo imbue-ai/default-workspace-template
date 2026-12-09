@@ -36,8 +36,8 @@ def test_a_requirement_with_a_source_per_marker_names_each_path_once(tmp_path: P
         tmp_path,
         "[tool.uv.sources]\n"
         "helper = [\n"
-        "  { path = \"../../libs/helper\", marker = \"sys_platform == 'linux'\" },\n"
-        "  { path = \"../../libs/helper\", marker = \"sys_platform == 'darwin'\" },\n"
+        '  { path = "../../libs/helper", marker = "sys_platform == \'linux\'" },\n'
+        '  { path = "../../libs/helper", marker = "sys_platform == \'darwin\'" },\n'
         "]\n",
     )
 
