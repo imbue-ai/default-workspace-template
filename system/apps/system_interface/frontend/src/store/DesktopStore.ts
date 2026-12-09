@@ -3761,10 +3761,12 @@ export class DesktopStore {
       return;
     }
     this.layoutLoadsRevision += 1;
+    const isUnsavedEditDropped = isLayoutDirty(this.state);
     this.dispatch({ type: "layout_loaded", desktopId, layout });
-    // The shell's frames replace the fitted ones (an agent's place, or a fit not yet saved when the stamp moved),
-    // and the pages will not say their heights again for that.
-    this.fitAgain(this.contentSizes.keys());
+    // A fit not yet saved went with the edits the shell's layout replaced, and the pages will not say their heights
+    // again for that. Only then: a layout another window of this client saved at another backdrop height would
+    // otherwise be fitted here and saved back, and that window would answer in kind.
+    if (isUnsavedEditDropped) this.fitAgain(this.contentSizes.keys());
     this.healSoloWindowOnFirstLoad();
   }
 

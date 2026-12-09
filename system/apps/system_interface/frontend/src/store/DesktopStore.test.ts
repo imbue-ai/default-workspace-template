@@ -2509,7 +2509,7 @@ describe("a window whose app fits it to its page's height", () => {
     const store = await storeWithFittedWindow();
     store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
     passFitInterval();
-    // The frame as something other than the fit left it, as a zone of the size menu sets it.
+    // The frame as something other than the fit left it: an agent's place, another of this client's windows.
     store.setWindowFrame("win-2", { x: 0.1, y: 0.3, width: 0.3, height: 0.5 });
 
     store.beginWindowMove("win-2", { x: 200, y: 250 });
@@ -2520,9 +2520,9 @@ describe("a window whose app fits it to its page's height", () => {
     expect(after.y + after.height).toBeCloseTo(0.8 * BACKDROP.height);
   });
 
-  /** The shell writes win-2 at ``frame`` into this client's layout, as an agent's ``place`` does, and announces
-   *  it; the store reads the layout anew. */
-  async function placeFromShell(frame: { x: number; y: number; width: number; height: number }): Promise<void> {
+  /** The shell writes win-2 at ``frame`` into this client's layout and announces it, as an agent's op or another
+   *  window of this client saving does; the store reads the layout anew. */
+  async function layoutFromShell(frame: { x: number; y: number; width: number; height: number }): Promise<void> {
     api.writeLayout("home", CLIENT, {
       updated_at: null,
       placements: [placementRecord("win-2", { frame }), placementRecord("win-1")],
@@ -2531,26 +2531,35 @@ describe("a window whose app fits it to its page's height", () => {
     await settle();
   }
 
-  it("fits its page's height again when the shell's layout moves under the window, its new bottom edge kept", async () => {
+  it("fits its page's height again when a layout read from the shell throws away a fit not yet saved", async () => {
     const store = await storeWithFittedWindow();
     store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
     passFitInterval();
+    expect(isLayoutDirty(store.getState())).toBe(true);
 
-    await placeFromShell({ x: 0.1, y: 0.2, width: 0.3, height: 0.6 });
+    // An agent's op moves the layout before the debounce saves the fit: the shell still has win-2 where it was.
+    await layoutFromShell({ x: 0.1, y: 0.5, width: 0.3, height: 0.4 });
 
     const after = fittedRect(store);
     expect(after.height).toBeCloseTo(250 + CHROME);
-    expect(after.y + after.height).toBeCloseTo(0.8 * BACKDROP.height);
+    expect(after.y + after.height).toBeCloseTo(0.9 * BACKDROP.height);
   });
 
-  it("keeps the shell's height for a window whose height a person set", async () => {
-    const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
+  it("takes the frame of a layout it had nothing unsaved under as it is, so this client's windows at other sizes do not refit each other's saves", async () => {
+    const store = await storeWithFittedWindow();
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    await store.flushPendingSave();
+    const saves = () => api.calls.filter((call) => call.startsWith("savePlacements"));
+    expect(saves()).toHaveLength(1);
 
-    await placeFromShell({ x: 0.1, y: 0.2, width: 0.3, height: 0.6 });
+    // Another window of this client, on a shorter backdrop, fitted the same page and saved.
+    await layoutFromShell({ x: 0.1, y: 0.45, width: 0.3, height: 0.45 });
     passFitInterval();
     store.fitDueWindows();
+    await vi.advanceTimersByTimeAsync(FIT_MIN_INTERVAL_MS * 5);
 
-    expect(fittedRect(store).height).toBeCloseTo(0.6 * BACKDROP.height);
+    expect(fittedRect(store).height).toBeCloseTo(0.45 * BACKDROP.height);
+    expect(saves()).toHaveLength(1);
   });
 
   it("fits nothing while the overview is up, and fits what was said under it once the desktop is drawn again", async () => {
