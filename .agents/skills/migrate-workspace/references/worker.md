@@ -16,6 +16,15 @@ says so. A path below that starts `references/` is under
 - **Every step is idempotent and checkpointed** under
   `data/.tasks/migrate-workspace/`, so an interrupted run resumes without
   re-scanning.
+- **The merge of your branch carries only what git tracks.** What git tracks
+  goes into your worktree and is committed on your branch. Everything git
+  ignores goes straight into this workspace's checkout,
+  `/home/user/workspace`, at the same path under it: the data tree, an app's
+  own ignored folders (a `data/` beside its code), each gitignored file and
+  each directory outside the checkout the user chose to bring, and the
+  scratch the lead reads after you are gone (`migrate_workspace.py` puts its
+  own under `/home/user/workspace/data/.tasks/migrate-workspace/`). Anything
+  of that kind left under your worktree is lost when the worktree is removed.
 - **`migrate_workspace.py`'s results are the raw material for your
   judgement**, not a substitute for it. Where it reports something ambiguous
   or incomplete, that is a real question: never treat an empty or partial
@@ -86,8 +95,7 @@ fills the placeholders in the commands below:
 | `branch_point` | `<branch_point>`: the commit this branch started from |
 
 `<home>` is the parent of the source's checkout (`/home/user` on a `current`
-source). `<data_root>` is `<repo_root>/data`. The brokered SSH key is at
-`/tmp/mind_key`.
+source). The brokered SSH key is at `/tmp/mind_key`.
 
 Read `data/.tasks/migrate-workspace/decisions.md` first: it holds the source
 workspace's name (`<old name>` below) and the user's answers to everything
@@ -103,22 +111,28 @@ old-to-new map for every path and name below.
 Everything under the source's data tree arrives at its new location,
 **including `data/.secrets/anthropic.env`**, so migrated integrations keep
 working by default. What stays behind is per-workspace identity and the old
-workspace's own run state, not user content. The script owns the list, so
-take the excludes from it:
+workspace's own run state, not user content. The script owns the list and
+makes the copy, into this workspace's checkout:
 
 ```bash
-rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
-    $(uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py \
-        data-excludes --layout <layout>) \
-    "<user>@<host>:<data_root>/" data/
+uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py copy-data \
+    --ssh-host <host> --ssh-port <port> --ssh-user <user> \
+    --repo-root <repo_root> --layout <layout>
 ```
+
+It keeps every file that is already here, and lists as `kept_here` the ones
+whose contents differ on the source. Decide each: most are this workspace's
+own state and stay as they are, and one that is the user's
+(`memories/MEMORY.md`, a setting they chose) is merged, or takes the old
+workspace's version. Say in your report which you changed.
 
 `references/data-left-behind.md` says what each excluded file is and why:
 look there before you report anything as missing.
 
-Then bring over, to the same paths here, each directory outside the checkout
-and each gitignored file that `decisions.md` says comes over. The chats that
-worked in those directories are recreated in them (Step 9).
+Then bring over each gitignored file that `decisions.md` says comes over, to
+the same path under `/home/user/workspace`, and each directory outside the
+checkout, to the same path it had. The chats that worked in those directories
+are recreated in them (Step 9).
 
 A regular ticket still in progress may be a lease one of the old workspace's
 flows held (`updating workspace`, an `editing service ...`, a harden pass's
@@ -166,10 +180,21 @@ starts it.
 Bring each app's directory over together with what it owned elsewhere in the
 old workspace, at the same paths: its program file under
 `system/supervisord.conf.d/`, the skills its `app.toml` names under
-`[[references]]`, and its routines. Once every app, service and library is
-in place, convert them with update-self's user-package migration, dry run
-first, seeding each lock from the source workspace's `uv.lock` (the versions
-they ran on):
+`[[references]]`, and its routines. Leave each project's `.venv` behind:
+
+```bash
+rsync -a --exclude=.venv -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
+    "<user>@<host>:<repo_root>/system/apps/<package>/" system/apps/<package>/
+```
+
+A project's `.venv` is a symlink to a directory outside the checkout, so it
+would arrive dangling, and `app-install verify` would then fail with "File
+exists". Write the pattern without a trailing slash: `.venv/` matches only a
+directory, and lets the symlink through.
+
+Once every app, service and library is in place, convert them with
+update-self's user-package migration, dry run first, seeding each lock from
+the source workspace's `uv.lock` (the versions they ran on):
 
 ```bash
 uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py \
@@ -280,9 +305,10 @@ the staging, the account binding, the codex rollouts, and why the primary is
 excluded.
 
 Stage the session files off the source as it says, then recreate every agent
-except the source's primary: dormant, under its old name, on its original
-harness and account, in its original folder, with its original creation
-label:
+except the source's primary: dormant, under its old name and title, on its
+original harness and account, in its original folder, with its original
+creation label and its chat records. A chat room comes back running, with its
+transcript:
 
 ```bash
 uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py recreate-agents \
@@ -317,7 +343,7 @@ suites, the isolated boots, customization survival and the review gates.
 Write their inputs first:
 
 ```bash
-CHECKS_DIR=data/.tasks/migrate-workspace/update-checks
+CHECKS_DIR=/home/user/workspace/data/.tasks/migrate-workspace/update-checks
 mkdir -p "$CHECKS_DIR"
 {
     echo "TARGET_REF=$(git describe --tags --abbrev=0 --match 'minds-v*' HEAD)"

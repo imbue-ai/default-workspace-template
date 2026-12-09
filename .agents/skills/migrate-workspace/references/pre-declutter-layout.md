@@ -67,8 +67,8 @@ it flags **ambiguous**.
 
 ### State and data
 
-The source's data tree is `<repo_root>/runtime`, not `<repo_root>/data`: that
-is the `<data_root>` the worker's data copy reads from.
+The source's data tree is `<repo_root>/runtime`, not `<repo_root>/data`:
+`copy-data` reads it from there when the layout is `pre-declutter`.
 
 | Old | New |
 |---|---|

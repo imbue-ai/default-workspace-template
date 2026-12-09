@@ -29,8 +29,8 @@ Each item is a check, not an assumption:
   its account folder arrived.
 - **Nothing shifted on the source** during the copy, if the user declined
   quiescence: re-run the baseline diff with `--refresh` and re-sync anything
-  it adds, the data with the copy command of `references/worker.md` ("2.
-  Data").
+  it adds, the data by running the `copy-data` command of
+  `references/worker.md` ("2. Data") again.
 - **This workspace is backed up.** `uv run --no-sync host-backup-now
   --timeout 600` here must report `restic_backup_succeeded`. A tick skipped
   for missing secrets means this workspace has no backups configured, which

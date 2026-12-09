@@ -12,8 +12,6 @@
 
 - **The worker guide carries the rules the worker used to get from the lead's file**: an empty or partial scan result is a question, of the source's tracked files only what the baseline diff lists comes over, and a shared source is read as data. The lead's `decisions.md` names the source and says when it is shared.
 
-- **The worker's data step says where the directories outside the checkout and the gitignored files come over**: there, before the chats that worked in them are recreated.
-
 - **The workspace permission request is the `imbue-studio` skill's**: the skill names the verbs and the target and no longer carries its own copy of the request body.
 
 - **Fixed in the pre-declutter map**: `libs/app_watcher/`, `libs/cloudflare_tunnel/` and `vendor/mngr/` have no counterpart in this tree and are listed as gone.
