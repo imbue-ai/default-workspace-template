@@ -978,6 +978,21 @@ _OPENING_PILL_ANIMATIONS_JS = """
 })
 """
 
+_OPENING_PILLS_HAVE_RISEN_JS = (
+    "() => document.querySelector('.opening-suggestions').getAnimations({ subtree: true }).length === 0"
+)
+
+# Plays the docked pills' entrance again and says, before any time passes, whether each pill can be seen and pressed.
+_OPENING_PILL_VISIBILITIES_AS_THE_RISE_STARTS_JS = """
+() => {
+  const group = document.querySelector('.opening-suggestions');
+  group.classList.remove('opening-suggestions--rising');
+  group.getBoundingClientRect();
+  group.classList.add('opening-suggestions--rising');
+  return [...group.querySelectorAll('.suggestion-pill')].map((pill) => getComputedStyle(pill).visibility);
+}
+"""
+
 
 @pytest.mark.timeout(120, func_only=False)
 def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_and_the_keys_walk_them(
@@ -1013,10 +1028,11 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
             ["opening-pill-rise", "0.56s", "0.22s"],
             ["opening-pill-rise", "0.45s", "0.22s"],
         ]
-        frame.wait_for_function(
-            "() => document.querySelector('.opening-suggestions').getAnimations({ subtree: true }).length === 0",
-            timeout=5000,
-        )
+        frame.wait_for_function(_OPENING_PILLS_HAVE_RISEN_JS, timeout=5000)
+        assert frame.evaluate(_OPENING_PILL_VISIBILITIES_AS_THE_RISE_STARTS_JS) == ["hidden"] * 3
+        frame.wait_for_function(_OPENING_PILLS_HAVE_RISEN_JS, timeout=5000)
+        for index in range(3):
+            expect(pills.nth(index)).to_be_visible()
         boxes = [_box(pills.nth(index)) for index in range(pills.count())]
         for upper, lower in zip(boxes, boxes[1:], strict=False):
             assert lower["top"] >= upper["bottom"], "each pill has a row of its own"
@@ -1068,21 +1084,26 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
         page.screenshot(path=str(tmp_path / "3-opening-picked.png"))
 
 
-# Installed in every frame before its scripts run. The shell's document records when the first run's cover leaves
-# it, and a chat page when its docked pills are first drawn, each into ``window.__firstRunExit``.
-_RECORD_COVER_LEAVING_AND_PILLS_DRAWN_SCRIPT = """
-(() => {
-  const seen = {};
-  window.__firstRunExit = seen;
-  let hadCover = false;
-  new MutationObserver(() => {
-    const hasCover = document.getElementById('first-run-cover') !== null;
-    if (hadCover && !hasCover && seen.coverLeftAt === undefined) seen.coverLeftAt = Date.now();
-    hadCover = hadCover || hasCover;
-    const hasPills = document.querySelector('.opening-suggestions .suggestion-pill') !== null;
-    if (hasPills && seen.pillsDrawnAt === undefined) seen.pillsDrawnAt = Date.now();
+# Run in the shell's document while the first run's cover is up: records when the cover leaves it.
+_RECORD_WHEN_THE_COVER_LEAVES_JS = """
+() => {
+  new MutationObserver((_records, observer) => {
+    if (document.getElementById('first-run-cover') !== null) return;
+    window.__coverLeftAt = Date.now();
+    observer.disconnect();
   }).observe(document, { childList: true, subtree: true });
-})();
+}
+"""
+
+# Run in a chat page before it draws its docked pills: records when it first does.
+_RECORD_WHEN_THE_OPENING_PILLS_ARE_DRAWN_JS = """
+() => {
+  new MutationObserver((_records, observer) => {
+    if (document.querySelector('.opening-suggestions .suggestion-pill') === null) return;
+    window.__openingPillsDrawnAt = Date.now();
+    observer.disconnect();
+  }).observe(document, { childList: true, subtree: true });
+}
 """
 
 # A stand-in for the Imbue Studio chrome: it frames the shell named in its query, answers the shell's readiness with
@@ -1136,6 +1157,8 @@ def _leave_the_provider_page_over_the_first_run_chat(
     textarea = chat.locator(".message-input-textbox")
     expect(textarea).not_to_have_attribute("placeholder", "Or something else...")
     expect(chat.locator(".opening-suggestions")).to_have_count(0)
+    shell.evaluate(_RECORD_WHEN_THE_COVER_LEAVES_JS)
+    chat.evaluate(_RECORD_WHEN_THE_OPENING_PILLS_ARE_DRAWN_JS)
 
     next_button.click()
 
@@ -1146,8 +1169,8 @@ def _leave_the_provider_page_over_the_first_run_chat(
     expect(chat.locator(".opening-suggestions")).to_have_class(re.compile("opening-suggestions--rising"))
     expect(textarea).to_have_attribute("placeholder", "Or something else...")
     expect(textarea).to_be_focused()
-    cover_left_at = shell.evaluate("() => window.__firstRunExit.coverLeftAt")
-    pills_drawn_at = chat.evaluate("() => window.__firstRunExit.pillsDrawnAt")
+    cover_left_at = shell.evaluate("() => window.__coverLeftAt")
+    pills_drawn_at = chat.evaluate("() => window.__openingPillsDrawnAt")
     assert pills_drawn_at >= cover_left_at - _HEARD_APART_MS, "the pills were drawn under the provider page"
     return cover_left_at
 
@@ -1160,7 +1183,6 @@ def test_the_first_run_chat_docks_its_suggestions_once_the_provider_page_over_it
     page is up, and docks them as the owner leaves the page and the shell takes it down."""
     release_create = tmp_path / "release-create"
     monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
-    page.add_init_script(_RECORD_COVER_LEAVING_AND_PILLS_DRAWN_SCRIPT)
     with running_workspace(tmp_path, is_chat_pinned=True) as server:
         manager = server.chat_state.agent_manager
         main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
@@ -1180,7 +1202,6 @@ def test_the_first_run_chats_suggestions_wait_out_a_chrome_washing_the_provider_
     once the page is down."""
     release_create = tmp_path / "release-create"
     monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
-    page.add_init_script(_RECORD_COVER_LEAVING_AND_PILLS_DRAWN_SCRIPT)
     with running_workspace(tmp_path, is_chat_pinned=True) as server, serve_app(_washing_chrome_app()) as chrome:
         manager = server.chat_state.agent_manager
         main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
