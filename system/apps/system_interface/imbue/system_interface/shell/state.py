@@ -404,11 +404,11 @@ class ShellState(MutableModel):
         return pinned_outcome.desktops
 
     def create_desktop(self, name: str, color: str | None, glyph: int | None, identity: RequestIdentity) -> Desktop:
-        """Register a desktop born with its seeded shortcuts and one pinned window per pinned app, owned by the
-        requester (the multiplayer spec, section 8.1: no owner for the workspace owner's), and tell everyone. With
-        no colour or glyph it gets the next free glyph and that glyph's colour, as a visitor's does. The other
-        desktops are reconciled with the same rows first, under the same lock, so a default shortcut the new desktop
-        is seeded with is offered on every desktop."""
+        """Register a desktop born with the shortcuts every desktop holds (seeded ones when it is the only one) and one
+        pinned window per pinned app, owned by the requester (the multiplayer spec, section 8.1: no owner for the
+        workspace owner's), and tell everyone. With no colour or glyph it gets the next free glyph and that glyph's
+        colour, as a visitor's does. The other desktops are reconciled with the same rows first, under the same lock,
+        so the shortcuts it is born with are current."""
         now = datetime.now(timezone.utc)
         with STATE_FILES_LOCK:
             is_registry_read = self.inventory.is_registry_read
@@ -423,7 +423,7 @@ class ShellState(MutableModel):
                 name,
                 color if color is not None else DESKTOP_GLYPH_COLORS[chosen_glyph],
                 chosen_glyph,
-                seed_desktop_shortcuts(rows),
+                desktops[0].shortcuts if desktops else seed_desktop_shortcuts(rows),
                 [pinned_window(app_pin, now) for app_pin in pinned_apps(rows)],
                 desktop_owner_of(identity),
                 rows,

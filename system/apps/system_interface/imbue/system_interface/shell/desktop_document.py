@@ -9,7 +9,6 @@ applies is written once here and once in TypeScript against the same constants a
 """
 
 import math
-from collections.abc import Mapping
 from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
 from datetime import datetime
@@ -634,47 +633,19 @@ def next_shortcut_cell(desktop: Desktop) -> GridCell:
 
 
 @pure
-def shared_shortcut_cells(desktops: Sequence[Desktop]) -> dict[ShortcutTarget, GridCell]:
-    """The one cell each shortcut target sits in on every desktop: its cell on the first desktop of ``desktops``
-    holding it, or, when an earlier target already took that cell, the nearest cell none has taken."""
-    cells: dict[ShortcutTarget, GridCell] = {}
-    taken: set[GridCell] = set()
-    for desktop in desktops:
-        for shortcut in desktop.shortcuts:
-            if shortcut.target in cells:
-                continue
-            cell = nearest_free_cell(shortcut.cell, taken, None)
-            cells[shortcut.target] = cell
-            taken.add(cell)
-    return cells
-
-
-@pure
-def _with_shortcut_cells(desktop: Desktop, cells: Mapping[ShortcutTarget, GridCell]) -> Desktop:
-    """The desktop with each shortcut in its target's cell from ``cells``; the same object when none moves."""
-    if all(cells.get(shortcut.target, shortcut.cell) == shortcut.cell for shortcut in desktop.shortcuts):
-        return desktop
-    return desktop.model_copy_update(
-        to_update(
-            desktop.field_ref().shortcuts,
-            tuple(
-                shortcut.model_copy_update(
-                    to_update(shortcut.field_ref().cell, cells.get(shortcut.target, shortcut.cell))
-                )
-                for shortcut in desktop.shortcuts
-            ),
-        )
+def with_shortcuts_shared(desktops: Sequence[Desktop], leader_id: DesktopId | None) -> tuple[Desktop, ...]:
+    """The desktops each holding the leader's shortcuts (the first desktop's when no desktop is the leader), since
+    every desktop shows the same shortcuts in the same cells; a desktop that already holds them is the same object,
+    so a caller can tell whether anything changed."""
+    if not desktops:
+        return ()
+    leader = next((desktop for desktop in desktops if desktop.id == leader_id), desktops[0])
+    return tuple(
+        desktop
+        if desktop.shortcuts == leader.shortcuts
+        else desktop.model_copy_update(to_update(desktop.field_ref().shortcuts, leader.shortcuts))
+        for desktop in desktops
     )
-
-
-@pure
-def with_shortcut_cells_shared(desktops: Sequence[Desktop], leader_id: DesktopId | None) -> tuple[Desktop, ...]:
-    """The desktops with every shortcut in the one cell its target has on all of them (``shared_shortcut_cells``),
-    the leader's cells winning over the rest and the rest taken in display order; a desktop on which nothing moves is
-    the same object, so a caller can tell whether anything changed."""
-    ordered = sorted(desktops, key=lambda desktop: desktop.id != leader_id)
-    cells = shared_shortcut_cells(ordered)
-    return tuple(_with_shortcut_cells(desktop, cells) for desktop in desktops)
 
 
 @pure

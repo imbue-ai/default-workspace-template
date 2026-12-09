@@ -877,10 +877,7 @@ def _op_shortcuts(shell: ShellState, body: _ShortcutBody, target: _DesktopOpTarg
             return
         case ShortcutSetBody(args=arguments):
             shortcut_target = _validated_target(shell, ShortcutTarget(app=arguments.app, launch=arguments.launch))
-            cell = arguments.cell
-            if cell is None:
-                shared_cell = shell.desktops.shared_shortcut_cell(shortcut_target)
-                cell = shared_cell if shared_cell is not None else next_shortcut_cell(target.desktop)
+            cell = arguments.cell if arguments.cell is not None else next_shortcut_cell(target.desktop)
             shell.desktops.set_shortcut(
                 desktop_id, DesktopShortcut(target=shortcut_target, mode=arguments.mode, cell=cell)
             )

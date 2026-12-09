@@ -62,20 +62,9 @@ export function nextDesktopName(desktops: readonly Pick<Desktop, "name" | "id">[
   return `Desktop ${index}`;
 }
 
-/** Where a shortcut added to ``desktop`` goes: the cell it already has on the other desktops, since a shortcut
- *  sits in one cell on every desktop holding it; else the first cell in reading order over the current grid that
- *  no shortcut draws in. */
-export function cellForAddedShortcut(
-  desktop: Desktop,
-  desktops: readonly Desktop[],
-  app: string,
-  launch: string,
-  dimensions: GridDimensions,
-): GridCell {
-  for (const other of desktops) {
-    const shared = other.id === desktop.id ? undefined : findShortcut(other, app, launch);
-    if (shared !== undefined) return shared.cell;
-  }
+/** Where a shortcut added with no cell goes: the first cell in reading order over the current grid
+ *  that no shortcut draws in. */
+export function cellForAddedShortcut(desktop: Desktop, dimensions: GridDimensions): GridCell {
   return firstFreeCellInReadingOrder(drawnCells(placeShortcuts(desktop.shortcuts, dimensions)), dimensions.columns);
 }
 
