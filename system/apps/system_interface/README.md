@@ -167,11 +167,11 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   (`/api/roster`): who is connected right now, with their identity and
   profile, and everyone who may be here (see "Who is here").
 - The show-around tour's record (`GET` and `POST /api/tour`, `{"is_seen",
-  "resume_index", "is_finished", "is_checklist_offered"}`): whether the tour
+  "resume_card_id", "is_finished", "is_checklist_offered"}`): whether the tour
   of the desktop (`frontend/src/model/tourCards.ts`) has run in this
-  workspace, the card it resumes at, whether it has nothing left to show, and
-  whether the shell has put the onboarding checklist on screen by itself. A
-  tour that waits to resume is not finished. A record written with
+  workspace, the id of the card it resumes at, whether it has nothing left to
+  show, and whether the shell has put the onboarding checklist on screen by
+  itself. A tour that waits to resume is not finished. A record written with
   `is_finished` true also sets the `tour_finished` marker (see the state
   paragraph below), which outlives a later record that asks for the tour
   again. The first time the agent of a new workspace (one the bootstrap

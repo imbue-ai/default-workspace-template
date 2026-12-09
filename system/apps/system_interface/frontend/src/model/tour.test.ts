@@ -21,7 +21,7 @@ import {
   UNSEEN_TOUR,
 } from "./tour";
 import type { TourRecord } from "./tour";
-import type { TourAction } from "./tourCards";
+import type { TourAction, TourCard } from "./tourCards";
 import { TOUR_CARDS } from "./tourCards";
 import { makeAgentWorkingSignal } from "./agentWorking";
 import { FAKE_TOUR_CARDS as CARDS, FakeTourApi } from "../testing/fakeTour";
@@ -81,23 +81,24 @@ describe("the tour's state machine", () => {
   });
 
   it("reads the record's fields tolerantly, and the start delay from the query string", () => {
-    expect(parseTourRecord({ is_seen: true, resume_index: 3 })).toEqual({
+    expect(parseTourRecord({ is_seen: true, resume_card_id: "connect" })).toEqual({
       isSeen: true,
-      resumeIndex: 3,
+      resumeCardId: "connect",
       isFinished: false,
       isChecklistOffered: false,
     });
     expect(
-      parseTourRecord({ is_seen: true, resume_index: null, is_finished: true, is_checklist_offered: true }),
+      parseTourRecord({ is_seen: true, resume_card_id: null, is_finished: true, is_checklist_offered: true }),
     ).toEqual({
       isSeen: true,
-      resumeIndex: null,
+      resumeCardId: null,
       isFinished: true,
       isChecklistOffered: true,
     });
     expect(
-      parseTourRecord({ is_seen: "yes", resume_index: -1, is_finished: "yes", is_checklist_offered: "yes" }),
+      parseTourRecord({ is_seen: "yes", resume_card_id: 3, is_finished: "yes", is_checklist_offered: "yes" }),
     ).toEqual(UNSEEN_TOUR);
+    expect(parseTourRecord({ resume_card_id: "" })).toEqual(UNSEEN_TOUR);
     expect(parseTourRecord({})).toEqual(UNSEEN_TOUR);
     expect(tourStartDelayFromSearch("")).toBe(TOUR_START_AFTER_WORKING_MS);
     expect(tourStartDelayFromSearch("?tour_start_ms=15000")).toBe(15000);
@@ -107,8 +108,8 @@ describe("the tour's state machine", () => {
 
 /** A tour's record as the controller writes it: seen, with the card it resumes at, whether it is finished, and
  *  whether the checklist has been put on screen. */
-function seenRecord(resumeIndex: number | null, isFinished: boolean, isChecklistOffered = false): TourRecord {
-  return { isSeen: true, resumeIndex, isFinished, isChecklistOffered };
+function seenRecord(resumeCardId: string | null, isFinished: boolean, isChecklistOffered = false): TourRecord {
+  return { isSeen: true, resumeCardId, isFinished, isChecklistOffered };
 }
 
 /** The record of a fresh workspace whose checklist the agent's first work put on screen. */
@@ -138,6 +139,7 @@ function controller(
     startAfterWorkingMs?: number;
     isViewerOwner?: () => boolean;
     isFirstConversationUnheard?: boolean;
+    cards?: readonly TourCard[];
   } = {},
 ) {
   const highlights: (string | null)[] = [];
@@ -154,7 +156,7 @@ function controller(
       redraws += 1;
     },
     schedule: (callback, delayMs) => scheduled.push({ callback, delayMs }),
-    cards: CARDS,
+    cards: options.cards ?? CARDS,
     startAfterWorkingMs: options.startAfterWorkingMs,
   });
   if (options.isFirstConversationUnheard !== true) tour.noteFirstConversationPending(false, true, false);
@@ -306,7 +308,7 @@ describe("TourController", () => {
     expect(tour.getState()).toEqual({ phase: "paused", resumeIndex: 2 });
     expect(highlights).toEqual(["share", null]);
     await settle();
-    expect(api.writes).toEqual([seenRecord(null, false), seenRecord(2, false)]);
+    expect(api.writes).toEqual([seenRecord(null, false), seenRecord("c", false)]);
     tour.dismissPause();
     expect(tour.getState()).toEqual(IDLE_TOUR);
     tour.noteAgentWorking(true);
@@ -334,7 +336,7 @@ describe("TourController", () => {
   });
 
   it("resumes from the record's card on a later visit, and a pause after the last card ends the tour", async () => {
-    const api = new FakeTourApi({ isSeen: true, resumeIndex: 2 });
+    const api = new FakeTourApi({ isSeen: true, resumeCardId: "c" });
     const { tour, scheduled } = controller(api);
     await tour.load();
     tour.noteAgentWorking(true);
@@ -367,8 +369,18 @@ describe("TourController", () => {
     expect(api.writes).toEqual([seenRecord(null, false), seenRecord(null, true, true)]);
   });
 
-  it("resumes nothing from a record whose card is past the list, while the launcher still starts the tour", async () => {
-    const api = new FakeTourApi({ isSeen: true, resumeIndex: CARDS.length });
+  it("resumes at the record's card wherever the list now has it, after cards before it were dropped", async () => {
+    const api = new FakeTourApi({ isSeen: true, resumeCardId: "c" });
+    const { tour, scheduled } = controller(api, { cards: [CARDS[0], CARDS[2]] });
+    await tour.load();
+    tour.noteAgentWorking(true);
+    fire(scheduled);
+    expect(tour.getState()).toEqual(startTour(1));
+    expect(tour.shownCard()?.id).toBe("c");
+  });
+
+  it("resumes nothing from a record whose card this build does not have, while the launcher still starts the tour", async () => {
+    const api = new FakeTourApi({ isSeen: true, resumeCardId: "gone" });
     const { tour, scheduled } = controller(api);
     await tour.load();
     tour.noteAgentWorking(true);
@@ -379,7 +391,7 @@ describe("TourController", () => {
   });
 
   it("runs again from the launcher whatever the record says, leaving the desktop's windows as they are", async () => {
-    const api = new FakeTourApi({ isSeen: true, resumeIndex: 1 });
+    const api = new FakeTourApi({ isSeen: true, resumeCardId: "b" });
     const { tour, highlights, actions, redraws } = controller(api);
     await tour.load();
     tour.start();
@@ -491,7 +503,7 @@ describe("the checklist and the tour while the workspace's first conversation is
   });
 
   it("holds a tour that waits to resume the same way, and resumes it as the conversation ends", async () => {
-    const api = new FakeTourApi({ isSeen: true, resumeIndex: 2 });
+    const api = new FakeTourApi({ isSeen: true, resumeCardId: "c" });
     const { tour, scheduled } = controller(api);
     await tour.load();
     tour.noteFirstConversationPending(true, true, false);
@@ -591,7 +603,7 @@ describe("the checklist and the tour while the workspace's first conversation is
 
 describe("the checklist and the tour before any page has spoken of the workspace's first conversation", () => {
   it("puts nothing up for an agent already at work as the shell loads, however the news of it arrives", async () => {
-    for (const record of [{}, { isSeen: true, resumeIndex: 2 }]) {
+    for (const record of [{}, { isSeen: true, resumeCardId: "c" }]) {
       const api = new FakeTourApi(record);
       const { tour, scheduled, actions } = controller(api, { isFirstConversationUnheard: true });
       tour.noteAgentWorking(true);
@@ -685,7 +697,7 @@ describe("the checklist and the tour before any page has spoken of the workspace
     expect(actions).toEqual(["show-onboarding-checklist"]);
     expect(working.writes).toEqual([CHECKLIST_OFFERED]);
 
-    const resting = controller(new FakeTourApi({ isSeen: true, resumeIndex: 1 }), {
+    const resting = controller(new FakeTourApi({ isSeen: true, resumeCardId: "b" }), {
       isFirstConversationUnheard: true,
     });
     await resting.tour.load();
@@ -795,14 +807,14 @@ describe("whether the tour is finished", () => {
     expect(tour.getState()).toEqual({ phase: "paused", resumeIndex: 1 });
     tour.dismissPause();
     await settle();
-    expect(api.writes).toEqual([seenRecord(null, false), seenRecord(1, false)]);
+    expect(api.writes).toEqual([seenRecord(null, false), seenRecord("b", false)]);
 
     const { tour: laterVisit } = controller(api);
     await laterVisit.load();
     laterVisit.noteViewerChanged();
     await settle();
     expect(api.writes).toHaveLength(2);
-    expect(api.record).toEqual(seenRecord(1, false));
+    expect(api.record).toEqual(seenRecord("b", false));
   });
 
   it("is recorded by the owner's page for a seen record with nothing to resume: a tour a reload cut off, or one never offered", async () => {
@@ -866,13 +878,13 @@ describe("whether the tour is finished", () => {
     tour.next();
     await settle();
     expect(tour.getState()).toEqual({ phase: "paused", resumeIndex: 1 });
-    expect(api.writes).toEqual([seenRecord(1, true)]);
+    expect(api.writes).toEqual([seenRecord("b", true)]);
     tour.dismissPause();
     tour.noteAgentWorking(true);
     fire(scheduled);
     expect(tour.shownCard()?.id).toBe("b");
     await settle();
-    expect(api.writes).toEqual([seenRecord(1, true), seenRecord(null, true)]);
+    expect(api.writes).toEqual([seenRecord("b", true), seenRecord(null, true)]);
   });
 });
 
@@ -1148,7 +1160,7 @@ describe("a coach card", () => {
   });
 
   it("gives way to a tour that starts, from the launcher or by itself, and its ring goes with it", async () => {
-    const api = new FakeTourApi({ isSeen: true, resumeIndex: 1, isFinished: true });
+    const api = new FakeTourApi({ isSeen: true, resumeCardId: "b", isFinished: true });
     const { tour, scheduled, highlights } = controller(api, { startAfterWorkingMs: 15000 });
     await tour.load();
     tour.noteAgentWorking(true);

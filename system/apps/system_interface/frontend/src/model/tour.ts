@@ -128,18 +128,18 @@ export function chromeAnchorShown(state: TourState, cards: readonly TourCard[] =
   return cardShown(state, cards)?.chromeAnchor ?? null;
 }
 
-/** What the workspace remembers of the tour (``tour.json``): whether it has started, the card it resumes at,
- *  whether it has nothing left to show, and whether the onboarding checklist has been put on screen for it. */
+/** What the workspace remembers of the tour (``tour.json``): whether it has started, the id of the card it resumes
+ *  at, whether it has nothing left to show, and whether the onboarding checklist has been put on screen for it. */
 export interface TourRecord {
   readonly isSeen: boolean;
-  readonly resumeIndex: number | null;
+  readonly resumeCardId: string | null;
   readonly isFinished: boolean;
   readonly isChecklistOffered: boolean;
 }
 
 export const UNSEEN_TOUR: TourRecord = {
   isSeen: false,
-  resumeIndex: null,
+  resumeCardId: null,
   isFinished: false,
   isChecklistOffered: false,
 };
@@ -152,17 +152,16 @@ export interface TourApi {
 
 interface TourRecordWire {
   readonly is_seen?: unknown;
-  readonly resume_index?: unknown;
+  readonly resume_card_id?: unknown;
   readonly is_finished?: unknown;
   readonly is_checklist_offered?: unknown;
 }
 
 export function parseTourRecord(body: TourRecordWire): TourRecord {
-  const resumeIndex = body.resume_index;
+  const resumeCardId = body.resume_card_id;
   return {
     isSeen: body.is_seen === true,
-    resumeIndex:
-      typeof resumeIndex === "number" && Number.isInteger(resumeIndex) && resumeIndex >= 0 ? resumeIndex : null,
+    resumeCardId: typeof resumeCardId === "string" && resumeCardId !== "" ? resumeCardId : null,
     isFinished: body.is_finished === true,
     isChecklistOffered: body.is_checklist_offered === true,
   };
@@ -175,7 +174,7 @@ export async function fetchTourRecord(): Promise<TourRecord> {
 export async function writeTourRecord(record: TourRecord): Promise<void> {
   await postJson<unknown>(apiUrl("/api/tour"), {
     is_seen: record.isSeen,
-    resume_index: record.resumeIndex,
+    resume_card_id: record.resumeCardId,
     is_finished: record.isFinished,
     is_checklist_offered: record.isChecklistOffered,
   });
@@ -273,7 +272,7 @@ export class TourController {
    *  is on screen reads the same record, and would end that tour under its cards. */
   private settleFinished(): void {
     const record = this.record;
-    if (record === null || !record.isSeen || record.resumeIndex !== null || record.isFinished) return;
+    if (record === null || !record.isSeen || record.resumeCardId !== null || record.isFinished) return;
     if (this.state.phase === "card" || !this.deps.isViewerOwner() || !this.deps.isAutoStartAllowed()) return;
     void this.persist({ isFinished: true });
   }
@@ -336,9 +335,12 @@ export class TourController {
   }
 
   /** What the agent's work brings up by itself as the record stands: the tour at a card, the checklist, or nothing.
-   *  A card to resume at that is past the list (a record from a build with more cards) resumes nothing. */
+   *  A card to resume at that this build does not have (a record from a build with other cards) resumes nothing. */
   private startDue(record: TourRecord): number | "checklist" | null {
-    if (record.resumeIndex !== null) return record.resumeIndex < this.cards.length ? record.resumeIndex : null;
+    if (record.resumeCardId !== null) {
+      const index = this.cards.findIndex((card) => card.id === record.resumeCardId);
+      return index === -1 ? null : index;
+    }
     if (record.isChecklistOffered) return null;
     return this.isTourAskedByFirstConversation && !record.isSeen ? 0 : "checklist";
   }
@@ -362,7 +364,7 @@ export class TourController {
    *  workspace has been through. */
   private begin(index: number): void {
     this.apply(startTour(index));
-    void this.persist({ isSeen: true, resumeIndex: null });
+    void this.persist({ isSeen: true, resumeCardId: null });
   }
 
   next(): void {
@@ -370,9 +372,9 @@ export class TourController {
     const next = nextCard(this.state, this.cards);
     this.apply(next);
     if (next.phase === "paused") {
-      void this.persist({ isSeen: true, resumeIndex: next.resumeIndex });
+      void this.persist({ isSeen: true, resumeCardId: this.cards[next.resumeIndex].id });
     } else if (isCardShown && next.phase === "idle") {
-      void this.persist({ isSeen: true, resumeIndex: null, isFinished: true });
+      void this.persist({ isSeen: true, resumeCardId: null, isFinished: true });
     }
   }
 
@@ -386,7 +388,7 @@ export class TourController {
     const isChecklistOwed = isCardShown && !isLastCardShown(this.state, this.cards);
     this.apply(exitTour(this.state));
     if (!isCardShown) return;
-    const finished: Partial<TourRecord> = { isSeen: true, resumeIndex: null, isFinished: true };
+    const finished: Partial<TourRecord> = { isSeen: true, resumeCardId: null, isFinished: true };
     if (isChecklistOwed) this.offerChecklist(finished);
     else void this.persist(finished);
   }
@@ -426,7 +428,7 @@ export class TourController {
     if (
       this.record !== null &&
       this.record.isSeen === record.isSeen &&
-      this.record.resumeIndex === record.resumeIndex &&
+      this.record.resumeCardId === record.resumeCardId &&
       this.record.isFinished === record.isFinished &&
       this.record.isChecklistOffered === record.isChecklistOffered
     ) {
@@ -451,6 +453,6 @@ export class TourController {
     }
     this.deps.redraw();
     // The tour's end: its item on the checklist is done, and the checklist comes up beside the last card.
-    if (isLastCardArriving) this.offerChecklist({ isSeen: true, resumeIndex: null, isFinished: true });
+    if (isLastCardArriving) this.offerChecklist({ isSeen: true, resumeCardId: null, isFinished: true });
   }
 }

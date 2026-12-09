@@ -11,3 +11,5 @@ The first time a new workspace's agent goes to work, the desktop puts the onboar
 - A page can start the tour (`shell:start-tour`).
 
 - `/api/tour` gains `is_checklist_offered`. A record without it reads as offered, so an existing workspace never has the checklist come up by itself.
+
+- `/api/tour` names the card a paused tour resumes at by its id (`resume_card_id`, in place of `resume_index`), so a card added or removed no longer moves it. A record that holds a position reads as the card that position held, so a tour paused before this release resumes where it stopped.

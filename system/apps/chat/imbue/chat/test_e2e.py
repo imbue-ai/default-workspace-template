@@ -4849,7 +4849,7 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
         expect(page.locator("[data-tour-card]")).to_have_count(0)
         assert get_json(f"{server.shell_url}/api/tour") == {
             "is_seen": False,
-            "resume_index": None,
+            "resume_card_id": None,
             "is_finished": False,
             "is_checklist_offered": True,
         }
@@ -4947,7 +4947,7 @@ _HOLD_WATCH_MS = 1500
 
 _NEW_WORKSPACE_TOUR_RECORD = {
     "is_seen": False,
-    "resume_index": None,
+    "resume_card_id": None,
     "is_finished": False,
     "is_checklist_offered": False,
 }

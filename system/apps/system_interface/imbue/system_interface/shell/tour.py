@@ -42,11 +42,11 @@ class TourProgress(FrozenModel):
         description="Whether the tour has started in this workspace, however it was started, or is not offered "
         "here (a workspace that existed before the tour)"
     )
-    resume_index: int | None = Field(
+    resume_card_id: str | None = Field(
         default=None,
-        ge=0,
-        description="The card the tour resumes at (its position in the card list) once the agent is working again, "
-        "after its reply interrupted the tour; None when nothing waits to resume",
+        min_length=1,
+        description="The id of the card the tour resumes at once the agent is working again, after its reply "
+        "interrupted the tour; None when nothing waits to resume",
     )
     is_finished: bool = Field(
         default=False,
@@ -61,14 +61,50 @@ class TourProgress(FrozenModel):
     )
 
 
-UNSEEN_TOUR: Final[TourProgress] = TourProgress(is_seen=False, resume_index=None, is_checklist_offered=False)
-UNOFFERED_TOUR: Final[TourProgress] = TourProgress(is_seen=True, resume_index=None)
+UNSEEN_TOUR: Final[TourProgress] = TourProgress(is_seen=False, resume_card_id=None, is_checklist_offered=False)
+UNOFFERED_TOUR: Final[TourProgress] = TourProgress(is_seen=True, resume_card_id=None)
+
+# CLEANUP: drop ``_LEGACY_RESUME_CARD_IDS``, ``_TourDocument.resume_index`` and ``_resume_card_id`` around late
+# February 2027, once a tour paused before this release has had time to resume (the write as it resumes drops the
+# position; files written since never hold one).
+# The card each position of a ``resume_index`` resumes at, counting the cards as they stood before the chat window's
+# card was dropped; that card's position resumes at the card after it.
+_LEGACY_RESUME_CARD_IDS: Final[tuple[str, ...]] = (
+    "intro",
+    "agent",
+    "workspace",
+    "apps",
+    "apps",
+    "connect",
+    "security",
+    "share",
+    "devices",
+    "feedback",
+    "providers",
+    "durable",
+    "done",
+)
 
 
 class _TourDocument(TourProgress):
     """The whole of ``tour.json``: the progress under a format version."""
 
     version: int = Field(description="The file format version")
+    resume_index: int | None = Field(
+        default=None,
+        ge=0,
+        description="The card the tour resumes at as a position in the card list, in a file written before the "
+        "card's id was stored",
+    )
+
+
+def _resume_card_id(document: _TourDocument) -> str | None:
+    """The card the stored tour resumes at: its id, or, in an older file, the card at its position."""
+    if document.resume_card_id is not None or document.resume_index is None:
+        return document.resume_card_id
+    if document.resume_index >= len(_LEGACY_RESUME_CARD_IDS):
+        return None
+    return _LEGACY_RESUME_CARD_IDS[document.resume_index]
 
 
 class TourStore(MutableModel):
@@ -89,7 +125,7 @@ class TourStore(MutableModel):
             return UNSEEN_TOUR if (self.state_directory / OFFER_TOUR_FILENAME).exists() else UNOFFERED_TOUR
         return TourProgress(
             is_seen=document.is_seen,
-            resume_index=document.resume_index,
+            resume_card_id=_resume_card_id(document),
             is_finished=document.is_finished,
             is_checklist_offered=document.is_checklist_offered,
         )
@@ -99,11 +135,11 @@ class TourStore(MutableModel):
         document = _TourDocument(
             version=TOUR_FILE_VERSION,
             is_seen=progress.is_seen,
-            resume_index=progress.resume_index,
+            resume_card_id=progress.resume_card_id,
             is_finished=progress.is_finished,
             is_checklist_offered=progress.is_checklist_offered,
         )
         with STATE_FILES_LOCK:
-            write_json_atomic(self._path(), document.model_dump(mode="json"))
+            write_json_atomic(self._path(), document.model_dump(mode="json", exclude={"resume_index"}))
         if progress.is_finished:
             set_onboarding_marker(Marker.TOUR_FINISHED)
