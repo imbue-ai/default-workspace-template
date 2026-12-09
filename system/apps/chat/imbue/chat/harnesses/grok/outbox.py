@@ -1,7 +1,7 @@
 """The messages the chat holds for one grok agent, and the one routine that types them.
 
-grok keeps a message sent during a turn in a queue that only its screen shows, and a Ctrl+C runs what is queued
-there at once, so the chat holds such a message itself.
+grok records a message queued during a turn in no hook, file or documented interface, and its Ctrl+C runs what is
+queued at once, so the chat holds such a message itself.
 """
 
 import threading
