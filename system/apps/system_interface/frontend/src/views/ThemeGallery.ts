@@ -371,7 +371,7 @@ export function ThemeGallery(): m.Component<{ state: GalleryState }> {
       const { theme } = state;
       return m(
         "main",
-        { "data-gallery-ready": theme.id, class: "h-dvh overflow-y-auto bg-surface p-8 text-content" },
+        { "data-gallery-ready": theme.id, class: "h-svh overflow-y-auto bg-surface p-8 text-content" },
         [
           m("div", { class: "mb-8" }, [
             pageHeader(theme.name, theme.description),

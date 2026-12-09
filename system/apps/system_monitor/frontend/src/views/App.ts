@@ -101,7 +101,7 @@ export const App: m.Component<AppAttrs> = {
       // The shared base style pins the body to the window with its overflow hidden, so the page scrolls here.
       m(
         "main",
-        { class: "h-screen overflow-y-auto" },
+        { class: "h-svh overflow-y-auto" },
         m("div", { class: `${PAGE_COLUMN_CLASS} gap-3` }, [header(model), body]),
       ),
       model.stopQuestion === null ? null : stopDialog(model, model.stopQuestion),

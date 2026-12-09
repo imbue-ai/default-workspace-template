@@ -974,7 +974,6 @@
   position: fixed;
   inset: 0;
   display: flex;
-  align-items: center;
   justify-content: center;
   overflow-y: auto;
   padding: --spacing(12) --spacing(6);
@@ -988,15 +987,73 @@
   --leading: 1.15;
   text-wrap: balance;
 }
-/* A connected account that is not the default: the row, up to its Remove, is the button that makes it one, and
- * says so at its right edge only under the pointer or the keyboard's focus. */
-.first-run-account-hint {
-  opacity: 0;
-  transition: opacity var(--duration-base) var(--ease-out);
+/* A lane's mark, or the "Add another" row's plus, centred in one slot so every row's words start on one edge. */
+.first-run-mark {
+  display: inline-flex;
+  width: --spacing(8);
+  height: --spacing(8);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
 }
-.first-run-account-choice:hover .first-run-account-hint,
-.first-run-account-choice:focus-visible .first-run-account-hint {
+/* The connected list is one grid whose columns every account row takes as a subgrid, so the status and the default's
+ * control start on one edge down the list whatever each row's control says. The default's column is there only once
+ * there is a default to tell apart; "Add another" spans the columns and lays itself out. */
+.first-run-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  column-gap: --spacing(3);
+}
+.first-run-list--with-default {
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+}
+.first-run-account-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+/* The "Add another" row's tooltip, above the row and lined up with its words. */
+.first-run-tip {
+  position: absolute;
+  bottom: 100%;
+  left: --spacing(13);
+  z-index: 1;
+  width: 300px;
+  max-width: calc(100% - --spacing(13));
+  margin-bottom: --spacing(2);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+.first-run-add-another:hover + .first-run-tip,
+.first-run-add-another:focus-visible + .first-run-tip {
   opacity: 1;
+  visibility: visible;
+  transition:
+    opacity var(--duration-fast) var(--ease-out) var(--duration-base),
+    visibility 0s linear var(--duration-base);
+}
+/* Next holds its place from the start, hidden and out of reach (visibility keeps it from the pointer, the keyboard
+ * and the accessibility tree) until an account is connected. It then comes in a beat after the account's row and
+ * fades up; it goes at once when the last account does. */
+.first-run-next-slot {
+  transition:
+    opacity 300ms var(--ease-out) 600ms,
+    visibility 0s linear 600ms;
+}
+.first-run-next-slot--held {
+  opacity: 0;
+  visibility: hidden;
+  transition: none;
+}
+/* Under reduced motion nothing on the page fades: Next comes in with the account's row, and the tip appears whole. */
+@media (prefers-reduced-motion: reduce) {
+  .first-run-next-slot,
+  .first-run-add-another:hover + .first-run-tip,
+  .first-run-add-another:focus-visible + .first-run-tip {
+    transition: none;
+  }
 }
 /*
  * A dialog the provider page opens (the provider chooser, the confirmation before an account is removed) fades the

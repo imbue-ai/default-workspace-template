@@ -44,7 +44,7 @@ import {
   renderUserBubbleContent,
   userMessageRowClass,
 } from "./user-message-display";
-import { classifyDecidedMessage } from "./message-classification";
+import { classifyDecidedMessage, isRequestResolutionMessage } from "./message-classification";
 import { UserMessageKind } from "./message-kinds";
 
 const SHOULDER_TAP_TOOLTIP = "Gently interrupt your agent to send queued messages early";
@@ -156,7 +156,7 @@ function renderQueuedBubble(queued: QueuedMessage, isInGroup: boolean, run: Pend
  * snapshot -- it is never held or reconstructed on the frontend.
  */
 export function renderQueuedMessages(chatId: string, run: PendingBubbleRun = closedPendingRun()): m.Vnode[] {
-  const queued = getQueuedMessagesForChat(chatId);
+  const queued = getQueuedMessagesForChat(chatId).filter((message) => !isRequestResolutionMessage(message));
   if (queued.length === 0) {
     return [];
   }

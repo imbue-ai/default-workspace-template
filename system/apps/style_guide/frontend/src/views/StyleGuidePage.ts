@@ -129,7 +129,7 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
       // The page kit is the Theming group's own section, so it is named here rather than looked up.
       labels.set("page-kit", "Plain pages");
       const groups: readonly CatalogGroup[] = [...catalog, themingGroup((id) => labels.get(id) ?? id, preview)];
-      return m("div", { class: "style-guide flex h-screen bg-surface" }, [
+      return m("div", { class: "style-guide flex h-svh bg-surface" }, [
         m(
           "nav",
           {

@@ -157,6 +157,16 @@
       "reason": "Provider logos are their brands' artwork."
     },
     {
+      "path": "system/apps/chat/frontend/src/views/providerMarks.ts",
+      "match": "<stop stop-color=\"#",
+      "reason": "Provider logos are their brands' artwork: the washes of Gemini's mark."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/views/providerMarks.ts",
+      "match": "<path fill=\"#3186FF\"",
+      "reason": "Provider logos are their brands' artwork: the blue of Gemini's mark."
+    },
+    {
       "path": "system/apps/chat/frontend/src/views/providerSignInStyles.ts",
       "match": "min-h-[min(380px,45vh)]",
       "reason": "The provider chooser's height floor is a viewport-relative layout bound."

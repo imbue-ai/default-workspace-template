@@ -259,7 +259,10 @@
     color: var(--color-content);
     background-color: var(--color-surface);
     margin: 0;
-    height: 100vh;
+    /* svh, never vh, dvh or lvh: Android Chrome resolves those 56px taller than the visible screen, both in a tab
+       and in an installed app, so a body that never scrolls ends below the screen
+       (.agents/shared/references/phone-layout.md). */
+    height: 100svh;
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
   }

@@ -274,7 +274,7 @@ function showShellUnanswered(): void {
       "div",
       {
         "data-boot-notice": "",
-        class: "flex h-screen items-center justify-center type-body text-content-subtlest",
+        class: "flex h-svh items-center justify-center type-body text-content-subtlest",
       },
       "The workspace is not responding right now. Trying again…",
     ),

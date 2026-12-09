@@ -85,9 +85,16 @@ import {
 export interface ProviderChooserModalAttrs {
   onDismiss: () => void;
   /** Opened from the first run's provider page: a white card over the page's cream wash, in place of the workspace's
-   *  look. */
+   *  look. With an account connected there, its lane list is the page's "Add another AI". */
   isFirstRun?: boolean;
 }
+
+/** The lane list's title when the first run's provider page opens it to connect one more: the page lists the
+ *  accounts, so the dialog lists the lanes alone, under `MULTIPLE_SUBSCRIPTIONS_LINE`. */
+export const ADD_ANOTHER_AI_TITLE = "Add another AI";
+export const MULTIPLE_SUBSCRIPTIONS_LINE =
+  "Studio supports multiple subscriptions — even from the same provider. You can seamlessly switch between " +
+  "providers mid-conversation.";
 
 type Mode = "chooser" | "relay" | "menu" | "steps" | "apiKey";
 
@@ -542,7 +549,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     }
   }
 
-  function renderChooser(): m.Children {
+  function renderChooser(isAddingAnother: boolean): m.Children {
     // A failed load leaves no lanes and no way to ask again, so the spinner is forever.
     if (error !== null && !areLanesLoaded()) {
       return [
@@ -559,6 +566,12 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       ];
     }
     if (!areLanesLoaded()) return statusScreen("pending", "Loading providers...", null);
+    if (isAddingAnother) {
+      return [
+        m("p", { class: css.LEAD }, MULTIPLE_SUBSCRIPTIONS_LINE),
+        m("div", { class: css.ROW_STACK }, getLanes().map(laneRow)),
+      ];
+    }
     // Signed-in accounts lead: what you already have is the answer to "can I chat?", so it
     // must not hide below the fold of a long provider list. Both section headers exist only
     // once there IS a signed-in section -- a first-run user sees the bare provider list,
@@ -1081,18 +1094,21 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       // A resolved flow wins: `isSuccess` / `isFailed` are tested before this, so holding
       // for the verdict cannot outlive the verdict.
       const isPending = current !== null && (busy || awaitingVerdict);
+      const isAddingAnother = vnode.attrs.isFirstRun === true && getAccounts().length > 0;
 
       const title = isSuccess
         ? "Signed in"
         : current === null
-          ? "Pick your AI provider"
+          ? isAddingAnother
+            ? ADD_ANOTHER_AI_TITLE
+            : "Pick your AI provider"
           : mode === "apiKey" && current.key_providers.length > 1
             ? "Sign in with API key"
             : `Sign in to ${current.provider_name}`;
 
       let body: m.Children;
       if (current === null) {
-        body = renderChooser();
+        body = renderChooser(isAddingAnother);
       } else if (isSuccess) {
         body = statusScreen(
           "success",

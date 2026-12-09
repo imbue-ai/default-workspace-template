@@ -681,7 +681,7 @@ export function FilesApp(): m.Component<{ app: FilesController }> {
     view({ attrs: { app } }) {
       const model = app.model;
       const fileDropOnFolder = model.dropTarget !== null && model.dropTarget === model.folder;
-      return m("div.files-app", { class: "flex h-screen min-h-0 bg-surface text-content" }, [
+      return m("div.files-app", { class: "flex h-svh min-h-0 bg-surface text-content" }, [
         app.isNarrow ? null : m(Sidebar, { app, floating: false }),
         m("div", { class: "flex min-w-0 flex-1 flex-col" }, [
           m(Toolbar, { app }),

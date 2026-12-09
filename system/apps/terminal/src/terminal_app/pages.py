@@ -138,7 +138,7 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
   html { height: 100%; }
   /* The terminal's own surround: ttyd's default background (the terminal palette, outside the design system), so
      the moment before it draws its terminal reads as the terminal. The rest is the design system's dark surface. */
-  body { display: flex; flex-direction: column; height: 100%; height: 100dvh; margin: 0; background: var(--term-background, #2b2b2b); color: var(--color-content-inverse, #fffdfa); font-family: var(--font-sans, system-ui, sans-serif); }
+  body { display: flex; flex-direction: column; height: 100%; height: 100svh; margin: 0; background: var(--term-background, #2b2b2b); color: var(--color-content-inverse, #fffdfa); font-family: var(--font-sans, system-ui, sans-serif); }
   iframe { display: block; flex: 1 1 0; min-height: 0; width: 100%; border: 0; }
   #empty { display: flex; flex: 1 1 0; align-items: center; justify-content: center; color: var(--color-content-inverse-subtle); }
   /* The phone's key strip: the keys a soft keyboard lacks, under the terminal and so above the keyboard. Each key is

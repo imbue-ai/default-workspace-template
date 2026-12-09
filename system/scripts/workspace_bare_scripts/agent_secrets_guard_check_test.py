@@ -198,6 +198,27 @@ def test_a_shell_call_under_another_harnesss_tool_name_is_judged_by_its_command(
             "tool_input": {"file_path": "/home/user/.mcpc/credentials.json"},
         },
         {"tool_name": "Glob", "tool_input": {"pattern": "~/.mcpc/**"}},
+        # grok's spellings, as its hooks name the calls.
+        {
+            "tool_name": "read_file",
+            "tool_input": {"target_file": "/home/user/workspace/data/.secrets/svc.env"},
+        },
+        {
+            "tool_name": "search_replace",
+            "tool_input": {
+                "file_path": "data/.secrets/svc.env",
+                "old_string": "a",
+                "new_string": "b",
+            },
+        },
+        {
+            "tool_name": "write",
+            "tool_input": {"file_path": "data/.secrets/svc.env", "content": "X"},
+        },
+        {
+            "tool_name": "grep",
+            "tool_input": {"pattern": "TOKEN", "path": "data/.secrets"},
+        },
         # codex edits through a patch whose file lines name the target.
         {
             "tool_name": "apply_patch",
@@ -231,6 +252,16 @@ def test_file_tools_on_a_secret_file_are_refused(payload: dict[str, object]) -> 
         },
         # pi's `ls` is the shell's `ls`.
         {"tool_name": "ls", "tool_input": {"path": "data/.secrets"}},
+        # grok's listing and delete are the shell's `ls` and `rm`.
+        {
+            "tool_name": "list_dir",
+            "tool_input": {"pattern": "*", "target_directory": "data/.secrets"},
+        },
+        {"tool_name": "Delete", "tool_input": {"file_path": "data/.secrets/svc.env"}},
+        {
+            "tool_name": "read_file",
+            "tool_input": {"target_file": "data/.secrets/README.md"},
+        },
     ],
 )
 def test_file_tools_off_the_secret_files_pass(payload: dict[str, object]) -> None:
