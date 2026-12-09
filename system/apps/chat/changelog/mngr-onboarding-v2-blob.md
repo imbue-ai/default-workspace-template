@@ -5,3 +5,5 @@ A new workspace's first chat now brings its welcome in on the agent's character,
 - It plays only in the first-run chat, before anything has been sent there. Reloading during it, or coming back later, shows the welcome as it ends without playing it again.
 
 - With reduced motion it does not play: the three messages and the suggestions are there at once. Sending a message while it plays, or turning on reduced motion, ends it at once.
+
+- Nothing of the welcome is drawn ahead of the character, whichever of the chat's transcript and the chat list reaches the page first: the chat's document now says whether it is the first-run chat (a `system-interface-chat-first-run` meta tag), as it says the chat's kind.

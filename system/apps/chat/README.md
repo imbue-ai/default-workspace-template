@@ -107,10 +107,14 @@ observe`, its own supervised service) writes, and serves:
   `minds:permission-resolutions`) back down. Their `shell:agent-working` it keeps, and sends
   the shell one of its own for all of them (see "Telling the shell a reply is under way").
 - `GET /<chat-id>` (and `/<chat-id>.<agent-id>.<session-id>` for a subagent view): the
-  chat document, the built `chat.html` with the chat's ids, the workspace
-  hostname, and the origin label of the terminal's pty (the terminal app's while
-  no pty is registered) in meta tags. Every chat page reports its path and the
-  chat's title to the shell.
+  chat document, the built `chat.html` with the chat's ids, its kind
+  (`system-interface-chat-kind`), whether it is the chat a first-run workspace
+  opened on (`system-interface-chat-first-run`), the workspace hostname, and the
+  origin label of the terminal's pty (the terminal app's while no pty is
+  registered) in meta tags. The kind and the first-run tag are what a page goes
+  by until the chat list reaches it, and a subagent view's document says of its
+  chat what the chat's own does. Every chat page reports its path and the chat's
+  title to the shell.
 - Every `/api/chats/<chat-id>/...` route (events, streams, sends, model choice,
   the queue actions, presence and watchers, a notification's desktop bubble, the next-step suggestions,
   destroy, rename, make-main, start, stop; the subagent reads under
@@ -152,7 +156,8 @@ observe`, its own supervised service) writes, and serves:
   the provisional-chat events (`provisional_chat_created`,
   `provisional_chat_completed`; a snapshot and a provisional record alike say
   with `is_first_run` whether the chat is the one a first-run workspace opened
-  on), `accounts_updated` whenever the account
+  on, as the chat's document does for a page they have not reached yet),
+  `accounts_updated` whenever the account
   index changes, whichever process wrote it, `settings_updated` whenever a
   settings route writes the workspace's chat settings, and `suggestions_updated`
   (`{"chat_id"}`) whenever a chat's stored next-step suggestions are replaced or
@@ -967,15 +972,18 @@ fades in as it fades out, which leaves the welcome drawn exactly as a later page
 character is the shared library's (`@imbue/workspace-ui/src/character/`), drawn in the box the
 stretch's picture sits in, so it scrolls with the transcript and moves nothing in it: the
 welcome's messages keep their places unseen until they come in, and its name, picture and line
-are held back the same way. A welcome still waiting to play is drawn unseen as well until the
-page has read its accounts and while the chat is off screen. Past that it is drawn whole while it
-waits on the provider page, which covers the owner's chat and nobody else's (a viewer who is not
-the owner, a preview and a visit to the chat's own address read the welcome meanwhile), and what
-it holds back goes at once, without a fade, as it starts to play. The opening waits behind the
-welcome too (`isWelcomeComingIn`), from the draw that finds the first-run chat with nobody having
-spoken in it until the character has come to rest, about eight seconds in. It is marked played in
-the page's `localStorage` as it starts, so a reload in the middle of it, or any later visit, shows
-it as it ends; reduced motion skips it, and a message sent while it plays ends it at once.
+are held back the same way. The page knows that it shows the first-run chat from its own document
+until the chat list reaches it (`isFirstRunChat`, `models/Chats.ts`), so the welcome is held from
+the first draw of its transcript, whichever of the two arrives first. A welcome still waiting to
+play is drawn unseen as well until the page has read its accounts and while the chat is off
+screen. Past that it is drawn whole while it waits on the provider page, which covers the owner's
+chat and nobody else's (a viewer who is not the owner, a preview and a visit to the chat's own
+address read the welcome meanwhile), and what it holds back goes at once, without a fade, as it
+starts to play. The opening waits behind the welcome too (`isWelcomeComingIn`), from the draw that
+finds the first-run chat with nobody having spoken in it until the character has come to rest,
+about eight seconds in. It is marked played in the page's `localStorage` as it starts, so a reload
+in the middle of it, or any later visit, shows it as it ends; reduced motion skips it, and a
+message sent while it plays ends it at once.
 
 Every later set of the first-run chat, and every set of any other chat, floats as above.
 
