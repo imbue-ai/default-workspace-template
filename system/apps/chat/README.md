@@ -1227,7 +1227,7 @@ call to the new model instead of breaking it:
   in the account folder, probed once when there is none) at its lowest reasoning
   effort; the account's default model when it offers no luna, or refuses it.
 - Grok: `grok -p` with no tools, for one turn, on the account's default model
-  (the one its chats run on), from a grok home that holds a copy of the
+  (the one its chats start on), from a grok home that holds a copy of the
   account's `config.toml` and is removed with the call.
 
 The message goes to the model inside `<message>` tags, with the instruction
