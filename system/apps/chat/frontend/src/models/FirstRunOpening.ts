@@ -52,7 +52,8 @@ export function takeOpeningEntrance(chatId: string): boolean {
   return true;
 }
 
-/** What ``press`` does to an opening of ``count`` suggestions with ``reached`` reached. */
+/** What ``press`` does to an opening of ``count`` suggestions with ``reached`` reached. Plain Enter picks the reached
+ *  one whatever the send chord is set to, as it presses a focused button. */
 export function openingKeyStep(press: OpeningKeyPress, reached: number | null, count: number): OpeningKeyStep {
   const unchanged: OpeningKeyStep = { reached, picked: null, isConsumed: false };
   const released: OpeningKeyStep = { reached: null, picked: null, isConsumed: false };
