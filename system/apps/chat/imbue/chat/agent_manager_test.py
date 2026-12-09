@@ -867,13 +867,20 @@ def test_a_seeded_chats_launch_carries_the_conversation_the_chat_opened_on(
     assert recorded.endswith(f"</{SEED_CONTEXT_TAG}> 1")
 
 
+# The notice the desktop sends a chat when the user grants a permission request it filed.
+_WORKSPACE_LIST_GRANTED = (
+    "Your cross-workspace permission request was granted (List and read workspaces) for all workspaces. "
+    "(resolution: granted, request_id: 03bf6adc890a41f88b57b8d65cbf89ae)"
+)
+
+
 def test_a_seeded_chat_launched_as_the_user_signs_in_starts_silent_and_its_first_send_carries_the_conversation(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The sign-in that makes the workspace's first account launches the welcome chat's agent before the user has
     typed: the create carries no message, the record marks the seed as pending, and the first send since carries
     the conversation ahead of the user's words, once it has gone through; a slash command goes as typed and leaves
-    the seed pending, and so do a send to a room and one the harness could not take yet."""
+    the seed pending, and so do a request's verdict, a send to a room and one the harness could not take yet."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
@@ -909,6 +916,15 @@ def test_a_seeded_chat_launched_as_the_user_signs_in_starts_silent_and_its_first
             is SendOutcome.OK
         )
         assert delivered[-1] == "just say hi"
+        assert _is_seed_pending(store, chat_id) is True
+        # A verdict on a request the agent filed is not the user's words: it goes as sent, and the seed waits.
+        assert (
+            manager.carry_pending_seed(
+                chat_id, HarnessType.CLAUDE, _WORKSPACE_LIST_GRANTED, _delivering(delivered, SendOutcome.OK)
+            )
+            is SendOutcome.OK
+        )
+        assert delivered[-1] == _WORKSPACE_LIST_GRANTED
         assert _is_seed_pending(store, chat_id) is True
         assert (
             manager.carry_pending_seed(chat_id, HarnessType.CLAUDE, "1", _delivering(delivered, SendOutcome.NOT_READY))
@@ -5040,6 +5056,65 @@ def test_update_session_events_flips_to_tool_running(
         agent_manager.stop()
 
 
+def test_the_snapshot_names_the_running_call_of_the_agents_own_conversation(
+    agent_manager: AgentManager, broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A subagent's events never reach the activity tracker: its opening prompt does not end the call that delegated to
+    it, and its own calls are not the agent's. The snapshot names the call the agent itself is running, and follows it
+    when another starts while the state stays TOOL_RUNNING."""
+    (tmp_path / "agents" / "agent-1").mkdir(parents=True)
+    _seed_agent(agent_manager, "agent-1")
+    agent_manager._ensure_activity_tracking("agent-1")
+    agent_manager.register_main_session_filter("agent-1", lambda event: event.get("session_id") != "sub")
+    # An agent missing from one listing stops and restarts its tracking, while its watcher registers the filter once.
+    agent_manager._stop_activity_tracking("agent-1")
+    agent_manager._ensure_activity_tracking("agent-1")
+
+    def running_call_broadcast() -> dict[str, Any]:
+        latest = _last_chats_updated(_drain(listener))
+        assert latest is not None
+        active_agent = latest["chats"][0]["active_agent"]
+        assert active_agent["activity_state"] == ActivityState.TOOL_RUNNING.value
+        return active_agent["running_tool_call"]
+
+    def call(call_id: str, at: str, caption: str, session_id: str = "main") -> dict[str, Any]:
+        return {
+            "type": "assistant_message",
+            "timestamp": at,
+            "session_id": session_id,
+            "tool_calls": [{"tool_call_id": call_id, "tool_name": "Bash", "caption_label": caption}],
+        }
+
+    listener = broadcaster.register()
+    try:
+        agent_manager.update_session_events(
+            "agent-1",
+            [
+                {"type": "user_message", "timestamp": "2026-12-07T10:00:00Z", "session_id": "main", "content": "go"},
+                call("c-agent", "2026-12-07T10:00:01Z", "Delegating to sub-agent…"),
+                {"type": "user_message", "timestamp": "2026-12-07T10:00:02Z", "session_id": "sub", "content": "task"},
+                call("c-sub", "2026-12-07T10:00:03Z", "Running sub work", session_id="sub"),
+            ],
+        )
+        assert running_call_broadcast() == {"tool_call_id": "c-agent", "caption_label": "Delegating to sub-agent…"}
+
+        agent_manager.update_session_events("agent-1", [call("c-tests", "2026-12-07T10:00:04Z", "Running npm test")])
+        assert running_call_broadcast() == {"tool_call_id": "c-tests", "caption_label": "Running npm test"}
+
+        agent_manager.update_session_events(
+            "agent-1",
+            [
+                {"type": "tool_result", "timestamp": "2026-12-07T10:00:05Z", "session_id": "main", "tool_call_id": t}
+                for t in ("c-agent", "c-tests")
+            ],
+        )
+        with agent_manager._lock:
+            assert agent_manager._activity_state_by_agent["agent-1"] == ActivityState.THINKING
+            assert agent_manager._agents["agent-1"].running_tool_call is None
+    finally:
+        agent_manager.stop()
+
+
 def test_update_session_events_no_op_when_not_tracked(agent_manager: AgentManager) -> None:
     """Calling update_session_events for an untracked agent is a quiet no-op.
 
@@ -5780,13 +5855,24 @@ def test_provider_snapshot_preserves_activity_state_for_tracked_agent(
     state_dir.mkdir(parents=True)
 
     # First, simulate the agent already being tracked with a live watcher
-    # whose transcript signals THINKING (a user_message with no reply).
+    # whose transcript signals TOOL_RUNNING (a call with no result yet).
     agent = _agent_details("snapshot-agent", agent_id=test_agent_id, work_dir=str(tmp_path / "work"))
     agent_manager._handle_observe_event(make_agent_state_event(agent))
-    agent_manager.update_session_events(str_id, [{"type": "user_message", "content": "go"}])
+    agent_manager.update_session_events(
+        str_id,
+        [
+            {"type": "user_message", "timestamp": "2026-12-07T10:00:00Z", "content": "go"},
+            {
+                "type": "assistant_message",
+                "timestamp": "2026-12-07T10:00:01Z",
+                "tool_calls": [{"tool_call_id": "c1", "tool_name": "Bash", "caption_label": "Running npm test"}],
+            },
+        ],
+    )
+    running_call = {"tool_call_id": "c1", "caption_label": "Running npm test"}
     with agent_manager._lock:
-        assert agent_manager._activity_state_by_agent[str_id] == ActivityState.THINKING
-        assert agent_manager._agents[str_id].activity_state == ActivityState.THINKING.value
+        assert agent_manager._activity_state_by_agent[str_id] == ActivityState.TOOL_RUNNING
+        assert agent_manager._agents[str_id].activity_state == ActivityState.TOOL_RUNNING.value
 
     # Now drain prior broadcasts so the snapshot's broadcast is the only one
     # we read.
@@ -5799,12 +5885,13 @@ def test_provider_snapshot_preserves_activity_state_for_tracked_agent(
         assert latest is not None
         agents = [chat["active_agent"] for chat in latest["chats"]]
         assert isinstance(agents, list)
-        # The broadcast must carry the cached activity_state, not None.
+        # The broadcast must carry the cached activity_state and running call, not None.
         assert agents[0]["agent_id"] == str_id
-        assert agents[0]["activity_state"] == ActivityState.THINKING.value
+        assert agents[0]["activity_state"] == ActivityState.TOOL_RUNNING.value
+        assert agents[0]["running_tool_call"] == running_call
 
         with agent_manager._lock:
-            assert agent_manager._agents[str_id].activity_state == ActivityState.THINKING.value
+            assert agent_manager._agents[str_id].activity_state == ActivityState.TOOL_RUNNING.value
     finally:
         agent_manager.stop()
 
@@ -8489,7 +8576,8 @@ def test_a_model_pick_the_successor_cannot_take_fails_the_switch_at_the_model_st
         verbs = [line.split(" ")[0] for line in argv_log.read_text().splitlines()]
         assert _verbs_besides_stops(verbs) == ["rename", "create", "destroy", "create"] and verbs.count("stop") == 3
         assert f"destroy {successor} --force" in argv_log.read_text().splitlines()
-        assert argv_log.read_text().splitlines()[-1].split(" ")[3] == successor
+        creates = [line for line in argv_log.read_text().splitlines() if line.split(" ")[0] == "create"]
+        assert creates[-1].split(" ")[3] == successor
         retried = store.read(chat_id)
         assert retried is not None and retried.handoff is not None and retried.handoff.model_pick == pick
         # Discarding it forgot it the way a destroy does, trackers and resident transcript included,
