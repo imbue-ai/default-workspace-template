@@ -27,33 +27,73 @@
   src: url("/assets/fonts/CaslonIonic-Regular-Web.woff2") format("woff2");
 }
 
+/* The brand's web type scale (Imbue brand guidelines; the Website Design file's Components page), declared once.
+   Showcase mirrors the Inspirations page, so it takes the website's type styles rather than the product's type
+   roles: Caslon Ionic headings on the brand's heading steps only (80/80 ... 24/30), ABC Diatype body at 16/24 with
+   no tracking, and ABC Diatype Semi-Mono for labels, chips, metadata and buttons with its +4% (+8% for all-caps
+   subheaders, +12% for the primary button). Weights are Regular, Medium and Bold only. */
 .getting-started-page {
-  --gs-font-display: "Caslon Ionic", "Iowan Old Style", "Charter", Georgia, serif;
+  --gs-font-display: "Caslon Ionic", Georgia, serif;
+  --gs-heading-54: 54px;
+  --gs-heading-54-leading: 60px;
+  --gs-heading-40: 40px;
+  --gs-heading-40-leading: 46px;
+  --gs-heading-32: 32px;
+  --gs-heading-32-leading: 38px;
+  --gs-heading-24: 24px;
+  --gs-heading-24-leading: 30px;
+  --gs-text-16: 16px;
+  --gs-text-16-leading: 24px;
+  --gs-text-14: 14px;
+  --gs-text-14-leading: 18px;
+  --gs-button-leading: 18px;
+  /* Inspiration, from the brand palette: the chip behind a featured card's category. */
+  --gs-chip: #e9ecd9;
 }
 
-/* Body: ABC Diatype at the system's body role. */
+/* Body: ABC Diatype Regular 16/24, tracking 0. */
 .getting-started-body {
   font-family: var(--font-sans);
-  font-size: var(--text-body);
+  font-size: var(--gs-text-16);
   font-weight: var(--font-weight-regular);
-  line-height: var(--text-body--line-height);
+  line-height: var(--gs-text-16-leading);
+  letter-spacing: 0;
 }
 
-/* Heading 1: Caslon Ionic, regular, set solid as the brand sets it; scaled to the window so the hero never wraps
-   awkwardly in a narrow one. */
+/* Metadata, bylines and text links: Semi-Mono Regular 16/24, +4%. */
+.getting-started-meta,
+.getting-started-see-more {
+  font-family: var(--font-control);
+  font-size: var(--gs-text-16);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--gs-text-16-leading);
+  letter-spacing: 0.04em;
+}
+
+/* The page's one heading: Caslon Ionic Regular at 54/60 (the product-page hero step), 40/46 in a narrow window.
+   Tracking 0, never bold. */
 .getting-started-title {
   font-family: var(--gs-font-display);
-  font-size: clamp(40px, 7cqw, 64px);
+  font-size: var(--gs-heading-54);
   font-weight: var(--font-weight-regular);
-  line-height: 1.05;
+  line-height: var(--gs-heading-54-leading);
+  letter-spacing: 0;
 }
 
-/* The hero's lead line: ABC Diatype, regular, at the heading role's size so it reads as the page's lead. */
+@container (max-width: 520px) {
+  .getting-started-title {
+    font-size: var(--gs-heading-40);
+    line-height: var(--gs-heading-40-leading);
+  }
+}
+
+/* The hero's lead line: body copy, ABC Diatype Regular 16/24. */
 .getting-started-subtitle {
   font-family: var(--font-sans);
-  font-size: var(--text-heading);
+  font-size: var(--gs-text-16);
   font-weight: var(--font-weight-regular);
-  line-height: var(--text-heading--line-height);
+  line-height: var(--gs-text-16-leading);
+  letter-spacing: 0;
 }
 
 /* The Energy band (brand palette, Energy #cecd0c) across the page's top, as on the Inspirations page. It is a
@@ -64,73 +104,74 @@
   color: #cecd0c;
 }
 
-/* Overline: the section labels, in Semi-Mono capitals with the brand's 8% tracking. */
+/* Subheader: the section labels, Semi-Mono Bold 16/24, +8%, always all caps. */
 .getting-started-overline {
   font-family: var(--font-control);
-  font-size: var(--text-caption);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--text-caption--line-height);
+  font-size: var(--gs-text-16);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--gs-text-16-leading);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
-/* A featured card follows the Inspirations page: its title is in Caslon Ionic, at the display role's size. */
+/* A featured card's title, and the pop-over's: Caslon Ionic Regular 32/38, as on the Inspirations page. */
 .getting-started-featured-title {
   font-family: var(--gs-font-display);
-  font-size: var(--text-display);
+  font-size: var(--gs-heading-32);
   font-weight: var(--font-weight-regular);
-  line-height: var(--text-display--line-height);
+  line-height: var(--gs-heading-32-leading);
+  letter-spacing: 0;
 }
 
-/* A More to explore card's title: the body face at the label role. */
+/* A More to explore card's title: the brand's smallest heading step, Caslon Ionic Regular 24/30. */
 .getting-started-card-title {
-  font-family: var(--font-sans);
-  font-size: var(--text-label);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--text-label--line-height);
+  font-family: var(--gs-font-display);
+  font-size: var(--gs-heading-24);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--gs-heading-24-leading);
+  letter-spacing: 0;
 }
 
-/* The category tag on a featured card, as the Inspirations page draws it: Semi-Mono on a pale olive chip. The two
-   olives are the brand's, so they are literal rather than theme tokens. */
-.getting-started-tag {
+/* Chips: the featured category tag and the pop-over's needs, Semi-Mono Medium 16/24, +4%, 24px tall with 8px
+   sides and a 4px corner (the website's chip). The category chip is Inspiration with black text: text on a light
+   background is black. */
+.getting-started-tag,
+.getting-started-need {
   display: inline-block;
-  padding: 1px 7px;
+  padding: 0 8px;
   border-radius: var(--radius-sm);
-  background-color: #e9ebd0;
-  color: #3b4216;
   font-family: var(--font-control);
-  font-size: var(--text-control);
-  font-weight: var(--font-weight-regular);
-  line-height: var(--text-caption--line-height);
+  font-size: var(--gs-text-16);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--gs-text-16-leading);
   letter-spacing: 0.04em;
+}
+
+.getting-started-tag {
+  background-color: var(--gs-chip);
+  color: var(--color-content);
 }
 
 /* A More to explore card's picture is set in a warm sand tint. The theme's strong border and page colours carry
    it, so its lightness follows the theme (a dark theme gets a dark frame); the one literal only warms the hue. */
 .getting-started-card-frame {
-  background-color: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--color-border-strong) 60%, #a88f6c) 45%,
-    var(--color-surface)
-  );
+  background-color: color-mix(in srgb, color-mix(in srgb, var(--color-border-strong) 60%, #a88f6c) 45%, var(--color-surface));
 }
 
-/* The pop-over's lead line: the listing's description, a step heavier than the write-up under it. */
+/* The pop-over's lead line: the listing's description as body copy, ahead of the quieter write-up. */
 .getting-started-popover-lead {
-  font-size: var(--text-label);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--text-body--line-height);
-}
-
-.getting-started-need,
-.getting-started-see-more {
-  font-family: var(--font-control);
-  font-size: var(--text-control);
-  letter-spacing: 0.04em;
-}
-
-.getting-started-popover-primary {
   font-family: var(--font-sans);
-  font-size: var(--text-label);
-  font-weight: var(--font-weight-medium);
+  font-size: var(--gs-text-16);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--gs-text-16-leading);
+}
+
+/* Primary button: Semi-Mono Bold 16/18, +12%, all caps (the website's primary button). */
+.getting-started-popover-primary {
+  font-family: var(--font-control);
+  font-size: var(--gs-text-16);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--gs-button-leading);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
