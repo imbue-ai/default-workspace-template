@@ -18,7 +18,6 @@
 
 import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
-import { setHoverTooltip } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { PHONE_MEDIA_QUERY, TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { GestureClassifier, LONG_PRESS_MS } from "./gestures";
 import type { Gesture, PointerSample } from "./gestures";

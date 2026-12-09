@@ -25,8 +25,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Final
-from typing import NamedTuple
+from typing import Final, NamedTuple
 
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 ALLOWLIST_PATH: Final[Path] = REPO_ROOT / "system/libs/workspace_ui/design-allowlist.json"

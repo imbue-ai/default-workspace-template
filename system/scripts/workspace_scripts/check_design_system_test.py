@@ -1,7 +1,9 @@
-from workspace_scripts.check_design_system import Finding
-from workspace_scripts.check_design_system import AllowEntry
-from workspace_scripts.check_design_system import find_in_text
-from workspace_scripts.check_design_system import is_allowed
+from workspace_scripts.check_design_system import (
+    AllowEntry,
+    Finding,
+    find_in_text,
+    is_allowed,
+)
 
 
 def _whats(path: str, text: str) -> list[int]:

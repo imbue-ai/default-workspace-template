@@ -342,7 +342,10 @@ describe("hoverTooltipAttrs", () => {
 
   it("keeps a bubble on one line for a trigger that asks, and wraps the next one again", () => {
     vi.useFakeTimers();
-    m.render(root, m("button", { ...hoverTooltipAttrs("CPU 42% at 14:02", "below", { wrap: "nowrap", maxWidth: 120 }) }));
+    m.render(
+      root,
+      m("button", { ...hoverTooltipAttrs("CPU 42% at 14:02", "below", { wrap: "nowrap", maxWidth: 120 }) }),
+    );
     const oneLine = root.firstElementChild as HTMLElement;
     hoverTooltip(oneLine);
     const bubble = document.querySelector<HTMLElement>(".hover-tooltip")!;

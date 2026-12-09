@@ -13,8 +13,8 @@ from app_manifest.registry_location import registry_path
 from flask import Flask
 from loguru import logger
 from share_grants.agent_grants import AGENT_LAST_SEEN_FILE
-from workspace_themes.fonts import FONT_CACHE_DIRECTORY
 from workspace_themes.fonts import DesignFontFetcher
+from workspace_themes.fonts import FONT_CACHE_DIRECTORY
 
 from imbue.system_interface.app_announcements import AppAnnouncementWriter
 from imbue.system_interface.app_announcements import announcements_path_from_environment

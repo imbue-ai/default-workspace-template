@@ -3,7 +3,12 @@ from pathlib import Path
 
 from flask import Flask
 
-from workspace_themes.fonts import DIATYPE_FILES, DesignFontFetcher, kept_font, register_design_fonts_route
+from workspace_themes.fonts import (
+    DIATYPE_FILES,
+    DesignFontFetcher,
+    kept_font,
+    register_design_fonts_route,
+)
 
 _WOFF2 = b"wOF2" + b"\x00" * 16
 

@@ -31,14 +31,7 @@ import { colorPairGroups, type ColorPairRow } from "../models/colorPairs";
 import { normalizeHex, type ColorPreview } from "../models/colorPreview";
 import { resolvedColor } from "../models/resolvedColor";
 import { themeValue } from "../models/themeValues";
-import {
-  roleName,
-  sectionTokens,
-  sentenceCase,
-  type ColorGroup,
-  type DeclaredToken,
-  type DesignTokens,
-} from "../models/tokens";
+import { roleName, sectionTokens, sentenceCase, type DeclaredToken, type DesignTokens } from "../models/tokens";
 import { caption, code, demoRow, subCaption, type CatalogGroup, type CatalogSection } from "./catalog";
 
 /** A type role: its utility (written out in full so the scanner sees it), its spec, and what it is for. */
