@@ -102,7 +102,7 @@ observe`, its own supervised service) writes, and serves:
   (`frontend/src/embedApi.ts`), and through `frontend/src/root/relay.ts`, the
   one module the embed ratchet allows, hands them the shell's handshake and
   forwards their `minds:`, `shell:focused`, `shell:open`, `shell:draft-text`,
-  `shell:show-coach-card`, `shell:message`, and `shell:open-link` messages, and passes the desktop
+  `shell:message`, and `shell:open-link` messages, and passes the desktop
   app's answers to them (`minds:provider-sign-in-ack`,
   `minds:permission-resolutions`) back down. Their `shell:agent-working` it keeps, and sends
   the shell one of its own for all of them (see "Telling the shell a reply is under way").
