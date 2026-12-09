@@ -6,7 +6,8 @@ Write it to `data/documents/migration-summary.md`, so it outlives the
 conversation, and tell the user the same thing in plain language. It names
 four things:
 
-- **What came over.**
+- **What came over**, including which account was the old workspace's
+  default (the worker's report names it).
 - **What's new** to the user's work in the release it moved to: the update
   checks' "what's new" digest, and each app setting a conversion dropped,
   such as an app that was switched off and now runs while its window is
