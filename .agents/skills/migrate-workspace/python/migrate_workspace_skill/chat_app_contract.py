@@ -93,7 +93,9 @@ def room_process_env(environ: Mapping[str, str]) -> dict[str, str]:
     return create_command_env(HarnessType.ROOM, dict(environ))
 
 
-_SEVERAL_AGENTS: Final[str] = "left in place: the source chat ran on several agents"
+_RECORD_NAMES_OLD_IDS: Final[str] = (
+    "left in place: the source chat's record names its agents by their old ids"
+)
 
 
 def _chats_root(repo_root: Path) -> Path:
@@ -109,9 +111,9 @@ def copy_chat_records(
     settings) in a folder named by the chat's id, which is its first member's id: for a chat that only ever ran
     on one agent, that agent's. The data copy brings the source chat's folder over under the old id, so it is
     copied to the new agent's id, before the agent exists for the chat app to see. A copy rather than a move, so
-    anything that names the old folder still finds it. A chat whose record names several members (one that was
-    handed off, or a seeded chat, whose first member is its seed) keeps its records under its first member's id,
-    and that record names agents that are not here, so they are left alone.
+    anything that names the old folder still finds it. A chat with a ``record.json`` (one that was handed off, a
+    seeded chat, whose first member is its seed, or one whose account switch had not finished) keeps its records
+    under its first member's id, in a record that names its agents by their old ids, so they are left alone.
     """
     chats_root = _chats_root(repo_root)
     store = FileChatRecordStore(root=chats_root)
@@ -121,14 +123,14 @@ def copy_chat_records(
             source_agent_id in record.member_agent_ids
             for record in store.read_all().values()
         ):
-            return _SEVERAL_AGENTS
+            return _RECORD_NAMES_OLD_IDS
         return "none"
     try:
         record = store.read(ChatId(source_agent_id))
     except ChatRecordError as e:
         return f"left in place: its chat record is unreadable ({e})"
     if record is not None:
-        return _SEVERAL_AGENTS
+        return _RECORD_NAMES_OLD_IDS
     shutil.copytree(source, chats_root / created_agent_id)
     return "copied"
 

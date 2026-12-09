@@ -616,7 +616,7 @@ def test_recreate_agents_leaves_the_records_of_a_chat_that_ran_on_several_agents
         .splitlines()
     ]
     assert [entry["chat_records"] for entry in ledger] == [
-        "left in place: the source chat ran on several agents"
+        "left in place: the source chat's record names its agents by their old ids"
     ] * 2
 
 

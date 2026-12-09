@@ -264,10 +264,10 @@ wrote each message, its naming, its autocompact and fast-mode settings) in
 chat that only ever ran on one agent, that agent's id. The data step brought the
 old folders over under the old ids, so before each create `recreate-agents`
 copies the source agent's folder to the new agent's id, and removes the copy if
-the create fails. A chat whose `record.json` names several members (one that was
-handed off, or a seeded chat, whose first member is its seed) ran on agents that
-are not here, so its folder is left in place for every one of its agents, and
-the ledger says so.
+the create fails. A chat with a `record.json` (one that was handed off, a seeded
+chat, whose first member is its seed, or one whose account switch had not
+finished) names its agents there by their old ids, so its folder is left in
+place for every one of its agents, and the ledger says so.
 
 Every create is recorded in `data/.tasks/migrate-workspace/recreated-agents.jsonl`,
 keyed by the **source** agent id, and a re-run skips what is already there. That is
