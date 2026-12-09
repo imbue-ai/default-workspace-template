@@ -2175,7 +2175,6 @@ def _frame(
         title="Inbox",
         display_name="Inbox (UI sketch)",
         kind=FrameKind.MOCK,
-        internal=True,
         note=note,
         chat_id=chat_id,
         runner=runner or _RecordingRunner(),

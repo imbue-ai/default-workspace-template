@@ -117,7 +117,6 @@ class Frames:
             title=app.display_name,
             display_name=frame_display_name(app.display_name),
             kind=FrameKind.MOCK,
-            internal=True,
             note=note,
             inner_path=inner_path,
             chat_id=chat_id,

@@ -1545,7 +1545,6 @@ def frame(
     title: str,
     display_name: str,
     kind: FrameKind,
-    internal: bool,
     note: str | None = None,
     inner_path: str = "/",
     chat_id: str | None = None,
@@ -1561,10 +1560,10 @@ def frame(
     runs (a live app's own supervisord program): the wrapper is booted with ``kind``
     and ``note`` for its banner (and ``chat_id``, the chat a sketch's answer buttons
     act on) and registered as ``frame_service_name`` under
-    ``display_name`` (``internal``: kept off the launcher, the desktop and every share
-    surface, and opened only by name), and the inner service's registration is left
-    alone. Re-running
-    it (a changed note, say) re-boots the wrapper on the port it had, so its
+    ``display_name`` (internal for a UI sketch, as ``up``'s sketch wrapper is: kept off
+    the launcher, the desktop and every share surface, and opened only by name), and
+    the inner service's registration is left alone. Re-running it (a changed note,
+    say) re-boots the wrapper on the port it had, so its
     registration -- and the origin an open window shows it at -- stays put; when
     another process has taken that port, the wrapper boots on a fresh one and its
     row is re-pointed there. ``down`` with the same ``name`` kills the wrapper and
@@ -1660,7 +1659,7 @@ def frame(
             frame_service_name,
             wrapper_port,
             "forward_port register (frame)",
-            internal=internal,
+            internal=kind is FrameKind.MOCK,
             display_name=display_name,
         )
         if frame_service_name not in services:
