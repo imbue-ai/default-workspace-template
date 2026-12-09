@@ -16,6 +16,8 @@ from workspace_layout.answers import InventoryOpAnswer
 from workspace_layout.answers import OpenAnswer
 from workspace_layout.answers import ShowAnswer
 from workspace_layout.answers import TransientOpAnswer
+from workspace_layout.desktop_import import DesktopImportAnswer
+from workspace_layout.desktop_import import DesktopImportBody
 from workspace_layout.feed import BubblePost
 from workspace_layout.feed import ChatsActivityReport
 from workspace_layout.ops import ClientActivityReport
@@ -29,6 +31,7 @@ from workspace_layout.shell_url import BUBBLES_ROUTE
 from workspace_layout.shell_url import CHATS_ACTIVITY_ROUTE
 from workspace_layout.shell_url import CLIENTS_ROUTE
 from workspace_layout.shell_url import CLIENT_ACTIVITY_ROUTE
+from workspace_layout.shell_url import DESKTOPS_IMPORT_ROUTE
 from workspace_layout.shell_url import DESKTOPS_ROUTE
 from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
@@ -163,6 +166,7 @@ SHELL_ROUTE_TABLE: RouteTable = {
     ("POST", f"{DESKTOPS_ROUTE}/order"): RouteModels(
         request_model=DesktopOrderRequest, response_model=DesktopsListing
     ),
+    ("POST", DESKTOPS_IMPORT_ROUTE): RouteModels(request_model=DesktopImportBody, response_model=DesktopImportAnswer),
     ("POST", "/api/desktops/{desktop_id}/settings"): _edits_desktop(DesktopSettingsRequest),
     ("POST", "/api/desktops/{desktop_id}/wallpaper"): _edits_desktop(DesktopWallpaperRequest),
     ("POST", "/api/desktops/{desktop_id}/delete"): RouteModels(response_model=DesktopDeletedResponse),

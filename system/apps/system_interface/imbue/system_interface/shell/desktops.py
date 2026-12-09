@@ -536,6 +536,20 @@ class DesktopStore(MutableModel):
             )
         return desktop
 
+    def replace_desktops(
+        self, desktops: Sequence[Desktop], themes: ThemeChoices, rows: Sequence[RegistryRow]
+    ) -> tuple[Desktop, ...]:
+        """Put ``desktops`` in place of every desktop and ``themes`` in place of every theme choice, answering the
+        desktops replaced. The targets of their shortcuts join the offered record, which otherwise stays, so a
+        default shortcut taken off every one of them is not offered again."""
+        with STATE_FILES_LOCK:
+            document = self._read_unlocked()
+            replaced = document.desktops if document is not None else ()
+            self._record_offered_unlocked(shortcut_targets_on(desktops), replaced, rows)
+            self._write_themes_unlocked(themes)
+            self._write_unlocked(DesktopsDocument(version=DESKTOPS_FILE_VERSION, desktops=tuple(desktops)))
+        return replaced
+
     def update_settings(self, desktop_id: str, name: str, color: str | None, glyph: int | None) -> Desktop:
         """Rename one desktop, and replace its colour and glyph when given (the desktops phase shows neither; a
         caller from before it still sends them); the id, owner, wallpaper, shortcuts, and windows stay."""

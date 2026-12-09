@@ -103,6 +103,11 @@ class PlacementStore(MutableModel):
         write_json_atomic(self._path(desktop_id, client_id), stamped.model_dump(mode="json"))
         return stamped
 
+    def write_layout(self, desktop_id: str, client_id: str, layout: DesktopLayout, now: datetime) -> DesktopLayout:
+        """Put ``layout`` in place of the client's layout of the desktop, stamped ``now``."""
+        with STATE_FILES_LOCK:
+            return self._write_unlocked(desktop_id, client_id, layout, now)
+
     def edit_layout(
         self,
         desktop_id: str,
