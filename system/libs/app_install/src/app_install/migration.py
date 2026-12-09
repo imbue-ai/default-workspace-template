@@ -15,9 +15,11 @@ it with the program file replaced, which notes each line of the old file the gen
 """
 
 import re
+import shlex
 import shutil
 import tomllib
 from collections.abc import Callable
+from collections.abc import Mapping
 from enum import auto
 from pathlib import Path
 from typing import Final
@@ -63,6 +65,9 @@ _COMMENT_PREFIXES: Final[tuple[str, ...]] = ("#", ";")
 # Lines of an old program file whose loss changes what runs, so replacing the file never drops one: the app's
 # manifest has to say it first. supervisord reads an option's name in any case and before `=` or `:`, spaced or not.
 _NEVER_DROPPED_PATTERN: Final[re.Pattern[str]] = re.compile(r"\[program:|(?i:environment)\s*[=:]")
+_ENVIRONMENT_LINE_PATTERN: Final[re.Pattern[str]] = re.compile(r"(?i:environment)\s*[=:]\s*(?P<value>.*)")
+# The characters supervisord's environment reader takes as part of a word besides letters, digits and `_`.
+_ENVIRONMENT_WORD_CHARS: Final[str] = "/.+-():"
 
 
 class _UndoKind(UpperCaseStrEnum):
@@ -148,12 +153,45 @@ def _meaningful_lines(text: str) -> list[str]:
     return [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith(_COMMENT_PREFIXES)]
 
 
+def _environment_variables(line: str) -> dict[str, str] | None:
+    """The variables a program file's ``environment`` line sets, read as supervisord reads it (``KEY=value``
+    pairs joined by commas, a value quoted or not); None for any other line and for one supervisord could not
+    read either."""
+    match = _ENVIRONMENT_LINE_PATTERN.match(line)
+    if match is None:
+        return None
+    lexer = shlex.shlex(match.group("value"), posix=True)
+    lexer.wordchars += _ENVIRONMENT_WORD_CHARS
+    try:
+        tokens = list(lexer)
+    except ValueError as e:
+        logger.debug("Not reading the environment line {!r}: {}", line, e)
+        return None
+    variables: dict[str, str] = {}
+    for index in range(0, len(tokens), 4):
+        pair = tokens[index : index + 3]
+        if len(pair) != 3 or pair[1] != "=":
+            return None
+        variables[pair[0]] = pair[2]
+    return variables
+
+
+def _is_environment_kept(line: str, generated_variables: Mapping[str, str]) -> bool:
+    """Whether ``line`` is an environment line whose every variable the generated file sets to the same value, in
+    whatever order or quoting."""
+    variables = _environment_variables(line)
+    return variables is not None and all(generated_variables.get(name) == value for name, value in variables.items())
+
+
 class _ProgramFileDifference(FrozenModel):
     """An existing program file of the app that is not what the generated one would say."""
 
     path: str = Field(description="The program file, repo-root-relative")
     first_difference: str = Field(description="The old file's first line that differs from the generated one")
-    dropped_lines: tuple[str, ...] = Field(description="The old file's lines the generated one does not have")
+    dropped_lines: tuple[str, ...] = Field(
+        description="The old file's lines the generated one does not have; an environment line all of whose "
+        "variables the generated one sets to the same values is not among them"
+    )
 
 
 def _program_file_differences(
@@ -181,6 +219,9 @@ def _program_file_differences(
         existing_lines = _meaningful_lines(conf.read_text(encoding="utf-8"))
         if existing_lines == generated_lines:
             continue
+        generated_variables = {
+            name: value for line in all_generated_lines for name, value in (_environment_variables(line) or {}).items()
+        }
         first_difference = next(
             (
                 existing
@@ -193,7 +234,11 @@ def _program_file_differences(
             _ProgramFileDifference(
                 path=relative_conf,
                 first_difference=first_difference,
-                dropped_lines=tuple(line for line in existing_lines if line not in all_generated_lines),
+                dropped_lines=tuple(
+                    line
+                    for line in existing_lines
+                    if line not in all_generated_lines and not _is_environment_kept(line, generated_variables)
+                ),
             )
         )
     return differences

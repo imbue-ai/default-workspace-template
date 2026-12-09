@@ -272,6 +272,27 @@ def test_replacing_a_program_file_never_drops_its_environment(tmp_path: Path, en
     assert _tree(tmp_path) == before
 
 
+def test_an_environment_the_manifest_declares_is_kept_when_the_program_file_is_replaced(tmp_path: Path) -> None:
+    package = _write_old_layout_app(tmp_path)
+    conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
+    conf.write_text(conf.read_text().replace("directory=", "environment=NOTES_ACCOUNTS='a@b.c'\ndirectory="))
+    manifest = tmp_path / "system" / "apps" / package / "app.toml"
+    manifest.write_text(
+        manifest.read_text().replace(
+            "\n# What was built",
+            '\n[run]\nenv = { NOTES_ACCOUNTS = "a@b.c", NOTES_PORT = "{port:main}" }\n\n# What was built',
+            1,
+        )
+    )
+
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=True)
+
+    assert (outcome.is_converted, outcome.problems) == (True, ())
+    assert not any("NOTES_ACCOUNTS" in note for note in outcome.plan.notes)
+    assert 'environment=NOTES_ACCOUNTS="a@b.c",NOTES_PORT="8087"' in conf.read_text()
+    assert check(tmp_path) == ()
+
+
 def _write_old_layout_app_with_a_display_service(repo_root: Path, service_entry_point: str) -> str:
     """The old-layout app with a background program an agent gave a program file by hand, now declared as a
     service in its manifest."""
