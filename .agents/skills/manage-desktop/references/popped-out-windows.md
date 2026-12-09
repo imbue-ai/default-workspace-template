@@ -27,7 +27,7 @@ no pop-out on screen, only a record, and every op applies to it as usual.
 |---|---|
 | `minimize`, `restore`, `maximize`, `place` | Refused, changing nothing (not even the `--desktop` switch), with exit code `4`. With `--force` the window comes back onto its own desktop (`minimize` puts it there minimized) and its own window closes; the client's desktop window stays on the desktop it shows. |
 | `focus`, and an `open` that finds the window at the path | Raise its own window; it stays popped out, and the client stays on its desktop. |
-| `open --beside <it>` (bare `--beside` too, when your chat is the one popped out) | The new window opens where a plain `open` puts it, not paired, and the summary says why. `--force` brings the partner back and pairs the two. |
+| `open --beside <it>` (bare `--beside` too, when your chat is the one popped out) | The new window opens where a plain `open` puts it, not paired, and its description on stderr says why. `--force` brings the partner back and pairs the two. |
 | `show` | Raises its own window (and may point it at the path). |
 | `refresh`, `navigate`, `close`, `load`, shortcuts, the wallpaper | Never refused. `refresh` reloads its page; `navigate` moves its page; `close` closes the window for everyone, its own window included. |
 
@@ -50,5 +50,5 @@ entry.
 When the user closed the main Imbue Studio window and kept a popped-out one,
 the client is still connected: ops target it and its pop-outs refuse as above.
 An `open`, `focus`, or `show` that puts a window on its desktop is stored for
-when the main window reopens, and the summary notes `client <id> has no
-desktop window open`.
+when the main window reopens, and the op's description on stderr notes
+`client <id> has no desktop window open`.

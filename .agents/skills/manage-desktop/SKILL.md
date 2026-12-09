@@ -14,20 +14,20 @@ every other window is a page of some app: a terminal, the Screen (the streamed
 Linux desktop the browser runs on), a folder in Files, another chat, an app you
 built.
 
-`uv run --no-sync workspace-layout` is the command for surfacing, inspecting
-and arranging windows. It is the console script of `system/libs/workspace_layout`,
-installed in the root venv, not inside this skill's folder; run it from the
-repo root (`/home/user/workspace`). Keep the `--no-sync`: without it every call
-first checks, and can start, a sync of the venv.
+`uv run --no-sync workspace-layout`, the console script of
+`system/libs/workspace_layout` in the root venv (not in this skill's folder),
+surfaces, inspects and arranges windows. Run it from the repo root
+(`/home/user/workspace`), and keep the `--no-sync`: without it every call first
+checks, and can start, a sync of the venv.
 
 ## Standing instructions
 
-- **Every mutating op changes what the user is looking at, live.** There is no
-  staging area: `open` puts a window on their screen the moment it returns, and
-  `close`, `place`, `focus`, `navigate` and `refresh` rearrange the desktop under
-  their hands. Treat `open` as the act of showing them something: finish
-  whatever you wanted to check privately first, and never tell the user to open
-  a window you already opened. `context`, `desktops` and `list` are read-only.
+- **Every mutating op changes what the user is looking at, live.** `open` puts
+  a window on their screen the moment it returns, and `close`, `place`,
+  `focus`, `navigate` and `refresh` rearrange the desktop under their hands.
+  Treat `open` as showing them something: check privately first, and never tell
+  the user to open a window you already opened. `context`, `desktops` and
+  `list` are read-only.
 - **Open what you use yourself with `--minimized`** (a terminal, the Screen you
   are driving): it lands in the taskbar, out of their way, and a window already
   there is left as they placed it.
@@ -124,7 +124,8 @@ target client's active desktop (or `--desktop`), on top of that client's stack.
 
 `open --beside` pairs the new window with your own chat, or with a window you
 name: it takes half the backdrop's width beside that window, at its height,
-moving it as little as the room allows. `--beside` and `--minimized` together
+moving it as little as the room allows and resizing it only when it is over
+half the backdrop wide. `--beside` and `--minimized` together
 are refused.
 
 Pages worth knowing:
@@ -134,8 +135,11 @@ Pages worth knowing:
   second chat window, since the pinned window stays at `/`.
 - **A folder**: `open files --path /home/user/workspace/data/notes/` (Files
   serves the filesystem root, so the path is absolute). `--param path=...` lands
-  in the same folder at another path, and a window is focused only when its
-  path matches exactly, so use one form per folder.
+  in the same folder as a window at `/home/user/workspace/?path=...`, and a
+  window is focused only when its path matches exactly, so use one form per
+  folder.
+- **Another chat**: `open chat` for the chat root page, or `show chat --path
+  "/?chat=<id>" --showing "/<id>" --repoint /` to show it in the pinned window.
 - **The Screen**: `open screen` (one window of it; `--if-present new` opens a
   second view of the same Screen). The browser on it: `open screen --launch
   browser --param url=https://example.com`.
@@ -159,11 +163,10 @@ client's placements only:
 | Point a window at another path under its app | `uv run --no-sync workspace-layout navigate <window> /other/path` |
 | Reload one window's page, or every page of an app | `uv run --no-sync workspace-layout refresh <window>` / `refresh --app <name>` |
 
-`navigate` sets the window's path as if its page had reported it (the client's
-page follows); `refresh` reloads the page, on the target client or, with
-`--app`, on every client. On a window whose `scope` is `independent` (the chat's
-pinned root window, where each viewer keeps their own path), `navigate` moves
-the target client's page alone.
+`navigate` sets the window's path as if its page had reported it, and the
+page follows; on a window whose `scope` is `independent` (the chat's pinned
+root window) it moves the target client's page alone. `refresh` reloads the
+page on the target client, or with `--app` on every client.
 
 "Put a terminal next to my chat" is one op:
 
@@ -171,15 +174,9 @@ the target client's page alone.
 uv run --no-sync workspace-layout open terminal --beside
 ```
 
-Two windows that are both already open go on the halves with two `place`s:
-
-```bash
-uv run --no-sync workspace-layout place self --state snapped-left
-uv run --no-sync workspace-layout place "$(uv run --no-sync workspace-layout open terminal)" --state snapped-right
-```
-
-When an op is refused because the window is popped out (exit code `4`), or
-`desktops` lists it under a client's `popped_out`, read
+When an op is refused because the window is popped out (exit code `4`),
+`desktops` lists the window under a client's `popped_out`, or an op's
+description says `client <id> has no desktop window open`, read
 `references/popped-out-windows.md` before you act on it.
 
 ## Reading the desktop
@@ -190,14 +187,18 @@ When an op is refused because the window is popped out (exit code `4`), or
 | Every desktop, its windows (id, app, path, title) and shortcuts, and every client | `uv run --no-sync workspace-layout desktops` |
 | Every app with its link, launch paths and windows | `uv run --no-sync workspace-layout list` |
 
-When you need a field of their output beyond a window's id, app, path and
-title, read `references/reading-state.md`.
+To tell what is on a client's screen right now (a phone's `shown` is usually
+empty), or when you need any field of their output beyond a window's id, app,
+path and title, read `references/reading-state.md`.
 
 To list, add, move or remove a desktop's shortcuts, set its wallpaper, or
 create, rename, reorder or delete a desktop, read
 `references/shortcuts-and-wallpaper.md`.
 
 ## Output and exit codes
+
+Every op returns as soon as the shell has written the change, so there is
+nothing to wait for; a connected window shows it within a redraw.
 
 - **stdout** is machine-readable: the id of the window `open` or `show` put on
   screen (the new one's or the focused one's), so you can name it in later ops,
