@@ -31,6 +31,7 @@ from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppName
 from app_manifest.registry import read_origin_label
 from app_manifest.registry_location import registry_path
+from disk_headroom.full import is_disk_full_error
 from flask import Flask
 from flask import Response
 from flask import current_app
@@ -259,6 +260,7 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import parse_chat_ref
 from imbue.chat.request_helpers import answer_chat_app_error
+from imbue.chat.request_helpers import answer_disk_full
 from imbue.chat.request_helpers import handle_unhandled_exception
 from imbue.chat.request_helpers import json_response
 from imbue.chat.request_helpers import require_loopback
@@ -1750,6 +1752,8 @@ def _store_upload(uploads_directory: Path) -> Response:
     try:
         stored_path = store_uploaded_file(uploads_directory, file_storage.filename, file_storage)
     except AttachmentError as e:
+        if is_disk_full_error(e):
+            return answer_disk_full(e)
         return error_response(str(e), 500)
     size_bytes = stored_path.stat().st_size
     return model_response(AttachmentUploadResponse(path=str(stored_path), size=size_bytes), 201)

@@ -133,6 +133,8 @@ class BackupConfig(FrozenModel):
             # start/restore, and restoring an old copy onto a new host would
             # lock the tooling out.
             "**/.ssh/authorized_keys",
+            # Reserved space the disk-ballast service rewrites whenever the disk has room.
+            "**/data/.state/disk_ballast",
             # The update apply's pre-apply copies: the mngr tool's environment,
             # node_modules and the built bundles, which are exactly what the
             # globs above exclude everywhere else. They are also only
