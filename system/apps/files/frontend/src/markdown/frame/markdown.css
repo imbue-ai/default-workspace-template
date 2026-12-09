@@ -1,7 +1,7 @@
 /* The markdown frame's look: GitHub's layout for a document, in the design system's type and the page's theme
    (docs/system/design-system.md). The tokens' own defaults come with the frame; the page sets the values it wears as
    custom properties of the frame's root (`theme.ts`), which win. The frame is transparent, so the document sits on
-   the page's own surface. The rendered markup takes no classes, so the type roles are spelled out at their sizes. */
+   the page's own surface. The rendered markup takes no classes, so each element takes its role's size token. */
 
 @import "@imbue/workspace-ui/src/tokens.css";
 
@@ -21,7 +21,7 @@ body {
 html {
   color: var(--color-content);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: var(--font-weight-regular);
   --leading: 1.4;
   overflow-wrap: break-word;
@@ -72,18 +72,18 @@ h2 {
 }
 
 h1 {
-  font-size: 24px;
+  font-size: var(--text-display);
 }
 
 h2 {
-  font-size: 20px;
+  font-size: var(--text-heading);
 }
 
 h3,
 h4,
 h5,
 h6 {
-  font-size: 14px;
+  font-size: var(--text-title);
 }
 
 h6 {
@@ -207,7 +207,7 @@ img {
 .markdown-picture-refused {
   display: inline-block;
   padding: 2px 8px;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--color-content-subtle);
   border: 1px dashed var(--color-border-strong);
   border-radius: var(--radius-sm);

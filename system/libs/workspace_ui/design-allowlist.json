@@ -185,11 +185,6 @@
       "path": "system/apps/screen/frontend/src/mobile.ts",
       "match": "text-[16px]",
       "reason": "The phone bar's text field needs 16px: a smaller field makes iOS zoom the page when it takes focus."
-    },
-    {
-      "path": "system/apps/files/frontend/src/markdown/frame/markdown.css",
-      "match": "font-size: ",
-      "reason": "The markdown frame styles markup the renderer writes, which takes no type-role class, so each role is spelled out at its own size (body 14, display 24, heading 20, title 14, caption 12)."
     }
   ],
   "notClasses": {
