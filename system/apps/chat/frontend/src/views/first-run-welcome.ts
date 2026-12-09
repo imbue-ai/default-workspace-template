@@ -49,7 +49,8 @@ function isReadyToPlay(chatId: string, isOnScreen: boolean): boolean {
 /** Hold, play or end the chat's welcome, as this draw of the chat panel finds it. */
 export function followFirstRunWelcome(chatId: string, isOnScreen: boolean): void {
   if (welcomePhase(chatId) === "over" || !isFirstRunChat(chatId)) return;
-  if (welcomePhase(chatId) === "none" && hasWelcomePlayed(chatId)) {
+  // Read on every draw until it plays here: another page of the browser may play it while this one holds it.
+  if (welcomePhase(chatId) !== "playing" && hasWelcomePlayed(chatId)) {
     endWelcome(chatId);
     return;
   }

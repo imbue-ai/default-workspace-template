@@ -166,6 +166,22 @@ describe("following the first-run welcome", () => {
     expect(isWelcomeComingIn(CHAT)).toBe(false);
   });
 
+  it("does not play on a page that was holding it when another page of the browser played it", async () => {
+    followFirstRunWelcome(CHAT, false);
+    expect(welcomePhase(CHAT)).toBe("held");
+
+    // The other page: a second copy of the modules, over the same storage.
+    vi.resetModules();
+    const otherPage = await import("./first-run-welcome");
+    otherPage.followFirstRunWelcome(CHAT, true);
+    expect(hasWelcomePlayed(CHAT)).toBe(true);
+
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("over");
+    expect(welcomeStage(CHAT)).toBeNull();
+    expect(isWelcomeComingIn(CHAT)).toBe(false);
+  });
+
   it("does not play under reduced motion, never keeps the opening waiting, and is not owed later", () => {
     mocks.motion.matches = true;
     followFirstRunWelcome(CHAT, true);

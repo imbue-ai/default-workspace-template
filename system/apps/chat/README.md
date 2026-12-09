@@ -982,8 +982,9 @@ address read the welcome meanwhile), and what it holds back goes at once, withou
 starts to play. The opening waits behind the welcome too (`isWelcomeComingIn`), from the draw that
 finds the first-run chat with nobody having spoken in it until the character has come to rest,
 about eight seconds in. It is marked played in the page's `localStorage` as it starts, so a reload
-in the middle of it, or any later visit, shows it as it ends; reduced motion skips it, and a
-message sent while it plays ends it at once.
+in the middle of it, or any later visit, shows it as it ends, and so does another page of the
+browser that was still waiting to play it, which reads the mark on each draw until it plays;
+reduced motion skips it, and a message sent while it plays ends it at once.
 
 Every later set of the first-run chat, and every set of any other chat, floats as above.
 
