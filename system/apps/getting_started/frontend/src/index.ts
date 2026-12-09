@@ -18,7 +18,7 @@ import { GettingStartedPage } from "./views/GettingStartedPage";
 import { wearThemeFromMessage } from "@imbue/workspace-ui/src/themes/themeClient";
 
 export const PAGE_PATH = "/";
-export const PAGE_TITLE = "Getting Started";
+export const PAGE_TITLE = "Showcase";
 
 function bootstrap(): void {
   let handshake: ShellHandshake | null = null;

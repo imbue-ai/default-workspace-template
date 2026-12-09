@@ -15,7 +15,7 @@ import { TemplateDetail } from "./TemplateDetail";
 import { ShowcaseSection, listingCategory, showcaseSections } from "./TemplateShowcase";
 import { FIELD_PART } from "@imbue/workspace-ui/src/themes/parts";
 
-const EYEBROW = "Getting started";
+const EYEBROW = "Showcase";
 const TITLE = "What will you make?";
 const SUBTITLE = "Start from something someone already built, or describe your own.";
 const COMPOSER_PLACEHOLDER = "Describe the app you want, or just what's bugging you";
