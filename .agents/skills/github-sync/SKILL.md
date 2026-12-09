@@ -139,6 +139,7 @@ When the request does not say which, ask first.
 
    ```bash
    cp system/libs/github_sync/github-sync.conf system/supervisord.conf.d/
+   date -u +%Y-%m-%dT%H:%M:%SZ
    supervisorctl reread && supervisorctl update
    supervisorctl status github-sync
    ```
@@ -147,7 +148,7 @@ When the request does not say which, ask first.
    program counts as running while its `uv sync` is still at work, and it
    restarts forever. The proof is the service's own status:
    `uv run --no-sync github-sync status` shows a `service` entry, with a
-   `timestamp` after you loaded the program, once `github-sync run` has
+   `timestamp` (UTC) later than the `date -u` above, once `github-sync run` has
    written its first status; it writes one every tick. If `service` stays
    empty or old while `supervisorctl status github-sync` cycles through
    `BACKOFF` or `EXITED`, read `/var/log/supervisor/github-sync-stderr.log`
