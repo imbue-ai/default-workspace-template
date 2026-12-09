@@ -2,7 +2,6 @@ import posixpath
 import re
 from pathlib import Path
 
-import pytest
 from app_manifest.primitives import AppName
 from flask import Flask
 from flask.testing import FlaskClient
@@ -123,10 +122,6 @@ def test_a_style_file_with_a_relative_url_in_a_token_is_sent_rewritten_as_css(
     assert again.status_code == 304
 
 
-_KEPT_ONLY_ONCE_FIXED = pytest.mark.xfail(
-    strict=True,
-    reason="every theme file is sent no-cache, so a page asks for all of them on every load (issue #1430)",
-)
 _RELATIVE_URL_TOKEN = ':root { --desk-default-wallpaper: url("assets/mark.svg"); }\n'
 
 
@@ -205,7 +200,6 @@ def test_a_style_file_asked_for_by_its_bare_address_is_asked_for_again_on_every_
     )
 
 
-@_KEPT_ONLY_ONCE_FIXED
 def test_a_style_file_asked_for_by_the_address_its_bundle_imports_is_kept_by_the_browser(
     tmp_path: Path,
 ) -> None:
@@ -232,7 +226,6 @@ def test_a_rewritten_style_file_asked_for_by_its_bare_address_is_asked_for_again
     )
 
 
-@_KEPT_ONLY_ONCE_FIXED
 def test_a_rewritten_style_file_asked_for_by_the_address_its_bundle_imports_is_kept_by_the_browser(
     tmp_path: Path,
 ) -> None:
@@ -247,7 +240,6 @@ def test_a_rewritten_style_file_asked_for_by_the_address_its_bundle_imports_is_k
     )
 
 
-@_KEPT_ONLY_ONCE_FIXED
 def test_a_base_theme_s_style_file_asked_for_by_the_address_a_theme_above_it_imports_is_kept_by_the_browser(
     tmp_path: Path,
 ) -> None:
@@ -262,7 +254,6 @@ def test_a_base_theme_s_style_file_asked_for_by_the_address_a_theme_above_it_imp
     )
 
 
-@_KEPT_ONLY_ONCE_FIXED
 def test_every_file_a_bundle_over_two_themes_imports_is_kept_by_the_browser(
     tmp_path: Path,
 ) -> None:
@@ -280,7 +271,6 @@ def test_every_file_a_bundle_over_two_themes_imports_is_kept_by_the_browser(
     )
 
 
-@_KEPT_ONLY_ONCE_FIXED
 def test_a_kept_style_file_asked_for_again_with_its_tag_is_answered_unchanged_and_still_kept(
     tmp_path: Path,
 ) -> None:

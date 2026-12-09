@@ -211,7 +211,7 @@ Every app that wears themes serves `GET /_static/themes/<path>` from its own ori
 - `/_static/themes/<id>/<file>` is a file in the theme folder, refused unless it is a style file or something one loads (`.css`, a font, an image). The manifest, the guides, and the vendoring maps stay on disk.
 - `standard` has no style files; its bundle is empty.
 - An unknown or unavailable theme answers `404`.
-- Every answer carries `Cache-Control: no-cache` and a validator (an `ETag`, and `Last-Modified` on a file), so an edited theme shows on the next load.
+- Every answer carries a validator (an `ETag`, and `Last-Modified` on a file). The bundle, and a file asked for by its bare address, carry `Cache-Control: no-cache`, so an edited theme shows on the next load. A file asked for by the address a bundle imports it by (`?v=<revision>`) may be kept by the browser for an hour: an edit anywhere in the chain changes the revision, so the bundle names a new address for it.
 - Every answer carries `X-Content-Type-Options: nosniff`; an svg also carries `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`. The shell's icon route answers the same way.
 
 A theme's rules are unlayered and the bundle loads after the app's own stylesheet, so a theme's rule beats every Tailwind utility (`@layer utilities`) and, at equal specificity, the app's own unlayered rules.

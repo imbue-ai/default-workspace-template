@@ -31,6 +31,8 @@ from workspace_themes.primitives import ThemeId, ThemeRelativePath
 # The route every app that wears themes serves from its own origin (docs/system/blueprint/workspace-themes/, 5.1).
 THEME_STATIC_ROUTE_PREFIX: Final[str] = "/_static/themes/"
 CSS_MIMETYPE: Final[str] = "text/css"
+# The query parameter a bundle puts the theme's revision in, on the address of every file it imports.
+REVISION_QUERY_PARAMETER: Final[str] = "v"
 # Every theme file is sent as the type its suffix names, never sniffed into another; an svg, which can carry script,
 # is also sent as a document that runs nothing and loads nothing but its own inline styles.
 _NOSNIFF_HEADERS: Final[dict[str, str]] = {"X-Content-Type-Options": "nosniff"}
@@ -247,7 +249,7 @@ def build_bundle_css(entry: ThemeEntry) -> str:
     """
     lines = [f"/* {entry.id} ({' > '.join(entry.chain)}), revision {entry.revision} */"]
     for style_file in entry.style_files:
-        url = f"../{quote(style_file.theme_id)}/{quote(style_file.path)}?v={entry.revision}"
+        url = f"../{quote(style_file.theme_id)}/{quote(style_file.path)}?{REVISION_QUERY_PARAMETER}={entry.revision}"
         lines.append(f'@import url("{url}");')
     return "\n".join(lines) + "\n"
 
