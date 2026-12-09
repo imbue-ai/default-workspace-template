@@ -12,7 +12,7 @@ from imbue.chat.create_defaults import (
     PROJECT_CONFIG_DIR_ENV_VAR,
 )
 
-from migrate_workspace_skill import register_accounts
+from migrate_workspace_skill import account_registration
 
 
 def test_register_migrated_accounts_indexes_the_brought_folders_so_the_chat_app_keeps_them(
@@ -62,12 +62,12 @@ def test_register_migrated_accounts_indexes_the_brought_folders_so_the_chat_app_
     source_index_path = tmp_path / "source-accounts-index.json"
     source_index_path.write_text(json.dumps(source_index))
 
-    registration = register_accounts.register_migrated_accounts(
+    registration = account_registration.register_migrated_accounts(
         source_index_path, tmp_path
     )
     removed, dropped = accounts.reconcile(tmp_path)
 
-    assert registration == register_accounts.AccountRegistration(
+    assert registration == account_registration.AccountRegistration(
         registered=(brought_id,),
         already_indexed=(own_id,),
         missing_folder=("e4b436d5926445bba3099c1662d6b5e4",),
