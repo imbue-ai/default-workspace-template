@@ -1819,7 +1819,9 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         }
         // An on-screen keyboard's return key is its only way to break a line, so on a touchscreen a bare Enter
         // types one and the send button sends; a send chord with a modifier still sends from an attached keyboard.
-        if (chordFromKeydown(event) === "enter" && pageDeviceClass() === "touch") return;
+        // While dictating the box is read-only, so Enter there still finishes the words and sends (spec D8).
+        const isDictating = dictation !== null && dictation.state !== "idle";
+        if (chordFromKeydown(event) === "enter" && pageDeviceClass() === "touch" && !isDictating) return;
         // The fallback is the manifest's defaults, so sending works in the moment
         // before the resolved chords land; Shift+Enter stays the fixed line break.
         if (matchesKeybinding(event, "send-message", ["enter", "ctrl+enter", "meta+enter"])) {

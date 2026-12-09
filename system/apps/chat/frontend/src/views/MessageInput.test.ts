@@ -3243,7 +3243,11 @@ describe("MessageInput dictation", () => {
     expect(findByTag(render(), "textarea")?.attrs?.readonly).toBe(false);
   });
 
-  it("finishes the words first when Enter comes while dictating, then sends once", async () => {
+  it.each([
+    ["a desktop", false],
+    ["a touchscreen", true],
+  ])("finishes the words first when Enter comes while dictating on %s, then sends once", async (_device, isTouch) => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: isTouch && query === TOUCH_MEDIA_QUERY }));
     const { render } = composer();
     startDictating(render);
     mocks.dictationEvents!.onFinalWords("Ship it.");
