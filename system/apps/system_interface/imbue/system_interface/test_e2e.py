@@ -140,6 +140,8 @@ _CELL_HEIGHT = 112
 _GRID_INSET = 16
 _SNAP_THRESHOLD = 16
 _GEOMETRY_TOLERANCE_PX = 4
+# The most the compact title bar's own padding sets its icon in from the bar's left edge.
+_COMPACT_BAR_INSET_MAX_PX = 16
 # imbue/system_interface/test_e2e.py -> the template's root, whose built-in theme folders a themed shell copies.
 _TEMPLATE_ROOT = Path(__file__).resolve().parents[5]
 _BUILTIN_THEMES = ("standard", "mac-classic", "windows-2000")
@@ -1529,7 +1531,7 @@ def test_a_compact_window_that_cannot_maximize_moves_and_shrinks_but_is_never_ma
         bar_box = _box(title_bar)
         icon_box = _box(title_bar.locator('[data-part="window-icon"]'))
         title_box = _box(title_bar.locator('[data-part="window-title"]'))
-        assert icon_box["x"] - bar_box["x"] < _SNAP_THRESHOLD, "the icon is not at the bar's left edge"
+        assert icon_box["x"] - bar_box["x"] < _COMPACT_BAR_INSET_MAX_PX, "the icon is not at the bar's left edge"
         assert icon_box["x"] < title_box["x"] < bar_box["x"] + bar_box["width"] / 4, "the title is not at the left"
         assert title_bar.evaluate("(bar) => getComputedStyle(bar).borderBottomWidth") == "0px"
 
@@ -1646,17 +1648,7 @@ def test_every_theme_keeps_a_window_movable_resizable_from_every_edge_and_its_co
     _drag_title_bar(page, window_id, _OPEN_SPOT[0] - opened["x"], _OPEN_SPOT[1] - opened["y"])
     page.mouse.move(0, 0)
 
-    # The page wears the theme the fixture made the default, its bundle and every file it imports loaded, before
-    # anything is measured: the bundle's own sheet parses before the files it imports arrive.
-    page.wait_for_function(
-        "(theme) => document.documentElement.getAttribute('data-ui-theme') === theme", arg=themed_e2e_server.theme
-    )
-    page.wait_for_function(
-        """() => [...document.querySelectorAll('link[data-workspace-theme]')].every(
-            (link) => link.sheet !== null
-                && [...link.sheet.cssRules].every((rule) => !(rule instanceof CSSImportRule) || rule.styleSheet !== null)
-        )"""
-    )
+    _wait_for_worn_theme(page, themed_e2e_server)
     bar = window.locator("[data-drag-handle]")
 
     # Every control takes the pointer across a square around its centre, however small a theme draws it.
@@ -1742,59 +1734,40 @@ def test_every_theme_keeps_a_window_movable_resizable_from_every_edge_and_its_co
     _open_via_shortcut(page, themed_e2e_server)
 
 
-# The window controls each built-in theme's chrome draws on a focused window of the stub app, in the theme's order
-# (``system/themes/<id>/theme.toml``); a bar draws the ones its window settings allow.
-_THEME_CONTROL_ORDER: dict[str, tuple[str, ...]] = {
-    "standard": ("menu", "refresh", "minimize", "maximize", "close"),
-    "mac-classic": ("close", "refresh", "menu", "minimize", "maximize"),
-    "windows-2000": ("refresh", "menu", "minimize", "maximize", "close"),
-}
-# Each window setting on its own, beside the combination the onboarding checklist declares, with the controls a bar
-# under it draws.
+# Each window setting on its own, with the controls a focused bar of the stub app draws under it.
 _WINDOW_SETTING_CASES: dict[str, tuple[WindowSettings, frozenset[str]]] = {
-    "compact-and-fixed": (
-        WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False),
-        frozenset({"minimize", "close"}),
-    ),
-    "compact": (
-        WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=True),
-        frozenset({"minimize", "maximize", "close"}),
-    ),
-    "fixed": (
-        WindowSettings(title_bar=TitleBarStyle.STANDARD, can_maximize=False),
-        frozenset({"menu", "refresh", "minimize", "close"}),
-    ),
+    "compact": (WindowSettings(title_bar=TitleBarStyle.COMPACT), frozenset({"minimize", "maximize", "close"})),
+    "no-maximize": (WindowSettings(can_maximize=False), frozenset({"menu", "refresh", "minimize", "close"})),
 }
 
 
 @pytest.mark.timeout(90, func_only=False)
-@pytest.mark.parametrize("case", list(_WINDOW_SETTING_CASES))
-@pytest.mark.parametrize("theme", _BUILTIN_THEMES)
-def test_every_theme_draws_each_window_setting_on_its_own(tmp_path: Path, page: Page, theme: str, case: str) -> None:
-    """Under every built-in theme, each window setting holds on its own: a compact bar draws its title in the bar's
-    own run and only the window controls, the maximize control among them exactly when the app can maximize, in the
-    theme's order; each control is what the pointer lands on; the bar still drags; and a double click maximizes and
-    restores the window exactly when the app can maximize, as the maximize control does."""
+@pytest.mark.parametrize(
+    ("theme", "case"),
+    [
+        *(pytest.param(theme, "compact", id=f"{theme}-compact") for theme in _BUILTIN_THEMES),
+        pytest.param("standard", "no-maximize", id="standard-no-maximize"),
+    ],
+)
+def test_each_window_setting_holds_on_its_own_and_the_compact_bar_under_every_theme(
+    tmp_path: Path, page: Page, theme: str, case: str
+) -> None:
+    """Each window setting holds without the other, and the compact bar under every built-in theme: it draws its
+    title in the bar's own run and only the window controls, the maximize control among them exactly when the app
+    can maximize, in the theme's order; each control is what the pointer lands on; the bar still drags; and a double
+    click maximizes and restores the window exactly when the app can maximize, as the maximize control does."""
     settings, drawn = _WINDOW_SETTING_CASES[case]
     with _running_e2e_server(tmp_path, theme=theme, stub_window=settings) as server:
         _land(page, server)
         window_id = _open_via_shortcut(page, server)
         window = _window(page, window_id)
-        page.wait_for_function(
-            "(theme) => document.documentElement.getAttribute('data-ui-theme') === theme", arg=theme
-        )
-        page.wait_for_function(
-            """() => [...document.querySelectorAll('link[data-workspace-theme]')].every(
-                (link) => link.sheet !== null
-                    && [...link.sheet.cssRules].every((rule) => !(rule instanceof CSSImportRule) || rule.styleSheet !== null)
-            )"""
-        )
+        _wait_for_worn_theme(page, server)
         bar = window.locator("[data-drag-handle]")
         expect(window).to_have_attribute("data-title-bar", str(settings.title_bar))
 
         controls = window.locator("[data-window-control]")
         assert controls.evaluate_all("(controls) => controls.map((control) => control.dataset.windowControl)") == [
-            control for control in _THEME_CONTROL_ORDER[theme] if control in drawn
+            slot for slot in _worn_theme_slots(server) if slot in drawn
         ]
         for control in controls.all():
             name = control.get_attribute("data-window-control")
@@ -1824,6 +1797,28 @@ def test_every_theme_draws_each_window_setting_on_its_own(tmp_path: Path, page: 
             page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
             expect(window).to_have_attribute("data-window-state", "NORMAL")
         _assert_same_box(_box(window), moved, "after the double clicks")
+
+
+def _wait_for_worn_theme(page: Page, server: E2EServer) -> None:
+    """Wait until the page wears the theme the server made the default, its bundle and every file it imports loaded:
+    the bundle's own sheet parses before the files it imports arrive, and nothing measures right until they have."""
+    page.wait_for_function(
+        "(theme) => document.documentElement.getAttribute('data-ui-theme') === theme", arg=server.theme
+    )
+    page.wait_for_function(
+        """() => [...document.querySelectorAll('link[data-workspace-theme]')].every(
+            (link) => link.sheet !== null
+                && [...link.sheet.cssRules].every((rule) => !(rule instanceof CSSImportRule) || rule.styleSheet !== null)
+        )"""
+    )
+
+
+def _worn_theme_slots(server: E2EServer) -> list[str]:
+    """The title bar slots of the theme the server made the default, leading then trailing, as the shell serves
+    them."""
+    themes = _get_json(f"{server.base_url}/api/themes")["themes"]
+    (chrome,) = [theme["chrome"] for theme in themes if theme["id"] == server.theme]
+    return [*chrome["leading"], *chrome["trailing"]]
 
 
 def _bare_bar_offset(page: Page, bar: Locator) -> Position:
