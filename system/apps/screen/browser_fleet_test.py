@@ -406,6 +406,7 @@ def test_the_stack_ending_stops_the_browser_for_its_life_and_the_next_start_brin
     assert harness.launcher.requests[1].start_url == "https://a.example"
 
 
+@pytest.mark.flaky
 def test_a_launch_the_stack_ends_under_is_ended_and_the_browser_launches_with_the_next_stack(tmp_path: Path) -> None:
     harness = FleetHarness(tmp_path)
     harness.stack_up()

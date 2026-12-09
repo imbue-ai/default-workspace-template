@@ -461,7 +461,8 @@ class ClaudeTranscriptLoader(StoreBackedTranscriptLoader):
             if is_latest_main_session:
                 self._feed_queue_locked(decoded_line, process_epoch_started_at)
             line_events = parse_lines(
-                decoded_line.splitlines(),
+                # One record: str.splitlines() would also break it at a U+2028 that JSON leaves unescaped.
+                [decoded_line],
                 existing_event_ids=None,
                 tool_name_by_call_id=self._tool_name_by_call_id,
                 session_id=cursor.session_id,

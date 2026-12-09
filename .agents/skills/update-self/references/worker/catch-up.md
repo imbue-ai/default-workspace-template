@@ -59,7 +59,8 @@ your edits.
 - **The workspace's apps** when `$PRE..HEAD` changes a file under
   `system/apps/` or `system/config/apps/`: an app the workspace built or
   changed since you branched is brought up to the new template as 4b brings
-  the rest, and what it cannot is reported under **App follow-ups**.
+  the rest: one without a record is converted, and what else it cannot do is
+  reported under **App follow-ups**.
 - **Suites**: commit first, then run every printed line:
 
   ```bash

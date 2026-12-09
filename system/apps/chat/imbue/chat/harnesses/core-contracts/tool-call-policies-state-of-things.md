@@ -8,22 +8,37 @@ timeless; everything here is a snapshot.
 
 ## At a glance
 
-| Policy | claude | codex | pi | agy |
-|---|---|---|---|---|
-| P1 no pipe into `tail`/`head` | live | live | live | live |
-| P2 no git history rewrite | live | live | live | live |
-| P3 permission request stands alone | live | **partial** | live | **partial** |
-| P4 OOM band + git identity | live | live | live | live |
-| P5 substantive work under a step | live | **partial** | live | **partial** |
-| P6 `tk start`/`close` shares a call only with tk | live | **partial** | live | live |
-| P7 open steps are reconciled | live | live | live | **live (turn-start only)** |
-| P8 a chat turn with something for the user notifies | prose-only | prose-only | prose-only | prose-only |
-| P9 secret file read only by the wrapper | live | live | live | **partial** |
-| P10 secret request stands alone | live | **partial** | live | **partial** |
-| P11 no foreground `sleep` of 5s or more | live | live | live | live |
+| Policy | claude | codex | pi | agy | grok |
+|---|---|---|---|---|---|
+| P1 no pipe into `tail`/`head` | live | live | live | live | live |
+| P2 no git history rewrite | live | live | live | live | live |
+| P3 permission request stands alone | live | **partial** | live | **partial** | live |
+| P4 OOM band + git identity | live | live | live | live | live |
+| P5 substantive work under a step | live | **partial** | live | **partial** | live |
+| P6 `tk start`/`close` shares a call only with tk | live | **partial** | live | live | live |
+| P7 open steps are reconciled | live | live | live | **live (turn-start only)** | **live (first tool call)** |
+| P8 a chat turn with something for the user notifies | prose-only | prose-only | prose-only | prose-only | prose-only |
+| P9 secret file read only by the wrapper | live | live | live | **partial** | **partial** |
+| P10 secret request stands alone | live | **partial** | live | **partial** | live |
+| P11 no foreground `sleep` of 5s or more | live | live | live | live | live |
 
 No harness is fully `n/a` any more, and five rows are `partial` for reasons that are
-structural rather than unwired. Measured against codex-cli 0.147.0 and pi 0.84.1.
+structural rather than unwired. Measured against codex-cli 0.147.0, pi 0.84.1 and grok 2.0.9 and
+2.0.13.
+
+- **grok P7 — live, first tool call.** grok discards an allowing UserPromptSubmit hook's output
+  (JSON `additionalContext` and plain stdout alike), so the prompt only records the turn and the
+  reminder rides the first allowed PreToolUse of that turn. A turn that makes no allowed tool call
+  gets none.
+- **grok P9 — partial.** The dispatcher refuses every grok call that names a file under the
+  directory: a shell command, `read_file`, `search_replace`, `write`, and `grep` by its `path`;
+  `list_dir` and `Delete` pass, as `ls` and `rm` do. Two routes reach a secret file without
+  naming it, so no check on the call's text sees them: `grep` with a `glob` such as `*`, and a
+  shell call whose `working_directory` is the directory (grok reports it only as the event's
+  `cwd`). The grok agent type's `[permission] deny = ["Read(**/.secrets/**)",
+  "Read(**/.mcpc/**)"]` closes both, measured on 2.0.13 under always-approve: it refused
+  `read_file` and the shell call, and left the file out of `grep`'s results. That agent type is
+  not in `.mngr/settings.toml` yet.
 
 - **agy P5 — partial.** The shim sees only `bash -c`, so agy's own editing tools
   (`write_to_file`, `replace_file_content`) can never be nudged: no agy hook carries tool
@@ -74,6 +89,7 @@ capability exists.
 | codex | `exit 2` + stderr | `updatedInput` **with** `permissionDecision: "allow"` | `additionalContext` |
 | pi | `{block, reason}` | mutate `event.input.command` | append to `tool_result` content |
 | agy | `exit 2` + stderr (becomes the tool result) | prepend before `exec` | stderr on the same result |
+| grok | `exit 2` + JSON `permissionDecisionReason`; the model reads its first ~258 characters, then `… [+N chars]` (stderr alone: its first line) | `updatedInput` alone; one that fails the tool's schema denies the call | PreToolUse `additionalContext` (UserPromptSubmit output is discarded) |
 
 ## How each harness attaches
 
@@ -92,8 +108,8 @@ claude and codex at once.
 Codex loads hooks from every active config layer and a higher-precedence layer does not
 replace a lower one, so this repo's `.codex/hooks.json` runs alongside the per-agent file
 mngr writes for its own bookkeeping hook. Adding a guard is an edit to
-`.claude/settings.json` and `.codex/hooks.json` (and `.pi/extensions/policy_guards.ts`
-below) — never a mngr release.
+`.claude/settings.json` and `.codex/hooks.json` (and `.pi/extensions/policy_guards.ts` and
+grok's dispatcher below) — never a mngr release.
 
 A project layer's hooks need the layer trusted and each hook trusted by hash; mngr already
 marks the work dir trusted and passes `--dangerously-bypass-hook-trust`, which covers both.
@@ -123,7 +139,7 @@ result), rewrite (prepend, then `exec`), and inform.
 
 The shim feeds the **same scripts claude runs**, unmodified, by synthesising the payload they
 parse on stdin (`{"tool_name":"Bash","tool_input":{"command":…}}`) -- so editing a guard
-updates claude, codex, agy and pi together. It runs them in claude's order on the command the
+updates claude, codex, agy, pi and grok together. It runs them in claude's order on the command the
 agent wrote, then applies the rewrite prefix, so no guard ever inspects a prefixed command.
 
 Three things about it are load-bearing:
@@ -178,8 +194,8 @@ auto-discovers from `.pi/extensions/` in the project. Two extensions here carry 
   script's stderr as the reason. Once every guard passes it prepends the output of
   `agent_rewrite_bash_command.py --prefix-only` to `input.command`. Any other guard or rewrite
   outcome fails open and leaves a line in `pi_policy_guards.log` in the agent's state dir, as
-  the shim does in `agy_shim.log`. Editing a guard script updates pi along with claude, codex
-  and agy.
+  the shim does in `agy_shim.log`. Editing a guard script updates pi along with claude, codex,
+  agy and grok.
 * **The tk step discipline** lives in `.pi/extensions/tk_workflow.ts` — the require-steps
   nudge on `tool_result`, the open-steps carryover on `before_agent_start`, and the stop
   nudge on `agent_settled`. pi composes across extensions (`tool_result` handlers chain like
@@ -192,9 +208,9 @@ mngr's own pi extension carries no command policy: pi's guards are this repo's, 
 claude's and codex's are.
 
 **Which command a guard sees.** The "rewriter runs last so blockers see the original" story is
-only true on **agy** and **pi**, where the guards and the rewrite run in sequence in one
-script (agy) or one `tool_call` handler (pi). It is belt-and-braces on claude and codex and
-should not be relied on there: claude runs a matcher's hooks in PARALLEL
+only true on **agy**, **pi** and **grok**, where the guards and the rewrite run in sequence in one
+script (agy, and grok's dispatcher) or one `tool_call` handler (pi). It is belt-and-braces on
+claude and codex and should not be relied on there: claude runs a matcher's hooks in PARALLEL
 (`agent_rewrite_bash_command.py` says so in its own comment), and codex does not thread
 `updatedInput` into later hooks of the same event (measured: a rewriting hook placed first, a
 logging hook second, and the logger saw the original). On pi, keep the rewrite inside
@@ -211,6 +227,53 @@ The SDK is documented in the package's `dist/core/extensions/types.d.ts`; we do 
 and trusts the project — managed or not — is held to the guards and the step discipline.
 mngr's lifecycle extension, which carries no policy, is loaded only via the `-e` flag mngr adds
 to a managed agent's launch command (`plugin.py::assemble_command`).
+
+### grok  (wiring: `.grok/hooks/policy.json` + `system/scripts/agent_grok_policy_guards.py`)
+grok speaks claude's hook protocol (its payload carries claude's snake-case keys beside its own
+camelCase ones, and it reads `hookSpecificOutput` replies), but its payload names each tool by
+grok's own name, not the one the model calls: the model's `Shell` arrives as
+`run_terminal_command`, `Read` as `read_file` (`target_file`), `StrReplace` and `EditNotebook` as
+`search_replace` (`file_path`), `Write` as `write` (`file_path`, `content`), `Glob` as `list_dir`,
+`Await` as `get_command_or_subagent_output` (`AwaitShell` on a signed-in session), `Task` as
+`spawn_subagent`, and an MCP call as `<server>__<tool>`. Every guard reads a shell call only under
+the name `Bash`, so the scripts are not wired directly: one PreToolUse hook, the dispatcher, runs
+the **same scripts claude runs**, unmodified, in claude's order (`PRETOOLUSE_SCRIPTS`, held to
+`.claude/settings.json` by `agent_hook_wiring_test.py`), every one on every call, then the
+rewrite.
+
+* **Shell calls** reach the scripts as `{"tool_name":"Bash","tool_input":{"command",
+  "run_in_background"}}`. grok moves a command still running after `block_until_ms` (default
+  30000) to the background, so a wait below `MIN_FOREGROUND_BLOCK_UNTIL_MS`, `0` included, counts
+  as backgrounded.
+* **Every other tool** reaches them under its grok name and input; the secrets guard and the step
+  nudge are the scripts that act on one.
+* **A truncated shell call is refused.** grok cuts a tool input past 128 KiB, and the cut hides
+  the end of the command. A truncated file tool is still judged, on its path, which grok never
+  cuts.
+* **Replies.** A refusal exits 2 with the guard's reason on stderr and as the JSON
+  `permissionDecisionReason`; the model reads it as `Rejected: <reason>` (shell) or
+  `Error: <reason>`, clipped near 258 characters. An allowed shell call gets `updatedInput`: its
+  input with the prefix in front of the command, needing no `permissionDecision`.
+* **The refusal's record.** grok hands no hook the reason, so the dispatcher appends each refusal,
+  whole, to `grok_policy_refusals.jsonl` in the agent's state dir (`{"session_id", "tool_use_id",
+  "reason"}`, grok's ids for the call), where the chat reads why the call did not run.
+* **Fail open.** Only a guard's exit 2 and a truncated shell call refuse. A guard that crashes or
+  is missing is logged to `grok_policy_guards.log` in the agent's state dir and the call goes
+  ahead; so is anything the dispatcher itself did not expect. Each handler runs the dispatcher
+  only when the file is there (`test -f ... &&`): grok goes ahead after a hook's exit 1, while
+  python3 exits 2 for a missing script, and a session keeps the hooks it started with when an
+  older commit is checked out. grok fails a handler open when its `timeout` runs out (5 s when
+  unset), so every handler in `policy.json` sets one.
+* **P7.** UserPromptSubmit records the turn (`grok_policy_turn.json`: `sessionId`, `promptId`) for
+  a root session's prompt; a subagent's carries `subagentType`, and a nested grok's hooks see
+  `CURSOR_AGENT`, which grok sets for every command its tools run, so neither records anything.
+  The first allowed PreToolUse with that `sessionId` claims the record by renaming it and runs
+  `agent_open_tickets_reminder.sh`; a refused call leaves it for the next one.
+
+Project hooks load only for a trusted folder, which mngr seeds for every work dir. The commands
+name the work dir only as `${MNGR_AGENT_WORK_DIR:-.}`, which an unset variable cannot empty. The
+`Stop` entry is the stop nudge, which exits 0 and so is harmless at the `Stop` grok also fires
+when a session ends.
 
 ## Output contracts (the reference the mapping below relies on)
 
@@ -258,6 +321,22 @@ are the routes around them that are worth knowing; all were measured.
   extensions only `if (projectTrusted)`, and trust resolves to false for a non-interactive run
   with no stored decision -- so a nested `pi -p` started from a subdirectory gets NO guards at
   all. mngr seeds trust for the work dir, which covers the normal case.
+- **grok in an untrusted folder (open).** `.grok/hooks/` loads only for a trusted folder, as pi's
+  extensions do; mngr seeds trust for every work dir.
+- **grok `grep` with a match-all `glob` (open without the agent type's deny rule).** ripgrep
+  searches the hidden and ignored files a glob selects, so `glob: "*"` from the workspace prints
+  the values in `data/.secrets/`, with no path naming the directory. grok's own
+  `Read(**/.secrets/**)` rule leaves those files out of grep's results, measured on 2.0.13.
+- **grok shell `working_directory` (open without the agent type's deny rule).** A shell call run
+  in `data/.secrets/` reads a secret by its bare name, and the hook sees the directory only as
+  the event's `cwd`, not in the command. The same rule refuses it, measured on 2.0.13.
+- **grok `CallDynamicTool` (not measured).** A signed-in session's model reaches some tools
+  through `GetDynamicTools` / `CallDynamicTool`; its hooks name the inner tool (`spawn_subagent`,
+  `AwaitShell`), so the guards see those calls. Whether a tool in the agent type's
+  `--disallowed-tools` can still be called that way needs a signed-in session: a stub model's
+  session has neither tool, and grok answers `Tool not found` for both and for a disallowed one.
+- **grok `!` commands (open, not agent-reachable).** A message to grok that starts with `!` runs
+  in grok's shell mode, which fires no hook. Only a sent message can start one, never the agent.
 - **`sh -c` / `eval` (open on every harness, including claude).** The blockers anchor on the
   command text, so re-entering through another interpreter evades them by construction.
 
@@ -268,24 +347,30 @@ When a rule changes, update every harness that carries it:
   `agent_block_pipe_tail_head.sh`, `agent_block_foreground_sleep.sh`,
   `agent_latchkey_request_standalone.sh`, `agent_secrets_guard.sh`, `agent_tk_standalone.sh`,
   `agent_rewrite_bash_command.py`): the scripts alone. claude and codex run them as hooks, and
-  agy's shim and pi's `policy_guards.ts` feed them the same payload. `agent_secrets_guard.sh` is
-  the one guard pi also runs on its file tools, because P9 covers a `read` of a secret file as
-  much as a `cat`.
-  Keep the rewrite **last** in both hook configs and in pi's handler — a blocker that
+  agy's shim, pi's `policy_guards.ts` and grok's dispatcher feed them the same payload.
+  `agent_secrets_guard.sh` is the one guard pi and grok also run on their file tools, because P9
+  covers a `read` of a secret file as much as a `cat`; its checker lists each harness's file-tool
+  names and path fields, so a new file tool is an entry there.
+  Keep the rewrite **last** in both hook configs, in pi's handler and in grok's
+  `PRETOOLUSE_SCRIPTS` — a blocker that
   inspects the rewritten command refuses everything (see "Which command a guard sees" above).
 - **Workflow 5 and 7** (`agent_require_steps_pretool.sh`, `agent_open_tickets_reminder.sh`,
-  `agent_open_tickets_stop_nudge.sh`): the scripts (claude **and** codex) and the matching
+  `agent_open_tickets_stop_nudge.sh`): the scripts (claude, codex **and** grok) and the matching
   handler in **this repo's** `.pi/extensions/tk_workflow.ts` (pi). The step discipline is
-  this repo's, not mngr's — mngr's lifecycle extension no longer carries any of it.
+  this repo's, not mngr's — mngr's lifecycle extension no longer carries any of it. The
+  require-a-step script's read-only skip list carries claude's and grok's tool names; a new
+  read-only tool on either is an entry there.
 - **Workflow 8** (finish notification): no script on any harness. The rule is in `AGENTS.md`
   and the `notify-user` skill, which every harness reads (see P8 above for why the claude Stop
   hook was removed).
-- codex, pi and agy wiring lives in **this repo**: `.codex/hooks.json`,
-  `.pi/extensions/policy_guards.ts` and `system/scripts/agy_shim/bash`. A guard added to
-  `.claude/settings.json` needs the matching entry in all three, and nothing in mngr. For agy
-  and pi that entry is one line, because both run the claude script itself
-  (`agent_hook_wiring_test.py` checks pi's list against claude's). mngr's only contributions
-  are agy's PATH entry and seeding pi's project trust.
+- codex, pi, agy and grok wiring lives in **this repo**: `.codex/hooks.json`,
+  `.pi/extensions/policy_guards.ts`, `system/scripts/agy_shim/bash` and
+  `system/scripts/agent_grok_policy_guards.py` (wired by `.grok/hooks/policy.json`). A guard
+  added to `.claude/settings.json` needs the matching entry in all four, and nothing in mngr.
+  For agy, pi and grok that entry is one line, because they run the claude script itself
+  (`agent_hook_wiring_test.py` checks pi's list against claude's, and grok's list and order),
+  plus, for pi, a prefilter regex that matches everything the script can refuse. mngr's only
+  contributions are agy's PATH entry and seeding pi's and grok's project trust.
 - The tk reminders are the one place pi carries copies: they ride pi events no shell script
   can answer (`tool_result`, `before_agent_start`), so `tk_workflow.ts` restates their text
   verbatim.
