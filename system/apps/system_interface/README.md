@@ -592,11 +592,13 @@ be viewed and deleted.
 The backdrop shows the active desktop's shortcuts and windows; each window is an
 iframe of an app page under a title bar with the window menu, Refresh, and "Chat
 about this app" on the left while it is focused, the page's title centred, and
-the window controls on the right. An app whose manifest declares
-`window_chrome = "minimal"` (the onboarding checklist) gets a small panel's bar
-instead: its icon and title at the left, minimize and close, no rule under the
-bar, and no way to maximize, snap, or go fullscreen; it may shrink below the
-usual minimum size. The taskbar shows the launcher field, the
+the window controls on the right. An app's manifest may change that with its
+`[window]` table, each setting on its own: `title_bar = "compact"` gives a small
+panel's bar, its icon and title at the left, then the window controls, no window
+menu or Refresh, and no rule under the bar, and lets the window shrink below the
+usual minimum size; `can_maximize = false` leaves out the maximize control, and
+any way to maximize, snap, or go fullscreen. The onboarding checklist declares
+both. The taskbar shows the launcher field, the
 overview button, one entry per window of the active desktop, and the tray. A
 pinned window's entry is a plain entry like any other window's, except that its
 Close closes the window for this client alone (minimized, and the entry out of

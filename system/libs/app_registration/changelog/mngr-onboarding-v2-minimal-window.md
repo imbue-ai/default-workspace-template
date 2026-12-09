@@ -1,1 +1,1 @@
-`forward_port.py` copies a manifest's `window_chrome` onto the app's registry row, refuses a value that is not a string, and clears it from the row when the manifest no longer declares it, like every other manifest field.
+`forward_port.py` copies the keys a manifest's `[window]` table gives (`title_bar`, `can_maximize`) onto the app's registry row as an inline `window` table, refuses a value of the wrong type, and clears the table from the row when the manifest no longer declares it, like every other manifest field.
