@@ -282,6 +282,25 @@ def match_option(identity: ModelIdentity, options: tuple[ModelOption, ...]) -> M
     return matched
 
 
+def derived_option(identity: ModelIdentity) -> ModelOption:
+    """An option for a live model a harness's catalog does not list.
+
+    The reported id is the label as it stands. The model's reported effort is its one declared
+    effort, which matches the live read without offering an effort control that could name a level
+    the model does not have. Not offered in the picker: it is a rendering fallback, so a model newer
+    than the catalog (worst case, a new default) shows its name and still lets the user switch to a
+    listed one.
+    """
+    return ModelOption(
+        id=identity.model_id,
+        label=identity.model_id,
+        harness_reported_model_id=identity.model_id,
+        efforts=(EffortChoice(level=identity.effort),) if identity.effort is not None else (),
+        supports_fast=False,
+        in_picker=False,
+    )
+
+
 def resolve_model_choice(identity: ModelIdentity, options: tuple[ModelOption, ...]) -> ModelChoice:
     """The live selection as the browser should see it: matched option plus a usable identity.
 
