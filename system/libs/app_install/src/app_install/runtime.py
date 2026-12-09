@@ -10,6 +10,7 @@ import subprocess
 import threading
 import time
 import urllib.parse
+from collections.abc import Callable
 from collections.abc import Mapping
 from collections.abc import Sequence
 from pathlib import Path
@@ -72,6 +73,8 @@ _FAILURE_OUTPUT_MAX_CHARS: Final[int] = 4000
 _CHAT_APP_OUTCOMES: Final[frozenset[str]] = frozenset(
     {FirstChatHandoverResult.TAKEN, FirstChatHandoverResult.KEPT, FirstChatHandoverResult.NOT_TAKEN}
 )
+# What a failed command's failure says, from its argv, exit code, stdout and stderr.
+FailureDescriber = Callable[[Sequence[str], int, str, str], str]
 
 
 def has_test_files(directory: Path) -> bool:
@@ -95,6 +98,15 @@ def command_failure_text(argv: Sequence[str], returncode: int, stdout: str, stde
     if len(said) <= _FAILURE_OUTPUT_MAX_CHARS:
         return said
     return "..." + said[-_FAILURE_OUTPUT_MAX_CHARS:]
+
+
+def command_failure_line(argv: Sequence[str], returncode: int, stdout: str, stderr: str) -> str:
+    """The last line a failed command printed where it reports its errors: stderr, else stdout. A package
+    manager such as apt-get prints its progress on stdout and the error that stopped it on stderr."""
+    said = stderr.strip() or stdout.strip()
+    if not said:
+        return f"`{' '.join(argv)}` exited {returncode}"
+    return said.splitlines()[-1]
 
 
 def chat_app_url(repo_root: Path) -> str:
@@ -164,11 +176,16 @@ class WorkspaceRuntime(WorkspaceRuntimeInterface):
         default=_CHAT_APP_RETRY_SECONDS, frozen=True, description="The pause between tries of such a chat app"
     )
 
-    def _run(self, argv: Sequence[str]) -> str | None:
-        """The failure's text, or None when the command succeeded."""
-        return self._run_with_environment(argv, dict(os.environ))
+    def _run(self, argv: Sequence[str], describe_failure: FailureDescriber = command_failure_text) -> str | None:
+        """The failure's text, as ``describe_failure`` puts it, or None when the command succeeded."""
+        return self._run_with_environment(argv, dict(os.environ), describe_failure)
 
-    def _run_with_environment(self, argv: Sequence[str], environment: Mapping[str, str]) -> str | None:
+    def _run_with_environment(
+        self,
+        argv: Sequence[str],
+        environment: Mapping[str, str],
+        describe_failure: FailureDescriber = command_failure_text,
+    ) -> str | None:
         try:
             completed = subprocess.run(
                 list(argv),
@@ -182,7 +199,7 @@ class WorkspaceRuntime(WorkspaceRuntimeInterface):
         except (OSError, subprocess.TimeoutExpired) as e:
             return f"could not run `{' '.join(argv)}`: {e}"
         if completed.returncode != 0:
-            return command_failure_text(argv, completed.returncode, completed.stdout, completed.stderr)
+            return describe_failure(argv, completed.returncode, completed.stdout, completed.stderr)
         return None
 
     def reload_programs(self) -> str | None:
@@ -222,9 +239,9 @@ class WorkspaceRuntime(WorkspaceRuntimeInterface):
         )
         unresolved: list[str] = []
         for label, argv in commands:
-            failure = self._run(argv)
+            failure = self._run(argv, command_failure_line)
             if failure is not None:
-                unresolved.append(f"{label} ({failure.splitlines()[-1] if failure else 'failed'})")
+                unresolved.append(f"{label} ({failure})")
         return tuple(unresolved)
 
     def hand_over_to_first_chat(self, turn_text: str, first_message: str) -> FirstChatHandover:

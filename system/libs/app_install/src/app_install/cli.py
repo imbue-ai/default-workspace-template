@@ -7,7 +7,7 @@ Usage, from the workspace repo's root::
     uv run --no-sync app-install update <name> [--branch <ref>] [--continue]
     uv run --no-sync app-install regenerate [<name>]
     uv run --no-sync app-install uninstall <name>
-    uv run --no-sync app-install migrate <package> [--dry-run]
+    uv run --no-sync app-install migrate <package> [--dry-run] [--replace-program-files]
     uv run --no-sync app-install link <name> [--refresh] [--create-dev-repo]
     uv run --no-sync app-install reference add <name> <path> [--note <text>]
     uv run --no-sync app-install reference remove <name> <path>
@@ -659,7 +659,8 @@ def publish_record_command(repo_root: Path, name: str) -> None:
 @main.command("check")
 @click.pass_obj
 def check_command(repo_root: Path) -> None:
-    """Fail when a derived file differs from what regenerate would write, or a uniqueness rule is broken."""
+    """Fail when a derived file differs from what regenerate would write, a uniqueness rule is broken, or a record
+    lists a reference it may not (one whose path no longer exists, say)."""
     try:
         problems = check(repo_root)
     except (AppInstallError, AppManifestError) as e:

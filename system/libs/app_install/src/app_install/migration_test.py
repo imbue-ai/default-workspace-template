@@ -91,7 +91,7 @@ def _tree(repo_root: Path) -> dict[str, str]:
 def test_converting_an_app_moves_its_routines_into_its_directory_and_records_its_references(tmp_path: Path) -> None:
     package = _write_old_layout_app(tmp_path)
 
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=False)
 
     assert (outcome.is_converted, outcome.problems) == (True, ())
     assert outcome.plan.moves == (
@@ -142,7 +142,7 @@ def test_a_reference_to_a_routine_the_conversion_moves_into_the_app_is_not_carri
         + '\n[[references]]\npath = "system/routines/notes-nightly.toml"\nnote = "Tidies the notes every night"\n'
     )
 
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=False)
 
     assert (outcome.is_converted, outcome.problems) == (True, ())
     assert "system/routines/notes-nightly.toml" not in [
@@ -159,7 +159,7 @@ def test_a_dry_run_says_what_would_happen_and_changes_nothing(tmp_path: Path) ->
     package = _write_old_layout_app(tmp_path)
     before = _tree(tmp_path)
 
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=True)
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=True, is_program_file_replaced=False)
 
     assert (outcome.is_converted, outcome.problems, outcome.plan.port) == (False, (), 8087)
     assert len(outcome.plan.moves) == 1
@@ -174,7 +174,7 @@ def test_an_app_whose_program_file_is_not_what_its_manifest_generates_is_left_ex
     package = _write_old_layout_app(tmp_path, entry_point=wrapped)
     before = _tree(tmp_path)
 
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=False)
 
     assert outcome.is_converted is False
     assert len(outcome.problems) == 1
@@ -191,7 +191,7 @@ def test_declaring_how_the_app_runs_makes_the_same_app_convertible(tmp_path: Pat
     manifest = tmp_path / "system" / "apps" / package / "app.toml"
     manifest.write_text(manifest.read_text() + '\n[[secrets]]\nfile = "notes"\nvariables = ["NOTES_API_KEY"]\n')
 
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=False)
 
     assert (outcome.is_converted, outcome.problems) == (True, ())
     assert check(tmp_path) == ()
@@ -207,7 +207,7 @@ def test_a_switched_off_app_converts_with_its_program_file_replaced_and_each_dro
     )
     before = _tree(tmp_path)
 
-    refused = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+    refused = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=False)
     assert refused.is_converted is False
     assert "--replace-program-files" in refused.problems[0]
     assert _tree(tmp_path) == before
@@ -243,6 +243,97 @@ def test_an_app_registered_without_a_manifest_converts_on_its_old_port_once_it_h
     assert check(tmp_path) == ()
 
 
+@pytest.mark.parametrize("is_program_file_replaced", [False, True])
+def test_a_program_file_that_already_passes_the_port_converts_with_its_port_line_kept(
+    tmp_path: Path, is_program_file_replaced: bool
+) -> None:
+    package = _write_old_layout_app(tmp_path)
+    conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
+    conf.write_text(conf.read_text().replace("directory=", 'environment=NOTES_PORT="8087"\ndirectory='))
+
+    outcome = migrate_app(
+        tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=is_program_file_replaced
+    )
+
+    assert (outcome.is_converted, outcome.problems) == (True, ())
+    assert not any("NOTES_PORT" in note for note in outcome.plan.notes)
+    assert 'environment=NOTES_PORT="8087"' in conf.read_text()
+    assert check(tmp_path) == ()
+
+
+def test_a_program_file_that_passes_the_port_is_refused_at_what_else_differs(tmp_path: Path) -> None:
+    package = _write_old_layout_app(tmp_path)
+    conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
+    conf.write_text(
+        conf.read_text()
+        .replace("directory=", 'environment=NOTES_PORT="8087"\ndirectory=')
+        .replace("autostart=true", "autostart=false")
+    )
+
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=False)
+
+    assert outcome.is_converted is False
+    assert outcome.problems[0].endswith("It first differs at: autostart=false")
+
+
+@pytest.mark.parametrize(
+    "environment_line",
+    [
+        'environment=NOTES_ACCOUNTS="a@b.c"',
+        'environment = NOTES_ACCOUNTS="a@b.c"',
+        'environment=\n    NOTES_ACCOUNTS="a@b.c"',
+    ],
+)
+def test_replacing_a_program_file_never_drops_its_environment(tmp_path: Path, environment_line: str) -> None:
+    package = _write_old_layout_app(tmp_path)
+    conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
+    conf.write_text(conf.read_text().replace("directory=", f"{environment_line}\ndirectory="))
+    before = _tree(tmp_path)
+
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=True)
+
+    assert outcome.is_converted is False
+    assert 'NOTES_ACCOUNTS="a@b.c"' in outcome.problems[0]
+    assert _tree(tmp_path) == before
+
+
+def test_replacing_a_program_file_never_drops_a_program_it_runs(tmp_path: Path) -> None:
+    package = _write_old_layout_app(tmp_path)
+    conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
+    conf.write_text(conf.read_text() + "\n[program:notes-sync]\ncommand=system/apps/notes/.venv/bin/notes-sync\n")
+    before = _tree(tmp_path)
+
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=True)
+
+    assert outcome.is_converted is False
+    assert "'[program:notes-sync]'" in outcome.problems[0]
+    assert _tree(tmp_path) == before
+
+
+def test_an_environment_the_manifest_declares_is_kept_when_the_program_file_is_replaced(tmp_path: Path) -> None:
+    package = _write_old_layout_app(tmp_path)
+    conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
+    conf.write_text(conf.read_text().replace("directory=", "environment=NOTES_ACCOUNTS='a@b.c'\ndirectory="))
+    manifest = tmp_path / "system" / "apps" / package / "app.toml"
+    manifest.write_text(
+        manifest.read_text().replace(
+            "\n# What was built",
+            '\n[run]\nenv = { NOTES_ACCOUNTS = "a@b.c", NOTES_PORT = "{port:main}" }\n\n# What was built',
+            1,
+        )
+    )
+
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=True)
+
+    assert (outcome.is_converted, outcome.problems) == (True, ())
+    assert (
+        "system/supervisord.conf.d/notes.conf is replaced by the generated file, which drops none of its lines"
+        in outcome.plan.notes
+    )
+    assert 'environment=NOTES_ACCOUNTS="a@b.c",NOTES_PORT="8087"' in conf.read_text()
+    assert check(tmp_path) == ()
+
+
 def _write_old_layout_app_with_a_display_service(repo_root: Path, service_entry_point: str) -> str:
     """The old-layout app with a background program an agent gave a program file by hand, now declared as a
     service in its manifest."""
@@ -266,7 +357,7 @@ def _write_old_layout_app_with_a_display_service(repo_root: Path, service_entry_
 def test_a_hand_written_program_file_of_a_declared_service_is_replaced_with_the_apps_own(tmp_path: Path) -> None:
     package = _write_old_layout_app_with_a_display_service(tmp_path, "system/apps/notes/.venv/bin/notes-display")
 
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=False)
 
     assert (outcome.is_converted, outcome.problems) == (True, ())
     assert check(tmp_path) == ()
@@ -280,7 +371,7 @@ def test_a_services_program_file_that_is_not_what_the_manifest_generates_keeps_t
     )
     before = _tree(tmp_path)
 
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=False)
 
     assert outcome.is_converted is False
     assert len(outcome.problems) == 1
@@ -298,7 +389,7 @@ def test_a_conversion_that_fails_part_way_is_taken_back_step_by_step(tmp_path: P
     write_workspace_file(tmp_path, "system/config/apps", "not a directory\n")
     before = _tree(tmp_path)
 
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=False)
 
     assert outcome.is_converted is False
     assert len(outcome.problems) == 1
@@ -310,7 +401,7 @@ def test_a_conversion_that_fails_part_way_is_taken_back_step_by_step(tmp_path: P
 def test_an_app_with_no_program_file_gets_a_port_and_a_generated_one(tmp_path: Path) -> None:
     package = write_user_app(tmp_path, "notes")
 
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=False)
 
     assert (outcome.is_converted, outcome.plan.port) == (True, 8080)
     assert (tmp_path / "system" / "supervisord.conf.d" / "notes.conf").is_file()
@@ -329,7 +420,7 @@ def test_converting_an_app_gives_each_declared_port_a_number_and_keeps_one_its_r
         '[[apps]]\nname = "notes-stream"\nurl = "http://localhost:8095"\n',
     )
 
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=False)
 
     assert (outcome.is_converted, outcome.plan.port, outcome.plan.ports) == (
         True,
@@ -346,7 +437,7 @@ def test_a_port_with_a_fixed_number_keeps_an_app_from_converting(tmp_path: Path)
     package = write_user_app(tmp_path, "notes", '\n[[ports]]\nname = "stream"\nnumber = 9000\n')
     before = _tree(tmp_path)
 
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=False)
 
     assert outcome.is_converted is False
     assert "gives the ports ['stream'] a number" in outcome.problems[0]
@@ -358,7 +449,7 @@ def test_wiring_programs_keep_an_app_from_converting_until_they_are_services(tmp
     write_workspace_file(tmp_path, "system/supervisord.conf.d/notes-display.conf", "[program:notes-display]\n")
     before = _tree(tmp_path)
 
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=False)
 
     assert outcome.is_converted is False
     assert "[wiring] programs ['notes-display']" in outcome.problems[0]
@@ -370,9 +461,9 @@ def test_an_app_that_already_has_a_record_or_no_manifest_is_refused(tmp_path: Pa
     add_app(tmp_path, package, None, never_bound)
 
     with pytest.raises(AppAlreadyRegisteredError):
-        migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+        migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=False)
     with pytest.raises(AppNotFoundError):
-        migrate_app(tmp_path, "missing", never_bound, is_dry_run=False)
+        migrate_app(tmp_path, "missing", never_bound, is_dry_run=False, is_program_file_replaced=False)
 
 
 def test_the_command_reports_a_conversion_and_an_app_it_left_alone(tmp_path: Path) -> None:

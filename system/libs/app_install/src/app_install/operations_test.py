@@ -559,7 +559,8 @@ def test_a_reference_the_record_lists_that_no_longer_exists_is_a_problem_check_n
     problems = check(tmp_path)
 
     assert len(problems) == 1
-    assert problems[0].startswith("notes: reference 'docs/notes.md' does not exist")
+    assert problems[0].startswith("notes: app record ")
+    assert "reference 'docs/notes.md' does not exist" in problems[0]
 
 
 def test_the_command_says_what_it_did_in_one_json_line_and_exits_non_zero_when_refused(tmp_path: Path) -> None:

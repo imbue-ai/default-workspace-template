@@ -15,9 +15,11 @@ it with the program file replaced, which notes each line of the old file the gen
 """
 
 import re
+import shlex
 import shutil
 import tomllib
 from collections.abc import Callable
+from collections.abc import Mapping
 from enum import auto
 from pathlib import Path
 from typing import Final
@@ -60,6 +62,12 @@ from app_manifest.records import write_record
 
 _REGISTERED_URL_PATTERN: Final[re.Pattern[str]] = re.compile(r"--url\s+http://(?:localhost|127\.0\.0\.1):(\d+)")
 _COMMENT_PREFIXES: Final[tuple[str, ...]] = ("#", ";")
+# Lines of an old program file whose loss changes what runs, so replacing the file never drops one: the app's
+# manifest has to say it first. supervisord reads an option's name in any case and before `=` or `:`, spaced or not.
+_NEVER_DROPPED_PATTERN: Final[re.Pattern[str]] = re.compile(r"\[program:|(?i:environment)\s*[=:]")
+_ENVIRONMENT_LINE_PATTERN: Final[re.Pattern[str]] = re.compile(r"(?i:environment)\s*[=:]\s*(?P<value>.*)")
+# The characters supervisord's environment reader takes as part of a word besides letters, digits and `_`.
+_ENVIRONMENT_WORD_CHARS: Final[str] = "/.+-():"
 
 
 class _UndoKind(UpperCaseStrEnum):
@@ -142,7 +150,47 @@ def _routine_files_of(repo_root: Path, name: str) -> list[Path]:
 
 
 def _meaningful_lines(text: str) -> list[str]:
-    return [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith(_COMMENT_PREFIXES)]
+    """A program file's settings and section headers without comments, each a value supervisord continues on
+    indented lines (a multi-line ``environment=``, say) joined onto its setting's line."""
+    lines: list[str] = []
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith(_COMMENT_PREFIXES):
+            continue
+        if line[0].isspace() and lines:
+            lines[-1] = f"{lines[-1]} {line.strip()}"
+        else:
+            lines.append(line)
+    return lines
+
+
+def _environment_variables(line: str) -> dict[str, str] | None:
+    """The variables a program file's ``environment`` line sets, read as supervisord reads it (``KEY=value``
+    pairs joined by commas, a value quoted or not); None for any other line and for one supervisord could not
+    read either."""
+    match = _ENVIRONMENT_LINE_PATTERN.match(line)
+    if match is None:
+        return None
+    lexer = shlex.shlex(match.group("value"), posix=True)
+    lexer.wordchars += _ENVIRONMENT_WORD_CHARS
+    try:
+        tokens = list(lexer)
+    except ValueError as e:
+        logger.debug("Not reading the environment line {!r}: {}", line, e)
+        return None
+    variables: dict[str, str] = {}
+    for index in range(0, len(tokens), 4):
+        pair = tokens[index : index + 3]
+        if len(pair) != 3 or pair[1] != "=":
+            return None
+        variables[pair[0]] = pair[2]
+    return variables
+
+
+def _is_environment_kept(line: str, generated_variables: Mapping[str, str]) -> bool:
+    """Whether ``line`` is an environment line whose every variable the generated file sets to the same value, in
+    whatever order or quoting."""
+    variables = _environment_variables(line)
+    return variables is not None and all(generated_variables.get(name) == value for name, value in variables.items())
 
 
 class _ProgramFileDifference(FrozenModel):
@@ -150,7 +198,10 @@ class _ProgramFileDifference(FrozenModel):
 
     path: str = Field(description="The program file, repo-root-relative")
     first_difference: str = Field(description="The old file's first line that differs from the generated one")
-    dropped_lines: tuple[str, ...] = Field(description="The old file's lines the generated one does not have")
+    dropped_lines: tuple[str, ...] = Field(
+        description="The old file's lines the generated one does not have; an environment line all of whose "
+        "variables the generated one sets to the same values is not among them"
+    )
 
 
 def _program_file_differences(
@@ -169,14 +220,17 @@ def _program_file_differences(
             continue
         relative_conf = conf.relative_to(repo_root).as_posix()
         is_port_passed_by_convention = program == main_program and manifest.run is None
-        generated_lines = [
-            line
-            for line in _meaningful_lines(generated_by_path[relative_conf])
-            if not (is_port_passed_by_convention and line == conventional_environment)
-        ]
+        all_generated_lines = _meaningful_lines(generated_by_path[relative_conf])
         existing_lines = _meaningful_lines(conf.read_text(encoding="utf-8"))
+        if is_port_passed_by_convention and conventional_environment not in existing_lines:
+            generated_lines = [line for line in all_generated_lines if line != conventional_environment]
+        else:
+            generated_lines = all_generated_lines
         if existing_lines == generated_lines:
             continue
+        generated_variables = {
+            name: value for line in all_generated_lines for name, value in (_environment_variables(line) or {}).items()
+        }
         first_difference = next(
             (
                 existing
@@ -189,7 +243,11 @@ def _program_file_differences(
             _ProgramFileDifference(
                 path=relative_conf,
                 first_difference=first_difference,
-                dropped_lines=tuple(line for line in existing_lines if line not in generated_lines),
+                dropped_lines=tuple(
+                    line
+                    for line in existing_lines
+                    if line not in all_generated_lines and not _is_environment_kept(line, generated_variables)
+                ),
             )
         )
     return differences
@@ -246,10 +304,18 @@ def plan_migration(
             "app with a record, so take each number out and convert it again"
         )
     for difference in _program_file_differences(repo_root, record, manifest):
-        if is_program_file_replaced:
+        kept_lines = [line for line in difference.dropped_lines if _NEVER_DROPPED_PATTERN.match(line)]
+        if is_program_file_replaced and kept_lines:
+            problems.append(
+                f"{difference.path} has lines the generated file would drop and replacing it never does: "
+                f"{kept_lines}; declare what they run in app.toml ([run] env, [[services]]) and convert it again"
+            )
+        elif is_program_file_replaced and difference.dropped_lines:
             notes.append(
                 f"{difference.path} is replaced by the generated file, which drops: {list(difference.dropped_lines)}"
             )
+        elif is_program_file_replaced:
+            notes.append(f"{difference.path} is replaced by the generated file, which drops none of its lines")
         else:
             problems.append(
                 f"{difference.path} is not what the app's manifest generates, so it is kept as it is; say how the "
@@ -374,7 +440,7 @@ def migrate_app(
     package: str,
     is_bound: Callable[[int], bool],
     is_dry_run: bool,
-    is_program_file_replaced: bool = False,
+    is_program_file_replaced: bool,
 ) -> MigrateOutcome:
     """Convert the app at ``system/apps/<package>`` into a user app, or leave it exactly as it was.
 

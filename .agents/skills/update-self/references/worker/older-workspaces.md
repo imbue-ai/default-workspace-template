@@ -115,10 +115,12 @@ take each thing it does that the generated one does not:
 
 Then convert it again. When what still differs is only the second kind, pass
 `--replace-program-files`: the old file is replaced, and each of its lines the
-generated one drops is one of the outcome's `notes`. Name each under the
-report's **Customization survival**, in the user's terms ("Apartment Hunt was
-switched off; it now runs while its window is open"). An app you cannot bring
-in line holds the update, as `worker/validation.md` says.
+generated one drops is one of the outcome's `notes`. It still refuses to drop
+an `environment=` line or a `[program:]` section, which belong in the
+manifest. Name each dropped line under the report's **Customization
+survival**, in the user's terms ("Apartment Hunt was switched off; it now runs
+while its window is open"). An app you cannot bring in line holds the update,
+as `worker/validation.md` says.
 
 CLEANUP: remove this section and item 1 of `worker/validation.md`'s "The
 workspace's apps" once the floor reaches the first release whose pass
