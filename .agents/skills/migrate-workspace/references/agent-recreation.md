@@ -260,12 +260,14 @@ The user revives any of them by sending a message. A room is the exception (see
 
 **The chat's records come with it.** The chat app keeps each chat's records (who
 wrote each message, its naming, its autocompact and fast-mode settings) in
-`data/.apps/chat/chats/<chat id>/`, and a chat with no handoff has its agent's id
-as its chat id. The data step brought the old folders over under the old ids, so
-before each create `recreate-agents` copies the source agent's folder to the new
-agent's id, and removes the copy if the create fails. A folder holding a handoff's `record.json` belongs to a chat that ran
-on several agents, whose record names agents that are not here, so it is left
-in place and the ledger says so.
+`data/.apps/chat/chats/<chat id>/`, and a chat's id is its first member's: for a
+chat that only ever ran on one agent, that agent's id. The data step brought the
+old folders over under the old ids, so before each create `recreate-agents`
+copies the source agent's folder to the new agent's id, and removes the copy if
+the create fails. A chat whose `record.json` names several members (one that was
+handed off, or a seeded chat, whose first member is its seed) ran on agents that
+are not here, so its folder is left in place for every one of its agents, and
+the ledger says so.
 
 Every create is recorded in `data/.tasks/migrate-workspace/recreated-agents.jsonl`,
 keyed by the **source** agent id, and a re-run skips what is already there. That is

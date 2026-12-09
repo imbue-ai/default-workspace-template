@@ -585,7 +585,8 @@ def test_recreate_agents_keeps_a_chats_title_and_records_under_its_new_id(
 def test_recreate_agents_leaves_the_records_of_a_chat_that_ran_on_several_agents(
     tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    # Such a chat's record names agents that are not here, so a recreated agent must not take it over.
+    # Such a chat keeps its records under its first member's id, in a record naming agents that are not
+    # here, so neither member's recreated agent takes them over; the second has no folder of its own.
     checkout = tmp_path / "workspace"
     chats_root = checkout / "data/.apps/chat/chats"
     FileChatRecordStore(root=chats_root).write(
@@ -595,21 +596,28 @@ def test_recreate_agents_leaves_the_records_of_a_chat_that_ran_on_several_agents
     code, calls = _run_recreate_agents(
         tmp_path,
         checkout,
-        [_checkout_chat("agent-5e1f0a2b", "Planning", {"user_created": "true"})],
-        ("agent-5e1f0a2b.jsonl",),
+        [
+            _checkout_chat("agent-5e1f0a2b", "Planning", {"user_created": "true"}),
+            _checkout_chat("agent-77c4d9e3", "Planning-next", {"user_created": "true"}),
+        ],
+        ("agent-5e1f0a2b.jsonl", "agent-77c4d9e3.jsonl"),
     )
 
     assert code == 0, capfd.readouterr().out
-    (create,) = [argv for argv in calls if argv[0] == "create"]
-    (created_id,) = _flag_values(create, "--id")
-    assert not (chats_root / created_id).exists()
-    (ledger,) = [
+    created_ids = [
+        _flag_values(argv, "--id")[0] for argv in calls if argv[0] == "create"
+    ]
+    assert len(created_ids) == 2
+    assert not any((chats_root / created_id).exists() for created_id in created_ids)
+    ledger = [
         json.loads(line)
         for line in (tmp_path / "checkpoints" / "recreated-agents.jsonl")
         .read_text()
         .splitlines()
     ]
-    assert ledger["chat_records"].startswith("left in place")
+    assert [entry["chat_records"] for entry in ledger] == [
+        "left in place: the source chat ran on several agents"
+    ] * 2
 
 
 def test_account_binding_args_leaves_another_harness_on_the_default_account() -> None:
