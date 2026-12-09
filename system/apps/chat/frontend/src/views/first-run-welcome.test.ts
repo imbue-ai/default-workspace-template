@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // vi.mock factories are hoisted above module scope, so what they close over comes from vi.hoisted.
 const mocks = vi.hoisted(() => ({
-  isFirstRun: true,
+  // Null leaves the answer to the page's own model of its chats, which no chat list has reached.
+  isFirstRun: true as boolean | null,
   hasSpoken: false as boolean | null,
   isTranscriptLoaded: true,
   areAccountsLoaded: true,
@@ -19,10 +20,13 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../models/Chats", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../models/Chats")>()),
-  isFirstRunChat: () => mocks.isFirstRun,
-}));
+vi.mock("../models/Chats", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../models/Chats")>();
+  return {
+    ...original,
+    isFirstRunChat: (chatId: string) => mocks.isFirstRun ?? original.isFirstRunChat(chatId),
+  };
+});
 vi.mock("../models/Response", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Response")>()),
   getEventsForChat: () => mocks.events,
@@ -38,6 +42,7 @@ vi.mock("./last-reply", async (importOriginal) => ({
   hasUserMessage: () => mocks.hasSpoken,
 }));
 
+import { hasReceivedChatList } from "../models/Chats";
 import {
   hasWelcomePlayed,
   isWelcomeComingIn,
@@ -49,12 +54,18 @@ import type { WelcomeCue } from "../models/FirstRunWelcome";
 import { assistantMessageFixture } from "../models/transcriptEventFixture";
 import { welcomeCueAtMs } from "../models/welcomeTimelineFixture";
 import { followFirstRunWelcome, welcomeStaging } from "./first-run-welcome";
+import type { StretchStaging } from "./machine-bubbles";
 
 const CHAT = "agent-first-run";
 const WELCOME = [`${CHAT}:seed:0`, `${CHAT}:seed:1`, `${CHAT}:seed:2`];
 
 function cueAt(kind: WelcomeCue["kind"], nth = 0): number {
   return welcomeCueAtMs(WELCOME.length, kind, nth);
+}
+
+function expectNothingDrawn(staging: StretchStaging | null): void {
+  expect(staging).toMatchObject({ isNameShown: false, isFaceShown: false });
+  expect(WELCOME.map((eventId) => staging?.partClass(eventId))).toEqual(["invisible", "invisible", "invisible"]);
 }
 
 beforeEach(() => {
@@ -80,6 +91,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetFirstRunWelcomeForTests();
+  document.head.replaceChildren();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -211,15 +223,31 @@ describe("staging the welcome's stretch", () => {
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("held");
     const held = welcomeStaging(CHAT, WELCOME[0], true);
-    expect(held).toMatchObject({ isNameShown: false, isFaceShown: false, overlay: null });
-    expect(WELCOME.map((eventId) => held?.partClass(eventId))).toEqual(["invisible", "invisible", "invisible"]);
+    expectNothingDrawn(held);
+    expect(held?.overlay).toBeNull();
 
     mocks.areAccountsLoaded = true;
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("playing");
-    const playing = welcomeStaging(CHAT, WELCOME[0], true);
-    expect(playing).toMatchObject({ isNameShown: false, isFaceShown: false });
-    expect(WELCOME.map((eventId) => playing?.partClass(eventId))).toEqual(["invisible", "invisible", "invisible"]);
+    expectNothingDrawn(welcomeStaging(CHAT, WELCOME[0], true));
+  });
+
+  it("draws nothing of the welcome on a page the chat list has not reached, which goes by its own document", () => {
+    mocks.isFirstRun = null;
+    document.head.append(
+      Object.assign(document.createElement("meta"), { name: "system-interface-chat-first-run", content: "true" }),
+    );
+    expect(hasReceivedChatList()).toBe(false);
+
+    mocks.areAccountsLoaded = false;
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("held");
+    expectNothingDrawn(welcomeStaging(CHAT, WELCOME[0], true));
+
+    mocks.areAccountsLoaded = true;
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("playing");
+    expectNothingDrawn(welcomeStaging(CHAT, WELCOME[0], true));
   });
 
   it("draws a held welcome whole once the accounts are read, for a viewer the provider page does not cover", () => {

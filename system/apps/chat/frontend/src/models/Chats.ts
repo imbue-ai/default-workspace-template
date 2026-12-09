@@ -8,7 +8,7 @@ import m from "mithril";
 import { getClientId } from "@imbue/workspace-ui/src/models/ClientIdentity";
 import { postJson } from "@imbue/workspace-ui/src/models/http";
 import { apiUrl, wsUrl } from "@imbue/workspace-ui/src/base-path";
-import { getChatKind, getTerminalOriginLabel } from "../document-meta";
+import { getChatKind, getTerminalOriginLabel, isFirstRunChatDocument } from "../document-meta";
 import { deriveAppOrigin } from "@imbue/workspace-ui/src/origin";
 import { ReconnectBackoff } from "@imbue/workspace-ui/src/models/backoff";
 import type { ModelChoice, ModelIdentity } from "./ModelSettings";
@@ -581,10 +581,12 @@ export function getChatById(chatId: string): ChatSnapshot | undefined {
   return chats.find((c) => c.chat_id === chatId);
 }
 
-/** Whether ``chatId`` is the chat a first-run workspace opened on, listed or still provisional; false for a chat the
- *  page has not heard of. */
+/** Whether ``chatId`` is the chat a first-run workspace opened on: the list or its provisional record says so, or,
+ *  for a chat the page has not heard of, the page's own document does. */
 export function isFirstRunChat(chatId: string): boolean {
-  return (getChatById(chatId) ?? getProvisionalChat(chatId))?.is_first_run ?? false;
+  const known = getChatById(chatId) ?? getProvisionalChat(chatId);
+  if (known !== undefined) return known.is_first_run;
+  return isFirstRunChatDocument();
 }
 
 /** The full snapshot of the messages queued on the chat's active agent, in enqueue order. */
