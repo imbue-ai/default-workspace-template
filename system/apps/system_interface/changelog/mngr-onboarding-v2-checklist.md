@@ -6,6 +6,8 @@ The first time a new workspace's agent goes to work, the desktop puts the onboar
 
 - As the tour ends, or is left early, it is recorded as finished before the checklist comes up, so the checklist shows its tour item done.
 
+- The page a stopped app shows while it starts ("Starting ...") scales its text to the window, so it fits the checklist's small panel.
+
 - The tour's card that snapped the chat to the right half is gone.
 
 - A page can start the tour (`shell:start-tour`) and say how tall its content is (`shell:content-height`). The shell fits a minimal window's height to it, keeping its bottom edge.
