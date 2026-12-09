@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 from typing import Final
 
+from loguru import logger
+
 from imbue.chat.harnesses.account_binding import CredentialLinkAccountBinding
 from imbue.mngr_antigravity.antigravity_config import get_antigravity_oauth_token_path
 
@@ -39,6 +41,9 @@ def get_agent_account_home(agent_state_dir: Path) -> Path:
         target = token_path.parent / target
     token_relative_parts = get_antigravity_oauth_token_path(Path()).parts
     if target.parts[-len(token_relative_parts) :] != token_relative_parts:
+        logger.debug(
+            "agy token {} links to {}, which is in no account home; using the agent's own", token_path, target
+        )
         return agent_home
     return Path(*target.parts[: -len(token_relative_parts)])
 
