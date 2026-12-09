@@ -127,7 +127,7 @@ function clampEffort(option: CatalogModelOption, currentEffort: string | null): 
  *  the live choice reads the agent the chat is leaving, then the successor's settings one write at a time.
  *
  *  Named from the target harness's catalog, and by its raw id for a harness whose option set is per
- *  agent (codex), which no catalog holds -- an id the user has not seen spelled that way, but the
+ *  agent (codex, antigravity), which no catalog holds -- an id the user has not seen spelled that way, but the
  *  model they picked, which is the point. */
 function convergingPickLabel(chat: ChatSnapshot): string | null {
   const converging = chat.handoff;
