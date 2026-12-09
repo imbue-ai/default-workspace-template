@@ -172,9 +172,9 @@ a one-line comment.
 
 ## Step 8: Ingestion errors: drop, count, log; never abort, never hide (~50 lines)
 
-A bad record must never stop a load, and must never vanish silently. Write the rest of the
-contract you read at step 2, `references/ingestion-errors.md`: what is dropped or nulled, the
-ingestion log, the per-batch summary, and when `load` exits non-zero.
+A bad record must never stop a load, and must never vanish silently. Before you write the
+rest of the contract you read at step 2, read `references/ingestion-errors.md` again: what is
+dropped or nulled, the ingestion log, the per-batch summary, and when `load` exits non-zero.
 
 ## Step 9: Retention: bound what the tool grows (~2 minutes)
 
