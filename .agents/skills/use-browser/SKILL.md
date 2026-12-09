@@ -195,8 +195,8 @@ moment they do, your very next command is refused.
 
 Run `uv run --no-sync browser ls`. If it says a human or another agent holds
 the Screen, follow "Ownership and the lease"; if it says `starting`, wait a few
-seconds and retry. If it says `crashed` or
-`stopped`, or shows nothing wrong while your commands still fail or hang, read
+seconds and retry. If it says `crashed`, `stopped` or `no browser yet`, or
+shows nothing wrong while your commands still fail or hang, read
 `references/recovery.md` and follow the case that matches.
 
 ## Handing off to a human

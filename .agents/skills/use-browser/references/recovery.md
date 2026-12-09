@@ -26,8 +26,8 @@ then on.
 
 ## The browser was closed or stopped
 
-The same as a crash: the connection dies, `ls` says so, and you start over
-with `new` and a fresh slug.
+The same as a crash: the connection dies, `ls` says `stopped` (or `no browser
+yet` once it was closed), and you start over with `new` and a fresh slug.
 
 ## The Screen ended
 
