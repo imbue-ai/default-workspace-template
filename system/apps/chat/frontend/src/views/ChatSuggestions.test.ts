@@ -320,7 +320,7 @@ describe("the new-chat strip", () => {
     expect(line.parentElement).toBe(strip("new_chat"));
     const words = line.querySelector(".suggestion-line-words")!;
     expect([...line.children]).toEqual([words]);
-    expect([...words.children].map((child) => child.className.split(" ")[0])).toEqual(["suggestion-strip-disable"]);
+    expect([...words.children].map((child) => child.classList.contains("suggestion-strip-disable"))).toEqual([true]);
     expect(root.querySelector(".chat-suggestions")?.children).toHaveLength(1);
   });
 

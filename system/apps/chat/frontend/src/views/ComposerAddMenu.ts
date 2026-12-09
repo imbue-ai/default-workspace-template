@@ -33,7 +33,7 @@ function menuAnchorOf(button: HTMLElement): HTMLElement {
 const MENU_MIN_WIDTH_PX = 180;
 
 /** Lit while its menu is up. */
-const OPEN_CLASS = "aria-expanded:bg-fill-hover aria-expanded:text-primary";
+const OPEN_CLASS = "aria-expanded:bg-neutral-hover aria-expanded:text-content";
 
 type RowEnd = "first" | "last";
 

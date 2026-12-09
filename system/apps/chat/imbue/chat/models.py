@@ -441,6 +441,12 @@ class AgentRestartError(RuntimeError):
     ...
 
 
+class AgentInterruptError(AgentRestartError):
+    """Raised when the key press a stop depends on is refused while the turn runs on; its text is mngr's reason."""
+
+    ...
+
+
 class AgentDestroyError(RuntimeError):
     """Raised when ``mngr destroy`` refuses or fails for a chat agent."""
 

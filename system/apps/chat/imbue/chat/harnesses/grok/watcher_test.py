@@ -6,6 +6,7 @@ import queue
 from pathlib import Path
 from typing import Any
 
+from imbue.chat.harnesses.grok.testing import ScriptedGrokAgent
 from imbue.chat.harnesses.grok.testing import append_guard_refusal_lines
 from imbue.chat.harnesses.grok.testing import append_transcript_lines
 from imbue.chat.harnesses.grok.testing import build_agent_info
@@ -16,6 +17,7 @@ from imbue.chat.harnesses.grok.testing import tool_call
 from imbue.chat.harnesses.grok.transcript import guard_refusals_path
 from imbue.chat.harnesses.grok.watcher import GrokSessionWatcher
 from imbue.chat.harnesses.grok.watcher import GrokTranscriptLoader
+from imbue.chat.harnesses.session import SendOutcome
 
 _FOREGROUND_SUBAGENT_SESSION_ID = "ceeaebff-d806-426d-b141-61d15892291e"
 
@@ -291,3 +293,76 @@ def test_the_watcher_does_not_emit_the_backlog_it_started_on(tmp_path: Path) -> 
         watcher.stop()
 
     assert [event["content"] for event in events] == ["one more"]
+
+
+def test_the_watchers_queue_is_the_agents_outbox_which_types_it_once_the_agent_is_idle(tmp_path: Path) -> None:
+    agent = ScriptedGrokAgent.build(tmp_path / "state")
+    agent.start_turn()
+    agent.outbox().send_or_hold("first", True)
+    agent.outbox().send_or_hold("second", True)
+    watcher = GrokSessionWatcher.build(build_agent_info(agent.state_dir), lambda _agent_id, _events: None)
+
+    assert [entry["content"] for entry in watcher.get_queued_messages()] == ["first", "second"]
+    assert watcher.get_queued_block() == "first\nsecond"
+
+    typed = queue.Queue[str]()
+    agent.on_typed = typed.put
+    agent.start_turn()
+    agent.outbox().start()
+    try:
+        agent.end_turn()
+        assert [entry["content"] for entry in watcher.notify_idle()] in (["first", "second"], [])
+        assert typed.get(timeout=10.0) == "first\nsecond"
+    finally:
+        agent.outbox().close()
+
+    agent.start_turn()
+    agent.outbox().send_or_hold("third", True)
+    assert [entry["content"] for entry in watcher.get_queued_messages()] == ["third"]
+    watcher.clear_queue()
+    assert watcher.get_queued_messages() == []
+
+
+def test_the_watcher_hands_the_sent_again_note_to_the_outbox(tmp_path: Path) -> None:
+    agent = ScriptedGrokAgent.build(tmp_path / "state")
+    agent.start_turn()
+    agent.outbox().send_or_hold("held", True)
+    agent.end_turn()
+    agent.send_outcome = SendOutcome.RESENT
+    watcher = GrokSessionWatcher.build(build_agent_info(agent.state_dir), lambda _agent_id, _events: None)
+    noted: list[str] = []
+    watcher.set_flush_hooks(lambda _text: True, lambda: True, lambda text, _sent_after: noted.append(text))
+
+    agent.outbox().flush_automatically()
+
+    assert noted == ["held"]
+
+
+def test_the_turn_a_held_message_opens_is_emitted_only_once_the_message_has_left_the_queue(tmp_path: Path) -> None:
+    agent = ScriptedGrokAgent.build(tmp_path / "state")
+    agent_info = build_agent_info(agent.state_dir)
+    emitted: list[tuple[list[str], list[dict[str, Any]]]] = []
+    watcher = GrokSessionWatcher.build(
+        agent_info,
+        lambda _agent_id, events: emitted.append(([event["content"] for event in events], agent.published[-1])),
+    )
+    watcher.start()
+    try:
+        agent.start_turn()
+        agent.outbox().send_or_hold("held", True)
+        agent.end_turn()
+        emitted_while_typing: list[int] = []
+
+        def write_the_turn_as_grok_does(text: str) -> None:
+            append_transcript_lines(agent.state_dir, _lines([step_record("line-1-user", "user", text)]))
+            watcher._emit_cycle()
+            emitted_while_typing.append(len(emitted))
+
+        agent.on_typed = write_the_turn_as_grok_does
+
+        agent.outbox().flush_automatically()
+    finally:
+        watcher.stop()
+
+    assert emitted_while_typing == [0]
+    assert emitted == [(["held"], [])]
