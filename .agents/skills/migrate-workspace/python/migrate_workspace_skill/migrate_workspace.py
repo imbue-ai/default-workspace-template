@@ -47,6 +47,14 @@ so all of these take the ``--ssh-*`` options):
     Grep named source files for latchkey call sites, AI-integration call sites,
     hard-coded legacy paths, and references to retired skills.
 
+Copying from the source (over the same SSH session, so it takes the
+``--ssh-*`` options too):
+
+``copy-data``
+    Copy the source's data tree into this workspace's checkout, leaving out what
+    ``data-excludes`` names and keeping every file already here. Reports the
+    files it kept whose contents differ on the source.
+
 Local (no SSH):
 
 ``map-paths``
@@ -56,12 +64,6 @@ Local (no SSH):
 ``rewrite-refs``
     Rewrite legacy path references inside already-migrated files, reporting every
     substitution it made.
-
-``copy-data``
-    Copy the source's data tree into this workspace's checkout, leaving out what
-    ``data-excludes`` names and keeping every file already here. Reports the
-    files it kept whose contents differ on the source. (Reaches the source, so
-    it takes the ``--ssh-*`` options.)
 
 ``data-excludes``
     Print the rsync ``--exclude`` flags that keep the source's per-workspace
