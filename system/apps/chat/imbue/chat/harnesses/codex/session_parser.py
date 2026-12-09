@@ -215,7 +215,7 @@ def _waited_cell_id(raw_arguments: str) -> str | None:
     """The cell a ``wait`` call resumes, from its JSON arguments."""
     try:
         arguments = json.loads(raw_arguments)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         logger.warning("Could not decode a codex wait call's arguments: {}", exc)
         return None
     cell_id = arguments.get("cell_id") if isinstance(arguments, dict) else None

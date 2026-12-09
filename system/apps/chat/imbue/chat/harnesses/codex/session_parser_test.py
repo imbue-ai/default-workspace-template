@@ -814,6 +814,13 @@ def test_a_generation_that_outlives_its_yield_window_is_marked_on_the_wait_that_
     assert results["w1"]["is_generated_image"] is True
 
 
+def test_a_wait_whose_arguments_nest_deeper_than_the_json_decoder_recurses_still_parses() -> None:
+    line = _wait_call_line("w1", "7")
+    line["payload"]["arguments"] = '{"cell_id": ' + "[" * 100_000 + "]" * 100_000 + "}"
+    events = _parse_all([_exec_call_line("c1", _IMAGEGEN_PROGRAM), _result_line("c1", _yielded_output("7")), line])
+    assert events[-1]["tool_calls"][0]["tool_call_id"] == "w1"
+
+
 def test_a_wait_on_a_cell_that_only_viewed_an_image_is_not_marked_generated() -> None:
     results = _tool_results(
         _parse_all(
