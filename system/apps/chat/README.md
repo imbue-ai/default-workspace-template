@@ -599,8 +599,8 @@ agent (`auto_open=true` has the shell surface its window; the labels the app set
 itself are refused), `should_wait`, which holds the answer until `mngr create`
 has finished: the chat's identity when it landed, a 500 carrying the create's own
 reason when it failed, a 504 if it is still running at the wait's ceiling, and
-`is_unattended`, which the script always sends, so a create naming no account is
-refused while the default account's sign-in is failing (see "Provider accounts"). The
+`should_refuse_failing_default`, which the script always sends, so a create naming no
+account is refused while the default account's sign-in is failing (see "Provider accounts"). The
 script falls back to a plain `mngr create --template chat` on the send's terms
 plus one of its own: a chat app that cannot be reached, one with no create
 route, and one whose create route predates these fields, which it tells apart by
@@ -1484,12 +1484,15 @@ A reply refused for want of a sign-in (`is_auth_error`) marks the account its ch
 failing (`.sign_in_failed_at` in the account's folder), until a reply on that account goes through
 or the account signs in again; the account list carries it as `is_sign_in_failing`. It is what a
 chat saw, not a probe: `claude auth status` answers logged in for an expired login. While the
-default account is marked, a create that names no account and says nobody is watching it
-(`is_unattended`, which `system/scripts/message_chat.py --create` sends for the Imbue Studio app's
-update and help chats, as does the Routines app's Fix chat through the same client) is refused
-with the no-provider kind ("Connect an AI provider to start chatting: ..."), which the update
-dispatchers read as needing a sign-in. Creates a person asks for (New chat, the launcher) are made
-as before, and fail at their first reply with the sign-in action.
+default account is marked, a create that names no account and asks to be refused rather than
+start on a failing default (`should_refuse_failing_default`) is refused with the no-provider kind
+("Connect an AI provider to start chatting: ..."). `system/scripts/message_chat.py --create` always
+asks, so the Imbue Studio app's update and help chats and the Routines app's Fix chat are refused
+this way, which the update dispatchers read as needing a sign-in. The chat page's own creates (New
+chat, the launcher) do not ask: they are made as before, and fail at their first reply with the
+sign-in action. The request asks in a field of its own rather than through an empty `client_id`,
+which says whether a person started the chat: a person starts the help and Fix chats too, and
+those are refused all the same.
 
 Removing (signing out of) an account deletes its credential files and its index
 row; its chats keep running, since their harness already holds the credential,

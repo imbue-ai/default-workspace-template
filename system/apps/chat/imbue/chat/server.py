@@ -2415,8 +2415,8 @@ def _run_create_chat() -> CreatedChat | Response:
     ``system/scripts/message_chat.py --create``) holds its "starting..." state until the
     chat exists, without polling.
 
-    ``is_unattended``, which that script always sends, refuses a create naming no account
-    with the no-provider kind while the default account's sign-in is failing.
+    ``should_refuse_failing_default``, which that script always sends, refuses a create naming no
+    account with the no-provider kind while the default account's sign-in is failing.
     """
     state = get_state()
     agent_manager: AgentManager = state.agent_manager
@@ -2458,7 +2458,7 @@ def _run_create_chat() -> CreatedChat | Response:
             kind=create_request.kind,
             message_id=first_message_id,
             on_message_delivered=on_message_delivered,
-            is_unattended=create_request.is_unattended,
+            should_refuse_failing_default=create_request.should_refuse_failing_default,
         )
     )
     if isinstance(created, Response):

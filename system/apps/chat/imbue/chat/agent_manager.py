@@ -3034,7 +3034,7 @@ class AgentManager:
         watching the chat, who sees the sign-in action in the reply itself.
 
         The batch's last reply also marks the account ``agent_id`` runs on as failing its sign-in, or no longer
-        failing it, which is what keeps a create nobody is watching off a dead login (``_creation_target``)."""
+        failing it, which is what keeps a create that asks for it off a dead login (``_creation_target``)."""
         self._record_account_sign_in_verdict(agent_id, last_reply_sign_in_verdict(events))
         if not self._sign_in_failure_notices.record_live_events(chat_id, events):
             return
@@ -5370,7 +5370,7 @@ class AgentManager:
         kind: ChatKind = ChatKind.AGENT,
         message_id: str = "",
         on_message_delivered: Callable[[ChatId, str], None] | None = None,
-        is_unattended: bool = False,
+        should_refuse_failing_default: bool = False,
     ) -> CreatedChat:
         """Create a chat, as an agent in the primary agent's work dir on the given harness.
 
@@ -5434,12 +5434,13 @@ class AgentManager:
         reader on the ``room`` harness, bound to no account, so ``account_id`` and ``model_pick`` are refused
         beside it, and its first message is appended to the room once the agent is up.
 
-        ``is_unattended`` marks a create nobody is watching (the Imbue Studio app's update and help chats and the
-        Routines app's Fix chat). One that names no account is refused with ``NoProviderAccountError`` while the
-        default account's sign-in is failing, rather than made into a chat whose every reply would be refused.
+        ``should_refuse_failing_default`` (sent by ``message_chat.py --create``: the Imbue Studio app's update and help
+        chats and the Routines app's Fix chat) has a create that names no account refused with
+        ``NoProviderAccountError`` while the default account's sign-in is failing, rather than made into a chat whose
+        every reply would be refused.
         """
         extra_labels = dict(labels or {})
-        account, harness = self._creation_target(kind, account_id, model_pick, is_unattended)
+        account, harness = self._creation_target(kind, account_id, model_pick, should_refuse_failing_default)
 
         explicit_name = explicit_chat_name(requested_name)
         if chat_id and (explicit_name or project_id or extra_labels):
@@ -5658,12 +5659,12 @@ class AgentManager:
         return CreatedChat(chat_id=launched_chat_id, name=canonical_name, display_name=display_name)
 
     def _creation_target(
-        self, kind: ChatKind, account_id: str, model_pick: ModelPick | None, is_unattended: bool
+        self, kind: ChatKind, account_id: str, model_pick: ModelPick | None, should_refuse_failing_default: bool
     ) -> tuple[Account | None, HarnessType]:
         """What a create runs on: the account and its harness for an agent chat, no account and the room harness
         for a room. Raises ``AgentCreationError`` (and its account subclasses) for what cannot be resolved, and
-        ``NoProviderAccountError`` for an unattended create that would land on a default account failing its
-        sign-in."""
+        ``NoProviderAccountError`` for a create asking to be refused that would land on a default account failing
+        its sign-in."""
         match kind:
             case ChatKind.ROOM:
                 if account_id or model_pick is not None:
@@ -5680,7 +5681,7 @@ class AgentManager:
                     ) from e
                 except (AccountError, BindingError) as e:
                     raise AgentCreationError(str(e)) from e
-                if is_unattended and not account_id and is_sign_in_failing(account.id):
+                if should_refuse_failing_default and not account_id and is_sign_in_failing(account.id):
                     raise NoProviderAccountError(
                         "Connect an AI provider to start chatting: the AI account new chats start on is signed out."
                         " Sign in to it again from any chat's provider menu."

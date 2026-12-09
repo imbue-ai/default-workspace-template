@@ -11043,10 +11043,10 @@ def test_a_room_is_never_starred_or_fallen_to_as_the_main_chat(
         manager.stop()
 
 
-def test_an_unattended_create_naming_no_account_is_refused_while_a_chat_on_the_default_account_fails_its_sign_in(
+def test_a_create_asking_to_be_refused_on_a_failing_default_is_refused_while_a_chat_on_it_fails_its_sign_in(
     agent_manager: AgentManager,
 ) -> None:
-    """A refused reply marks the account its agent runs on, so a create nobody watches stays off it; a create that
+    """A refused reply marks the account its agent runs on, so a create that asks to stay off it does; a create that
     names the account, and one a person asked for, are still made, and the account's next working reply lifts it.
     A reply from an agent on another account says nothing about the default."""
     default = choose_default_account(read_index())
@@ -11063,12 +11063,12 @@ def test_an_unattended_create_naming_no_account_is_refused_while_a_chat_on_the_d
         agent_manager.report_sign_in_failures(ChatId("agent-on-other"), "agent-on-other", working_reply)
 
         with pytest.raises(NoProviderAccountError):
-            agent_manager.create_chat("Update", is_unattended=True)
-        agent_manager.create_chat("Named", account_id=default.id, is_unattended=True)
+            agent_manager.create_chat("Update", should_refuse_failing_default=True)
+        agent_manager.create_chat("Named", account_id=default.id, should_refuse_failing_default=True)
         agent_manager.create_chat("Asked-for")
 
         agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", working_reply)
-        agent_manager.create_chat("Update-again", is_unattended=True)
+        agent_manager.create_chat("Update-again", should_refuse_failing_default=True)
     finally:
         agent_manager.stop()
 

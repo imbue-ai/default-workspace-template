@@ -139,10 +139,10 @@ CREATE_CHAT_PATH = "/api/chats/create"
 # The create route's field that asks it to answer once the create has finished; a route
 # from before it rejects the field by name.
 WAIT_FIELD = "should_wait"
-# The create route's field saying nobody is watching this create, so the chat app refuses it
-# rather than start the chat on a default account whose sign-in is failing; a route from
-# before it rejects it by name, as it does the wait field.
-UNATTENDED_FIELD = "is_unattended"
+# The create route's field asking it to refuse the create rather than start the chat on a
+# default account whose sign-in is failing; a route from before it rejects it by name, as it
+# does the wait field.
+REFUSE_FAILING_DEFAULT_FIELD = "should_refuse_failing_default"
 
 # The interrupt route's request: the messages queued for the agent are resent after the restart
 # rather than dropped with the process. The chat app's server tests pin it against the route.
@@ -496,7 +496,7 @@ def create_request_body(request: CreateRequest) -> dict[str, object]:
         "message": request.message,
         "labels": dict(request.labels),
         WAIT_FIELD: True,
-        UNATTENDED_FIELD: True,
+        REFUSE_FAILING_DEFAULT_FIELD: True,
     }
 
 
@@ -518,7 +518,7 @@ def create_through_chat_app(
     if isinstance(answer, SendResult):
         return answer
     if answer.status == 400 and any(
-        field in answer.detail for field in (WAIT_FIELD, UNATTENDED_FIELD)
+        field in answer.detail for field in (WAIT_FIELD, REFUSE_FAILING_DEFAULT_FIELD)
     ):
         # The route predates these fields (a chat app not yet restarted after an update):
         # its refusal names the field it does not know, and mngr makes the chat instead.

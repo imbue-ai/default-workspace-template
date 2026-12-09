@@ -984,11 +984,11 @@ class CreateChatRequest(FrozenModel):
         description="Per-browser client id of the page a person asked for the chat from; empty for a create no "
         "person asked for (a script's), which is never counted as a person starting a chat",
     )
-    is_unattended: bool = Field(
+    should_refuse_failing_default: bool = Field(
         default=False,
-        description="Whether nobody is watching this create (the Imbue Studio app's update and help chats and the "
-        "Routines app's Fix chat): one that names no account is then refused while the default account's sign-in is "
-        "failing",
+        description="Refuse a create that names no account while the default account's sign-in is failing, rather "
+        "than start a chat whose every reply would be refused; ``message_chat.py --create`` always sends it (the "
+        "Imbue Studio app's update and help chats, the Routines app's Fix chat)",
     )
 
 

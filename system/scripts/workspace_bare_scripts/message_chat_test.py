@@ -485,7 +485,7 @@ def test_a_create_asks_the_chat_app_to_wait_and_prints_the_chat_it_made(
         "message": "/assist it broke",
         "labels": {"auto_open": "true", "assist": "true"},
         "should_wait": True,
-        "is_unattended": True,
+        "should_refuse_failing_default": True,
     }
     # The one stdout line is the chat's identity, for a caller that stamps it somewhere.
     assert json.loads(capsys.readouterr().out) == _CREATED_ANSWER[1]
@@ -615,14 +615,14 @@ def test_an_unreachable_chat_app_hands_the_create_to_mngr_with_the_same_terms(
     [
         "2 validation errors for CreateChatRequest\nlabels\n  Extra inputs are not permitted\n"
         "should_wait\n  Extra inputs are not permitted\n",
-        "1 validation error for CreateChatRequest\nis_unattended\n  Extra inputs are not permitted\n",
+        "1 validation error for CreateChatRequest\nshould_refuse_failing_default\n  Extra inputs are not permitted\n",
     ],
-    ids=["before-should-wait", "before-is-unattended"],
+    ids=["before-should-wait", "before-should-refuse-failing-default"],
 )
 def test_a_chat_app_from_before_the_create_fields_hands_the_create_to_mngr(
     fake_chat_app: Any, fake_mngr: Path, monkeypatch: pytest.MonkeyPatch, refusal: str
 ) -> None:
-    """The route existed before its `should_wait`, `labels` and `is_unattended` fields, and
+    """The route existed before its `should_wait`, `labels` and `should_refuse_failing_default` fields, and
     refuses unknown fields by name: the chat app running through an update is one from before
     them, so its 400 is the backoff's case rather than a final refusal."""
     fake_chat_app.answers = [(400, {"detail": refusal})]

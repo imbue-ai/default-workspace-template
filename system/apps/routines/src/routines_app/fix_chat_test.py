@@ -32,7 +32,7 @@ def test_the_fix_chat_is_created_by_the_chat_app_on_the_brief_and_opens_itself(
         "message": "The News sync fails.",
         "labels": {"auto_open": "true"},
         "should_wait": True,
-        "is_unattended": True,
+        "should_refuse_failing_default": True,
     }
 
 

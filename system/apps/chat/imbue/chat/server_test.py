@@ -5653,7 +5653,7 @@ def test_the_messaging_scripts_create_is_the_one_this_route_takes(app: Flask) ->
     assert parsed.message == "/assist it broke"
     assert parsed.labels == {"auto_open": "true"}
     assert body[message_chat.WAIT_FIELD] is True and parsed.should_wait is True
-    assert body[message_chat.UNATTENDED_FIELD] is True and parsed.is_unattended is True
+    assert body[message_chat.REFUSE_FAILING_DEFAULT_FIELD] is True and parsed.should_refuse_failing_default is True
 
 
 def test_create_chat_refuses_an_id_it_never_minted(
@@ -5691,8 +5691,8 @@ def test_create_chat_with_nothing_signed_in_is_refused_as_needing_a_provider(
 def test_the_messaging_scripts_create_is_refused_as_needing_a_provider_while_the_default_accounts_sign_in_fails(
     client: FlaskClient, app: Flask, signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The Imbue Studio app's update and help chats come through ``message_chat.py --create``, which nobody watches:
-    once a chat on the default account has a reply refused for want of a sign-in, that create is refused with the
+    """The Imbue Studio app's update and help chats come through ``message_chat.py --create``, which asks to be refused
+    on a failing default: once a chat on the default account has a reply refused for want of a sign-in, that create is refused with the
     no-provider kind and words, which the update dispatchers read as needing a sign-in, instead of starting a chat
     whose every reply would be refused. The rail's New chat is still made, and a reply that goes through lifts it."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
@@ -5700,7 +5700,7 @@ def test_the_messaging_scripts_create_is_refused_as_needing_a_provider_while_the
     _register_agent(app, "agent-123", "primary", "RUNNING")
     agent_manager: AgentManager = state_of(app).agent_manager
     seed_agent_state(agent_manager, "agent-on-default", name="Chat-1", labels={"account": signed_in_account})
-    unattended_body = message_chat.create_request_body(
+    script_create_body = message_chat.create_request_body(
         message_chat.CreateRequest(name="Update-to-v0112", message="/update-self", labels={})
     )
 
@@ -5709,14 +5709,14 @@ def test_the_messaging_scripts_create_is_refused_as_needing_a_provider_while_the
         "agent-on-default",
         [{"type": "assistant_message", "content": "Please run /login", "is_auth_error": True}],
     )
-    refused = client.post("/api/chats/create", json=unattended_body)
+    refused = client.post("/api/chats/create", json=script_create_body)
     attended = client.post("/api/chats/create", json={})
     agent_manager.report_sign_in_failures(
         ChatId("agent-on-default"),
         "agent-on-default",
         [{"type": "assistant_message", "content": "Done", "is_auth_error": False}],
     )
-    after_a_reply = client.post("/api/chats/create", json={"is_unattended": True})
+    after_a_reply = client.post("/api/chats/create", json={"should_refuse_failing_default": True})
 
     assert refused.status_code == 400
     assert refused.get_json()["kind"] == "no_provider_account"
