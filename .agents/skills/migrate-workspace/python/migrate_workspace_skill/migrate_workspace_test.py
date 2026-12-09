@@ -14,6 +14,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from imbue.chat.chat_records import FileChatRecordStore
+from imbue.chat.testing import make_two_member_chat_record
 
 from migrate_workspace_skill import migrate_workspace
 
@@ -578,6 +580,36 @@ def test_recreate_agents_keeps_a_chats_title_and_records_under_its_new_id(
     assert created_id != "agent-d10a7b7a"
     copied = checkout / "data/.apps/chat/chats" / created_id / "authors.jsonl"
     assert copied.read_text() == (source_records / "authors.jsonl").read_text()
+
+
+def test_recreate_agents_leaves_the_records_of_a_chat_that_ran_on_several_agents(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # Such a chat's record names agents that are not here, so a recreated agent must not take it over.
+    checkout = tmp_path / "workspace"
+    chats_root = checkout / "data/.apps/chat/chats"
+    FileChatRecordStore(root=chats_root).write(
+        make_two_member_chat_record("agent-5e1f0a2b", "agent-77c4d9e3")
+    )
+
+    code, calls = _run_recreate_agents(
+        tmp_path,
+        checkout,
+        [_checkout_chat("agent-5e1f0a2b", "Planning", {"user_created": "true"})],
+        ("agent-5e1f0a2b.jsonl",),
+    )
+
+    assert code == 0, capfd.readouterr().out
+    (create,) = [argv for argv in calls if argv[0] == "create"]
+    (created_id,) = _flag_values(create, "--id")
+    assert not (chats_root / created_id).exists()
+    (ledger,) = [
+        json.loads(line)
+        for line in (tmp_path / "checkpoints" / "recreated-agents.jsonl")
+        .read_text()
+        .splitlines()
+    ]
+    assert ledger["chat_records"].startswith("left in place")
 
 
 def test_account_binding_args_leaves_another_harness_on_the_default_account() -> None:
