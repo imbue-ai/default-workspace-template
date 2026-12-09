@@ -775,6 +775,10 @@ describe("MessageInput on the first-run chat's opening", () => {
     return findByTag(render(MessageInput()), "textarea")?.attrs?.placeholder;
   }
 
+  function accessibleName(): unknown {
+    return findByTag(render(MessageInput()), "textarea")?.attrs?.["aria-label"];
+  }
+
   /** Press ``key`` in the composer; whether the composer was told to do nothing more with it. */
   function press(component: m.Component<{ chatId: string | null }>, key: string, init: Record<string, unknown> = {}) {
     const preventDefault = vi.fn();
@@ -797,6 +801,7 @@ describe("MessageInput on the first-run chat's opening", () => {
 
   it("says the user can answer something else while the opening is offered, and its usual words otherwise", () => {
     expect(placeholder()).toBe("Or something else...");
+    expect(accessibleName()).toBe("Message");
 
     mocks.isFirstRunProviderPageUp = true;
     expect(placeholder()).toBe("Type a message...");
@@ -812,6 +817,7 @@ describe("MessageInput on the first-run chat's opening", () => {
 
     mocks.isFirstRun = false;
     expect(placeholder()).toBe("Type a message...");
+    expect(accessibleName()).toBe("Message");
   });
 
   it("walks the suggestions up from an empty draft and sends the one Enter picks", async () => {

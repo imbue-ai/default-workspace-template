@@ -29,7 +29,8 @@ const REACHED_ANNOUNCEMENT_CLASS = "opening-suggestions-reached sr-only";
 
 function reachedAnnouncement(strip: PlacementStrip, reached: number | null): string {
   if (reached === null) return "";
-  return `${strip.suggestions[reached].label}, suggestion ${reached + 1} of ${strip.suggestions.length}`;
+  const place = `suggestion ${reached + 1} of ${strip.suggestions.length}`;
+  return `${strip.suggestions[reached].label}, ${place}, press Enter to send`;
 }
 
 export function OpeningSuggestions(): m.Component<OpeningSuggestionsAttrs> {

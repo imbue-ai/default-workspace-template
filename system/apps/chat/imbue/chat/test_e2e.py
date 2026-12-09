@@ -1005,6 +1005,7 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
         expect(chat.locator(".chat-suggestions .suggestion-line")).to_have_count(0)
         textarea = chat.locator(".message-input-textbox")
         expect(textarea).to_have_attribute("placeholder", "Or something else...")
+        expect(textarea).to_have_accessible_name("Message")
         expect(textarea).to_be_focused()
 
         assert frame.evaluate(_OPENING_PILL_ANIMATIONS_JS) == [
@@ -1043,7 +1044,7 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
         chat.locator(".app-footer").screenshot(path=str(tmp_path / "2-opening-reached-footer.png"))
 
         expect(chat.locator(".opening-suggestions [aria-live='polite']")).to_have_text(
-            f"{_START_LABELS[1]}, suggestion 2 of 3"
+            f"{_START_LABELS[1]}, suggestion 2 of 3, press Enter to send"
         )
 
         textarea.press("Escape")

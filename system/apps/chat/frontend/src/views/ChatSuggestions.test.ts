@@ -759,7 +759,7 @@ describe("the first-run chat's opening", () => {
 
     const pills = [...docked()!.querySelectorAll<HTMLElement>(".suggestion-pill")];
     expect(pills.map((pill) => pill.getAttribute("data-reached"))).toEqual([null, "true"]);
-    expect(announcement()?.textContent).toBe("Change the plan, suggestion 2 of 2");
+    expect(announcement()?.textContent).toBe("Change the plan, suggestion 2 of 2, press Enter to send");
   });
 
   it.each([

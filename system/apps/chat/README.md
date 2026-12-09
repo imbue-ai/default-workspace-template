@@ -920,8 +920,8 @@ ArrowUp from an empty draft reaches the pill nearest the composer and climbs, Ar
 back and, past the nearest, returns to the text, Enter sends the one reached as a click would,
 and Escape or any other key lets it go, the key then going on to the draft, as does the composer
 losing focus or its draft changing without a key (a paste from the menu). The reached pill wears
-the composer's focus ring, and a polite live region reads its label and place out to a screen
-reader, since the keyboard never leaves the composer. The opening waits while the first run's
+the composer's focus ring, and a polite live region reads its label, its place and that Enter
+sends it out to a screen reader, since the keyboard never leaves the composer. The opening waits while the first run's
 provider page is up (`isFirstRunProviderPageUp`, `models/Providers.ts`): while the step is owed
 and, under a chrome that washes the page's exit, for the cover time the shell keeps the page up
 after it (`FIRST_RUN_EXIT_COVER_MS`; the provider page's frame hears of the wash and leaves it
