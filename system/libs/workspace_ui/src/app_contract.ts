@@ -48,7 +48,7 @@ export const SHELL_SHOWN = "shell:shown";
 export const SHELL_HIDDEN = "shell:hidden";
 /** Shell to app: the close chord fired while this window was focused. */
 export const SHELL_CLOSE_REQUEST = "shell:close-request";
-/** Shell to app: the theme the shell wears, the desktop on screen's (or one Desktop settings is previewing), its
+/** Shell to app: the theme the shell wears, the desktop on screen's (or one the theme chooser is previewing), its
  *  revision, and whether it is such a preview (docs/system/blueprint/workspace-themes/, section 5.3), sent after the
  *  handshake and on every change; the page wears it, and remembers it unless it is a preview
  *  (`themes/themeClient.ts`). */

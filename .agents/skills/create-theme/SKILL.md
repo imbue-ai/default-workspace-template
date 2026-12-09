@@ -97,7 +97,7 @@ uv run --no-sync workspace-themes validate <id>
 ```
 
 It prints `ok` or every problem with its file. Fix each, and run it again until it is clean. A
-theme with a problem is listed in Desktop settings as unavailable and cannot be chosen.
+theme with a problem is listed in the theme chooser as unavailable and cannot be chosen.
 
 ## 5. Judge it in the gallery
 
@@ -113,9 +113,11 @@ theme that paints a window's frame or content hides that page there, and would h
 
 ## 6. Show the user, and ask about icons
 
-Tell the user the theme is ready, and that they can try it in **Desktop settings > Theme**,
-which previews it live before they keep it, and can put it on one desktop or make it the
-workspace default, which every desktop without a theme of its own wears.
+Tell the user the theme is ready, and how to try it: right-click an empty spot on the desktop
+and choose **Change theme...** (on a computer; the phone layout has no theme chooser). The
+chooser previews a theme live before they keep it, and can put it on one desktop or, with
+**Make this the workspace default**, make it the default every desktop without a theme of its
+own wears.
 Do not switch their desktop to it yourself unless they asked you to.
 
 Tell them, in the same message, what the theme reaches on its own and what it does not:

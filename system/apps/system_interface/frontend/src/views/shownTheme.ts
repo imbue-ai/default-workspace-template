@@ -1,6 +1,6 @@
 /**
- * The page wears the theme of the desktop on screen (Desktop settings), or the one Desktop settings previews. A theme
- * can redeclare metric tokens (the title bar height), so the metrics the geometry reads are taken again under it,
+ * The page wears the theme of the desktop on screen (picked in the theme chooser), or the one the chooser previews. A
+ * theme can redeclare metric tokens (the title bar height), so the metrics the geometry reads are taken again under it,
  * once its stylesheet has loaded. Until the store knows that theme, the page keeps the one the boot script put on.
  * The page wears the workspace colour's keys too, while the theme takes them.
  */
@@ -35,7 +35,7 @@ export function followShownTheme(
     actions.setIconTheme(record);
     const workspaceColor = workspaceColorOf(store.getThemeCatalog(), record);
     if (workspaceColor !== null) actions.wearWorkspaceColor(workspaceColor, !isPreview);
-    // A preview is worn and not remembered, so a reload while Desktop settings is open comes back in the saved
+    // A preview is worn and not remembered, so a reload while the theme chooser is open comes back in the saved
     // theme; the saved one is remembered again when the preview ends.
     void actions
       .wear(themeRefOf(record), !isPreview)
