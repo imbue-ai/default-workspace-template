@@ -1015,6 +1015,33 @@ def test_a_pinned_window_first_shows_at_the_pinned_frame_and_a_restore_writes_it
     assert written["frame"] == {"x": 0.05, "y": 0.05, "width": 0.9, "height": 0.9}
 
 
+def test_a_pinned_window_first_shows_centred_at_its_largest_size_on_a_large_backdrop(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """Each client reads the pinned window it never placed at the pinned frame for the backdrop it reported: one
+    with room to spare centred at the largest size, one without at the pinned frame; an agent's restore then writes
+    the frame that client read."""
+    app = _pinned_shell(tmp_path, broadcaster)
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    _register_client(app, "c2", "home")
+    assert client.post("/api/clients/c1/viewport", json={"width": 2800, "height": 2000}).status_code == 200
+    assert client.post("/api/clients/c2/viewport", json={"width": 1200, "height": 708}).status_code == 200
+    (pinned,) = client.get("/api/desktops").get_json()["desktops"][0]["windows"]
+    centred = {"x": 0.25, "y": 0.25, "width": 0.5, "height": 0.5}
+    (large,) = client.get("/api/placements/home?client=c1").get_json()["placements"]
+    assert (large["frame"], large["is_minimized"]) == (centred, True)
+    (small,) = client.get("/api/placements/home?client=c2").get_json()["placements"]
+    assert small["frame"] == {"x": 0.05, "y": 0.05, "width": 0.9, "height": 0.9}
+    answer = client.post(
+        "/api/layout/broadcast",
+        json={"op": "restore", "args": {"window": pinned["id"], "client": "c1"}, "requester": None},
+    )
+    assert answer.status_code == 200
+    (written,) = client.get("/api/placements/home?client=c1").get_json()["placements"]
+    assert (written["frame"], written["is_minimized"]) == (centred, False)
+
+
 def test_an_independent_window_keeps_a_path_per_client_and_its_shared_path_stays_the_home_path(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:

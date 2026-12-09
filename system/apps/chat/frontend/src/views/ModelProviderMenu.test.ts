@@ -670,12 +670,12 @@ describe("the combo card", () => {
     // the menu itself arms nothing and closes so the dialog has the screen.
     providerState.accounts = [
       ACCOUNT,
-      { ...ACCOUNT, id: "acct-2", provider: "Google", harness: "antigravity", label: "Google (Antigravity CLI)" },
+      { ...ACCOUNT, id: "acct-2", provider: "Gemini", harness: "antigravity", label: "Gemini (Antigravity CLI)" },
     ];
     render();
     click(".model-selector-trigger");
     click('[data-menu-row="providers"]');
-    const rows = [...document.querySelectorAll("button")].filter((b) => (b.textContent ?? "").includes("Google"));
+    const rows = [...document.querySelectorAll("button")].filter((b) => (b.textContent ?? "").includes("Gemini"));
     expect(rows).toHaveLength(1);
     rows[0].dispatchEvent(new MouseEvent("click", { bubbles: true }));
     render();
@@ -693,7 +693,7 @@ describe("the combo card", () => {
     click('[data-menu-row="providers"]');
     const flyout = document.querySelector('[data-menu-part="submenu"]');
     const badged = [...(flyout?.querySelectorAll("button") ?? [])].find((b) =>
-      (b.textContent ?? "").includes("Google"),
+      (b.textContent ?? "").includes("Gemini"),
     );
     expect(badged?.querySelector(".account-row-badge")?.textContent).toBe("next");
     badged?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -751,10 +751,10 @@ describe("the combo card", () => {
     const google = {
       ...ACCOUNT,
       id: "acct-2",
-      provider: "Google",
+      provider: "Gemini",
       harness: "antigravity",
       harness_label: "Antigravity CLI",
-      label: "Google (Antigravity CLI)",
+      label: "Gemini (Antigravity CLI)",
     };
     providerState.accounts = [ACCOUNT, google];
     // The current agent's model offers both rows, so their absence below is the armed switch
@@ -784,7 +784,7 @@ describe("the combo card", () => {
     expect(ROOT().textContent).toContain("next");
     expect(ROOT().textContent).not.toContain("Opus");
     click(".model-selector-trigger");
-    expect(document.querySelector('[data-menu-row="providers"]')?.textContent).toContain("Google");
+    expect(document.querySelector('[data-menu-row="providers"]')?.textContent).toContain("Gemini");
     expect(document.querySelector('[data-menu-row="providers"]')?.textContent).toContain("next message");
     expect(document.querySelector('[data-menu-row="model"]')?.textContent).toContain("Gemini · High");
     // The current agent's effort and fast rows are not the target's: they are not offered.
@@ -951,14 +951,14 @@ describe("the combo card", () => {
   });
 
   it("stars the default account and pins another on a press of its star", () => {
-    providerState.accounts = [ACCOUNT, { ...ACCOUNT, id: "acct-2", provider: "Google", harness: "antigravity" }];
+    providerState.accounts = [ACCOUNT, { ...ACCOUNT, id: "acct-2", provider: "Gemini", harness: "antigravity" }];
     providerState.defaultId = "acct-1";
     render();
     click(".model-selector-trigger");
     click('[data-menu-row="providers"]');
     const pinned = document.querySelector('[aria-label="Stop opening new chats on Anthropic by default"]');
     expect(pinned?.getAttribute("aria-pressed")).toBe("true");
-    const other = document.querySelector<HTMLElement>('[aria-label="Open new chats on Google by default"]');
+    const other = document.querySelector<HTMLElement>('[aria-label="Open new chats on Gemini by default"]');
     expect(other?.getAttribute("aria-pressed")).toBe("false");
     other?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(pins).toEqual([["acct-2", true]]);

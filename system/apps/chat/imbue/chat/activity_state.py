@@ -28,8 +28,11 @@ from enum import auto
 from typing import Any
 from typing import assert_never
 
+from pydantic import Field
+
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.enums import UpperCaseStrEnum
+from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 
 
@@ -52,6 +55,13 @@ class CompactionCause(LowerCaseStrEnum):
     MANUAL = auto()
     # The harness compacted on its own (Claude's context-limit auto-compaction).
     NATIVE = auto()
+
+
+class RunningToolCall(FrozenModel):
+    """The tool call a chat's agent is running: what the status row names while the agent reads TOOL_RUNNING."""
+
+    tool_call_id: str = Field(description="The call's id, as on its transcript event")
+    caption_label: str | None = Field(description="The caption its harness's parser gave it, or None for none")
 
 
 @pure

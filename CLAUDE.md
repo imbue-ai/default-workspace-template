@@ -1,5 +1,7 @@
 @AGENTS.md
 
+Notes that apply only to Claude go in this file, not in `AGENTS.md`, which every harness reads.
+
 # Memory
 
 Use Claude's built-in memory system. Your memory directory is `~/workspace/data/memories` (i.e. `data/memories/` in the repo, configured via `autoMemoryDirectory` in `.claude/settings.json`).
