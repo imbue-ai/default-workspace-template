@@ -283,14 +283,8 @@ def match_option(identity: ModelIdentity, options: tuple[ModelOption, ...]) -> M
 
 
 def derived_option(identity: ModelIdentity) -> ModelOption:
-    """An option for a live model a harness's catalog does not list.
-
-    The reported id is the label as it stands. The model's reported effort is its one declared
-    effort, which matches the live read without offering an effort control that could name a level
-    the model does not have. Not offered in the picker: it is a rendering fallback, so a model newer
-    than the catalog (worst case, a new default) shows its name and still lets the user switch to a
-    listed one.
-    """
+    """An option for a live model a harness's catalog does not list: labelled by its id, with its reported
+    effort as its only effort, and kept out of the picker."""
     return ModelOption(
         id=identity.model_id,
         label=identity.model_id,

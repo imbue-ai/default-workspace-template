@@ -22,7 +22,7 @@ from imbue.chat.harnesses.model import SwitchMode
 from imbue.chat.harnesses.model import SwitchResult
 from imbue.imbue_common.pure import pure
 
-# `default_models.json` as the grok 2.0.13 binary embeds it.
+# `default_models.json` as the pinned grok binary embeds it.
 BINARY_DEFAULT_MODELS_PATH: Final[Path] = Path(__file__).parent / "binary_default_models_v2_0_13.json"
 
 

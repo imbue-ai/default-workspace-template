@@ -41,7 +41,7 @@ from imbue.chat.harnesses.model import SwitchResult
 # suffix dropped for a model whose effort is adjustable ("Gemini 3.8 Flash (High)" is recorded
 # as "Gemini 3.8 Flash" at "high"). A model agy reports no effort for keeps its whole name.
 #
-# A model missing from this list still renders, via the shared `derived_option`, but it is not
+# A model missing from this list still renders, via `derived_option`, but it is not
 # offered in the picker. Re-run those commands in a signed-in workspace whenever agy is bumped.
 _MODEL_ROWS: Final[tuple[tuple[str, str, tuple[str, ...], str | None], ...]] = (
     ("gemini-3.8-flash", "Gemini 3.8 Flash", ("low", "medium", "high"), "high"),

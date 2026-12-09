@@ -493,7 +493,7 @@ is open, so a pick made mid-turn takes effect when that turn ends. A Grok Build
 pick works the same way as `/model <id>` and `/effort <level>`, each typed alone
 and ahead of the held messages; one the agent's `model_state.json` already
 records is not typed. Grok's catalog is the built-in model list of the grok
-binary the workspace pins (`harnesses/grok/binary_default_models_v2_0_13.json`),
+binary the workspace pins (`harnesses/grok/binary_default_models_v<version>.json`),
 so a live model outside it, such as an account's newer default, shows in the
 bar with its one effort but is not offered.
 

@@ -135,8 +135,7 @@ class GrokOutbox:
     _note_resent: FlushResentCallback | None
     _emit_held_events: Callable[[], None] | None
     _control_lock: threading.Lock
-    # The newest held value of each command kind, and the sends each has spent. Not journalled, and kept across a
-    # grok relaunch and a stop: a pick still applies to the grok that comes up.
+    # The newest held value of each command kind, and the sends each has spent; kept across a grok relaunch and a stop.
     _control_values: dict[GrokControlCommandKind, str]
     _control_attempts: dict[GrokControlCommandKind, int]
 
