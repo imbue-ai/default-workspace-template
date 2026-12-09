@@ -1,5 +1,10 @@
+import re
+from pathlib import Path
+
 from workspace_themes.token_renames import (
+    COMPUTED_TOKEN_READS,
     CSS_TOKEN_RENAMES,
+    contract_1_alias_css,
     rename_css_tokens,
     rename_source,
     rename_utilities_in_source,
@@ -95,3 +100,41 @@ def test_every_renamed_token_names_a_contract_2_token_or_a_computed_one() -> Non
         target is None or not target.startswith("--c-")
         for target in CSS_TOKEN_RENAMES.values()
     )
+
+
+_ALIAS_PATTERN = re.compile(r"^  (--[\w-]+): var\((--[\w-]+)\);$", re.MULTILINE)
+
+
+def test_an_old_name_is_aliased_only_when_its_token_is_declared() -> None:
+    css = contract_1_alias_css(
+        frozenset({"--color-surface", "--font-control", "--radius-sm"})
+    )
+
+    assert dict(_ALIAS_PATTERN.findall(css)) == {
+        "--c-bg": "--color-surface",
+        "--c-bg-chat": "--color-surface",
+        "--c-bg-sidebar": "--color-surface",
+        "--font-display": "--font-control",
+    }
+    assert contract_1_alias_css(frozenset({"--theme-private"})) == ""
+
+
+def test_the_page_kit_gives_the_old_names_the_values_a_theme_s_bundle_does() -> None:
+    kit_path = (
+        Path(__file__).resolve().parents[3]
+        / "workspace_ui"
+        / "src"
+        / "page"
+        / "workspace_theme.css"
+    )
+    kit = dict(_ALIAS_PATTERN.findall(kit_path.read_text(encoding="utf-8")))
+    every_token = frozenset(
+        target for target in CSS_TOKEN_RENAMES.values() if target is not None
+    ) | frozenset(COMPUTED_TOKEN_READS.values())
+    bundle = dict(_ALIAS_PATTERN.findall(contract_1_alias_css(every_token)))
+
+    # Under Standard contract 1's display face was the body face, so the kit keeps old headings in it; a theme that
+    # sets a control face gives it to them through its bundle, as its contract-1 display face did.
+    assert kit.pop("--font-display") == "--font-sans"
+    assert bundle.pop("--font-display") == "--font-control"
+    assert kit == bundle

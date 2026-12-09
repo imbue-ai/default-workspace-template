@@ -93,7 +93,9 @@ An app that defines its own variables (`--accent: #d26645;`) can keep them, defi
 tokens: `--accent: var(--color-surface-primary-bold, #d26645);`.
 
 An app written before the design system reads contract 1's names (`--c-bg`, `--c-accent`, ...).
-The page kit still answers to them, and the theming lint flags them: rename the file once with
+The page kit's stylesheet still answers to them, and so does a theme's bundle for the tokens the theme
+declares, so an app that loads only the kit's script keeps following themes. A token the theme leaves alone
+keeps the app's own value. The theming lint flags the old names: rename the file once with
 `uv run --no-sync workspace-themes rename-tokens <file>`.
 
 ## Keep controls plain

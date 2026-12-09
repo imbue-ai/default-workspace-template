@@ -162,11 +162,6 @@
       "reason": "The provider chooser's height floor is a viewport-relative layout bound."
     },
     {
-      "path": "system/apps/chat/frontend/src/views/timeline-node.ts",
-      "match": "pl-[14.5px]",
-      "reason": "Puts the 16px bullets' centres on the agent rail's line: geometry."
-    },
-    {
       "path": "system/apps/system_interface/frontend/src/views/SnapPreview.ts",
       "match": "bg-surface-primary-bold/15",
       "reason": "A selection drawn over the wallpaper must let the picture show through; the system's selected fill is opaque."

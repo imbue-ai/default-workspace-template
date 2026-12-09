@@ -179,8 +179,10 @@ its reason: app artwork, the terminal's palette, colours that encode data. "It w
 defaults) does not require the system while it is compared against other approaches; the tokens, components and
 page kit are there for any app that uses them. These checks never run in a workspace's test gate.
 
-Code written against contract 1's names (`--c-*`, `text-primary`, ...) keeps working on a plain page
-through the page kit's compatibility block, and the theming lint flags those names.
+A plain page written against contract 1's custom properties (`--c-*`) keeps working: the page kit's
+stylesheet gives each old name its contract-2 value, and a theme's bundle does the same for the tokens the theme
+declares, so a page that loads only the kit's script and sets its own look still follows a theme. The theming lint
+flags those names. Contract 1's utilities (`text-primary`, ...) have no such stand-in and are renamed.
 `uv run --no-sync workspace-themes rename-tokens <file>` renames a file once. Contract 1's `bg-surface` was white;
 it becomes `bg-surface-raised`, since `bg-surface` is now the page.
 

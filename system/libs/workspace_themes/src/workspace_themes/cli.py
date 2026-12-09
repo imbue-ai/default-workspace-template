@@ -272,9 +272,8 @@ def new_theme(
 @_REPO_ROOT_OPTION
 def print_bundle(theme_id: str, repo_root: str) -> None:
     """Print the bundle a page loads for a theme."""
-    click.echo(
-        build_bundle_css(_require_theme(_load_catalog(repo_root), theme_id)), nl=False
-    )
+    catalog = _load_catalog(repo_root)
+    click.echo(build_bundle_css(catalog, _require_theme(catalog, theme_id)), nl=False)
 
 
 @main.group("icon")

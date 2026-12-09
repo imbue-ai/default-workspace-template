@@ -23,7 +23,7 @@ from pydantic import Field
 CSS_TOKEN_RENAMES: Final[Mapping[str, str | None]] = {
     "--c-bg": "--color-surface",
     "--c-bg-chat": "--color-surface",
-    "--c-bg-sidebar": "--color-surface-sunken",
+    "--c-bg-sidebar": "--color-surface",
     "--c-surface-secondary": "--color-surface-sunken",
     "--c-bg-code": "--color-surface-sunken",
     "--c-surface": "--color-surface-raised",
@@ -132,11 +132,11 @@ UTILITY_RENAMES: Final[Mapping[str, str]] = {
     "outline-accent": "outline-border-focused",
     "ring-accent": "ring-border-selected",
     "ring-danger": "ring-border-danger",
-    "ring-sidebar": "ring-surface-sunken",
+    "ring-sidebar": "ring-surface",
     # surfaces and fills
     "bg-page": "bg-surface",
     "bg-chat": "bg-surface",
-    "bg-sidebar": "bg-surface-sunken",
+    "bg-sidebar": "bg-surface",
     "bg-surface-secondary": "bg-surface-sunken",
     "bg-code": "bg-surface-sunken",
     "bg-surface": "bg-surface-raised",
@@ -233,6 +233,35 @@ _CSS_TOKEN_PATTERN: Final = re.compile(
     )
     + r")(?![\w-])(\s*:[^;}]*;?)?"
 )
+
+
+# Radii keep their names across the contracts with new values, so an old name cannot read a new one.
+_ALIASED_TOKEN_READS: Final[Mapping[str, str]] = {
+    **{
+        name: target
+        for name, target in CSS_TOKEN_RENAMES.items()
+        if target is not None and not name.startswith("--radius-")
+    },
+    **COMPUTED_TOKEN_READS,
+}
+
+
+@pure
+def contract_1_alias_css(declared: frozenset[str]) -> str:
+    """A rule giving each contract-1 name the contract-2 token it became, for the tokens in ``declared`` only.
+
+    A page written against contract 1 that sets its own look reads the old names, which a contract-2 theme no longer
+    declares; with this rule after the theme's files it follows the theme again. A name whose token the theme does
+    not declare is left out, so the page keeps its own value for it rather than reading a token it does not have.
+    Empty when nothing declared has an old name."""
+    lines = [
+        f"  {name}: var({target});"
+        for name, target in _ALIASED_TOKEN_READS.items()
+        if target in declared
+    ]
+    if not lines:
+        return ""
+    return ":root {\n" + "\n".join(lines) + "\n}\n"
 
 
 class CssRenameResult(FrozenModel):

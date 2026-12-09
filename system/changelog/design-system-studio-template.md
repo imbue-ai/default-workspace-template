@@ -2,3 +2,5 @@ The design system's tokens live in `system/libs/workspace_ui/src/tokens.css` and
 
 A readonly button recipe leaves out its hover and pressed states, so an element dressed as one stays still; a button sized for touch by its layout keeps the side tightened for its icon; a breadcrumb link crumb gives way, so a long name is cut short.
 - The line down an agent's work, and the step bullets on it, sit on the centre of the 16px marks beside them (they were still placed for the older 13px ones, 1.5px to the left).
+- A theme now also hands its colours and faces to apps under the names used before the design system, so an older app that keeps its own look under Standard still follows Classic Mac, Windows 2000 or a theme you made, with nothing to change in the app.
+- The old sidebar colour name now reads the page colour everywhere (one of the two places that translate old names had it on the sunken tone).
