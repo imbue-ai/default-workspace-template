@@ -578,11 +578,9 @@ _RUN_STATE_EXCLUDED_BY_LAYOUT = {
 }
 
 
-# Where the source's shell keeps its state, relative to its data root, and which of it is the desktops: the desktops
-# themselves, who each visitor's is, every client and its layouts and window paths, and the arrangements an import
-# of its own carried. A copied file would be read by the live shell here behind its back, naming clients and chats
-# that do not exist here, so the copy leaves them behind and ``restore-desktops`` imports them through the shell.
-# The rest of the shell's state (the avatar chosen, the tour, the gauge's settings) comes over.
+# The shell's desktop state, relative to a data root. The data copy leaves it behind: the live shell here would read
+# copied files behind its back, and they name clients and chats that do not exist here, so ``restore-desktops``
+# imports it through the shell instead. The rest of the shell's state comes over.
 SHELL_STATE_DIR = ".state/system_interface"
 DESKTOP_STATE_FILENAMES = (
     "desktops.json",
@@ -594,7 +592,6 @@ DESKTOP_STATE_FILENAMES = (
     "carried_arrangements.json",
 )
 DESKTOP_STATE_DIRNAMES = ("placements", "window_paths")
-# The files under those directories: a layout per desktop per client, and a window paths file per client.
 _DESKTOP_STATE_GLOBS = ("placements/*/*.json", "window_paths/*.json")
 
 
