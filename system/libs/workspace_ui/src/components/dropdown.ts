@@ -61,8 +61,9 @@ const TRIGGER_CLASS =
   "text-left transition-[border-color] duration-base ease-out " +
   "not-disabled:hover:border-border-strong focus-ring-edge cursor-pointer " +
   "disabled:opacity-disabled disabled:cursor-not-allowed";
-const TRIGGER_MD_CLASS = "h-control-md rounded-lg px-3 type-body";
-const TRIGGER_SM_CLASS = "h-control-sm rounded-md px-2 type-caption";
+// The chevron side is tighter than the words side, as a trailing icon is on a button.
+const TRIGGER_MD_CLASS = "h-control-md rounded-lg pr-2 pl-3 type-body";
+const TRIGGER_SM_CLASS = "h-control-sm rounded-md pr-1.5 pl-2 type-caption";
 const TRIGGER_VALUE_CLASS = "flex min-w-0 items-baseline gap-2";
 const TRIGGER_LABEL_CLASS = "truncate text-content";
 const TRIGGER_DETAIL_CLASS = "shrink-0 type-literal type-caption text-content-subtlest";
