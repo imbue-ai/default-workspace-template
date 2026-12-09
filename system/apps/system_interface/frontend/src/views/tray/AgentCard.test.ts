@@ -48,14 +48,14 @@ describe("agentCardRows", () => {
     expect(outline(root)).toEqual([
       "row:agent",
       "§Working on",
-      "row:chat:agent-1",
+      "row:agent-1",
       "§Needs you",
-      "row:chat:agent-2",
+      "row:agent-2",
       "row:change-avatar",
       "row:float",
     ]);
-    expect(root.querySelector('[data-menu-row="chat:agent-1"]')?.textContent).toBe("Main chat");
-    (root.querySelector('[data-menu-row="chat:agent-2"]') as HTMLElement).click();
+    expect(root.querySelector('[data-menu-row="agent-1"]')?.textContent).toBe("Main chat");
+    (root.querySelector('[data-menu-row="agent-2"]') as HTMLElement).click();
     expect(onOpenChat).toHaveBeenCalledWith("agent-2");
     (root.querySelector('[data-menu-row="change-avatar"]') as HTMLElement).click();
     expect(onChangeAvatar).toHaveBeenCalledTimes(1);
