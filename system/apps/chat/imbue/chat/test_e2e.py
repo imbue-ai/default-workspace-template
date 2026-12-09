@@ -4338,6 +4338,15 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_w
         page.screenshot(path=str(tmp_path / "tour-last-card.png"))
 
 
+# Keeps, on each document's own window, the name of every CSS animation that started in it, in order.
+_RECORD_STARTED_ANIMATIONS_JS = """
+window.addEventListener('animationstart', (event) => {
+  (window.startedAnimations ??= []).push(event.animationName);
+});
+"""
+_STARTED_ANIMATIONS_JS = "() => window.startedAnimations ?? []"
+
+
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
 def test_the_onboarding_checklist_lists_the_five_items_and_checks_and_crosses_off_one_once_it_is_done(
@@ -4347,8 +4356,9 @@ def test_the_onboarding_checklist_lists_the_five_items_and_checks_and_crosses_of
     bar fitted to its list. Its page lists the five onboarding items in order under no heading, none checked in a
     workspace where none is done; the two whose pointers need the Imbue Studio chrome are plain rows here, where no
     chrome frames the workspace. An item that becomes done is checked and crossed off the next time the page
-    reads."""
+    reads, its check popping in unless the user asked for reduced motion."""
     with _new_onboarding_workspace(tmp_path) as server:
+        page.add_init_script(_RECORD_STARTED_ANIMATIONS_JS)
         _land_on_the_desktop(page, server)
         expect(page.locator(f'[data-shortcut^="{_CHECKLIST_APP_NAME}:"]')).to_have_count(0)
         page.locator("[data-launcher-field] textarea").click()
@@ -4369,6 +4379,7 @@ def test_the_onboarding_checklist_lists_the_five_items_and_checks_and_crosses_of
         for item_id in ("tour", "build_app", "connect_data", "phone_access", "new_chat"):
             expect(checklist.locator(f'[data-checklist-item="{item_id}"]')).to_have_attribute("data-done", "false")
         expect(checklist.locator("[data-checklist-check] svg")).to_have_count(0)
+        assert checklist.locator("html").evaluate(_STARTED_ANIMATIONS_JS) == []
         expect(checklist.locator("button[data-checklist-item]")).to_have_text(
             [_CHECKLIST_LABELS[0], _CHECKLIST_LABELS[1], _CHECKLIST_LABELS[4]]
         )
@@ -4386,6 +4397,13 @@ def test_the_onboarding_checklist_lists_the_five_items_and_checks_and_crosses_of
         new_chat = checklist.locator('[data-checklist-item="new_chat"]')
         expect(new_chat).to_have_attribute("data-done", "true", timeout=20000)
         expect(new_chat.locator("[data-checklist-check] svg")).to_have_count(1)
+        pop = new_chat.locator(".checklist-check-pop")
+        expect(pop).to_have_css("animation-name", "checklist-check-pop")
+        wait_until_true(
+            lambda: checklist.locator("html").evaluate(_STARTED_ANIMATIONS_JS) == ["checklist-check-pop"],
+            5.0,
+            "the check's pop playing, and nothing else moving",
+        )
         expect(new_chat.locator("[data-checklist-label]")).to_have_css("text-decoration-line", "line-through")
         expect(checklist.locator('[data-checklist-item="build_app"] [data-checklist-label]')).to_have_css(
             "text-decoration-line", "none"
@@ -4393,6 +4411,9 @@ def test_the_onboarding_checklist_lists_the_five_items_and_checks_and_crosses_of
         expect(checklist.locator('[data-checklist-item][data-done="true"]')).to_have_count(1)
         expect(items).to_have_text(_CHECKLIST_LABELS)
         page.locator(f'[data-window-id="{checklist_id}"]').screenshot(path=str(tmp_path / "checklist-one-done.png"))
+
+        page.emulate_media(reduced_motion="reduce")
+        expect(pop).to_have_css("animation-name", "none")
 
 
 @_needs_the_checklist_frontend
@@ -4591,10 +4612,12 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
 
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
-def test_the_checklists_tour_item_starts_the_tour_and_is_checked_as_the_tour_ends(tmp_path: Path, page: Page) -> None:
+def test_the_checklists_tour_item_starts_the_tour_and_pops_its_check_as_the_tour_ends(
+    tmp_path: Path, page: Page
+) -> None:
     """A click on "Take a quick tour" starts the tour from its first card. As its last card shows, the checklist,
-    still open where it was, is brought in front with the tour item checked and crossed off; a click on it then runs
-    the tour again."""
+    still open where it was, is brought in front and its page loaded again, with the tour item crossed off and its
+    check popping in; a click on it then runs the tour again."""
     with _new_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
         page.locator("[data-launcher-field] textarea").click()
@@ -4605,6 +4628,7 @@ def test_the_checklists_tour_item_starts_the_tour_and_is_checked_as_the_tour_end
         expect(tour_item).to_have_attribute("data-done", "false", timeout=15000)
         _wait_for_checklist_fitted_to_its_list(page, checklist_id)
         checklist_box = page.locator(f'[data-window-id="{checklist_id}"]').bounding_box()
+        checklist.locator("html").evaluate("(root) => root.setAttribute('data-loaded-before-the-tour', '')")
 
         tour_item.click()
 
@@ -4612,7 +4636,10 @@ def test_the_checklists_tour_item_starts_the_tour_and_is_checked_as_the_tour_end
         expect(card).to_have_attribute("data-tour-card", "intro", timeout=10000)
         _press_next_through_the_tour(page, card, "done")
         _wait_for_window_in_front(page, checklist_id)
-        expect(tour_item).to_have_attribute("data-done", "true", timeout=15000)
+        # Each wait is shorter than the 10 s between the page's own reads, which would show the item done too.
+        expect(checklist.locator("html[data-loaded-before-the-tour]")).to_have_count(0, timeout=5000)
+        expect(tour_item).to_have_attribute("data-done", "true", timeout=5000)
+        expect(tour_item.locator(".checklist-check-pop")).to_have_css("animation-name", "checklist-check-pop")
         expect(tour_item.locator("[data-checklist-label]")).to_have_css("text-decoration-line", "line-through")
         assert page.locator(f'[data-window-id="{checklist_id}"]').bounding_box() == pytest.approx(checklist_box, abs=1)
         assert len(_app_windows(server, _CHECKLIST_APP_NAME)) == 1
