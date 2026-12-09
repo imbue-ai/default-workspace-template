@@ -77,8 +77,6 @@ describe("the tour's state machine", () => {
       "devices",
       "providers",
     ]);
-    // No card moves the chat's window: the tour leaves the desktop as the user has it.
-    expect(TOUR_CARDS.filter((card) => card.action !== null)).toEqual([]);
     expect(TOUR_CARDS.find((card) => card.id === "connect")?.bullets).toHaveLength(2);
   });
 
@@ -378,7 +376,7 @@ describe("TourController", () => {
     expect(tour.shownCard()?.id).toBe("a");
   });
 
-  it("does a card's action as its Next is pressed, and runs again from the launcher whatever the record says", async () => {
+  it("runs again from the launcher whatever the record says, leaving the desktop's windows as they are", async () => {
     const api = new FakeTourApi({ isSeen: true, resumeIndex: 1 });
     const { tour, highlights, actions, redraws } = controller(api);
     await tour.load();
@@ -386,10 +384,9 @@ describe("TourController", () => {
     expect(tour.shownCard()?.id).toBe("a");
     expect(highlights).toEqual([]);
     tour.next();
-    expect(actions).toEqual(["show-avatar-window"]);
+    expect(actions).toEqual([]);
     expect(highlights).toEqual(["share"]);
     tour.next();
-    expect(actions.filter((action) => action === "show-avatar-window")).toHaveLength(1);
     expect(highlights).toEqual(["share", null]);
     tour.back();
     expect(highlights).toEqual(["share", null, "share"]);
@@ -1043,7 +1040,7 @@ describe("a coach card", () => {
     tour.showCoachCard("Over the pause.", { chromeAnchor: "help" });
     expect(tour.getState()).toEqual({ phase: "paused", resumeIndex: 1 });
     expect(highlights).toEqual([]);
-    expect(actions).toEqual(["show-avatar-window"]);
+    expect(actions).toEqual([]);
   });
 
   it("closes the tour's last card as Done would and is shown in its place", async () => {

@@ -1,9 +1,8 @@
 /**
  * The show-around tour's cards (the new-onboarding spec, section 2.6): what each says, what it points at, and the
- * picture, link, or action it carries. A card points at something the shell draws itself (``target``), names a
- * control of the Imbue Studio chrome for the chrome to ring (``chromeAnchor``), or neither, in which case it pops
- * out of the agent's avatar. A card with an action does it as Next is pressed. The pictures are hosted under
- * content-addressed names; nothing is bundled.
+ * picture or link it carries. A card points at something the shell draws itself (``target``), names a control of
+ * the Imbue Studio chrome for the chrome to ring (``chromeAnchor``), or neither, in which case it pops out of the
+ * agent's avatar. The pictures are hosted under content-addressed names; nothing is bundled.
  */
 
 import type { ShellChromeAnchor, ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
@@ -51,7 +50,6 @@ export interface TourCard {
   readonly chromeAnchor: ChromeAnchor | null;
   readonly image: TourImage | null;
   readonly link: TourLink | null;
-  readonly action: TourAction | null;
   /** The label of the card's forward button; "Next" when null, "Done" on the last card. */
   readonly buttonLabel: string | null;
 }
@@ -65,7 +63,6 @@ function card(fields: Partial<TourCard> & Pick<TourCard, "id" | "text">): TourCa
     chromeAnchor: null,
     image: null,
     link: null,
-    action: null,
     buttonLabel: null,
     ...fields,
   };

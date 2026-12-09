@@ -7,8 +7,8 @@
 import type { TourApi, TourRecord } from "../model/tour";
 import type { TourCard } from "../model/tourCards";
 
-/** Three cards: one popped out of the avatar whose Next brings the avatar's window forward, one about a chrome
- *  control with a link, one at the launcher with a picture, bullets, and the Done label. */
+/** Three cards: one popped out of the avatar, one about a chrome control with a link, one at the launcher with a
+ *  picture, bullets, and the Done label. */
 export const FAKE_TOUR_CARDS: readonly TourCard[] = [
   {
     id: "a",
@@ -18,7 +18,6 @@ export const FAKE_TOUR_CARDS: readonly TourCard[] = [
     chromeAnchor: null,
     image: null,
     link: null,
-    action: "show-avatar-window",
     buttonLabel: null,
   },
   {
@@ -29,7 +28,6 @@ export const FAKE_TOUR_CARDS: readonly TourCard[] = [
     chromeAnchor: "share",
     image: null,
     link: { label: "Join us", url: "https://example.com/discord" },
-    action: null,
     buttonLabel: null,
   },
   {
@@ -40,7 +38,6 @@ export const FAKE_TOUR_CARDS: readonly TourCard[] = [
     chromeAnchor: null,
     image: { url: "https://cdn.example/devices.png", alt: "devices" },
     link: null,
-    action: null,
     buttonLabel: "Done",
   },
 ];

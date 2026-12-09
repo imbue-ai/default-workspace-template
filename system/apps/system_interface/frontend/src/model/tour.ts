@@ -10,8 +10,8 @@
  * have come next the next time the agent works. Nothing begins or resumes by itself while a page says the
  * workspace's first conversation is still following its script (``shell:first-conversation-step``), nor before any
  * page has said anything of it, for up to ``FIRST_CONVERSATION_WORD_WAIT_MS`` from the record's read. The controller
- * reads and writes the workspace's tour record through ``/api/tour``, does a card's action as its Next is pressed,
- * and tells the Imbue Studio chrome which of its controls to ring while a card is about one.
+ * reads and writes the workspace's tour record through ``/api/tour``, and tells the Imbue Studio chrome which of
+ * its controls to ring while a card is about one.
  *
  * The record also says whether the tour is finished, which the rest of the workspace reads as "nothing of the tour is
  * left to show" (and the checklist as its tour item done): written as the last card shows, when Exit is pressed, and
@@ -367,8 +367,6 @@ export class TourController {
 
   next(): void {
     const isCardShown = this.state.phase === "card";
-    const action = this.shownCard()?.action ?? null;
-    if (action !== null) this.deps.performAction?.(action);
     const next = nextCard(this.state, this.cards);
     this.apply(next);
     if (next.phase === "paused") {
