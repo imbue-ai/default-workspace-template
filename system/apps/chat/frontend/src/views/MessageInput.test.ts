@@ -849,6 +849,17 @@ describe("MessageInput on the first-run chat's opening", () => {
     typeDraft(component, "Pasted from the menu");
     expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
   });
+
+  it.each(["altKey", "ctrlKey", "metaKey", "shiftKey"])(
+    "leaves ArrowUp to the draft with %s held, and lets go of the reached suggestion",
+    (modifier) => {
+      const component = MessageInput();
+      press(component, "ArrowUp");
+
+      expect(press(component, "ArrowUp", { [modifier]: true })).toBe(false);
+      expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
+    },
+  );
 });
 
 describe("MessageInput attachment chips", () => {
