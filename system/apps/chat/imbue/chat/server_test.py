@@ -1018,6 +1018,7 @@ def test_a_watcher_whose_build_raises_is_not_kept_and_the_next_read_builds_it_ag
         with pytest.raises(OSError):
             state.get_or_create_watcher(agent_info)
         assert state.watchers == {}
+        assert "codex-agent" not in state.agent_manager._main_session_filter_by_agent
 
         vanished_rollout.unlink()
         write_codex_rollout(

@@ -305,6 +305,7 @@ class ChatAppState(MutableModel):
                 # one that never started.
                 if not is_started and not is_evicted:
                     del self.watchers[agent_info.id]
+                    self.agent_manager.unregister_main_session_filter(agent_info.id)
             if is_evicted or not is_started:
                 watcher.stop()
         return watcher
