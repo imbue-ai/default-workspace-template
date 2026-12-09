@@ -13,7 +13,7 @@
 @source "./**/*.ts";
 
 /* The brand typefaces (Imbue brand guidelines, Typography): Caslon Ionic for the largest headings, ABC Diatype
-   Semi-Mono for subheadings and overlines, ABC Diatype for body and UI text.
+   Semi-Mono for overlines and tags, ABC Diatype for body and UI text (the hero's lead line included).
 
    They are licensed fonts and this repository is public, so the files are NOT committed: a workspace that has them
    puts them in frontend/public/assets/fonts/ (gitignored; the build copies that folder into the served bundle,
@@ -85,13 +85,21 @@
   letter-spacing: 0;
 }
 
-/* Subheading: ABC Diatype Semi-Mono, regular, the brand's 4% tracking. */
+/* The hero's lead line: body text in ABC Diatype at the brand's body size, a touch larger for the hero. */
 .getting-started-subtitle {
-  font-family: var(--gs-font-semi-mono);
-  font-size: 16px;
+  font-family: var(--gs-font-body);
+  font-size: 17px;
   font-weight: 400;
-  line-height: 24px;
-  letter-spacing: 0.04em;
+  line-height: 26px;
+  letter-spacing: 0;
+}
+
+/* The Energy band (brand palette, Energy #cecd0c) across the page's top, as on the Inspirations page. It is a
+   fill only: the yellow-green is too light for text (about 1.7:1 on the page), so nothing is written in it.
+   The height scales with the window so the drips keep their proportions, within limits. */
+.getting-started-energy {
+  height: clamp(110px, 14vw, 190px);
+  color: #cecd0c;
 }
 
 /* Overline: the eyebrow and the section labels, in Semi-Mono capitals with the brand's 8% tracking. */

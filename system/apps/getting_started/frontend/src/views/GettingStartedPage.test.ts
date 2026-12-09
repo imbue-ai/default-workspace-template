@@ -105,8 +105,11 @@ describe("the Getting Started page", () => {
 
   it("a card opens the detail page, whose adopt action starts a chat and whose back control returns", () => {
     const { root, started } = render();
+    // The Energy band hangs over the resting page only; the detail page has its own header.
+    expect(root.querySelector(".getting-started-energy")).not.toBeNull();
     root.querySelector<HTMLElement>('[data-showcase="featured"] [data-template="inbox"]')!.click();
     m.redraw.sync();
+    expect(root.querySelector(".getting-started-energy")).toBeNull();
     expect(root.querySelector('.new-tab-template-detail[data-template="inbox"]')).not.toBeNull();
     expect(root.querySelector("[data-getting-started-composer]")).toBeNull();
     root.querySelector<HTMLElement>(".new-tab-template-adopt")!.click();
