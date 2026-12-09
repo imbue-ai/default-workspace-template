@@ -62,8 +62,9 @@ observe`, its own supervised service) writes, and serves:
   its reason in a notice rather than opening a chat. Every page is told when the
   account list changes (`accounts_updated` on `/api/ws`, from a poll of the
   account index, and when an account starts or stops failing its sign-in) and
-  reads it again, so a chat whose account was removed elsewhere shows the signed-out notice at once; a send refused for it anyway
-  offers "Choose a provider" in place of Retry. Each account carries when it
+  reads it again, so a chat whose account was removed elsewhere shows the
+  signed-out notice at once; a send refused for it anyway offers "Choose a
+  provider" in place of Retry. Each account carries when it
   last finished a sign-in (`signed_in_at`, kept in its own folder), so a turn
   that failed on the chat's sign-in before then reads "Signed in again." in
   every open chat (a turn of the chat's current agent only: an earlier agent's
