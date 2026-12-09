@@ -338,6 +338,20 @@ describe("creating and positioning", () => {
     expect(wrapperOf("win-2").classList.contains("bg-page")).toBe(false);
   });
 
+  it("changes the colour under a page already shown when its app registers with the other title bar", () => {
+    const surfacesOf = (windowId: string) =>
+      ["bg-page", "bg-surface"].filter((surface) => wrapperOf(windowId).classList.contains(surface));
+    expect(surfacesOf("win-1")).toEqual(["bg-page"]);
+
+    socket.deliver().onAppsUpdated([{ ...docs, window: { title_bar: "compact", can_maximize: true } }, notes]);
+    layer.reconcile();
+    expect(surfacesOf("win-1")).toEqual(["bg-surface"]);
+
+    socket.deliver().onAppsUpdated([docs, notes]);
+    layer.reconcile();
+    expect(surfacesOf("win-1")).toEqual(["bg-page"]);
+  });
+
   it("creates no page for a minimized window until it is restored", () => {
     expect(layer.hasPage("win-2")).toBe(false);
     expect(layer.hasPage("win-3")).toBe(false);
