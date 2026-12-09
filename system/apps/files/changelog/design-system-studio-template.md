@@ -1,1 +1,1 @@
-Files follows the design system: rows with hover and pressed fills, the sidebar on the sunken surface, the read-only pill a badge, the sync notice a banner, and file-type colours drawn from the colour families where they can be.
+Files follows the design system: rows with hover and pressed fills, the sidebar on the page surface behind a subtle border with its current row in the selected fill and 16px icons, the read-only pill a badge, the sync notice a banner, and file-type colours drawn from the colour families where they can be.

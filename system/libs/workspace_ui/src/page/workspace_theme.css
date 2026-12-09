@@ -400,9 +400,11 @@
   :is(a, button)[data-part="list-row"]:hover {
     background: var(--_state-hover-neutral);
   }
-  :is(a, button)[data-part="list-row"]:active,
-  [data-part="list-row"][aria-current="true"] {
+  :is(a, button)[data-part="list-row"]:active {
     background: var(--_state-pressed-neutral);
+  }
+  [data-part="list-row"][aria-current="true"] {
+    background: var(--color-surface-selected);
   }
 
   /* A badge: data-tone="neutral|success|warning|danger", on its tone's subtle pair. */

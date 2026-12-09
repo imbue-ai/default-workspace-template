@@ -280,10 +280,10 @@ function tilesAndRows(): m.Children {
         ],
       ),
     ]),
-    m("div", { class: "flex w-56 flex-col gap-1 bg-surface-sunken p-2" }, [
+    m("div", { class: "flex w-56 flex-col gap-1 border-r border-border-subtle bg-surface p-2" }, [
       m(
         "div",
-        { ...LIST_ROW_PART, "aria-current": "true", class: "rounded-sm bg-neutral-pressed px-2 py-1.5 type-body" },
+        { ...LIST_ROW_PART, "aria-current": "true", class: "rounded-sm bg-surface-selected px-2 py-1.5 type-body" },
         "The current row",
       ),
       m("div", { ...LIST_ROW_PART, class: "rounded-sm px-2 py-1.5 type-body hover:bg-neutral-hover" }, "Another row"),

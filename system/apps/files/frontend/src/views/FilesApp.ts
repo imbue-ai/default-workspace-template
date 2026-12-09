@@ -108,7 +108,7 @@ function sidebarRow(app: FilesController, row: SidebarRow, isCurrent: boolean): 
         model.dropTarget === row.path
           ? "bg-surface-selected outline-2 -outline-offset-2 outline-border-focused"
           : isCurrent
-            ? "bg-neutral-pressed text-content"
+            ? "bg-surface-selected text-content"
             : row.isFaint === true
               ? "text-content-subtlest hover:bg-neutral-hover hover:text-content-subtle active:bg-neutral-pressed"
               : "text-content-subtle hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed"
@@ -254,7 +254,7 @@ function Sidebar(): m.Component<{ app: FilesController; floating: boolean }> {
           class: `flex shrink-0 flex-col ${
             floating
               ? "fixed inset-y-0 left-0 z-overlay max-w-[85vw] bg-surface-overlay shadow-overlay"
-              : "relative bg-surface-sunken"
+              : "relative border-r border-border-subtle bg-surface"
           }`,
           style: `width:${model.preferences.sidebarWidth}px`,
         },
@@ -705,7 +705,7 @@ export function FilesApp(): m.Component<{ app: FilesController }> {
       const fileDropOnFolder = model.dropTarget !== null && model.dropTarget === model.folder;
       return m("div.files-app", { class: "flex h-screen min-h-0 bg-surface text-content" }, [
         app.isNarrow ? null : m(Sidebar, { app, floating: false }),
-        m("div", { class: `flex min-w-0 flex-1 flex-col ${app.isNarrow ? "" : "border-l border-border"}` }, [
+        m("div", { class: "flex min-w-0 flex-1 flex-col" }, [
           m(Toolbar, { app }),
           m(
             "main.files-folder",
