@@ -193,8 +193,8 @@ uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill
 Per agent it runs, then immediately `mngr stop <name>`:
 
 ```bash
-mngr create <name> --type <harness> --template chat --no-connect --format json \
-    --from :<work_dir> \
+mngr create <name> --id <fresh id> --type <harness> --template chat \
+    --env MINDS_CHAT_ID=<fresh id> --no-connect --from :<work_dir> \
     --adopt <session-1.jsonl> [--adopt <session-2.jsonl> ...] \
     --label user_created=true [--label project=<project>] [--label display_name=<title>] \
     [<account binding> --label account=<account_id>]
@@ -220,8 +220,6 @@ Each flag is doing a specific job:
   the same path first (`recreate-agents` skips it and says so otherwise), and
   it stays the project-folder agent it was rather than becoming a chat in the
   workspace checkout.
-- **`--format json`** makes the create print the new agent's id, which the
-  chat records below are copied to.
 - **`--adopt`** is repeatable; see the ordering note above.
 - **`--label`** carries the source agent's own creation label (`user_created` or
   `agent_created`), because that distinction drives the OOM shedding bands -- a
@@ -247,9 +245,11 @@ Each flag is doing a specific job:
   chat is on. An agent with no account label gets no binding and runs on this
   workspace's default account; the account folder has to be here first (the
   skill's accounts step), or the agent is skipped with the reason.
-- **No `--id`.** A fresh agent id is minted deliberately: the source's id may still
-  be live on the old host, and two agents sharing an id is not a state mngr
-  expects.
+- **`--id <fresh id>`.** `recreate-agents` mints a new id, never the source's: the
+  source's may still be live on the old host, and two agents sharing an id is
+  not a state mngr expects. It mints it itself, as the chat app does, so the
+  chat's records are in place before the agent exists, and `MINDS_CHAT_ID`
+  names the agent's chat in its environment, as the chat app's creates do.
 
 **Stopping each one immediately is the point**, not an optimization. The tab
 renders from the adopted JSONL whether or not a process is running, so a stopped
@@ -262,8 +262,8 @@ The user revives any of them by sending a message. A room is the exception (see
 wrote each message, its naming, its autocompact and fast-mode settings) in
 `data/.apps/chat/chats/<chat id>/`, and a chat with no handoff has its agent's id
 as its chat id. The data step brought the old folders over under the old ids, so
-after each create `recreate-agents` copies the source agent's folder to the new
-agent's id. A folder holding a handoff's `record.json` belongs to a chat that ran
+before each create `recreate-agents` copies the source agent's folder to the new
+agent's id, and removes the copy if the create fails. A folder holding a handoff's `record.json` belongs to a chat that ran
 on several agents, whose record names agents that are not here, so it is left
 in place and the ledger says so.
 

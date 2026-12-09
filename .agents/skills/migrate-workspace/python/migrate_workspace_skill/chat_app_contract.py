@@ -31,6 +31,7 @@ ROOM_TRANSCRIPT_RELATIVE_PATH: Final[Path] = TRANSCRIPT_RELATIVE_PATH
 
 def build_room_recreate_argv(
     name: str,
+    agent_id: str,
     work_dir: str,
     transcript_file: str,
     labels: Sequence[str],
@@ -42,21 +43,24 @@ def build_room_recreate_argv(
     is, and with the workspace's create defaults (the default account's label and environment) cleared, since a
     room runs on no account. A room has no session to adopt; its history is one file under its state dir, which a
     provision command copies in before the room's reader starts. ``transcript_file`` is ``""`` for a room with no
-    transcript, which comes back empty.
+    transcript, which comes back empty. ``agent_id`` is minted by the caller, as the chat app mints its own, and
+    names the room's chat in its environment.
     """
     argv = [
         mngr_binary,
         "create",
         name,
+        "--id",
+        agent_id,
         "--type",
         HARNESS_ROOM,
         "--transfer",
         "none",
         "--start-on-boot",
         *ROOM_CREATE_SETTINGS,
+        "--env",
+        f"MINDS_CHAT_ID={agent_id}",
         "--no-connect",
-        "--format",
-        "json",
         "--from",
         f":{work_dir}",
     ]
@@ -79,17 +83,21 @@ def room_process_env(environ: Mapping[str, str]) -> dict[str, str]:
     return create_command_env(HarnessType.ROOM, dict(environ))
 
 
+def _chats_root(repo_root: Path) -> Path:
+    return repo_root / DEFAULT_CHAT_DATA_DIR / CHAT_RECORDS_DIRNAME
+
+
 def copy_chat_records(repo_root: Path, source_agent_id: str, created_agent_id: str) -> str:
     """Give a recreated chat the records its source chat kept, and say what was done.
 
     The chat app keeps each chat's records (who wrote each message, its naming, autocompact and fast-mode
     settings) in a folder named by the chat's id, which for a chat with no handoff is its agent's id. The data
-    copy brings the source chat's folder over under the old id, and the recreated agent has a new one, so the
-    folder is copied to the new id. A copy rather than a move, so anything that names the old folder still finds
-    it. A folder holding a handoff's record belongs to a chat that ran on several agents, whose record names agents
-    that are not here, so it is left alone.
+    copy brings the source chat's folder over under the old id, so it is copied to the new agent's id, before the
+    agent exists for the chat app to see. A copy rather than a move, so anything that names the old folder still
+    finds it. A folder holding a handoff's record belongs to a chat that ran on several agents, whose record names
+    agents that are not here, so it is left alone.
     """
-    chats_root = repo_root / DEFAULT_CHAT_DATA_DIR / CHAT_RECORDS_DIRNAME
+    chats_root = _chats_root(repo_root)
     source = chats_root / source_agent_id
     if not source.is_dir():
         return "none"
@@ -99,5 +107,10 @@ def copy_chat_records(repo_root: Path, source_agent_id: str, created_agent_id: s
         return f"left in place: its handoff record is unreadable ({e})"
     if record is not None:
         return "left in place: the source chat ran on several agents"
-    shutil.copytree(source, chats_root / created_agent_id, dirs_exist_ok=True)
+    shutil.copytree(source, chats_root / created_agent_id)
     return "copied"
+
+
+def discard_chat_records(repo_root: Path, created_agent_id: str) -> None:
+    """Remove the records copied for an agent whose create then failed: its id is fresh, so the folder is only ours."""
+    shutil.rmtree(_chats_root(repo_root) / created_agent_id, ignore_errors=True)

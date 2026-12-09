@@ -88,6 +88,7 @@ import re
 import subprocess
 import sys
 import tomllib
+import uuid
 from pathlib import Path
 from typing import Mapping, NamedTuple, Sequence
 
@@ -829,6 +830,15 @@ def derive_recreate_labels(
     return labels
 
 
+def mint_agent_id() -> str:
+    """A new agent id for a recreated agent, never its source's: the source agent may still be live on the old host.
+
+    Minted here rather than by mngr, as the chat app mints its own, so the chat's
+    records can be put in place before the agent exists.
+    """
+    return f"agent-{uuid.uuid4().hex}"
+
+
 def recreated_display_name(
     source_labels: Mapping[str, str], source_name: str, created_name: str
 ) -> str:
@@ -899,6 +909,7 @@ def build_recreate_argv(
     session_files: Sequence[str],
     source_labels: Mapping[str, str],
     work_dir: str,
+    agent_id: str,
     account_dir: str = "",
     display_name: str = "",
     mngr_binary: str = "mngr",
@@ -918,21 +929,23 @@ def build_recreate_argv(
     ``account_dir`` binds the agent to the account it ran on (see
     :func:`account_binding_args`) and stamps the chat app's account label, so
     the app shows which account the chat is on.
-    ``--no-connect`` keeps the create from attaching a terminal, and
-    ``--format json`` makes it print the new agent's id. A new agent id is
-    minted deliberately: the old one may still be live on the old host.
+    ``--no-connect`` keeps the create from attaching a terminal. ``agent_id``
+    is a fresh one (see :func:`mint_agent_id`), and names the agent's chat in
+    its environment, as the chat app's own creates do.
     """
     argv = [
         mngr_binary,
         "create",
         name,
+        "--id",
+        agent_id,
         "--type",
         harness,
         "--template",
         "chat",
+        "--env",
+        f"MINDS_CHAT_ID={agent_id}",
         "--no-connect",
-        "--format",
-        "json",
         "--from",
         f":{work_dir}",
     ]
@@ -1947,23 +1960,12 @@ def _skipped_result(agent: Mapping[str, object], reason: str) -> dict[str, objec
     }
 
 
-def _created_agent_id(create_stdout: str) -> str:
-    """The new agent's id from ``mngr create --format json``'s result line, or ``""`` if it printed none."""
-    lines = [line for line in create_stdout.splitlines() if line.strip()]
-    if not lines:
-        return ""
-    try:
-        result = json.loads(lines[-1])
-    except json.JSONDecodeError:
-        return ""
-    return str(result.get("agent_id", "")) if isinstance(result, dict) else ""
-
-
 def _cmd_recreate_agents(args: argparse.Namespace) -> int:
     from migrate_workspace_skill.chat_app_contract import (
         HARNESS_ROOM,
         build_room_recreate_argv,
         copy_chat_records,
+        discard_chat_records,
         room_process_env,
     )
 
@@ -2043,9 +2045,15 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
         display_name = recreated_display_name(
             agent["labels"], agent["name"], created_name
         )
+        created_agent_id = mint_agent_id()
+        local_repo_root = Path(args.local_repo_root)
+        chat_records = copy_chat_records(
+            local_repo_root, agent["agent_id"], created_agent_id
+        )
         if is_room:
             argv = build_room_recreate_argv(
                 created_name,
+                created_agent_id,
                 work_dir,
                 session_files[0] if session_files else "",
                 derive_recreate_labels(agent["labels"], display_name),
@@ -2059,6 +2067,7 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
                 session_files,
                 agent["labels"],
                 work_dir,
+                created_agent_id,
                 account_dir=account_dir,
                 display_name=display_name,
                 mngr_binary=args.mngr_binary,
@@ -2075,6 +2084,7 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
             env=create_env,
         )
         if create.returncode != 0:
+            discard_chat_records(local_repo_root, created_agent_id)
             results.append(
                 {
                     "source_agent_id": agent["agent_id"],
@@ -2100,7 +2110,6 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
             ).returncode
             == 0
         )
-        created_agent_id = _created_agent_id(create.stdout)
         record = {
             "source_agent_id": agent["agent_id"],
             "source_name": agent["name"],
@@ -2109,13 +2118,7 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
             "renamed": created_name != agent["name"],
             "adopted_sessions": session_files,
             "stopped": is_stopped,
-            "chat_records": (
-                copy_chat_records(
-                    Path(args.local_repo_root), agent["agent_id"], created_agent_id
-                )
-                if created_agent_id
-                else "not copied: the create printed no agent id"
-            ),
+            "chat_records": chat_records,
         }
         with ledger_path.open("a", encoding="utf-8") as ledger:
             ledger.write(json.dumps(record) + "\n")

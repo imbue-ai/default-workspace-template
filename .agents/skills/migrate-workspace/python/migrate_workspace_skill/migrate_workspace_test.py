@@ -384,6 +384,7 @@ def test_build_recreate_argv_adopts_every_session_and_stays_dormant_capable() ->
         ["/s/a.jsonl", "/s/b.jsonl"],
         {"user_created": "true"},
         "/home/user/workspace",
+        "agent-0f3c",
     )
     assert argv[:3] == ["mngr", "create", "dashboard"]
     # The harness is selected with --type, as the chat app does (there is no
@@ -394,10 +395,10 @@ def test_build_recreate_argv_adopts_every_session_and_stays_dormant_capable() ->
     assert "--no-connect" in argv
     assert _flag_values(argv, "--adopt") == ["/s/a.jsonl", "/s/b.jsonl"]
     assert argv[argv.index("--label") + 1] == "user_created=true"
-    # A fresh id is minted deliberately: the source's id may still be live there.
-    assert "--id" not in argv
+    # The caller's fresh id, which also names the agent's chat, as the chat app's creates do.
+    assert _flag_values(argv, "--id") == ["agent-0f3c"]
+    assert _flag_values(argv, "--env") == ["MINDS_CHAT_ID=agent-0f3c"]
     # No account: the workspace's default account.
-    assert "--env" not in argv
     assert _flag_values(argv, "--from") == [":/home/user/workspace"]
     assert "account=" not in " ".join(argv)
 
@@ -411,12 +412,14 @@ def test_build_recreate_argv_binds_a_claude_chat_to_its_account_through_the_conf
         ["/s/a.jsonl"],
         {"user_created": "true"},
         "/home/user/workspace",
+        "agent-0f3c",
         account_dir="/home/user/.minds/accounts/ff2ef7e5",
     )
     # The binding rides the create, as the chat app's does: claude reads the
     # account's config dir from the env file mngr sources into its session.
     assert _flag_values(argv, "--env") == [
-        "CLAUDE_CONFIG_DIR=/home/user/.minds/accounts/ff2ef7e5"
+        "MINDS_CHAT_ID=agent-0f3c",
+        "CLAUDE_CONFIG_DIR=/home/user/.minds/accounts/ff2ef7e5",
     ]
     assert "--extra-provision-command" not in argv
     assert "account=ff2ef7e5" in _flag_values(argv, "--label")
@@ -431,6 +434,7 @@ def test_build_recreate_argv_binds_a_codex_chat_by_relinking_auth_json_in_its_ow
         ["/s/rollout-2026-11-01T10-00-00-abc.jsonl"],
         {"user_created": "true"},
         "/home/user/project-worktrees/beautiful-pixels/codex-3",
+        "agent-0f3c",
         account_dir="/home/user/.minds/accounts/7d36a9d4",
     )
     assert _flag_values(argv, "--type") == ["codex"]
@@ -443,7 +447,7 @@ def test_build_recreate_argv_binds_a_codex_chat_by_relinking_auth_json_in_its_ow
         "ln -sfn '/home/user/.minds/accounts/7d36a9d4/auth.json' "
         '"$MNGR_AGENT_STATE_DIR"/plugin/codex/home/auth.json'
     )
-    assert "--env" not in argv
+    assert _flag_values(argv, "--env") == ["MINDS_CHAT_ID=agent-0f3c"]
     assert "account=7d36a9d4" in _flag_values(argv, "--label")
     # A project-folder agent is recreated in its folder rather than the checkout.
     assert _flag_values(argv, "--from") == [
@@ -472,8 +476,6 @@ def _run_recreate_agents(
         "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
         "if sys.argv[1] == 'ls':\n"
         f"    print(json.dumps({{'agents': [{{'name': n}} for n in {list(existing_names)!r}]}}))\n"
-        "if sys.argv[1] == 'create':\n"
-        "    print(json.dumps({'agent_id': 'agent-created-' + sys.argv[2]}))\n"
     )
     fake_mngr.chmod(0o755)
     inventory = tmp_path / "agents.json"
@@ -564,7 +566,9 @@ def test_recreate_agents_keeps_a_chats_title_and_records_under_its_new_id(
     assert create[1] == "Main-2"
     assert "display_name=Main 2" in _flag_values(create, "--label")
     assert ["stop", "Main-2"] in calls
-    copied = checkout / "data/.apps/chat/chats/agent-created-Main-2/authors.jsonl"
+    (created_id,) = _flag_values(create, "--id")
+    assert created_id != "agent-d10a7b7a"
+    copied = checkout / "data/.apps/chat/chats" / created_id / "authors.jsonl"
     assert copied.read_text() == (source_records / "authors.jsonl").read_text()
 
 
