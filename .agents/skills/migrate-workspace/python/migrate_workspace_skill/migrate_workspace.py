@@ -88,7 +88,6 @@ import re
 import subprocess
 import sys
 import tomllib
-import uuid
 from pathlib import Path
 from typing import Mapping, NamedTuple, Sequence
 
@@ -830,15 +829,6 @@ def derive_recreate_labels(
     return labels
 
 
-def mint_agent_id() -> str:
-    """A new agent id for a recreated agent, never its source's: the source agent may still be live on the old host.
-
-    Minted here rather than by mngr, as the chat app mints its own, so the chat's
-    records can be put in place before the agent exists.
-    """
-    return f"agent-{uuid.uuid4().hex}"
-
-
 def recreated_display_name(
     source_labels: Mapping[str, str], source_name: str, created_name: str
 ) -> str:
@@ -930,8 +920,8 @@ def build_recreate_argv(
     :func:`account_binding_args`) and stamps the chat app's account label, so
     the app shows which account the chat is on.
     ``--no-connect`` keeps the create from attaching a terminal. ``agent_id``
-    is a fresh one (see :func:`mint_agent_id`), and names the agent's chat in
-    its environment, as the chat app's own creates do.
+    is a fresh one (see ``chat_app_contract.mint_agent_id``), and names the
+    agent's chat in its environment, as the chat app's own creates do.
     """
     argv = [
         mngr_binary,
@@ -1967,6 +1957,7 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
         build_room_recreate_argv,
         copy_chat_records,
         discard_chat_records,
+        mint_agent_id,
         room_process_env,
     )
 

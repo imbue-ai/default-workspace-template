@@ -24,6 +24,7 @@ from imbue.chat.config import DEFAULT_CHAT_DATA_DIR
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.room.transcript import TRANSCRIPT_RELATIVE_PATH
 from imbue.chat.primitives import ChatId
+from imbue.mngr.primitives import AgentId
 
 HARNESS_ROOM: Final[str] = str(HarnessType.ROOM)
 ROOM_TRANSCRIPT_RELATIVE_PATH: Final[Path] = TRANSCRIPT_RELATIVE_PATH
@@ -76,6 +77,15 @@ def build_room_recreate_argv(
             ]
         )
     return argv
+
+
+def mint_agent_id() -> str:
+    """A new agent id for a recreated agent, never its source's: the source agent may still be live on the old host.
+
+    Minted here rather than by mngr, as the chat app mints its own, so the chat's records can be put in place before
+    the agent exists.
+    """
+    return str(AgentId())
 
 
 def room_process_env(environ: Mapping[str, str]) -> dict[str, str]:
