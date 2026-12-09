@@ -22,7 +22,7 @@
  */
 
 import m from "mithril";
-import type { ToolCall, ToolResultEvent } from "../models/Response";
+import { isRefusedResult, type ToolCall, type ToolResultEvent } from "../models/Response";
 import { activityDotClass } from "@imbue/workspace-ui/src/components/activityDot";
 import { icon, type IconName } from "@imbue/workspace-ui/src/components/icons";
 import { labelForToolCall, runningCallElapsed, runningToolCall } from "./ActivityIndicator";
@@ -441,8 +441,8 @@ function toolDetailSections(chip: ChipCall, toolResult: ToolResultEvent | null, 
     // The verb leads the input only when the chip is showing the agent's note
     // instead: there it is the missing half, turning the pane into "ran <the
     // command>". When the chip already reads "edited <file>", the verb here
-    // would say it twice.
-    const verb = chip.call.action_note ? chip.call.action_verb : undefined;
+    // would say it twice, and a call that was refused did not do what it says.
+    const verb = chip.call.action_note && !isRefusedResult(toolResult) ? chip.call.action_verb : undefined;
     if (input) sections.push(renderPane("tool-call-input", input, "", verb));
   } else {
     sections.push(renderPaneNote("tool-call-input", inputState));

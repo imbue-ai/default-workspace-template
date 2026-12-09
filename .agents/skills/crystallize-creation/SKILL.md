@@ -83,7 +83,8 @@ Wait for the reply. If no, stop.
 
 ## Step 2: Name the creation and open a tracking ticket
 
-Pick a short kebab-case slug `$NAME` for the creation (e.g. `migrate-config`).
+Pick a short kebab-case slug `$NAME` that says what the creation does (e.g.
+`migrate-config`; the naming rule is in `AGENTS.md`).
 If the skill that invoked you handed you a slug (and a `source_artifacts_dir`),
 reuse it. `$CREATIONS`, where a shared reference uses it, is the one creation
 as the task file names it: `skill:$NAME`, `app:<app name>` or

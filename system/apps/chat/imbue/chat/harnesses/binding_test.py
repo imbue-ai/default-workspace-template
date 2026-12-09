@@ -227,7 +227,7 @@ def test_a_pinned_default_beats_the_most_recently_used_account(tmp_path: Path) -
     """The pin is what lets the user say which harness an unnamed launch opens on; the mru
     keeps moving under it with every launch and sign-in."""
     pinned = _account(tmp_path, "anthropic", "Anthropic")
-    recent = _account(tmp_path, "google", "Google")
+    recent = _account(tmp_path, "google", "Gemini")
     set_default_account(pinned, True, tmp_path)
 
     assert _bound_id(home=tmp_path) == pinned
@@ -245,7 +245,7 @@ def test_a_pinned_default_on_a_lane_this_build_lacks_falls_back_to_the_mru(tmp_p
 
 def test_the_account_decides_the_harness(tmp_path: Path) -> None:
     """The caller never names one, so a chat cannot claim a harness its credential is not."""
-    agy = _account(tmp_path, "google", "Google")
+    agy = _account(tmp_path, "google", "Gemini")
     codex = _account(tmp_path, "openai", "OpenAI")
 
     assert harness_for(resolve_account(agy, tmp_path)) is HarnessType.ANTIGRAVITY

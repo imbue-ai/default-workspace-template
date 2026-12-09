@@ -16,6 +16,8 @@ from imbue.chat.harnesses.antigravity.agy_transcript import DecodedToolCall
 from imbue.chat.harnesses.antigravity.session_parser import parse_step as agy_parse_step
 from imbue.chat.harnesses.claude.session_parser import parse_lines as claude_parse_lines
 from imbue.chat.harnesses.codex.session_parser import parse_lines as codex_parse_lines
+from imbue.chat.harnesses.grok.testing import parse_records as grok_parse_records
+from imbue.chat.harnesses.grok.testing import read_fixture_records as read_grok_fixture_records
 from imbue.chat.harnesses.pi_coding.session_parser import parse_record
 
 _ASSISTANT_REQUIRED = {
@@ -272,6 +274,10 @@ def test_codex_error_marker_and_snippet_stamp_from_the_full_output() -> None:
     assert event["permission_request"]["request_id"] == "req-9"
     assert event["is_error"] is True
     assert event["error_snippet"] == "Script failed: boom"
+
+
+def test_grok_events_satisfy_the_contract() -> None:
+    _assert_contract(grok_parse_records(read_grok_fixture_records("shell_call")), "grok")
 
 
 def test_antigravity_events_satisfy_the_contract() -> None:
