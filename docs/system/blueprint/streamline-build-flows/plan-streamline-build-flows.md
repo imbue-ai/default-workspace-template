@@ -434,15 +434,16 @@ Paths are in this repository. Every edited skill must pass
     outline's reader is the lead.
 - **`.agents/skills/harden-worker/references/harden-creation.md`**
   - New section "The `done` report": the closing lines every pass's `done`
-    ends with, defined once for all three operations. Three are new:
+    ends with, defined once for all three operations. Four are new:
     - `User will notice:` nothing; or look and wording; or each behaviour or
       storage change, one line each, marked as asked for or not;
     - `Decisions made:` each choice made on the user's behalf, with the
       alternative;
+    - `Retention:` each new limit on a store: which store, and the bound;
     - `Removes existing records:` anything else that takes away records the
-      user already has once the pass is applied;
-    - `Retention:` each new limit on a store: which store, and the bound. A
-      milestone whose commit carries such a limit names it too.
+      user already has once the pass is applied.
+
+    A milestone whose commit carries such a limit or removal names it too.
   - The four lines every `done` already ended with (`References registered:`,
     `Outside footprint:`, `Undeclared couplings:`, `Flaky tests:`) move here
     from the operation guides, whose templates point at this section.
@@ -450,7 +451,7 @@ Paths are in this repository. Every edited skill must pass
   - "`name: question` is valid on every run": when to use it. Decide and
     report by default; stop only when a wrong choice cannot be put back or no
     option can be recommended. This holds for every worker, so the generic
-    `done` body gains the `Decisions made:` line. The other two lines are a
+    `done` body gains the `Decisions made:` line. The other three lines are a
     harden pass's alone.
 
 ### The lead's guides
