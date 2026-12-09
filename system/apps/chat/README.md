@@ -929,9 +929,7 @@ that washes the page's exit, for the cover time the shell keeps the page up afte
 storage for the chat pages under it). It waits too until the page's accounts have said whether
 the step is owed, so the pills rise once the welcome's question is on screen: until then the
 footer keeps its empty line, and the keys and the placeholder are the composer's usual ones.
-Every later set of the first-run chat, and every set of any other chat, floats as above. Other
-chats keep the floating placement because the design docks only the first conversation's
-opening.
+Every later set of the first-run chat, and every set of any other chat, floats as above.
 
 Next-step suggestions wait on one quiet line directly above the composer
 (`views/NextStepSuggestions.ts`). In a chat with an agent the line's height is always kept,
