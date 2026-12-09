@@ -25,7 +25,9 @@ Run every command from the repo root.
 
 From the user's description or picture, decide, before writing anything:
 
-- the palette: page, surfaces, text, borders, accent, danger -- as the `--c-*` tokens name them;
+- the palette: the page surface and the raised, sunken and overlay surfaces, text, borders, the
+  primary, the accent, and success, warning and danger -- as the colour roles name them
+  (`--color-surface*`, `--color-content*`, `--color-border*`; `docs/system/design-system.md`);
 - the type: body face, display face (titles, buttons, menus), mono face; only faces the user's
   machine has, or a font file shipped in the theme's `fonts/` under a license that allows it;
 - the shape: corner radii, borders, bevels or shadows, how a pressed button looks;
