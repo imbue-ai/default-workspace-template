@@ -912,10 +912,10 @@ in place of the line, which they do without (no "Hide", no disable link): one pi
 as wide as the widest, each label starting where the composer's text does (30px in from the
 composer's box). They are white (`--c-surface`) with a dashed edge in `--c-text-faint`, the row
 text size, and the same light shadow, none of them recommended. The first time the page draws
-them the composer takes the keyboard, unless the page does not have it, and the pills rise from
-the bottom one at a time, each over 220 ms and 110 ms apart, the first 450 ms after the composer
-took the keyboard; under reduced motion they are drawn in place. While they are offered the
-composer's placeholder is "Or something else...", and its keys walk them while it keeps focus:
+them the pills rise from the bottom one at a time, each over 220 ms and 110 ms apart, the first
+450 ms after they are drawn; under reduced motion they are drawn in place. The composer has the
+keyboard, as in any chat a page opens on: while the pills are offered its placeholder is "Or
+something else...", and its keys walk them while it keeps focus:
 ArrowUp from an empty draft reaches the pill nearest the composer and climbs, ArrowDown comes
 back and, past the nearest, returns to the text, Enter sends the one reached as a click would,
 and Escape or any other key lets it go, the key then going on to the draft, as does the composer

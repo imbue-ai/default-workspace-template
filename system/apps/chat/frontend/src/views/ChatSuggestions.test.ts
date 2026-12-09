@@ -705,10 +705,6 @@ describe("the first-run chat's opening", () => {
     return [...(docked()?.querySelectorAll(".suggestion-pill--opening") ?? [])].map((pill) => pill.textContent ?? "");
   }
 
-  beforeEach(() => {
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
-  });
-
   it("docks the pills above the composer, with no line under them and nothing over the transcript", async () => {
     opening();
     await drawAndSettle();
@@ -728,27 +724,16 @@ describe("the first-run chat's opening", () => {
     expect(root.querySelector(".chat-suggestions")?.classList.contains("pl-(--width-face-gutter)")).toBe(true);
   });
 
-  it("rises in the first time it is drawn, as the composer takes the keyboard, and is drawn in place after", async () => {
+  it("rises in the first time it is drawn, and is drawn in place after", async () => {
     opening();
     await drawAndSettle();
     expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(true);
-    expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
 
     m.render(root, null);
     draw();
 
     expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
     expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(false);
-    expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
-  });
-
-  it("leaves the keyboard where it is when the page does not have it", async () => {
-    vi.mocked(document.hasFocus).mockReturnValue(false);
-    opening();
-    await drawAndSettle();
-
-    expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
-    expect(mocks.focusComposer).not.toHaveBeenCalled();
   });
 
   it("sends a clicked pill through the composer", async () => {
@@ -787,14 +772,12 @@ describe("the first-run chat's opening", () => {
 
     expect(docked()).toBeNull();
     expect(root.querySelector("footer .suggestion-line")?.textContent).toBe("");
-    expect(mocks.focusComposer).not.toHaveBeenCalled();
 
     setWaiting(false);
     draw();
 
     expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
     expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(true);
-    expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
   });
 
   it("floats a later reply's set over the transcript once somebody has spoken", async () => {

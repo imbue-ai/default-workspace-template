@@ -3,14 +3,13 @@
  * when): one pill to a row, all as wide as the widest, each pill's text starting where the composer's does. Their
  * look is ``style.css``'s (``suggestion-pill--opening``).
  *
- * The first time they are drawn on the page the composer takes the keyboard, unless the page does not have it to
- * give, and the pills rise in from the bottom one at a time. The pill the composer's arrow keys reached wears the
- * composer's focus ring, and is read out to a screen reader, since the keyboard stays in the composer.
+ * The first time they are drawn on the page the pills rise in from the bottom one at a time. The pill the composer's
+ * arrow keys reached wears the composer's focus ring, and is read out to a screen reader, since the keyboard stays in
+ * the composer.
  */
 
 import m from "mithril";
 import { openingReachedIndex, releaseOpeningKeys, takeOpeningEntrance } from "../models/FirstRunOpening";
-import { focusComposer } from "./MessageInput";
 import type { PlacementStrip } from "./suggestion-placement";
 import { SUGGESTION_PLACEMENT_WORDS } from "./SuggestionStrip";
 
@@ -38,10 +37,6 @@ export function OpeningSuggestions(): m.Component<OpeningSuggestionsAttrs> {
   return {
     oninit({ attrs }) {
       isRising = takeOpeningEntrance(attrs.chatId);
-    },
-
-    oncreate() {
-      if (isRising && document.hasFocus()) focusComposer();
     },
 
     onremove({ attrs }) {
