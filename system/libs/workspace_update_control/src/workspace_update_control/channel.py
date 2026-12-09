@@ -3,9 +3,8 @@
 The release feed publishes one file for each channel, ``<feed>/<channel>-workspace.json``, that names the template
 version (``templateRef``) a workspace on that channel updates to. The release a new workspace is created at from
 the web is a pin of its own, which this does not read. The workspace reads the file itself, at most once an hour,
-and keeps the last answer in
-``channel-version.json`` with how the last read went, so a client shows what is available without reading the
-feed, and a read that fails leaves the last version on display.
+and keeps the last answer in ``channel-version.json`` with how the last read went, so a client shows what is
+available without reading the feed, and a read that fails leaves the last version on display.
 
 A client from before the workspace read the feed names the newest version it knows (``ceiling``) when it arms,
 starts, or refreshes an armed schedule. While such a client keeps asking, its version bounds the channel's: that
