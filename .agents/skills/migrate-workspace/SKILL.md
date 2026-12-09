@@ -424,8 +424,11 @@ of the update and migration flows (`data/.tasks/update-self/`,
 a run in flight here, the records of the background commands its chats started
 (`data/.tasks/run-in-background/`), and every step record in `data/.tickets/`
 (`*-step-*`), the progress markers private to the chat turn that made them. The
-owner's regular tickets come over. The script owns the list, so take the
-excludes from it:
+owner's regular tickets come over. The old workspace's desktops stay behind too
+(the desktop files under `data/.state/system_interface/`): this workspace's
+desktop reads those files live, and they name browsers and chats that do not
+exist here, so Step 8 brings the desktops across through the desktop itself.
+The script owns the list, so take the excludes from it:
 
 ```bash
 rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
@@ -675,11 +678,34 @@ a check, not an assumption:
   the desktop (its Backups settings) before the old workspace is stopped, since
   until then the old one's backups are the only copy.
 
-Open the migrated **apps** as windows in default positions
-(`uv run --no-sync workspace-layout open <name>`).
-Do **not** open the recreated chats -- there can be many, and a wall of windows
-is worse than none. Reproducing the old workspace's arrangement is out of scope;
-offer to lay things out if the user asks.
+**Bring the desktops across** last, once the checklist is done: it rearranges
+the user's screen at once, so tell them first that their old desktops are about
+to replace this one's.
+
+```bash
+uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py restore-desktops \
+    --ssh-host <host> --ssh-port <port> --ssh-user <user> \
+    --repo-root <repo_root> --layout <layout>
+```
+
+It replaces this workspace's desktops with the old one's: each desktop with its
+name, colour, icons, wallpaper and windows, and the desktop made for each
+visitor, still theirs. Where each person had their windows comes too: the
+browser the user is on now switches to it straight away, and every other
+browser of theirs, or of a visitor, starts from it the first time it opens this
+workspace, for the next 90 days. A chat's window shows the chat recreated from
+it, so this runs after the chats are recreated. A terminal's window opens a
+fresh terminal, since its session did not come over. `--dry-run` prints the
+plan without changing anything.
+
+What it reports in `left_behind` (a window of an app not installed here, or of
+a chat that was not brought over, an icon for something not here, a visitor
+whose desktop was gone) goes in the summary. `not_carried` means there was
+nothing to bring: an old workspace with no desktops, or a `pre-declutter` one,
+whose windows were kept in a form this one cannot read. Then open the migrated
+**apps** as windows in default positions instead (`uv run --no-sync
+workspace-layout open <name>`), and do **not** open the recreated chats --
+there can be many, and a wall of windows is worse than none.
 
 **The AI-integration review.** For each `ai` finding: rewrite the call site onto
 the current credential resolver (`read_workspace_ai_credentials()` in
@@ -706,12 +732,15 @@ the user the same thing in plain language:
 mkdir -p data/documents && $EDITOR data/documents/migration-summary.md   # or just write the file
 ```
 
-It names four things: **what came over**, **what's new** to the user's work in
+It names four things: **what came over** (the desktops among it, and that each
+of their other devices picks up its old arrangement the first time it opens this
+workspace), **what's new** to the user's work in
 the release it moved to (the update checks' "what's new" digest, and each app
 setting a conversion dropped, such as an app that was switched off and now runs
 while its window is open), **what needs attention and why** (each app the checks
-left a follow-up, each rebuild-only setting, each unmerged branch, and whether
-this workspace's backups are on), and **what was deliberately excluded by
+left a follow-up, each rebuild-only setting, each unmerged branch, each window
+or icon the desktops left behind, the terminals that came back fresh, and
+whether this workspace's backups are on), and **what was deliberately excluded by
 design** --
 the backup and tunnel secrets, the old workspace's published share and its
 grantees (this workspace is shared, and admits people, from its own Share
@@ -754,4 +783,7 @@ it) and close the ticket last (its own tool call).
 A repeat pass is ordinary and incremental, not a restart: re-inventory with
 `--refresh`, skip what is already present (`recreate-agents` skips agents already
 in its ledger; the transfer skips files already in place), and bring over only
-what is new or missing. Say what the second pass actually added.
+what is new or missing. `restore-desktops` serves its first result rather than
+importing again; `--refresh` re-reads the old desktops and imports them again,
+which replaces any arrangement made here since, so ask before passing it. Say
+what the second pass actually added.
