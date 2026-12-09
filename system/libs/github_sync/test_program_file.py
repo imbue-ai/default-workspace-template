@@ -9,8 +9,8 @@ import shlex
 from pathlib import Path
 from typing import Final
 
-_PROGRAM_FILE: Final[Path] = Path(__file__).parent / "github-sync.conf"
 _PROGRAM: Final[str] = "github-sync"
+_PROGRAM_FILE: Final[Path] = Path(__file__).parent / f"{_PROGRAM}.conf"
 _OOM_TAG: Final[str] = "system/services/oom_priority/bin/oom_tag_service.py"
 
 
@@ -23,7 +23,6 @@ def _read() -> configparser.ConfigParser:
 def test_the_file_declares_only_the_program_it_is_named_for() -> None:
     """Installed as ``supervisord.conf.d/github-sync.conf``, it must declare that one program, as every drop-in does."""
     assert _read().sections() == [f"program:{_PROGRAM}"]
-    assert _PROGRAM_FILE.stem == _PROGRAM
 
 
 def test_the_program_runs_under_its_oom_band_and_not_under_uv_run() -> None:
