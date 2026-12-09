@@ -94,13 +94,13 @@ the mock converges.
 - **Name.** Kebab-case: lowercase letters and digits with single hyphens,
   starting with a letter, at most 32 characters. It seeds the hostname label of
   the app's origin, so it must not start with `host-` or `agent-` (workspace
-  hostname coordinates) or be `localhost`, `auth` or `machine` (the row of the
-  workspace's machine). It must not be the first label of a standalone service
+  hostname coordinates) or be `localhost`, `auth` or `machine` (the
+  workspace's machine row), nor the first label of a standalone service
   (`share`, `app`, `owner`, `vm`, `host`, `env`, `agent`, `github`), which
-  would claim that service as the app's sidecar. Nor may it be a name the
-  template uses (`system-interface`, `terminal`, `bootstrap` and the like),
-  one another app or program holds, or one that differs from another app's
-  only by a hyphenated suffix. The scaffolder refuses all of these.
+  would claim that service as its sidecar, nor a name the template uses
+  (`system-interface`, `terminal`, `bootstrap` and the like), one another app
+  or program holds, or one that differs from another app's only by a
+  hyphenated suffix. The scaffolder refuses them all.
 - **Icon.** Draw one specific to what this app does, to the rules in
   `docs/system/app-icons.md`: a 216 by 216 two-layer SVG tile with one
   fill-only glyph, coloured from that doc's palette. A brand-new registration
@@ -226,12 +226,12 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart
 Skip the window only for an app with no UI (a JSON API, a webhook receiver).
 
 Then stop and hand the running app to the user: ask a plain "this generally
-looks good?". The test gate for the change (`uv run --no-sync app-manifest
-select-tests --diff-base <the commit before the change>`, once the change is
-committed) runs in the background, through
-`system/scripts/workspace_bare_scripts/run_in_background.py`: start it last,
-once the app is on the user's screen, and write your reply without waiting for
-it. It is not the harden pass, but the worker may never be dispatched.
+looks good?". With the change committed and the app on their screen, start
+its test gate last: run what `uv run --no-sync app-manifest select-tests
+--diff-base <the commit before the change>` prints through
+`system/scripts/workspace_bare_scripts/run_in_background.py`. Reply without
+waiting for it. It is not the harden pass, but the worker may never be
+dispatched.
 
 ## Step 7: Hand off to the harden pass
 
