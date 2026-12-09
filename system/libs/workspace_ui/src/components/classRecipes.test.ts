@@ -4,7 +4,7 @@ import { countPillClass } from "./Badge";
 import { buttonClass } from "./Button";
 import { cardClass, tileClass } from "./Card";
 import { BARE_INPUT_CLASS, FIELD_ERROR_CLASS, FIELD_HELP_CLASS, fieldShellClass, inputClass } from "./Input";
-import { TOOLTIP_CLASS } from "./hoverTooltip";
+import { TOOLTIP_CLASS, tooltipClass } from "./hoverTooltip";
 import { menuRowClass } from "./menu";
 import { bannerClass } from "./notice";
 import { LIST_ROW_CLASS, listRowClass } from "./page";
@@ -193,6 +193,15 @@ describe("the options that fit a recipe to a harder case", () => {
     expect(skin).toEqual(expect.arrayContaining(["bg-surface-inverse", "text-content-inverse", "rounded-md"]));
     expect(skin).not.toContain("hidden");
     expect(skin).not.toContain("fixed");
+  });
+
+  it("keeps a tooltip's skin on one line when asked, with no width to wrap at", () => {
+    const wrapped = classes(TOOLTIP_CLASS);
+    expect(wrapped).toEqual(expect.arrayContaining(["whitespace-normal", "max-w-[480px]"]));
+    const oneLine = classes(tooltipClass("nowrap"));
+    expect(oneLine).toEqual(expect.arrayContaining(["whitespace-nowrap", "bg-surface-inverse", "rounded-md"]));
+    expect(oneLine).not.toContain("whitespace-normal");
+    expect(oneLine).not.toContain("max-w-[480px]");
   });
 
   it("sizes a button for touch only inside a touch layout when asked to", () => {

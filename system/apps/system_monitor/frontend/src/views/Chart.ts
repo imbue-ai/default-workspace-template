@@ -8,6 +8,7 @@
 
 import m from "mithril";
 
+import { tooltipClass } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { SegmentedControl, type Segment } from "@imbue/workspace-ui/src/components/segmentedControl";
 
 import type { HistorySample, Span } from "../models/api";
@@ -177,8 +178,8 @@ export function Chart(): m.Component<ChartAttrs> {
             : m(
                 "div",
                 {
-                  class:
-                    "spark-readout pointer-events-none absolute z-tooltip -translate-x-1/2 -translate-y-[calc(100%+8px)] rounded-md bg-surface-inverse px-2 py-1 type-caption whitespace-nowrap text-content-inverse shadow-overlay",
+                  // The tooltip's look, on one line: the readout sits over the pointer, not under a trigger.
+                  class: `spark-readout pointer-events-none absolute z-tooltip flex -translate-x-1/2 -translate-y-[calc(100%+8px)] ${tooltipClass("nowrap")}`,
                   style: { left: `${readout.left}px`, top: `${readout.top}px` },
                 },
                 readout.text,

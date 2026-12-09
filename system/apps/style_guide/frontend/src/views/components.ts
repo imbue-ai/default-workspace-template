@@ -663,7 +663,11 @@ function tooltipsSection(): CatalogSection {
       " in place of a native title: caption text on the inverse surface, radius md. Centred below by default; above " +
         "where below has no room; right only for the rail. A ",
       code("detail"),
-      " option adds a quieter second line under the text, cut to two lines.",
+      " option adds a quieter second line under the text, cut to two lines. ",
+      code('wrap: "nowrap"'),
+      " keeps it on one line at any width, for a short readout; ",
+      code("tooltipClass(wrap)"),
+      " is the skin alone, for a copy that places itself (a chart's readout).",
     ],
     body: () =>
       m("div", { class: "flex flex-wrap items-center gap-3" }, [
@@ -681,6 +685,11 @@ function tooltipsSection(): CatalogSection {
             ),
           },
           "Long text",
+        ),
+        m(
+          Button,
+          { ...hoverTooltipAttrs("CPU 42% at 14:02, one line at any width", "below", { wrap: "nowrap" }) },
+          "One line",
         ),
         m(
           Button,
