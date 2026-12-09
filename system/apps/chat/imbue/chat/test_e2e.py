@@ -4468,10 +4468,10 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_w
     tmp_path: Path, page: Page
 ) -> None:
     """Next on the tour's last-but-one card shows the card that says to click the checklist's entries, and the
-    checklist's window opens with it: at the desktop's bottom-left, fitted to its list, in front, clear of the card,
-    its tour item checked and crossed off, with every other window where and as large as it was, and nothing said
-    about it in a notice. No card of the tour moved the chat's window. The workspace is a new one, where the tour
-    reads finished only once its last card shows."""
+    checklist's window opens with it: at the desktop's bottom-left, fitted to its list, in front, the card clear of
+    it and of the taskbar, its tour item checked and crossed off, with every other window where and as large as it
+    was, and nothing said about it in a notice. No card of the tour moved the chat's window. The workspace is a new
+    one, where the tour reads finished only once its last card shows."""
     with _new_onboarding_workspace(tmp_path) as server:
         _size_the_page_for_the_tour(page)
         # A chat window of the user's own, so a window stands on the desktop as the checklist opens.
@@ -4498,6 +4498,7 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_w
         _wait_for_window_at_the_bottom_left(page, checklist_id)
         _wait_for_window_in_front(page, checklist_id)
         assert _gap_between(card, page.locator(f'[data-window-id="{checklist_id}"]')) > 0
+        assert _gap_between(card, page.locator("[data-taskbar]")) > 0
         tour_item = checklist.locator('[data-checklist-item="tour"]')
         expect(tour_item).to_have_attribute("data-done", "true")
         expect(tour_item.locator("[data-checklist-label]")).to_have_css("text-decoration-line", "line-through")
@@ -4680,9 +4681,10 @@ def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is
 def test_leaving_the_tour_on_its_first_card_opens_the_onboarding_checklist_at_the_bottom_left(
     tmp_path: Path, page: Page
 ) -> None:
-    """ "Exit walkthrough" on the tour's first card leaves the badge at the launcher and opens the checklist's
-    window at the desktop's bottom-left, in front and clear of the badge. Its build-an-app entry takes the badge's
-    place; its new-chat entry then has the chat list point at its New chat button."""
+    """ "Exit walkthrough" on the tour's first card leaves the badge by the launcher and opens the checklist's
+    window at the desktop's bottom-left, in front, the badge clear of it and of the taskbar. Its new-chat entry
+    brings up the chat list, which nothing had shown yet, pointing at its New chat button; the checklist's taskbar
+    entry takes a click with the badge still up, and its build-an-app entry then takes the badge's place."""
     with _running_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
         card = _start_the_tour(page)
@@ -4699,28 +4701,29 @@ def test_leaving_the_tour_on_its_first_card_opens_the_onboarding_checklist_at_th
         expect(checklist.locator("[data-checklist-item]")).to_have_text(_CHECKLIST_LABELS)
         _wait_for_checklist_fitted_to_its_list(page, checklist_id)
         assert _gap_between(badge, page.locator(f'[data-window-id="{checklist_id}"]')) > 0
+        assert _gap_between(badge, page.locator("[data-taskbar]")) > 0
         expect(page.locator("[data-toast]")).to_have_count(0)
         page.screenshot(path=str(tmp_path / "tour-left-early.png"))
 
         chat_id = _pinned_chat_window_id(server)
-        checklist.locator('button[data-checklist-item="build_app"]').click()
-
-        coach = page.locator('[data-tour-coach="avatar"]')
-        expect(badge).to_have_count(0)
-        expect(coach.locator("p")).to_have_text([_BUILD_APP_COACH_TEXT])
-        _wait_for_window_in_front(page, chat_id)
-        expect(page.locator("[data-toast]")).to_have_count(0)
-        coach.get_by_role("button", name="Got it").click()
-
-        # The chat's window came up over the checklist: its bar entry brings the checklist back.
-        _taskbar_entry(page, checklist_id).click()
-        _wait_for_window_in_front(page, checklist_id)
+        expect(page.locator(f'[data-window-id="{chat_id}"]')).to_have_count(0)
         checklist.locator('button[data-checklist-item="new_chat"]').click()
 
         chat_root = _page_of_window(page, chat_id)
         expect(chat_root.locator(".coach-mark .coach-mark-text")).to_have_text(_NEW_CHAT_COACH_TEXT, timeout=15000)
         _wait_for_window_in_front(page, chat_id)
-        page.screenshot(path=str(tmp_path / "new-chat-pointer-after-the-badge.png"))
+        expect(badge).to_be_visible()
+        page.screenshot(path=str(tmp_path / "new-chat-pointer-from-a-hidden-chat.png"))
+
+        # The chat's window came up over the checklist: its bar entry brings the checklist back.
+        _taskbar_entry(page, checklist_id).click()
+        _wait_for_window_in_front(page, checklist_id)
+        checklist.locator('button[data-checklist-item="build_app"]').click()
+
+        expect(badge).to_have_count(0)
+        expect(page.locator('[data-tour-coach="avatar"] p')).to_have_text([_BUILD_APP_COACH_TEXT])
+        _wait_for_window_in_front(page, chat_id)
+        expect(page.locator("[data-toast]")).to_have_count(0)
 
 
 # Keeps, on the shell's own window, every word a page it frames has said of the first conversation, in order.

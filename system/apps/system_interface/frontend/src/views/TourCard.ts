@@ -5,10 +5,10 @@
  * names, or popped out of the avatar as the tour's own avatar cards are. One fixed box over the desktop: the avatar
  * and the card's words, its bullets, a picture or a link when the card has one, and a footer with Exit walkthrough,
  * Go back, and Next (Done on the last card). Where it sits comes from ``model/tourPlacement``: beside the shell's
- * own target when the card has one (to the launcher field's right, clear of the onboarding checklist above it),
- * popped out of the avatar otherwise, and under the Imbue Studio chrome for a card about one of its controls.
- * Targets move (a window opens, the avatar is dragged), so the card measures again on every redraw, on resize, and
- * on a short interval.
+ * own target when the card has one (up and to the right of the launcher field, clear of the taskbar's entries
+ * beside the field and of the onboarding checklist above it), popped out of the avatar otherwise, and under the
+ * Imbue Studio chrome for a card about one of its controls. Targets move (a window opens, the avatar is dragged),
+ * so the card measures again on every redraw, on resize, and on a short interval.
  * Markers the tests use: ``data-tour-card``, ``data-tour-badge``, ``data-tour-paused``, ``data-tour-coach``,
  * ``data-tour-exit``, ``data-tour-back``, ``data-tour-next``, ``data-tour-link``.
  */
@@ -27,7 +27,7 @@ import {
   tourTargetSelectors,
 } from "../model/tourCards";
 import type { Box, Size, TourPlacement } from "../model/tourPlacement";
-import { placeBeside, placeByAvatar, placeRightOf, placeUnderChrome } from "../model/tourPlacement";
+import { placeBeside, placeByAvatar, placeUnderChrome, placeUpAndRightOf } from "../model/tourPlacement";
 
 const CARD_WIDTH_PX = 360;
 const IMAGE_CARD_WIDTH_PX = 440;
@@ -119,8 +119,9 @@ export function placeCard(
   return placeAtTarget(card.target, avatar, cardSize, root, viewport);
 }
 
-/** Beside the shell's own ``target``, or out of the avatar when it is not drawn. A card at the launcher goes to the
- *  field's right rather than above it, where the onboarding checklist stands at the end of the tour. */
+/** Beside the shell's own ``target``, or out of the avatar when it is not drawn. A card at the launcher goes up and
+ *  to the right of the field: the taskbar's entries stand beside the field and take the user's clicks, and the
+ *  onboarding checklist stands above it at the end of the tour. */
 function placeAtTarget(
   target: Exclude<TourTarget, "avatar">,
   avatar: Box | null,
@@ -130,7 +131,7 @@ function placeAtTarget(
 ): TourPlacement {
   const box = findTargetBox(root, tourTargetSelectors(target));
   if (box === null) return placeByAvatar(avatar, cardSize, viewport);
-  return target === "launcher" ? placeRightOf(box, cardSize, viewport) : placeBeside(box, cardSize, viewport);
+  return target === "launcher" ? placeUpAndRightOf(box, cardSize, viewport) : placeBeside(box, cardSize, viewport);
 }
 
 function arrowStyle(placement: TourPlacement): Record<string, string> | null {

@@ -152,7 +152,7 @@ export const TOUR_CARDS: readonly TourCard[] = [
   }),
 ];
 
-/** What the exit badge says, pointing at the launcher, when the tour is left early. */
+/** What the exit badge says, by the launcher, when the tour is left early. */
 export const TOUR_EXIT_BADGE_TEXT =
   "You can take the tour again any time: open the launcher and choose Show me around.";
 export const TOUR_EXIT_BADGE_BUTTON_LABEL = "Got it";
