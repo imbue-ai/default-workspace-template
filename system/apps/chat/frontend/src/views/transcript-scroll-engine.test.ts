@@ -33,9 +33,9 @@ interface ScrollLayout {
 }
 
 // A scroll element whose scrollTop is a real stored property (jsdom computes no
-// layout, so its native scrollTop and sizes are inert) -- the
-// engine's FOLLOW pin writes scrollTop and reads it back, which this models,
-// clamped to the maximum the way the browser clamps it.
+// layout, so its native scrollTop and sizes are inert) -- the engine's FOLLOW pin
+// writes scrollTop and reads it back, which this models, clamped to the maximum
+// the way the browser clamps it.
 function makeScrollElement(
   layout: ScrollLayout = { scrollHeightPx: SCROLL_HEIGHT_PX, clientHeightPx: CLIENT_HEIGHT_PX },
 ): HTMLElement {
