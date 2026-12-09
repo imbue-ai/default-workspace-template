@@ -3118,10 +3118,11 @@ def test_the_avatar_wears_the_mood_of_the_agents_file_and_the_chooser_changes_ev
         expect(entry).to_have_attribute("data-mood", "working", timeout=15000)
         expect(entry).to_have_attribute("data-stale", "false")
         # The agent's first stretch of work has the shell put the onboarding checklist up, not start the tour. No app
-        # here registers the checklist's message, so the workspace only records that it was put up.
+        # here registers the checklist's message, so the workspace only records that it was put up, and no page here
+        # speaks of a first conversation, so the shell first waits out the 10 s it gives one to.
         wait_for(
             lambda: _get_json(f"{server.base_url}/api/tour")["is_checklist_offered"] is True,
-            timeout=10.0,
+            timeout=25.0,
             poll_interval=0.1,
             error_message="the shell never recorded that it put the checklist up",
         )

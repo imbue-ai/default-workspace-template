@@ -193,7 +193,12 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   tour comes up by itself while a page says the workspace's first
   conversation is still following its script
   (`shell:first-conversation-step {isPending, isTourAsked}`, kept and dropped
-  per page the same way): when a page says that conversation is over, the
+  per page the same way), nor before any page has said anything of it since
+  the shell's page loaded, for up to 10 seconds
+  (`FIRST_CONVERSATION_WORD_WAIT_MS`): the shell hears that an agent works
+  sooner than its chat page can say that conversation is under way, and a
+  shell with no chat window on screen is never told. When a page says that
+  conversation is over, or the wait ends with no page having spoken, the
   shell acts right then if an agent is already at work, and with the next
   work otherwise, while a word dropped with its page only stops holding it.
   The launcher's "Show me around" row, and a page's `shell:start-tour` (the

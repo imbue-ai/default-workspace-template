@@ -1184,9 +1184,11 @@ arrived, each time either changes, and again when a shell greets it. The root se
 chat page, since the root is loaded whichever chat is on screen. The shell keeps the root's
 word until its frame loads again or goes, and acts as the conversation ends when a reply is
 already under way, else with the next reply: it runs its show-around tour when the
-conversation asked for it, and otherwise puts the onboarding checklist up. A shell that frames
-no chat root (its chat window not shown since the shell's page loaded) hears nothing, and
-holds nothing. With "Describe what you want to make" or "See what Studio can do" as the first
+conversation asked for it, and otherwise puts the onboarding checklist up. A shell brings up
+neither until a root has spoken, so one that loads while an agent works does not take a
+conversation its root has yet to speak of for one that is over; a shell that frames no chat
+root (its chat window not shown since the shell's page loaded) hears nothing, and stops waiting
+after 10 seconds. With "Describe what you want to make" or "See what Studio can do" as the first
 pick the tree is done at that message, and the checklist or the tour comes up with its reply;
 with "Get ideas for what to make" it waits until an idea is picked, or anything but "More
 ideas" is said, at the list of ideas.

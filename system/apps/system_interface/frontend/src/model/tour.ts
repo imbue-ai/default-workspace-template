@@ -8,7 +8,8 @@
  * checklist's "Take a quick tour" (``shell:start-tour``) and the launcher's "Show me around". The agent answering
  * interrupts a tour on screen, so that Next then shows a pause notice and the tour resumes from the card that would
  * have come next the next time the agent works. Nothing begins or resumes by itself while a page says the
- * workspace's first conversation is still following its script (``shell:first-conversation-step``). The controller
+ * workspace's first conversation is still following its script (``shell:first-conversation-step``), nor before any
+ * page has said anything of it, for up to ``FIRST_CONVERSATION_WORD_WAIT_MS`` from the record's read. The controller
  * reads and writes the workspace's tour record through ``/api/tour``, does a card's action as its Next is pressed,
  * and tells the Imbue Studio chrome which of its controls to ring while a card is about one.
  *
@@ -54,6 +55,11 @@ export function tourStartDelayFromSearch(search: string): number {
   if (raw === null || !/^\d+$/.test(raw)) return TOUR_START_AFTER_WORKING_MS;
   return Number(raw);
 }
+
+/** How long the shell waits to hear of the workspace's first conversation before it acts as if there were none: a
+ *  chat page says whether one is under way only once its frame has loaded and has a chat list, which the shell's own
+ *  news of an agent at work outruns, and a shell with no chat window on screen is never told. */
+export const FIRST_CONVERSATION_WORD_WAIT_MS = 10_000;
 
 export function startTour(index = 0): TourState {
   return { phase: "card", index, isInterrupted: false };
@@ -205,6 +211,10 @@ export class TourController {
   /** The write of the record as it stands, settled once that write has. */
   private lastWrite: Promise<void> = Promise.resolve();
   private isAgentWorking = false;
+  /** Whether a page has said anything of the workspace's first conversation since this shell loaded, or the wait
+   *  for one to has run out. Until then nothing begins by itself: a shell that has heard nothing cannot tell a
+   *  conversation that is over from one its chat page has yet to speak of. */
+  private isFirstConversationKnown = false;
   private isFirstConversationPending = false;
   private isTourAskedByFirstConversation = false;
   /** Bumped whenever a scheduled start is no longer wanted, so a stale callback does nothing. */
@@ -232,9 +242,13 @@ export class TourController {
     return cardShown(this.state, this.cards);
   }
 
-  /** Read what the workspace remembers, so the checklist or the tour can come up once the agent works. A read that
+  /** Read what the workspace remembers, so the checklist or the tour can come up once the agent works, and give
+   *  the pages ``FIRST_CONVERSATION_WORD_WAIT_MS`` to say whether the first conversation is under way. A read that
    *  fails leaves nothing to show by itself; the launcher row and the checklist still start the tour. */
   async load(): Promise<void> {
+    if (!this.isFirstConversationKnown) {
+      this.schedule(() => this.settleFirstConversationKnown(), FIRST_CONVERSATION_WORD_WAIT_MS);
+    }
     let fetched: TourRecord;
     try {
       fetched = await this.deps.api.fetch();
@@ -283,23 +297,34 @@ export class TourController {
    *  under way, neither the checklist nor the tour comes up by itself, so neither shows on top of that
    *  conversation; the launcher's row and the checklist start the tour all the same. ``isSaidByPage`` tells a
    *  page's own word from one dropped with its page (it went away, or loaded again). A page saying the conversation
-   *  is over lets the shell act right then when an agent is already at work, since the reply to the message that
-   *  ended it is the first the shell may show something beside. A dropped word only stops holding, so a page that
-   *  loads again in the middle of that conversation, and says so again, starts nothing in between. */
+   *  is over, as the first thing any page says or after one said it was under way, lets the shell act right then
+   *  when an agent is already at work, since the reply to the message that ended it is the first the shell may show
+   *  something beside. A dropped word only stops holding, so a page that loads again in the middle of that
+   *  conversation, and says so again, starts nothing in between. */
   noteFirstConversationPending(isPending: boolean, isSaidByPage: boolean, isTourAsked: boolean): void {
-    const wasPending = this.isFirstConversationPending;
+    const wasHeld = !this.isFirstConversationKnown || this.isFirstConversationPending;
+    if (isSaidByPage) this.isFirstConversationKnown = true;
     this.isFirstConversationPending = isPending;
     this.isTourAskedByFirstConversation = isTourAsked;
-    if (wasPending && !isPending && isSaidByPage && this.isAgentWorking) this.considerStart();
+    if (wasHeld && !isPending && isSaidByPage && this.isAgentWorking) this.considerStart();
+  }
+
+  /** The wait for a page's word ran out: no page will say (no chat window on screen), so there is nothing to hold
+   *  for. */
+  private settleFirstConversationKnown(): void {
+    if (this.isFirstConversationKnown) return;
+    this.isFirstConversationKnown = true;
+    if (this.isAgentWorking) this.considerStart();
   }
 
   /** After the configured stretch of work, resume a tour that waits to, or, on a workspace whose checklist has not
    *  been put on screen, put it there; a workspace whose first conversation asked to see what Studio can do and
    *  whose tour has never run begins the tour in its place, and its end puts the checklist up. Nothing when the
-   *  record is unknown or says there is nothing to do, or while the workspace's first conversation is still
-   *  following its script. */
+   *  record is unknown or says there is nothing to do, while the workspace's first conversation is still following
+   *  its script, or while the shell has yet to learn whether it is. */
   private considerStart(): void {
-    if (this.record === null || !isOpenToTour(this.state) || this.startDue(this.record) === null) return;
+    if (this.record === null || !this.isFirstConversationKnown) return;
+    if (!isOpenToTour(this.state) || this.startDue(this.record) === null) return;
     const generation = (this.startGeneration += 1);
     this.schedule(() => {
       if (generation !== this.startGeneration || !this.isAgentWorking || !isOpenToTour(this.state)) return;

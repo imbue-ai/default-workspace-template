@@ -1568,6 +1568,18 @@ describe("the contract", () => {
     ]);
   });
 
+  it("passes on a page's first word that the conversation is over, and that word once more after its frame loads again", () => {
+    messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false });
+    messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false });
+    load("win-1");
+    messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: false });
+
+    expect(pagesFirstConversation.slice(1)).toEqual([
+      { isPending: false, isSaidByPage: true, isTourAsked: false },
+      { isPending: false, isSaidByPage: true, isTourAsked: false },
+    ]);
+  });
+
   it("drops a shell:first-conversation-step that carries no boolean", () => {
     messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP });
     messageFromPage("win-1", { type: SHELL_FIRST_CONVERSATION_STEP, isPending: "true" });

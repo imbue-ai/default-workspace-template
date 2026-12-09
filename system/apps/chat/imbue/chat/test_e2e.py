@@ -4423,9 +4423,11 @@ def _pinned_chat_window_id(server: RunningWorkspace) -> str:
     return str(window["id"])
 
 
-def _checklist_window_id(server: RunningWorkspace) -> str:
+def _checklist_window_id(server: RunningWorkspace, timeout_seconds: float = 15.0) -> str:
     wait_until_true(
-        lambda: len(_app_windows(server, _CHECKLIST_APP_NAME)) == 1, 15.0, "the checklist's one window opening"
+        lambda: len(_app_windows(server, _CHECKLIST_APP_NAME)) == 1,
+        timeout_seconds,
+        "the checklist's one window opening",
     )
     return str(_app_windows(server, _CHECKLIST_APP_NAME)[0]["id"])
 
@@ -4768,7 +4770,9 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
         _put_an_agent_to_work(server)
 
         expect(avatar).to_have_attribute("data-mood", "working", timeout=15000)
-        checklist_id = _checklist_window_id(server)
+        # No chat window is on screen, so no page speaks of a first conversation and the shell waits out the 10 s
+        # it gives one to.
+        checklist_id = _checklist_window_id(server, timeout_seconds=30.0)
         expect(_page_of_window(page, checklist_id).locator("[data-checklist-item]")).to_have_text(
             _CHECKLIST_LABELS, timeout=15000
         )
@@ -4881,6 +4885,37 @@ def test_the_checklist_waits_for_the_first_conversation_to_leave_its_tree_and_op
         expect(page.locator("[data-tour-card]")).to_have_count(0)
         assert page.evaluate(_LAST_FIRST_CONVERSATION_STEP_JS) is False
         page.screenshot(path=str(tmp_path / "checklist-opened-as-the-first-conversation-ended.png"))
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_a_shell_loaded_again_in_the_middle_of_the_first_conversation_opens_no_checklist(
+    tmp_path: Path, page: Page
+) -> None:
+    """A shell that loads while an agent works hears of that work before its chat page has said anything of the
+    first conversation. It brings nothing up until the page has spoken, so loading the shell again in the middle of
+    that conversation opens no checklist and leaves the workspace's one offer of it unspent."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        manager = server.chat_state.agent_manager
+        first_run_chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+        manager.advance_first_run_tree(first_run_chat_id, START_IDEAS_LABEL)
+        page.add_init_script(_RECORD_FIRST_CONVERSATION_STEPS_JS)
+        _land_on_the_desktop(page, server)
+        avatar = page.locator('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]')
+        avatar.click()
+        page.wait_for_function(_FIRST_CONVERSATION_IS_PENDING_JS, timeout=15000)
+        _put_an_agent_to_work(server)
+        expect(avatar).to_have_attribute("data-mood", "working", timeout=15000)
+
+        page.reload()
+
+        expect(avatar).to_have_attribute("data-mood", "working", timeout=15000)
+        page.wait_for_function(_FIRST_CONVERSATION_IS_PENDING_JS, timeout=15000)
+        page.wait_for_timeout(_HOLD_WATCH_MS)
+        assert _app_windows(server, _CHECKLIST_APP_NAME) == []
+        expect(page.locator("[data-tour-card]")).to_have_count(0)
+        assert get_json(f"{server.shell_url}/api/tour") == _NEW_WORKSPACE_TOUR_RECORD
+        page.screenshot(path=str(tmp_path / "checklist-held-across-a-reload.png"))
 
 
 @_needs_the_checklist_frontend

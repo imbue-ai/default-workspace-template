@@ -190,10 +190,10 @@ interface LivePage {
   greetedIsViewing: boolean;
   /** Whether the page's last ``shell:agent-working`` since its load said an agent is working in it. */
   isAgentWorking: boolean;
-  /** Whether the page's last ``shell:first-conversation-step`` since its load said the workspace's first
-   *  conversation is still following its script, and whether it said that conversation asked for the tour. */
-  isFirstConversationPending: boolean;
-  isFirstConversationTourAsked: boolean;
+  /** The page's last ``shell:first-conversation-step`` since its load: whether the workspace's first conversation
+   *  is still following its script, and whether that conversation asked for the tour. Null while it has said none,
+   *  which is not the same as saying the conversation is over. */
+  firstConversationStep: { readonly isPending: boolean; readonly isTourAsked: boolean } | null;
   lastSentVisibility: boolean | null;
   /** Whether the page is hidden because its app is stopped; it reloads once the app runs again. */
   isHeldForStop: boolean;
@@ -945,8 +945,7 @@ export class LivePagesLayer implements PageDriver {
       greetedDesktopId: null,
       greetedIsViewing: false,
       isAgentWorking: false,
-      isFirstConversationPending: false,
-      isFirstConversationTourAsked: false,
+      firstConversationStep: null,
       lastSentVisibility: null,
       isHeldForStop: false,
       isHidden: true,
@@ -1260,32 +1259,33 @@ export class LivePagesLayer implements PageDriver {
   /** ``shell:first-conversation-step {isPending, isTourAsked}`` from a page: whether the workspace's first
    *  conversation is still following its script, and whether it ended asking to see what Studio can do, kept as the
    *  page's last word until it loads again or goes away, so a page that is gone never holds the checklist or the
-   *  tour back. The frame has to be one the shell created; a message whose ``isPending`` is not a boolean is
-   *  dropped, and one with no ``isTourAsked`` (an older page) says the tour was not asked for. */
+   *  tour back. A page's first word since its load is passed on whatever it says, since the tour waits to hear one;
+   *  the same word again is not. The frame has to be one the shell created; a message whose ``isPending`` is not a
+   *  boolean is dropped, and one with no ``isTourAsked`` (an older page) says the tour was not asked for. */
   private takeFirstConversationStep(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
     const page = this.pageOfFrame(frame);
     const isPending = payload.isPending;
     if (page === undefined || typeof isPending !== "boolean") return;
     const isTourAsked = payload.isTourAsked === true;
-    if (page.isFirstConversationPending === isPending && page.isFirstConversationTourAsked === isTourAsked) return;
-    page.isFirstConversationPending = isPending;
-    page.isFirstConversationTourAsked = isTourAsked;
+    const said = page.firstConversationStep;
+    if (said !== null && said.isPending === isPending && said.isTourAsked === isTourAsked) return;
+    page.firstConversationStep = { isPending, isTourAsked };
     this.tellPagesFirstConversationPending(true);
   }
 
   private forgetFirstConversationStep(page: LivePage): void {
-    if (!page.isFirstConversationPending && !page.isFirstConversationTourAsked) return;
-    page.isFirstConversationPending = false;
-    page.isFirstConversationTourAsked = false;
+    const said = page.firstConversationStep;
+    page.firstConversationStep = null;
+    if (said === null || (!said.isPending && !said.isTourAsked)) return;
     this.tellPagesFirstConversationPending(false);
   }
 
   private tellPagesFirstConversationPending(isSaidByPage: boolean): void {
-    const pages = [...this.pages.values()];
+    const steps = [...this.pages.values()].map((page) => page.firstConversationStep);
     this.options.notePagesFirstConversationPending(
-      pages.some((page) => page.isFirstConversationPending),
+      steps.some((step) => step?.isPending === true),
       isSaidByPage,
-      pages.some((page) => page.isFirstConversationTourAsked),
+      steps.some((step) => step?.isTourAsked === true),
     );
   }
 
