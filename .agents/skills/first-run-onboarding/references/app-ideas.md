@@ -18,7 +18,7 @@ Its examples are the bar to brainstorm against: suggest them where they fit the 
 | Category | Ideas |
 | --- | --- |
 | Knowledge work | [Examples](app-ideas/knowledge-work.md) |
-| Team projects | Team task board; Daily standup and weekly summary; Project tracker with timeline |
+| Team projects | [Examples](app-ideas/team-projects.md) |
 | Sales | Sales CRM with follow-up reminders; Outreach tracker; Invoices and payments; Proposal drafter |
 | Marketing | Social content calendar; Post performance dashboard; Newsletter tracker; Content brief generator |
 | Operations | SOP library; Inventory and purchase orders; Profit and loss; Business command center |
