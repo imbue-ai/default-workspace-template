@@ -15,7 +15,7 @@ export function windowChromeZIndex(stackIndex: number): string {
 }
 
 /** The z-index of the overview's scrim: the sticky layer, over every window, under the menus and cards. */
-export const OVERVIEW_SCRIM_Z_INDEX = "var(--z-sticky)";
+export const OVERVIEW_SCRIM_Z_INDEX = "var(--layer-floating)";
 
 /** The z-index of a live page laid over an overview tile: just above the scrim. */
 export const OVERVIEW_PAGE_Z_INDEX = `calc(${OVERVIEW_SCRIM_Z_INDEX} + 1)`;

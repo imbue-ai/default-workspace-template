@@ -3,14 +3,17 @@
 Project-specific style guide for the workspace frontends: `system/apps/system_interface/frontend` (the web
 workspace UI: TypeScript + Vite + Tailwind v4 + mithril). Read it
 alongside the base `docs/system/style_guide.md` (which covers Python/backend
-conventions and does not cover the frontend). This file governs the CSS and the
-**design system** — the single most important convention for UI work here.
+conventions and does not cover the frontend). This file governs how the CSS is
+written; **what** it may say (the tokens, the type roles, the shared components)
+is the design system, `docs/system/design-system.md`, which is the source of
+truth wherever the two overlap.
 
-Styling lives in the markup as Tailwind utilities; the shared
-`system/libs/workspace_ui/src/base.css` is the token file, and each app's
-`src/style.css` (which imports it) holds a small set of escape hatches, not a
-stylesheet of component classes. This guide governs every frontend of the npm
-workspace: the library, the shell, and the chat app.
+Styling lives in the markup as Tailwind utilities. The tokens are in
+`system/libs/workspace_ui/src/tokens.css`, the shared `base.css` beside it
+exposes them as utilities, and each app's `src/style.css` (which imports it)
+holds a small set of escape hatches, not a stylesheet of component classes. This
+guide governs every frontend of the npm workspace: the library, the shell, and
+the apps.
 
 ---
 
@@ -22,56 +25,54 @@ type, borders, states (`hover:`, `focus-visible:`, `disabled:`) included. Do not
 add a new `.feature-*` class to an app's `style.css` for something a utility string can
 say at the call site.
 
-- **Colors** come from the semantic utility layer (`text-primary`,
-  `text-secondary`, `text-faint`, `bg-page`, `bg-surface`, `bg-fill-hover`,
-  `border-default`, `text-accent`, `bg-danger-surface`, …) — see the
-  `@theme inline` block in the library's `base.css`. Raw palette values live once, as
-  `--c-*` on `:root`; hand-written CSS references those directly
-  (`var(--c-accent)`), never a hex.
+- **Colors** are the token names, layer first: `bg-surface`, `bg-surface-raised`,
+  `text-content`, `text-content-subtle`, `text-content-subtlest`,
+  `border-border`, `text-content-accent`, `bg-surface-danger-bold`, and the
+  state fills `hover:bg-neutral-hover active:bg-neutral-pressed`. Hand-written
+  CSS reads the same tokens (`var(--color-content-accent)`), never a hex.
   - One name per token, with no aliases. Design work imported from elsewhere
-    gets translated into these names on the way in, not registered under its own
-    (the chat frontend's `views/style-modules.test.ts` asserts every colour and `type-*` role the
-    shared class-string modules use actually resolves — Tailwind v4 emits
-    nothing for an unknown utility, so a stray name fails silently).
-- **Type roles** are the `type-*` utilities (`type-heading-lg`, `type-heading`,
-  `type-label`, `type-body`, `type-helper`, `type-section`, and `type-tag`, 10px,
-  for a word badge such as "Read-only" set beside other text) — use a role before
-  hand-setting font-size/weight. For an off-role size, reference the token:
-  `text-(length:--font-size-body)`; dense chrome (the rail, menus, launcher
-  tables) sits on `--font-size-row` (13px).
-- **Spacing** uses the stock scale (`p-N`/`gap-N`/`m-N`; 4px per step). Steps in
-  use: 0.5/1/1.5/2/3/4/5/6/8. Off-grid pixel values are allowed where the design
-  needs them (`h-[34px]`), as deliberate exceptions.
-- **Radius/elevation**: `rounded-sm/md/lg/xl` (4/6/8/16) and `shadow-raised` /
-  `shadow-overlay`.
+    gets translated into these names on the way in, not registered under its own.
+    Tailwind v4 emits nothing for an unknown utility, so a stray name fails
+    silently in the browser; `system/libs/workspace_ui/scripts/unknown_classes.mjs`
+    catches it.
+- **Type roles** are the `type-*` utilities (`type-display`, `type-heading`,
+  `type-title`, `type-label`, `type-body`, `type-control`, `type-caption`,
+  `type-caption-tight` for badges, `type-micro`, and `type-literal` for keys,
+  paths and code). Use a role; never hand-set a font size.
+- **Spacing** uses the stock scale (`p-N`/`gap-N`/`m-N`; 4px per step), with a
+  half-step where alignment needs one. Sizes are the named ones
+  (`h-control-md`, `h-control-sm`, `size-icon`); an arbitrary pixel value
+  (`h-[34px]`) fails the design check.
+- **Radius/elevation**: `rounded-sm/md/lg/xl` (6/8/12/16) and `shadow-raised` /
+  `shadow-overlay`, the latter only for a thing on a layer of its own.
+
 **Shared, reusable primitives live in the library's `src/components/`**
 (`system/libs/workspace_ui`); feature screens and feature-specific helpers stay
 in the owning app's `src/views/`. A primitive is a generic building block
 with no feature knowledge (the Button and Modal components, the input/badge
 recipes, the tooltip mechanism, the icon set); when a look starts being reused
-across features, it belongs here.
+across features, it belongs here. `docs/system/design-system.md` lists them all
+with their options.
 
 - **Buttons are the `Button` component** in the library's `src/components/Button.ts`:
-  `m(Button, {variant, sm, xs, icon, round, selected, readonly, quiet, block,
-extra, ...attrs}, children)` renders a real `<button type="button">`, applies
-  the shared recipe, and passes through every attr it doesn't consume
-  (`onclick`, `disabled`, `aria-*`, `oncreate`, ...). A caller's `class` never
-  passes through — additive utilities/markers go in `extra`. The class recipe
-  (`buttonClass()`) is exported from the same file for the rare place a
-  component can't go: an element that must stay a real anchor (the login
-  modal's OAuth link) or DOM built outside mithril (the lightbox). A dialog's
-  confirming action is `variant: "primary"`; a lone dismiss/cancel keeps the
-  `secondary` default; a destructive confirm is `"destructive"` (ghost form:
-  `"ghost-destructive"`).
+  `m(Button, {variant, sm, xs, touch, icon, iconStart, iconEnd, round, selected,
+pressed, readonly, block, extra, ...attrs}, children)` renders a real
+  `<button type="button">`, applies the shared recipe, and passes through every
+  attr it doesn't consume (`onclick`, `disabled`, `aria-*`, `oncreate`, ...). A
+  caller's `class` never passes through — additive utilities/markers go in
+  `extra`. The class recipe (`buttonClass()`) is exported from the same file for
+  the rare place a component can't go: an element that must stay a real anchor
+  (the login modal's OAuth link) or DOM built outside mithril (the lightbox). A
+  dialog's confirming action is `variant: "primary"`; a lone dismiss/cancel
+  keeps the `secondary` default; a destructive confirm is `"destructive"` (ghost
+  form: `"ghost-destructive"`); words that act in a line of text are `"quiet"`.
 - **Other shared recipes** (a look used by more than one file) live one file
-  per primitive under the library's `src/components/`: `inputClass()` in
-  `Input.ts`, `badgeClass()` in `Badge.ts`, and the `MODAL_*_CLASS` shell beside
-  the Modal component in `Modal.ts` (shared type-size fragments:
-  `typography.ts`). Feature-local sharing is an
-  exported constant next to the owning view. Extend these rather than
-  hand-rolling a lookalike. Input and badge stay class builders deliberately (a
-  handful of call sites, no invariants a wrapper would enforce); promote one to
-  a component the way Button was promoted if its usage grows.
+  per primitive under the library's `src/components/`: `inputClass()` and
+  `fieldShellClass()` in `Input.ts`, `badgeClass()` in `Badge.ts`, `cardClass()`
+  in `Card.ts`, `bannerClass()` in `notice.ts`, the page patterns in `page.ts`,
+  and the `MODAL_*_CLASS` shell beside the Modal component in `Modal.ts`.
+  Feature-local sharing is an exported constant next to the owning view. Extend
+  these rather than hand-rolling a lookalike.
 
 **Keep the semantic class names as bare markers.** Every element keeps a
 readable identity class (`queued-header`, `subagent-card--done`, `btn`,
@@ -87,9 +88,9 @@ safelist it with `@source inline("...")`.
 
 ## What still belongs in a stylesheet
 
-- **Tokens**: the `--c-*` value table, the `@theme` blocks, and the `type-*`
-  `@utility` roles (in the library's `base.css`; the rest below in the owning
-  app's `src/style.css`).
+- **Tokens**: the token table (the library's `tokens.css`), and the `@theme`
+  blocks and `type-*` `@utility` roles that expose it (the library's `base.css`;
+  the rest below in the owning app's `src/style.css`).
 - **Vendor DOM you don't render**: xterm, scrollbars.
 - **Rendered content you don't render per-element**: markdown output
   (`.markdown-content …`), where classes can't be attached per element.
@@ -106,13 +107,23 @@ safelist it with `@source inline("...")`.
   itself be CSS — a utility cannot win that fight. When migrating a rule to
   utilities, check what it overrides and what overrides it.
 
-## Design system: an optional convention for the default UI
+Whatever is hand-written reads tokens with `var(--...)`, never a literal.
 
-**It is a convention, not a rule, and it defers to the user.** If the user wants
-their interface restyled to their own taste — including something bold, unique,
-and nothing like the shipped default — build exactly that. Don't hold back,
-don't "correct" it back toward tokens, and don't treat anything here as a gate.
-Nothing enforces it; there is no ratchet.
+## What is enforced, and for whom
+
+**The template's own apps are held to the design system.** The design check
+(`system/scripts/workspace_scripts/check_design_system.py` and
+`system/libs/workspace_ui/scripts/unknown_classes.mjs`) runs as its own step of
+the template's CI and fails on a raw colour, an arbitrary look value, an
+off-scale number, an inline look style, or a class the shared stylesheet
+generates nothing for. A value that is truly outside the system goes in
+`system/libs/workspace_ui/design-allowlist.json` with its reason.
+
+**A user's own interface defers to the user.** If the user wants their
+interface restyled to their own taste — including something bold, unique, and
+nothing like the shipped default — build exactly that. Don't hold back and don't
+"correct" it back toward tokens. The design check never runs in a workspace's
+test gate.
 
 ### Review what you changed
 
