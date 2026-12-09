@@ -280,7 +280,7 @@ describe("TitleBar, compact", () => {
     const title = bar.querySelector('[data-part="window-title"]') as HTMLElement;
     expect(title.textContent).toBe("Plan");
     expect(title.className).not.toContain("absolute");
-    expect(title.className).toContain("font-semibold");
+    expect(title.className.split(/\s+/)).toContain("type-control");
     expect(bar.querySelector('[data-part="window-icon"] svg')?.getAttribute("width")).toBe("18");
   });
 
@@ -309,17 +309,19 @@ describe("TitleBar, compact", () => {
     const background = render({ app: COMPACT_APP, isFocused: false });
 
     for (const bar of [focused, background]) {
-      expect(bar.className).not.toContain("border-b");
-      expect(bar.className).toContain("bg-surface");
-      expect(bar.className).not.toContain("bg-surface-secondary");
+      const classes = bar.className.split(/\s+/);
+      expect(classes).not.toContain("border-b");
+      expect(classes).toContain("bg-surface");
+      expect(classes).not.toContain("bg-surface-sunken");
     }
-    expect(focused.className).toContain("text-primary");
-    expect(background.className).toContain("text-secondary");
-    expect(background.querySelector('[data-part="window-icon"]')?.className).toContain("opacity-50");
-    expect(background.querySelector('[data-part="window-title"]')?.className).not.toContain("opacity-70");
-    // The standard bar, for contrast: a rule under it, and a quieter surface while in the background.
-    expect(render({ isFocused: false }).className).toContain("border-b");
-    expect(render({ isFocused: false }).className).toContain("bg-surface-secondary");
+    expect(focused.className.split(/\s+/)).toContain("text-content");
+    expect(background.className.split(/\s+/)).toContain("text-content-subtle");
+    expect(background.querySelector('[data-part="window-icon"]')?.className).toContain("opacity-dimmed");
+    expect(background.querySelector('[data-part="window-title"]')?.className).not.toContain("opacity-dimmed");
+    // The standard bar, for contrast: a rule under it, and a sunken surface while in the background.
+    const standardBackground = render({ isFocused: false }).className.split(/\s+/);
+    expect(standardBackground).toContain("border-b");
+    expect(standardBackground).toContain("bg-surface-sunken");
   });
 
   it("reports its controls as the standard bar does", () => {

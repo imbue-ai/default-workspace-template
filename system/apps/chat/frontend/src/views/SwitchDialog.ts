@@ -15,8 +15,9 @@
  */
 
 import m from "mithril";
+import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
-import { inputClass } from "@imbue/workspace-ui/src/components/Input";
+import { Dropdown } from "@imbue/workspace-ui/src/components/dropdown";
 import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
 import { fetchAccountModelOptions } from "../models/AccountModelOptions";
 import { getChatById, launchChat } from "../models/Chats";
@@ -42,7 +43,6 @@ import { harnessLabel } from "./harness-labels";
 import { capitalizeEffort, modelPickLabel } from "./model-pick-label";
 import { raiseFailureNotice, restoreComposerDraft, takeComposerDraft } from "./MessageInput";
 import { hasUserTurn } from "./turn-grouping";
-import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 
 /** The value of the model select's first row: no pick, so the target harness's default on a handoff and the
  *  agent's own model on a rebind. */
@@ -243,16 +243,12 @@ function renderPicker(dialog: OpenDialog): m.Children {
   const whenNothingIsPicked =
     dialog.kind === "rebind" ? `${harness} keeps its current model` : `${harness} starts on its default model`;
   if (dialog.options === null) {
-    return m(
-      "p",
-      { class: "switch-dialog-loading text-(length:--font-size-helper) text-secondary" },
-      "Loading models…",
-    );
+    return m("p", { class: "switch-dialog-loading type-caption text-content-subtle" }, "Loading models…");
   }
   if (dialog.optionsError !== null) {
     return m(
       "p",
-      { class: "switch-dialog-models-failed text-(length:--font-size-helper) text-secondary" },
+      { class: "switch-dialog-models-failed type-caption text-content-subtle" },
       `Could not load ${harness}'s models (${dialog.optionsError}). ` +
         `${whenNothingIsPicked}; you can change it once it is running.`,
     );
@@ -260,63 +256,44 @@ function renderPicker(dialog: OpenDialog): m.Children {
   if (dialog.options.length === 0) {
     return m(
       "p",
-      { class: "switch-dialog-no-models text-(length:--font-size-helper) text-secondary" },
+      { class: "switch-dialog-no-models type-caption text-content-subtle" },
       `${whenNothingIsPicked}; you can change it once it is running.`,
     );
   }
   const option = chosenOption(dialog);
   const shownEfforts = option === null ? [] : option.efforts.filter((effort) => effort.in_picker);
   return m("div", { class: "switch-dialog-picker mb-4 flex flex-wrap items-center gap-2" }, [
-    m(
-      "select",
-      {
-        class: inputClass({ extra: "switch-dialog-model" }),
-        ...partAttrs("select"),
-        "aria-label": "Model",
-        value: dialog.modelId,
-        onchange: (event: Event) => {
-          dialog.modelId = (event.target as HTMLSelectElement).value;
-          const chosen = chosenOption(dialog);
-          dialog.effort = chosen === null ? null : startingEffort(chosen);
-          dialog.fast = false;
-        },
-      },
-      [
-        m(
-          "option",
-          { value: DEFAULT_MODEL_VALUE, selected: dialog.modelId === DEFAULT_MODEL_VALUE },
-          dialog.kind === "rebind" ? "Keep the current model" : "Default model",
-        ),
-        ...dialog.options.map((candidate) =>
-          m("option", { value: candidate.id, selected: candidate.id === dialog.modelId }, candidate.label),
-        ),
+    m(Dropdown<string>, {
+      "aria-label": "Model",
+      placeholder: "Model",
+      extra: "switch-dialog-model",
+      value: dialog.modelId,
+      options: [
+        { value: DEFAULT_MODEL_VALUE, label: dialog.kind === "rebind" ? "Keep the current model" : "Default model" },
+        ...dialog.options.map((candidate) => ({ value: candidate.id, label: candidate.label })),
       ],
-    ),
+      onSelect: (modelId) => {
+        dialog.modelId = modelId;
+        const chosen = chosenOption(dialog);
+        dialog.effort = chosen === null ? null : startingEffort(chosen);
+        dialog.fast = false;
+      },
+    }),
     shownEfforts.length > 1
-      ? m(
-          "select",
-          {
-            class: inputClass({ extra: "switch-dialog-effort" }),
-            ...partAttrs("select"),
-            "aria-label": "Reasoning effort",
-            value: dialog.effort ?? "",
-            onchange: (event: Event) => {
-              dialog.effort = (event.target as HTMLSelectElement).value;
-            },
+      ? m(Dropdown<string>, {
+          "aria-label": "Reasoning effort",
+          placeholder: "Reasoning effort",
+          extra: "switch-dialog-effort",
+          value: dialog.effort,
+          options: shownEfforts.map((effort) => ({ value: effort.level, label: capitalizeEffort(effort.level) })),
+          onSelect: (level) => {
+            dialog.effort = level;
           },
-          shownEfforts.map((effort) =>
-            m(
-              "option",
-              { value: effort.level, selected: effort.level === dialog.effort },
-              capitalizeEffort(effort.level),
-            ),
-          ),
-        )
+        })
       : null,
     option !== null && option.supports_fast
-      ? m("label", { class: "switch-dialog-fast flex items-center gap-1.5 text-(length:--font-size-helper)" }, [
-          m("input", {
-            type: "checkbox",
+      ? m("label", { class: "switch-dialog-fast flex items-center gap-2 type-body" }, [
+          m(Checkbox, {
             checked: dialog.fast,
             onchange: (event: Event) => {
               dialog.fast = (event.target as HTMLInputElement).checked;

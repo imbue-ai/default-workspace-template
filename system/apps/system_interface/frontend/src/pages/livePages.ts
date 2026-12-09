@@ -66,6 +66,7 @@ import { isPageCovered } from "../geometry/occlusion";
 import type { FrontWindow } from "../geometry/occlusion";
 import { OVERVIEW_PAGE_Z_INDEX, windowPageZIndex } from "../geometry/stacking";
 import { windowPageUrl } from "../model/pageUrl";
+import { workspaceColorFor } from "../model/themes";
 import { notePageInput } from "../model/Presence";
 import type { AppRecord, Desktop, WindowRecord } from "../model/records";
 import { navigationsToFollow } from "../reducers/following";
@@ -119,11 +120,6 @@ export const PAGE_FRAME_ALLOW = "clipboard-read; clipboard-write; fullscreen";
 export function pageFrameAllow(app: AppRecord): string {
   return app.uses_microphone ? `${PAGE_FRAME_ALLOW}; microphone; screen-wake-lock` : PAGE_FRAME_ALLOW;
 }
-/** The colour under ``app``'s pages, which shows while one loads and wherever one paints nothing: the page colour,
- *  or under the compact title bar the bar's own, which runs on into the window's body. */
-export function pageSurfaceClass(app: AppRecord): string {
-  return app.window.title_bar === "compact" ? "bg-surface" : "bg-page";
-}
 // The page's bottom corners follow the chrome's rounding, which a fullscreen window has none of.
 const PAGE_CORNERS_CLASS = "rounded-b-(--desk-window-radius)";
 // The shell's WindowTitle rule (contracts.md section 1, ``shell/primitives.py``): a longer title is
@@ -147,12 +143,19 @@ export const WATCHER_RAISE_HOLD_TICKS = 3;
 const PARKED_TRANSFORM = "translateX(-100000px)";
 
 /** The `shell:theme` payload (workspace-themes plan section 5.3): a theme the shell wears without remembering it
- *  is a preview, which the page wears without remembering either. */
+ *  is a preview, which the page wears without remembering either. `workspaceColor` is the revision of the workspace
+ *  colour's keys the theme wears, "" when it takes none, null before the catalog has named one. */
 function themeMessage(
   theme: ThemeRef,
   isRemembered: boolean,
-): { readonly theme: string; readonly revision: string; readonly isPreview: boolean } {
-  return { theme: theme.id, revision: theme.revision, isPreview: !isRemembered };
+  workspaceColor: string | null,
+): {
+  readonly theme: string;
+  readonly revision: string;
+  readonly isPreview: boolean;
+  readonly workspaceColor: string | null;
+} {
+  return { theme: theme.id, revision: theme.revision, isPreview: !isRemembered, workspaceColor };
 }
 
 /** Stops the started layer hearing theme changes: the newest layer takes this seat, as it takes the store's
@@ -166,8 +169,6 @@ interface LivePage {
   readonly app: string;
   readonly wrapper: HTMLElement;
   readonly frame: HTMLIFrameElement;
-  /** The colour the wrapper wears under the page (``pageSurfaceClass``). */
-  surfaceClass: string;
   /** The path the page last reported, or was last pointed at. */
   lastReportedPath: string;
   /** A report of the page's own the shell has not yet shown in a desktops update: the path the page left
@@ -316,7 +317,20 @@ export class LivePagesLayer implements PageDriver {
     this.host.tabIndex = -1;
     this.store.setPageDriver(this);
     stopFollowingTheme?.();
-    const stopFollowing = onThemeChanged((theme, isRemembered) => this.sendTheme(theme, isRemembered));
+    const stopFollowingPageTheme = onThemeChanged((theme, isRemembered) => this.sendTheme(theme, isRemembered));
+    // The workspace colour can change while the theme stays (a colour picked in Imbue Studio arrives in a new
+    // catalog): every page is told again when the keys it would be sent change.
+    let sentWorkspaceColors = this.workspaceColorsSent();
+    const stopFollowingWorkspaceColor = this.store.onShownThemeChanged(() => {
+      const workspaceColors = this.workspaceColorsSent();
+      if (workspaceColors === sentWorkspaceColors) return;
+      sentWorkspaceColors = workspaceColors;
+      this.sendTheme(currentTheme(), isCurrentThemeRemembered());
+    });
+    const stopFollowing = (): void => {
+      stopFollowingPageTheme();
+      stopFollowingWorkspaceColor();
+    };
     stopFollowingTheme = stopFollowing;
     // The window loses focus when it lands in a frame: for a page that binds no contract, the one sign a person
     // reached its window (the app-usage-signals spec, section 6.4).
@@ -417,10 +431,22 @@ export class LivePagesLayer implements PageDriver {
     }
   }
 
-  /** The theme a page is sent: the standard one, which puts nothing on the page, for an app whose theming is off. */
+  /** The theme a page is sent: the standard one, which puts nothing on the page, for an app whose theming is off;
+   *  and the workspace colour's keys that theme wears. */
   private themeMessageFor(page: LivePage, theme: ThemeRef, isRemembered: boolean): ReturnType<typeof themeMessage> {
     const isThemingOff = appByName(this.store.getState(), page.app)?.theming === "off";
-    return themeMessage(isThemingOff ? { id: STANDARD_THEME_ID, revision: "" } : theme, isRemembered);
+    const sent = isThemingOff ? { id: STANDARD_THEME_ID, revision: "" } : theme;
+    return themeMessage(sent, isRemembered, workspaceColorFor(this.store.getThemeCatalog(), sent.id));
+  }
+
+  /** The workspace colour revisions pages are sent now: for the theme the shell wears, and for the standard one an
+   *  app whose theming is off is sent. */
+  private workspaceColorsSent(): string {
+    const catalog = this.store.getThemeCatalog();
+    return JSON.stringify([
+      workspaceColorFor(catalog, currentTheme().id),
+      workspaceColorFor(catalog, STANDARD_THEME_ID),
+    ]);
   }
 
   /** Reload a page at its window's stored path (the page may have moved since it was first pointed). */
@@ -658,8 +684,7 @@ export class LivePagesLayer implements PageDriver {
 
   /** Whether a page about to be shown can be: the page of an app that is stopped and that nothing brings back on
    *  a request is hidden and held (false), and a held page is reloaded once its app runs again. A stoppable app's
-   *  page stays: the shell's parker answers it with a loading page until the app is up. A page that can be shown
-   *  wears the colour its app's title bar asks for, whichever one it was made under. */
+   *  page stays: the shell's parker answers it with a loading page until the app is up. */
   private prepareShownPage(page: LivePage, app: AppRecord): boolean {
     if (isAppShownStopped(this.store.getState(), app)) {
       page.isHeldForStop = true;
@@ -669,12 +694,6 @@ export class LivePagesLayer implements PageDriver {
     if (page.isHeldForStop) {
       page.isHeldForStop = false;
       this.reloadPage(page);
-    }
-    // A page outlives an app's registration, and the title bar over it follows each one as it lands.
-    const surfaceClass = pageSurfaceClass(app);
-    if (surfaceClass !== page.surfaceClass) {
-      page.wrapper.classList.replace(page.surfaceClass, surfaceClass);
-      page.surfaceClass = surfaceClass;
     }
     return true;
   }
@@ -917,8 +936,7 @@ export class LivePagesLayer implements PageDriver {
     // A surface while the page loads, under the chrome (whose content box is transparent) and over the
     // wallpaper; the bottom corners follow the chrome's rounding. Clipped, not hidden: a hidden box is a scroll
     // container, which the page's own scrollIntoView would scroll.
-    const surfaceClass = pageSurfaceClass(app);
-    wrapper.className = `live-page absolute overflow-clip ${PAGE_CORNERS_CLASS} ${surfaceClass}`;
+    wrapper.className = `live-page absolute overflow-clip ${PAGE_CORNERS_CLASS} bg-surface`;
     const frame = document.createElement("iframe");
     frame.setAttribute(LIVE_PAGE_ATTRIBUTE, window.id);
     frame.setAttribute("sandbox", PAGE_FRAME_SANDBOX);
@@ -933,7 +951,6 @@ export class LivePagesLayer implements PageDriver {
       app: window.app,
       wrapper,
       frame,
-      surfaceClass,
       lastReportedPath: openingPath,
       pendingReport: null,
       isNavigationCapable: false,

@@ -201,10 +201,10 @@ def test_the_markdown_frame_wears_the_pages_look_and_follows_a_change_of_it(
     (files_root / "plan.md").write_text("Some words.\n")
     page = open_files_page("/plan.md?view")
     frame = _drawn_markdown(page)
-    accent = "getComputedStyle(document.documentElement).getPropertyValue('--c-accent').trim()"
+    accent = "getComputedStyle(document.documentElement).getPropertyValue('--color-surface-primary-bold').trim()"
     assert frame.evaluate(accent) == page.evaluate(accent) != ""
 
-    page.evaluate("document.documentElement.style.setProperty('--c-text-primary', 'rgb(1, 2, 3)')")
+    page.evaluate("document.documentElement.style.setProperty('--color-content', 'rgb(1, 2, 3)')")
     frame.wait_for_function("() => getComputedStyle(document.querySelector('p')).color === 'rgb(1, 2, 3)'")
 
 

@@ -27,12 +27,14 @@ kbd {
   background: #ffffff;
 }
 [data-part="title-bar"][data-focused="true"] {
-  background: var(--theme-stripes) 2px 4px / calc(100% - 4px) 11px no-repeat, #ffffff;
+  background:
+    var(--theme-stripes) 2px 4px / calc(100% - 4px) 11px no-repeat,
+    #ffffff;
 }
 [data-part="window-title"] {
   padding: 0 6px;
   background: #ffffff;
-  font-family: var(--font-display);
+  font-family: var(--theme-display);
   font-size: 12px;
   font-weight: 400;
   line-height: 19px;
@@ -63,10 +65,20 @@ kbd {
   display: none;
 }
 /* The boxes are drawn 11 pixels square, as System 7 drew them; the press reaches 3 pixels past each side. */
-[data-part="window-control"]:is([data-control="close"], [data-control="minimize"], [data-control="maximize"], [data-control="restore"]) {
+[data-part="window-control"]:is(
+  [data-control="close"],
+  [data-control="minimize"],
+  [data-control="maximize"],
+  [data-control="restore"]
+) {
   position: relative;
 }
-[data-part="window-control"]:is([data-control="close"], [data-control="minimize"], [data-control="maximize"], [data-control="restore"])::after {
+[data-part="window-control"]:is(
+    [data-control="close"],
+    [data-control="minimize"],
+    [data-control="maximize"],
+    [data-control="restore"]
+  )::after {
   content: "";
   position: absolute;
   inset: -3px;
@@ -83,15 +95,23 @@ kbd {
 }
 /* The collapse box (System 7.5's window shade): two lines across the middle. */
 [data-part="window-control"][data-control="minimize"] {
-  background: linear-gradient(#000000, #000000) center 3px / 100% 1px no-repeat,
-    linear-gradient(#000000, #000000) center 5px / 100% 1px no-repeat, #ffffff;
+  background:
+    linear-gradient(#000000, #000000) center 3px / 100% 1px no-repeat,
+    linear-gradient(#000000, #000000) center 5px / 100% 1px no-repeat,
+    #ffffff;
 }
 /* The zoom box: a small box in the box's top-left corner. */
 [data-part="window-control"]:is([data-control="maximize"], [data-control="restore"]) {
-  background: linear-gradient(#000000, #000000) 5px 0 / 1px 6px no-repeat,
-    linear-gradient(#000000, #000000) 0 5px / 6px 1px no-repeat, #ffffff;
+  background:
+    linear-gradient(#000000, #000000) 5px 0 / 1px 6px no-repeat,
+    linear-gradient(#000000, #000000) 0 5px / 6px 1px no-repeat,
+    #ffffff;
 }
-[data-part="window-control"]:is([data-control="minimize"], [data-control="maximize"], [data-control="restore"]):active {
+[data-part="window-control"]:is(
+    [data-control="minimize"],
+    [data-control="maximize"],
+    [data-control="restore"]
+  ):active {
   background: #000000;
 }
 /* The window's own actions (reload, the window menu) keep their glyphs, and join the close box on one white
@@ -119,7 +139,7 @@ kbd {
    button wears the thick ring Return would press. Icon-only buttons are bare glyphs that invert
    while pressed. */
 [data-part="button"] {
-  font-family: var(--font-display);
+  font-family: var(--font-control);
   font-weight: 400;
   color: #000000;
   background: #ffffff;
@@ -181,7 +201,7 @@ kbd {
 }
 /* A button that destroys something says so in the danger colour, on the theme's own face. */
 [data-part="button"]:is([data-variant="destructive"], [data-variant="ghost-destructive"]) {
-  color: var(--c-danger);
+  color: var(--color-content-danger);
 }
 
 /* Check boxes: a white 12-pixel box with a one-pixel black edge, crossed by an X when checked, as System 7
@@ -237,7 +257,7 @@ select {
   border-radius: 0;
   box-shadow: 1px 1px 0 #000000;
   padding: 2px 0;
-  font-family: var(--font-display);
+  font-family: var(--font-control);
 }
 [data-part="menu-item"] {
   border-radius: 0;
@@ -245,9 +265,8 @@ select {
 [data-part="menu-item"]:not([aria-disabled="true"]):is(:hover, [data-highlighted="true"]) {
   background: #000000;
   color: #ffffff;
-  /* The accent is the selection's own colour, so a switch or dot drawn in it turns white with the text. */
-  --c-accent: #ffffff;
-  --c-accent-hover: #ffffff;
+  /* The primary is the selection's own colour, so a switch or dot drawn in it turns white with the text. */
+  --color-surface-primary-bold: #ffffff;
 }
 /* Only the text inside turns: a dot drawn in a colour other than the accent keeps it. */
 [data-part="menu-item"]:not([aria-disabled="true"]):is(:hover, [data-highlighted="true"]) * {
@@ -267,7 +286,7 @@ select {
 /* The taskbar: a white strip ruled off from the desktop, the window you are in inverted. */
 [data-part="taskbar"] {
   border-top: 1px solid #000000;
-  font-family: var(--font-display);
+  font-family: var(--font-control);
 }
 [data-part="taskbar-entry"] {
   border-radius: 0;
@@ -300,9 +319,8 @@ select {
 [data-part="list-row"][aria-current="true"] {
   background: #000000;
   color: #ffffff;
-  /* The accent is the selection's own colour, so a switch or dot drawn in it turns white with the text. */
-  --c-accent: #ffffff;
-  --c-accent-hover: #ffffff;
+  /* The primary is the selection's own colour, so a switch or dot drawn in it turns white with the text. */
+  --color-surface-primary-bold: #ffffff;
 }
 /* Only the text inside turns: a status dot drawn in a colour other than the accent keeps it. */
 [data-part="list-row"][aria-current="true"] * {
@@ -329,4 +347,9 @@ select {
 [data-part="avatar"][data-avatar-kind="image"] {
   filter: grayscale(1) contrast(8);
   image-rendering: pixelated;
+}
+
+/* Chicago on titles and headings, as on the Mac. */
+[data-part="dialog-title"] {
+  font-family: var(--theme-display);
 }

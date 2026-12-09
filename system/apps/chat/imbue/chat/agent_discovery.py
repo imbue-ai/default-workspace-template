@@ -602,6 +602,27 @@ class MngrMessenger(FrozenModel):
         finally:
             cg.__exit__(None, None, None)
 
+    def press_key_reporting_failure(
+        self, agent_id: AgentId, key: str, known_locations: Sequence[AgentMatch]
+    ) -> SendFailure | None:
+        """Press ``key`` into the agent with ``agent_id``, and say why when it was not pressed (None once it was).
+
+        The agent is looked up again only when it was not at ``known_locations`` (``_is_location_miss``): a key
+        the agent refused there is not pressed a second time. Never auto-starts a stopped agent.
+        """
+        mngr_ctx, cg = _get_mngr_context()
+        try:
+            if known_locations:
+                result = self.press(known_locations, key, mngr_ctx)
+                if result.successful_agents:
+                    return None
+                if not _is_location_miss(result):
+                    return _first_failure(result)
+            result = self.press(self.discover(agent_id, mngr_ctx), key, mngr_ctx)
+            return None if result.successful_agents else _first_failure(result)
+        finally:
+            cg.__exit__(None, None, None)
+
     def request_compaction(self, agent_id: AgentId, instructions: str | None) -> None:
         """Have mngr compact the agent with ``agent_id`` now, through the same request the idle sweep makes.
 

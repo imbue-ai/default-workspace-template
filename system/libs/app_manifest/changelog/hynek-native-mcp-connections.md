@@ -1,1 +1,0 @@
-New optional manifest key and registry field `cloud_connections_path`: the path under an app's origin that reads (`GET`) and changes (`PUT`) whether the workspace's agents load their provider accounts' cloud connections, declared by the one app that holds that setting. It follows the launch path rule, as `suggestion_settings_path` does.

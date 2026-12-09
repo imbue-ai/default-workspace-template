@@ -296,6 +296,12 @@ export function resolutionRequestIdOf(event: Pick<UserMessageEvent, "display" | 
   return event.request_id ?? null;
 }
 
+/** True for a request's verdict (a permission or a secret resolution). The walk writes it onto the card it
+ *  resolves, so it is never drawn while it waits in the queue: there is no card for it to land on there. */
+export function isRequestResolutionMessage(event: Pick<DisplayDecision, "display">): boolean {
+  return event.display === "permission_resolution" || event.display === "secret_resolution";
+}
+
 // Secret REQUEST (a tool call)
 
 /** True when a tool call is a secret request (the connect-external-service skill's

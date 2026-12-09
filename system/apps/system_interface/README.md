@@ -838,12 +838,12 @@ and the workspace's `package-lock.json`), each as *committed*, not as the
 files just built. The update apply compares that stamp against the merged
 tree, so commit before building a bundle that will be handed to the apply.
 
-The frontend styles in the markup: Tailwind utilities over a semantic token
-layer (`system/libs/workspace_ui/src/base.css`), with shared primitives
-(Button, Modal, the input and badge recipes) for repeated looks. Prefer them
-when extending the default look; see [`frontend/style_guide.md`](frontend/style_guide.md).
-It is a convention, not a rule: a user who wants their interface restyled gets
-that, tokens or not.
+The frontend styles in the markup: Tailwind utilities over the design system's
+tokens (`system/libs/workspace_ui/src/tokens.css`, exposed by `base.css`), with
+the shared components for repeated looks; see `docs/system/design-system.md` and
+[`frontend/style_guide.md`](frontend/style_guide.md). The template's own apps
+are held to it by the design check; a user who wants their interface restyled
+gets that, tokens or not.
 
 ## Driving the desktop from an agent
 

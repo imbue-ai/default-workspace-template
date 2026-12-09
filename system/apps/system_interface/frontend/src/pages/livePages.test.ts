@@ -45,7 +45,9 @@ import {
   desktopRecord,
   launchPathRecord,
   placementRecord,
+  themeCatalog,
   themeMetricsRecord,
+  themeRecord,
   windowRecord,
 } from "../testing/records";
 import {
@@ -56,7 +58,6 @@ import {
   SHELL_PROMPT_SETTLE_TICKS,
   WATCHER_RAISE_HOLD_TICKS,
   pageFrameAllow,
-  pageSurfaceClass,
 } from "./livePages";
 import type { LivePagesOptions } from "./livePages";
 
@@ -318,38 +319,6 @@ describe("creating and positioning", () => {
     expect(pageFrameAllow(appRecord("docs"))).toBe(PAGE_FRAME_ALLOW);
     expect(frameOf("win-1").getAttribute("allow")).not.toContain("microphone");
     expect(frameOf("win-1").getAttribute("allow")).not.toContain("screen-wake-lock");
-  });
-
-  it("lays the page colour under a page, and the title bar's under the page of an app with the compact bar", () => {
-    const compact = (can_maximize: boolean) =>
-      appRecord("checklist", { window: { title_bar: "compact", can_maximize } });
-    expect(pageSurfaceClass(compact(false))).toBe("bg-surface");
-    expect(pageSurfaceClass(compact(true))).toBe("bg-surface");
-    expect(pageSurfaceClass(appRecord("docs", { window: { title_bar: "standard", can_maximize: false } }))).toBe(
-      "bg-page",
-    );
-    expect(pageSurfaceClass(appRecord("docs"))).toBe("bg-page");
-    expect(wrapperOf("win-1").classList.contains("bg-page")).toBe(true);
-
-    socket.deliver().onAppsUpdated([docs, { ...notes, window: { title_bar: "compact", can_maximize: true } }]);
-    store.restoreWindow("win-2");
-    layer.reconcile();
-    expect(wrapperOf("win-2").classList.contains("bg-surface")).toBe(true);
-    expect(wrapperOf("win-2").classList.contains("bg-page")).toBe(false);
-  });
-
-  it("changes the colour under a page already shown when its app registers with the other title bar", () => {
-    const surfacesOf = (windowId: string) =>
-      ["bg-page", "bg-surface"].filter((surface) => wrapperOf(windowId).classList.contains(surface));
-    expect(surfacesOf("win-1")).toEqual(["bg-page"]);
-
-    socket.deliver().onAppsUpdated([{ ...docs, window: { title_bar: "compact", can_maximize: true } }, notes]);
-    layer.reconcile();
-    expect(surfacesOf("win-1")).toEqual(["bg-surface"]);
-
-    socket.deliver().onAppsUpdated([docs, notes]);
-    layer.reconcile();
-    expect(surfacesOf("win-1")).toEqual(["bg-page"]);
   });
 
   it("creates no page for a minimized window until it is restored", () => {
@@ -838,7 +807,7 @@ describe("the contract", () => {
     spy.mockClear();
     void wearTheme({ id: "mac-classic", revision: "r1" });
     expect(spy.mock.calls.map((call) => call[0])).toEqual([
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false, workspaceColor: null },
     ]);
 
     spy.mockClear();
@@ -865,9 +834,28 @@ describe("the contract", () => {
     void wearTheme({ id: "mac-classic", revision: "r1" });
     const themeMessages = spy.mock.calls.map((call) => call[0]).filter((message) => message.type === SHELL_THEME);
     expect(themeMessages).toEqual([
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true },
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true },
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true, workspaceColor: null },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true, workspaceColor: null },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false, workspaceColor: null },
+    ]);
+  });
+
+  it("tells the pages the workspace colour their theme wears, and again when only the colour changes", () => {
+    const spy = spyOnFrame("win-1");
+    load("win-1");
+    spy.mockClear();
+    const catalogAt = (workspaceColor: string) => ({ ...themeCatalog(themeRecord("mac-classic")), workspaceColor });
+
+    socket.deliver().onThemesChanged(catalogAt("1-0b292b"));
+    socket.deliver().onThemesChanged(catalogAt("1-0b292b"));
+    socket.deliver().onThemesChanged(catalogAt("1-3c3d06"));
+    void wearTheme({ id: "mac-classic", revision: "r1" });
+
+    const themeMessages = spy.mock.calls.map((call) => call[0]).filter((message) => message.type === SHELL_THEME);
+    expect(themeMessages).toEqual([
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: "1-0b292b" },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: "1-3c3d06" },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false, workspaceColor: "" },
     ]);
   });
 
@@ -889,7 +877,7 @@ describe("the contract", () => {
         isViewing: false,
       },
       // The theme the page wears follows every handshake (workspace-themes plan section 5.3).
-      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
       { type: SHELL_SHOWN },
     ]);
     store.minimizeWindow("win-1");
@@ -911,7 +899,7 @@ describe("the contract", () => {
         declinesProviderRelay: false,
         isViewing: false,
       },
-      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
       { type: SHELL_HIDDEN },
     ]);
   });
@@ -2283,7 +2271,7 @@ describe("the overview (the multiplayer spec, section 8.2)", () => {
       expect(wrapper.style.transform).toBe("scale(0.5)");
       expect(wrapper.style.transformOrigin).toBe("top left");
       expect(wrapper.style.pointerEvents).toBe("none");
-      expect(wrapper.style.zIndex).toBe("calc(var(--z-sticky) + 1)");
+      expect(wrapper.style.zIndex).toBe("calc(var(--layer-floating) + 1)");
     }
     expect(wrapperOf("win-1").style.left).toBe("40px");
     expect(wrapperOf("win-2").style.left).toBe("340px");
