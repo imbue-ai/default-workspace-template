@@ -8,6 +8,12 @@ For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
 ### .agents
 
+An update no longer refuses itself at its pre-install check of the main screen. The check starts the merged shell on a throwaway port beside the live one, and since the shell began registering itself as it starts, that boot failed every time: it looked for the shell's manifest from the wrong folder, so every update ended "refused, nothing changed". The check now boots the shell as a preview, which registers nothing, and a new test boots the real shell the way the check does.
+
+## 2026-12-08
+
+### .agents
+
 Detail that `AGENTS.md` no longer carries now lives where it is used:
 
 - `creation-principles.md` (new): default to a web view, preserve and surface raw data and its source, name things for what they do, and use a platform's internal APIs. `build-app` step 1, `fetch-process-show` and `do-something-new` read it before shaping a creation, and `crystallize-creation` names its slug by it.
