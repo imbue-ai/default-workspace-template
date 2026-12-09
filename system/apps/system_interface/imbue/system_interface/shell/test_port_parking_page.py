@@ -1,6 +1,5 @@
-"""The page a parked app answers with, drawn in a small panel. Its type scales down with the window's width, so its
-words show whole in a page area of 260 by 180 pixels; the shell allows a window smaller still (the compact minimum),
-where the page scrolls."""
+"""The page a parked app answers with, drawn in a small panel: its type scales down with the window's width, so its
+words show whole there. In a window smaller still, down to the shell's compact minimum, the page scrolls."""
 
 import pytest
 from playwright.sync_api import Page

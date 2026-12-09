@@ -2198,8 +2198,7 @@ export class DesktopStore {
     this.fitAgain([windowId]);
   }
 
-  /** Fit each of ``windowIds`` whose page said a height to that height again, now or as soon as it can be: the
-   *  backdrop changed size, the window was moved, resized or placed, or the page said a new height. */
+  /** Fit each of ``windowIds`` whose page said a height to that height again, now or as soon as it can be. */
   private fitAgain(windowIds: Iterable<string>): void {
     for (const windowId of windowIds) {
       if (this.contentHeights.has(windowId)) this.fitsDue.add(windowId);
@@ -2207,11 +2206,9 @@ export class DesktopStore {
     this.fitDueWindows();
   }
 
-  /** Fit every window that is due its page's height and can take it now. One that cannot stays due: nothing is
-   *  fitted during a gesture, under the overview (whose tiles stand where the chrome is measured), in the phone
-   *  layout or while viewing somebody else's desktop, and a window is fitted only while it is normal, on the
-   *  active desktop, and drawn. The page layer calls this after each redraw, which is when a window that was
-   *  restored has chrome to measure. */
+  /** Fit every window that is due its page's height and can take it now; one that cannot stays due. Nothing is
+   *  fitted under the overview, whose tiles stand where the chrome is measured. The page layer calls this after
+   *  each redraw, which is when a window that was restored has chrome to measure. */
   fitDueWindows(): void {
     if (this.fitsDue.size === 0 || this.gesture !== null || this.isOverviewOpenNow) return;
     if (this.backdrop.height <= 0 || this.isPhoneLayout() || this.viewedDesktop() !== null) return;

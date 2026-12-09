@@ -4807,7 +4807,7 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
         _put_an_agent_to_work(server)
 
         expect(avatar).to_have_attribute("data-mood", "working", timeout=15000)
-        # No chat window is on screen, so no page speaks of a first conversation and the shell waits out the 10 s
+        # No chat window is on screen, so no page speaks of a first conversation and the shell waits out the time
         # it gives one to.
         checklist_id = _checklist_window_id(server, timeout_seconds=30.0)
         expect(_page_of_window(page, checklist_id).locator("[data-checklist-item]")).to_have_text(

@@ -194,9 +194,7 @@ export interface TourControllerDependencies {
    *  record nobody finished. */
   readonly isViewerOwner: () => boolean;
   readonly redraw: () => void;
-  /** Do in the shell what the tour asks for (``TourAction``): show the avatar's window as a coach card pops out of
-   *  the avatar, put the onboarding checklist on screen as the agent first works and as the tour ends. A controller
-   *  without one skips the actions. */
+  /** Do in the shell what the tour asks for (``TourAction``). A controller without one skips the actions. */
   readonly performAction?: (action: TourAction) => void;
   readonly schedule?: (callback: () => void, delayMs: number) => void;
   readonly cards?: readonly TourCard[];
