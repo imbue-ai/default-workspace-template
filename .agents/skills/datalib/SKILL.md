@@ -54,9 +54,10 @@ those.
 ## When datalib fits
 
 Reach for datalib by default when the work reads the user's data from a source
-it supports and gains from any of these (for a source other than Slack,
-Linear, GitHub, Notion or email, read `references/sources.md` first: it says
-which work through this workspace's gateway):
+it supports (`datalib-step help` lists every type) and gains from any of these
+(for a source other than Slack, Linear, GitHub, Notion or email, read
+`references/sources.md` first: it says which work through this workspace's
+gateway):
 
 - **A persistent local copy, kept current incrementally.** The data is wanted
   again later, refreshed on a schedule or on demand, or is too large to
