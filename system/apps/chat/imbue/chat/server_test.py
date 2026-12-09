@@ -5699,9 +5699,7 @@ def test_the_messaging_scripts_create_is_refused_as_needing_a_provider_while_the
     monkeypatch.setenv("MNGR_AGENT_ID", "agent-123")
     _register_agent(app, "agent-123", "primary", "RUNNING")
     agent_manager: AgentManager = state_of(app).agent_manager
-    agent_manager._agents["agent-on-default"] = AgentStateItem(
-        id="agent-on-default", name="Chat-1", state="RUNNING", labels={"account": signed_in_account}, work_dir="/code"
-    )
+    seed_agent_state(agent_manager, "agent-on-default", name="Chat-1", labels={"account": signed_in_account})
     unattended_body = message_chat.create_request_body(
         message_chat.CreateRequest(name="Update-to-v0112", message="/update-self", labels={})
     )
