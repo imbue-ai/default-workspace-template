@@ -455,8 +455,8 @@ def test_recreate_agents_puts_a_checkout_chat_in_this_checkout_when_run_from_a_w
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     # The migrator runs in its own worktree; a create that fell back to the git root
-    # of that cwd filed every recreated chat, and its adopted sessions, under the
-    # migrator's worktree instead of the workspace checkout.
+    # of that cwd would file every recreated chat, and its adopted sessions, under
+    # the migrator's worktree instead of the workspace checkout.
     checkout = tmp_path / "workspace"
     worktree = tmp_path / "worktrees" / "migrate-workspace-1cd2"
     checkout.mkdir()
