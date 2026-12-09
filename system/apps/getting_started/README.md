@@ -1,6 +1,7 @@
 # getting-started
 
-The Getting Started app: the ways into the workspace, on one page a window of the desktop
+The Getting Started app, shown to people as "Showcase" (its `display_name`; the app's name and code keep
+`getting-started`): the ways into the workspace, on one page a window of the desktop
 frames at the app's own origin (`docs/system/blueprint/launcher-and-getting-started/`).
 Top to bottom: a heading ("What will you make?"); one composer to describe what to make, whose
 text starts a chat as its first message (Enter sends, Shift+Enter adds a line); and the template

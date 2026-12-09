@@ -41,7 +41,7 @@ from imbue.imbue_common.frozen_model import FrozenModel
 
 BLUEPRINT_NAME: Final[str] = "getting_started_pages"
 HEALTH_PATH: Final[str] = "/api/health"
-APP_DISPLAY_NAME: Final[str] = "Getting Started"
+APP_DISPLAY_NAME: Final[str] = "Showcase"
 APP_DESCRIPTION: Final[str] = "The ways into the workspace: things to start, and the published templates to adapt."
 TEMPLATES_CATALOG_PATH: Final[str] = "/api/templates-catalog"
 PAGE_DOCUMENT_FILENAME: Final[str] = "index.html"
@@ -53,8 +53,8 @@ _TEMPLATES_UNAVAILABLE_DETAIL: Final[str] = "failed to load templates"
 
 # Served in place of the page while the frontend has not been built (``static/`` is build output).
 _NOT_BUILT_PAGE: Final[str] = (
-    '<!doctype html><html><head><meta charset="utf-8"><title>Getting Started</title></head>'
-    "<body><p>The Getting Started page has not been built yet (run <code>npm run build</code> in <code>system/</code>).</p>"
+    '<!doctype html><html><head><meta charset="utf-8"><title>Showcase</title></head>'
+    "<body><p>The Showcase page has not been built yet (run <code>npm run build</code> in <code>system/</code>).</p>"
     "</body></html>"
 )
 
