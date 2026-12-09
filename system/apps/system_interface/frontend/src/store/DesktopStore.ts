@@ -533,7 +533,7 @@ interface ReleasedWatchedDrag {
 
 type Listener = () => void;
 
-/** The theme this client wears, and whether it is a choice Desktop settings shows without having saved it. */
+/** The theme this client wears, and whether it is a choice the theme chooser shows without having saved it. */
 export interface ShownTheme {
   readonly record: ThemeRecord;
   readonly isPreview: boolean;
@@ -551,7 +551,7 @@ export class DesktopStore {
   private isLauncherSendingNow = false;
   // Set when the shell had to seed a fresh desktop for this user at arrival; the notice shows once.
   private replacedDesktop: ReplacedDesktop | null = null;
-  /** A theme picked in a desktop's settings and not yet saved: shown while that desktop is on screen. */
+  /** A theme picked in the theme chooser and not yet saved: shown while that desktop is on screen. */
   private themePreview: { readonly desktopId: string; readonly choice: string | null } | null = null;
   /** The workspace's themes as the shell last answered or pushed them. */
   private themeCatalog: ThemeCatalog = EMPTY_THEME_CATALOG;

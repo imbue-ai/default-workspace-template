@@ -36,22 +36,28 @@ vi.mock("../models/Providers", () => ({
   loadLanesAndAccountsWithRetry: () => Promise.resolve(),
   openProviderChooser: mocks.open,
 }));
-vi.mock("./ProviderChooserModal", () => ({
+vi.mock("./ProviderChooserModal", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./ProviderChooserModal")>()),
   ProviderChooserModal: { view: () => null },
   openSignInTab: () => mocks.signInTab,
 }));
 
 import {
-  FIRST_RUN_ADD_ANOTHER_HEADING,
-  FIRST_RUN_CONNECTED_HEADING,
+  CONNECTED_CARD_CLASS,
+  CROWDED_CONNECTED_WORD_CLASS,
+  FIRST_RUN_ADD_ANOTHER_LABEL,
+  FIRST_RUN_ADD_ANOTHER_LINE,
+  FIRST_RUN_CONNECTED_LABEL,
   FIRST_RUN_DEFAULT_TAG,
   FIRST_RUN_FAILED_LINE,
-  FIRST_RUN_MAKE_DEFAULT_HINT,
+  FIRST_RUN_MAKE_DEFAULT_LABEL,
+  FIRST_RUN_PROVIDERS_LINE,
   FIRST_RUN_PROVIDERS_TITLE,
   FIRST_RUN_REMOVE_LABEL,
   FirstRunProvidersPage,
+  NEXT_HELD_CLASS,
 } from "./FirstRunProvidersPage";
-import { ProviderChooserModal } from "./ProviderChooserModal";
+import { MULTIPLE_SUBSCRIPTIONS_LINE, ProviderChooserModal } from "./ProviderChooserModal";
 import { FIRST_RUN_DIALOG } from "./providerSignInStyles";
 
 const ANTHROPIC = {
@@ -86,9 +92,37 @@ function byId(tree: unknown, id: string): Node {
   return found;
 }
 
+function classesOf(node: Node): string[] {
+  // Mithril keeps a vnode's class under ``className``.
+  return String(node.attrs?.className ?? "").split(" ");
+}
+
+function byAttribute(tree: unknown, name: string): Node {
+  const found = nodes(tree).find((node) => node.attrs?.[name] !== undefined);
+  if (found === undefined) throw new Error(`no [${name}]`);
+  return found;
+}
+
+/** The span Next sits in, which holds its place while it is hidden. */
+function nextSlot(tree: unknown): Node {
+  return byAttribute(tree, "data-first-run-next-slot");
+}
+
+function isTileShown(tree: unknown): boolean {
+  return nodes(tree).some((node) => node.attrs?.["data-first-run-lane"] !== undefined);
+}
+
 function accountRow(tree: unknown, accountId: string): Node {
   const found = nodes(tree).find((node) => node.attrs?.["data-first-run-account"] === accountId);
   if (found === undefined) throw new Error(`no row for account ${accountId}`);
+  return found;
+}
+
+/** The word in an account's "Connected" status, beside its check. */
+function connectedWord(tree: unknown, accountId: string): Node {
+  const status = byAttribute(accountRow(tree, accountId), "data-first-run-connected");
+  const found = nodes(status.children).find((node) => node.tag === "span" && text(node) === FIRST_RUN_CONNECTED_LABEL);
+  if (found === undefined) throw new Error(`no Connected word for account ${accountId}`);
   return found;
 }
 
@@ -147,18 +181,23 @@ describe("FirstRunProvidersPage", () => {
     vi.restoreAllMocks();
   });
 
-  it("offers every lane as a tile and holds Next until a provider is connected", () => {
+  it("offers every lane as a tile, and holds Next hidden in its place until a provider is connected", () => {
     const tree = render().view();
 
     expect(text(tree)).toContain(FIRST_RUN_PROVIDERS_TITLE);
-    expect(text(tree)).not.toContain(FIRST_RUN_CONNECTED_HEADING);
+    expect(text(tree)).toContain(FIRST_RUN_PROVIDERS_LINE);
+    expect(text(tree)).not.toContain(FIRST_RUN_CONNECTED_LABEL);
+    expect(text(tree)).not.toContain(FIRST_RUN_ADD_ANOTHER_LABEL);
     const tiles = nodes(tree).filter((node) => node.attrs?.["data-first-run-lane"] !== undefined);
     expect(tiles.map((tile) => tile.attrs["data-first-run-lane"])).toEqual(["anthropic", "made-up"]);
     // A lane the page has no short line for says its own.
     expect(text(tiles[0])).toContain("Pro, Max or Ultra");
     expect(text(tiles[1])).toContain("Its own line");
     expect(byId(tree, "first-run-next").attrs.disabled).toBe(true);
+    expect(classesOf(nextSlot(tree))).toContain(NEXT_HELD_CLASS);
     expect(byId(tree, "first-run-skip").attrs.disabled).toBe(false);
+    // The tiles take the card's full width.
+    expect(classesOf(byAttribute(tree, "data-first-run-card"))).not.toContain(CONNECTED_CARD_CLASS);
   });
 
   it("tells the chrome the provider ask is on screen once its tiles are drawn", () => {
@@ -188,22 +227,47 @@ describe("FirstRunProvidersPage", () => {
     expect(mocks.open).toHaveBeenCalledWith({ laneId: "anthropic", signInTab: mocks.signInTab });
   });
 
-  it("lists a connected account and lets Next leave", () => {
+  it("lists a connected account as connected in place of the tiles, on a narrower card, and lets Next leave", () => {
     mocks.accounts = [ANTHROPIC];
     mocks.selectedAccountId = ANTHROPIC.id;
     const tree = render().view();
 
-    expect(text(tree)).toContain(FIRST_RUN_CONNECTED_HEADING);
-    expect(text(tree)).toContain(FIRST_RUN_ADD_ANOTHER_HEADING);
-    // The one account is the default by being alone: its row says nothing of it and takes no click.
     const row = accountRow(tree, ANTHROPIC.id);
+    expect(text(row)).toContain(ANTHROPIC.provider);
+    expect(text(row)).toContain(ANTHROPIC.harness_label);
+    expect(text(byAttribute(row, "data-first-run-connected"))).toContain(FIRST_RUN_CONNECTED_LABEL);
+    expect(isTileShown(tree)).toBe(false);
+    expect(classesOf(byAttribute(tree, "data-first-run-card"))).toContain(CONNECTED_CARD_CLASS);
+    // The one account is the default by being alone: its row says nothing of it and takes no click.
     expect(row.tag).toBe("div");
     expect(row.attrs.onclick).toBeUndefined();
     expect(text(tree)).not.toContain(FIRST_RUN_DEFAULT_TAG);
-    expect(text(tree)).not.toContain(FIRST_RUN_MAKE_DEFAULT_HINT);
+    expect(text(tree)).not.toContain(FIRST_RUN_MAKE_DEFAULT_LABEL);
     expect(byId(tree, "first-run-next").attrs.disabled).toBe(false);
+    expect(classesOf(nextSlot(tree))).not.toContain(NEXT_HELD_CLASS);
     // With a provider connected there is nothing to skip.
     expect(nodes(tree).some((node) => node.attrs?.id === "first-run-skip")).toBe(false);
+  });
+
+  it("ends the list in an Add another row that opens the chooser on its lanes, described by a word on using several", () => {
+    mocks.accounts = [ANTHROPIC, OPENAI];
+    mocks.selectedAccountId = ANTHROPIC.id;
+    const tree = render().view();
+
+    const add = byAttribute(tree, "data-first-run-add-another");
+    expect(add.tag).toBe("button");
+    expect(text(add)).toContain(FIRST_RUN_ADD_ANOTHER_LABEL);
+    expect(text(add)).toContain(FIRST_RUN_ADD_ANOTHER_LINE);
+    expect(text(tree).indexOf(OPENAI.provider)).toBeLessThan(text(tree).indexOf(FIRST_RUN_ADD_ANOTHER_LABEL));
+    const tip = nodes(tree).find((node) => node.attrs?.role === "tooltip");
+    expect(tip).toBeDefined();
+    expect(text(tip)).toBe(MULTIPLE_SUBSCRIPTIONS_LINE);
+    expect(add.attrs["aria-describedby"]).toBe(tip!.attrs.id);
+
+    (add.attrs.onclick as () => void)();
+
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    expect(mocks.open).toHaveBeenCalledWith();
   });
 
   it("marks the default of two connected accounts, and offers to make the other one the default", () => {
@@ -215,11 +279,25 @@ describe("FirstRunProvidersPage", () => {
     expect(defaultRow.tag).toBe("div");
     expect(defaultRow.attrs.onclick).toBeUndefined();
     expect(text(defaultRow)).toContain(FIRST_RUN_DEFAULT_TAG);
-    expect(text(defaultRow)).not.toContain(FIRST_RUN_MAKE_DEFAULT_HINT);
+    expect(text(defaultRow)).not.toContain(FIRST_RUN_MAKE_DEFAULT_LABEL);
     const otherRow = accountRow(tree, OPENAI.id);
-    expect(makeDefaultButton(tree, OPENAI.id).tag).toBe("button");
-    expect(text(otherRow)).toContain(FIRST_RUN_MAKE_DEFAULT_HINT);
+    const makeDefault = makeDefaultButton(tree, OPENAI.id);
+    expect(makeDefault.tag).toBe("button");
+    expect(text(makeDefault)).toBe(FIRST_RUN_MAKE_DEFAULT_LABEL);
+    expect(makeDefault.attrs["aria-label"]).toContain(OPENAI.label);
     expect(text(otherRow)).not.toContain(FIRST_RUN_DEFAULT_TAG);
+  });
+
+  it("leaves the word Connected to a screen reader on a phone only on rows that also hold the default's control", () => {
+    mocks.accounts = [ANTHROPIC];
+    mocks.selectedAccountId = ANTHROPIC.id;
+    expect(classesOf(connectedWord(render().view(), ANTHROPIC.id))).not.toContain(CROWDED_CONNECTED_WORD_CLASS);
+
+    mocks.accounts = [ANTHROPIC, OPENAI];
+    const tree = render().view();
+    for (const account of [ANTHROPIC, OPENAI]) {
+      expect(classesOf(connectedWord(tree, account.id))).toContain(CROWDED_CONNECTED_WORD_CLASS);
+    }
   });
 
   it("follows the default to whichever account holds it", () => {
@@ -231,7 +309,7 @@ describe("FirstRunProvidersPage", () => {
     expect(makeDefaultButton(tree, ANTHROPIC.id).tag).toBe("button");
   });
 
-  it("pins the account whose row is clicked, and draws again once that has landed", async () => {
+  it("pins the account whose Make default is pressed, and draws again once that has landed", async () => {
     const redraw = vi.spyOn(m, "redraw").mockImplementation(() => undefined);
     mocks.accounts = [ANTHROPIC, OPENAI];
     mocks.selectedAccountId = ANTHROPIC.id;
@@ -275,7 +353,7 @@ describe("FirstRunProvidersPage", () => {
     expect(shell.firstRunProviderStep).toHaveBeenCalledWith(false);
   });
 
-  it("ends every connected row in a Remove that sits beside the make-default button, not inside it", () => {
+  it("ends every connected row in a Remove named for its account, beside the make-default button, not inside it", () => {
     mocks.accounts = [ANTHROPIC, OPENAI];
     mocks.selectedAccountId = ANTHROPIC.id;
     const tree = render().view();
@@ -285,7 +363,7 @@ describe("FirstRunProvidersPage", () => {
       expect(row.tag).toBe("div");
       const remove = removeButton(tree, account.id);
       expect(remove.tag).toBe("button");
-      expect(text(remove)).toBe(FIRST_RUN_REMOVE_LABEL);
+      expect(remove.attrs["aria-label"]).toBe(`${FIRST_RUN_REMOVE_LABEL} ${account.label}`);
       const parts = row.children as Node[];
       expect(parts[parts.length - 1]).toBe(remove);
     }
@@ -326,9 +404,11 @@ describe("FirstRunProvidersPage", () => {
     expect(mocks.deleteAccount.mock.calls).toEqual([[ANTHROPIC.id]]);
     const tree = view();
     expect(removalDialog(tree)).toBeNull();
-    expect(text(tree)).not.toContain(FIRST_RUN_CONNECTED_HEADING);
+    expect(text(tree)).not.toContain(FIRST_RUN_CONNECTED_LABEL);
+    expect(isTileShown(tree)).toBe(true);
     expect(byId(tree, "first-run-skip").attrs.disabled).toBe(false);
     expect(byId(tree, "first-run-next").attrs.disabled).toBe(true);
+    expect(classesOf(nextSlot(tree))).toContain(NEXT_HELD_CLASS);
     expect(text(tree)).not.toContain(FIRST_RUN_FAILED_LINE);
   });
 
@@ -350,7 +430,7 @@ describe("FirstRunProvidersPage", () => {
     expect(nodes(tree).some((node) => node.attrs?.["data-first-run-account"] === ANTHROPIC.id)).toBe(false);
     // The account left is the default by being alone, so its row says nothing of it.
     expect(text(accountRow(tree, OPENAI.id))).not.toContain(FIRST_RUN_DEFAULT_TAG);
-    expect(text(accountRow(tree, OPENAI.id))).not.toContain(FIRST_RUN_MAKE_DEFAULT_HINT);
+    expect(text(accountRow(tree, OPENAI.id))).not.toContain(FIRST_RUN_MAKE_DEFAULT_LABEL);
     expect(byId(tree, "first-run-next").attrs.disabled).toBe(false);
   });
 

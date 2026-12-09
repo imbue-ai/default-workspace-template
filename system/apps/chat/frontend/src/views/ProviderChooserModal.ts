@@ -85,9 +85,16 @@ import {
 export interface ProviderChooserModalAttrs {
   onDismiss: () => void;
   /** Opened from the first run's provider page: a white card over the page's cream wash, in place of the workspace's
-   *  look. */
+   *  look. With an account connected there, its lane list is the page's "Add another AI". */
   isFirstRun?: boolean;
 }
+
+/** The lane list's title when the first run's provider page opens it to connect one more: the page lists the
+ *  accounts, so the dialog lists the lanes alone, under `MULTIPLE_SUBSCRIPTIONS_LINE`. */
+export const ADD_ANOTHER_AI_TITLE = "Add another AI";
+export const MULTIPLE_SUBSCRIPTIONS_LINE =
+  "Studio supports multiple subscriptions — even from the same provider. You can seamlessly switch between " +
+  "providers mid-conversation.";
 
 type Mode = "chooser" | "relay" | "menu" | "steps" | "apiKey";
 
@@ -523,7 +530,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
           // where one would be -- the row simply sits shorter than its neighbours.
           candidate.subtitle === "" ? null : m("span", { class: css.CHOOSER_ROW_BODY }, candidate.subtitle),
         ]),
-        m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 18 }))),
+        m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 20 }))),
       ],
     );
   }
@@ -542,7 +549,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     }
   }
 
-  function renderChooser(): m.Children {
+  function renderChooser(isAddingAnother: boolean): m.Children {
     // A failed load leaves no lanes and no way to ask again, so the spinner is forever.
     if (error !== null && !areLanesLoaded()) {
       return [
@@ -559,6 +566,12 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       ];
     }
     if (!areLanesLoaded()) return statusScreen("pending", "Loading providers...", null);
+    if (isAddingAnother) {
+      return [
+        m("p", { class: css.LEAD }, MULTIPLE_SUBSCRIPTIONS_LINE),
+        m("div", { class: css.ROW_STACK }, getLanes().map(laneRow)),
+      ];
+    }
     // Signed-in accounts lead: what you already have is the answer to "can I chat?", so it
     // must not hide below the fold of a long provider list. Both section headers exist only
     // once there IS a signed-in section -- a first-run user sees the bare provider list,
@@ -568,7 +581,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       signedIn,
       // Removing an account can fail -- a row with no folder, a store that will not write --
       // and without this the row simply stays put with no explanation.
-      error !== null ? m("p", { class: `${css.HINT} text-red-600` }, error) : null,
+      error !== null ? m("p", { class: css.HINT_ERROR }, error) : null,
       signedIn !== null ? m("div", { class: `${css.SECTION_LABEL} mt-6` }, "Add more") : null,
       m("div", { class: css.ROW_STACK }, getLanes().map(laneRow)),
       roomRow(),
@@ -592,7 +605,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             onclick: () => pickRoom(),
           },
           [
-            m("span", { class: "flex w-6 shrink-0 items-center justify-center text-secondary" }, peopleGlyph(20)),
+            m("span", { class: "flex w-6 shrink-0 items-center justify-center text-content-subtle" }, peopleGlyph(20)),
             m("span", { class: `${css.OPTION_ROW_NAME} min-w-0 flex-1 truncate` }, "Chat room (no provider)"),
           ],
         ),
@@ -690,7 +703,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             confirmingDelete = account.id;
           },
         },
-        m.trust(icon("trash", { size: 15 })),
+        m.trust(icon("trash", { size: 16 })),
       ),
     ];
   }
@@ -702,7 +715,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       m(
         "a",
         {
-          class: buttonClass("primary", { block: true, extra: "gap-[7px]" }),
+          class: buttonClass("primary", { block: true, iconEnd: true }),
           ...buttonPartAttrs("primary", false),
           href: url,
           target: "_blank",
@@ -711,7 +724,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             activeStep = 2;
           },
         },
-        [m("span", label), m.trust(icon("external-link", { size: 15 }))],
+        [m("span", label), m.trust(icon("external-link", { size: 16 }))],
       ),
       m("p", { class: css.HINT }, [
         "Didn't open? ",
@@ -955,7 +968,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
                       m("span", { class: css.OPTION_ROW_NAME }, candidate.label),
                       m("span", { class: css.OPTION_ROW_DESC }, candidate.description),
                     ]),
-                    m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 18 }))),
+                    m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 20 }))),
                   ],
                 ),
               ),
@@ -1081,18 +1094,21 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       // A resolved flow wins: `isSuccess` / `isFailed` are tested before this, so holding
       // for the verdict cannot outlive the verdict.
       const isPending = current !== null && (busy || awaitingVerdict);
+      const isAddingAnother = vnode.attrs.isFirstRun === true && getAccounts().length > 0;
 
       const title = isSuccess
         ? "Signed in"
         : current === null
-          ? "Pick your AI provider"
+          ? isAddingAnother
+            ? ADD_ANOTHER_AI_TITLE
+            : "Pick your AI provider"
           : mode === "apiKey" && current.key_providers.length > 1
             ? "Sign in with API key"
             : `Sign in to ${current.provider_name}`;
 
       let body: m.Children;
       if (current === null) {
-        body = renderChooser();
+        body = renderChooser(isAddingAnother);
       } else if (isSuccess) {
         body = statusScreen(
           "success",
@@ -1180,7 +1196,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
 
       return m(
         "div",
-        // The standard modal scrim, stacked at --z-overlay like every other dialog.
+        // The standard modal scrim, stacked at --layer-overlay like every other dialog.
         // Dismissal keys off mouse DOWN, via the shared helper, because a click fires
         // wherever the press ENDED: selecting the device code or the several-hundred
         // character sign-in URL and releasing past the dialog's edge would otherwise read

@@ -815,6 +815,7 @@ priority = "files"
 launcher_rank = 20
 window_closed_path = "/api/window-closed"
 suggestion_settings_path = "/api/settings/suggestions"
+cloud_connections_path = "/api/cloud-connections"
 chat_message_path = "/api/chats/{chat_id}/message"
 
 [default_shortcut]
@@ -919,6 +920,7 @@ def test_manifest_registration_copies_every_field_onto_the_row(tmp_path: Path) -
     assert row["launcher_rank"] == 20
     assert row["window_closed_path"] == "/api/window-closed"
     assert row["suggestion_settings_path"] == "/api/settings/suggestions"
+    assert row["cloud_connections_path"] == "/api/cloud-connections"
     assert row["chat_message_path"] == "/api/chats/{chat_id}/message"
     assert row["description"] == "Browse and open the files in this workspace."
     assert row["api_schema_path"] == "/api/schema"
@@ -1221,6 +1223,7 @@ def test_manifest_registration_is_authoritative_on_every_call(tmp_path: Path) ->
         "pin",
         "window_closed_path",
         "suggestion_settings_path",
+        "cloud_connections_path",
         "chat_message_path",
         "message_handlers",
         "keybindings",
