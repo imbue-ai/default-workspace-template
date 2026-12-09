@@ -232,18 +232,18 @@ terminal-app = { workspace = true }
 workspace-scripts = { workspace = true }
 agents-shared = { workspace = true }
 update-self-skill = { workspace = true }
-imbue-common = { git = "https://github.com/imbue-ai/mngr", rev = "af6eb28c3d755063fcde3f0b5f9923f63c2d28e4", subdirectory = "libs/imbue_common" }
-imbue-app-sdk = { git = "https://github.com/imbue-ai/mngr", rev = "af6eb28c3d755063fcde3f0b5f9923f63c2d28e4", subdirectory = "libs/app_sdk" }
-imbue-mngr = { git = "https://github.com/imbue-ai/mngr", rev = "af6eb28c3d755063fcde3f0b5f9923f63c2d28e4", subdirectory = "libs/mngr" }
-imbue-mngr-claude = { git = "https://github.com/imbue-ai/mngr", rev = "af6eb28c3d755063fcde3f0b5f9923f63c2d28e4", subdirectory = "libs/mngr_claude" }
-imbue-mngr-codex = { git = "https://github.com/imbue-ai/mngr", rev = "af6eb28c3d755063fcde3f0b5f9923f63c2d28e4", subdirectory = "libs/mngr_codex" }
-imbue-mngr-pi-coding = { git = "https://github.com/imbue-ai/mngr", rev = "af6eb28c3d755063fcde3f0b5f9923f63c2d28e4", subdirectory = "libs/mngr_pi_coding" }
-imbue-mngr-opencode = { git = "https://github.com/imbue-ai/mngr", rev = "af6eb28c3d755063fcde3f0b5f9923f63c2d28e4", subdirectory = "libs/mngr_opencode" }
-imbue-mngr-antigravity = { git = "https://github.com/imbue-ai/mngr", rev = "af6eb28c3d755063fcde3f0b5f9923f63c2d28e4", subdirectory = "libs/mngr_antigravity" }
-imbue-mngr-grok = { git = "https://github.com/imbue-ai/mngr", rev = "af6eb28c3d755063fcde3f0b5f9923f63c2d28e4", subdirectory = "libs/mngr_grok" }
-imbue-mngr-autocompact = { git = "https://github.com/imbue-ai/mngr", rev = "af6eb28c3d755063fcde3f0b5f9923f63c2d28e4", subdirectory = "libs/mngr_autocompact" }
-concurrency-group = { git = "https://github.com/imbue-ai/mngr", rev = "af6eb28c3d755063fcde3f0b5f9923f63c2d28e4", subdirectory = "libs/concurrency_group" }
-imbue-mngr-ttyd = { git = "https://github.com/imbue-ai/mngr", rev = "af6eb28c3d755063fcde3f0b5f9923f63c2d28e4", subdirectory = "libs/mngr_ttyd" }
+imbue-common = { git = "https://github.com/imbue-ai/mngr", rev = "d55447b9f21bd1ceedd297843d95f66f0896ce2b", subdirectory = "libs/imbue_common" }
+imbue-app-sdk = { git = "https://github.com/imbue-ai/mngr", rev = "d55447b9f21bd1ceedd297843d95f66f0896ce2b", subdirectory = "libs/app_sdk" }
+imbue-mngr = { git = "https://github.com/imbue-ai/mngr", rev = "d55447b9f21bd1ceedd297843d95f66f0896ce2b", subdirectory = "libs/mngr" }
+imbue-mngr-claude = { git = "https://github.com/imbue-ai/mngr", rev = "d55447b9f21bd1ceedd297843d95f66f0896ce2b", subdirectory = "libs/mngr_claude" }
+imbue-mngr-codex = { git = "https://github.com/imbue-ai/mngr", rev = "d55447b9f21bd1ceedd297843d95f66f0896ce2b", subdirectory = "libs/mngr_codex" }
+imbue-mngr-pi-coding = { git = "https://github.com/imbue-ai/mngr", rev = "d55447b9f21bd1ceedd297843d95f66f0896ce2b", subdirectory = "libs/mngr_pi_coding" }
+imbue-mngr-opencode = { git = "https://github.com/imbue-ai/mngr", rev = "d55447b9f21bd1ceedd297843d95f66f0896ce2b", subdirectory = "libs/mngr_opencode" }
+imbue-mngr-antigravity = { git = "https://github.com/imbue-ai/mngr", rev = "d55447b9f21bd1ceedd297843d95f66f0896ce2b", subdirectory = "libs/mngr_antigravity" }
+imbue-mngr-grok = { git = "https://github.com/imbue-ai/mngr", rev = "d55447b9f21bd1ceedd297843d95f66f0896ce2b", subdirectory = "libs/mngr_grok" }
+imbue-mngr-autocompact = { git = "https://github.com/imbue-ai/mngr", rev = "d55447b9f21bd1ceedd297843d95f66f0896ce2b", subdirectory = "libs/mngr_autocompact" }
+concurrency-group = { git = "https://github.com/imbue-ai/mngr", rev = "d55447b9f21bd1ceedd297843d95f66f0896ce2b", subdirectory = "libs/concurrency_group" }
+imbue-mngr-ttyd = { git = "https://github.com/imbue-ai/mngr", rev = "d55447b9f21bd1ceedd297843d95f66f0896ce2b", subdirectory = "libs/mngr_ttyd" }
 
 [tool.pytest.ini_options]
 testpaths = ["."]
