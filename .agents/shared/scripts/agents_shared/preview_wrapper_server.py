@@ -231,7 +231,7 @@ def build_wrapper_html(
 <style>
   :root {{ color-scheme: dark; }}
   * {{ box-sizing: border-box; }}
-  html, body {{ margin: 0; }}
+  html, body {{ margin: 0; height: 100%; }}
   /* The amber accent surrounds the previewed app on all four sides (a frame),
      with the label as a header inside it -- so the whole window reads as a
      contained preview, not just a page with a header strip. */
