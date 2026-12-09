@@ -1680,7 +1680,8 @@ def _cmd_list_agents(args: argparse.Namespace) -> int:
                 "An agent with no session file has no transcript to adopt -- it can be "
                 "recreated empty or skipped, which is a question for the user. Sessions are "
                 "enumerated for claude and codex agents, and a room's one transcript file is "
-                "its session; another harness's agent is listed with none. An agent with no account label is recreated on this workspace's default account."
+                "its session; another harness's agent is listed with none. An agent with no "
+                "account label is recreated on this workspace's default account."
             ),
         },
     )
