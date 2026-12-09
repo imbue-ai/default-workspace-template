@@ -211,8 +211,8 @@ repo (recommend keeping it -- it costs nothing and preserves history).
 
 1. `supervisorctl stop github-sync`, delete the `github-sync.conf` that
    step 9 copied into `system/supervisord.conf.d/`, then
-   `supervisorctl reread && supervisorctl update`. Leave the library's own
-   copy in place.
+   `supervisorctl reread && supervisorctl update`. Leave
+   `system/libs/github_sync/github-sync.conf` in place.
 2. `uv run --no-sync github-sync unwire-git` (removes the gateway git config and the
    hooks path -- auto-push stops).
 3. Delete `data/system/github_sync.toml`.
