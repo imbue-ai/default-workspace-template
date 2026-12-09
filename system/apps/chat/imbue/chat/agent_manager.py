@@ -5524,8 +5524,6 @@ class AgentManager:
                     or (bool(seed_first_message) and is_slash_command(seed_first_message)),
                 )
             )
-            if record_entry is not None and seed_first_message and is_slash_command(seed_first_message):
-                mark_command_ahead_of_seed(self._chat_files_root / launched_chat_id)
             provisional = ProvisionalChat(
                 chat_id=launched_chat_id,
                 name=display_name,
