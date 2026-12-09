@@ -2357,7 +2357,9 @@ def _staged_source_desktops(args: argparse.Namespace) -> tuple[Path, list[str]]:
             shutil.rmtree(incoming)
         incoming.mkdir()
         _stage_source_desktop_state(
-            _ssh_target(args), f"{args.repo_root}/data/{SHELL_STATE_DIR}", incoming
+            _ssh_target(args),
+            f"{args.repo_root}/{_DATA_DIR_BY_LAYOUT[LAYOUT_CURRENT]}/{SHELL_STATE_DIR}",
+            incoming,
         )
         if staging_dir.exists():
             shutil.rmtree(staging_dir)
