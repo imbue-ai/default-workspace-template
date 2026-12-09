@@ -2404,6 +2404,12 @@ describe("the onboarding checklist opened from the launcher or a shortcut", () =
 });
 
 describe("a window whose app fits it to its page's height", () => {
+  /** A small panel's window settings: the compact title bar, never maximized, as tall as its page. */
+  const COMPACT_FITTED_WINDOW: WindowSettings = {
+    title_bar: "compact",
+    can_maximize: false,
+    fits_content_height: true,
+  };
   /** The backdrop every store here is measured at (``makeStore``). */
   const BACKDROP = { width: 1000, height: 800 };
   /** The setting on its own: the standard title bar, and maximizable. */
@@ -2487,7 +2493,7 @@ describe("a window whose app fits it to its page's height", () => {
   });
 
   it("goes down to the compact minimum height under the compact title bar", async () => {
-    const store = await storeWithFittedWindow({ x: 0.1, y: 0.1, width: 0.3, height: 0.4 }, CHECKLIST_WINDOW);
+    const store = await storeWithFittedWindow({ x: 0.1, y: 0.1, width: 0.3, height: 0.4 }, COMPACT_FITTED_WINDOW);
 
     store.noteContentHeight("win-2", 10);
     expect(fittedRect(store).height).toBeCloseTo(METRICS.compactWindowMinHeight);
@@ -2495,7 +2501,7 @@ describe("a window whose app fits it to its page's height", () => {
 
   it("leaves a window whose app does not ask for it, the compact one too, as it is", async () => {
     const store = await storeWithFittedWindow(undefined, FITTED_WINDOW, {
-      ...CHECKLIST_WINDOW,
+      ...COMPACT_FITTED_WINDOW,
       fits_content_height: false,
     });
     const docsBefore = placementOf(store.getState().layout, "win-1");

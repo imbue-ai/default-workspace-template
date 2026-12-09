@@ -1,0 +1,1 @@
+The app contract (`app_contract.js`) gains `contentHeight(height)`, which sends `shell:content-height`. The desktop interface concepts and contracts and the workspace-app-model contracts describe the `fits_content_height` window setting and the message.
