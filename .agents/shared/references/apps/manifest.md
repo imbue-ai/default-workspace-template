@@ -190,9 +190,9 @@ do with them. Each key is optional and stands on its own:
 
 - `title_bar = "compact"` (default `"standard"`): a quieter title bar, the icon
   and title at the left, then the window controls, no window menu or Refresh,
-  and no rule under it; the window may be smaller than a standard one. Paint
-  the page's body in the surface colour (`bg-surface`, or `var(--c-surface)`)
-  so the bar runs on into it.
+  and, under the standard theme, no rule under it; the window may be smaller
+  than a standard one. Paint the page's body in the surface colour
+  (`bg-surface`, or `var(--c-surface)`) so the bar runs on into it.
 - `can_maximize = false` (default `true`): no maximize control, and no way to
   maximize, snap, or go fullscreen, for the user or for you: `workspace-layout
   maximize` and `place --state` are refused for such a window (`place --frame`
