@@ -73,7 +73,7 @@ import { AgentTerminalPanel } from "./AgentTerminalPanel";
 import { chatFlipCard } from "./chat-flip";
 import { TerminalViewToggle } from "./TerminalViewToggle";
 import { buildAgentTerminalUrl } from "../models/Chats";
-import { getShellHandshake, reportChatOnScreenOnce } from "../shell";
+import { getShellHandshake, isChatOnScreen, reportChatOnScreenOnce } from "../shell";
 import {
   buildConversationView,
   MESSAGE_LIST_CLASS,
@@ -899,7 +899,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 ...stretchStatusNodes(chatId, getEventsForChat(chatId), isRunningCallInline(chatId, cachedRows)),
               ],
         (eventIds) => answeredReplySuggestions(chatId, eventIds),
-        (anchorEventId) => welcomeStaging(chatId, anchorEventId),
+        (anchorEventId) => welcomeStaging(chatId, anchorEventId, isChatOnScreen()),
       );
       cachedRows = view.rows;
       isReplyDraftInStep = view.isReplyDraftInStep;
@@ -981,7 +981,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
       // (which read this closure variable) see the current value. Undefined for a
       // mount without a panel api -- treat that as visible.
       panelVisible = vnode.attrs.isVisible ?? true;
-      followFirstRunWelcome(chatId, panelVisible);
+      followFirstRunWelcome(chatId, isChatOnScreen());
 
       const content = isSlotClaimed("conversation-content") ? null : renderMessages(chatId);
 

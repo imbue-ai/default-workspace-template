@@ -142,7 +142,7 @@ describe("following the first-run welcome", () => {
   it("does not play again on a page that finds it played", () => {
     followFirstRunWelcome(CHAT, true);
     resetFirstRunWelcomeForTests();
-  
+
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("over");
     expect(welcomeStage(CHAT)).toBeNull();
@@ -197,14 +197,14 @@ describe("staging the welcome's stretch", () => {
     mocks.areAccountsLoaded = false;
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("held");
-    const held = welcomeStaging(CHAT, WELCOME[0]);
+    const held = welcomeStaging(CHAT, WELCOME[0], true);
     expect(held).toMatchObject({ isNameShown: false, isFaceShown: false, overlay: null });
     expect(WELCOME.map((eventId) => held?.partClass(eventId))).toEqual(["invisible", "invisible", "invisible"]);
 
     mocks.areAccountsLoaded = true;
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("playing");
-    const playing = welcomeStaging(CHAT, WELCOME[0]);
+    const playing = welcomeStaging(CHAT, WELCOME[0], true);
     expect(playing).toMatchObject({ isNameShown: false, isFaceShown: false });
     expect(WELCOME.map((eventId) => playing?.partClass(eventId))).toEqual(["invisible", "invisible", "invisible"]);
   });
@@ -216,22 +216,29 @@ describe("staging the welcome's stretch", () => {
     mocks.isProviderPageUp = true;
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("held");
-    expect(welcomeStaging(CHAT, WELCOME[0])).toBeNull();
+    expect(welcomeStaging(CHAT, WELCOME[0], true)).toBeNull();
+  });
+
+  it("draws nothing of a welcome held while the chat is off screen, so it is not seen whole as the chat is shown", () => {
+    followFirstRunWelcome(CHAT, false);
+    expect(welcomePhase(CHAT)).toBe("held");
+    expect(welcomeStaging(CHAT, WELCOME[0], false)).toMatchObject({ isNameShown: false, isFaceShown: false });
+    expect(welcomeStaging(CHAT, WELCOME[0], false)?.partClass(WELCOME[0])).toBe("invisible");
   });
 
   it("draws every other stretch, and every stretch once the welcome is over, as usual", () => {
-    expect(welcomeStaging(CHAT, WELCOME[0])).toBeNull();
+    expect(welcomeStaging(CHAT, WELCOME[0], true)).toBeNull();
     followFirstRunWelcome(CHAT, true);
-    expect(welcomeStaging(CHAT, "some-other-event")).toBeNull();
-    expect(welcomeStaging(CHAT, WELCOME[0])).not.toBeNull();
+    expect(welcomeStaging(CHAT, "some-other-event", true)).toBeNull();
+    expect(welcomeStaging(CHAT, WELCOME[0], true)).not.toBeNull();
     vi.advanceTimersByTime(20000);
-    expect(welcomeStaging(CHAT, WELCOME[0])).toBeNull();
+    expect(welcomeStaging(CHAT, WELCOME[0], true)).toBeNull();
   });
 
   it("keeps the messages not yet in unseen in their places, fades in those that are, and leaves anything else", () => {
     followFirstRunWelcome(CHAT, true);
     vi.advanceTimersByTime(4330);
-    const staging = welcomeStaging(CHAT, WELCOME[0]);
+    const staging = welcomeStaging(CHAT, WELCOME[0], true);
     expect(WELCOME.map((eventId) => staging?.partClass(eventId))).toEqual([
       "welcome-message--arriving",
       "welcome-message--arriving",
@@ -244,10 +251,10 @@ describe("staging the welcome's stretch", () => {
   it("holds the name back until the character first lands, and the face until it hands over", () => {
     followFirstRunWelcome(CHAT, true);
     vi.advanceTimersByTime(2149);
-    expect(welcomeStaging(CHAT, WELCOME[0])).toMatchObject({ isNameShown: false, isFaceShown: false });
+    expect(welcomeStaging(CHAT, WELCOME[0], true)).toMatchObject({ isNameShown: false, isFaceShown: false });
     vi.advanceTimersByTime(1);
-    expect(welcomeStaging(CHAT, WELCOME[0])).toMatchObject({ isNameShown: true, isFaceShown: false });
+    expect(welcomeStaging(CHAT, WELCOME[0], true)).toMatchObject({ isNameShown: true, isFaceShown: false });
     vi.advanceTimersByTime(7810 - 2150);
-    expect(welcomeStaging(CHAT, WELCOME[0])).toMatchObject({ isNameShown: true, isFaceShown: true });
+    expect(welcomeStaging(CHAT, WELCOME[0], true)).toMatchObject({ isNameShown: true, isFaceShown: true });
   });
 });

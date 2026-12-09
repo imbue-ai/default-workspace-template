@@ -79,17 +79,21 @@ const UNSEEN_STAGING: StretchStaging = {
 };
 
 /** How the stretch that starts at `anchorEventId` is drawn: staged while it is the welcome that plays, unseen while
- *  the welcome is held on a page that has yet to read its accounts, as usual otherwise.
+ *  the welcome is held on a page that is off screen or has yet to read its accounts, as usual otherwise.
  *
- *  A page that has not read its accounts cannot tell whether the welcome is about to play, and one drawn whole
- *  would be seen whole and then taken away as it starts. Once they are read, a welcome still held waits on the
- *  provider page, which does not cover every viewer (a guest, a preview, a visit to the chat's own address), so it
- *  is drawn whole for whoever reads it meanwhile. */
-export function welcomeStaging(chatId: string, anchorEventId: string | null): StretchStaging | null {
+ *  A welcome drawn whole on such a page would be seen whole and then taken away as it starts to play. On screen
+ *  with the accounts read, a welcome still held waits on the provider page, which does not cover every viewer (a
+ *  guest, a preview, a visit to the chat's own address), so it is drawn whole for whoever reads it meanwhile. */
+export function welcomeStaging(
+  chatId: string,
+  anchorEventId: string | null,
+  isOnScreen: boolean,
+): StretchStaging | null {
   const stage = welcomeStage(chatId);
   if (stage === null) {
     // Nobody has spoken in a chat whose welcome is held, so every stretch in it is the welcome's.
-    return welcomePhase(chatId) === "held" && !areAccountsLoaded() ? UNSEEN_STAGING : null;
+    const isUnseen = welcomePhase(chatId) === "held" && !(isOnScreen && areAccountsLoaded());
+    return isUnseen ? UNSEEN_STAGING : null;
   }
   if (anchorEventId !== stage.eventIds[0]) return null;
   return {

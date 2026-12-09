@@ -121,6 +121,19 @@ export function isFrameRendered(): boolean {
   return document.documentElement.getBoundingClientRect().height > 0;
 }
 
+/** Whether the shell shows this page and the page's frame is laid out. */
+function isShownAndRendered(): boolean {
+  return isShown && isFrameRendered();
+}
+
+/**
+ * Whether somebody can be looking at this page: shown and laid out, and, where no shell frames the page to say
+ * when it is shown, in a visible document.
+ */
+export function isChatOnScreen(): boolean {
+  return isShownAndRendered() && (connection?.isFramed === true || document.visibilityState === "visible");
+}
+
 let isChatOnScreenReported = false;
 
 /**
@@ -129,7 +142,7 @@ let isChatOnScreenReported = false;
  * page the shell has not shown yet does not count.
  */
 export function reportChatOnScreenOnce(chatId: string, isTranscriptLoaded: boolean): void {
-  if (isChatOnScreenReported || !isTranscriptLoaded || !isShown || !isFrameRendered()) return;
+  if (isChatOnScreenReported || !isTranscriptLoaded || !isShownAndRendered()) return;
   isChatOnScreenReported = true;
   reportChatOnScreen(chatId);
 }
@@ -238,12 +251,16 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     // visibility is the closest fact, and there is no shell-handed client id to report.
     if (isPresenceReported) {
       startPresenceReporting(chatId, "direct-visit", document.visibilityState === "visible" ? "visible" : "hidden");
-      document.addEventListener("visibilitychange", () => {
-        const isVisible = document.visibilityState === "visible";
+    }
+    document.addEventListener("visibilitychange", () => {
+      const isVisible = document.visibilityState === "visible";
+      if (isPresenceReported) {
         reportPresence(isVisible ? "visible" : "hidden");
         if (isVisible) rereadNextStepSuggestions(chatId);
-      });
-    }
+      }
+      // What waits for the page to be on screen (``isChatOnScreen``) is drawn as that changes.
+      m.redraw();
+    });
   } else {
     isShown = false;
   }
