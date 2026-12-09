@@ -4895,6 +4895,52 @@ def test_the_checklists_tour_item_starts_the_tour_and_pops_its_check_as_the_tour
         expect(card).to_have_attribute("data-tour-card", "intro", timeout=10000)
 
 
+# How long the checklist is watched, once its page has loaded again, for a fit that must not come: the page says its
+# size in the frame its list is laid out in, and the desktop fits a window at most 200 ms after its last fit.
+_REFIT_WATCH_MS = 1000
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_the_checklist_keeps_a_height_dragged_to_as_the_tours_end_loads_its_page_again(
+    tmp_path: Path, page: Page
+) -> None:
+    """A height the person drags the checklist to is theirs once the drag ends, and stays as the tour's end brings the
+    checklist in front and loads its page again: the page says the same height at the same width, which is no change
+    to its list."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        _land_on_the_desktop(page, server)
+        checklist_id = _open_the_checklist_from_the_launcher(page, server)
+        checklist = _page_of_window(page, checklist_id)
+        tour_item = checklist.locator('button[data-checklist-item="tour"]')
+        expect(tour_item).to_have_attribute("data-done", "false", timeout=15000)
+        _wait_for_checklist_fitted_to_its_list(page, checklist_id)
+        window = page.locator(f'[data-window-id="{checklist_id}"]')
+        fitted = _box(window)
+
+        edge = _box(window.locator('[data-resize-edge="n"]'))
+        across, top = (edge["left"] + edge["right"]) / 2, edge["top"] + 1
+        page.mouse.move(across, top)
+        page.mouse.down()
+        for step in range(1, 9):
+            page.mouse.move(across, top - step * 10)
+        page.mouse.up()
+        dragged = _box(window)
+        assert dragged["bottom"] - dragged["top"] == pytest.approx(fitted["bottom"] - fitted["top"] + 80, abs=2)
+        checklist.locator("html").evaluate("(root) => root.setAttribute('data-loaded-before-the-tour', '')")
+
+        tour_item.click()
+        card = page.locator("[data-tour-card]")
+        expect(card).to_have_attribute("data-tour-card", "intro", timeout=10000)
+        _press_next_through_the_tour(page, card, "done")
+        _wait_for_window_in_front(page, checklist_id)
+        expect(checklist.locator("html[data-loaded-before-the-tour]")).to_have_count(0, timeout=5000)
+        expect(tour_item).to_have_attribute("data-done", "true", timeout=5000)
+        page.wait_for_timeout(_REFIT_WATCH_MS)
+
+        assert _box(window) == pytest.approx(dragged, abs=1)
+
+
 # How long the shell is watched to bring nothing up by itself: what it held back would be on the workspace's record
 # one request after the agent went to work, and on screen a second request later.
 _HOLD_WATCH_MS = 1500
