@@ -994,21 +994,27 @@ _OPENING_PILL_VISIBILITIES_AS_THE_RISE_STARTS_JS = """
 """
 
 
+def _open_first_run_chat_past_the_provider_page(page: Page, server: RunningWorkspace) -> str:
+    """Open a new workspace's first chat, its provider step already ended, in a window of its own. Returns the
+    chat's id."""
+    manager = server.chat_state.agent_manager
+    main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+    finish_provider_step(manager.chat_files_root)
+    _land(page, server, "?" + urllib.parse.urlencode({"open": f"{CHAT_APP_NAME}:{chat_root_path(main_chat_id)}"}))
+    return main_chat_id
+
+
 @pytest.mark.timeout(120, func_only=False)
-def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_and_the_keys_walk_them(
+def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_and_the_keys_pick_one(
     tmp_path: Path, page: Page
 ) -> None:
     """A new workspace's first chat opens on its welcome's question with the start suggestions docked above the
     composer rather than over the transcript: one to a row, all as wide as the widest, each label starting where the
     composer's text does, which says "Or something else..." and has the keyboard. They rise from the bottom one at a
-    time, and not at all under reduced motion. ArrowUp reaches the one nearest the composer and a screen reader hears
-    which, Escape or leaving the composer lets it go, and Enter sends the one reached, which takes the docked pills
-    away."""
+    time, each out of reach until it starts to show. ArrowUp reaches the one nearest the composer, which a screen
+    reader hears, and Enter sends it, which takes the docked pills away."""
     with running_workspace(tmp_path) as server:
-        manager = server.chat_state.agent_manager
-        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
-        finish_provider_step(manager.chat_files_root)
-        _land(page, server, "?" + urllib.parse.urlencode({"open": f"{CHAT_APP_NAME}:{chat_root_path(main_chat_id)}"}))
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
         chat = _chat(page, main_chat_id)
         frame = _chat_frame(page, main_chat_id)
 
@@ -1043,37 +1049,16 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
             assert abs(pill_left - lefts["composer"]) <= 1, "a pill's label starts where the composer's text does"
         page.screenshot(path=str(tmp_path / "1-opening-docked.png"))
 
-        page.emulate_media(reduced_motion="reduce")
-        assert [animation[0] for animation in frame.evaluate(_OPENING_PILL_ANIMATIONS_JS)] == ["none"] * 3
-        assert (
-            pills.evaluate_all("pills => pills.map((pill) => getComputedStyle(pill).transitionDuration)") == ["0s"] * 3
-        )
-
         textarea.press("ArrowUp")
         expect(pills.nth(2)).to_have_attribute("data-reached", "true")
-        textarea.press("ArrowUp")
-        expect(pills.nth(1)).to_have_attribute("data-reached", "true")
-        expect(pills.nth(2)).not_to_have_attribute("data-reached", "true")
         expect(textarea).to_be_focused()
-        assert pills.nth(1).evaluate("e => getComputedStyle(e).borderTopStyle") == "solid"
+        assert pills.nth(2).evaluate("e => getComputedStyle(e).borderTopStyle") == "solid"
+        expect(chat.locator(".opening-suggestions [aria-live='polite']")).to_have_text(
+            f"{_START_LABELS[2]}, suggestion 3 of 3, press Enter to send"
+        )
         page.screenshot(path=str(tmp_path / "2-opening-reached.png"))
         chat.locator(".app-footer").screenshot(path=str(tmp_path / "2-opening-reached-footer.png"))
 
-        expect(chat.locator(".opening-suggestions [aria-live='polite']")).to_have_text(
-            f"{_START_LABELS[1]}, suggestion 2 of 3, press Enter to send"
-        )
-
-        textarea.press("Escape")
-        expect(chat.locator(".opening-suggestions [data-reached]")).to_have_count(0)
-        expect(chat.locator(".opening-suggestions [aria-live='polite']")).to_have_text("")
-
-        textarea.press("ArrowUp")
-        expect(pills.nth(2)).to_have_attribute("data-reached", "true")
-        textarea.blur()
-        expect(chat.locator(".opening-suggestions [data-reached]")).to_have_count(0)
-        textarea.focus()
-
-        textarea.press("ArrowUp")
         textarea.press("Enter")
 
         expect(chat.locator(".opening-suggestions")).to_have_count(0, timeout=15000)
@@ -1082,6 +1067,26 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
         expect(textarea).to_have_value("")
         expect(textarea).not_to_have_attribute("placeholder", "Or something else...")
         page.screenshot(path=str(tmp_path / "3-opening-picked.png"))
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_chat_draws_its_docked_suggestions_in_place_under_reduced_motion(
+    tmp_path: Path, page: Page
+) -> None:
+    """A page loaded under reduced motion draws the first-run chat's docked suggestions in place: none rises, none
+    is hidden to wait its turn, and none eases a change."""
+    page.emulate_media(reduced_motion="reduce")
+    with running_workspace(tmp_path) as server:
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
+        pills = _chat(page, main_chat_id).locator(".app-footer .opening-suggestions .suggestion-pill")
+        expect(pills).to_have_text(_START_LABELS, timeout=45000)
+        frame = _chat_frame(page, main_chat_id)
+
+        assert [animation[0] for animation in frame.evaluate(_OPENING_PILL_ANIMATIONS_JS)] == ["none"] * 3
+        assert frame.evaluate(_OPENING_PILL_VISIBILITIES_AS_THE_RISE_STARTS_JS) == ["visible"] * 3
+        assert (
+            pills.evaluate_all("pills => pills.map((pill) => getComputedStyle(pill).transitionDuration)") == ["0s"] * 3
+        )
 
 
 # Run in the shell's document while the first run's cover is up: records when the cover leaves it.

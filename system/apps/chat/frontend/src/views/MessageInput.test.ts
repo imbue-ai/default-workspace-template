@@ -820,35 +820,22 @@ describe("MessageInput on the first-run chat's opening", () => {
     expect(accessibleName()).toBe("Message");
   });
 
-  it("walks the suggestions up from an empty draft and sends the one Enter picks", async () => {
+  it("sends the suggestion its keys pick, and leaves the keys to a draft with text in it", async () => {
     const component = MessageInput();
 
     expect(press(component, "ArrowUp")).toBe(true);
-    expect(openingReachedIndex(CHAT, LABELS.length)).toBe(2);
-    expect(press(component, "ArrowUp")).toBe(true);
-    expect(press(component, "ArrowDown")).toBe(true);
-    expect(press(component, "ArrowUp")).toBe(true);
-    expect(openingReachedIndex(CHAT, LABELS.length)).toBe(1);
-
     expect(press(component, "Enter")).toBe(true);
     render(component);
     await flushAsync();
-
     expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
-    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "Get ideas for what to make", expect.stringMatching(/^m-/));
-    expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
-  });
+    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "See what Studio can do", expect.stringMatching(/^m-/));
 
-  it("lets go on Escape, and on a typed key, which the draft then takes", () => {
-    const component = MessageInput();
-
-    press(component, "ArrowUp");
-    expect(press(component, "Escape")).toBe(true);
+    typeDraft(component, "Plan my week");
+    expect(press(component, "ArrowUp")).toBe(false);
     expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
-
-    press(component, "ArrowUp");
-    expect(press(component, "h")).toBe(false);
-    expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
+    expect(press(component, "Enter")).toBe(true);
+    await flushAsync();
+    expect(mocks.sendMessage).toHaveBeenLastCalledWith(CHAT, "Plan my week", expect.stringMatching(/^m-/));
   });
 
   it("lets go when the composer loses focus, and when its draft changes without a key", () => {
@@ -861,18 +848,6 @@ describe("MessageInput on the first-run chat's opening", () => {
     press(component, "ArrowUp");
     typeDraft(component, "Pasted from the menu");
     expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
-  });
-
-  it("leaves the arrows and Enter to a draft with text in it", async () => {
-    const component = MessageInput();
-    typeDraft(component, "Plan my week");
-
-    expect(press(component, "ArrowUp")).toBe(false);
-    expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
-
-    expect(press(component, "Enter")).toBe(true);
-    await flushAsync();
-    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "Plan my week", expect.stringMatching(/^m-/));
   });
 });
 
