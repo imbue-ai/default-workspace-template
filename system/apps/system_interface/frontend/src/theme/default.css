@@ -16,8 +16,8 @@
   /* The app's icon inside an entry: the size it has in a window's title bar, since the entry names the same window
      in the same type. An entry a theme makes shorter than that keeps 3px clear on each side. */
   --desk-taskbar-entry-icon: min(20px, calc(var(--desk-taskbar-entry-size) - 6px));
-  /* The cast an entry's icon makes: a thing you press, raised. A theme hook; a theme may cast its own. */
-  --desk-taskbar-entry-shadow: var(--shadow-raised);
+  /* The cast an entry's icon makes: none, as in a window's title bar. A theme hook; a theme may cast its own. */
+  --desk-taskbar-entry-shadow: none;
   /* The workspace character's body, in the workspace colour, and the ink of the pool it casts (the avatar part). */
   --desk-avatar-color: var(--color-surface-primary-bold);
   --desk-avatar-shadow-color: #20100a;

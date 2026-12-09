@@ -88,7 +88,7 @@ export const TaskbarEntry: m.Component<TaskbarEntryAttrs> = {
             // left here is the fade for a window that is out of sight.
             class:
               "flex size-(--desk-taskbar-entry-icon) shrink-0 items-center " +
-              // The bar's own quieter cast, the same in every state, selected included: the tint
+              // The cast is a theme's to give, the same in every state, selected included: the tint
               // behind the icon is what says selected, and the icon has no reason to sit
               // differently on it.
               "justify-center shadow-(--desk-taskbar-entry-shadow) rounded-squircle [&>svg]:size-full " +
