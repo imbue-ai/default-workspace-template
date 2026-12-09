@@ -1,4 +1,4 @@
-# The inventory and the audit (SKILL.md Steps 4 and 5)
+# The inventory and the audit (SKILL.md Step 5)
 
 What the baseline diff does not list, the scans to run, what to put to the
 user in one message, and the grants to file before dispatch.
