@@ -98,6 +98,7 @@ import { SuggestionLayer } from "./SuggestionLayer";
 import { InterruptedNotice } from "./InterruptedNotice";
 import { renderHandoffTailNode } from "./handoff-node";
 import { SwitchDialog } from "./SwitchDialog";
+import { CloudConnectionsDialog } from "./CloudConnectionsDialog";
 import { hasLandedLiveSwitch, hasOpenHandoffRequest, isTailTurnSettled, liveCompactionOf } from "./turn-grouping";
 import { closeRunningCompactionChips } from "./compaction-chips";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
@@ -1093,6 +1094,9 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 // The switch dialog a provider choice opens (spec 5.1), and why a switch
                 // failed, with a retry on any account (spec 5.10).
                 m(SwitchDialog, { chatId }),
+                // What a permission card's review button asks first, while the account's own
+                // cloud connections are on offer.
+                m(CloudConnectionsDialog, { chatId }),
                 m(HandoffFailedNotice, { chatId }),
                 m(AgentWorkingReport, { chatId }),
                 m(ChatSuggestions, { chatId, isGutterHeld }),

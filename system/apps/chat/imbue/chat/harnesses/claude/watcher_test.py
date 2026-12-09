@@ -130,6 +130,48 @@ def test_get_all_events_returns_parsed_events(tmp_path: Path) -> None:
     assert result[1]["type"] == "assistant_message"
 
 
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\x85"], ids=["line-sep", "paragraph-sep", "next-line"])
+def test_a_record_holding_a_unicode_line_separator_is_read_whole(tmp_path: Path, separator: str) -> None:
+    """Claude Code writes U+2028 and kin unescaped (JSON allows them in strings), so a record whose tool output holds
+    one is still a single line of the file, and its tool result must reach the transcript whole."""
+    tool_use = {
+        "type": "assistant",
+        "uuid": "uuid-call",
+        "timestamp": "2026-12-02T21:32:02Z",
+        "message": {
+            "role": "assistant",
+            "content": [{"type": "tool_use", "id": "toolu_notes", "name": "Bash", "input": {"command": "sed -n 1p"}}],
+        },
+    }
+    tool_result = {
+        "type": "user",
+        "uuid": "uuid-result",
+        "timestamp": "2026-12-02T21:32:08Z",
+        "message": {
+            "role": "user",
+            "content": [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_notes",
+                    "content": f"RELEASE NOTES{separator}Version 2.4",
+                }
+            ],
+        },
+    }
+    agent_state_dir, claude_config_dir, session_file = _setup_empty_agent(tmp_path)
+    session_file.write_text(
+        json.dumps(tool_use) + "\n" + json.dumps(tool_result, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    watcher = _make_watcher(agent_state_dir, claude_config_dir, [])
+
+    events = watcher.get_all_events()
+
+    assert [(event["type"], event.get("tool_call_id")) for event in events] == [
+        ("assistant_message", None),
+        ("tool_result", "toolu_notes"),
+    ]
+
+
 def test_get_all_events_with_tail(tmp_path: Path) -> None:
     events = [
         {
