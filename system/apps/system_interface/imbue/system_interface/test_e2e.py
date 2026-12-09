@@ -41,6 +41,7 @@ from playwright.sync_api import FloatRect
 from playwright.sync_api import Frame
 from playwright.sync_api import Locator
 from playwright.sync_api import Page
+from playwright.sync_api import Position
 from playwright.sync_api import WebSocket
 from playwright.sync_api import WebSocketRoute
 from playwright.sync_api import expect
@@ -1825,7 +1826,7 @@ def test_every_theme_draws_each_window_setting_on_its_own(tmp_path: Path, page: 
         _assert_same_box(_box(window), moved, "after the double clicks")
 
 
-def _bare_bar_offset(page: Page, bar: Locator) -> dict[str, float]:
+def _bare_bar_offset(page: Page, bar: Locator) -> Position:
     """A point on the title bar's own surface, as an offset from the bar's top-left corner."""
     x, y = _bare_bar_point(page, bar)
     box = _box(bar)
