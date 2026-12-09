@@ -21,7 +21,7 @@ from app_manifest.manifest import LaunchPathMethod
 from app_manifest.manifest import MessageHandler
 from app_manifest.manifest import Pin
 from app_manifest.manifest import ThemingMode
-from app_manifest.manifest import WindowChrome
+from app_manifest.manifest import WindowSettings
 from app_manifest.manifest import as_default_shortcut_list
 from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppDescription
@@ -171,9 +171,10 @@ class RegistryRow(FrozenModel):
         default=None,
         description="The app's pinned taskbar entry, when its manifest declares one",
     )
-    window_chrome: WindowChrome = Field(
-        default=WindowChrome.STANDARD,
-        description="How the shell draws the frame around the app's windows; absent reads as the standard title bar",
+    window: WindowSettings = Field(
+        default_factory=WindowSettings,
+        description="How the shell draws the app's windows and what a person may do with them; an absent table, or "
+        "an absent key in it, reads as the standard window's",
     )
     window_closed_path: LaunchPathValue | None = Field(
         default=None,

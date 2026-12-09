@@ -18,13 +18,16 @@ launcher_rank = 16
 seeds_shortcuts = false
 # Part of the workspace itself rather than an app built on it, so the Share tab tucks it under its System group.
 system = true
-# A small panel beside the work rather than a window to work in.
-window_chrome = "minimal"
 
 # One window is what it is for: the launcher's row, and a shortcut the user adds there, focus it.
 [default_shortcut]
 launch = "open"
 mode = "focus"
+
+# A small panel beside the work rather than a window to work in: the compact title bar, and kept at its own size.
+[window]
+title_bar = "compact"
+can_maximize = false
 
 # The desktop's tour opens the checklist as it ends, by this message's type rather than by the app's name.
 [[message_handlers]]

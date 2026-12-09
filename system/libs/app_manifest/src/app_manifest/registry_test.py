@@ -8,7 +8,8 @@ from loguru import logger
 from app_manifest.errors import AppRegistrationError
 from app_manifest.errors import RegistryReadError
 from app_manifest.manifest import ShortcutMode
-from app_manifest.manifest import WindowChrome
+from app_manifest.manifest import TitleBarStyle
+from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
 from app_manifest.primitives import AppUrl
 from app_manifest.registry import read_origin_label
@@ -48,7 +49,7 @@ def test_a_manifest_less_row_reads_with_the_documented_defaults(tmp_path: Path) 
     assert row.launch_paths == ()
     assert row.launcher_rank is None
     assert row.pin is None
-    assert row.window_chrome is WindowChrome.STANDARD
+    assert row.window == WindowSettings()
     assert row.window_closed_path is None
     assert row.suggestion_settings_path is None
     assert row.chat_message_path is None
@@ -75,7 +76,7 @@ def test_a_manifest_row_reads_every_copied_field(tmp_path: Path) -> None:
         'launch_paths = [{id = "new", label = "Files", path = "/", params = ["path"], text_param = "path"}, {id = "recent", label = "Recent", path = "/recent"}, {id = "draft", label = "Draft", path = "/api/intake", method = "POST", params = ["message"], presets = {target = "current_chat"}, draft_param = "message"}, {id = "app-chat", label = "Chat about this app", path = "/api/intake", method = "POST", params = ["app", "app_display_name"], presets = {target = "app_chat"}, app_params = {name = "app", display_name = "app_display_name"}}]\n'
         "launcher_rank = 20\n"
         'pin = {path = "/", style = "avatar", scope = "independent", default_mode = "floating"}\n'
-        'window_chrome = "minimal"\n'
+        'window = {title_bar = "compact", can_maximize = false}\n'
         'window_closed_path = "/api/window-closed"\n'
         'suggestion_settings_path = "/api/settings/suggestions"\n'
         'chat_message_path = "/api/chats/{chat_id}/message"\n'
@@ -95,7 +96,7 @@ def test_a_manifest_row_reads_every_copied_field(tmp_path: Path) -> None:
     assert row.stop_when_no_windows is True
     assert row.uses_microphone is True
     assert row.seeds_shortcuts is False
-    assert row.window_chrome is WindowChrome.MINIMAL
+    assert row.window == WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False)
     assert [(handler.type, handler.path, handler.show, handler.showing) for handler in row.message_handlers] == [
         ("minds:focus-chat", "/api/focus-chat", None, ()),
         ("open:file", None, "{path}?view", ("{path}", "{path}/")),
@@ -283,26 +284,31 @@ def test_register_app_writes_the_manifests_row(tmp_path: Path, registration_regi
     assert [launch_path.id for launch_path in rows[0].launch_paths] == ["new"]
 
 
-def test_register_app_carries_the_manifests_window_chrome_onto_the_row(
+def test_register_app_carries_the_manifests_window_settings_onto_the_row(
     tmp_path: Path, registration_registry: Path
 ) -> None:
-    (tmp_path / "icon.svg").write_text(APP_ICON_MARKUP)
-    minimal_manifest = tmp_path / "app.toml"
-    minimal_manifest.write_text(
-        'name = "panel"\ndisplay_name = "Panel"\nicon = "icon.svg"\nwindow_chrome = "minimal"\n'
-    )
-    standard_directory = tmp_path / "standard"
-    standard_directory.mkdir()
-    (standard_directory / "icon.svg").write_text(APP_ICON_MARKUP)
-    standard_manifest = standard_directory / "app.toml"
-    standard_manifest.write_text('name = "plain"\ndisplay_name = "Plain"\nicon = "icon.svg"\n')
+    manifests = {
+        "panel": '[window]\ntitle_bar = "compact"\ncan_maximize = false\n',
+        "wide": '[window]\ntitle_bar = "compact"\n',
+        "fixed": "[window]\ncan_maximize = false\n",
+        "plain": "",
+    }
+    for port_offset, (name, window_table) in enumerate(manifests.items()):
+        directory = tmp_path / name
+        directory.mkdir()
+        (directory / "icon.svg").write_text(APP_ICON_MARKUP)
+        (directory / "app.toml").write_text(
+            f'name = "{name}"\ndisplay_name = "{name.title()}"\nicon = "icon.svg"\n{window_table}'
+        )
+        register_app(directory / "app.toml", AppUrl(f"http://localhost:{8301 + port_offset}"))
 
-    register_app(minimal_manifest, AppUrl("http://localhost:8301"))
-    register_app(standard_manifest, AppUrl("http://localhost:8302"))
-
-    assert {row.name: row.window_chrome for row in read_registry(registration_registry)} == {
-        "panel": WindowChrome.MINIMAL,
-        "plain": WindowChrome.STANDARD,
+    assert {
+        row.name: (row.window.title_bar, row.window.can_maximize) for row in read_registry(registration_registry)
+    } == {
+        "panel": (TitleBarStyle.COMPACT, False),
+        "wide": (TitleBarStyle.COMPACT, True),
+        "fixed": (TitleBarStyle.STANDARD, False),
+        "plain": (TitleBarStyle.STANDARD, True),
     }
 
 
