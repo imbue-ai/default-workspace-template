@@ -283,10 +283,15 @@ def _probe_agy_efforts(home_dir: Path, slugs: Sequence[str]) -> dict[str, str]:
             }
             for slug, process in process_by_slug.items():
                 stdout, _ = process.wait_and_read()
-                if process.returncode == 0:
-                    output_by_slug[slug] = stdout
-                else:
+                if process.returncode != 0:
                     logger.debug("agy /effort for {} exited {} as {}", slug, process.returncode, home_dir)
+                    continue
+                # Kept even when unreadable, so a parser fixed later can read it without a new fetch.
+                output_by_slug[slug] = stdout
+                if parse_agy_effort_output(stdout) is None:
+                    logger.warning(
+                        "agy /effort for {} printed no effort report as {}: {!r}", slug, home_dir, stdout[:200]
+                    )
     except (ConcurrencyExceptionGroup, ConcurrencyGroupError, OSError) as e:
         logger.warning("Could not probe agy's effort levels as {}: {}", home_dir, e)
     return output_by_slug
