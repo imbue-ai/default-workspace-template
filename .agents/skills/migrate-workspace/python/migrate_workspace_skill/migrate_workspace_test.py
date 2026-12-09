@@ -633,6 +633,7 @@ def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
         ("data/documents/notes.md", "written in the old workspace\n"),
         ("data/documents/README.md", "the same on both sides\n"),
         ("data/memories/MEMORY.md", "the old workspace's memory index\n"),
+        ("data/documents/résumé.md", "the old workspace's resume\n"),
         ("data/.secrets/anthropic.env", "ANTHROPIC_API_KEY=old\n"),
         ("data/.secrets/restic.env", "RESTIC_PASSWORD=old\n"),
     ):
@@ -642,6 +643,7 @@ def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
     for relative, text in (
         ("data/documents/README.md", "the same on both sides\n"),
         ("data/memories/MEMORY.md", "a memory made here\n"),
+        ("data/documents/résumé.md", "a resume written here\n"),
     ):
         (checkout / relative).parent.mkdir(parents=True, exist_ok=True)
         (checkout / relative).write_text(text)
@@ -652,6 +654,9 @@ def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
     worktree = tmp_path / "worktrees" / "migrate-workspace-1cd2"
     worktree.mkdir(parents=True)
     monkeypatch.chdir(worktree)
+    # A container may run with no locale set, where rsync escapes a non-ASCII
+    # file name in what it prints unless told not to.
+    monkeypatch.setenv("LC_ALL", "C")
 
     code = _copy_data(tmp_path, source, checkout)
 
@@ -665,7 +670,10 @@ def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
     )
     assert not (checkout / "data/.secrets/restic.env").exists()
     assert (checkout / "data/memories/MEMORY.md").read_text() == "a memory made here\n"
-    assert json.loads(captured.out)["kept_here"] == ["memories/MEMORY.md"]
+    assert json.loads(captured.out)["kept_here"] == [
+        "documents/résumé.md",
+        "memories/MEMORY.md",
+    ]
     assert not (worktree / "data").exists()
 
 

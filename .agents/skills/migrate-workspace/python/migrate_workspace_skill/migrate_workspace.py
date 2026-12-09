@@ -2026,8 +2026,15 @@ def _cmd_copy_data(args: argparse.Namespace) -> int:
     _run_data_rsync([*shared, "--ignore-existing", *endpoints])
     # A file kept here differs from the source's by more than its timestamp only
     # when its checksum does. The quick check narrows the files to checksum, so
-    # the source is not read end to end.
-    compare = [*shared, "--dry-run", "--existing", "--itemize-changes"]
+    # the source is not read end to end. The names one run prints are the next
+    # one's input, so rsync must print them unescaped in any locale.
+    compare = [
+        *shared,
+        "--dry-run",
+        "--existing",
+        "--itemize-changes",
+        "--8-bit-output",
+    ]
     candidates = _itemized_files_to_transfer(_run_data_rsync([*compare, *endpoints]))
     kept_here = (
         _itemized_files_to_transfer(
