@@ -9,7 +9,16 @@ import { WelcomeCharacter } from "./WelcomeCharacter";
 const WELCOME = ["seed:0", "seed:1", "seed:2"];
 const MIDDLE: WelcomeMove = { spot: { kind: "middle" }, motion: "place", durationMs: 0 };
 
+/** A flight the character was sent on, as the page's animation of it. */
+interface Flight {
+  playState: AnimationPlayState;
+  cancel: ReturnType<typeof vi.fn>;
+}
+
 let animate: ReturnType<typeof vi.fn>;
+let flights: Flight[];
+// The fade the character's hand-over runs: an animation of the element's that is not a flight.
+let fade: { cancel: ReturnType<typeof vi.fn> };
 let scroller: HTMLElement;
 let box: HTMLElement;
 let stage: WelcomeStage;
@@ -64,15 +73,21 @@ beforeEach(() => {
     "matchMedia",
     vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
   );
-  animate = vi.fn();
+  flights = [];
+  animate = vi.fn(() => {
+    const flight: Flight = { playState: "running", cancel: vi.fn() };
+    flights.push(flight);
+    return flight;
+  });
+  fade = { cancel: vi.fn() };
   Object.defineProperty(HTMLElement.prototype, "animate", { value: animate, configurable: true });
-  Object.defineProperty(HTMLElement.prototype, "getAnimations", { value: () => [], configurable: true });
+  Object.defineProperty(HTMLElement.prototype, "getAnimations", { value: () => [fade], configurable: true });
   stage = openingStage(WELCOME);
 });
 
 afterEach(() => {
   m.mount(box, null);
-  scroller.remove();
+  document.body.replaceChildren();
   Reflect.deleteProperty(HTMLElement.prototype, "animate");
   Reflect.deleteProperty(HTMLElement.prototype, "getAnimations");
   vi.unstubAllGlobals();
@@ -151,6 +166,56 @@ describe("the welcome's character", () => {
     m.redraw.sync();
     expect(placeOf(character()).y).toBeCloseTo(90 + 2.4);
     expect(animate).toHaveBeenCalledTimes(1);
+  });
+
+  it("finds its seat inside its own stretch when the document holds another element of the same id", () => {
+    const copy = document.createElement("div");
+    copy.id = WELCOME[1];
+    copy.getBoundingClientRect = () => rect(900);
+    document.body.appendChild(copy);
+    mountWelcome();
+    send({ spot: { kind: "seat", index: 1 }, motion: "place", durationMs: 0 });
+
+    expect(placeOf(character()).y).toBeCloseTo(60 + 2.4);
+  });
+
+  it("sets off from where it is drawn when its face moves mid-flight, and ends only that flight", () => {
+    mountWelcome();
+    send(MIDDLE);
+    send({ spot: { kind: "seat", index: 1 }, motion: "arc", durationMs: 600 });
+    const drawn = vi.spyOn(window, "getComputedStyle").mockReturnValue({
+      transform: "matrix(0.5, 0, 0, 0.5, 130, 75)",
+    } as CSSStyleDeclaration);
+
+    const piece = document.getElementById(WELCOME[1]) as HTMLElement;
+    piece.getBoundingClientRect = () => rect(190);
+    m.redraw.sync();
+    drawn.mockRestore();
+
+    expect(flights).toHaveLength(2);
+    expect(flights[0].cancel).toHaveBeenCalledTimes(1);
+    expect(fade.cancel).not.toHaveBeenCalled();
+    const [keyframes] = animate.mock.calls[1] as [Keyframe[]];
+    expect(keyframes[0].transform).toBe("translate(130px, 75px) scale(0.5)");
+    expect(keyframes[2].transform).toBe(character().style.transform);
+    expect(placeOf(character()).y).toBeCloseTo(90 + 2.4);
+  });
+
+  it("sets off from where it was last sent once its flight is over", () => {
+    mountWelcome();
+    send({ spot: { kind: "seat", index: 0 }, motion: "place", durationMs: 0 });
+    send({ spot: { kind: "seat", index: 1 }, motion: "glide", durationMs: 260 });
+    const landed = character().style.transform;
+    flights[0].playState = "finished";
+    const drawn = vi.spyOn(window, "getComputedStyle").mockReturnValue({
+      transform: "matrix(0.5, 0, 0, 0.5, 130, 75)",
+    } as CSSStyleDeclaration);
+
+    send({ spot: { kind: "seat", index: 2 }, motion: "glide", durationMs: 260 });
+    drawn.mockRestore();
+
+    const [keyframes] = animate.mock.calls[1] as [Keyframe[]];
+    expect(keyframes[0].transform).toBe(landed);
   });
 
   it("fades out as the chat's picture takes over", () => {
