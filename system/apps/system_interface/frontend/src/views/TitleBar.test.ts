@@ -50,6 +50,10 @@ const SHORT_TITLE = "Chat";
 const LONG_TITLE = "Quarterly planning for the team";
 const VERY_LONG_TITLE = "Quarterly planning notes for the whole team, with the budget and the hiring plan";
 
+const COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: true } });
+const NO_MAXIMIZE_APP = appRecord("docs", { window: { title_bar: "standard", can_maximize: false } });
+const NO_MAXIMIZE_COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } });
+
 /** Share offered on a bar of this width, on a desktop client. */
 function shareOn(barWidth: number): TitleBarAttrs["share"] {
   return { barWidth, isTouch: false };
@@ -269,9 +273,6 @@ describe("TitleBar", () => {
 });
 
 describe("TitleBar, compact", () => {
-  const COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: true } });
-  const NO_MAXIMIZE_COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } });
-
   it("draws the icon and the title at the left, then the window controls, and nothing else", () => {
     const bar = render({ app: COMPACT_APP, hasAppChat: true, share: shareOn(600) });
 
@@ -358,9 +359,6 @@ describe("TitleBar, compact", () => {
 });
 
 describe("TitleBar for an app that cannot maximize", () => {
-  const NO_MAXIMIZE_APP = appRecord("docs", { window: { title_bar: "standard", can_maximize: false } });
-  const NO_MAXIMIZE_COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } });
-
   it("keeps the standard bar's window menu, Refresh, title actions and centred title, and draws no maximize", () => {
     const bar = render({ app: NO_MAXIMIZE_APP, hasAppChat: true });
 
@@ -405,7 +403,6 @@ describe("TitleBar for an app that cannot maximize", () => {
   );
 
   it("does nothing on a double click, under either bar; a bar whose app can maximize toggles it", () => {
-    const COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: true } });
     for (const [app, calls] of [
       [NO_MAXIMIZE_APP, 0],
       [NO_MAXIMIZE_COMPACT_APP, 0],
