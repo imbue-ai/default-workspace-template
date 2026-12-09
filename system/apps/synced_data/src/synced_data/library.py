@@ -78,6 +78,26 @@ class SyncRecord(FrozenModel):
     failed_step: str | None = Field(description="The step it failed at, when it failed")
 
 
+class SyncProgress(FrozenModel):
+    """How far the running sync of a source has got, as the sync engine's run log records it."""
+
+    stages_done: int = Field(
+        description="How many of the source's stages this sync has finished"
+    )
+    stages_total: int = Field(
+        description="How many stages of the source this sync runs"
+    )
+    stage: str | None = Field(
+        description="What the stage running now does, in the person's terms"
+    )
+    activity: str | None = Field(
+        description="What that stage says it is working on now, as it reports it"
+    )
+    items_downloaded: int = Field(
+        description="How many records this sync has downloaded or updated so far"
+    )
+
+
 class SourceSummary(FrozenModel):
     """One source of synced data: what it is, how much space it takes, and its sync state."""
 
@@ -114,6 +134,9 @@ class SourceSummary(FrozenModel):
     recent_syncs: list[SyncRecord] = Field(
         description="The source's most recent syncs, newest first"
     )
+    progress: SyncProgress | None = Field(
+        default=None, description="How far the running sync has got, while one runs"
+    )
 
 
 class LibraryResponse(FrozenModel):
@@ -137,6 +160,13 @@ class LibraryResponse(FrozenModel):
     is_any_syncing: bool = Field(description="Whether any sync is running now")
     sizes_measured_at: float | None = Field(
         description="When the sizes were measured (Unix seconds)"
+    )
+    search_index: SourceSummary | None = Field(
+        default=None,
+        description="The shared search index every source feeds, with its size and sync state; it has no syncs of its own",
+    )
+    library_folder: str = Field(
+        description="The folder all synced data sits in (absolute path)"
     )
 
 
@@ -232,6 +262,94 @@ def _read_loop_record(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, 
     return steps, requests
 
 
+# What each kind of stage does, in the person's terms, by the function name the config gives it.
+_STAGE_LABELS: Final[dict[str, str]] = {
+    "ingest": "Downloading",
+    "render_markdown": "Preparing documents",
+    "keyword_index": "Indexing for search",
+    "embed": "Indexing for search",
+    "grid_index": "Updating the index",
+    "qmd_aggregator": "Updating the index",
+}
+_FINISHED_STAGE_STATES: Final[frozenset[str]] = frozenset(
+    {"succeeded", "failed", "skipped", "done"}
+)
+
+
+def _read_running_run(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The stages and counters of the sync running now, from the run log; nothing when no sync runs."""
+    database = root / "system" / "runs" / "runs.sqlite"
+    if not database.is_file():
+        return [], []
+    try:
+        connection = sqlite3.connect(
+            f"file:{database.absolute()}?mode=ro", uri=True, timeout=2.0
+        )
+    except sqlite3.Error:
+        return [], []
+    try:
+        connection.row_factory = sqlite3.Row
+        run = connection.execute(
+            "SELECT run_id FROM runs WHERE finished_at_utc IS NULL AND kind = 'sync' "
+            "ORDER BY started_at_utc DESC LIMIT 1"
+        ).fetchone()
+        if run is None:
+            return [], []
+        stages = [
+            dict(row)
+            for row in connection.execute(
+                "SELECT step, state, started_at_utc, msg FROM step_runs WHERE run_id = ?",
+                (run["run_id"],),
+            )
+        ]
+        counters = [
+            dict(row)
+            for row in connection.execute(
+                "SELECT step, name, labels, value FROM metrics WHERE run_id = ?",
+                (run["run_id"],),
+            )
+        ]
+    except sqlite3.Error:
+        return [], []
+    finally:
+        connection.close()
+    return stages, counters
+
+
+def _progress_of(
+    group_id: str, stages: list[dict[str, Any]], counters: list[dict[str, Any]]
+) -> SyncProgress | None:
+    """How far the running sync of one source has got, or None when it runs none of the source's stages."""
+    own = [stage for stage in stages if _belongs_to(str(stage.get("step")), group_id)]
+    if not own:
+        return None
+    running = sorted(
+        (stage for stage in own if stage.get("state") == "running"),
+        key=lambda stage: str(stage.get("started_at_utc") or ""),
+    )
+    if not running and all(
+        stage.get("state") in _FINISHED_STAGE_STATES for stage in own
+    ):
+        return None
+    current = running[0] if running else None
+    function = str(current["step"]).split("/", 1)[1] if current else ""
+    downloaded = sum(
+        int(counter.get("value") or 0)
+        for counter in counters
+        if _belongs_to(str(counter.get("step")), group_id)
+        and counter.get("name") == "rows_upserted_total"
+    )
+    return SyncProgress(
+        stages_done=sum(
+            1 for stage in own if stage.get("state") in _FINISHED_STAGE_STATES
+        ),
+        stages_total=len(own),
+        stage=_STAGE_LABELS.get(function, "Working") if current else "Waiting to start",
+        activity=(current.get("msg") or None) if current else None,
+        items_downloaded=downloaded,
+    )
+
+
 def _roots_of(request_row: Mapping[str, Any]) -> list[str]:
     try:
         roots = json.loads(request_row.get("roots") or "[]")
@@ -272,6 +390,8 @@ def _summarize_source(
     data_folder: Path | None,
     step_rows: list[dict[str, Any]],
     request_rows: list[dict[str, Any]],
+    run_stages: list[dict[str, Any]],
+    run_counters: list[dict[str, Any]],
 ) -> tuple[SourceSummary, float | None]:
     group_id = str(group["id"])
     steps = [
@@ -288,6 +408,12 @@ def _summarize_source(
     finished_syncs = [sync for sync in syncs if sync.closed_at is not None]
     successful_syncs = [sync for sync in finished_syncs if sync.outcome == "done"]
     is_running = any(step.state == "running" for step in steps)
+    progress = _progress_of(group_id, run_stages, run_counters)
+    if not group.get("type") and steps and all(step.last_success_at for step in steps):
+        # The search index has no syncs of its own: it is up to date as of its stages' last success.
+        successful_at = min(str(step.last_success_at) for step in steps)
+    else:
+        successful_at = None
     is_paused = any(
         step.step == f"{group_id}/ingest" and step.state == "off" for step in steps
     )
@@ -298,23 +424,35 @@ def _summarize_source(
     summary = SourceSummary(
         source_id=group_id,
         name=str(group.get("name") or group_id),
-        kind=str(group.get("type")),
+        kind=str(group.get("type") or "index"),
         bytes_on_disk=bytes_on_disk,
-        is_syncing=bool(open_syncs) or is_running,
+        is_syncing=bool(open_syncs) or is_running or progress is not None,
         sync_started_at=min(sync.opened_at for sync in open_syncs)
         if open_syncs
         else None,
         is_paused=is_paused,
         last_synced_at=max(str(sync.closed_at) for sync in successful_syncs)
         if successful_syncs
-        else None,
+        else successful_at,
         last_sync_outcome=finished_syncs[0].outcome if finished_syncs else None,
         last_sync_ended_at=finished_syncs[0].closed_at if finished_syncs else None,
         config_entry=dict(group),
         steps=steps,
         recent_syncs=syncs[:10],
+        progress=progress,
     )
     return summary, measured_at
+
+
+def _folder_as_shown(root: Path) -> str:
+    """``root`` as an absolute path under the workspace's own spelling (``~/workspace``) when it lies there, which is
+    the spelling Files shows; the resolved path otherwise."""
+    resolved = root.resolve()
+    workspace = Path.home() / "workspace"
+    try:
+        return str(workspace / resolved.relative_to(workspace.resolve()))
+    except ValueError:
+        return str(resolved)
 
 
 def read_library(root: Path = LIBRARY_ROOT) -> LibraryResponse:
@@ -329,6 +467,7 @@ def read_library(root: Path = LIBRARY_ROOT) -> LibraryResponse:
             total_bytes=None,
             is_any_syncing=False,
             sizes_measured_at=None,
+            library_folder=_folder_as_shown(root),
         )
     try:
         config = tomllib.loads(config_path.read_text(encoding="utf-8"))
@@ -342,11 +481,12 @@ def read_library(root: Path = LIBRARY_ROOT) -> LibraryResponse:
     source_groups = [group for group in groups if group.get("type")]
     data_folder = find_data_folder(root, [str(group["id"]) for group in groups])
     step_rows, request_rows = _read_loop_record(root)
+    run_stages, run_counters = _read_running_run(root)
     sources: list[SourceSummary] = []
     measured_times: list[float] = []
     for group in source_groups:
         summary, measured_at = _summarize_source(
-            group, data_folder, step_rows, request_rows
+            group, data_folder, step_rows, request_rows, run_stages, run_counters
         )
         sources.append(summary)
         if measured_at is not None:
@@ -361,6 +501,16 @@ def read_library(root: Path = LIBRARY_ROOT) -> LibraryResponse:
         (group for group in groups if group.get("id") == SEARCH_INDEX_GROUP_ID), {}
     )
     search_index_name = str(search_index_group.get("name") or DEFAULT_SEARCH_INDEX_NAME)
+    search_index: SourceSummary | None = None
+    if search_index_group:
+        search_index, _ = _summarize_source(
+            {**search_index_group, "name": search_index_name},
+            data_folder,
+            step_rows,
+            request_rows,
+            run_stages,
+            run_counters,
+        )
     known_sizes = [
         source.bytes_on_disk for source in sources if source.bytes_on_disk is not None
     ]
@@ -374,6 +524,8 @@ def read_library(root: Path = LIBRARY_ROOT) -> LibraryResponse:
         total_bytes=sum(known_sizes) if known_sizes else None,
         is_any_syncing=any(source.is_syncing for source in sources),
         sizes_measured_at=min(measured_times) if measured_times else None,
+        search_index=search_index,
+        library_folder=_folder_as_shown(root),
     )
 
 

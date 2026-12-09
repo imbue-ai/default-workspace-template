@@ -115,10 +115,16 @@
 
   // ---- state of a source ------------------------------------------------------------------------------------
 
+  function progressLine(progress) {
+    if (!progress) return null;
+    const count = progress.items_downloaded ? `${progress.items_downloaded.toLocaleString()} items so far` : null;
+    return [progress.stage, count].filter(Boolean).join(" \u00b7 ");
+  }
+
   function statusOf(source) {
     if (source.is_syncing || starting.has(source.source_id)) {
       const started = source.sync_started_at ? `started ${when(source.sync_started_at)}` : "starting";
-      return { kind: "syncing", label: "Syncing", detail: started };
+      return { kind: "syncing", label: "Syncing", detail: progressLine(source.progress) || started };
     }
     const lastGood = source.last_synced_at ? `last full sync ${when(source.last_synced_at)}` : "never fully synced";
     if (source.is_paused) return { kind: "paused", label: "Paused", detail: lastGood };
@@ -209,6 +215,34 @@
     );
   }
 
+  function progressDetail(source, status) {
+    const line = h("div", { class: "muted small" }, status.detail || kindLabel(source));
+    const progress = source.progress;
+    if (status.kind !== "syncing") return line;
+    const tip = [status.label];
+    if (source.sync_started_at) tip.push(`Started ${fullDate(source.sync_started_at)}`);
+    if (progress) {
+      tip.push(`${progress.stages_done} of ${progress.stages_total} stages finished`);
+      if (progress.activity) tip.push(progress.activity);
+    }
+    return [withTooltip(h("div", { class: "progress-detail", tabindex: "0" }, line), tip), h("div", { class: "progress-track", "aria-hidden": "true" }, h("div", { class: "progress-run" }))];
+  }
+
+  function searchIndexRow(index) {
+    const status = statusOf(index);
+    if (status.kind === "ok") status.detail = `updated ${when(index.last_synced_at)}`;
+    return h(
+      "article",
+      { class: "storage-row storage-row-index", id: "source-search-index", dataset: { sourceId: index.source_id } },
+      h("span", { class: "swatch swatch-lg", style: "background:var(--c-border-strong)" }),
+      h("div", { class: "storage-row-main" }, h("div", { class: "name" }, index.name), progressDetail(index, status)),
+      h("div", { class: "history history-empty muted small" }, "Updates after each sync"),
+      statusPill(status),
+      h("div", { class: "storage-row-size" }, sizeOrNone(index)),
+      h("span", null),
+    );
+  }
+
   function renderStorage() {
     const total = library.total_bytes || 0;
     const parts = library.sources
@@ -237,7 +271,7 @@
         "article",
         { class: "storage-row", id: `source-${source.source_id}`, dataset: { sourceId: source.source_id } },
         h("span", { class: "swatch swatch-lg", style: `background:${colorOf(source)}` }),
-        h("div", { class: "storage-row-main" }, h("div", { class: "name" }, source.name), h("div", { class: "muted small" }, status.detail || kindLabel(source))),
+        h("div", { class: "storage-row-main" }, h("div", { class: "name" }, source.name), progressDetail(source, status)),
         historyStrip(source),
         statusPill(status),
         h("div", { class: "storage-row-size" }, sizeOrNone(source)),
@@ -258,6 +292,7 @@
         { class: "storage-rows" },
         h("div", { class: "storage-head" }, h("span", null), h("span", null, "Source"), h("span", null, "Recent syncs"), h("span", null, "Status"), h("span", { class: "right" }, "Size"), h("span", null)),
         rows,
+        library.search_index ? searchIndexRow(library.search_index) : null,
       ),
     ];
   }
@@ -282,6 +317,9 @@
     const syncAll = byId("sync-all");
     const hasSources = library.is_set_up && library.sources.length > 0;
     syncAll.hidden = !hasSources;
+    const folder = byId("open-folder");
+    folder.href = `file://${library.library_folder.split("/").map(encodeURIComponent).join("/")}`;
+    folder.hidden = !library.is_set_up;
     const allBusy = hasSources && library.sources.every(isBusy);
     syncAll.disabled = allBusy;
     syncAll.textContent = allBusy ? "Syncing all" : "Sync all";

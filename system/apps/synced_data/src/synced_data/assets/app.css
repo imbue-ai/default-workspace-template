@@ -318,3 +318,59 @@
   background: var(--c-danger-bg, #fdf0ee);
   border-radius: var(--radius-md, 6px);
 }
+
+/* ---- header actions ---- */
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#synced-data .button-link {
+  text-decoration: none;
+  display: inline-block;
+}
+
+#synced-data .button-link[hidden] {
+  display: none;
+}
+
+/* ---- progress while a sync runs ---- */
+
+.progress-detail {
+  outline-offset: 2px;
+}
+
+.progress-track {
+  position: relative;
+  height: 3px;
+  margin-top: 5px;
+  max-width: 180px;
+  border-radius: 2px;
+  background: var(--c-fill-active);
+  overflow: hidden;
+}
+
+.progress-run {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 35%;
+  border-radius: 2px;
+  background: var(--c-accent);
+  animation: progress-run 1.6s ease-in-out infinite;
+}
+
+@keyframes progress-run {
+  from { left: -35%; }
+  to { left: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-run { animation: none; left: 0; width: 100%; opacity: 0.5; }
+}
+
+.storage-row-index .name {
+  color: var(--c-text-secondary);
+}

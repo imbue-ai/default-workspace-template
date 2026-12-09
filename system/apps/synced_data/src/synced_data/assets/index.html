@@ -13,7 +13,10 @@
         <div class="top-title">
           <h1>Synced data</h1>
         </div>
-        <button type="button" id="sync-all" data-variant="primary">Sync all</button>
+        <div class="top-actions">
+          <a id="open-folder" data-part="button" class="button-link" href="#" title="Open the folder your synced data is kept in" hidden>Open folder</a>
+          <button type="button" id="sync-all" data-variant="primary">Sync all</button>
+        </div>
       </header>
       <p id="action-error" class="action-error" role="alert" hidden></p>
       <section id="view" aria-live="polite"></section>
