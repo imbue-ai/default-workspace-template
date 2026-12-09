@@ -1,7 +1,6 @@
 """Claude's account binding: the `CLAUDE_CONFIG_DIR` line of the agent's env file, and the sessions filed under it."""
 
 import json
-import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -12,6 +11,7 @@ from loguru import logger as _loguru_logger
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.harnesses.account_binding import AccountBinding
 from imbue.chat.harnesses.account_binding import DefaultCreateBinding
+from imbue.chat.harnesses.agent_env import rewrite_agent_env_var
 from imbue.chat.harnesses.claude.session_files import claude_session_ids
 from imbue.chat.harnesses.claude.session_files import move_claude_sessions
 from imbue.mngr.utils.file_utils import atomic_write
@@ -25,9 +25,6 @@ _CONFIG_DIR_ENV_VAR: Final = "CLAUDE_CONFIG_DIR"
 CLEANUP_PERIOD_DAYS_KEY: Final = "cleanupPeriodDays"
 # Claude Code rejects 0 and documents a large value such as this one for long retention.
 SESSION_RETENTION_DAYS: Final = 3650
-
-# mngr's per-agent env file, sourced into the agent's tmux session on every start.
-AGENT_ENV_FILENAME: Final = "env"
 
 
 class ClaudeAccountBinding(AccountBinding):
@@ -87,7 +84,7 @@ class ClaudeAccountBinding(AccountBinding):
 
     def rebind_agent(self, account_dir: Path, agent_state_dir: Path) -> None:
         # mngr sources the env file on every start and never rewrites it.
-        _rewrite_env_var(agent_state_dir / AGENT_ENV_FILENAME, _CONFIG_DIR_ENV_VAR, str(account_dir))
+        rewrite_agent_env_var(agent_state_dir, _CONFIG_DIR_ENV_VAR, str(account_dir))
 
     def move_sessions(
         self,
@@ -133,17 +130,3 @@ def _read_settings_object(settings_path: Path) -> dict[str, Any] | None:
         logger.warning("Leaving non-object settings.json at {} alone", settings_path)
         return None
     return settings
-
-
-def _rewrite_env_var(env_path: Path, key: str, value: str) -> None:
-    """Set one ``KEY=VALUE`` line in an env file mngr wrote, keeping every other line as it is."""
-    lines = env_path.read_text().splitlines() if env_path.exists() else []
-    kept = [line for line in lines if not line.startswith(f"{key}=")]
-    # mngr's own quoting rule for the values it writes.
-    is_quoted = any(character in value for character in (" ", '"', "'", "\n"))
-    written = '"' + value.replace('"', '\\"') + '"' if is_quoted else value
-    temp_path = env_path.with_name(f"{env_path.name}.rebind-tmp")
-    temp_path.write_text("\n".join([*kept, f"{key}={written}"]) + "\n")
-    if env_path.exists():
-        temp_path.chmod(env_path.stat().st_mode & 0o777)
-    os.replace(temp_path, env_path)
