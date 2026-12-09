@@ -10,6 +10,6 @@ The first time a new workspace's agent goes to work, the desktop puts the onboar
 
 - The tour's card that snapped the chat to the right half is gone.
 
-- A page can start the tour (`shell:start-tour`) and say how tall its content is (`shell:content-height`). The shell fits a minimal window's height to it, keeping its bottom edge.
+- A page can start the tour (`shell:start-tour`) and say how tall its content is (`shell:content-height`). The shell fits the window's height to it, keeping its bottom edge, when the app's `[window]` table declares `fits_content_height = true`; the inventory's `window` carries the setting.
 
 - `/api/tour` gains `is_checklist_offered`. A record without it reads as offered, so an existing workspace never has the checklist come up by itself.
