@@ -5663,7 +5663,7 @@ class AgentManager:
         return CreatedChat(chat_id=launched_chat_id, name=canonical_name, display_name=display_name)
 
     def _creation_target(
-        self, kind: ChatKind, account_id: str, model_pick: ModelPick | None, is_unattended: bool = False
+        self, kind: ChatKind, account_id: str, model_pick: ModelPick | None, is_unattended: bool
     ) -> tuple[Account | None, HarnessType]:
         """What a create runs on: the account and its harness for an agent chat, no account and the room harness
         for a room. Raises ``AgentCreationError`` (and its account subclasses) for what cannot be resolved, and
