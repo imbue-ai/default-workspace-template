@@ -926,11 +926,9 @@ provider page is up (`isFirstRunProviderPageUp`, `models/Providers.ts`): while t
 and, under a chrome that washes the page's exit, for the cover time the shell keeps the page up
 after it (`FIRST_RUN_EXIT_COVER_MS`; the provider page's frame hears of the wash and leaves it
 in session storage for the chat pages under it). It waits too before the page's accounts have
-said whether the step is owed, so the pills
-rise once the welcome's question is on screen, and while something still introduces the chat
-holds it back (`holdOpening`, `models/FirstRunOpening.ts`): the footer keeps its empty line, the
-keys and the placeholder are the composer's usual ones, and the pills rise once the page is left
-and every hold is let go.
+said whether the step is owed, so the pills rise once the welcome's question is on screen:
+the footer keeps its empty line and the keys and the placeholder are the composer's usual ones
+until then.
 Every later set of the first-run chat, and every set of any other chat, floats as above. Other
 chats keep the floating placement because the design docks only the first conversation's
 opening.

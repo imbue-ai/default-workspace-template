@@ -56,7 +56,7 @@ vi.mock("./MessageInput", () => ({
 
 import type { ChatSettings } from "../models/ChatSettings";
 import { DEFAULT_CHAT_SETTINGS, resetChatSettingsForTests } from "../models/ChatSettings";
-import { holdOpening, pressOpeningKey, resetFirstRunOpeningForTests } from "../models/FirstRunOpening";
+import { pressOpeningKey, resetFirstRunOpeningForTests } from "../models/FirstRunOpening";
 import { chatSnapshotFixture, provisionalChatFixture } from "../models/chatSnapshotFixture";
 import { resetNewChatSuggestionsForTests } from "../models/NewChatSuggestions";
 import type { NewChatAnswer } from "../models/NewChatSuggestions";
@@ -775,24 +775,6 @@ describe("the first-run chat's opening", () => {
     const pills = [...docked()!.querySelectorAll<HTMLElement>(".suggestion-pill")];
     expect(pills.map((pill) => pill.getAttribute("data-reached"))).toEqual([null, "true"]);
     expect(announcement()?.textContent).toBe("Change the plan, suggestion 2 of 2");
-  });
-
-  it("keeps the empty line while something holds it back, and rises in once it is let go", async () => {
-    opening();
-    const release = holdOpening(CHAT);
-    await drawAndSettle();
-
-    expect(docked()).toBeNull();
-    expect(root.querySelector("footer .suggestion-line")?.textContent).toBe("");
-    expect(root.querySelector("main .suggestion-layer")?.childElementCount).toBe(0);
-    expect(mocks.focusComposer).not.toHaveBeenCalled();
-
-    release();
-    draw();
-
-    expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
-    expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(true);
-    expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
   });
 
   it.each([

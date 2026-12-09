@@ -367,7 +367,7 @@ import { handoffStateFixture } from "../models/chatSnapshotFixture";
 import { toggleComposerFragment } from "../models/ComposerDraft";
 import { DICTATION_NOTE, hasDictatedSpeech, withDictationNote } from "../models/dictationNote";
 import { setMentionsForTesting } from "../models/Mentions";
-import { holdOpening, openingReachedIndex, resetFirstRunOpeningForTests } from "../models/FirstRunOpening";
+import { openingReachedIndex, resetFirstRunOpeningForTests } from "../models/FirstRunOpening";
 import { getOutgoingMessages } from "../models/OutgoingMessages";
 import { setSwitchSending } from "../models/PendingLane";
 import {
@@ -798,11 +798,6 @@ describe("MessageInput on the first-run chat's opening", () => {
   it("says the user can answer something else while the opening is offered, and its usual words otherwise", () => {
     expect(placeholder()).toBe("Or something else...");
 
-    const release = holdOpening(CHAT);
-    expect(placeholder()).toBe("Type a message...");
-    release();
-    expect(placeholder()).toBe("Or something else...");
-
     mocks.isFirstRunProviderPageUp = true;
     expect(placeholder()).toBe("Type a message...");
     mocks.isFirstRunProviderPageUp = false;
@@ -872,14 +867,6 @@ describe("MessageInput on the first-run chat's opening", () => {
     expect(press(component, "Enter")).toBe(true);
     await flushAsync();
     expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "Plan my week", expect.stringMatching(/^m-/));
-  });
-
-  it("leaves the keys alone while the opening is held back", () => {
-    const component = MessageInput();
-    holdOpening(CHAT);
-
-    expect(press(component, "ArrowUp")).toBe(false);
-    expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
   });
 });
 

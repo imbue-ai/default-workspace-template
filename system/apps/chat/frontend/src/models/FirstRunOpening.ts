@@ -3,17 +3,13 @@
  * want to start?", docked above the composer (``views/OpeningSuggestions.ts``) rather than floated over the end of
  * the transcript, with the composer keeping the keyboard (``views/first-run-opening.ts``).
  *
- * Whatever still introduces the chat holds the opening back (``holdOpening``): while a hold stands its suggestions
- * are neither drawn nor walked by the keys, and the composer keeps its usual placeholder. They rise in the first time
- * they are drawn on the page, and are drawn in place after that.
+ * They rise in the first time they are drawn on the page, and are drawn in place after that.
  *
  * The keys walk the suggestions while the composer keeps focus (``openingKeyStep``): ArrowUp from an empty draft
  * reaches the one nearest the composer, then climbs; ArrowDown comes back, and past the nearest returns to the text;
  * Enter picks the one reached; Escape lets it go, and so does any other key, which then goes on to the draft, and so
  * does the composer losing focus or its draft changing.
  */
-
-import m from "mithril";
 
 /** A key pressed in the composer, as the opening reads it. */
 export interface OpeningKeyPress {
@@ -34,28 +30,8 @@ export interface OpeningKeyStep {
 // Keys that are only held with another: pressing one changes nothing.
 const MODIFIER_KEYS: ReadonlySet<string> = new Set(["Alt", "AltGraph", "Control", "Meta", "Shift"]);
 
-const holdCounts = new Map<string, number>();
 const reachedIndexes = new Map<string, number>();
 const enteredChatIds = new Set<string>();
-
-/** Hold the chat's opening back until the answer is called; holds stack, and the opening shows once all are let go.
- *  For what introduces the first-run chat before its suggestions may rise. */
-export function holdOpening(chatId: string): () => void {
-  holdCounts.set(chatId, (holdCounts.get(chatId) ?? 0) + 1);
-  let isReleased = false;
-  return () => {
-    if (isReleased) return;
-    isReleased = true;
-    const left = (holdCounts.get(chatId) ?? 1) - 1;
-    if (left === 0) holdCounts.delete(chatId);
-    else holdCounts.set(chatId, left);
-    m.redraw();
-  };
-}
-
-export function isOpeningHeld(chatId: string): boolean {
-  return holdCounts.has(chatId);
-}
 
 /** The place of the suggestion the keys have reached among the chat's ``count``, or null for none. */
 export function openingReachedIndex(chatId: string, count: number): number | null {
@@ -112,7 +88,6 @@ export function pressOpeningKey(
 }
 
 export function resetFirstRunOpeningForTests(): void {
-  holdCounts.clear();
   reachedIndexes.clear();
   enteredChatIds.clear();
 }

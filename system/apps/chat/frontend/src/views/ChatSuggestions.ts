@@ -97,7 +97,7 @@ export function ChatSuggestions(): m.Component<{ chatId: string; isGutterHeld?: 
         const strip = strips[placement];
         if (strip !== null && strip.isDocked) {
           children.push(
-            isOpeningWaiting(chatId)
+            isOpeningWaiting()
               ? m.fragment({ key: `${placement}:empty` }, [emptyNextStepLine()])
               : m(OpeningSuggestions, { key: `${placement}:opening:${strip.setKey}`, chatId, strip }),
           );
