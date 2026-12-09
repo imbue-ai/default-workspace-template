@@ -1,1 +1,0 @@
-The root suite fails on an app the workspace built that has no record under `system/config/apps/` (`test_every_app_the_workspace_built_has_a_record`): one with a manifest or a Python project, or that a supervisord program runs from. It names each such app's directory, so an update cannot land one unconverted.
