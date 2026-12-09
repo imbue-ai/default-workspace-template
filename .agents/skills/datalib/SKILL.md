@@ -30,7 +30,9 @@ those.
   Imbue Studio app. When a probe or a sync reports missing credentials or "not
   permitted", read `references/sources.md` ("Authorizing a source").
 - **Never commit the store.** Everything under `data/` is gitignored; don't
-  force it into git or copy it anywhere tracked.
+  force it into git or copy it anywhere tracked. It rides the workspace backup
+  instead: if it bloats the snapshots, read `references/datalib-app.md` ("The
+  store and the workspace backup").
 - **Read datalib's help a part at a time.** What differs by source is in parts
   of its help page, printed alone by `datalib-step help <type> <part>`: print
   the part a step names, not `datalib-step help`, `help agent`, `help
@@ -52,8 +54,9 @@ those.
 ## When datalib fits
 
 Reach for datalib by default when the work reads the user's data from a source
-it supports (the full list is in `datalib-step help`) and gains from any of
-these:
+it supports and gains from any of these (for a source other than Slack,
+Linear, GitHub, Notion or email, read `references/sources.md` first: it says
+which work through this workspace's gateway):
 
 - **A persistent local copy, kept current incrementally.** The data is wanted
   again later, refreshed on a schedule or on demand, or is too large to
@@ -87,9 +90,7 @@ skill) the right one, when:
 - the app writes to the service (sends a message, files a label): datalib only
   reads. An app often uses both: history from the copy, the newest items and
   every write through the API;
-- the source is not one datalib supports. Which sources work through this
-  workspace's gateway, including the Cloudflare-walled `claude` and `chatgpt`,
-  is in `references/sources.md`.
+- the source is not one datalib supports.
 
 When you do use it, tell the user in plain terms what the copy holds and how
 it is kept current ("I'll keep a copy of your Slack here and bring it up to
@@ -120,6 +121,8 @@ mkdir -p "$DATA_ROOT"
 ```
 
 ## Copying a source
+
+Below is everything copying a supported source takes.
 
 1. **Check what is already there, then read how the source is set up and what
    it leaves out.** If `$DATALIB_CONFIG` already has a `[[groups]]` entry with
@@ -194,9 +197,11 @@ mkdir -p "$DATA_ROOT"
    - the source's own check: `datalib-step help <type> check` prints it.
 
    A request that ended `failed`, or a check that is not empty, means sync
-   again. A failed sync keeps what it fetched, and the next one carries on. A
-   sync of `claude` or `chatgpt` that returns Cloudflare challenge pages is in
-   `references/sources.md`.
+   again; a failed sync keeps what it fetched, and the next one carries on. The
+   one exception is a render step of a source the user added in the Datalib
+   app's wizard: it fails here as "When datalib fits" says, and the download
+   beside it runs. A sync of `claude` or `chatgpt` that returns Cloudflare
+   challenge pages is in `references/sources.md`.
 
 5. **Say what the copy covers** in your first answer from it, from the
    source's limitations, or ask before the first sync when that would change
@@ -233,18 +238,11 @@ datalib-doltlite -readonly -json "$S" \
   a source added with `--ingest-only` has none, so it finds nothing of it.
   Read the raw store instead.
 
-To say what a refresh changed since an earlier answer, read
-`references/comparing-syncs.md` before you query: keep the hash the earlier
-answer was built from, and never dump the store to compare it.
+Keep the newest commit's hash next to an answer the user may ask you to bring
+up to date (`datalib-doltlite -readonly "$S" "SELECT dolt_hashof('main')"`). To
+say what a refresh changed since, read `references/comparing-syncs.md`; never
+dump the store to compare it.
 
 ## datalib's own docs
 
-When the above is not enough, they print from the installed binary:
-`datalib-step help` (the index), `help agent` (the agent guide: the HTTP API,
-logs, troubleshooting), `help raw-stores` (every source's tables, the blob
-store, Python), `help <type>` (one source's whole page, of which `help <type>
-<part>` prints one part). The install script also saved the agent guide as
-`/home/user/.local/share/datalib/<version>/docs/agent_user.md`, with
-`user/getting_your_data.md` and `user/config_examples/all_sources.toml` beside
-it, where `<version>` is the pin the shell setup names; the guide's other
-links resolve against `https://github.com/imbue-ai/datalib/blob/<version>/docs/`.
+When the above is not enough, read `references/datalib-docs.md`.

@@ -5,7 +5,9 @@ as it was. To say what a refresh changed, keep the hash the earlier answer was
 built from, next to that answer, and compare it with the newest. Don't dump
 the store to compare it.
 
-`$S` is the source's raw store, `$DATA_ROOT/<source id>/ingest/entities.doltlite_db`.
+`$S` is the source's raw store, `$DATA_ROOT/<source id>/ingest/entities.doltlite_db`,
+with `$DATA_ROOT` and the PATH from SKILL.md's shell setup. Pass `-readonly`
+always, as when reading the copy.
 
 ```bash
 datalib-doltlite -readonly "$S" "SELECT dolt_hashof('main')"   # the newest commit

@@ -44,10 +44,12 @@ since (`datalib-step help chatgpt`).
 
 The web-API sources (Slack, Linear, GitHub, Notion, ...) need the user's
 credentials, which flow through the same `latchkey` gateway used elsewhere.
-When the probe or a sync reports missing credentials or "request not permitted
+When `datalib-step probe` or a sync reports missing credentials or "request not permitted
 by the user", request access the way the `connect-external-service` skill
 describes: POST a `predefined` permission request for that service's scope
 (`slack-api`, `linear-api`, `github-api`, `notion-api`, ...), wait for the
-user's approval, then re-run the probe or the sync. If datalib's own error hint
+user's approval, then re-run the probe or the sync. For `claude` or
+`chatgpt`, set `"proxy": true` on that request ("Cloudflare-walled sources"
+above). If datalib's own error hint
 says to run `latchkey auth set`, ignore it: the gateway refuses that command
 here, and the permission request is what works.

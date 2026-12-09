@@ -1,5 +1,7 @@
 # The Datalib app, its API, and the backup
 
+`$DATA_ROOT` is the data root SKILL.md's shell setup sets.
+
 ## Contents
 
 - The app
@@ -34,7 +36,7 @@ curl -sS -H "Authorization: Bearer $(cat "$DATA_ROOT/system/api-token")" \
   http://127.0.0.1:8731/api/health
 ```
 
-Its endpoints are in datalib's agent guide (`datalib-step help agent`).
+Its endpoints are in datalib's agent guide (`references/datalib-docs.md` says where it is).
 
 ## The store and the workspace backup
 
