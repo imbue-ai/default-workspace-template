@@ -99,7 +99,7 @@ def _installed_app_packages(repo_root: Path) -> frozenset[str]:
 _UNNAMED_BUILT_IN_APPS = (*_MANIFEST_ONLY_BUILT_IN_APPS, "datalib")
 
 
-_PROGRAM_APP_DIRECTORY_PATTERN = re.compile(r"system/apps/([A-Za-z0-9_.-]+)/")
+_PROGRAM_APP_DIRECTORY_PATTERN = re.compile(r"system/apps/([A-Za-z0-9_.-]+)")
 
 
 def _apps_without_a_record(repo_root: Path) -> list[str]:
@@ -431,7 +431,7 @@ def test_an_app_with_a_manifest_a_project_or_a_program_and_no_record_is_found(
     dropins = tmp_path / "system" / "supervisord.conf.d"
     dropins.mkdir(parents=True)
     (dropins / "board.conf").write_text(
-        "[program:board]\ncommand=node system/apps/board/server.js\n"
+        '[program:board]\ncommand=bash -c "cd system/apps/board && exec node server.js"\n'
     )
     leftover = tmp_path / "system" / "apps" / "browser" / "src"
     leftover.mkdir(parents=True)
