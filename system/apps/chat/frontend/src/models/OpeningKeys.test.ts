@@ -55,8 +55,13 @@ describe("the keys that walk the opening", () => {
     });
   });
 
-  it("change nothing on a modifier pressed alone", () => {
-    expect(openingKeyStep({ key: "Shift", isPlain: false, isDraftEmpty: true }, 1, 3)).toEqual({
+  it.each([
+    ["Shift", false],
+    ["CapsLock", true],
+    ["NumLock", true],
+    ["Fn", true],
+  ])("change nothing on %s pressed alone", (key, isPlain) => {
+    expect(openingKeyStep({ key, isPlain, isDraftEmpty: true }, 1, 3)).toEqual({
       reached: 1,
       picked: null,
       isConsumed: false,

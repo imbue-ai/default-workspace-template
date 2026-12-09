@@ -19,8 +19,23 @@ export interface OpeningKeyStep {
   isConsumed: boolean;
 }
 
-// Keys that are only held with another: pressing one changes nothing.
-const MODIFIER_KEYS: ReadonlySet<string> = new Set(["Alt", "AltGraph", "Control", "Meta", "Shift"]);
+// Keys that are only held with another, or that switch a lock: pressing one changes nothing.
+const MODIFIER_KEYS: ReadonlySet<string> = new Set([
+  "Alt",
+  "AltGraph",
+  "CapsLock",
+  "Control",
+  "Fn",
+  "FnLock",
+  "Hyper",
+  "Meta",
+  "NumLock",
+  "ScrollLock",
+  "Shift",
+  "Super",
+  "Symbol",
+  "SymbolLock",
+]);
 
 const reachedIndexes = new Map<string, number>();
 
@@ -43,8 +58,8 @@ export function releaseOpeningKeys(chatId: string): void {
  * - ArrowDown comes back down and, past the nearest, returns to the text.
  * - Enter picks the reached one: plain Enter whatever the send chord is set to, as it presses a focused button.
  * - Escape lets the reached one go.
- * - Any other key lets it go and goes on to the draft, as does a key pressed with a modifier. A modifier pressed
- *   alone changes nothing.
+ * - Any other key lets it go and goes on to the draft, as does a key pressed with a modifier. A modifier or a lock
+ *   key pressed alone changes nothing.
  *
  * With none reached, every key but ArrowUp from an empty draft is the composer's.
  */
