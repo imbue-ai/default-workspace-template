@@ -223,9 +223,12 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
   // the harness is not dynamic). Codex has no static catalog, so these ARE the picker's model rows.
   let dynamicOptions: CatalogModelOption[] | null = null;
   // The models a not-yet-launched chat's account offers, for a DYNAMIC harness: it has no catalog, so
-  // the pre-launch Model submenu asks the account, as the switch dialog does. `options` is null while
-  // the fetch is out.
+  // the pre-launch Model submenu asks the account, as the switch dialog does. `options` is null until
+  // the account's first answer; a later fetch keeps the last answer on screen while it is out.
   let launchOptions: { accountId: string; options: CatalogModelOption[] | null } | null = null;
+  // Whether this open of the menu has already asked for `launchOptions`, so a pointer crossing the
+  // Model row does not ask again; reset with the menu, like `offeredFetchedForOpen`.
+  let launchFetchedForOpen = false;
   // Whether this open of the menu has already fetched its offerable models: with hover-opened
   // submenus a pointer crossing the Model row would otherwise re-run a `pi --list-models` that
   // takes up to 15s. Fresh per open is what matters -- a /login between two opens still shows
@@ -278,6 +281,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       track.showSubmenu(null);
       modelQuery = "";
       offeredFetchedForOpen = false;
+      launchFetchedForOpen = false;
       // Warm the model list on the MENU's open rather than the submenu's: the fetch is the slow
       // part, and by the time a pointer has crossed the menu it is usually already back.
       if (viewedPickerIsFetched) warmOfferedModels(viewedChatId);
@@ -340,17 +344,23 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
     }
   }
 
-  /** Fetch the models ``accountId`` offers, for a chat that has not launched on it yet; once per account. */
+  /** Fetch the models ``accountId`` offers, for a chat that has not launched on it yet; once per open.
+   *
+   *  Asked again on every open, because the account's first answer can be empty (agy's first listing
+   *  is waited on only so long) and a later one fuller. A failed fetch keeps the last answer. */
   function warmLaunchOptions(accountId: string): void {
-    if (launchOptions?.accountId === accountId) return;
-    launchOptions = { accountId, options: null };
+    if (launchFetchedForOpen && launchOptions?.accountId === accountId) return;
+    launchFetchedForOpen = true;
+    if (launchOptions?.accountId !== accountId) launchOptions = { accountId, options: null };
     fetchAccountModelOptions(accountId)
       .then((options) => {
         if (launchOptions?.accountId === accountId) launchOptions = { accountId, options };
       })
       .catch((error: unknown) => {
         console.warn(`Failed to load the models of account ${accountId}`, error);
-        if (launchOptions?.accountId === accountId) launchOptions = { accountId, options: [] };
+        if (launchOptions?.accountId === accountId && launchOptions.options === null) {
+          launchOptions = { accountId, options: [] };
+        }
       })
       .finally(() => m.redraw());
   }

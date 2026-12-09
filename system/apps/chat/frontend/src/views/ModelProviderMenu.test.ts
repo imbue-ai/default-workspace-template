@@ -253,6 +253,14 @@ const LOW_MEDIUM_HIGH = [
   { level: "medium", in_picker: true },
   { level: "high", in_picker: true },
 ];
+// A model of a harness with no catalog, which only an account's own answer names.
+const NEON = {
+  ...OPUS,
+  id: "gemini-4-neon",
+  label: "Gemini 4 Neon",
+  efforts: LOW_MEDIUM_HIGH,
+  default_effort: "high",
+};
 const ACCOUNT = {
   id: "acct-1",
   lane: "anthropic",
@@ -355,14 +363,7 @@ describe("the combo card", () => {
     agentState.agent = null;
     agentState.provisional = { account_id: "", phase: "creating", model_pick: null };
     catalogState.catalog = catalogOf({ picker_mode: "dynamic", options: [] });
-    const neon = {
-      ...OPUS,
-      id: "gemini-4-neon",
-      label: "Gemini 4 Neon",
-      efforts: LOW_MEDIUM_HIGH,
-      default_effort: "high",
-    };
-    const request = vi.spyOn(m, "request").mockResolvedValue({ models: null, options: [neon] });
+    const request = vi.spyOn(m, "request").mockResolvedValue({ models: null, options: [NEON] });
     launchChoices.length = 0;
     render();
 
@@ -382,6 +383,33 @@ describe("the combo card", () => {
       }),
     );
     expect(launchChoices).toEqual([["a1", "acct-1", { model_id: "gemini-4-neon", effort: "high", fast: false }]]);
+  });
+
+  it("asks the account again on the next open when its first answer did not come", async () => {
+    agentState.agent = null;
+    agentState.provisional = { account_id: "", phase: "creating", model_pick: null };
+    catalogState.catalog = catalogOf({ picker_mode: "dynamic", options: [] });
+    vi.spyOn(m, "request")
+      .mockRejectedValueOnce(new Error("agy is still listing"))
+      .mockResolvedValue({ models: null, options: [NEON] });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    render();
+
+    click(".model-selector-trigger");
+    click('[data-menu-row="model"]');
+    await vi.waitFor(() => {
+      render();
+      expect(screenText()).not.toContain("Loading models...");
+    });
+    expect(screenText()).not.toContain("Gemini 4 Neon");
+
+    click(".model-selector-trigger");
+    click(".model-selector-trigger");
+    click('[data-menu-row="model"]');
+    await vi.waitFor(() => {
+      render();
+      expect(screenText()).toContain("Gemini 4 Neon");
+    });
   });
 
   it("keeps the plain chip for a chat whose create failed", () => {
