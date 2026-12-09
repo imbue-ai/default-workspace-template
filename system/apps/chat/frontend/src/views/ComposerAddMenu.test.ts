@@ -90,7 +90,7 @@ describe("the composer's + menu", () => {
     expect(shownRows()).toEqual([]);
   });
 
-  it("leaves Connect your data out where no agent answers", () => {
+  it("leaves Connect your data out when it is given no request to send", () => {
     mountMenu({ onConnectData: null });
     plus().click();
     m.redraw.sync();

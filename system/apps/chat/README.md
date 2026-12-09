@@ -623,9 +623,10 @@ The composer's "+" (`views/ComposerAddMenu.ts`) opens a small menu above it.
 "Connect your data" sends the chat's agent "Can you help me connect my data?"
 (`CONNECT_DATA_REQUEST_TEXT` in `system/libs/workspace_ui/src/onboarding_pointers.ts`),
 as a picked suggestion is sent (`submitSuggestion`): with a draft in the composer,
-the draft goes too, on the line above. It is left out of a room, where no agent
-answers. "Attach files" opens the file picker; a paste or a drop of files on
-the chat attaches them without it.
+the draft goes too, on the line above, and so do attached files. It is left out of
+a room, where a message reaches an agent only when it tags one. "Attach files"
+opens the file picker; a paste or a drop of files on the chat attaches them
+without it.
 
 The create route is likewise how a chat is made from outside the chat page:
 `message_chat.py --create` posts to `/api/chats/create` (the Imbue Studio app's assist

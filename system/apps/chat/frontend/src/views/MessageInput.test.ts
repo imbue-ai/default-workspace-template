@@ -2663,7 +2663,7 @@ describe("the + menu's Connect your data", () => {
     expect(CONNECT_DATA_REQUEST_TEXT).toBe("Can you help me connect my data?");
   });
 
-  it("is left out of a room, where no agent answers", () => {
+  it("is left out of a room, where the untagged request would reach no agent", () => {
     mocks.isRoom = true;
 
     expect(composerAddMenuAttrs(render(MessageInput()))?.onConnectData).toBeNull();

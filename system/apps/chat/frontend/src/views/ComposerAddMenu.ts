@@ -1,7 +1,7 @@
 /**
  * The composer's "+": a small menu above it of what the user can bring into the chat. "Connect your data" asks the
- * chat's agent for help connecting the user's data, and is left out of a room, where no agent answers. "Attach files"
- * opens the file picker.
+ * chat's agent for help connecting the user's data, and is left out of a room, where a message reaches an agent only
+ * when it tags one. "Attach files" opens the file picker.
  *
  * The shared menu opens and closes the card. What a keyboard needs is added here, since the card is portalled to
  * <body> and so is out of the tab order: Enter or Space on the "+" opens it with focus on its first row, the arrow
@@ -59,8 +59,8 @@ export interface ComposerAddMenuAttrs {
   isDisabled: boolean;
   /** Where the "+" sits in the composer's row. */
   extra: string;
-  /** Sends the agent a request for help connecting the user's data; null where no agent answers, which leaves the
-   *  row out. */
+  /** Sends the agent a request for help connecting the user's data; null in a room, where the request would reach
+   *  no agent, which leaves the row out. */
   onConnectData: (() => void) | null;
   onAttachFiles: () => void;
 }
