@@ -23,9 +23,7 @@ const ROW_SELECTOR = `.${MENU_CLASS} [role="menuitem"]`;
 
 /** The card hangs from the composer's box rather than from the "+", which moves down a row once the message runs
  *  to several lines or carries attachments: anchored to the "+", the card would cover them. Lined up with the box's
- *  left edge, the rows' icons sit under the "+" glyph: a row's 16px icon box centres 21px in from the card's edge
- *  (the 1px border, the row's 4px inset and 8px padding, half the box), and the glyph 21px in from the box's (its
- *  1px border and 6px padding, half the 28px button). */
+ *  left edge, the rows' icons sit under the "+" glyph. */
 const COMPOSER_BOX_SELECTOR = ".message-input-box";
 
 function menuAnchorOf(button: HTMLElement): HTMLElement {

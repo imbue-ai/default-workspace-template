@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The composer's "+": its menu offers Connect your data wherever an agent answers, and Attach files always, each
- * doing its own thing, and a keyboard can open it, move through it and leave it.
+ * The composer's "+": its menu offers Connect your data when it is given a request to send, and Attach files always,
+ * each doing its own thing, and a keyboard can open it, move through it and leave it.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
