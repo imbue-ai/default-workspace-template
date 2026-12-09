@@ -33,8 +33,6 @@ export interface SegmentedControlAttrs<V extends string> {
   onSelect: (value: V) => void;
   /** As wide as its container, the segments sharing the width equally. */
   stretch?: boolean;
-  /** `lg` is 36px segments, for a touch layout. Default `md`, 24px. */
-  size?: "md" | "lg";
   /** Classes for the well (where it sits in its row: `ml-auto`). */
   extra?: string;
   /** Classes for every segment (a fixed width: `w-10`). */
@@ -55,11 +53,11 @@ const IDLE_CLASS =
 
 export function SegmentedControl<V extends string>(): m.Component<SegmentedControlAttrs<V>> {
   return {
-    view({ attrs: { label, segments, value, onSelect, stretch, size, extra, segmentExtra } }) {
+    view({ attrs: { label, segments, value, onSelect, stretch, extra, segmentExtra } }) {
       const wellParts = [WELL_CLASS];
       if (stretch === true) wellParts.push("w-full");
       if (extra !== undefined && extra !== "") wellParts.push(extra);
-      const shape = [SEGMENT_CLASS, size === "lg" ? "h-control-md" : "h-6"];
+      const shape = [SEGMENT_CLASS, "h-6"];
       if (stretch === true) shape.push("flex-1");
       if (segmentExtra !== undefined && segmentExtra !== "") shape.push(segmentExtra);
       const segmentShape = shape.join(" ");

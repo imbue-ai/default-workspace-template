@@ -292,7 +292,7 @@ function tilesAndRows(): m.Children {
         ],
       ),
     ]),
-    m("div", { class: "flex w-56 flex-col gap-1 border-r border-border-subtle bg-surface p-2" }, [
+    m("div", { class: "flex w-56 flex-col gap-1 border-r border-border bg-surface p-2" }, [
       m(
         "div",
         {

@@ -139,7 +139,7 @@ export class ComponentDemos {
         kind: "header",
         key: "subject",
         render: () =>
-          m("div", { class: "flex items-center gap-2.5 px-3 py-2" }, [
+          m("div", { class: "flex items-center gap-2.5" }, [
             m(
               "span",
               {
@@ -155,7 +155,6 @@ export class ComponentDemos {
             ]),
           ]),
       },
-      { kind: "divider" },
       { kind: "action", key: "rename", label: "Rename", icon: "edit", onSelect: pick("Rename") },
       { kind: "action", key: "duplicate", label: "Duplicate", icon: "copy", onSelect: pick("Duplicate") },
       {
@@ -614,7 +613,6 @@ function pickersSection(demos: ComponentDemos): CatalogSection {
             value: demos.effort,
             onSelect: (value) => (demos.effort = value),
             stretch: true,
-            size: "lg",
             segments: [
               { value: "low", label: "Low" },
               { value: "medium", label: "Medium" },
@@ -1078,7 +1076,7 @@ function surfacesSection(): CatalogSection {
       m("div", { class: "flex h-64 overflow-hidden rounded-xl border border-border" }, [
         m(
           "div",
-          { id: "surface-sidebar", class: "flex w-52 flex-col gap-0.5 border-r border-border-subtle bg-surface p-2" },
+          { id: "surface-sidebar", class: "flex w-52 flex-col gap-0.5 border-r border-border bg-surface p-2" },
           [
             m(
               "div",
@@ -1322,7 +1320,7 @@ function structureSection(demos: ComponentDemos): CatalogSection {
             "div",
             {
               id: "demo-resize-pane",
-              class: "relative shrink-0 border-r border-border-subtle bg-surface p-2 type-caption text-content-subtle",
+              class: "relative shrink-0 border-r border-border bg-surface p-2 type-caption text-content-subtle",
               style: { width: `${demos.paneWidth}px` },
             },
             [

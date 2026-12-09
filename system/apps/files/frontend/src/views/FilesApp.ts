@@ -234,7 +234,7 @@ function Sidebar(): m.Component<{ app: FilesController; floating: boolean }> {
           class: `flex shrink-0 flex-col ${
             floating
               ? "fixed inset-y-0 left-0 z-overlay max-w-[85vw] bg-surface-overlay shadow-overlay"
-              : "relative border-r border-border-subtle bg-surface"
+              : "relative border-r border-border bg-surface"
           }`,
           style: `width:${model.preferences.sidebarWidth}px`,
         },
