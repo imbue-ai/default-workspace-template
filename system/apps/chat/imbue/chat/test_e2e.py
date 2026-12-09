@@ -1264,7 +1264,7 @@ def test_a_stretch_of_the_agents_output_is_prose_bubbles_and_work_on_one_line(tm
             ("the background task's tick", chat.locator(".message-notice [data-rail-node]").first),
             ("the step's bullet", chat.locator(".pv-tl-bullet [data-rail-node]").first),
         )
-        line_x = text_edge + 6.5
+        line_x = text_edge + 8
         for name, locator in marks:
             box = _box(locator)
             assert abs((box["left"] + box["right"]) / 2 - line_x) <= 1, f"{name} is not on the line"

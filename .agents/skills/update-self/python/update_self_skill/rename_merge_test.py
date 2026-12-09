@@ -18,6 +18,18 @@ def _git(repo: Path, *args: str, is_failure_expected: bool = False) -> str:
     return result.stdout
 
 
+def _merge(repo: Path, branch: str) -> None:
+    """Start a merge that is expected to stop on a conflict."""
+    result = subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "merge", "--no-commit", "--no-ff", branch],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, f"git merge did not stop on a conflict: {result.stdout}{result.stderr}"
+
+
 def _commit(repo: Path, path: str, text: str, message: str) -> None:
     (repo / path).parent.mkdir(parents=True, exist_ok=True)
     (repo / path).write_text(text, encoding="utf-8")
@@ -40,7 +52,7 @@ def test_an_edit_on_a_renamed_line_merges_clean_once_both_sides_are_renamed(tmp_
     )
     _git(repo, "checkout", "-q", "main")
     _commit(repo, "app/view.ts", 'const a = "text-primary p-3";\nconst keep = 1;\nconst b = "bg-surface";\n', "workspace edit")
-    _git(repo, "merge", "--no-commit", "--no-ff", "release", is_failure_expected=True)
+    _merge(repo, "release")
     assert _git(repo, "diff", "--name-only", "--diff-filter=U").split() == ["app/view.ts"]
 
     subprocess.run([sys.executable, str(_SCRIPT), "--target", "release"], cwd=repo, check=True)
@@ -64,7 +76,7 @@ def test_a_workspace_already_on_the_renamed_tokens_is_left_alone(tmp_path: Path)
     _commit(repo, "app/view.ts", 'const a = "bg-surface p-2 gap-1";\n', "release")
     _git(repo, "checkout", "-q", "main")
     _commit(repo, "app/view.ts", 'const a = "bg-surface p-3";\n', "workspace edit")
-    _git(repo, "merge", "--no-commit", "--no-ff", "release", is_failure_expected=True)
+    _merge(repo, "release")
     conflicted = (repo / "app/view.ts").read_text(encoding="utf-8")
     assert "<<<<<<<" in conflicted
 

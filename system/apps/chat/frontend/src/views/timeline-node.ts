@@ -60,7 +60,7 @@ export function renderTimelineBullet(icon: m.Children): m.Vnode {
 /** A run of timeline nodes: in from the column so the bullets' centres sit on the stretch's line, with the 8px
  *  beyond the stretch's spacing that sets the run 20px from its neighbours, as its nodes are from each other
  *  (`TIMELINE_NODE_SPACING_CLASS`). */
-export const TIMELINE_STEPS_CLASS = "my-2 pl-[14.5px]";
+export const TIMELINE_STEPS_CLASS = "my-2 pl-4";
 
 /** The space under every node of a run but the last. */
 export const TIMELINE_NODE_SPACING_CLASS = "pb-5";

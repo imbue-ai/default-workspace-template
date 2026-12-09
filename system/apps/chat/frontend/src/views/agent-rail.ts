@@ -26,7 +26,7 @@ const RAIL_NODE_KINDS: ReadonlySet<string> = new Set<RailNodeKind>(["box", "chip
 const RAIL_AIR_PX: Readonly<Record<RailNodeKind, number>> = { box: 0, chips: 2, step: 5.5, point: 4 };
 
 /** Where the line runs in a stretch with only boxes to place it by: a bubble's padding plus half an icon's width. */
-const BOX_LINE_OFFSET_PX = 22.5;
+const BOX_LINE_OFFSET_PX = 24;
 
 /** How far off the line a mark's centre may sit and still be on it. A mark further off is nested deeper (a chip in a
  *  step's unfurled work) and the line passes it by. */
