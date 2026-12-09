@@ -74,6 +74,12 @@ function backdropMenuRow(key: string): HTMLElement | null {
   return document.querySelector(`.backdrop-menu [data-menu-row="${key}"]`);
 }
 
+function menuRowKeys(): string[] {
+  return Array.from(document.body.querySelectorAll('[data-menu-part="menu"] [data-menu-row]')).map(
+    (row) => row.getAttribute("data-menu-row") ?? "",
+  );
+}
+
 /** A fresh fake shell whose home desktop holds win-1 (pulled out when ``isDetached``) and any ``laterWindowIds``
  *  stacked in front of it, a store started over it (opened to show ``soloWindowId`` alone when given), and the
  *  App mounted over the store. */
@@ -665,12 +671,6 @@ describe("the window menu's Theming submenu", () => {
 });
 
 describe("a window whose app cannot maximize", () => {
-  function menuRowKeys(): string[] {
-    return Array.from(document.body.querySelectorAll('[data-menu-part="menu"] [data-menu-row]')).map(
-      (row) => row.getAttribute("data-menu-row") ?? "",
-    );
-  }
-
   function entryMenuRowKeys(): string[] {
     const entry = document.querySelector('[data-taskbar-entry="win-1"]') as HTMLElement;
     entry.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
@@ -850,12 +850,6 @@ describe("sharing a window's app", () => {
 });
 
 describe("the element menu", () => {
-  function menuRowKeys(): string[] {
-    return Array.from(document.body.querySelectorAll('[data-menu-part="menu"] [data-menu-row]')).map(
-      (row) => row.getAttribute("data-menu-row") ?? "",
-    );
-  }
-
   it("opens over the shell's own chrome on a right-click the views leave alone, with the reference rows", () => {
     const area = document.querySelector("[data-backdrop-area]") as HTMLElement;
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 30, clientY: 40 });
