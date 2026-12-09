@@ -34,8 +34,8 @@ payload captured live from this workspace's Claude Code 2.1.207).
   - codex bars on containers still running the old patched binary are logo-only
     until the new binary is installed (codex is feature-flag gated);
   - after the system_interface restart, existing idle claude chats are logo-only
-    until their statusline next fires (self-heals; at most one refresh interval
-    after the pane repaints).
+    until their statusline next fires (self-heals at the chat's next turn or
+    model change).
 - The matcher key field is named `harness_reported_model_id`. Keys are
   SUFFIX-FREE raw API ids (RESOLVED: statusline `model.id` carries no `[1m]`
   suffix -- the fable capture shows `claude-fable-5`, and the old hook recorded
@@ -112,13 +112,13 @@ match:
 Inbound (terminal -> UI):
 
 ```
-harness event (session open / model / effort / fast change / refresh tick)
+harness event (session open / model / effort / fast change / assistant message)
   -> native writer atomically writes minds_model_state.json
   -> per-agent PathWatcher fires (watches the parent state dir, which exists
      before the watcher starts; 1s poll backstop -- mechanics verified)
   -> shared reader: file -> ModelIdentity -> match -> ModelChoice
-  -> agent store -> WebSocket push (no-op broadcast guard already dedupes the
-     ~2s rewrite loop)
+  -> agent store -> WebSocket push (no-op broadcast guard dedupes repeat
+     writes)
   -> ModelBar: matched -> chip; unmatched -> shrug; no file yet -> logo-only
 ```
 
@@ -133,16 +133,17 @@ above.
   - skip when `MNGR_AGENT_STATE_DIR` is unset (plain claude sessions);
   - skip when the payload `session_id` differs from
     `$MNGR_AGENT_STATE_DIR/claude_session_id` (nested-interactive-claude guard --
-    without it, a nested TUI in the same pane env oscillates the file every
-    refresh tick; the session-id file is already written by the SessionStart
-    hook, so this is a two-line check. Worst case one skipped write at session
-    start, corrected next fire).
+    without it, a nested TUI in the same pane env oscillates the file; the
+    session-id file is written by the SessionStart hook. That hook can finish
+    after the statusline's session-start run, so until it has, the script
+    matches `$MAIN_CLAUDE_SESSION_ID`, the id mngr's launch command starts or
+    resumes claude with).
   - Keep printing the status text; trim the per-fire `git rev-parse`.
-- Add `"statusLine": {"refreshInterval": 2}` (unit: SECONDS) in
-  `.claude/settings.json`. RESOLVED: 2.1.207 supports and honors it (verified in
-  the installed binary); no Claude Code bump needed. Unverified minor: whether an
-  already-running session picks up the new key without restart (next-message
-  fallback applies regardless).
+- No `refreshInterval` in `.claude/settings.json`. It was first set to 2
+  seconds, then removed: Claude Code (verified on 2.1.323) re-runs the
+  statusline at session start, about 0.25 s after `/model` and `/effort`, and
+  after each assistant message, so the timer only cost CPU (about 0.04 cores
+  per idle chat under gVisor).
 - Rollout reach: the script runs from `${MNGR_AGENT_WORK_DIR}/system/scripts/...`
   per agent checkout -- all chat agents share this checkout, so running chat
   agents pick the writer up on their next fire. Launch-task workers in worktrees
@@ -262,7 +263,7 @@ Tests:
 Manual verification:
 
 - Fresh claude agent: bar correct at launch, no shrug.
-- Idle `/model` + `/effort` + `/fast` flips reflect within ~2s.
+- Idle `/model` + `/effort` + `/fast` flips reflect within a second.
 - UI-initiated switch: optimistic -> settles via matched-id (not stuck pending);
   effort/fast clicks do NOT re-send `/model`.
 - Existing idle claude chats: logo-only right after the system_interface restart,
@@ -290,5 +291,5 @@ Ship mechanics (review finding -- vendor coupling made explicit):
    `"claude-opus-4-8"` with no suffix (high confidence from the fable capture +
    the old hook's recorded raw ids; one-minute check when an opus session is at
    hand).
-2. (Minor) Whether a running session honors a newly added `refreshInterval`
-   without restart.
+2. (Minor) Whether `/fast` on an idle session re-runs the statusline the way
+   `/model` and `/effort` do (untested since `refreshInterval` was removed).

@@ -33,16 +33,24 @@ def _find_statusline_script() -> Path:
     raise AssertionError("could not locate system/scripts/claude_status_line.sh from the test file")
 
 
-def _run_statusline(state_dir: Path, payload: str, path: str) -> subprocess.CompletedProcess[str]:
-    """Run the script as Claude Code does, with ``payload`` on stdin and only ``path`` on PATH."""
+def _run_statusline(
+    state_dir: Path, payload: str, path: str, main_session_id: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run the script as Claude Code does, with ``payload`` on stdin and only ``path`` on PATH.
+
+    ``main_session_id`` is the ``MAIN_CLAUDE_SESSION_ID`` mngr's launch command exports to claude.
+    """
     bash_path = shutil.which("bash")
     assert bash_path is not None
+    env = {"PATH": path, "MNGR_AGENT_STATE_DIR": str(state_dir)}
+    if main_session_id is not None:
+        env["MAIN_CLAUDE_SESSION_ID"] = main_session_id
     return subprocess.run(
         [bash_path, str(_find_statusline_script())],
         input=payload,
         capture_output=True,
         text=True,
-        env={"PATH": path, "MNGR_AGENT_STATE_DIR": str(state_dir)},
+        env=env,
         check=True,
     )
 
@@ -93,8 +101,8 @@ def _bin_dir_holding_only_jq_and_mv(bin_dir: Path) -> str:
 
 
 def test_statusline_spawns_nothing_but_jq_and_rewrites_only_on_change(tmp_path: Path) -> None:
-    # Every claude session re-runs the script every refresh tick, so it must not spawn
-    # anything beyond the one jq (and the mv of a changed state), and must leave an
+    # Every claude session re-runs the script after each assistant message, so it must not
+    # spawn anything beyond the one jq (and the mv of a changed state), and must leave an
     # unchanged state file alone: the chat app reacts to every rewrite of it.
     if shutil.which("jq") is None:
         pytest.skip("jq is required by the statusline script")
@@ -128,3 +136,40 @@ def test_statusline_skips_a_nested_session(tmp_path: Path) -> None:
 
     _run_statusline(state_dir, payload, "/usr/bin:/bin")
     assert not (state_dir / "model_state.json").exists()
+
+
+def test_statusline_writes_before_the_session_id_is_recorded(tmp_path: Path) -> None:
+    # Claude Code's session-start run can come before mngr's SessionStart hook has written
+    # claude_session_id, and nothing re-runs the script until the first turn. The script
+    # then matches the session id mngr launched claude with, so a new chat's bar is filled.
+    if shutil.which("jq") is None:
+        pytest.skip("jq is required by the statusline script")
+    payload = _PAYLOAD_FIXTURE.read_text()
+    session_id = json.loads(payload)["session_id"]
+
+    _run_statusline(tmp_path, payload, "/usr/bin:/bin", main_session_id=session_id)
+    assert read_model_identity(tmp_path / "model_state.json") == ModelIdentity(
+        model_id="claude-fable-5", effort="high", fast=False
+    )
+
+
+def test_statusline_skips_a_nested_session_before_the_session_id_is_recorded(tmp_path: Path) -> None:
+    if shutil.which("jq") is None:
+        pytest.skip("jq is required by the statusline script")
+    payload = _PAYLOAD_FIXTURE.read_text()
+
+    _run_statusline(tmp_path, payload, "/usr/bin:/bin", main_session_id="some-other-session-id")
+    assert not (tmp_path / "model_state.json").exists()
+
+
+def test_statusline_prefers_the_recorded_session_id(tmp_path: Path) -> None:
+    # After /clear the main session has a new id: the SessionStart hook records it, while the
+    # launch-time MAIN_CLAUDE_SESSION_ID still names the old one. The recorded id wins.
+    if shutil.which("jq") is None:
+        pytest.skip("jq is required by the statusline script")
+    payload = _PAYLOAD_FIXTURE.read_text()
+    session_id = json.loads(payload)["session_id"]
+    (tmp_path / "claude_session_id").write_text("cleared-session-id\n")
+
+    _run_statusline(tmp_path, payload, "/usr/bin:/bin", main_session_id=session_id)
+    assert not (tmp_path / "model_state.json").exists()
