@@ -42,6 +42,36 @@
       "reason": "An app icon's inset is proportional to its 3:2 frame, not a spacing step."
     },
     {
+      "path": "system/apps/getting_started/frontend/src/style.css",
+      "match": "\"Caslon Ionic\";",
+      "reason": "Showcase's headings are in Caslon Ionic, the brand's display face (Imbue brand guidelines, Typography); the system has no display serif."
+    },
+    {
+      "path": "system/apps/getting_started/frontend/src/style.css",
+      "match": "line-height: 1.05;",
+      "reason": "The brand sets its Heading 1 solid (line-height equal to the size); no type role holds a line height for a display size this large."
+    },
+    {
+      "path": "system/apps/getting_started/frontend/src/style.css",
+      "match": "color: #cecd0c;",
+      "reason": "The Energy band is brand artwork: the Inspirations page's drip header in the brand palette's Energy, which the workspace colour must not recolour."
+    },
+    {
+      "path": "system/apps/getting_started/frontend/src/style.css",
+      "match": "background-color: #e9ebd0;",
+      "reason": "The featured category tag copies the Inspirations page's olive chip: brand artwork, not a status."
+    },
+    {
+      "path": "system/apps/getting_started/frontend/src/style.css",
+      "match": "color: #3b4216;",
+      "reason": "The featured category tag's ink, the olive chip's own (Inspirations page): brand artwork."
+    },
+    {
+      "path": "system/apps/getting_started/frontend/src/style.css",
+      "match": "#a88f6c",
+      "reason": "Warms the card frame's tint, which the theme's border and surface colours carry; the system has no warm neutral."
+    },
+    {
       "path": "system/apps/terminal/src/terminal_app/pages.py",
       "match": "var(--term-background, #2b2b2b)",
       "reason": "The terminal's surround is the terminal palette (the --term-* tokens, outside the design system), falling back to ttyd's own background so the moment before it draws reads as the terminal; the other two fallbacks are token defaults for a page served before the shell's build."

@@ -26,12 +26,13 @@ design tokens (`[theming] mode = "tokens"` in `app.toml`), and its cards carry t
 part.
 
 The page is set in the brand typefaces: Caslon Ionic for the heading and featured titles, ABC
-Diatype Semi-Mono for the overlines and tags, and ABC Diatype for the body (the lead line included). They are
-licensed and this repository is public, so their files are never committed: put
-`CaslonIonic-Regular-Web.woff2`, `ABCDiatype-Regular.woff2`, `ABCDiatype-Medium.woff2`,
-`ABCDiatype-Bold.woff2` and `ABCDiatypeSemi-MonoVariable.woff2` in `frontend/public/assets/fonts/`
-(gitignored) before `npm run build`, and the bundle serves them under `/assets/fonts/`. Without
-them every role falls back to a system face (`style.css` names each stack).
+Diatype Semi-Mono for the overlines and tags, and ABC Diatype for the body (the lead line
+included). Diatype and Semi-Mono are the workspace's own type, which the shell fetches from
+imbue.com and every app serves. Caslon Ionic is licensed and this repository is public, so its file
+is never committed: put `CaslonIonic-Regular-Web.woff2` in `frontend/public/assets/fonts/`
+(gitignored) before `npm run build`, and the bundle serves it under `/assets/fonts/`. Without it
+the headings fall back to a system serif (`style.css` names the stack). The brand's own colours and
+the Caslon face are listed in `system/libs/workspace_ui/design-allowlist.json`.
 
 It runs as the `getting-started` supervisord program (`system/supervisord.conf.d/getting-started.conf`)
 from the workspace venv (`.venv/bin/getting-started`), serving on

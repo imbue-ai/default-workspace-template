@@ -129,7 +129,11 @@ export function ShowcaseCard(): m.Component<ShowcaseCardAttrs> {
             m("span", { class: "getting-started-card-title block text-content" }, caption.title),
             caption.author === ""
               ? null
-              : m("span", { class: "getting-started-body mt-0.5 block text-content-subtlest" }, `by ${caption.author}`),
+              : m(
+                  "span",
+                  { class: "getting-started-body mt-0.5 block text-content-subtlest" },
+                  `by ${caption.author}`,
+                ),
             caption.description === ""
               ? null
               : m(
@@ -173,7 +177,7 @@ export function FeaturedCard(): m.Component<FeaturedCardAttrs> {
             },
             m(TemplateArt, {
               listing,
-              frameClass: "transition-[scale] duration-500 ease-out group-hover:scale-[1.03]",
+              frameClass: "transition-[scale] duration-gesture ease-out group-hover:scale-102",
               glyphSize: CARD_FALLBACK_GLYPH_SIZE,
             }),
           ),
