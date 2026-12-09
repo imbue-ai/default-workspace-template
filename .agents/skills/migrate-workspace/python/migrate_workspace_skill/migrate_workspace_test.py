@@ -9,6 +9,7 @@ and its labels, port reconciliation, and the audit patterns.
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -534,6 +535,8 @@ def test_the_data_copy_leaves_the_sources_machine_and_run_state_behind_and_bring
         ".state/routines/work-dashboard-refresh/state.json",
         ".state/routines/work-dashboard-refresh/runs/1.json",
         ".state/caretaker/permissions.md",
+        ".state/update-apply/dismissals.json",
+        ".state/jobs/work-dashboard-refresh/last_success",
     ]
     left_behind = [
         ".state/update-apply/run.json",
@@ -601,12 +604,50 @@ def test_the_sources_state_entries_are_sorted_into_brought_left_and_to_decide() 
         carried=(
             "update-apply/settings.json",
             "update-apply/skipped-target.json",
+            "update-apply/dismissals.json",
             "user_timezone",
             "routines/",
         ),
         left_behind=(".apps.lock", "apps.toml", "share_gateway", "update-apply"),
         unclassified=("fast_mode_decision.json", "paseo-relay"),
     )
+
+
+def test_every_entry_the_state_readme_names_is_sorted() -> None:
+    """data/.state/README.md is the workspace's inventory of its machine state. An entry it names that the
+    migration has not sorted would be left behind without the worker ever being asked about it."""
+    readme = Path(__file__).resolve().parents[5] / "data" / ".state" / "README.md"
+    named = {
+        match.group(1).split("/", 1)[0]
+        for match in re.finditer(
+            r"^- `([^`]+)`", readme.read_text(encoding="utf-8"), re.MULTILINE
+        )
+    }
+
+    entries = migrate_workspace.classify_state_entries(sorted(named))
+
+    assert named
+    assert entries.unclassified == ()
+
+
+def test_a_carried_routine_keeps_its_switch_and_history_but_not_the_old_machines_run() -> (
+    None
+):
+    state = {
+        "is_enabled": False,
+        "schedule_override": {"every_minutes": 30},
+        "chat_id": "agent-old",
+        "last_succeeded_at": "2026-12-08T10:00:00Z",
+        "consecutive_failures": 2,
+        "current_run": {"pid": 4242, "command_pgid": 4242},
+    }
+
+    assert migrate_workspace.scrub_routine_state(state) == {
+        "is_enabled": False,
+        "schedule_override": {"every_minutes": 30},
+        "last_succeeded_at": "2026-12-08T10:00:00Z",
+        "consecutive_failures": 2,
+    }
 
 
 def test_parse_agent_record_reads_a_deleted_agent_from_its_preservation_manifest() -> (

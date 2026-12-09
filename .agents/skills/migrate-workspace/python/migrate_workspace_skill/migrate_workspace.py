@@ -70,6 +70,11 @@ Local (no SSH):
     (apart from the owner's choices) and its agents' run state out of the data
     copy.
 
+``scrub-carried-state``
+    After the data copy, drop the old machine's run in flight and chat from
+    each carried routine's ``state.json``, keeping its switch, schedule and
+    history.
+
 ``recreate-agents``
     Recreate each enumerated agent here via ``mngr create --type <harness>
     --template chat --adopt <session.jsonl>``, bound to the account it ran on
@@ -538,33 +543,45 @@ _SECRETS_DIR_BY_LAYOUT = {LAYOUT_CURRENT: ".secrets", LAYOUT_PRE_DECLUTTER: "sec
 # no ``.state/``.
 _STATE_DIR = ".state"
 
-# What comes over, relative to ``.state/``: the update settings and the version the owner skipped, the
-# workspace's timezone and whether the owner chose it, each routine's on/off switch with its run history,
-# and what the owner allowed the caretaker to do, with its logs.
+# What comes over, relative to ``.state/``: the update settings, the version the owner skipped and the update
+# rows they dismissed, the workspace's timezone and whether the owner chose it, each routine's switch and
+# schedule with its run history (scrubbed of the old machine's run in flight, ``scrub_routine_state``), the
+# history of the scheduled jobs routines were made from (``routines migrate-cron`` reads it), and what the
+# owner allowed the caretaker to do, with its logs.
 STATE_CARRIED = (
     "update-apply/settings.json",
     "update-apply/skipped-target.json",
+    "update-apply/dismissals.json",
     "user_timezone",
     "user_timezone_source",
     "routines/",
+    "jobs/",
     "caretaker/",
 )
+
+# The fields of a carried routine's ``state.json`` that describe the old machine rather than the routine: the
+# run it had in flight (a pid and a process group, which here would name some other process) and the chat a
+# skill routine ran in.
+_ROUTINE_STATE_MACHINE_FIELDS = ("current_run", "chat_id")
 
 # The top-level entries of ``.state/`` known to be the old machine's own, left behind.
 STATE_LEFT_BEHIND = frozenset(
     {
         "README.md",
+        "agent_access",
+        "app_install",
+        "app_sync",
         "apps.toml",
         "backup_setup",
         "browser-fleet.json",
         "chat",
         "cron.d",
+        "datalib-app",
         "disk_ballast",
         "getting-started",
         "initial_chat_created",
         "initial_data",
         "isolated-instances",
-        "jobs",
         "last-restic-prune",
         "last-slow-backup-notice",
         "onboarding_activity",
@@ -587,6 +604,15 @@ STATE_LEFT_BEHIND = frozenset(
 )
 
 _LAYOUTS_WITH_STATE = frozenset({LAYOUT_CURRENT})
+
+
+def scrub_routine_state(state: Mapping[str, object]) -> dict[str, object]:
+    """A carried routine's ``state.json`` without what described the old machine (``_ROUTINE_STATE_MACHINE_FIELDS``)."""
+    return {
+        key: value
+        for key, value in state.items()
+        if key not in _ROUTINE_STATE_MACHINE_FIELDS
+    }
 
 
 class StateEntries(NamedTuple):
@@ -2042,6 +2068,26 @@ def _cmd_state_entries(args: argparse.Namespace) -> int:
     )
 
 
+def _cmd_scrub_carried_state(args: argparse.Namespace) -> int:
+    scrubbed: list[str] = []
+    for path in sorted(
+        Path(args.data_root, _STATE_DIR, "routines").glob("*/state.json")
+    ):
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"Leaving {path} as it is: {e}", file=sys.stderr)
+            continue
+        if not isinstance(state, dict):
+            continue
+        clean = scrub_routine_state(state)
+        if clean != state:
+            path.write_text(json.dumps(clean, indent=2) + "\n", encoding="utf-8")
+            scrubbed.append(str(path))
+    print(json.dumps({"scrubbed": scrubbed}, indent=2))
+    return 0
+
+
 def _cmd_data_excludes(args: argparse.Namespace) -> int:
     print(" ".join(data_rsync_exclude_args(args.layout)))
     return 0
@@ -2306,6 +2352,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="The source layout (from detect-layout).",
     )
     excludes_parser.set_defaults(func=_cmd_data_excludes)
+
+    scrub_parser = sub.add_parser(
+        "scrub-carried-state",
+        help="After the data copy, drop what the old machine recorded of its own runs from the carried routine state.",
+        parents=[common],
+    )
+    scrub_parser.add_argument(
+        "--data-root",
+        default="data",
+        help="This workspace's data root (default: data).",
+    )
+    scrub_parser.set_defaults(func=_cmd_scrub_carried_state)
 
     branches_parser = sub.add_parser(
         "classify-branches",

@@ -3961,8 +3961,8 @@ class AgentManager:
         a send the harness refused or could not take yet (its daemon still starting, as it may be right after
         the launch) leaves the conversation for the next send rather than losing it. A slash command is
         delivered as typed and leaves the seed pending, since a block ahead of it would turn the command into
-        prose; once it has gone through, a first-run chat's conversation is carried later without the instruction
-        to start onboarding (``mark_command_ahead_of_seed``). So is a message that is not someone's own words (``is_spoken_turn``: a request's verdict, a
+        prose (once it has gone through, a first-run chat's conversation is carried later without the instruction
+        to start onboarding: ``mark_command_ahead_of_seed``). So is a message that is not someone's own words (``is_spoken_turn``: a request's verdict, a
         background command's report), which would otherwise carry the conversation in place of the next thing
         the user says. So is a room's send: a room has no agent to need the context, and its page shows the seeded
         conversation as the chat's earlier segments already. One send carries the seed at a time: a send that

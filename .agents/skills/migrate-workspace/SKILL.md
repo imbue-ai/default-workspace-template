@@ -267,6 +267,7 @@ uv run --no-sync $M list-agents        $S --host-dir <host_dir> --accounts-dir <
 uv run --no-sync $M classify-branches  $S --repo-root <repo_root>
 uv run --no-sync $M list-ports         $S --repo-root <repo_root>
 uv run --no-sync $M list-jobs          $S --repo-root <repo_root>
+uv run --no-sync $M state-entries      $S --repo-root <repo_root>
 uv run --no-sync $M audit-scan         $S --paths-from /tmp/baseline-paths.txt
 ```
 
@@ -297,6 +298,11 @@ Then bring the whole picture to the user in one message:
   chat.
 - **Billing-relevant AI decisions** (Step 8's review) and any scheduled job whose
   purpose is unclear.
+- **Anything in the old workspace's machine state no one has sorted**
+  (`state-entries`' `unclassified`). Read each entry on the old workspace first,
+  then say in a line what it holds and whether you would bring it: bring one
+  only when it records something the user chose or made, not what a program
+  keeps about that machine.
 
 **File the migrated call sites' latchkey grants now, not later.** The `latchkey`
 findings name which third-party services the user's own creations reach. Grants
@@ -416,18 +422,16 @@ read as this workspace's own (an old update run holds an update back, an old
 registry points apps at old ports). Only the entries that record a choice the
 owner made come over: the update settings and the version they skipped, the
 timezone, the routines' on/off switches and history, and what they allowed the
-caretaker. Before the copy, sort the old workspace's entries:
+caretaker. The lead sorted the old workspace's entries (`state-entries.json`)
+and settled each unsorted one with the user (`decisions.md`): the copy leaves
+those behind too, so after it, copy over by hand each one the user chose to
+bring. Then drop what the old machine recorded of its routines' runs (a run in
+flight there names a process here) from the state that came over:
 
 ```bash
 uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py \
-    state-entries --ssh-host <host> --ssh-port <port> --ssh-user <user> --repo-root <repo_root>
+    scrub-carried-state
 ```
-
-`carried` comes over with the copy and `left_behind` stays. The copy leaves
-each `unclassified` entry behind too: read it on the old workspace, copy it
-over by hand only when it holds something the owner chose or made rather than
-what a program keeps about that machine, and name each one in your report with
-what you did and why.
 
 Also left
 behind is what the old workspace's agents kept of their own runs: the scratch
@@ -719,8 +723,11 @@ this workspace's backups are on), and **what was deliberately excluded by
 design** --
 the backup and tunnel secrets, the old workspace's published share and its
 grantees (this workspace is shared, and admits people, from its own Share
-panel), the old workspace's services agent, and the template machinery, each
-with its one-line reason. Never let an exclusion read as an oversight.
+panel), the old workspace's services agent, the template machinery, and what
+the old workspace's programs kept about that machine (its app registry, its
+desktops and window layouts, its screen and terminal records, its update runs),
+each with its one-line reason; offer to lay the desktops out again if the user
+wants them. Never let an exclusion read as an oversight.
 
 **Record it in the ledger.** Append one line under a `## Migrations` section of
 `docs/VERSION_HISTORY.md` (create the section after `## Workspace` if absent),
