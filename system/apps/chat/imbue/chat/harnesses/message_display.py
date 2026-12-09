@@ -628,6 +628,16 @@ def is_non_turn_tail(content: str, *, is_meta: bool = False) -> bool:
 
 
 @pure
+def opens_turn(event: dict[str, Any]) -> bool:
+    """Whether a transcript event is a user message that opens a new turn: one that starts a new section of the
+    progress timeline, and was not taken into a turn the agent was already running."""
+    if event.get("type") != "user_message" or event.get("delivered_mid_turn"):
+        return False
+    display = event.get("display")
+    return display is None or not DisplayKind(display).is_in_turn
+
+
+@pure
 def split_background_task_reports(block: str) -> tuple[str, tuple[str, ...]]:
     """The joined queue ``block`` without its background-task reports, and the reports themselves.
 
