@@ -468,9 +468,9 @@ def test_recreate_agents_puts_a_checkout_chat_in_this_checkout_when_run_from_a_w
     fake_mngr = tmp_path / "mngr"
     fake_mngr.write_text(
         "#!/usr/bin/env python3\n"
-        "import json, os, sys\n"
+        "import json, sys\n"
         f"with open({str(calls)!r}, 'a') as f:\n"
-        "    f.write(json.dumps({'argv': sys.argv[1:], 'cwd': os.getcwd()}) + '\\n')\n"
+        "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
         "if sys.argv[1] == 'ls':\n"
         "    print(json.dumps({'agents': []}))\n"
     )
@@ -518,9 +518,9 @@ def test_recreate_agents_puts_a_checkout_chat_in_this_checkout_when_run_from_a_w
 
     assert code == 0, capfd.readouterr().out
     (create,) = [
-        json.loads(line)["argv"]
-        for line in calls.read_text().splitlines()
-        if json.loads(line)["argv"][0] == "create"
+        argv
+        for argv in map(json.loads, calls.read_text().splitlines())
+        if argv[0] == "create"
     ]
     assert _flag_values(create, "--from") == [f":{checkout}"]
 
