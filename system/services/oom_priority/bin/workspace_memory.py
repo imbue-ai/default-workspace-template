@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""What holds this workspace's memory, measured the way the memory guard measures it, and what could
-be stopped to free some.
+"""What holds this workspace's memory, measured the way the memory guard measures it, what could be
+stopped to free some, and stopping it.
 
     workspace_memory.py free                  the free memory the guard acts on
     workspace_memory.py list                  everything holding memory, largest first
@@ -8,19 +8,23 @@ be stopped to free some.
     workspace_memory.py list --json           the whole report as JSON
     workspace_memory.py show <pid or name>    one process, or one chat, app, service or browser
     workspace_memory.py guard-order           the processes in the order the guard would stop them
+    workspace_memory.py stop <kind> <name>    stop one row ``list`` says could be stopped
+    workspace_memory.py stop --force ...      stop one that is in use, interrupting it
 
 The ``free-workspace-memory`` skill is the flow around it: a lead runs ``list --stoppable`` after one of
 its agents reports a shed, shows the user the list next to the free memory, and stops only what the
 user approves (an update is the one flow that stops some of them on its own judgment, without asking,
-and a scheduled update goes furthest; see the ``update-self`` skill). Whether each row may be stopped
-is ``oom_priority.stopping``'s rule: as asked, not while it is in use because stopping it interrupts
-work in progress, or never. The command itself only reads: it stops, kills and re-tags nothing.
+and a scheduled update goes furthest; see the ``update-self`` skill). Only ``stop`` changes anything,
+and only for a row the listing offers, through ``oom_priority.stopping``, whose rule decides what may
+be stopped as asked, what only with ``--force`` because stopping it interrupts work in progress, and
+what never; the System Monitor's Stop buttons go through the same rule. Nothing here kills or re-tags
+a process.
 
 Every figure is anonymous memory, what a process made for itself and roughly what stopping it
 frees, summed over the processes that belong to a chat, an app, a service or a browser. Which
 processes those are is ``oom_priority.processes``' answer, the one the System Monitor app's
 breakdown uses, so the two agree: an agent's code helpers (its language servers), and its test runs and code checks,
-are rows of their own, and the Screen's row holds the stack its service starts. The rest of the report
+are rows of their own, and the Screen's row holds the stack its Quit ends. The rest of the report
 joins what the workspace's owners say about what they run, each read independently so one failing
 leaves the others intact:
 
@@ -35,7 +39,7 @@ leaves the others intact:
   row shows so the oldest can be offered first;
 - apps, from the shell's ``GET /api/inventory`` joined to the programs supervisord is running: an
   app the workspace is allowed to stop (with a program of its own that no critical app shares, and
-  neither critical, internal nor the Screen itself), with how many windows show it, since that is what decides
+  neither critical nor internal itself), with how many windows show it, since that is what decides
   whether stopping it takes something off the user's screen;
 - browsers, from the Screen service's ``GET /browsers``, and who drives the Screen they run on, from
   its ``GET /api/state``.
@@ -115,10 +119,13 @@ from oom_priority.stopping import (
     UNREAD_SCREEN_VERDICT,
     StopAllowance,
     StopKind,
+    StopNeedsForceError,
+    StopRefusedError,
     StopVerdict,
     agent_verdict,
     screen_verdict,
 )
+from oom_priority.stopping import stop as stop_one
 from oom_priority.supervisor_rpc import supervised_pids
 
 # The KIND of a row no stop takes: an agent neither a chat nor a worker, a service, a process nothing started.
@@ -201,11 +208,12 @@ class ListFormat(enum.Enum):
 class CanStop(enum.Enum):
     """Whether a row could be stopped to free memory, as ``list`` prints it. ``ON_SCREEN`` is an
     app or a browser a window shows: stopping it takes something off the user's screen, so it is
-    offered after the rest. ``IN_USE`` is not offered: stopping it interrupts work in progress."""
+    offered after the rest. ``IN_USE`` stops only with ``stop --force``: stopping it interrupts work
+    in progress, so it is offered last."""
 
     YES = "yes"
     ON_SCREEN = "on screen"
-    IN_USE = "in use"
+    IN_USE = "with --force"
     NO = "no"
     UNKNOWN = "unknown"
 
@@ -270,7 +278,8 @@ class ProcessTable(NamedTuple):
 
 
 class AgentCandidate(NamedTuple):
-    """A chat or worker that stopping would take out of memory: ``verdict`` says whether it is in use."""
+    """A chat or worker that stopping would take out of memory: ``verdict`` says whether only with
+    ``--force``."""
 
     name: str
     agent_id: str
@@ -320,8 +329,8 @@ class AppCandidate(NamedTuple):
     """A running app the workspace is allowed to stop, and how many windows show it.
 
     ``window_count`` is what a caller weighs: stopping an app no window shows takes nothing off the
-    user's screen, while stopping one with windows leaves them open, and the app starts again as soon
-    as one of them reloads.
+    user's screen, while quitting one with windows closes them. ``verdict`` is the Screen's while an
+    agent drives it, else stoppable.
     """
 
     name: str
@@ -329,6 +338,7 @@ class AppCandidate(NamedTuple):
     program: str
     window_count: int
     stops_when_no_windows: bool
+    verdict: StopVerdict
     pids: tuple[int, ...]
     process_pids: tuple[int, ...]
     anonymous_kib: int | None
@@ -573,7 +583,7 @@ def classify_agents(
     agents: Sequence[AgentFacts], table: ProcessTable
 ) -> tuple[list[AgentCandidate], list[HeldEntry]]:
     """The chats and workers whose processes run here, largest memory first, each with whether it
-    could be stopped now or is in use (``oom_priority.stopping.agent_verdict``), and every other
+    stops as asked or only when forced (``oom_priority.stopping.agent_verdict``), and every other
     agent holding memory with why it is not a candidate: the main chat, the services agent, a room's
     reader, an agent the chat app reports stopped, and one it does not list at all."""
     candidates: list[AgentCandidate] = []
@@ -812,7 +822,7 @@ def held_browsers(
 
 
 def read_screen_verdict(sources: Sources) -> tuple[StopVerdict, list[str]]:
-    """Whether a browser on the Screen may be stopped as asked, from who drives the Screen; in use, with
+    """Whether the Screen, and a browser on it, may be stopped as asked, from who drives it; in use, with
     a note, when the Screen service cannot say."""
     try:
         control = read_screen_control(sources.screen_service_url, sources.fetch_json)
@@ -910,11 +920,13 @@ def stoppable_app_candidates(
     windows: WindowIndex,
     pids_by_program: Mapping[str, int],
     table: ProcessTable,
+    screen: StopVerdict,
 ) -> list[AppCandidate]:
-    """The running apps the workspace is allowed to stop (``app_registry.is_stoppable_app``), largest memory
-    first. Only a program supervisord reports
+    """The running apps the workspace is allowed to stop (``app_registry.is_stoppable_app``, the rule the
+    System Monitor's Quit and ``stop`` share), largest memory first. Only a program supervisord reports
     running is listed: a stopped one frees nothing, and a registry row naming a program supervisord does
-    not have at all (a stale row outlives the drop-in that ran it) could not be started again.
+    not have at all (a stale row outlives the drop-in that ran it) could not be started again. The Screen
+    carries ``screen``, whether an agent drives it.
     """
     candidates: list[AppCandidate] = []
     for app in apps:
@@ -935,6 +947,7 @@ def stoppable_app_candidates(
                 program=program,
                 window_count=windows.count_by_app.get(name, 0),
                 stops_when_no_windows=bool(app.get("stop_when_no_windows")),
+                verdict=screen if name == SCREEN_APP_NAME else STOPPABLE,
                 pids=(pid,),
                 process_pids=holding.process_pids,
                 anonymous_kib=holding.anonymous_kib,
@@ -964,11 +977,6 @@ def held_programs(
     workspace's own services. A program whose processes count under another's (the Screen's stack) is
     that one's row."""
     critical_programs = _critical_programs(apps)
-    screen_programs = {
-        app["program"]
-        for app in apps
-        if app.get("name") == SCREEN_APP_NAME and isinstance(app.get("program"), str)
-    }
     candidate_programs = {candidate.program for candidate in candidates}
     titles_by_program: dict[str, list[str]] = {}
     for app in apps:
@@ -991,7 +999,7 @@ def held_programs(
                 name=program,
                 title=None if titles is None else ", ".join(titles),
                 why=_why_program_is_held(
-                    program, titles is not None, critical_programs, screen_programs
+                    program, titles is not None, critical_programs
                 ),
                 pids=(pid,),
                 process_pids=holding.process_pids,
@@ -1025,15 +1033,10 @@ def _why_program_is_held(
     program: str,
     is_app: bool,
     critical_programs: set[str],
-    screen_programs: set[str],
 ) -> str:
     """Why a running program is not a candidate: the most binding reason any app on it carries."""
     if program in critical_programs:
         return "a critical app: the workspace is reached and talked to through it"
-    if program in screen_programs:
-        return (
-            "the Screen: stopping it ends the browser and everything else running on it"
-        )
     if is_app:
         return "an internal app"
     return "a workspace service, not the user's to stop"
@@ -1043,6 +1046,7 @@ def collect_app_section(
     shell: ShellAnswer,
     pids_by_program: Mapping[str, int],
     table: ProcessTable,
+    screen: StopVerdict,
 ) -> AppSection:
     windows = shell.windows
     apps = shell.document.get("apps") if isinstance(shell.document, dict) else None
@@ -1072,7 +1076,9 @@ def collect_app_section(
             (),
         )
     app_records = [app for app in apps if isinstance(app, dict)]
-    candidates = stoppable_app_candidates(app_records, windows, pids_by_program, table)
+    candidates = stoppable_app_candidates(
+        app_records, windows, pids_by_program, table, screen
+    )
     return AppSection(
         tuple(candidates),
         (),
@@ -1101,7 +1107,7 @@ def collect_report(sources: Sources) -> Report:
         generated_at=sources.now,
         free_memory=free_memory,
         agents=collect_agent_section(agents, agent_notes, table),
-        apps=collect_app_section(shell, pids_by_program, table),
+        apps=collect_app_section(shell, pids_by_program, table, screen),
         browsers=collect_browser_section(sources, shell, table, screen),
         screen_notes=tuple(screen_notes),
         unowned=tuple(
@@ -1253,7 +1259,7 @@ def report_to_json(report: Report) -> dict[str, object]:
                     "program": app.program,
                     "window_count": app.window_count,
                     "stop_when_no_windows": app.stops_when_no_windows,
-                    "stop": _verdict_to_json(STOPPABLE),
+                    "stop": _verdict_to_json(app.verdict),
                     "pids": list(app.pids),
                     "anonymous_kib": app.anonymous_kib,
                 }
@@ -1316,7 +1322,7 @@ def _engaged(agent: AgentCandidate, now: datetime) -> str:
 
 
 def _with_reason(verdict: StopVerdict, detail: str) -> str:
-    """A row's detail, led by why it is in use when it is."""
+    """A row's detail, led by why stopping it needs ``--force`` when it does."""
     return detail if verdict.reason is None else f"{verdict.reason}; {detail}"
 
 
@@ -1357,14 +1363,16 @@ def report_rows(report: Report) -> list[Row]:
             if app.stops_when_no_windows
             else "keeps running when none does"
         )
+        if app.name == SCREEN_APP_NAME:
+            detail += "; quitting it ends the browser and every program on the Screen"
         rows.append(
             Row(
                 kind=StopKind.APP.value,
                 name=app.program,
                 title=app.display_name,
                 anonymous_kib=app.anonymous_kib,
-                can_stop=CanStop.ON_SCREEN if app.window_count > 0 else CanStop.YES,
-                detail=detail,
+                can_stop=_can_stop(app.verdict, is_on_screen=app.window_count > 0),
+                detail=_with_reason(app.verdict, detail),
                 process_pids=app.process_pids,
                 aliases=(app.name,),
             )
@@ -1518,12 +1526,12 @@ def render_everything(report: Report) -> str:
 
 def render_stoppable(report: Report) -> str:
     """Only what could be stopped: first what interrupts nothing and takes nothing off the user's
-    screen, then the apps and browsers a window shows. What is in use is left out: stopping it
-    interrupts work in progress, and ``list`` prints it with why.
+    screen, then the apps and browsers a window shows, then what is in use, which stops only with
+    ``stop --force``.
 
     ``update-self``'s prose, which comes from a later release, runs ``list --stoppable`` from the
     workspace's own copy of this command and reads what that copy prints. So the arguments keep
-    working, and a row keeps its KIND and its NAME
+    working, and a row keeps its KIND and the NAME a stop takes
     (``.agents/skills/update-self/references/handoff-contract.md``)."""
     lines = [render_free_memory(report.free_memory)]
     rows = report_rows(report)
@@ -1535,6 +1543,10 @@ def render_stoppable(report: Report) -> str:
         (
             "On screen now (apps and browsers a window shows; offer these only when the list above is not enough):",
             CanStop.ON_SCREEN,
+        ),
+        (
+            "In use (stopping one interrupts it, so `stop --force` only; offer these last):",
+            CanStop.IN_USE,
         ),
     )
     for heading, can_stop in groups:
@@ -1872,10 +1884,101 @@ def _belongs_to(row: Row | None) -> str:
 # Entry point
 
 
+class StopPlan(NamedTuple):
+    """What stopping one row takes: the row, and the target ``oom_priority.stopping`` stops for it (a chat by its
+    chat id, a worker by its name, an agent's code helpers or its test runs by its agent id, an app by its
+    program, a browser by its name)."""
+
+    row: Row
+    kind: StopKind
+    target: str
+
+
+class StopNotOfferedError(Exception):
+    """Why a stop names no row ``list`` says could be stopped."""
+
+
+_OFFERED: Final[frozenset[CanStop]] = frozenset(
+    {CanStop.YES, CanStop.ON_SCREEN, CanStop.IN_USE}
+)
+
+
+def plan_stop(report: Report, kind: StopKind, target: str) -> StopPlan:
+    """What stopping the row of ``kind`` that ``target`` names exactly (its NAME, TITLE or an alias, case
+    aside) takes. Raises StopNotOfferedError, with why, unless ``list`` offers the row. Whether one in use
+    is stopped is ``oom_priority.stopping``'s to decide when it runs."""
+    rows = exact_rows(
+        [row for row in report_rows(report) if row.kind == kind.value], target
+    )
+    if not rows:
+        raise StopNotOfferedError(f"no {kind.value} is called {target!r}")
+    names = sorted({row.name for row in rows})
+    if len(names) > 1:
+        raise StopNotOfferedError(
+            f"{target!r} names {len(names)} of them ({', '.join(names)}); give its NAME"
+        )
+    # Rows sharing a NAME are one stop: each app on a program is its own row, NAMEd by the program.
+    row = next((row for row in rows if row.can_stop in _OFFERED), rows[0])
+    if row.can_stop is CanStop.NO:
+        raise StopNotOfferedError(f"{row.name} cannot be stopped: {row.detail}")
+    if row.can_stop is CanStop.UNKNOWN:
+        raise StopNotOfferedError(
+            f"whether {row.name} can be stopped is unknown: {row.detail}"
+        )
+    match kind:
+        case StopKind.CHAT:
+            (chat_id,) = {
+                agent.chat_id
+                for agent in report.agents.candidates or ()
+                if agent.name == row.name
+            }
+            return StopPlan(row, kind, chat_id)
+        case StopKind.CODE_HELPERS | StopKind.CHECKS:
+            (agent_id,) = {
+                role.agent_id
+                for role in report.agents.roles
+                if role.kind is kind and role.name == row.name
+            }
+            return StopPlan(row, kind, agent_id)
+        case StopKind.WORKER | StopKind.APP | StopKind.BROWSER:
+            return StopPlan(row, kind, row.name)
+
+
+StopOne = Callable[[StopKind, str, Path, bool], None]
+
+
+def run_stop(
+    report: Report,
+    kind: StopKind,
+    target: str,
+    repo_root: Path,
+    is_forced: bool,
+    stop: StopOne = stop_one,
+) -> tuple[str, bool]:
+    """Stop the row ``target`` names, if ``list`` offers it and, when it is in use, only if forced; what to
+    print, and whether it was stopped. ``repo_root`` is the main checkout, whose app registry is the live one."""
+    try:
+        plan = plan_stop(report, kind, target)
+    except StopNotOfferedError as refusal:
+        return f"Not stopped: {refusal}.\n", False
+    try:
+        stop(plan.kind, plan.target, repo_root, is_forced)
+    except StopNeedsForceError as in_use:
+        return (
+            f"Not stopped: {in_use.detail}. `stop --force` stops it anyway, once the user has "
+            "approved interrupting it.\n",
+            False,
+        )
+    except StopRefusedError as refused:
+        return f"Not stopped: {refused.detail}\n", False
+    title = f" ({plan.row.title})" if plan.row.title else ""
+    return f"Stopped {kind.value} {plan.row.name}{title}.\n", True
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="What holds this workspace's memory, measured the way the memory guard "
-        "measures it, and what could be stopped to free some. It stops nothing."
+        "measures it, what could be stopped to free some, and stopping it. Only `stop` stops anything."
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser(
@@ -1896,7 +1999,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="list_format",
         const=ListFormat.STOPPABLE,
         help="Print only what could be stopped: first what takes nothing off the user's "
-        "screen, then the apps and browsers a window shows.",
+        "screen, then the apps a window shows.",
     )
     list_format.add_argument(
         "--json",
@@ -1912,6 +2015,26 @@ def build_parser() -> argparse.ArgumentParser:
     show_parser.add_argument(
         "target",
         help="A pid, or the NAME or TITLE `list` prints (a chat's title, an app's program).",
+    )
+    stop_parser = commands.add_parser(
+        "stop",
+        help="Stop one row `list` says could be stopped: a chat through the chat app, a worker and the "
+        "workers under it, an agent's code helpers or its test runs, an app by quitting it (which "
+        "closes its windows), or a browser (which keeps its tabs). Only after the user has approved it.",
+    )
+    stop_parser.add_argument(
+        "kind",
+        choices=[kind.value for kind in StopKind],
+        help="The row's KIND.",
+    )
+    stop_parser.add_argument(
+        "target", help="The row's NAME, or its TITLE (a chat's title, an app's name)."
+    )
+    stop_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Stop it even while it is in use (a busy chat or worker, a test run, the Screen while an "
+        "agent drives it), interrupting that work. Only once the user has approved interrupting it.",
     )
     guard_parser = commands.add_parser(
         "guard-order",
@@ -1936,6 +2059,15 @@ def run(args: argparse.Namespace, now: datetime) -> tuple[str, bool]:
         )
         return render_free_memory(free) + "\n", True
     report = _collect_live_report(now)
+    if args.command == "stop":
+        # A worker runs this from its own worktree, which has no app registry: the main checkout's is the live one.
+        return run_stop(
+            report,
+            StopKind(args.kind),
+            args.target,
+            markers.main_checkout(_REPO_ROOT),
+            args.force,
+        )
     if args.command == "show":
         return render_show(report, args.target, _PROC_DIR)
     if args.command == "guard-order":

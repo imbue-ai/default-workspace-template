@@ -16,6 +16,7 @@ import pytest
 import workspace_memory
 from oom_priority import owners
 from oom_priority.meminfo import HOST_MEMINFO_MAX_AGE_SECONDS
+from oom_priority.stopping import StopKind, StopNeedsForceError, StopRefusedError
 from oom_priority.testing import (
     FAKE_BOOT_ID,
     chat_app_agent,
@@ -228,11 +229,11 @@ def _sources(
 
 
 def _rows_by_group(printed: str) -> dict[str, list[list[str]]]:
-    """The rows ``list --stoppable`` prints under each of its two headings, by the heading's first words."""
+    """The rows ``list --stoppable`` prints under each of its three headings, by the heading's first words."""
     groups: dict[str, list[list[str]]] = {}
     current: list[list[str]] | None = None
     for line in printed.splitlines():
-        for heading in ("Can be stopped", "On screen now"):
+        for heading in ("Can be stopped", "On screen now", "In use"):
             if line.startswith(heading):
                 current = groups.setdefault(heading, [])
                 break
@@ -320,7 +321,7 @@ def test_lists_chats_and_workers_with_their_last_engagement_and_the_memory_of_th
     ]
 
 
-def test_a_busy_agent_is_in_use_and_not_offered_and_the_main_chat_services_agent_and_a_room_never_are(
+def test_a_busy_agent_is_offered_only_with_force_and_the_main_chat_services_agent_and_a_room_never(
     tmp_path: Path, runtime_dir: Path
 ) -> None:
     proc = tmp_path / "proc"
@@ -402,23 +403,15 @@ def test_a_busy_agent_is_in_use_and_not_offered_and_the_main_chat_services_agent
         "Other": 1_800_000,
     }
     groups = _rows_by_group(workspace_memory.render_stoppable(report))
-    assert groups == {
-        "Can be stopped": [
-            ["chat", "never-engaged", "-", "0 MiB", "never engaged with"],
-            ["chat", "just-answered", "-", "0 MiB", "last engaged 5m ago"],
-        ],
-        "On screen now": [],
-    }
-    # The full list still prints what is in use, with what stopping it would interrupt.
-    in_use = [
-        (row.kind, row.name, row.detail)
-        for row in workspace_memory.report_rows(report)
-        if row.can_stop is workspace_memory.CanStop.IN_USE
+    assert groups["Can be stopped"] == [
+        ["chat", "never-engaged", "-", "0 MiB", "never engaged with"],
+        ["chat", "just-answered", "-", "0 MiB", "last engaged 5m ago"],
     ]
-    assert in_use == [
-        ("worker", "fix-login", f"{_IN_USE_AGENT}; never engaged with"),
-        ("chat", "busy-chat", f"{_IN_USE_AGENT}; never engaged with"),
+    assert groups["In use"] == [
+        ["worker", "fix-login", "-", "0 MiB", f"{_IN_USE_AGENT}; never engaged with"],
+        ["chat", "busy-chat", "-", "0 MiB", f"{_IN_USE_AGENT}; never engaged with"],
     ]
+    assert groups.get("On screen now", []) == []
 
 
 def test_an_unreadable_chat_app_leaves_agents_unknown_and_still_lists_browsers(
@@ -517,7 +510,7 @@ def test_lists_running_browsers_with_their_chromium_memory_whether_or_not_a_wind
         ]
 
 
-def test_the_screens_row_holds_its_stack_and_is_never_offered_and_its_browser_is_in_use_while_an_agent_drives_it(
+def test_the_screens_row_holds_its_stack_and_with_its_browser_is_in_use_while_an_agent_drives_it(
     tmp_path: Path, runtime_dir: Path
 ) -> None:
     proc = tmp_path / "proc"
@@ -549,31 +542,38 @@ def test_the_screens_row_holds_its_stack_and_is_never_offered_and_its_browser_is
 
     report = collect()
 
-    # The Screen's row is its service and its stack, not the browser, which is its own row. Stopping the Screen
-    # ends everything on it, so it is never offered.
+    # The Screen's row is what quitting it frees: its service and its stack, not the browser, which is its own row.
     rows = {(row.kind, row.name): row for row in workspace_memory.report_rows(report)}
     screen, browser = rows[("app", "screen")], rows[("browser", "browser-1")]
-    assert (screen.anonymous_kib, screen.can_stop.value) == (140 * 1024, "no")
+    assert (screen.anonymous_kib, screen.can_stop.value) == (140 * 1024, "on screen")
     assert screen.detail == (
-        "the Screen: stopping it ends the browser and everything else running on it"
+        "1 window shows it; keeps running when none does; quitting it ends the browser and every program on the Screen"
     )
     assert (browser.anonymous_kib, browser.can_stop.value) == (700 * 1024, "on screen")
     assert ("service", "screen-xorg") not in rows
-    assert report.apps.candidates == ()
+    assert report.apps.others == ()
 
     answers[_SCREEN_STATE_URL] = screen_state("agent", "researcher")
     report = collect()
 
-    rows = {(row.kind, row.name): row for row in workspace_memory.report_rows(report)}
-    browser = rows[("browser", "browser-1")]
-    assert (browser.can_stop.value, browser.detail) == (
-        "in use",
-        "agent researcher is using the Screen; a window shows the Screen; 1 tab, kept when it stops",
-    )
-    assert _rows_by_group(workspace_memory.render_stoppable(report)) == {
-        "Can be stopped": [],
-        "On screen now": [],
-    }
+    groups = _rows_by_group(workspace_memory.render_stoppable(report))
+    assert groups["In use"] == [
+        [
+            "browser",
+            "browser-1",
+            "https://a.test/",
+            "700 MiB",
+            "agent researcher is using the Screen; a window shows the Screen; 1 tab, kept when it stops",
+        ],
+        [
+            "app",
+            "screen",
+            "Screen",
+            "140 MiB",
+            "agent researcher is using the Screen; 1 window shows it; keeps running when none does; "
+            "quitting it ends the browser and every program on the Screen",
+        ],
+    ]
 
 
 def test_lists_the_apps_the_workspace_may_stop_with_how_many_windows_show_them(
@@ -594,10 +594,10 @@ def test_lists_the_apps_the_workspace_may_stop_with_how_many_windows_show_them(
         apps=[
             _app("daily-digest", program="daily-digest", display_name="Daily Digest"),
             _app("lineup-scout", program="lineup-scout", stop_when_no_windows=True),
-            # Never offered: the workspace is reached and talked to through its critical apps, an
-            # internal app has no window to lose and no user who asked for it, stopping the Screen
-            # ends everything on it, and an app with no program cannot be started again.
             _app("screen", program="screen"),
+            # Never offered: the workspace is reached and talked to through its critical apps, an
+            # internal app has no window to lose and no user who asked for it, and an app with no
+            # program cannot be started again.
             _app("chat", program="chat", critical=True),
             _app("system-monitor", program="system-monitor", internal=True),
             _app("docs", program=""),
@@ -634,10 +634,11 @@ def test_lists_the_apps_the_workspace_may_stop_with_how_many_windows_show_them(
     ] == [
         ("daily-digest", "Daily Digest", 2, 3072),
         ("lineup-scout", "lineup-scout", 0, 512),
+        ("screen", "screen", 0, 128),
     ]
-    assert [a.stops_when_no_windows for a in apps] == [False, True]
-    # The running programs that are not candidates, with why: the critical and internal apps, the
-    # Screen, and a workspace service no app names.
+    assert [a.stops_when_no_windows for a in apps] == [False, True, False]
+    # The running programs that are not candidates, with why: the critical and internal apps, and a
+    # workspace service no app names.
     assert [(e.kind, e.name, e.title, e.why) for e in report.apps.others] == [
         ("app", "system-monitor", "system-monitor", "an internal app"),
         (
@@ -647,12 +648,6 @@ def test_lists_the_apps_the_workspace_may_stop_with_how_many_windows_show_them(
             "a critical app: the workspace is reached and talked to through it",
         ),
         ("service", "earlyoom", None, "a workspace service, not the user's to stop"),
-        (
-            "app",
-            "screen",
-            "screen",
-            "the Screen: stopping it ends the browser and everything else running on it",
-        ),
     ]
     # An app a window shows is offered apart from the rest, and after it: stopping it takes something
     # off the user's screen. Each row says whether the shell stops the app by itself, since one it
@@ -1194,12 +1189,12 @@ def test_the_list_holds_everything_using_memory_and_adds_up_to_what_is_in_use(
     ] == [
         ("browser", "browser-1", 400, "yes"),
         ("chat", "trip-plan", 300, "yes"),
-        ("chat", "budget", 250, "in use"),
+        ("chat", "budget", 250, "with --force"),
         ("app", "chat", 200, "no"),
         ("app", "notes-app", 150, "on screen"),
-        ("checks", "trip-plan", 100, "in use"),
+        ("checks", "trip-plan", 100, "with --force"),
         ("app", "digest-app", 90, "yes"),
-        ("app", "screen", 80, "no"),
+        ("app", "screen", 80, "yes"),
         ("agent", "agent-gone-from-the-listing", 60, "no"),
         ("services agent", "system-services", 40, "no"),
         ("code-helpers", "trip-plan", 30, "yes"),
@@ -1281,7 +1276,7 @@ def test_show_prints_one_row_with_its_processes_or_one_process_with_its_row(
         "Process 101: pytest",
         "  Memory: 100 MiB (its own anonymous memory; resident size 300 MiB)",
         "  Band: 900 (oom_score_adj; a higher band is stopped sooner)",
-        "  Belongs to: checks trip-plan (Trip plan); can stop: in use (a test or check in progress: "
+        "  Belongs to: checks trip-plan (Trip plan); can stop: with --force (a test or check in progress: "
         "the agent sees it fail; test runs and code checks it started)",
     ]
 
@@ -1329,6 +1324,81 @@ def test_show_asks_for_one_name_when_several_rows_match_and_says_when_none_does(
         _, is_found = workspace_memory.render_show(report, missing, proc)
         assert not is_found
 
+
+def test_stop_stops_only_a_row_the_list_offers_and_one_in_use_only_when_forced(
+    tmp_path: Path, runtime_dir: Path
+) -> None:
+    _, sources = _whole_workspace(tmp_path, runtime_dir)
+    report = workspace_memory.collect_report(sources)
+    stopped: list[tuple[StopKind, str, bool]] = []
+
+    def stop(kind: StopKind, target: str, repo_root: Path, is_forced: bool) -> None:
+        assert repo_root == tmp_path
+        if target == "browser-1":
+            raise StopRefusedError(409, "the browser is being driven")
+        if target == "agent-budget" and not is_forced:
+            raise StopNeedsForceError(f"In use: {_IN_USE_AGENT}")
+        stopped.append((kind, target, is_forced))
+
+    outcomes = {
+        (kind, target): workspace_memory.run_stop(
+            report, kind, target, tmp_path, False, stop
+        )
+        for kind, target in (
+            (StopKind.CHAT, "Trip plan"),
+            (StopKind.APP, "notes-app"),
+            (StopKind.APP, "Daily Digest"),
+            (StopKind.APP, "Screen"),
+            (StopKind.CHECKS, "trip-plan"),
+            (StopKind.CODE_HELPERS, "Trip plan"),
+            (StopKind.BROWSER, "browser-1"),
+            (StopKind.CHAT, "budget"),
+            (StopKind.APP, "chat"),
+            (StopKind.WORKER, "trip-plan"),
+            (StopKind.CHAT, "trip"),
+        )
+    }
+    forced = workspace_memory.run_stop(
+        report, StopKind.CHAT, "budget", tmp_path, True, stop
+    )
+
+    # A chat by its chat id, an agent's test runs and code helpers by its agent id, an app by its program.
+    assert stopped == [
+        (StopKind.CHAT, "agent-trip", False),
+        (StopKind.APP, "notes-app", False),
+        (StopKind.APP, "digest-app", False),
+        (StopKind.APP, "screen", False),
+        (StopKind.CHECKS, "agent-trip", False),
+        (StopKind.CODE_HELPERS, "agent-trip", False),
+        (StopKind.CHAT, "agent-budget", True),
+    ]
+    assert outcomes[(StopKind.CHAT, "Trip plan")] == (
+        "Stopped chat trip-plan (Trip plan).\n",
+        True,
+    )
+    assert outcomes[(StopKind.BROWSER, "browser-1")] == (
+        "Not stopped: the browser is being driven\n",
+        False,
+    )
+    assert outcomes[(StopKind.CHAT, "budget")] == (
+        f"Not stopped: In use: {_IN_USE_AGENT}. `stop --force` stops it anyway, once the user has approved "
+        "interrupting it.\n",
+        False,
+    )
+    assert forced == ("Stopped chat budget.\n", True)
+    # What the list does not offer is refused with its reason, and nothing is asked of its owner.
+    assert outcomes[(StopKind.APP, "chat")][0].startswith(
+        "Not stopped: chat cannot be stopped: a critical app"
+    )
+    assert outcomes[(StopKind.WORKER, "trip-plan")] == (
+        "Not stopped: no worker is called 'trip-plan'.\n",
+        False,
+    )
+    # Only an exact name stops anything, never a partial match.
+    assert outcomes[(StopKind.CHAT, "trip")] == (
+        "Not stopped: no chat is called 'trip'.\n",
+        False,
+    )
     # A row without a title is not named by an empty name.
     untitled = workspace_memory.Row(
         kind="chat",
@@ -1341,6 +1411,36 @@ def test_show_asks_for_one_name_when_several_rows_match_and_says_when_none_does(
         aliases=(),
     )
     assert workspace_memory.exact_rows([untitled], "") == []
+
+
+def test_a_program_two_apps_share_is_one_stop_by_its_program_rather_than_asking_which(
+    tmp_path: Path, runtime_dir: Path
+) -> None:
+    _, sources = _whole_workspace(tmp_path, runtime_dir)
+    report = workspace_memory.collect_report(sources)
+    (notes,) = [
+        app for app in report.apps.candidates or () if app.program == "notes-app"
+    ]
+    # A second app served by the same program is a second row with the same NAME.
+    shared = report._replace(
+        apps=report.apps._replace(
+            candidates=(
+                *(report.apps.candidates or ()),
+                notes._replace(name="notes-archive", display_name="Notes archive"),
+            )
+        )
+    )
+    stopped: list[tuple[StopKind, str]] = []
+
+    def stop(kind: StopKind, target: str, _: Path, is_forced: bool) -> None:
+        stopped.append((kind, target))
+
+    printed, is_stopped = workspace_memory.run_stop(
+        shared, StopKind.APP, "Notes archive", tmp_path, False, stop
+    )
+
+    assert is_stopped, printed
+    assert stopped == [(StopKind.APP, "notes-app")]
 
 
 def test_the_guard_order_is_the_memory_guards_own_score(
@@ -1472,7 +1572,7 @@ def test_what_a_source_would_have_decided_is_unknown_while_its_memory_is_still_l
         ("agent", "agent-services", "unknown"),
         ("agent", "agent-gone-from-the-listing", "unknown"),
         # Its code helpers and test runs are decided by what they are, which no owner is asked.
-        ("checks", "agent-trip", "in use"),
+        ("checks", "agent-trip", "with --force"),
         ("code-helpers", "agent-trip", "yes"),
         ("service", "notes-app", "unknown"),
         ("service", "digest-app", "unknown"),

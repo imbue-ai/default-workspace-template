@@ -1,0 +1,1 @@
+The System Monitor spec names the worker, tests-and-checks and browser Stop buttons, Quit for built-in apps and the Screen, the second question before stopping something in use, the shell's quit route for apps, and `oom_priority.stopping` as the one stop path. The System Monitor no longer depends on `httpx`.

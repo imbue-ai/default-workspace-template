@@ -96,8 +96,9 @@ ever acting on a laptop with swap.
   `publish_cgroup_meminfo` program writes it under runc.
 - **`app_registry`** -- the narrow, stdlib-only reader of the app registry the
   backstop listener uses: each registered app's `priority` band name, by the
-  supervisord program that runs it. It also holds `is_stoppable_app`, the rule
-  for which apps the memory command offers to stop to free memory.
+  supervisord program that runs it. It also holds `is_stoppable_app`, the one
+  rule for which apps the workspace may stop to free memory, which the memory
+  command, `stopping` and the System Monitor's Quit share.
 - **`agent_identity`** -- classifies an agent from its label (primary, chat, or
   worker), used by the launch wrapper to pick the band. An agent whose record
   can't be read matches none of these and is tagged least-protected (worker band).
@@ -400,8 +401,9 @@ every module here -- is stdlib-only, so the hooks (which run under a plain
 
 `system/services/oom_priority/bin/workspace_memory.py` says what holds the
 workspace's memory, measured the way the memory guard measures it, and what
-could be stopped to free some (the `free-workspace-memory` skill is the flow
-around it). It only reads: it stops, kills and re-tags nothing.
+could be stopped to free some, and stops one of those when asked (the
+`free-workspace-memory` skill is the flow around it). Only `stop` changes anything,
+and nothing here kills or re-tags a process.
 
 ```bash
 python3 system/services/oom_priority/bin/workspace_memory.py free               # only the free memory line
@@ -410,6 +412,8 @@ python3 system/services/oom_priority/bin/workspace_memory.py list               
 python3 system/services/oom_priority/bin/workspace_memory.py list --json        # the whole report as JSON
 python3 system/services/oom_priority/bin/workspace_memory.py show <pid or name> # one process, or one row's processes
 python3 system/services/oom_priority/bin/workspace_memory.py guard-order        # the order the guard stops processes in
+python3 system/services/oom_priority/bin/workspace_memory.py stop <KIND> <NAME> # stop one row the list offers
+python3 system/services/oom_priority/bin/workspace_memory.py stop --force <KIND> <NAME> # stop one that is in use
 ```
 
 `free` reads nothing but the meminfo files and earlyoom's program file (for its
@@ -423,19 +427,19 @@ figure. A process belongs to the nearest of its ancestors that is an agent's
 main process (every live pid the agent-pid registry holds for it, and failing
 those claude found by its command line), a program supervisord runs, or a
 browser on the Screen (the Chromium profile on its command line). The Screen's
-stack (`bands.SCREEN_STACK_PROGRAMS`) belongs to the Screen's service, which
-starts it. Under an agent, a language server it started, and a
+stack (`bands.SCREEN_STACK_PROGRAMS`) belongs to the Screen's service, since
+quitting the Screen ends it. Under an agent, a language server it started, and a
 test run or one-off code check it started (`pytest`, `pyright`, `mypy`, `ruff`,
 `ty`, each with everything under it, so a run's own workers count with it), are
 rows of their own: `processes.place` gives each process its owner and that role.
 
-What may be stopped, what not while it is in use, and what never is
+What may be stopped, what only when forced, and what never is
 `oom_priority.stopping`'s rule, from the facts each owner reports through
 `oom_priority.owners`: the chat app's `GET /api/agents?tracked=true` for every
 agent (what it is, whether it is busy, whether it is the main chat's, and when
 its chat was last engaged with) and the Screen's `GET /api/state` for who drives
 it. This command decides nothing about an agent from mngr or the chats' files
-itself.
+itself, and the System Monitor's Stop buttons apply the same rule.
 
 `list` prints:
 
@@ -458,24 +462,25 @@ itself.
   or ending, or its process starting). How recently is shown so the oldest can
   be offered first; it never keeps a chat off the list. One the chat app reports
   busy (a turn in flight, or a background task that will start its next one) is
-  listed under CAN STOP as `in use` and not offered, since stopping it
-  interrupts that work. The main chat, the services agent and a room's reader are never
+  listed under CAN STOP as `with --force`, since stopping it interrupts that
+  work. The main chat, the services agent and a room's reader are never
   candidates: the chat app starts the main chat again as soon as it stops. Its
   memory is the summed anonymous memory of its processes (see below), less its
   language servers and test runs.
 - **A chat's code helpers (its language servers), and its test runs and code checks**, as rows of
   KIND `code-helpers` and `checks`, NAMEd by the chat. Code helpers are
-  started again when the agent needs them, so they are offered; a test run or
-  check stopped fails, and the agent sees it fail, so it is `in use`.
+  started again when the agent needs them, so they stop as asked; a test run or
+  check stopped fails, and the agent sees it fail, so it stops only `with --force`.
 - **Apps the workspace may stop**, from the shell's `GET /api/inventory` joined
   to the programs supervisord reports running. A candidate has a program, is not
   critical (the shell, the chat and the terminal are what the workspace is
   reached and talked to through), does not share a critical app's program (the
-  stop would take that app down with it), is not internal, and is not the
-  Screen, whose service runs the browser and everything else on the Screen:
-  `app_registry.is_stoppable_app`. It is listed only while its program is
-  running. The Screen's row holds its service and its stack, not the browser,
-  which is its own row. Each row carries how many windows show the app
+  stop would take that app down with it), and is not internal:
+  `app_registry.is_stoppable_app`, the rule `stop` and the System Monitor's Quit
+  apply too. It is listed only while its program is running. The Screen is one:
+  its row holds its service and its stack, not the browser, which is its own row,
+  and says that quitting it ends the browser and every program on the Screen.
+  While an agent drives the Screen it is `with --force`. Each row carries how many windows show the app
   (`window_count` in JSON), which is what decides whether stopping it takes
   something off the user's screen: an app a window shows reads `on screen`
   rather than `yes` under CAN STOP, and `list --stoppable` prints those in a
@@ -486,12 +491,12 @@ itself.
 - **The browser**, from the Screen service's `GET /browsers`
   (`system/apps/screen/README.md`, "The browser"): every `running` browser, `on
   screen` while a window of the `screen` app exists on any desktop (the same
-  inventory document), and `in use` while an agent drives the Screen.
+  inventory document), and `with --force` while an agent drives the Screen.
 - **Everything else holding memory, with why it cannot be stopped**: the main
   chat, the services agent, a room's reader, an agent the chat app reports
   `STOPPED` or `DONE` whose processes still run, one the chat app does not list,
   every running program that is not a candidate's (a critical or internal app,
-  the Screen, a workspace service no app names, one row per program), and the processes
+  a workspace service no app names, one row per program), and the processes
   nothing above started, under "SSH access", "Internal system" or "Other" by
   their command. Each row says why it is not a candidate and carries
   the same memory figure, so "what is using the memory" is answered by the
@@ -530,8 +535,9 @@ again after stopping something.
 Each source is read on its own. When the chat app, the Screen service, the
 shell or supervisord cannot be read, that section says so, and its candidates are
 `null` in JSON: "unknown", not "none". What its processes hold is still listed,
-with CAN STOP reading `unknown`. When who drives the Screen cannot be read, its
-browser is `in use`, since nothing says no agent is using it. The other sections are still listed, and
+with CAN STOP reading `unknown`. When who drives the Screen cannot be read, the
+Screen and its browser are `with --force`, since nothing says no agent is using
+them. The other sections are still listed, and
 the command still exits 0. The shell is read once, and its one document answers
 both the apps and whether a window shows the Screen, so a shell that cannot be
 reached takes both sections to "unknown" together.
@@ -540,44 +546,54 @@ A lead runs `list --stoppable` when one of its agents reports a shed. It shows t
 user the list and the free memory, and stops only what the user approves (an
 update is the one flow that stops some of them on its own judgment, without
 asking, and a scheduled update goes furthest; see the `update-self` skill). The
-listing's two groups are the order to offer them in: what takes nothing off the
-screen, then the apps and browser a window shows. Each row is stopped by its
-KIND and NAME:
+listing's three groups are the order to offer them in: what interrupts nothing
+and takes nothing off the screen, then the apps and browser a window shows,
+then what is in use.
 
-- **A chat**: `mngr stop <name>`, the same command the chat app's own stop
-  runs. The chat restarts on its next message. mngr's send starts a `STOPPED`
-  or `DONE` agent before it delivers: `send_message_to_agents` with
+`stop <KIND> <NAME>` stops one row, named exactly by its NAME, TITLE or an alias,
+and only a row `list` offers (`yes`, `on screen` or `with --force`); any other
+is refused with the reason `list` gives. It goes through `oom_priority.stopping`,
+which the System Monitor app's Stop buttons use too, and which asks the owner's
+facts again when it runs: something in use is refused unless `--force` is given
+(the System Monitor asks the user a second time, with what it would interrupt),
+and the main chat, the services agent and a room's reader are refused even then.
+Each kind is stopped the one way the rest of the workspace expects:
+
+- **A chat**: the chat app's `POST /api/chats/<chat id>/stop`, the reversible
+  `mngr stop` the chat's own stop runs. The chat app refuses the workspace's
+  services agent and a chat mid-change. The chat restarts on its next
+  message: mngr's send starts a `STOPPED` or `DONE` agent before it delivers
+  (`send_message_to_agents` with
   `is_start_desired=True`, which the chat app passes from
-  `MngrMessenger.send_to_agent` in `system/apps/chat/imbue/chat/agent_discovery.py`.
-  For codex, which reports "not ready" rather than stopped, `_revive_and_retry_send`
-  in `system/apps/chat/imbue/chat/server.py` starts the agent and retries.
+  `MngrMessenger.send_to_agent` in `system/apps/chat/imbue/chat/agent_discovery.py`),
+  and for codex, which reports "not ready" rather than stopped,
+  `_revive_and_retry_send` in `system/apps/chat/imbue/chat/server.py` starts the
+  agent and retries.
 - **A worker**: `create_worker.py stop --name <name>` (the `launch-task`
   skill), which stops it and the workers under it. It archives them, so
   dead-worker recovery does not take them for a crash and restart them, as it
   would after a plain `mngr stop`.
-- **A chat's code helpers**: the Stop button on the chat's Code helpers row in
-  the System Monitor app, or its route, `POST /api/stop` with `{"kind":
-  "code-helpers", "id": <agent id>}` (the row's `agent_id` under `agents.roles`
-  in `list --json`), which sends `SIGTERM` to every process of them. The
-  agent starts them again when it needs them. The System Monitor stops when no
-  window shows it, and a request to it then only starts it, answering 503 with
-  `Retry-After`: ask again after that.
-- **A browser**: `POST /browsers/<name>/stop` on the Screen service. This
-  keeps the browser's profile and tabs; the browser launch path, `uv run --no-sync
+- **A chat's code helpers, or its test runs and code checks**: `SIGTERM` to
+  every process of them, found through the owner walk in `oom_priority.processes`.
+  The agent starts its code helpers again when it needs them; a stopped test
+  run fails.
+- **An app**, by its program: the shell's `POST /api/apps/<app>/quit` for every
+  app on it, which closes the app's windows and stops the program. Closing them is
+  the point: while the program is down the shell parks its port, and any
+  connection to it (a page reloading, polling, or reconnecting a socket) wakes
+  the app (`system_interface/shell/app_lifecycle.py`), so an app stopped with a
+  window open comes back within seconds and frees nothing. Opening the app again
+  starts it. Every program carries `autostart=true`, so a restart of the
+  services agent (`mngr start --restart system-services`, which every apply
+  runs) starts them all again whether or not anything remembered to. Quitting
+  the Screen stops its stack through its service first, keeping the browser's
+  tabs, then the service; opening the Screen starts it again.
+- **A browser**: the Screen service's `POST /browsers/<name>/stop`. This keeps
+  the browser's profile and tabs; the browser launch path, `uv run --no-sync
   browser new` or `POST /browsers/<name>/start` starts it again.
-- **An app**: `supervisorctl stop <program>`, and `supervisorctl start
-  <program>` to put it back. Stopping the program leaves the app's windows
-  where they are: a window is the shell's, not the app's, and only an explicit
-  close or the shell's own "quit the app" takes one away. While the program is
-  down the shell parks its port, and a connection to that port both answers
-  "Starting <app>" and wakes the app
-  (`system_interface/shell/app_lifecycle.py`). So a window someone is actually
-  looking at starts the app again the moment its page reloads, and only an app
-  nothing is loading stays down. Every program carries `autostart=true`, so a
-  restart of the services agent (`mngr start --restart system-services`, which
-  every apply runs) starts them all again whether or not anything remembered to.
 
-Read the free memory again afterwards rather than assuming what a stop freed.
+Read the free memory again afterwards rather than assuming what a stop freed:
+a quit program exits a moment after the shell answers.
 
 ## Protection is soft
 

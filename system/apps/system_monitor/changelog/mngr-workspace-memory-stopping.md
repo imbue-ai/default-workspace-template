@@ -1,0 +1,5 @@
+Every Stop button goes through `oom_priority.stopping`, the path and the rule `workspace_memory.py stop` takes too, in place of the app's own `actions.py`.
+
+A worker (a background agent a chat launched) gets a Stop that stops it and the workers under it, marked as stopped on purpose so its lead does not restart it; it used to be stopped like a chat, which its lead took for a crash. A chat's tests and checks, and each browser on the Screen, get a Stop as well. Quitting an app now closes its windows: it used to stop the program and leave them open, and an open window started the app again on its next request. A built-in app the workspace may stop, such as Files, and the Screen get a Quit too, by the same rule `workspace_memory.py` lists apps by; only the apps you built had one.
+
+Stopping something in use (a chat mid-turn or waiting on a background task, a test run, the Screen or its browser while an agent drives it) asks a second time, saying what it would interrupt, before it stops it; the main chat cannot be stopped from here, since the chat app starts it again. The app no longer depends on `httpx`.

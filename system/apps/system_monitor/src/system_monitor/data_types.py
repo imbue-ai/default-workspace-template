@@ -4,6 +4,7 @@ figures, and the health probe."""
 from typing import Literal
 
 from imbue.imbue_common.frozen_model import FrozenModel
+from oom_priority.stopping import StopKind
 from pydantic import Field
 
 
@@ -43,12 +44,15 @@ class CpuFigures(FrozenModel):
 class StopTarget(FrozenModel):
     """What the Stop button beside an item stops (``POST /api/stop`` takes the same two fields)."""
 
-    kind: Literal["chat", "code-helpers", "app"] = Field(
-        description="chat: stop the chat's agent; code-helpers: stop the code helpers (language servers) a chat "
-        "started; app: quit one of the user's apps"
+    kind: StopKind = Field(
+        description="chat: stop the chat's agent; worker: stop a background agent and the ones under it; "
+        "code-helpers: stop the code helpers (language servers) a chat started; checks: stop the test runs and code checks a "
+        "chat started; app: quit every app a program runs, closing their windows; browser: stop a browser on the "
+        "Screen, keeping its tabs"
     )
     id: str = Field(
-        description="The chat's id, the agent id whose code helpers, or the app's supervisord program"
+        description="The chat's id, the worker's agent name, the agent id whose code helpers or checks, the app's supervisord "
+        "program, or the browser's name"
     )
 
 
@@ -256,7 +260,23 @@ class ScanResponse(FrozenModel):
 
 
 class StopRequest(StopTarget):
-    """What ``POST /api/stop`` takes: the target of one item's Stop button, as the item carries it."""
+    """What ``POST /api/stop`` takes: the target of one item's Stop button, as the item carries it, and whether
+    to stop it even while it is in use."""
+
+    force: bool = Field(
+        default=False,
+        description="Stop it even while it is in use (a busy chat, a test run, the Screen while an agent drives it); "
+        "the page sends it once the user has confirmed the in-use answer's reason",
+    )
+
+
+class StopInUseResponse(FrozenModel):
+    """What ``POST /api/stop`` answers, as a 409, for something in use that was not forced."""
+
+    detail: str = Field(description="What it is in use for, in words the page shows")
+    needs_force: Literal[True] = Field(
+        description="Always true: the same request with force stops it"
+    )
 
 
 class StopResponse(FrozenModel):
