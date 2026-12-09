@@ -392,6 +392,16 @@ so an interrupted run resumes without re-scanning. Take the
 `editing service <name>` lease (see `update-app`'s "One editor at a time") while
 registering apps and restarting services, and release it when done.
 
+**You work in a worktree of your own, and the merge of your branch carries only
+what git tracks.** So what git tracks goes into your worktree and is committed
+on your branch, and everything git ignores goes straight into this workspace's
+checkout, `/home/user/workspace`, at the same path under it: the data tree, an
+app's own ignored folders (a `data/` beside its code), each gitignored file and
+each directory outside the checkout the user chose to bring, and the scratch
+the lead reads after you are gone (`migrate_workspace.py` puts its own under
+`/home/user/workspace/data/.tasks/migrate-workspace/`). Anything of that kind
+left under your worktree is lost when the worktree is removed.
+
 **Data.** Everything under the source's data tree arrives at its new location --
 **including `data/.secrets/anthropic.env`**, so migrated integrations keep working
 by default. What is excluded is per-workspace identity rather than user content:
@@ -428,17 +438,19 @@ owner's regular tickets come over. The old workspace's desktops stay behind too
 (the desktop files under `data/.state/system_interface/`): this workspace's
 desktop reads those files live, and they name browsers and chats that do not
 exist here, so Step 8 brings the desktops across through the desktop itself.
-The script owns the list, so take the excludes from it:
+The script owns the list and makes the copy, into this workspace's checkout:
 
 ```bash
-rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
-    $(uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py \
-        data-excludes --layout <layout>) \
-    "<user>@<host>:<data_root>/" data/
+uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py copy-data \
+    --ssh-host <host> --ssh-port <port> --ssh-user <user> \
+    --repo-root <repo_root> --layout <layout>
 ```
 
-(`<data_root>` is `<repo_root>/data` on a current source and `<repo_root>/runtime`
-on a pre-declutter one.)
+It keeps every file that is already here, and lists as `kept_here` the ones
+whose contents differ on the source. Decide each: most are this workspace's own
+state and stay as they are, and one that is the user's (`memories/MEMORY.md`, a
+setting they chose) is merged, or takes the old workspace's version. Say in
+your report which you changed.
 
 A regular ticket still in progress may be a lease one of the old workspace's
 flows held (`updating workspace`, an `editing service ...`, a harden pass's
@@ -614,7 +626,7 @@ a record, the suites, the isolated boots, customization survival and the
 review gates. Write their inputs first:
 
 ```bash
-CHECKS_DIR=data/.tasks/migrate-workspace/update-checks
+CHECKS_DIR=/home/user/workspace/data/.tasks/migrate-workspace/update-checks
 mkdir -p "$CHECKS_DIR"
 {
     echo "TARGET_REF=$(git describe --tags --abbrev=0 --match 'minds-v*' HEAD)"
