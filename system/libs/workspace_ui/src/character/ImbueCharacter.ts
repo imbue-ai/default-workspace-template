@@ -10,7 +10,8 @@
  *
  * Mithril renders this once. After that the rig's own loop owns the path and
  * the transforms, and a redraw only happens when something changes at human
- * speed: the mood, the size, whether the user is here.
+ * speed: the mood, the size, whether the user is here, a jump or a landing
+ * asked for.
  */
 
 import m from "mithril";
