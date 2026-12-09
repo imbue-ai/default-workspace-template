@@ -1,4 +1,8 @@
-`migrate-workspace` brings the old workspace's chats over more faithfully:
+`migrate-workspace` brings the old workspace's data and chats over more faithfully:
+
+- The old workspace's data is copied into this workspace's checkout by a new `migrate_workspace.py copy-data`. Before this, the skill gave an `rsync` into `data/` of whichever folder it was run from, which for the migrator is its own worktree: git ignores `data/`, so a merge of the migrator's branch carried none of it. `copy-data` keeps every file already here and reports as `kept_here` the ones whose contents differ on the old workspace, for the migrator to decide.
+
+- What the script records under `data/.tasks/migrate-workspace/`, the recreated-chats ledger included, is written in this workspace's checkout wherever the script is run from (`--local-repo-root`, now accepted by every subcommand). The skill tells the migrator that everything git ignores goes to the checkout, and puts the update checks' scratch there.
 
 - Chats from the old workspace's checkout are recreated in this workspace's checkout. Before this, they landed in the migrator's own worktree, and their transcripts were filed in the same folder as the migrator's own session, so cleaning up those chats could delete the migration chat's history. `recreate-agents` now always passes `--from`, using the new `--local-repo-root` (default `/home/user/workspace`) for chats from the checkout.
 

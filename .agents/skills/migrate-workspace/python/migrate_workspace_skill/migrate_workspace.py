@@ -57,6 +57,12 @@ Local (no SSH):
     Rewrite legacy path references inside already-migrated files, reporting every
     substitution it made.
 
+``copy-data``
+    Copy the source's data tree into this workspace's checkout, leaving out what
+    ``data-excludes`` names and keeping every file already here. Reports the
+    files it kept whose contents differ on the source. (Reaches the source, so
+    it takes the ``--ssh-*`` options.)
+
 ``data-excludes``
     Print the rsync ``--exclude`` flags that keep the source's per-workspace
     secrets (its backup, tunnel and published-share identity) and the records
@@ -519,6 +525,9 @@ DATA_SECRETS_EXCLUDED_FROM_COPY = (
 # The secrets directory under each layout's data root (``data/`` here,
 # ``runtime/`` on a pre-declutter source).
 _SECRETS_DIR_BY_LAYOUT = {LAYOUT_CURRENT: ".secrets", LAYOUT_PRE_DECLUTTER: "secrets"}
+
+# The data root under each layout's repo root.
+_DATA_DIR_BY_LAYOUT = {LAYOUT_CURRENT: "data", LAYOUT_PRE_DECLUTTER: "runtime"}
 
 # What the source keeps about its own machine that this workspace would read as
 # its own, relative to the source's data root: what its backup setup records of
@@ -1249,6 +1258,15 @@ def build_ssh_argv(
     authorization, and it is time-limited by the hub.
     """
     return [
+        *_ssh_command_prefix(port, key_path),
+        f"{user}@{host}",
+        "--",
+        remote_command,
+    ]
+
+
+def _ssh_command_prefix(port: int, key_path: str) -> list[str]:
+    return [
         "ssh",
         "-i",
         key_path,
@@ -1260,9 +1278,6 @@ def build_ssh_argv(
         "StrictHostKeyChecking=no",
         "-o",
         "UserKnownHostsFile=/dev/null",
-        f"{user}@{host}",
-        "--",
-        remote_command,
     ]
 
 
@@ -1417,9 +1432,21 @@ def _remote_git(target: SshTarget, repo_root: str, git_args: str) -> str:
 
 # Checkpointing
 
-# Where a pass keeps its cached scans and its agent-recreation ledger. Under
-# ``data/.tasks/`` with the other flow-internal scratch.
+# Where a pass keeps its cached scans and its agent-recreation ledger, relative
+# to this workspace's checkout. Under ``data/.tasks/`` with the other
+# flow-internal scratch.
 DEFAULT_CHECKPOINT_DIR = "data/.tasks/migrate-workspace"
+
+
+def _local_repo_root(args: argparse.Namespace) -> Path:
+    """This workspace's checkout: the ``--local-repo-root`` value, or the default.
+
+    The migrator runs in a worktree of its own, and everything under a
+    worktree's ``data/`` is ignored by git, so a merge of the migrator's branch
+    never carries it. What the script writes under ``data/`` therefore goes to
+    the checkout, never to the directory it was run from.
+    """
+    return Path(getattr(args, "local_repo_root", CURRENT_REPO_ROOT))
 
 
 def _checkpoint_dir_value(args: argparse.Namespace) -> Path:
@@ -1428,7 +1455,9 @@ def _checkpoint_dir_value(args: argparse.Namespace) -> Path:
     The attribute is absent (not defaulted) when the flag was never passed -- see
     the ``SUPPRESS`` note in :func:`main` -- so the default lives here.
     """
-    return Path(getattr(args, "checkpoint_dir", DEFAULT_CHECKPOINT_DIR))
+    if hasattr(args, "checkpoint_dir"):
+        return Path(args.checkpoint_dir)
+    return _local_repo_root(args) / DEFAULT_CHECKPOINT_DIR
 
 
 def _checkpoint_path(args: argparse.Namespace, name: str) -> Path:
@@ -1941,6 +1970,87 @@ def _cmd_data_excludes(args: argparse.Namespace) -> int:
     return 0
 
 
+class DataCopyError(Exception):
+    """rsync could not copy the source's data tree."""
+
+
+def _run_data_rsync(arguments: Sequence[str], files_from: Sequence[str] = ()) -> str:
+    """Run one rsync of the data copy and return its stdout.
+
+    ``files_from`` narrows it to those paths, relative to the source's data root.
+    """
+    result = subprocess.run(
+        ["rsync", *arguments, *(["--files-from=-"] if files_from else [])],
+        input="".join(f"{path}\n" for path in files_from),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    # rsync passes on the 255 OpenSSH reserves for its own failures.
+    if result.returncode == 255:
+        raise SshError(
+            result.stderr.strip() or "ssh failed to connect to the source workspace"
+        )
+    if result.returncode != 0:
+        raise DataCopyError(
+            f"rsync exited {result.returncode}: {result.stderr.strip()}"
+        )
+    return result.stdout
+
+
+def _itemized_files_to_transfer(itemized: str) -> list[str]:
+    """The regular files an ``--itemize-changes`` dry run would transfer."""
+    return [
+        line.split(" ", 1)[1]
+        for line in itemized.splitlines()
+        if line.startswith(">f") and " " in line
+    ]
+
+
+def _cmd_copy_data(args: argparse.Namespace) -> int:
+    target = _ssh_target(args)
+    data_dir = _DATA_DIR_BY_LAYOUT[args.layout]
+    source = f"{target.user}@{target.host}:{args.repo_root.rstrip('/')}/{data_dir}/"
+    destination = _local_repo_root(args) / "data"
+    destination.mkdir(parents=True, exist_ok=True)
+    shared = [
+        "--archive",
+        "--rsh",
+        " ".join(
+            _shell_quote(part)
+            for part in _ssh_command_prefix(target.port, target.key_path)
+        ),
+        *data_rsync_exclude_args(args.layout),
+    ]
+    endpoints = [source, f"{destination}/"]
+    _run_data_rsync([*shared, "--ignore-existing", *endpoints])
+    # A file kept here differs from the source's by more than its timestamp only
+    # when its checksum does. The quick check narrows the files to checksum, so
+    # the source is not read end to end.
+    compare = [*shared, "--dry-run", "--existing", "--itemize-changes"]
+    candidates = _itemized_files_to_transfer(_run_data_rsync([*compare, *endpoints]))
+    kept_here = (
+        _itemized_files_to_transfer(
+            _run_data_rsync([*compare, "--checksum", *endpoints], candidates)
+        )
+        if candidates
+        else []
+    )
+    return _emit(
+        args,
+        "data-copy.json",
+        {
+            "destination": str(destination),
+            "kept_here": sorted(kept_here),
+            "caveat": (
+                "Every file already here was kept. kept_here lists the ones whose contents "
+                "differ on the source: decide each (keep this workspace's, take the "
+                "source's, or merge the two)."
+            ),
+        },
+    )
+
+
 def _skipped_result(agent: Mapping[str, object], reason: str) -> dict[str, object]:
     """The recreate-agents result for an agent left alone this run, with why."""
     return {
@@ -2007,7 +2117,7 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
             )
             continue
         work_dir = (
-            args.local_repo_root
+            str(_local_repo_root(args))
             if agent["work_dir"] in ("", args.source_repo_root)
             else agent["work_dir"]
         )
@@ -2038,7 +2148,7 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
             agent["labels"], agent["name"], created_name
         )
         created_agent_id = mint_agent_id()
-        local_repo_root = Path(args.local_repo_root)
+        local_repo_root = _local_repo_root(args)
         chat_records = copy_chat_records(
             local_repo_root, agent["agent_id"], created_agent_id
         )
@@ -2185,7 +2295,12 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument(
         "--checkpoint-dir",
         default=argparse.SUPPRESS,
-        help=f"Where progress and cached scans are checkpointed (default: {DEFAULT_CHECKPOINT_DIR}).",
+        help=f"Where progress and cached scans are checkpointed (default: {DEFAULT_CHECKPOINT_DIR} under --local-repo-root).",
+    )
+    common.add_argument(
+        "--local-repo-root",
+        default=argparse.SUPPRESS,
+        help=f"This workspace's checkout (default: {CURRENT_REPO_ROOT}).",
     )
     common.add_argument(
         "--refresh",
@@ -2240,6 +2355,25 @@ def build_parser() -> argparse.ArgumentParser:
         help="The source's chat accounts dir, where a claude chat's sessions are filed.",
     )
     agents_parser.set_defaults(func=_cmd_list_agents)
+
+    copy_data_parser = sub.add_parser(
+        "copy-data",
+        help="Copy the source's data tree into this workspace's checkout, keeping every file already here.",
+        parents=[common],
+    )
+    _add_ssh_options(copy_data_parser, required=True)
+    copy_data_parser.add_argument(
+        "--repo-root",
+        required=True,
+        help="The source's repo root (from detect-layout).",
+    )
+    copy_data_parser.add_argument(
+        "--layout",
+        required=True,
+        choices=sorted(_DATA_DIR_BY_LAYOUT),
+        help="The source layout (from detect-layout).",
+    )
+    copy_data_parser.set_defaults(func=_cmd_copy_data)
 
     excludes_parser = sub.add_parser(
         "data-excludes",
@@ -2352,11 +2486,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="The source's repo root (from detect-layout); an agent that worked elsewhere is recreated in that folder.",
     )
     recreate_parser.add_argument(
-        "--local-repo-root",
-        default=CURRENT_REPO_ROOT,
-        help="This workspace's checkout, where an agent that worked in the source's checkout is recreated.",
-    )
-    recreate_parser.add_argument(
         "--accounts-dir",
         default=DEFAULT_ACCOUNTS_DIR,
         help="This workspace's chat accounts dir, holding the account folders the chats are bound to.",
@@ -2421,6 +2550,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
+    except DataCopyError as exc:
+        print(
+            json.dumps({"error": "data_copy_failed", "detail": str(exc)}),
+            file=sys.stderr,
+        )
+        return 1
     except SshError as exc:
         print(
             json.dumps(
