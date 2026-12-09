@@ -1,7 +1,7 @@
 /**
  * Hands the theme the shell names this page on to the plain-HTML sample it frames. The page kit in that sample
  * follows `shell:theme` from its parent window, which is this page rather than the shell, so without the relay it
- * would wear only the theme the origin last remembered and miss a preview from Desktop settings.
+ * would wear only the theme the origin last remembered and miss a preview from the theme chooser.
  */
 
 import { SHELL_THEME } from "@imbue/workspace-ui/src/app_contract";

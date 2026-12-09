@@ -57,7 +57,7 @@ function partsSection(labelOf: (sectionId: string) => string): CatalogSection {
     desc: [
       "A theme styles the interface only through the tokens above and these named parts, each marked ",
       code('data-part="<name>"'),
-      " in the markup, never through an app's class names. Pick a theme in Desktop settings and every swatch and control on this page shows it; the shell's theme gallery shows the window chrome and the desktop.",
+      " in the markup, never through an app's class names. Pick a theme with Change theme... on the desktop's right-click menu and every swatch and control on this page shows it; the shell's theme gallery shows the window chrome and the desktop.",
     ],
     body: () =>
       m(
