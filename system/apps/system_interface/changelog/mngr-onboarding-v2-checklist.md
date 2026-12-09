@@ -2,7 +2,7 @@ The first time a new workspace's agent goes to work, the desktop puts the onboar
 
 - A checklist the desktop opens, or the launcher or a shortcut opens, goes at the bottom-left, 260 pixels wide, above the taskbar. One already open is raised where it is.
 
-- The tour's last card and its exit badge stand to the right of the launcher field instead of above it, so they no longer cover the checklist.
+- The tour's last card and its exit badge stand to the right of the launcher field instead of above it, which is where the checklist goes.
 
 - As the tour ends, or is left early, it is recorded as finished before the checklist comes up, so the checklist shows its tour item done.
 

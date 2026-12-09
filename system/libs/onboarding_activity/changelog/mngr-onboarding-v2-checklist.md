@@ -1,1 +1,1 @@
-The onboarding items are five, with the prototype's labels and order: "Take a quick tour" (new, done once `tour_finished` is set), "Build an app", "Connect your data", "Access Studio on mobile" and "Work in parallel".
+The onboarding items are five, with shorter labels and in a new order: "Take a quick tour" (new, done once `tour_finished` is set), "Build an app", "Connect your data", "Access Studio on mobile" and "Work in parallel".
