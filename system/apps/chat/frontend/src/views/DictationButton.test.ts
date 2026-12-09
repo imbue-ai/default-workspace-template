@@ -173,7 +173,7 @@ describe("DictationButton", () => {
     for (const state of EVERY_STATE.filter((each) => each !== "load-needed")) {
       const { button } = mountButton({ state, download: { totalBytes: 250_000_000 } });
       expect(button.querySelector(".dictation-setup-badge"), state).toBeNull();
-      expect(button.querySelector(".text-faint"), state).toBeNull();
+      expect(button.querySelector("svg.dictation-glyph.text-content-subtlest"), state).toBeNull();
       unmountViews();
     }
   });

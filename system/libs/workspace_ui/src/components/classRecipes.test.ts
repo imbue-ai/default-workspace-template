@@ -213,6 +213,22 @@ describe("the options that fit a recipe to a harder case", () => {
     expect(classes(buttonClass("ghost", { icon: true, touch: true }))).toContain("size-control-touch");
   });
 
+  it("keeps the side tightened for an icon when the touch size comes from the layout", () => {
+    const start = classes(buttonClass("secondary", { touch: "auto", iconStart: true }));
+    expect(start).toEqual(expect.arrayContaining(["in-data-touch:pl-2.5", "in-data-touch:pr-3.5"]));
+    const plain = classes(buttonClass("secondary", { touch: "auto" }));
+    expect(plain).toEqual(expect.arrayContaining(["in-data-touch:pl-3.5", "in-data-touch:pr-3.5"]));
+  });
+
+  it("leaves the hover and pressed states out of a readonly recipe", () => {
+    for (const variant of ["secondary", "ghost", "quiet"] as const) {
+      const readonly = classes(buttonClass(variant, { readonly: true }));
+      expect(readonly.filter((utility) => utility.includes("hover:") || utility.includes("active:"))).toEqual([]);
+      const live = classes(buttonClass(variant));
+      expect(live.some((utility) => utility.includes("hover:"))).toBe(true);
+    }
+  });
+
   it("turns a ghost's glyph danger under the pointer, in place of its own hover colour", () => {
     const bin = classes(buttonClass("ghost", { icon: true, xs: true, hoverTone: "danger" }));
     expect(bin).toContain("not-disabled:not-aria-disabled:hover:text-content-danger");

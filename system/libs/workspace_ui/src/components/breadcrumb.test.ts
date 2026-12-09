@@ -22,6 +22,14 @@ describe("breadcrumb", () => {
     expect(current?.classList.contains("font-bold")).toBe(true);
   });
 
+  it("lets a link crumb give way, so a long name is cut short where the trail runs out of room", () => {
+    const root = render([{ label: "A very long folder name", href: "/a" }, { label: "Here" }]);
+    const link = root.querySelector("a")!;
+    expect(link.classList.contains("min-w-0")).toBe(true);
+    expect(link.classList.contains("shrink!")).toBe(true);
+    expect(link.querySelector("span")?.classList.contains("truncate")).toBe(true);
+  });
+
   it("puts a chevron before every crumb but the first", () => {
     const root = render([{ label: "A", href: "/" }, { label: "B", href: "/b" }, { label: "C" }]);
     const items = Array.from(root.querySelectorAll("li"));

@@ -69,7 +69,8 @@ const BTN_QUIET =
 // Cursor and the aria-disabled treatment: an interactive button dims when a caller marks it aria-disabled, but a
 // readonly one keeps its resting look -- readonly IS the aria-disabled state, worn deliberately and explained by a
 // tooltip. The variants' hover and pressed fills are guarded off aria-disabled, so marking the element silences
-// them either way.
+// them; a readonly recipe also leaves them out, so an element that takes `buttonClass()` without the Button's
+// aria-disabled stays still too.
 const BTN_INTERACTIVE = "cursor-pointer aria-disabled:opacity-disabled aria-disabled:cursor-not-allowed";
 const BTN_READONLY = "cursor-default";
 
@@ -105,6 +106,16 @@ export const BTN_PRESSED = "focus-ring-gap bg-neutral-pressed text-content borde
 const BTN_GHOST_DANGER_HOVER =
   "focus-ring-gap bg-transparent text-content-subtle border-transparent not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:hover:text-content-danger not-disabled:not-aria-disabled:active:bg-neutral-pressed";
 
+const STATE_GUARD = "not-disabled:not-aria-disabled:";
+
+/** The recipe without its hover and pressed states. */
+function withoutStates(recipe: string): string {
+  return recipe
+    .split(" ")
+    .filter((utility) => !utility.startsWith(STATE_GUARD))
+    .join(" ");
+}
+
 export function buttonClass(variant: ButtonVariant = "secondary", options: ButtonOptions = {}): string {
   const {
     sm = false,
@@ -131,7 +142,7 @@ export function buttonClass(variant: ButtonVariant = "secondary", options: Butto
   const tail: string[] = [];
   if (block) tail.push("w-full");
   if (extra !== "") tail.push(extra);
-  if (variant === "quiet") return [...lead, BTN_QUIET, ...tail].join(" ");
+  if (variant === "quiet") return [...lead, readonly ? withoutStates(BTN_QUIET) : BTN_QUIET, ...tail].join(" ");
   const size = icon
     ? isTouch
       ? "size-control-touch p-0"
@@ -151,7 +162,14 @@ export function buttonClass(variant: ButtonVariant = "secondary", options: Butto
   // The corner steps down with the height: 44 and 36 lg, 28 md, 20 sm.
   sized.push(round ? "rounded-full" : isTouch ? "rounded-lg" : xs ? "rounded-sm" : sm ? "rounded-md" : "rounded-lg");
   if (touch === "auto") {
-    sized.push(icon ? "in-data-touch:size-control-touch" : "in-data-touch:h-control-touch in-data-touch:px-3.5");
+    if (icon) {
+      sized.push("in-data-touch:size-control-touch");
+    } else {
+      // Each side on its own, so a side tightened for its icon stays tightened at the touch size.
+      sized.push("in-data-touch:h-control-touch");
+      sized.push(iconStart !== false ? "in-data-touch:pl-2.5" : "in-data-touch:pl-3.5");
+      sized.push(iconEnd !== false ? "in-data-touch:pr-2.5" : "in-data-touch:pr-3.5");
+    }
     if (!round) sized.push("in-data-touch:rounded-lg");
   }
   const colours = pressed
@@ -161,7 +179,8 @@ export function buttonClass(variant: ButtonVariant = "secondary", options: Butto
       : variant === "ghost" && hoverTone === "danger"
         ? BTN_GHOST_DANGER_HOVER
         : BTN_VARIANTS[variant];
-  return [...lead, BTN_BOXED, ...sized, colours, ...tail].join(" ");
+  const boxed = [BTN_BOXED, ...sized, colours].join(" ");
+  return [...lead, readonly ? withoutStates(boxed) : boxed, ...tail].join(" ");
 }
 
 /** The contract part a button is (docs/system/blueprint/workspace-themes/, section 4.2), for an element that

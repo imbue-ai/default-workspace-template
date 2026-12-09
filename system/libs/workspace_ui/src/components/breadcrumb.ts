@@ -41,7 +41,8 @@ const LIST_CLASS = "breadcrumb flex min-w-0 items-center";
 const ITEM_CLASS = "flex min-w-0 items-center";
 const SEPARATOR_CLASS = "inline-flex shrink-0 text-content-subtlest";
 // Tighter sides than a button standing alone: the chevrons already part the crumbs.
-const LINK_CLASS = buttonClass("ghost", { sm: true, extra: "px-1.5!" });
+// A button holds its width; a crumb gives way, so a long name is cut short where the trail runs out of room.
+const LINK_CLASS = buttonClass("ghost", { sm: true, extra: "min-w-0 shrink! px-1.5!" });
 const PLAIN_CLASS = "min-w-0 truncate px-1.5 type-control text-content-subtle";
 const CURRENT_CLASS = "min-w-0 truncate px-1.5 type-control font-bold text-content";
 
