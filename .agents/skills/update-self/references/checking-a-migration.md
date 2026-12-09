@@ -33,7 +33,10 @@ Each bash call is a fresh shell, so start every block that uses them with
 `. "$CHECKS_DIR/inputs.env"`, having set `CHECKS_DIR` first. Make sure both
 releases are present before Step 4, as [worker.md](worker.md)'s Step 1 does:
 add the `upstream` remote from `system/config/parent.toml` when it is missing,
-complete a shallow clone's history, and fetch the tags.
+complete a shallow clone's history, and fetch the tags. An empty
+`TARGET_REF` was resolved before the tags were here: resolve it again (`git
+describe --tags --abbrev=0 --match 'minds-v*' HEAD`) and write it into
+`inputs.env`. Still empty, it is a question for the migration.
 
 ## What stands in for what
 
