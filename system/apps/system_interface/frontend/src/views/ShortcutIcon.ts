@@ -105,7 +105,7 @@ function shortcutContent(app: AppRecord | undefined, label: string, isLifted: bo
       m(
         "span",
         {
-          class: "line-clamp-2 rounded-sm type-control text-(--desk-shortcut-label-color)",
+          class: "line-clamp-2 rounded-sm type-label text-(--desk-shortcut-label-color)",
         },
         label,
       ),
