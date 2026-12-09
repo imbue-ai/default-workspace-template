@@ -2201,6 +2201,8 @@ describe("a window whose app fits it to its page's height", () => {
   const CHROME = 30;
   /** The width every page here measures its content at, unless a test has the content rewrap. */
   const CONTENT_WIDTH = 280;
+  /** The message notes answers by showing its page, as the onboarding checklist does at the tour's end. */
+  const SHOW_CHECKLIST = "onboarding:show-checklist";
 
   /** What the page layer measures: null stands for a window that is not drawn. */
   let chromeHeight: number | null;
@@ -2213,14 +2215,21 @@ describe("a window whose app fits it to its page's height", () => {
   });
 
   /** A started store over the two-window home desktop, notes (win-2) at ``frame`` with ``notesWindow``'s settings
-   *  and docs (win-1) with ``docsWindow``'s, with a page layer that measures ``chromeHeight`` of chrome. */
+   *  and registered for ``SHOW_CHECKLIST``, and docs (win-1) with ``docsWindow``'s, with a page layer that measures
+   *  ``chromeHeight`` of chrome. */
   async function storeWithFittedWindow(
     frame = { x: 0.1, y: 0.5, width: 0.3, height: 0.4 },
     notesWindow: WindowSettings = FITTED_WINDOW,
     docsWindow: WindowSettings = STANDARD_WINDOW_SETTINGS,
     make: () => DesktopStore = makeStore,
   ): Promise<DesktopStore> {
-    api.apps = [appRecord("docs", { window: docsWindow }), appRecord("notes", { window: notesWindow })];
+    api.apps = [
+      appRecord("docs", { window: docsWindow }),
+      appRecord("notes", {
+        window: notesWindow,
+        message_handlers: [{ type: SHOW_CHECKLIST, path: null, show: "/" }],
+      }),
+    ];
     api.writeLayout("home", CLIENT, {
       updated_at: null,
       placements: [placementRecord("win-2", { frame }), placementRecord("win-1")],
@@ -2250,6 +2259,16 @@ describe("a window whose app fits it to its page's height", () => {
   /** Let the least time between two fits of one window pass. */
   function passFitInterval(): void {
     vi.advanceTimersByTime(FIT_MIN_INTERVAL_MS);
+  }
+
+  /** The shell shows win-2's page at the bottom-left of the backdrop (``showRegisteredPageAt``), as the tour's end
+   *  shows the checklist; answers where win-2 renders then. */
+  async function showAtBottomLeft(
+    store: DesktopStore,
+  ): Promise<{ x: number; y: number; width: number; height: number }> {
+    api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
+    await store.showRegisteredPageAt(SHOW_CHECKLIST, { x: 0, y: 0.5, width: 0.3, height: 0.5 });
+    return fittedRect(store);
   }
 
   it("takes the height with its chrome's, keeps its bottom edge, its width and its place in the stack", async () => {
@@ -2330,21 +2349,11 @@ describe("a window whose app fits it to its page's height", () => {
 
   it("fits a window the shell opens and places after its page said its height", async () => {
     const store = await storeWithFittedWindow();
-    api.apps = [
-      appRecord("docs"),
-      appRecord("notes", {
-        window: FITTED_WINDOW,
-        message_handlers: [{ type: "onboarding:show-checklist", path: null, show: "/" }],
-      }),
-    ];
-    socket.deliver().onAppsUpdated(api.apps);
     store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
     passFitInterval();
-    api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
 
-    await store.showRegisteredPageAt("onboarding:show-checklist", { x: 0, y: 0.5, width: 0.3, height: 0.5 });
+    const placed = await showAtBottomLeft(store);
 
-    const placed = fittedRect(store);
     expect(placed.height).toBeCloseTo(250 + CHROME);
     expect(placed.y + placed.height).toBeCloseTo(BACKDROP.height);
   });
@@ -2475,19 +2484,9 @@ describe("a window whose app fits it to its page's height", () => {
 
   it("fits a window again that the shell places afresh after a person set its height", async () => {
     const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
-    api.apps = [
-      appRecord("docs"),
-      appRecord("notes", {
-        window: FITTED_WINDOW,
-        message_handlers: [{ type: "onboarding:show-checklist", path: null, show: "/" }],
-      }),
-    ];
-    socket.deliver().onAppsUpdated(api.apps);
-    api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
 
-    await store.showRegisteredPageAt("onboarding:show-checklist", { x: 0, y: 0.5, width: 0.3, height: 0.5 });
+    const placed = await showAtBottomLeft(store);
 
-    const placed = fittedRect(store);
     expect(placed.height).toBeCloseTo(250 + CHROME);
     expect(placed.y + placed.height).toBeCloseTo(BACKDROP.height);
   });
