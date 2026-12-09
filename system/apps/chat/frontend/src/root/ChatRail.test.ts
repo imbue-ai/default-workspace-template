@@ -141,8 +141,21 @@ describe("ChatRail status marks", () => {
       expect(dot.childElementCount).toBe(0);
       expect(dotClassOf(chatId)).not.toMatch(/\b(bg-|border)/);
     }
-    expect(rail.querySelector('[data-chat-id="agent-stopped"]')?.className).toContain("opacity-50");
-    expect(rail.querySelector('[data-chat-id="agent-idle"]')?.className).not.toContain("opacity-50");
+    expect(rail.querySelector('[data-chat-id="agent-stopped"]')?.className).toContain("opacity-dimmed");
+    expect(rail.querySelector('[data-chat-id="agent-idle"]')?.className).not.toContain("opacity-dimmed");
+  });
+
+  it("draws the chat on screen in the selected fill, and only that one", () => {
+    const mounted = document.createElement("div");
+    document.body.appendChild(mounted);
+    root = mounted;
+    const rows = [chatRowFixture("agent-open"), chatRowFixture("agent-other")];
+    m.mount(mounted, { view: () => m(ChatRail, chatRailAttrsFixture({ rows, selectedChatId: "agent-open" })) });
+    const classOf = (chatId: string): string =>
+      mounted.querySelector(`[data-chat-id="${chatId}"]`)?.getAttribute("class") ?? "";
+    expect(classOf("agent-open")).toContain("bg-surface-selected");
+    expect(classOf("agent-open")).not.toContain("hover:bg-neutral-hover");
+    expect(classOf("agent-other")).not.toContain("bg-surface-selected");
   });
 
   it("draws an interrupted chat with the error's red dot, and never dims it", () => {
@@ -150,7 +163,7 @@ describe("ChatRail status marks", () => {
 
     const row = rail.querySelector('[data-chat-id="agent-cut-off"]')!;
     expect(row.getAttribute("data-status")).toBe("interrupted");
-    expect(dotClassOf("agent-cut-off")).toContain("bg-danger");
+    expect(dotClassOf("agent-cut-off")).toContain("bg-surface-danger-bold");
     expect(row.className).not.toContain("opacity-50");
   });
 });

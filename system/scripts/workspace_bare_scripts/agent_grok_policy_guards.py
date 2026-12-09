@@ -15,8 +15,10 @@ The step nudge and the open-steps reminder ride ``additionalContext``.
 grok discards an allowing UserPromptSubmit hook's output, so ``user-prompt-submit`` records the turn
 and the first allowed PreToolUse of that session delivers the open-steps reminder.
 
-A guard's exit 2 or a truncated shell call refuses; anything else that goes wrong is logged to
-``$MNGR_AGENT_STATE_DIR/grok_policy_guards.log`` and the call goes ahead.
+A guard's exit 2 or a truncated shell call refuses, and the refusal is appended to
+``$MNGR_AGENT_STATE_DIR/grok_policy_refusals.jsonl``, the reason the chat shows for the call;
+anything else that goes wrong is logged to ``$MNGR_AGENT_STATE_DIR/grok_policy_guards.log`` and
+the call goes ahead.
 """
 
 from __future__ import annotations
@@ -38,6 +40,8 @@ PRE_TOOL_USE_COMMAND = "pre-tool-use"
 USER_PROMPT_SUBMIT_COMMAND = "user-prompt-submit"
 
 LOG_FILE_NAME = "grok_policy_guards.log"
+# One line per refused call: ``{"session_id": ..., "tool_use_id": ..., "reason": ...}``.
+REFUSALS_FILE_NAME = "grok_policy_refusals.jsonl"
 # The turn the open-steps reminder is owed to, as ``{"sessionId", "promptId"}``.
 TURN_STAMP_FILE_NAME = "grok_policy_turn.json"
 DELIVERED_TURN_STAMP_FILE_NAME = "grok_policy_turn.delivered.json"
@@ -227,6 +231,40 @@ def claim_open_steps_reminder(
     return result.stdout.strip() or None
 
 
+def record_refusal(
+    payload: Mapping[str, object], reason: str, context: DispatchContext
+) -> None:
+    """Append the refused call, by the session and call ids grok gave, to ``REFUSALS_FILE_NAME``."""
+    if context.state_dir is None:
+        return
+    session_id = payload.get("session_id")
+    tool_use_id = payload.get("tool_use_id")
+    if not isinstance(session_id, str) or not isinstance(tool_use_id, str):
+        note(
+            context.state_dir,
+            "a refused call with no session or call id; its refusal is not recorded",
+        )
+        return
+    line = json.dumps(
+        {"session_id": session_id, "tool_use_id": tool_use_id, "reason": reason}
+    )
+    try:
+        with (context.state_dir / REFUSALS_FILE_NAME).open("a") as handle:
+            handle.write(line + "\n")
+    except OSError as error:
+        note(
+            context.state_dir,
+            f"could not record the refusal of {tool_use_id}: {error!r}",
+        )
+
+
+def refuse(
+    payload: Mapping[str, object], reason: str, context: DispatchContext
+) -> HookReply:
+    record_refusal(payload, reason, context)
+    return deny_reply(reason)
+
+
 def deny_reply(reason: str) -> HookReply:
     decision = {
         "hookEventName": "PreToolUse",
@@ -274,11 +312,11 @@ def handle_pre_tool_use(
         )
         return ALLOW
     if is_shell_call and payload.get("toolInputTruncated") is True:
-        return deny_reply(TRUNCATED_COMMAND_REFUSAL)
+        return refuse(payload, TRUNCATED_COMMAND_REFUSAL, context)
     payload_json = json.dumps(guard_payload(tool_name, tool_input))
     refusal = first_refusal(payload_json, context)
     if refusal is not None:
-        return deny_reply(refusal)
+        return refuse(payload, refusal, context)
     reminders = [
         claim_open_steps_reminder(payload.get("session_id"), context),
         step_nudge(payload_json, context),

@@ -3073,6 +3073,7 @@ def test_plan_apply_rebuilds_the_frontends_when_the_mngr_pin_moves() -> None:
         "system/apps/routines/frontend/index.html",
         "system/apps/style_guide/frontend/src/views/StyleGuidePage.ts",
         "system/apps/onboarding_checklist/frontend/src/views/ChecklistPage.ts",
+        "system/apps/system_monitor/frontend/src/views/App.ts",
         "system/libs/workspace_ui/src/base.css",
         "system/tsconfig.base.json",
     ],
@@ -3093,6 +3094,7 @@ def test_plan_apply_counts_every_frontend_file_not_just_src(path: str) -> None:
         "system/apps/routines/frontend/package.json",
         "system/apps/style_guide/frontend/package.json",
         "system/apps/onboarding_checklist/frontend/package.json",
+        "system/apps/system_monitor/frontend/package.json",
         "system/libs/workspace_ui/package.json",
     ],
 )
@@ -3173,13 +3175,14 @@ _SCRATCH_FOLDER = _AbsoluteFolder()
 
 
 def _shell_preflight_argv(repo_root: Path) -> list[object]:
-    """The shell's pre-flight boot: its console script, with its state and presence in a scratch folder."""
+    """The shell's pre-flight boot: its console script as a preview, with its state and presence in a scratch folder."""
     return [
         _venv_entry_point(repo_root, "system-interface"),
         "--state-dir",
         _SCRATCH_FOLDER,
         "--presence-dir",
         _SCRATCH_FOLDER,
+        "--preview",
     ]
 
 
@@ -3207,7 +3210,13 @@ def _supervisord_exec_target(program_conf: Path) -> list[str]:
         (
             "system_interface.conf",
             update_probes.preflight,
-            ["--state-dir", _SCRATCH_FOLDER, "--presence-dir", _SCRATCH_FOLDER],
+            [
+                "--state-dir",
+                _SCRATCH_FOLDER,
+                "--presence-dir",
+                _SCRATCH_FOLDER,
+                "--preview",
+            ],
         ),
         ("chat.conf", update_probes.preflight_chat, ["--preflight"]),
     ],

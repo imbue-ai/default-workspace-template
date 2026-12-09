@@ -104,7 +104,7 @@ export interface Desktop {
   readonly color: string;
   readonly glyph: number;
   readonly wallpaper: Wallpaper | null;
-  /** The theme the desktop wears by its own choice (Desktop settings); null wears the workspace's default. */
+  /** The theme the desktop wears by its own choice (the theme chooser); null wears the workspace's default. */
   readonly theme: string | null;
   readonly shortcuts: readonly DesktopShortcut[];
   readonly windows: readonly WindowRecord[];
