@@ -1,1 +1,0 @@
-- The repo-root `phone_context` test fixture is a mobile context (`is_mobile=True`), so Chromium honours a page's viewport tag in it as a phone does.

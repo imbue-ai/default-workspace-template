@@ -1805,17 +1805,21 @@ bubbles' text edge, and its cards line up with the bubbles. One thin line thread
 stretch, through the chip icons, step bullets and notice ticks, stopping short of each
 piece; the pieces sit 12px apart. The call the agent is running shows in its chip on the
 line (the working dot, the harness's caption, and how long the turn has run); a call in a
-step's work is said by the status line instead, which is the stretch's last piece on the
-line whenever it shows; the done mark sits just under the stretch. Under the latest
-message of a chat that is not working, a line says when that message was, from either
-side and by the transcript's own time ("Last message 3 days ago", the exact time on
-hover); it hides while a turn runs, during a switch, and while a message is on its way.
-A command a person runs in bash mode (`!ls`) and its output are theirs, not the agent's:
-they stand on the person's side and end the stretch (display `person_chip`). The reply
-the agent is still writing, and a switch the transcript does not show yet, end the last
-stretch while it is open, and open a stretch of their own after a person's turn or a
-switch to another agent. A run of one person's turns names them once, over its first
-bubble ("You" for the viewer's own); pictures are 24px.
+step's work is said by the status line instead. Which call is running is the backend's
+answer, the snapshot's `active_agent.running_tool_call` (set only while the state is
+`TOOL_RUNNING`): the latest call of the current turn with no result yet, in the agent's own
+conversation, so a call left unanswered when a new turn opens is over and a subagent's
+calls are never the agent's. The status line is the stretch's last piece on the line
+whenever it shows; the done mark sits just under the stretch. Under the latest message of
+a chat that is not working, a line says when that message was, from either side and by
+the transcript's own time ("Last message 3 days ago", the exact time on hover); it hides
+while a turn runs, during a switch, and while a message is on its way. A command a person
+runs in bash mode (`!ls`) and its output are theirs, not the agent's: they stand on the
+person's side and end the stretch (display `person_chip`). The reply the agent is still
+writing, and a switch the transcript does not show yet, end the last stretch while it is
+open, and open a stretch of their own after a person's turn or a switch to another agent.
+A run of one person's turns names them once, over its first bubble ("You" for the
+viewer's own); pictures are 24px.
 
 ## Rooms and mentions
 

@@ -1,11 +1,13 @@
 """Tests for the Flask server."""
 
 import fcntl
+import gc
 import io
 import json
 import os
 import threading
 import time
+import weakref
 from collections.abc import Callable
 from collections.abc import Generator
 from collections.abc import Mapping
@@ -169,7 +171,7 @@ from imbue.chat.testing import build_test_state
 from imbue.chat.testing import close_ws
 from imbue.chat.testing import codex_image_generation_rollout_lines
 from imbue.chat.testing import compact_summary_record
-from imbue.chat.testing import drain_is_connecting_pushes
+from imbue.chat.testing import drain_connecting_pushes
 from imbue.chat.testing import drain_pushes
 from imbue.chat.testing import is_chat_connecting
 from imbue.chat.testing import make_agent_fixture
@@ -935,6 +937,21 @@ def test_stop_and_remove_watcher_evicts_and_rebuilds_on_demand(tmp_path: Path) -
     state.shutdown()
 
 
+def test_an_evicted_watcher_of_a_removed_agent_is_released(tmp_path: Path) -> None:
+    """Once a removed agent's watcher is evicted and its tracking stopped, nothing the manager registered for it keeps
+    the watcher, and the transcript it holds, in memory."""
+    state = build_test_state()
+    agent_info = _claude_agent_info_with_one_message(tmp_path, "removed-agent", "RUNNING")
+    try:
+        evicted = weakref.ref(state.get_or_create_watcher(agent_info))
+        state.stop_and_remove_watcher("removed-agent")
+        state.agent_manager._stop_activity_tracking("removed-agent")
+        gc.collect()
+        assert evicted() is None
+    finally:
+        state.shutdown()
+
+
 def _presence(sequence: int, state: PresenceState, is_focused: bool) -> PresenceReport:
     return PresenceReport(
         instance_id="page-4417", client_id="client-4417", state=state, is_focused=is_focused, sequence=sequence
@@ -990,7 +1007,7 @@ def test_a_stopped_chat_read_after_its_stop_is_released_once_nobody_streams_it(t
 
         # So does a send reviving it, which built the watcher before starting the agent.
         with state.agent_manager.track_connecting_send("stopped-agent", "reviving-send", "hello") as mark_connecting:
-            mark_connecting()
+            mark_connecting(True)
             state.release_unviewed_stopped_transcripts()
             assert set(state.watchers) == {"stopped-agent", "running-agent"}
 
@@ -1174,6 +1191,7 @@ def _fake_watcher(
         notify_busy=lambda: None,
         set_flush_hooks=lambda _send, _is_alive, _note_resent: None,
         set_watch_observer=lambda _watch_observer: None,
+        is_main_session_event=lambda _event: True,
         get_all_events=get_all_events,
         start=start,
         stop=stop,
@@ -1829,7 +1847,7 @@ class _ReleasingAsEachSendEndsAgentManager(AgentManager):
     @contextmanager
     def track_connecting_send(
         self, agent_id: str, message_id: str, text: str
-    ) -> Generator[Callable[[], None], None, None]:
+    ) -> Generator[Callable[[bool], None], None, None]:
         with super().track_connecting_send(agent_id, message_id, text) as mark_connecting:
             yield mark_connecting
         if self.release is not None:
@@ -1855,9 +1873,11 @@ def test_a_send_reviving_a_stopped_chat_keeps_the_chats_watcher(tmp_path: Path) 
         state.shutdown()
 
 
-def _send_and_record_connecting_pushes(state: str, *, is_ready_marker_written: bool) -> tuple[int, list[bool]]:
+def _send_and_record_connecting_pushes(
+    state: str, *, is_ready_marker_written: bool
+) -> tuple[int, list[tuple[bool, bool]]]:
     """Send one message to a claude agent in ``state`` and return the response status and every
-    ``is_connecting`` the page was pushed for its chat, in order."""
+    ``(is_connecting, is_waking_up)`` the page was pushed for its chat, in order."""
     agent_id = f"agent-{uuid4().hex}"
     state_dir = agent_state_dir(Path(os.environ["MNGR_HOST_DIR"]), agent_id)
     state_dir.mkdir(parents=True)
@@ -1881,7 +1901,7 @@ def _send_and_record_connecting_pushes(state: str, *, is_ready_marker_written: b
     client = create_application(build_test_state(agent_manager=manager)).test_client()
     with patch("imbue.chat.server._find_active_agent", return_value=agent_info):
         response = client.post(f"/api/chats/{agent_id}/message", json={"message": "hello", "message_id": "m-1"})
-    return response.status_code, drain_is_connecting_pushes(pushes, agent_id)
+    return response.status_code, drain_connecting_pushes(pushes, agent_id)
 
 
 def test_a_send_to_a_claude_agent_still_starting_reads_as_connecting_until_it_resolves() -> None:
@@ -1891,24 +1911,25 @@ def test_a_send_to_a_claude_agent_still_starting_reads_as_connecting_until_it_re
     status, connecting_pushes = _send_and_record_connecting_pushes("RUNNING", is_ready_marker_written=False)
 
     assert status == 200
-    assert True in connecting_pushes
-    assert connecting_pushes[-1] is False
+    assert (True, False) in connecting_pushes
+    assert connecting_pushes[-1] == (False, False)
+    assert (True, True) not in connecting_pushes
 
 
 def test_a_send_to_a_ready_claude_agent_never_reads_as_connecting() -> None:
     status, connecting_pushes = _send_and_record_connecting_pushes("RUNNING", is_ready_marker_written=True)
 
     assert status == 200
-    assert True not in connecting_pushes
+    assert all(not is_connecting for is_connecting, _is_waking_up in connecting_pushes)
 
 
-def test_a_send_to_a_stopped_agent_reads_as_connecting_while_the_send_starts_it() -> None:
+def test_a_send_to_a_stopped_agent_reads_as_waking_up_while_the_send_starts_it() -> None:
     """A stopped agent is started by the send itself, whatever its markers say from its last run."""
     status, connecting_pushes = _send_and_record_connecting_pushes("STOPPED", is_ready_marker_written=True)
 
     assert status == 200
-    assert True in connecting_pushes
-    assert connecting_pushes[-1] is False
+    assert (True, True) in connecting_pushes
+    assert connecting_pushes[-1] == (False, False)
 
 
 class _FakeCodexLedger(CodexMessageLedger):

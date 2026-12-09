@@ -1263,6 +1263,7 @@ def chat_snapshot_for_active_agent(
     is_permission_pending: bool,
     shoulder_tap_available: bool,
     is_connecting: bool,
+    is_waking_up: bool,
     is_resending_after_sign_in: bool,
     last_messaged_at: float | None,
     last_replied_at: float | None,
@@ -1311,10 +1312,12 @@ def chat_snapshot_for_active_agent(
             # The manager keeps a cause until the compaction's event arrives, which can be after
             # the agent has left COMPACTING.
             compaction_cause=compaction_cause if agent.activity_state == ActivityState.COMPACTING else None,
+            running_tool_call=agent.running_tool_call,
             model_choice=agent.model_choice,
             queued_messages=agent.queued_messages,
             shoulder_tap_available=shoulder_tap_available,
             is_connecting=is_connecting,
+            is_waking_up=is_waking_up,
             is_resending_after_sign_in=is_resending_after_sign_in,
             is_busy=is_busy,
             background_tasks=tuple(background_task_snapshot(task) for task in background_tasks),
@@ -1586,6 +1589,10 @@ class AgentManager:
     _queued_messages_by_agent: dict[str, tuple[QueuedMessageState, ...]]
     _queue_idle_handler_by_agent: dict[str, Callable[[], list[dict[str, Any]]]]
     _queue_busy_handler_by_agent: dict[str, Callable[[], list[dict[str, Any]] | None]]
+    # Per agent, whether a transcript event is the agent's own conversation's rather than a subagent's (the watcher's
+    # ``is_main_session_event``): the activity tracker folds only those. Kept while activity tracking stops and
+    # restarts, since the watcher that registered it outlives that and registers once; dropped with the watcher.
+    _main_session_filter_by_agent: dict[str, Callable[[dict[str, Any]], bool]]
     # Per-agent live harness session (``HarnessSpec.session_class``): the control surface that
     # owns the send + its Sending records, tap availability, the native tap/interrupt dispatch,
     # daemon liveness (codex's app-server connection + ledger live inside its session), and the
@@ -1697,6 +1704,9 @@ class AgentManager:
     # non-empty set, less the withdrawn ones, is the snapshot's ``is_connecting``; the whole set
     # keeps the chat reading as revived while a send's start is still running.
     _connecting_message_ids_by_agent: dict[str, set[str]]
+    # The connecting sends that started their stopped agent, by send-time id, until their send ends:
+    # the snapshot's ``is_waking_up``.
+    _waking_message_ids: set[str]
     # Per agent, the connecting sends that have not been handed to it yet, by send-time id, in
     # the order they were sent: the ones Stop can still take back.
     _withdrawable_sends_by_agent: dict[str, dict[str, str]]
@@ -1852,6 +1862,7 @@ class AgentManager:
         manager._queued_messages_by_agent = {}
         manager._queue_idle_handler_by_agent = {}
         manager._queue_busy_handler_by_agent = {}
+        manager._main_session_filter_by_agent = {}
         manager._session_by_agent = {}
         manager._model_choice_by_agent = {}
         manager._background_tasks = background_tasks
@@ -1912,6 +1923,7 @@ class AgentManager:
         manager._pending_permission_ids_by_agent = {}
         manager._is_permission_request_marker_set = False
         manager._connecting_message_ids_by_agent = {}
+        manager._waking_message_ids = set()
         manager._withdrawable_sends_by_agent = {}
         manager._abandoned_creates = set()
         manager._withdrawn_message_ids = set()
@@ -2050,6 +2062,7 @@ class AgentManager:
             self._queued_messages_by_agent.clear()
             self._queue_idle_handler_by_agent.clear()
             self._queue_busy_handler_by_agent.clear()
+            self._main_session_filter_by_agent.clear()
             self._model_choice_by_agent.clear()
             self._compaction_pending_by_agent.clear()
             self._compaction_cause_by_agent.clear()
@@ -2473,14 +2486,9 @@ class AgentManager:
         """Every chat as the pages see it: one per chat, from its active agent.
 
         The agent snapshot is copied out under ``_lock``, but ``shoulder_tap_available``
-        is computed AFTER releasing it: that call descends into the harness session's
-        own queue-tracker lock, and a queue tracker's mutating methods publish back into
-        this manager (``update_queued_messages``) while still holding THEIR lock. Calling
-        into the session while still holding ``_lock`` here would let one thread hold
-        ``_lock`` and wait on the queue tracker's lock while another holds that lock and
-        waits on ``_lock`` -- a lock-order-inversion deadlock that once wedged every
-        request needing ``_lock`` (including chat creation) behind a single stuck
-        shoulder-tap check.
+        is computed AFTER releasing it, so no harness session is called under ``_lock``: a
+        queue tracker's mutating methods publish back into this manager
+        (``update_queued_messages``) while still holding THEIR lock.
         """
         with self._lock:
             listed = self._listed_chats_locked()
@@ -2488,6 +2496,7 @@ class AgentManager:
                 agent.id: bool(self._pending_permission_ids_by_agent.get(agent.id)) for agent, _chat in listed
             }
             connecting_by_agent = {agent.id: self._is_connecting_locked(agent.id) for agent, _chat in listed}
+            waking_by_agent = {agent.id: self._is_waking_up_locked(agent.id) for agent, _chat in listed}
             resending = set(self._pending_resends_after_sign_in_by_agent)
             tasks_by_chat = dict(self._background_tasks_by_chat)
             compaction_cause_by_agent = {
@@ -2507,6 +2516,7 @@ class AgentManager:
                     pending_by_agent[agent.id],
                     self._shoulder_tap_available(agent),
                     connecting_by_agent[agent.id],
+                    waking_by_agent[agent.id],
                     agent.id in resending,
                     last_messaged.get(chat.chat_id),
                     last_replied.get(chat.chat_id),
@@ -2533,6 +2543,7 @@ class AgentManager:
             agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
             is_pending = agent is not None and bool(self._pending_permission_ids_by_agent.get(agent.id))
             is_connecting = agent is not None and self._is_connecting_locked(agent.id)
+            is_waking_up = agent is not None and self._is_waking_up_locked(agent.id)
             is_resending = agent is not None and agent.id in self._pending_resends_after_sign_in_by_agent
             background_tasks = () if chat is None else self._background_tasks_by_chat.get(chat.chat_id, ())
             compaction_cause = None if agent is None else self._compaction_cause_by_agent.get(agent.id)
@@ -2545,6 +2556,7 @@ class AgentManager:
             is_pending,
             self._shoulder_tap_available(agent),
             is_connecting,
+            is_waking_up,
             is_resending,
             self._message_stamps.read().get(chat.chat_id),
             self._reply_stamps.read().get(chat.chat_id),
@@ -4330,17 +4342,25 @@ class AgentManager:
     @contextmanager
     def track_connecting_send(
         self, agent_id: str, message_id: str, text: str
-    ) -> Generator[Callable[[], None], None, None]:
+    ) -> Generator[Callable[[bool], None], None, None]:
         """Scope one send's delivery. The yielded callable marks the send as waiting for the agent to
         come up (the snapshot's ``is_connecting``), which also lets Stop take it back
-        (``withdraw_connecting_sends``) until ``claim_send_for_delivery``; leaving the scope clears both."""
+        (``withdraw_connecting_sends``) until ``claim_send_for_delivery``; leaving the scope clears both.
+        Its argument says whether the send is starting a stopped agent (the snapshot's ``is_waking_up``);
+        a later mark without it keeps the send waking."""
         try:
-            yield lambda: self._set_send_connecting(agent_id, message_id, text)
+            yield lambda is_waking_up: self._set_send_connecting(agent_id, message_id, text, is_waking_up)
         finally:
             self._end_connecting_send(agent_id, message_id)
 
+    def _waiting_message_ids_locked(self, agent_id: str) -> set[str]:
+        return self._connecting_message_ids_by_agent.get(agent_id, set()) - self._withdrawn_message_ids
+
     def _is_connecting_locked(self, agent_id: str) -> bool:
-        return bool(self._connecting_message_ids_by_agent.get(agent_id, set()) - self._withdrawn_message_ids)
+        return bool(self._waiting_message_ids_locked(agent_id))
+
+    def _is_waking_up_locked(self, agent_id: str) -> bool:
+        return not self._waiting_message_ids_locked(agent_id).isdisjoint(self._waking_message_ids)
 
     def _is_interrupted_locked(self, agent_id: str, is_connecting: bool) -> bool:
         """Whether the chat shows its agent's turn as cut off: a send waking the agent reads as Connecting instead."""
@@ -4354,19 +4374,24 @@ class AgentManager:
             self._interrupted_agent_ids.discard(agent_id)
         self._broadcast_chats_updated()
 
-    def _set_send_connecting(self, agent_id: str, message_id: str, text: str) -> None:
+    def _set_send_connecting(self, agent_id: str, message_id: str, text: str, is_waking_up: bool) -> None:
         with self._lock:
             if message_id in self._withdrawn_message_ids:
                 return
             was_connecting = self._is_connecting_locked(agent_id)
+            was_waking_up = self._is_waking_up_locked(agent_id)
             self._connecting_message_ids_by_agent.setdefault(agent_id, set()).add(message_id)
             self._withdrawable_sends_by_agent.setdefault(agent_id, {})[message_id] = text
-        if not was_connecting:
+            if is_waking_up:
+                self._waking_message_ids.add(message_id)
+            is_changed = not was_connecting or was_waking_up != self._is_waking_up_locked(agent_id)
+        if is_changed:
             self._broadcast_chats_updated()
 
     def _end_connecting_send(self, agent_id: str, message_id: str) -> None:
         with self._lock:
             was_connecting = self._is_connecting_locked(agent_id)
+            was_waking_up = self._is_waking_up_locked(agent_id)
             message_ids = self._connecting_message_ids_by_agent.get(agent_id, set()) - {message_id}
             if message_ids:
                 self._connecting_message_ids_by_agent[agent_id] = message_ids
@@ -4374,8 +4399,12 @@ class AgentManager:
                 self._connecting_message_ids_by_agent.pop(agent_id, None)
             self._release_withdrawable_locked(agent_id, message_id)
             self._withdrawn_message_ids.discard(message_id)
-            is_connecting = self._is_connecting_locked(agent_id)
-        if is_connecting != was_connecting:
+            self._waking_message_ids.discard(message_id)
+            is_changed = (
+                self._is_connecting_locked(agent_id) != was_connecting
+                or self._is_waking_up_locked(agent_id) != was_waking_up
+            )
+        if is_changed:
             self._broadcast_chats_updated()
 
     def _release_withdrawable_locked(self, agent_id: str, message_id: str) -> None:
@@ -6302,6 +6331,10 @@ class AgentManager:
                 previous_agent_state = self._agents.get(agent_id)
                 if previous_agent_state is not None and previous_agent_state.is_turn_closing:
                     updates.append(to_update(agent_state.field_ref().is_turn_closing, True))
+                if previous_agent_state is not None and previous_agent_state.running_tool_call is not None:
+                    updates.append(
+                        to_update(agent_state.field_ref().running_tool_call, previous_agent_state.running_tool_call)
+                    )
                 cached_choice = self._model_choice_by_agent.get(agent_id)
                 if cached_choice is not None:
                     updates.append(to_update(agent_state.field_ref().model_choice, cached_choice))
@@ -6784,6 +6817,23 @@ class AgentManager:
         """
         with self._lock:
             self._queue_idle_handler_by_agent[agent_id] = handler
+
+    def register_main_session_filter(
+        self, agent_id: str, is_main_session_event: Callable[[dict[str, Any]], bool]
+    ) -> None:
+        """Register the agent watcher's test for an event of the agent's own conversation, rather than a subagent's.
+
+        Called once when the watcher is created. The activity tracker folds only the events it accepts; an agent with
+        none registered has every event folded.
+        """
+        with self._lock:
+            self._main_session_filter_by_agent[agent_id] = is_main_session_event
+
+    def unregister_main_session_filter(self, agent_id: str) -> None:
+        """Drop the agent's registered main-session test when its watcher is evicted, so the manager does not keep the
+        evicted watcher, and the transcript it holds, alive."""
+        with self._lock:
+            self._main_session_filter_by_agent.pop(agent_id, None)
 
     def register_queue_busy_handler(self, agent_id: str, handler: Callable[[], list[dict[str, Any]] | None]) -> None:
         """Register the agent watcher's IDLE->working counterpart of the queue backstop.
@@ -7489,9 +7539,11 @@ class AgentManager:
             # stranded on an idle agent forever.
             is_idle = new_state == ActivityState.IDLE
             has_idle_queue = is_idle and bool(self._queued_messages_by_agent.get(agent_id))
+            running_tool_call = tracker.running_tool_call if new_state == ActivityState.TOOL_RUNNING else None
             if (
                 old_state == new_state
                 and agent_state.activity_state == new_state.value
+                and agent_state.running_tool_call == running_tool_call
                 and not has_idle_queue
                 and not is_cause_changed
                 and was_turn_closing == is_turn_closing
@@ -7503,6 +7555,7 @@ class AgentManager:
             # each derived field updates its own field without knowing the others'.
             self._agents[agent_id] = agent_state.model_copy_update(
                 to_update(agent_state.field_ref().activity_state, new_state),
+                to_update(agent_state.field_ref().running_tool_call, running_tool_call),
                 to_update(agent_state.field_ref().is_turn_closing, is_turn_closing),
             )
             # An idle reading can predate the fold of the turn a leave just opened (the watcher
@@ -7577,6 +7630,10 @@ class AgentManager:
         self._note_filed_permission_requests(events)
         is_pending_compaction_ended = self._end_pending_compaction_by_a_later_turn(agent_id, events)
         with self._lock:
+            is_main_session_event = self._main_session_filter_by_agent.get(agent_id)
+        # The filter asks the watcher, so it runs outside the lock.
+        own_events = events if is_main_session_event is None else [e for e in events if is_main_session_event(e)]
+        with self._lock:
             if agent_id not in self._activity_tracked_agents:
                 return
             agent_state = self._agents.get(agent_id)
@@ -7584,7 +7641,7 @@ class AgentManager:
                 _assert_special_kinds_declared(agent_state.harness, events)
             is_permission_state_changed = self._fold_pending_permissions_locked(agent_id, events)
             tracker = self._activity_tracker_by_agent.get(agent_id)
-            is_activity_changed = tracker is not None and tracker.observe(events)
+            is_activity_changed = tracker is not None and tracker.observe(own_events)
         # A filed request or its verdict flips the chat's ``attention`` status whether or not the
         # activity state moved, and the rail's status dot is drawn from these snapshots alone; the
         # recompute's own broadcast is skipped then so the batch announces itself once.
