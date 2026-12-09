@@ -119,6 +119,15 @@ export function launchPathOf(app: AppRecord, launchId: string): LaunchPath | nul
   return app.launch_paths.find((candidate) => candidate.id === launchId) ?? null;
 }
 
+/** Whether running ``app``'s launch path ``launchId`` with no params opens the very page the app shows for a
+ *  message of ``type``: a GET launch path with no presets, at the path a ``show`` handler of that type names. A
+ *  handler that takes the message at a route shows no page, and the app's other launch paths open other pages. */
+export function isLaunchOfPageShownFor(app: AppRecord, launchId: string, type: string): boolean {
+  const launchPath = launchPathOf(app, launchId);
+  if (launchPath === null || launchPath.method !== "GET" || Object.keys(launchPath.presets).length > 0) return false;
+  return app.message_handlers.some((handler) => handler.type === type && handler.show === launchPath.path);
+}
+
 /** The app's desktop shortcuts, by the rule the shell seeds desktops with (desktop-interface plan section 3.6): each
  *  of its ``default_shortcuts`` that names a launch path it offers, whether or not that path takes text; else, for an
  *  app a program runs that declares none, its first launch path taking no text, no mention, and no app, or its first

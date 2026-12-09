@@ -96,14 +96,28 @@ describe("what the shell does for the tour", () => {
     expect(placementOf(store.getState().layout, "win-1")).toEqual(docsBefore);
   });
 
-  it("leaves a checklist window that is already open where it is, raised", async () => {
+  it("leaves a checklist window that is already open where the person has it, raised", async () => {
+    const placed = { x: 0.4, y: 0.1, width: 0.3, height: 0.3 };
+    store.setWindowFrame("win-5", placed);
+    await store.flushPendingSave();
     api.relayDeliveries = [{ app: "items", window_id: "win-5", shown: "raised", has_no_desktop_window: false }];
-    const before = placementOf(store.getState().layout, "win-5");
 
     runTourAction(store, "show-onboarding-checklist");
     await settle();
 
-    expect(placementOf(store.getState().layout, "win-5").frame).toEqual(before.frame);
+    expect(placementOf(store.getState().layout, "win-5").frame).toEqual(placed);
+  });
+
+  it("puts a checklist window another client opened, which this one never placed, at the bottom-left too", async () => {
+    api.relayDeliveries = [{ app: "items", window_id: "win-5", shown: "raised", has_no_desktop_window: false }];
+
+    runTourAction(store, "show-onboarding-checklist");
+    await settle();
+
+    expect(placementOf(store.getState().layout, "win-5")).toMatchObject({
+      frame: onboardingChecklistFrame({ width: 1000, height: 800 }),
+      is_minimized: false,
+    });
   });
 
   it("does nothing for the checklist when no app registered its message", async () => {

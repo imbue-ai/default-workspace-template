@@ -37,6 +37,7 @@ import {
   draftRowsOf,
   freeTextParams,
   freeTextRowsOf,
+  isLaunchOfPageShownFor,
   launchPathOf,
   launchRowKindOf,
   mentionParams,
@@ -143,7 +144,6 @@ import {
   entryLook,
   findWindow,
   initialDesktopState,
-  isAppRegisteredFor,
   isAppStoppable,
   isChatOnScreen,
   isEmbedderMessageHandled,
@@ -2146,12 +2146,15 @@ export class DesktopStore {
 
   /** Send the apps registered for ``type`` a message of the shell's own, and put each window a ``show`` handler
    *  opened for it at ``frame``: normal, shown, and on top of the stack, with no other window touched. A window the
-   *  show raised or navigated stays where it is, in front. The shell names no app: whichever registered the type
-   *  takes the message. Nothing happens when none did, in a preview shell (whose backend refuses the relay), or in a
-   *  solo shell (which leaves the desktop's arrangement to the client's main window). Nobody asked for the page by
-   *  hand, so a relay that fails is logged and the user is told nothing. */
+   *  show raised or navigated goes there too when this client holds no placement for it (another client opened it,
+   *  and it would draw here at the cascade frame); one this client has placed stays where it is, in front, and so
+   *  does the app's pinned window. The shell names no app: whichever registered the type takes the message. Nothing
+   *  happens when none did, in a preview shell (whose backend refuses the relay), or in a solo shell (which leaves
+   *  the desktop's arrangement to the client's main window). Nobody asked for the page by hand, so a relay that
+   *  fails is logged and the user is told nothing. */
   async showRegisteredPageAt(type: string, frame: Frame): Promise<void> {
     if (isPreviewShell() || this.soloWindowId !== null || !isEmbedderMessageHandled(this.state, type)) return;
+    const placedBefore = this.placedWindowIds();
     let relay: MessageRelay;
     try {
       relay = await this.relayMessage({ type }, SHELL_SENDER);
@@ -2159,11 +2162,18 @@ export class DesktopStore {
       console.warn(`[si] could not show the page registered for ${type}`, error);
       return;
     }
-    for (const delivery of relay.deliveries) {
-      if (delivery.window_id !== null && delivery.shown === "opened") {
-        await this.placeShownWindow(delivery.window_id, frame);
-      }
+    for (const { window_id: windowId, shown } of relay.deliveries) {
+      if (windowId === null) continue;
+      const isFoundUnplaced = (shown === "raised" || shown === "navigated") && placedBefore?.has(windowId) === false;
+      if (shown === "opened" || isFoundUnplaced) await this.placeShownWindow(windowId, frame);
     }
+  }
+
+  /** The windows of the active desktop this client holds a placement for, or null while its layout is not read. A
+   *  window it holds none for was never placed here, and draws at the cascade frame once something shows it. */
+  private placedWindowIds(): ReadonlySet<string> | null {
+    if (!this.state.isLayoutLoaded) return null;
+    return new Set(this.state.layout.placements.map((placement) => placement.window_id));
   }
 
   /** Put a window the shell just showed or launched for this client at ``frame``. The shell wrote the window's
@@ -2914,16 +2924,21 @@ export class DesktopStore {
     await this.launchByHand(found.app.name, found.launchPath.id, { kind: kind === "one" ? "focus" : "new" });
   }
 
-  /** Run a launch path with no params for a launcher row or a shortcut. A window it opens of the app registered for
-   *  the onboarding checklist's message goes where the desktop puts a checklist it opens itself
-   *  (``onboardingChecklistFrame``), not at the cascade frame, in the desktop layout; a window the launch found
-   *  stays where it is. */
+  /** Run a launch path with no params for a launcher row or a shortcut. */
   private async launchByHand(appName: string, launchId: string, target: LaunchTarget): Promise<void> {
+    const placedBefore = this.placedWindowIds();
     const attempt = await this.attemptLaunch(appName, launchId, {}, target);
     this.settleLaunch(appName, attempt);
-    if (attempt.kind !== "launched" || !attempt.isNew || this.isPhoneLayout()) return;
+    if (attempt.kind !== "launched" || this.isPhoneLayout()) return;
+    // CLEANUP: drop the rest of this method, ``isLaunchOfPageShownFor`` and ``placedWindowIds``'s use here once an
+    // app's ``[window]`` table can declare the size and position its windows open at. Until then this stands in for
+    // that setting for the one page that needs it: the page shown for the onboarding checklist's message opens
+    // from the launcher where the desktop puts it when it opens it itself (``onboardingChecklistFrame``), in the
+    // desktop layout, as does a window of it the launch found that this client holds no placement for. One this
+    // client has placed stays where it is.
+    if (!attempt.isNew && placedBefore?.has(attempt.windowId) !== false) return;
     const app = appByName(this.state, appName);
-    if (app === undefined || !isAppRegisteredFor(app, ONBOARDING_CHECKLIST_MESSAGE_TYPE)) return;
+    if (app === undefined || !isLaunchOfPageShownFor(app, launchId, ONBOARDING_CHECKLIST_MESSAGE_TYPE)) return;
     await this.placeShownWindow(attempt.windowId, onboardingChecklistFrame(this.backdrop));
   }
 

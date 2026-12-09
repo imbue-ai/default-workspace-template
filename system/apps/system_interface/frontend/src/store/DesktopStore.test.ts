@@ -2119,15 +2119,53 @@ describe("a page the shell asks for by a message's type, and places", () => {
     expect(isLayoutDirty(store.getState())).toBe(false);
   });
 
-  it("leaves a window the show raised or navigated where it is", async () => {
+  it("leaves a window the show raised or navigated where this client has placed it", async () => {
+    const placed = { x: 0.4, y: 0.1, width: 0.3, height: 0.3 };
+    api.writeLayout("home", CLIENT, {
+      updated_at: null,
+      placements: [placementRecord("win-1"), placementRecord("win-2", { frame: placed })],
+    });
     const store = await storeWithShowingApp();
-    const placed = placementOf(store.getState().layout, "win-2");
 
     for (const shown of ["raised", "navigated", "pinned"] as const) {
       api.relayDeliveries = [{ app: "notes", window_id: "win-2", shown, has_no_desktop_window: false }];
       await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
-      expect(placementOf(store.getState().layout, "win-2").frame).toEqual(placed.frame);
+      expect(placementOf(store.getState().layout, "win-2").frame).toEqual(placed);
     }
+  });
+
+  it.each(["raised", "navigated"] as const)(
+    "puts a window the show %s that this client holds no placement for at the frame, on top",
+    async (shown) => {
+      // Another client opened win-2: this one's layout holds win-1 alone, and would draw win-2 at the cascade frame.
+      const store = await storeWithShowingApp();
+      expect(store.getState().layout.placements.map((placement) => placement.window_id)).toEqual(["win-1"]);
+      api.relayDeliveries = [{ app: "notes", window_id: "win-2", shown, has_no_desktop_window: false }];
+      // The show wrote the window's placement for this client as it raised it.
+      api.writeLayout("home", CLIENT, {
+        updated_at: null,
+        placements: [placementRecord("win-1"), placementRecord("win-2", { frame: cascadeFrame(0) })],
+      });
+
+      await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
+
+      expect(placementOf(store.getState().layout, "win-2")).toMatchObject({
+        frame: LEFT_COLUMN,
+        state: "NORMAL",
+        is_minimized: false,
+      });
+      expect(activeFocusedWindowId(store.getState())).toBe("win-2");
+    },
+  );
+
+  it("leaves the app's pinned window where the shell has it, placed by this client or not", async () => {
+    const store = await storeWithShowingApp();
+    const before = placementOf(store.getState().layout, "win-2");
+    api.relayDeliveries = [{ app: "notes", window_id: "win-2", shown: "pinned", has_no_desktop_window: false }];
+
+    await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
+
+    expect(placementOf(store.getState().layout, "win-2")).toEqual(before);
   });
 
   it("leaves a window the show found on another desktop as it is placed there", async () => {
@@ -2251,6 +2289,72 @@ describe("the onboarding checklist opened from the launcher or a shortcut", () =
     expect(activeFocusedWindowId(store.getState())).toBe("win-5");
     expect(placementOf(store.getState().layout, "win-5").frame).toEqual(placed);
     expect(homeWindowOf("checklist")).toBe("win-5");
+  });
+
+  it("puts a window of it the launch found that this client holds no placement for at the checklist's frame", async () => {
+    api.apps = [appRecord("docs"), CHECKLIST];
+    api.desktops = [
+      desktopRecord("home", {
+        windows: [windowRecord("win-1", "docs", "/a"), windowRecord("win-5", "checklist", "/")],
+      }),
+    ];
+    // Another client opened win-5: this one's layout holds win-1 alone.
+    const store = await startedStore();
+
+    await store.runLaunchRow("checklist", "open");
+
+    expect(homeWindowOf("checklist")).toBe("win-5");
+    expect(placementOf(store.getState().layout, "win-5")).toMatchObject({
+      frame: CHECKLIST_FRAME,
+      state: "NORMAL",
+      is_minimized: false,
+    });
+    expect(activeFocusedWindowId(store.getState())).toBe("win-5");
+  });
+
+  it("opens the app's other launch paths, and a launch of an app that takes the message at a route, at the cascade frame", async () => {
+    const manyPaged = appRecord("checklist", {
+      window: CHECKLIST_WINDOW,
+      launch_paths: [
+        launchPathRecord({ id: "open", label: "Open Checklist", path: "/" }),
+        launchPathRecord({ id: "history", label: "History", path: "/history" }),
+        launchPathRecord({ id: "filtered", label: "Filtered", path: "/", presets: { only: "open" } }),
+      ],
+      message_handlers: [{ type: ONBOARDING_CHECKLIST_MESSAGE_TYPE, path: null, show: "/" }],
+    });
+    const routed = appRecord("routed", {
+      launch_paths: [launchPathRecord({ id: "open", label: "Open Routed", path: "/hook" })],
+      message_handlers: [{ type: ONBOARDING_CHECKLIST_MESSAGE_TYPE, path: "/hook", show: null }],
+    });
+    api.apps = [appRecord("docs"), manyPaged, routed];
+    const store = await startedStore();
+
+    await store.runLaunch("checklist", "history", "new");
+    await store.runLaunch("checklist", "filtered", "new");
+    await store.runLaunch("routed", "open", "new");
+
+    const opened = api.desktops[0].windows.filter((window) => window.app !== "docs" && window.app !== "notes");
+    expect(opened.map((window) => [window.app, window.path])).toEqual([
+      ["checklist", "/history"],
+      ["checklist", "/?only=open"],
+      ["routed", "/hook"],
+    ]);
+    expect(opened.map((window) => placementOf(store.getState().layout, window.id).frame)).toEqual([
+      cascadeFrame(1),
+      cascadeFrame(2),
+      cascadeFrame(3),
+    ]);
+  });
+
+  it("leaves the phone layout as it is: a launch there places nothing", async () => {
+    api.apps = [appRecord("docs"), appRecord("notes"), CHECKLIST];
+    const store = await startedStore();
+    store.setThemeMetrics(METRICS, { isPhone: true, isTouch: false });
+
+    await store.runLaunchRow("checklist", "open");
+
+    const opened = homeWindowOf("checklist");
+    expect(placementOf(store.getState().layout, opened).frame).not.toEqual(CHECKLIST_FRAME);
   });
 
   it("opens any other app's window at the cascade frame, one with the checklist's window settings and a message of its own included", async () => {

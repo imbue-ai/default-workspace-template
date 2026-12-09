@@ -18,8 +18,9 @@ per workspace, and again as the tour ends, by sending the message
 `onboarding:show-checklist`, which the manifest registers
 (`[[message_handlers]]`), so the shell never names the app. A window that
 message opens goes at the desktop's bottom-left, 260 pixels wide; one already
-open is raised where it is and reloaded (`reload_when_raised`), so the tour's
-item shows done as the tour ends. The page that loads then pops that item's
+open is raised and reloaded (`reload_when_raised`), so the tour's item shows
+done as the tour ends, where the person has placed it, or at the bottom-left
+on a device that had not placed it. The page that loads then pops that item's
 check in: the page keeps the items it has shown not done for the tab's session
 (`sessionStorage`, `frontend/src/models/checkPops.ts`) until their pop has
 played to its end. Once the items are read, the page tells the shell how tall

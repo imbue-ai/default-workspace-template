@@ -214,15 +214,20 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   then relays `onboarding:show-checklist` to whichever app registered it, so
   the checklist reads its tour item done. A window the relay opens goes at
   the bottom-left of the desktop, 260 pixels wide and 220 high, 16 pixels in
-  from the left and bottom edges, in front, with no other window moved; one
-  it raised or navigated stays where it was
+  from the left and bottom edges, in front, with no other window moved, and
+  so does one it raised or navigated that this client holds no placement for
+  (another client opened it); one this client has placed stays where it was
   (`frontend/src/store/tourActions.ts`, and the store's
-  `showRegisteredPageAt`). A launcher row or a shortcut of the app that
-  registered the message opens its window at the same place, on the desktop
-  layout, and focuses one already open where it is (the store's
-  `launchByHand`); every other way of opening it (an agent's
-  `workspace-layout open`, a `&launch=` deep link, a page's `shell:open`)
-  puts it at the cascade frame, as any window. The last card and the exit
+  `showRegisteredPageAt`). The `[window]` table cannot yet declare where an
+  app's windows open, and the store's `launchByHand` stands in for that
+  setting for this one page (marked `CLEANUP:` there): a launcher row or a
+  shortcut whose launch path opens the page the message's `show` handler
+  names puts its window at the same place, on the desktop layout, and
+  focuses one this client has placed where it is. The app's other launch
+  paths, and every other way of opening the page (an agent's
+  `workspace-layout open`, a `&launch=` deep link, a page's `shell:open`),
+  put the window at the cascade frame, as any window, and its page then
+  fits its height. The last card and the exit
   badge stand up and to the right of the launcher field, with no arrow,
   clear of that window and of the taskbar's entries, on a desktop wide
   enough for them (`frontend/src/model/tourPlacement.ts`). The
