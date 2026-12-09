@@ -1290,10 +1290,14 @@ describe("gestures", () => {
     expect(moved.frame.y).toBeCloseTo(0.3, 6);
     expect(moved.frame.width).toBeCloseTo(0.6, 6);
 
-    store.setWindowState("win-1", "MAXIMIZED");
-    store.toggleMaximized("win-1");
-    store.toggleFullscreen("win-1");
-    expect(placementOf(store.getState().layout, "win-1").state).toBe("NORMAL");
+    for (const ask of [
+      () => store.setWindowState("win-1", "MAXIMIZED"),
+      () => store.toggleMaximized("win-1"),
+      () => store.toggleFullscreen("win-1"),
+    ]) {
+      ask();
+      expect(placementOf(store.getState().layout, "win-1").state).toBe("NORMAL");
+    }
 
     // Its title bar is the standard one, and so is its minimum size.
     store.beginWindowResize("win-1", "se");
