@@ -87,6 +87,19 @@ describe("Button iconStart as an icon name", () => {
   });
 });
 
+describe("Button iconEnd", () => {
+  it("draws the icon after the label and tightens the right side", () => {
+    const root = document.createElement("div");
+    m.render(root, m(Button, { iconEnd: "chevron-down" }, "Open"));
+    const button = root.querySelector("button");
+    expect(button?.lastElementChild?.tagName.toLowerCase()).toBe("svg");
+    expect(button?.firstChild?.nodeType).toBe(Node.TEXT_NODE);
+    expect(button?.classList.contains("pr-2.5")).toBe(true);
+    expect(button?.classList.contains("pl-2.5")).toBe(false);
+    expect(buttonClass("secondary", { iconEnd: true, sm: true }).split(" ")).toContain("pr-2");
+  });
+});
+
 describe("Button text", () => {
   it("is the control type role, with no weight of its own to fight it", () => {
     const element = renderButton({});

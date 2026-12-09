@@ -213,7 +213,9 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
     toc: "Buttons",
     title: "Buttons",
     desc: [
-      code("m(Button, { variant, sm, xs, touch, icon, iconStart, round, selected, pressed, readonly, block })"),
+      code(
+        "m(Button, { variant, sm, xs, touch, icon, iconStart, iconEnd, round, selected, pressed, readonly, block })",
+      ),
       " renders a real button: 34 tall (small 28, the smallest icon-only 20, 44 with touch), control text, radius lg. A dialog's " +
         "confirming action is primary, a lone dismiss stays secondary, a destructive confirm is destructive. Hover and press any of them: each moves along its own color.",
     ],
@@ -289,7 +291,7 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
       demoRow("With a glyph", [
         m(Button, { variant: "primary", iconStart: "plus" }, "New chat"),
         m(Button, { iconStart: "download" }, "Download"),
-        m(Button, { variant: "ghost", iconStart: "external-link" }, "Open"),
+        m(Button, { variant: "ghost", iconEnd: "external-link" }, "Open"),
       ]),
       demoRow("States", [
         m(
@@ -642,10 +644,7 @@ function menuSection(demos: ComponentDemos): CatalogSection {
     ],
     body: () =>
       m("div", { class: "flex items-center gap-4" }, [
-        m(Button, { id: "demo-menu-trigger", ...demos.menu.triggerAttrs() }, [
-          "Open the menu",
-          m.trust(icon("chevron-down", { size: 16 })),
-        ]),
+        m(Button, { id: "demo-menu-trigger", iconEnd: "chevron-down", ...demos.menu.triggerAttrs() }, "Open the menu"),
         m("span", { class: "type-caption text-content-subtle" }, ["Last pick: ", m("strong", demos.lastMenuPick)]),
         demos.menu.view(demos.menuRows()),
       ]),

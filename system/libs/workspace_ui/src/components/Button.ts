@@ -35,6 +35,9 @@ export interface ButtonOptions {
    *  the icon sits as far from the edge as the words do from theirs. `true` is for buttonClass() on an element
    *  that draws the icon itself. */
   iconStart?: IconName | boolean;
+  /** The icon that follows the label (a menu trigger's chevron, a link out): drawn after it, with the right
+   *  side tightened the same way. */
+  iconEnd?: IconName | boolean;
   round?: boolean;
   /** Toggled on: the selected fill (the primary's lightest tint). An icon ghost with `selected` is the on/off
    *  toggle recipe. */
@@ -109,6 +112,7 @@ export function buttonClass(variant: ButtonVariant = "secondary", options: Butto
     touch = false,
     icon = false,
     iconStart = false,
+    iconEnd = false,
     round = false,
     selected = false,
     pressed = false,
@@ -143,6 +147,7 @@ export function buttonClass(variant: ButtonVariant = "secondary", options: Butto
         : "h-control-md px-3.5";
   const sized = [size];
   if (iconStart !== false && !icon) sized.push(sm && !isTouch ? "pl-2" : "pl-2.5");
+  if (iconEnd !== false && !icon) sized.push(sm && !isTouch ? "pr-2" : "pr-2.5");
   // The corner steps down with the height: 44 and 36 lg, 28 md, 20 sm.
   sized.push(round ? "rounded-full" : isTouch ? "rounded-lg" : xs ? "rounded-sm" : sm ? "rounded-md" : "rounded-lg");
   if (touch === "auto") {
@@ -179,6 +184,7 @@ const OWN_KEYS = [
   "touch",
   "icon",
   "iconStart",
+  "iconEnd",
   "round",
   "selected",
   "pressed",
@@ -198,6 +204,7 @@ export function Button(): m.Component<ButtonAttrs> {
         touch,
         icon,
         iconStart,
+        iconEnd,
         round,
         selected,
         pressed,
@@ -219,6 +226,7 @@ export function Button(): m.Component<ButtonAttrs> {
             touch,
             icon,
             iconStart,
+            iconEnd,
             round,
             selected,
             pressed,
@@ -232,7 +240,13 @@ export function Button(): m.Component<ButtonAttrs> {
           ...(readonly === true ? { "aria-disabled": "true" } : null),
           ...splitAttrs(vnode.attrs, OWN_KEYS),
         },
-        typeof iconStart === "string" ? [m.trust(drawIcon(iconStart, { size: 16 })), vnode.children] : vnode.children,
+        typeof iconStart === "string" || typeof iconEnd === "string"
+          ? [
+              typeof iconStart === "string" ? m.trust(drawIcon(iconStart, { size: 16 })) : null,
+              vnode.children,
+              typeof iconEnd === "string" ? m.trust(drawIcon(iconEnd, { size: 16 })) : null,
+            ]
+          : vnode.children,
       );
     },
   };
