@@ -540,3 +540,25 @@ def test_the_frames_names_stay_within_the_registry_caps() -> None:
     assert forward_port.validate_service_name(service_name) is None
     assert service_name == "monthly-engineering-sync-sketch"
     assert mock_frame.frame_name(_APP) == "inbox-status-sketch"
+
+
+def test_status_says_framed_only_between_up_and_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _registered_app(tmp_path, monkeypatch)
+    frames = _RecordingFrames()
+    layout = _RecordingLayout()
+
+    def status() -> str:
+        assert mock_frame.status(_APP, tmp_path, frames=frames) == 0
+        return capsys.readouterr().out
+
+    assert status() == "not framed\n"
+    assert mock_frame.up(_APP, _NOTE, tmp_path, frames=frames, layout=layout) == 0
+    capsys.readouterr()
+    assert status() == "framed\n"
+    assert mock_frame.close(_APP, tmp_path, frames=frames, layout=layout) == 0
+    assert status() == "framed\n"
+    assert mock_frame.down(_APP, tmp_path, frames=frames, layout=layout) == 0
+    capsys.readouterr()
+    assert status() == "not framed\n"

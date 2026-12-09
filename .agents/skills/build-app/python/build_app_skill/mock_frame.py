@@ -7,13 +7,15 @@ not real yet, and the user's two answers as buttons: "Looks good, build it", sen
 chat that put the sketch up, and "Request changes", which brings that chat forward. The
 chat is the caller's (``MINDS_CHAT_ID``, else ``MNGR_AGENT_ID``) when the frame first
 comes up, and stays the recorded one until the frame comes down. ``up`` frames the app's
-live program as the ``<name>-sketch`` app (nothing else is booted: the frame shows the
-app the agent is editing), and re-registers the app itself from its manifest as internal
-and never stopped for want of a window. Internal keeps the bare app out of the launcher
-(a desktop shortcut the shell gave it when it was first registered stays); and since
-only the frame has a window, the shell would otherwise stop the app a minute after its
-own window count reached zero. Both last until the app's next registration from its
-manifest alone, which its program makes on every start.
+live program as the internal ``<name>-sketch`` app (nothing else is booted: the frame
+shows the app the agent is editing), and re-registers the app itself from its manifest
+as internal and never stopped for want of a window. Internal keeps both off the
+launcher, the desktop (the shell draws no shortcut of an internal app) and every share
+surface, so a sketch is only ever seen in the window this script opens; and since only
+the frame has a window, the shell would otherwise stop the app a minute after its own
+window count reached zero. The app's two last until its next registration from its
+manifest alone, which its program makes on every start. ``status`` says whether a
+frame is up, since no app list shows a framed app.
 
 The frame records its note and page, so ``refresh`` needs only the app's name: while a
 frame is up it boots the frame again as recorded, hides the app again, and reloads the
@@ -32,6 +34,7 @@ Run from the repo root via ``uv run --no-sync``:
         --app <name> [--note "<what is not real yet>"] [--path /page] [--open | --refresh]
     uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py refresh --app <name>
     uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py close --app <name>
+    uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py status --app <name>
     uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py down --app <name>
 
 Exit codes:
@@ -42,7 +45,7 @@ Exit codes:
        frame did not come up, or the window could not be opened or refreshed.
        ``refresh``: the frame's record could not be read, as ``up`` while a frame is
        up, else the app's windows could not be reloaded. ``close``: no frame is up, or
-       its record could not be read. ``down``: the frame could not be torn down, or
+       its record could not be read. ``status``: the frame's record could not be read. ``down``: the frame could not be torn down, or
        the app's registration could not be rewritten.
 """
 
@@ -114,6 +117,7 @@ class Frames:
             title=app.display_name,
             display_name=frame_display_name(app.display_name),
             kind=FrameKind.MOCK,
+            internal=True,
             note=note,
             inner_path=inner_path,
             chat_id=chat_id,
@@ -339,6 +343,17 @@ def _close_frame_window(layout: Layout, app_name: str, aftermath: str) -> None:
         )
 
 
+def status(app_name: str, repo_root: Path, *, frames: Frames) -> int:
+    """Say whether the app is framed as a mock: ``framed`` or ``not framed``, on stdout.
+
+    The frame is internal, as the framed app is, so no app list shows either while the
+    app is a sketch; this is how a caller tells a framed app from an ordinary one.
+    """
+    is_framed = frames.recorded(app_name, repo_root) is not None
+    sys.stdout.write("framed\n" if is_framed else "not framed\n")
+    return 0
+
+
 def down(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -> int:
     """Close the mock window, remove the frame, and make the app an ordinary app again.
 
@@ -408,13 +423,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     close_parser.add_argument("--app", required=True, help="The app's registered name.")
 
+    status_parser = subparsers.add_parser(
+        "status",
+        help="Print 'framed' while the app is framed as a mock, else 'not framed'.",
+    )
+    status_parser.add_argument(
+        "--app", required=True, help="The app's registered name."
+    )
+
     down_parser = subparsers.add_parser(
         "down",
         help="Close the mock window and remove the frame, leaving the app an ordinary one.",
     )
     down_parser.add_argument("--app", required=True, help="The app's registered name.")
 
-    for subparser in (up_parser, refresh_parser, close_parser, down_parser):
+    for subparser in (
+        up_parser,
+        refresh_parser,
+        close_parser,
+        status_parser,
+        down_parser,
+    ):
         subparser.add_argument(
             "--repo-root",
             default=".",
@@ -440,6 +469,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return refresh(args.app, repo_root, frames=Frames(), layout=layout)
         if args.command == "close":
             return close(args.app, repo_root, frames=Frames(), layout=layout)
+        if args.command == "status":
+            return status(args.app, repo_root, frames=Frames())
         return down(args.app, repo_root, frames=Frames(), layout=layout)
     except MockFrameError as exc:
         sys.stderr.write(f"mock frame: {exc}\n")

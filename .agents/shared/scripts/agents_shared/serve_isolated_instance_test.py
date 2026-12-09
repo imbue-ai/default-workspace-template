@@ -1884,6 +1884,7 @@ def _frame(
         title="Inbox",
         display_name="Inbox (UI sketch)",
         kind=FrameKind.MOCK,
+        internal=True,
         note=note,
         chat_id=chat_id,
         runner=runner or _RecordingRunner(),
@@ -1935,7 +1936,7 @@ def test_frame_boots_only_a_mock_wrapper_and_registers_only_the_frame(
         _Registration(
             _FRAME_NAME,
             f"http://localhost:{_wrapper_arg(wrapper_argv, '--port')}",
-            internal=False,
+            internal=True,
             display_name="Inbox (UI sketch)",
         )
     ]
@@ -2074,7 +2075,7 @@ def test_a_failed_reframe_deregisters_the_frame_but_keeps_its_record_for_a_retry
     assert registry.registered[-1] == _Registration(
         _FRAME_NAME,
         f"http://localhost:{_wrapper_arg(retry_argv, '--port')}",
-        internal=False,
+        internal=True,
         display_name="Inbox (UI sketch)",
     )
     assert _wrapper_arg(retry_argv, "--note") == recorded.note

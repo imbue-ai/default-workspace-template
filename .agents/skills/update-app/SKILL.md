@@ -55,8 +55,9 @@ window keeps showing the old page until it is refreshed. The live change loop
   **Leave the data (`data/.apps/<name>/`) in place**: removing an app or
   service is not license to delete the user's records. Delete the data
   directory only if the user explicitly asks, and confirm before you do.
-- **An app still framed as a mock** (`workspace-layout list` lists
-  `<name>-sketch` in its place): its window is the frame's, so wherever a step
+- **An app still framed as a mock** (`uv run --no-sync
+  .agents/skills/build-app/python/build_app_skill/mock_frame.py status --app
+  <name>` prints `framed`): its window is the frame's, so wherever a step
   below says `--refresh` or `--open`, end the call with a `mock_frame.py`
   command instead, from
   `.agents/shared/references/apps/mock-frame.md`.

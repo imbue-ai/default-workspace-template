@@ -72,6 +72,12 @@ export function isShortcutOf(shortcut: DesktopShortcut, app: string, launch: str
   return shortcut.target.app === app && shortcut.target.launch === launch;
 }
 
+/** The desktop's shortcuts that are drawn: all but those of an internal app, which no surface offers to open. An app
+ *  the page does not know yet keeps its shortcut, drawn as connecting. */
+export function drawnShortcutsOf(state: DesktopState, desktop: Desktop): DesktopShortcut[] {
+  return desktop.shortcuts.filter((shortcut) => appByName(state, shortcut.target.app)?.internal !== true);
+}
+
 /** The desktop's shortcut of ``(app, launch)``; a desktop holds at most one. */
 export function findShortcut(desktop: Desktop, app: string, launch: string): DesktopShortcut | undefined {
   return desktop.shortcuts.find((shortcut) => isShortcutOf(shortcut, app, launch));

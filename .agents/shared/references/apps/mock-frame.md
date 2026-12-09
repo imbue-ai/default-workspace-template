@@ -6,8 +6,9 @@ a note under the banner saying what is not real yet, and the user's two
 answers as buttons. "Looks good, build it" sends that message to the chat that
 put the sketch up; "Request changes" brings that chat forward. A control marked
 `data-not-built` in the sketch makes the frame say it is not built yet. While
-the frame is up, `uv run --no-sync workspace-layout list` lists `<name>-sketch`
-in the app's place, and the bare app stays out of the launcher.
+the frame is up, neither the frame nor the bare app is on the launcher, the
+desktop or any share surface, and `uv run --no-sync workspace-layout list`
+lists neither; `MOCK_FRAME status --app <name>` prints `framed` while it is up.
 
 ## The commands
 
