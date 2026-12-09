@@ -1,0 +1,1 @@
+- `AGENTS.md` tells chat agents to leave a failed notification out of their reply instead of saying it did not go out.
