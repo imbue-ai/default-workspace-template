@@ -623,7 +623,7 @@ describe("MessageInput send guard", () => {
   });
 });
 
-describe("MessageInput Enter during an input-method composition", () => {
+describe("MessageInput Enter", () => {
   beforeEach(() => {
     mocks.sendMessage.mockClear();
     mocks.agent.harness = "claude";
@@ -651,76 +651,62 @@ describe("MessageInput Enter during an input-method composition", () => {
     return preventDefault;
   }
 
-  it("neither sends nor takes the keystroke from the input method", async () => {
-    const component = MessageInput();
-    typeDraft(component, "share the wo'r'k's'pa'ce");
+  describe("during an input-method composition", () => {
+    it("neither sends nor takes the keystroke from the input method", async () => {
+      const component = MessageInput();
+      typeDraft(component, "share the wo'r'k's'pa'ce");
 
-    const preventDefault = pressEnter(component, { isComposing: true });
-    await flushAsync();
+      const preventDefault = pressEnter(component, { isComposing: true });
+      await flushAsync();
 
-    expect(mocks.sendMessage).not.toHaveBeenCalled();
-    expect(preventDefault).not.toHaveBeenCalled();
-  });
-
-  it("sends the finished draft once, on the Enter that follows the composition", async () => {
-    const component = MessageInput();
-    typeDraft(component, "share the wo'r'k's'pa'ce");
-    pressEnter(component, { isComposing: true });
-    typeDraft(component, "share the workspace");
-
-    pressEnter(component, {});
-    await flushAsync();
-
-    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
-    expect(mocks.sendMessage).toHaveBeenCalledWith("agent-1", "share the workspace", expect.stringMatching(/^m-/));
-  });
-});
-
-describe("MessageInput Enter on a touchscreen", () => {
-  beforeEach(() => {
-    mocks.sendMessage.mockClear();
-    mocks.agent.harness = "claude";
-    mocks.agent.activity_state = undefined;
-    localStorage.clear();
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === TOUCH_MEDIA_QUERY }));
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  function pressEnter(component: m.Component<{ chatId: string | null }>, init: Record<string, unknown>) {
-    const textarea = findByTag(component.view!({ attrs: { chatId: "agent-1" } } as never), "textarea");
-    (textarea?.attrs?.oninput as (event: unknown) => void)({
-      target: { value: "first line", style: {}, scrollHeight: 10 },
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      expect(preventDefault).not.toHaveBeenCalled();
     });
-    const preventDefault = vi.fn();
-    (textarea?.attrs?.onkeydown as (event: unknown) => void)({
-      key: "Enter",
-      ctrlKey: false,
-      altKey: false,
-      shiftKey: false,
-      metaKey: false,
-      preventDefault,
-      ...init,
+
+    it("sends the finished draft once, on the Enter that follows the composition", async () => {
+      const component = MessageInput();
+      typeDraft(component, "share the wo'r'k's'pa'ce");
+      pressEnter(component, { isComposing: true });
+      typeDraft(component, "share the workspace");
+
+      pressEnter(component, {});
+      await flushAsync();
+
+      expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+      expect(mocks.sendMessage).toHaveBeenCalledWith("agent-1", "share the workspace", expect.stringMatching(/^m-/));
     });
-    return preventDefault;
-  }
-
-  it("leaves the return key to break the line instead of sending", async () => {
-    const preventDefault = pressEnter(MessageInput(), {});
-    await flushAsync();
-
-    expect(mocks.sendMessage).not.toHaveBeenCalled();
-    expect(preventDefault).not.toHaveBeenCalled();
   });
 
-  it("still sends on Cmd/Ctrl+Enter from an attached keyboard", async () => {
-    const preventDefault = pressEnter(MessageInput(), { metaKey: true });
-    await flushAsync();
+  describe("on a touchscreen", () => {
+    beforeEach(() => {
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === TOUCH_MEDIA_QUERY }));
+    });
 
-    expect(preventDefault).toHaveBeenCalled();
-    expect(mocks.sendMessage).toHaveBeenCalledWith("agent-1", "first line", expect.stringMatching(/^m-/));
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("leaves the return key to break the line instead of sending", async () => {
+      const component = MessageInput();
+      typeDraft(component, "first line");
+
+      const preventDefault = pressEnter(component, {});
+      await flushAsync();
+
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      expect(preventDefault).not.toHaveBeenCalled();
+    });
+
+    it("still sends on Cmd/Ctrl+Enter from an attached keyboard", async () => {
+      const component = MessageInput();
+      typeDraft(component, "first line");
+
+      const preventDefault = pressEnter(component, { metaKey: true });
+      await flushAsync();
+
+      expect(preventDefault).toHaveBeenCalled();
+      expect(mocks.sendMessage).toHaveBeenCalledWith("agent-1", "first line", expect.stringMatching(/^m-/));
+    });
   });
 });
 
