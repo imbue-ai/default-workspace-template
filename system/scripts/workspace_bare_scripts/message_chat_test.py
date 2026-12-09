@@ -1033,6 +1033,31 @@ def test_the_active_agent_is_the_unarchived_member_with_the_highest_chat_seq(
     assert message_call["argv"][:3] == ["message", "agent-10", "--start"]
 
 
+def test_a_chat_whose_every_listed_member_is_archived_sends_nothing(
+    fake_mngr: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The chat's id names its first agent, which the listing shows archived; with no other
+    member to take its place, `--start` on that id would relaunch the archived one."""
+    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
+    monkeypatch.setenv(
+        "FAKE_MNGR_LIST_STDOUT",
+        _listed_member(_SUCCESSOR_ID, 2, _ARCHIVED_AT)
+        + _listed_member(_CHAT_ID, 1, _ARCHIVED_AT),
+    )
+    monkeypatch.setenv("FAKE_MNGR_STDOUT", _MESSAGE_SENT_LINE)
+
+    rc, _ = _run("-m", "hello")
+
+    assert rc == message_chat.EXIT_FAILED
+    assert _calls_after_the_listing(fake_mngr) == []
+    assert "every agent `mngr list` shows for the chat is archived" in (
+        capsys.readouterr().err
+    )
+
+
 def _run_recurrence(
     *args: str,
     stdin: str = "",
