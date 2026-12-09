@@ -4418,6 +4418,11 @@ def _press_next_through_the_tour(page: Page, card: Locator, until_card_id: str) 
     raise AssertionError(f"the tour has no card {until_card_id}")
 
 
+def _avatar_entry(page: Page) -> Locator:
+    """The agent's avatar, floating over the desktop."""
+    return page.locator('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]')
+
+
 def _pinned_chat_window_id(server: RunningWorkspace) -> str:
     (window,) = [window for window in _chat_windows(server) if window["is_pinned"]]
     return str(window["id"])
@@ -4430,6 +4435,13 @@ def _checklist_window_id(server: RunningWorkspace, timeout_seconds: float = 15.0
         "the checklist's one window opening",
     )
     return str(_app_windows(server, _CHECKLIST_APP_NAME)[0]["id"])
+
+
+def _open_the_checklist_from_the_launcher(page: Page, server: RunningWorkspace) -> str:
+    """Run the checklist's launcher row; the id of the window it opens."""
+    page.locator("[data-launcher-field] textarea").click()
+    page.locator(f'[data-launcher-overlay] [data-launch="{_CHECKLIST_APP_NAME}:open"]').click()
+    return _checklist_window_id(server)
 
 
 def _page_of_window(page: Page, window_id: str) -> FrameLocator:
@@ -4454,6 +4466,22 @@ def _wait_for_checklist_fitted_to_its_list(page: Page, window_id: str) -> None:
 
 def _wait_for_window_in_front(page: Page, window_id: str) -> None:
     page.wait_for_function(_WINDOW_IS_IN_FRONT_JS, arg=window_id, timeout=15000)
+
+
+def _bring_window_in_front(page: Page, window_id: str) -> None:
+    """Click the taskbar entry of a window that stands behind another, and wait for the window in front."""
+    _taskbar_entry(page, window_id).click()
+    _wait_for_window_in_front(page, window_id)
+
+
+def _wait_for_the_checklist_at_the_bottom_left(page: Page, checklist_id: str) -> None:
+    """Wait until the checklist's window lists its items, fitted to them, at the desktop's bottom-left, in front."""
+    expect(_page_of_window(page, checklist_id).locator("[data-checklist-item]")).to_have_text(
+        _CHECKLIST_LABELS, timeout=15000
+    )
+    _wait_for_checklist_fitted_to_its_list(page, checklist_id)
+    _wait_for_window_at_the_bottom_left(page, checklist_id)
+    _wait_for_window_in_front(page, checklist_id)
 
 
 def _gap_between(first: Locator, second: Locator) -> float:
@@ -4495,10 +4523,7 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_w
         expect(card.locator("[data-tour-next]")).to_have_text("Done")
         checklist_id = _checklist_window_id(server)
         checklist = _page_of_window(page, checklist_id)
-        expect(checklist.locator("[data-checklist-item]")).to_have_text(_CHECKLIST_LABELS, timeout=15000)
-        _wait_for_checklist_fitted_to_its_list(page, checklist_id)
-        _wait_for_window_at_the_bottom_left(page, checklist_id)
-        _wait_for_window_in_front(page, checklist_id)
+        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
         assert _gap_between(card, page.locator(f'[data-window-id="{checklist_id}"]')) > 0
         assert _gap_between(card, page.locator("[data-taskbar]")) > 0
         tour_item = checklist.locator('[data-checklist-item="tour"]')
@@ -4536,9 +4561,7 @@ def test_the_onboarding_checklist_lists_the_five_items_and_checks_and_crosses_of
         page.add_init_script(_RECORD_STARTED_ANIMATIONS_JS)
         _land_on_the_desktop(page, server)
         expect(page.locator(f'[data-shortcut^="{_CHECKLIST_APP_NAME}:"]')).to_have_count(0)
-        page.locator("[data-launcher-field] textarea").click()
-        page.locator(f'[data-launcher-overlay] [data-launch="{_CHECKLIST_APP_NAME}:open"]').click()
-        checklist_id = _checklist_window_id(server)
+        checklist_id = _open_the_checklist_from_the_launcher(page, server)
         checklist = _page_of_window(page, checklist_id)
 
         items = checklist.locator("[data-checklist-item]")
@@ -4599,15 +4622,10 @@ def test_the_launcher_opens_the_onboarding_checklist_at_the_bottom_left(tmp_path
     frame, with nothing said about it in a notice."""
     with _running_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
-        page.locator("[data-launcher-field] textarea").click()
-        page.locator(f'[data-launcher-overlay] [data-launch="{_CHECKLIST_APP_NAME}:open"]').click()
 
-        checklist_id = _checklist_window_id(server)
-        checklist = _page_of_window(page, checklist_id)
-        expect(checklist.locator("[data-checklist-item]")).to_have_text(_CHECKLIST_LABELS, timeout=15000)
-        _wait_for_checklist_fitted_to_its_list(page, checklist_id)
-        _wait_for_window_at_the_bottom_left(page, checklist_id)
-        _wait_for_window_in_front(page, checklist_id)
+        checklist_id = _open_the_checklist_from_the_launcher(page, server)
+
+        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
         expect(page.locator("[data-toast]")).to_have_count(0)
         page.screenshot(path=str(tmp_path / "checklist-from-the-launcher.png"))
 
@@ -4622,9 +4640,7 @@ def test_the_checklist_dragged_narrower_until_a_label_wraps_shows_its_whole_list
     the window still shows the whole list."""
     with _running_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
-        page.locator("[data-launcher-field] textarea").click()
-        page.locator(f'[data-launcher-overlay] [data-launch="{_CHECKLIST_APP_NAME}:open"]').click()
-        checklist_id = _checklist_window_id(server)
+        checklist_id = _open_the_checklist_from_the_launcher(page, server)
         listed = _page_of_window(page, checklist_id).locator("[data-checklist-content]")
         expect(_page_of_window(page, checklist_id).locator("[data-checklist-item]")).to_have_text(
             _CHECKLIST_LABELS, timeout=15000
@@ -4672,7 +4688,6 @@ def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is
         checklist = _page_of_window(page, checklist_id)
         build_app = checklist.locator('button[data-checklist-item="build_app"]')
         coach = page.locator('[data-tour-coach="avatar"]')
-        avatar = page.locator('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]')
 
         build_app.click()
 
@@ -4681,21 +4696,19 @@ def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is
         expect(coach.get_by_role("button")).to_have_text(["Got it"])
         _wait_for_window_in_front(page, chat_id)
         expect(coach).to_be_visible()
-        assert _gap_between(coach, avatar) < 24
+        assert _gap_between(coach, _avatar_entry(page)) < 24
         page.screenshot(path=str(tmp_path / "build-app-card.png"))
 
         coach.get_by_role("button", name="Got it").click()
         expect(coach).to_have_count(0)
 
         # The chat's window may stand over the checklist's: its bar entry brings the checklist back in front.
-        _taskbar_entry(page, checklist_id).click()
-        _wait_for_window_in_front(page, checklist_id)
+        _bring_window_in_front(page, checklist_id)
         build_app.click()
         expect(coach.locator("p")).to_have_text([_BUILD_APP_COACH_TEXT])
         _wait_for_window_in_front(page, chat_id)
 
-        _taskbar_entry(page, checklist_id).click()
-        _wait_for_window_in_front(page, checklist_id)
+        _bring_window_in_front(page, checklist_id)
         checklist.locator('button[data-checklist-item="new_chat"]').click()
 
         chat_root = _page_of_window(page, chat_id)
@@ -4708,8 +4721,7 @@ def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is
 
         chat_root.locator(".coach-mark .coach-mark-dismiss").click()
         expect(mark_text).to_have_count(0)
-        _taskbar_entry(page, checklist_id).click()
-        _wait_for_window_in_front(page, checklist_id)
+        _bring_window_in_front(page, checklist_id)
         checklist.locator('button[data-checklist-item="new_chat"]').click()
         expect(mark_text).to_have_text(_NEW_CHAT_COACH_TEXT, timeout=15000)
         _wait_for_window_in_front(page, chat_id)
@@ -4734,11 +4746,8 @@ def test_leaving_the_tour_on_its_first_card_opens_the_onboarding_checklist_at_th
         badge = page.locator("[data-tour-badge]")
         expect(badge).to_be_visible()
         checklist_id = _checklist_window_id(server)
-        _wait_for_window_at_the_bottom_left(page, checklist_id)
-        _wait_for_window_in_front(page, checklist_id)
         checklist = _page_of_window(page, checklist_id)
-        expect(checklist.locator("[data-checklist-item]")).to_have_text(_CHECKLIST_LABELS)
-        _wait_for_checklist_fitted_to_its_list(page, checklist_id)
+        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
         assert _gap_between(badge, page.locator(f'[data-window-id="{checklist_id}"]')) > 0
         assert _gap_between(badge, page.locator("[data-taskbar]")) > 0
         expect(page.locator("[data-toast]")).to_have_count(0)
@@ -4755,8 +4764,7 @@ def test_leaving_the_tour_on_its_first_card_opens_the_onboarding_checklist_at_th
         page.screenshot(path=str(tmp_path / "new-chat-pointer-from-a-hidden-chat.png"))
 
         # The chat's window came up over the checklist: its bar entry brings the checklist back.
-        _taskbar_entry(page, checklist_id).click()
-        _wait_for_window_in_front(page, checklist_id)
+        _bring_window_in_front(page, checklist_id)
         checklist.locator('button[data-checklist-item="build_app"]').click()
 
         expect(badge).to_have_count(0)
@@ -4774,6 +4782,21 @@ window.addEventListener('message', (event) => {
 """
 _LAST_FIRST_CONVERSATION_STEP_JS = "() => (window.firstConversationSteps ?? []).slice(-1)[0]"
 _FIRST_CONVERSATION_IS_PENDING_JS = "() => (window.firstConversationSteps ?? []).slice(-1)[0] === true"
+
+
+def _land_mid_first_conversation(page: Page, server: RunningWorkspace, said: Sequence[str] = ()) -> ChatId:
+    """Land on the desktop of a workspace whose first-run chat has taken each message of ``said``, and open the
+    avatar's window: the first conversation is had there, and its page is the one that tells the shell where the
+    conversation stands. Returns the chat's id once that page has said the conversation is under way."""
+    manager = server.chat_state.agent_manager
+    first_run_chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+    for message in said:
+        manager.advance_first_run_tree(first_run_chat_id, message)
+    page.add_init_script(_RECORD_FIRST_CONVERSATION_STEPS_JS)
+    _land_on_the_desktop(page, server)
+    _avatar_entry(page).click()
+    page.wait_for_function(_FIRST_CONVERSATION_IS_PENDING_JS, timeout=15000)
+    return first_run_chat_id
 
 
 def _put_an_agent_to_work(server: RunningWorkspace) -> None:
@@ -4801,21 +4824,15 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
     was offered and no tour seen."""
     with _new_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
-        avatar = page.locator('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]')
         assert get_json(f"{server.shell_url}/api/tour")["is_checklist_offered"] is False
 
         _put_an_agent_to_work(server)
 
-        expect(avatar).to_have_attribute("data-mood", "working", timeout=15000)
+        expect(_avatar_entry(page)).to_have_attribute("data-mood", "working", timeout=15000)
         # No chat window is on screen, so no page speaks of a first conversation and the shell waits out the time
         # it gives one to.
         checklist_id = _checklist_window_id(server, timeout_seconds=30.0)
-        expect(_page_of_window(page, checklist_id).locator("[data-checklist-item]")).to_have_text(
-            _CHECKLIST_LABELS, timeout=15000
-        )
-        _wait_for_checklist_fitted_to_its_list(page, checklist_id)
-        _wait_for_window_at_the_bottom_left(page, checklist_id)
-        _wait_for_window_in_front(page, checklist_id)
+        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
         expect(page.locator("[data-tour-card]")).to_have_count(0)
         assert get_json(f"{server.shell_url}/api/tour") == {
             "is_seen": False,
@@ -4836,9 +4853,7 @@ def test_the_checklists_tour_item_starts_the_tour_and_pops_its_check_as_the_tour
     check popping in; a click on it then runs the tour again."""
     with _new_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
-        page.locator("[data-launcher-field] textarea").click()
-        page.locator(f'[data-launcher-overlay] [data-launch="{_CHECKLIST_APP_NAME}:open"]').click()
-        checklist_id = _checklist_window_id(server)
+        checklist_id = _open_the_checklist_from_the_launcher(page, server)
         checklist = _page_of_window(page, checklist_id)
         tour_item = checklist.locator('button[data-checklist-item="tour"]')
         expect(tour_item).to_have_attribute("data-done", "false", timeout=15000)
@@ -4891,18 +4906,11 @@ def test_the_checklist_waits_for_the_first_conversation_to_leave_its_tree_and_op
     through the chat list's push, and the checklist's window opens while that same stretch of work goes on, with no
     tour card."""
     with _new_onboarding_workspace(tmp_path) as server:
-        manager = server.chat_state.agent_manager
-        first_run_chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
-        manager.advance_first_run_tree(first_run_chat_id, START_IDEAS_LABEL)
-        page.add_init_script(_RECORD_FIRST_CONVERSATION_STEPS_JS)
-        _land_on_the_desktop(page, server)
-        avatar = page.locator('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]')
-        # The first conversation is had in the avatar's window, whose page is the one that tells the shell.
-        avatar.click()
+        first_run_chat_id = _land_mid_first_conversation(page, server, said=[START_IDEAS_LABEL])
+        avatar = _avatar_entry(page)
         expect(_page_of_window(page, _pinned_chat_window_id(server)).locator(".chat-rail-new").first).to_be_visible(
             timeout=15000
         )
-        page.wait_for_function(_FIRST_CONVERSATION_IS_PENDING_JS, timeout=15000)
 
         _put_an_agent_to_work(server)
 
@@ -4914,7 +4922,7 @@ def test_the_checklist_waits_for_the_first_conversation_to_leave_its_tree_and_op
         page.screenshot(path=str(tmp_path / "checklist-held-by-the-first-conversation.png"))
 
         for message in ("Sales", "Slack", SOMETHING_ELSE_LABEL):
-            manager.advance_first_run_tree(first_run_chat_id, message)
+            server.chat_state.agent_manager.advance_first_run_tree(first_run_chat_id, message)
 
         checklist_id = _checklist_window_id(server)
         _wait_for_window_at_the_bottom_left(page, checklist_id)
@@ -4933,14 +4941,8 @@ def test_a_shell_loaded_again_in_the_middle_of_the_first_conversation_opens_no_c
     first conversation. It brings nothing up until the page has spoken, so loading the shell again in the middle of
     that conversation opens no checklist and leaves the workspace's one offer of it unspent."""
     with _new_onboarding_workspace(tmp_path) as server:
-        manager = server.chat_state.agent_manager
-        first_run_chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
-        manager.advance_first_run_tree(first_run_chat_id, START_IDEAS_LABEL)
-        page.add_init_script(_RECORD_FIRST_CONVERSATION_STEPS_JS)
-        _land_on_the_desktop(page, server)
-        avatar = page.locator('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]')
-        avatar.click()
-        page.wait_for_function(_FIRST_CONVERSATION_IS_PENDING_JS, timeout=15000)
+        _land_mid_first_conversation(page, server, said=[START_IDEAS_LABEL])
+        avatar = _avatar_entry(page)
         _put_an_agent_to_work(server)
         expect(avatar).to_have_attribute("data-mood", "working", timeout=15000)
 
@@ -4963,15 +4965,9 @@ def test_a_first_conversation_that_asks_to_see_what_studio_can_do_starts_the_tou
     """ "See what Studio can do" ends the first conversation asking for the tour: the agent's work on it starts the
     tour's first card and opens no checklist, which opens as the tour ends."""
     with _new_onboarding_workspace(tmp_path) as server:
-        manager = server.chat_state.agent_manager
-        first_run_chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
-        page.add_init_script(_RECORD_FIRST_CONVERSATION_STEPS_JS)
-        _land_on_the_desktop(page, server)
-        avatar = page.locator('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]')
-        avatar.click()
-        page.wait_for_function(_FIRST_CONVERSATION_IS_PENDING_JS, timeout=15000)
+        first_run_chat_id = _land_mid_first_conversation(page, server)
 
-        manager.advance_first_run_tree(first_run_chat_id, START_FEATURES_LABEL)
+        server.chat_state.agent_manager.advance_first_run_tree(first_run_chat_id, START_FEATURES_LABEL)
         _put_an_agent_to_work(server)
 
         card = page.locator("[data-tour-card]")
