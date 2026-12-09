@@ -4872,9 +4872,9 @@ def _offered_new_chat_ids(client: FlaskClient, chat_id: str | None = None) -> li
 def test_the_new_chat_route_offers_everything_not_yet_done_but_the_tour_whether_or_not_the_tour_ran(
     client: FlaskClient,
 ) -> None:
-    """A workspace with no first conversation under way whose owner has done none of it is offered four of the five
-    items, in their fixed order: the tour is the checklist's and the launcher's to offer, and whether it ran holds
-    nothing back there."""
+    """A workspace with no first conversation under way whose owner has done none of it is offered every item but
+    the tour, in their fixed order: the tour is the checklist's and the launcher's to offer, and whether it ran
+    holds nothing back there."""
     before_the_tour = _get_new_chat_suggestions(client)
 
     mark(Marker.TOUR_FINISHED)

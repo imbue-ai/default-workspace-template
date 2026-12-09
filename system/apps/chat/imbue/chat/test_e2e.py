@@ -4666,8 +4666,7 @@ _NEW_WORKSPACE_TOUR_RECORD = {
 }
 
 
-# Flaky: in CI the shell once brought nothing up by itself as the first-run tree ended, with the cause not yet found
-# (MIND-835); the same code passed every local run.
+# Flaky: in CI the shell has brought nothing up by itself as the first-run tree ended, cause not found (MIND-835).
 @pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)

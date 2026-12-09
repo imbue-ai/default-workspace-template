@@ -5218,9 +5218,9 @@ class AgentManager:
     def get_first_conversation_state(self) -> FirstConversationState:
         """Whether the workspace's first conversation is still following its tree, and whether it ended on the pick
         that asks to see what Studio can do: what the trees of the first-run chats this app lists say
-        (``first_run_tree.py``). Every chat-list push carries both, and the chat root passes them to the shell, which
-        shows nothing of its own while the conversation is pending and runs its show-around tour with the reply to
-        that pick. A first-run chat that is gone says nothing, whatever its record still says."""
+        (``first_run_tree.py``). The shell shows nothing of its own while the conversation is pending, and runs its
+        show-around tour with the reply to that pick. A first-run chat that is gone says nothing, whatever its record
+        still says."""
         with self._lock:
             tree_by_chat_id: dict[ChatId, FirstRunTree] = {}
             for chat_id, record in self._chat_record_by_id.items():

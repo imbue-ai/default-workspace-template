@@ -398,7 +398,7 @@ function reportFirstRunProviderStep(shell: ShellConnection): void {
   shell.firstRunProviderStep(isPending);
 }
 
-// Whether the workspace's first conversation is still following its tree, as the shell was last told.
+// Where the workspace's first conversation stands, as the shell was last told.
 const firstConversationReport = makeFirstConversationReport((step) =>
   connection?.firstConversationStep(step.isPending, step.isTourAsked),
 );

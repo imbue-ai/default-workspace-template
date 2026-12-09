@@ -1,6 +1,6 @@
-# The Onboarding checklist app: the five things worth trying in a new workspace, on one page, the done ones
-# checked and crossed off. A click on an entry shows where that thing is, or starts the tour, whether or not it is
-# done. It declares no launch path, so the desktop offers the synthesized ``open`` at its root. It stores nothing.
+# The Onboarding checklist app: the things worth trying in a new workspace, on one page, the done ones checked and
+# crossed off. A click on an entry shows where that thing is, or starts the tour, whether or not it is done. It
+# declares no launch path, so the desktop offers the synthesized ``open`` at its root. It stores nothing.
 name = "onboarding-checklist"
 display_name = "Onboarding checklist"
 description = "The five things worth trying in a new workspace, the done ones checked and crossed off; a click on one shows where it is, or starts the tour."

@@ -1,6 +1,6 @@
-"""The onboarding items: the five things worth trying in Studio, and what tells that one is done.
+"""The onboarding items: the things worth trying in Studio, and what tells that one is done.
 
-The onboarding checklist lists all five with a check mark on the done ones, and the chat's new-chat
+The onboarding checklist lists them all with a check mark on the done ones, and the chat's new-chat
 suggestions offer the ones that are not done, but for the tour, which a new chat does not offer.
 Both read the items, their order, their words and the done rule from here, so the two never
 disagree.
