@@ -1,9 +1,8 @@
 # The GitHub permission requests
 
 GitHub has two latchkey scopes and a request carries one, so enabling sync is
-two requests. Send each as the **only** command in its tool call, back to back,
-without waiting for the first verdict. The `connect-external-service` skill
-holds the general permission-request mechanics.
+two requests. The `connect-external-service` skill holds the general
+permission-request mechanics.
 
 ## Contents
 
