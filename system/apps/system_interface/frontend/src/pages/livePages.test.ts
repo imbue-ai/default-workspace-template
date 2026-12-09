@@ -320,8 +320,14 @@ describe("creating and positioning", () => {
     expect(frameOf("win-1").getAttribute("allow")).not.toContain("screen-wake-lock");
   });
 
-  it("lays the page colour under a page, and the title bar's under the page of an app in the minimal chrome", () => {
-    expect(pageSurfaceClass(appRecord("checklist", { window_chrome: "minimal" }))).toBe("bg-surface");
+  it("lays the page colour under a page, and the title bar's under the page of an app with the compact bar", () => {
+    const compact = (can_maximize: boolean) =>
+      appRecord("checklist", { window: { title_bar: "compact", can_maximize } });
+    expect(pageSurfaceClass(compact(false))).toBe("bg-surface");
+    expect(pageSurfaceClass(compact(true))).toBe("bg-surface");
+    expect(pageSurfaceClass(appRecord("docs", { window: { title_bar: "standard", can_maximize: false } }))).toBe(
+      "bg-page",
+    );
     expect(pageSurfaceClass(appRecord("docs"))).toBe("bg-page");
     expect(wrapperOf("win-1").classList.contains("bg-page")).toBe(true);
   });

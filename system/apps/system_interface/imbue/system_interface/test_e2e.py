@@ -30,6 +30,8 @@ from typing import Generator
 
 import pytest
 from app_manifest.manifest import RESERVED_LAUNCH_PARAM_NAMES
+from app_manifest.manifest import TitleBarStyle
+from app_manifest.manifest import WindowSettings
 from flask import Flask
 from flask import Response
 from flask import jsonify
@@ -193,8 +195,8 @@ def _running_e2e_server(
     stub_shortcut_mode: str = "focus",
     # A built-in theme the workspace wears by default; None leaves the standard look and no theme folders.
     theme: str | None = None,
-    # The stub app's ``window_chrome``; None leaves the key out of its row, which reads as the standard chrome.
-    stub_window_chrome: str | None = None,
+    # The stub app's ``[window]`` table; None leaves it out of its row, which reads as the standard window.
+    stub_window: WindowSettings | None = None,
 ) -> Generator[E2EServer, None, None]:
     """Run the shell on a free port over the stub app (and the second one when asked).
 
@@ -230,7 +232,7 @@ def _running_e2e_server(
                     default_shortcuts=[(_STUB_LAUNCH_ID, stub_shortcut_mode)],
                     display_name=_STUB_APP_DISPLAY_NAME,
                     launch_paths=((_STUB_LAUNCH_ID, _STUB_LAUNCH_LABEL, _STUB_LAUNCH_PATH),),
-                    window_chrome=stub_window_chrome,
+                    window=stub_window,
                 )
             ]
             if second_served is not None:
@@ -1503,20 +1505,22 @@ def test_title_bar_double_click_and_controls_toggle_maximize_and_minimize(e2e_se
 
 
 @pytest.mark.timeout(90, func_only=False)
-def test_a_window_in_the_minimal_chrome_moves_and_shrinks_but_is_never_maximized_or_snapped(
+def test_a_compact_window_that_cannot_maximize_moves_and_shrinks_but_is_never_maximized_or_snapped(
     tmp_path: Path, page: Page
 ) -> None:
-    """An app whose manifest asks for the minimal chrome opens under a bar with its icon and title at the left, only
-    minimize and close, and no rule under it. A double click on the bar does nothing, a drag to the top edge offers
-    no snap and lands as a move, its entry's menu offers no Maximize, and a resize takes it below the standard
-    minimum size, down to the minimal one."""
-    with _running_e2e_server(tmp_path, stub_window_chrome="minimal") as server:
+    """An app whose manifest asks for the compact title bar and says its windows cannot maximize (the onboarding
+    checklist's settings) opens under a bar with its icon and title at the left, only minimize and close, and no
+    rule under it. A double click on the bar does nothing, a drag to the top edge offers no snap and lands as a move,
+    its entry's menu offers no Maximize, and a resize takes it below the standard minimum size, down to the compact
+    bar's."""
+    compact = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False)
+    with _running_e2e_server(tmp_path, stub_window=compact) as server:
         _land(page, server)
         window_id = _open_via_shortcut(page, server)
         client_id = _client_id(page)
         window = _window(page, window_id)
         title_bar = window.locator("[data-drag-handle]")
-        expect(window).to_have_attribute("data-window-chrome", "minimal")
+        expect(window).to_have_attribute("data-title-bar", "compact")
         expect(window.locator("[data-window-control]")).to_have_count(2)
         assert window.locator("[data-window-control]").evaluate_all(
             "(controls) => controls.map((control) => control.dataset.windowControl)"
@@ -1553,8 +1557,8 @@ def test_a_window_in_the_minimal_chrome_moves_and_shrinks_but_is_never_maximized
         corner = _center(_box(window.locator('[data-resize-edge="se"]')))
         _drag(page, corner, (corner[0] - moved["width"], corner[1] - moved["height"]))
         shrunk = _box(window)
-        _assert_close(shrunk["width"], 200, "the minimal minimum width")
-        _assert_close(shrunk["height"], 120, "the minimal minimum height")
+        _assert_close(shrunk["width"], 200, "the compact minimum width")
+        _assert_close(shrunk["height"], 120, "the compact minimum height")
         _wait_for_stored_placement(
             server,
             client_id,
@@ -1735,6 +1739,97 @@ def test_every_theme_keeps_a_window_movable_resizable_from_every_edge_and_its_co
     page.keyboard.press("Escape")
     expect(page.locator("[data-launcher-overlay]")).to_have_count(0)
     _open_via_shortcut(page, themed_e2e_server)
+
+
+# The window controls each built-in theme's chrome draws on a focused window of the stub app, in the theme's order
+# (``system/themes/<id>/theme.toml``); a bar draws the ones its window settings allow.
+_THEME_CONTROL_ORDER: dict[str, tuple[str, ...]] = {
+    "standard": ("menu", "refresh", "minimize", "maximize", "close"),
+    "mac-classic": ("close", "refresh", "menu", "minimize", "maximize"),
+    "windows-2000": ("refresh", "menu", "minimize", "maximize", "close"),
+}
+# Each window setting on its own, beside the combination the onboarding checklist declares, with the controls a bar
+# under it draws.
+_WINDOW_SETTING_CASES: dict[str, tuple[WindowSettings, frozenset[str]]] = {
+    "compact-and-fixed": (
+        WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False),
+        frozenset({"minimize", "close"}),
+    ),
+    "compact": (
+        WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=True),
+        frozenset({"minimize", "maximize", "close"}),
+    ),
+    "fixed": (
+        WindowSettings(title_bar=TitleBarStyle.STANDARD, can_maximize=False),
+        frozenset({"menu", "refresh", "minimize", "close"}),
+    ),
+}
+
+
+@pytest.mark.timeout(90, func_only=False)
+@pytest.mark.parametrize("case", list(_WINDOW_SETTING_CASES))
+@pytest.mark.parametrize("theme", _BUILTIN_THEMES)
+def test_every_theme_draws_each_window_setting_on_its_own(tmp_path: Path, page: Page, theme: str, case: str) -> None:
+    """Under every built-in theme, each window setting holds on its own: a compact bar draws its title in the bar's
+    own run and only the window controls, the maximize control among them exactly when the app can maximize, in the
+    theme's order; each control is what the pointer lands on; the bar still drags; and a double click maximizes and
+    restores the window exactly when the app can maximize, as the maximize control does."""
+    settings, drawn = _WINDOW_SETTING_CASES[case]
+    with _running_e2e_server(tmp_path, theme=theme, stub_window=settings) as server:
+        _land(page, server)
+        window_id = _open_via_shortcut(page, server)
+        window = _window(page, window_id)
+        page.wait_for_function(
+            "(theme) => document.documentElement.getAttribute('data-ui-theme') === theme", arg=theme
+        )
+        page.wait_for_function(
+            """() => [...document.querySelectorAll('link[data-workspace-theme]')].every(
+                (link) => link.sheet !== null
+                    && [...link.sheet.cssRules].every((rule) => !(rule instanceof CSSImportRule) || rule.styleSheet !== null)
+            )"""
+        )
+        bar = window.locator("[data-drag-handle]")
+        expect(window).to_have_attribute("data-title-bar", str(settings.title_bar))
+
+        controls = window.locator("[data-window-control]")
+        assert controls.evaluate_all("(controls) => controls.map((control) => control.dataset.windowControl)") == [
+            control for control in _THEME_CONTROL_ORDER[theme] if control in drawn
+        ]
+        for control in controls.all():
+            name = control.get_attribute("data-window-control")
+            hit = _hit_at(page, _center(_box(control)), "[data-window-control]")
+            assert hit is not None and f'data-window-control="{name}"' in hit, (name, hit)
+        if settings.title_bar is TitleBarStyle.COMPACT:
+            title = bar.locator("[data-part='window-title']")
+            assert title.evaluate("(title) => getComputedStyle(title).position") != "absolute"
+
+        before = _box(window)
+        start = _center(_box(bar.locator("[data-part='window-title']")))
+        _drag(page, start, (start[0] + 40, start[1] + 30))
+        moved = _box(window)
+        _assert_close(moved["x"], before["x"] + 40, "moved x")
+        _assert_close(moved["y"], before["y"] + 30, "moved y")
+
+        bar.dblclick(position=_bare_bar_offset(page, bar))
+        if settings.can_maximize:
+            expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+            window.locator('[data-window-control="restore"]').click()
+            expect(window).to_have_attribute("data-window-state", "NORMAL")
+            window.locator('[data-window-control="maximize"]').click()
+            expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+            bar.dblclick(position=_bare_bar_offset(page, bar))
+            expect(window).to_have_attribute("data-window-state", "NORMAL")
+        else:
+            page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+            expect(window).to_have_attribute("data-window-state", "NORMAL")
+        _assert_same_box(_box(window), moved, "after the double clicks")
+
+
+def _bare_bar_offset(page: Page, bar: Locator) -> dict[str, float]:
+    """A point on the title bar's own surface, as an offset from the bar's top-left corner."""
+    x, y = _bare_bar_point(page, bar)
+    box = _box(bar)
+    return {"x": x - box["x"], "y": y - box["y"]}
 
 
 @pytest.mark.timeout(60, func_only=False)

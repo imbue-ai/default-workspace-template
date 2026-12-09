@@ -662,30 +662,48 @@ describe("the window menu's Theming submenu", () => {
   });
 });
 
-describe("a window in the minimal chrome", () => {
+describe("a window whose app cannot maximize", () => {
   function menuRowKeys(): string[] {
     return Array.from(document.body.querySelectorAll('[data-menu-part="menu"] [data-menu-row]')).map(
       (row) => row.getAttribute("data-menu-row") ?? "",
     );
   }
 
-  it("offers no Maximize from its taskbar entry, and no Move and resize or Fullscreen from a long press", () => {
-    socket.deliver().onAppsUpdated([appRecord("docs", { window_chrome: "minimal" })]);
-    m.redraw.sync();
-    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-window-chrome")).toBe("minimal");
-
+  function entryMenuRowKeys(): string[] {
     const entry = document.querySelector('[data-taskbar-entry="win-1"]') as HTMLElement;
     entry.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
     m.redraw.sync();
-    expect(menuRowKeys()).toContain("minimize");
-    expect(menuRowKeys()).not.toContain("maximize");
+    const keys = menuRowKeys();
     pressEscape();
+    return keys;
+  }
 
-    (gestureListener as GestureListener).onLongPress({ kind: "window-move", windowId: "win-1" }, { x: 100, y: 60 });
+  it("offers no Maximize from its taskbar entry, and no Move and resize or Fullscreen from its window menu", () => {
+    socket.deliver().onAppsUpdated([appRecord("docs", { window: { title_bar: "standard", can_maximize: false } })]);
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-title-bar")).toBe("standard");
+
+    expect(entryMenuRowKeys()).toContain("minimize");
+    expect(entryMenuRowKeys()).not.toContain("maximize");
+
+    (document.querySelector('[data-window-id="win-1"] [data-window-control="menu"]') as HTMLElement).click();
     m.redraw.sync();
     expect(menuRowKeys()).toContain("close");
     expect(menuRowKeys()).not.toContain("size");
     expect(menuRowKeys()).not.toContain("fullscreen");
+  });
+
+  it("offers them all under the compact title bar when the app can maximize, from a long press", () => {
+    socket.deliver().onAppsUpdated([appRecord("docs", { window: { title_bar: "compact", can_maximize: true } })]);
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-title-bar")).toBe("compact");
+
+    expect(entryMenuRowKeys()).toContain("maximize");
+
+    (gestureListener as GestureListener).onLongPress({ kind: "window-move", windowId: "win-1" }, { x: 100, y: 60 });
+    m.redraw.sync();
+    expect(menuRowKeys()).toContain("size");
+    expect(menuRowKeys()).toContain("fullscreen");
   });
 });
 

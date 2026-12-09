@@ -247,8 +247,8 @@ export interface TaskbarEntryMenuActions {
   readonly bringBack: () => void;
   readonly restore: () => void;
   readonly minimize: () => void;
-  /** Null for a window that is never maximized (one in the minimal chrome), which offers Restore size alone, and
-   *  only while it is maximized. */
+  /** Null for a window that is never maximized (its app declares it cannot be), which offers Restore size alone,
+   *  and only while it is maximized. */
   readonly maximize: (() => void) | null;
   readonly unmaximize: () => void;
   /** Close the window for everyone; for a pinned window, minimize it and take this client's entry out of the bar. */

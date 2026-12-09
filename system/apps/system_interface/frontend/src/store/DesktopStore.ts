@@ -146,11 +146,11 @@ import {
   isChatOnScreen,
   isEmbedderMessageHandled,
   isLayoutDirty,
-  isMinimalWindow,
   openableApps,
   pinnedWindowOf,
   reduceDesktopState,
   shownHistoryEntry,
+  windowSettingsOf,
   withShownRecorded,
 } from "../reducers/desktopState";
 import type {
@@ -979,13 +979,14 @@ export class DesktopStore {
     return fitFrameToBackdrop(backdropFrameOf(stateFrame), this.frameBackdrop(), metrics);
   }
 
-  /** The metrics a window is fitted and resized by: a window in the minimal chrome has the smaller minimum size. */
+  /** The metrics a window is fitted and resized by: a window under the compact title bar has the smaller minimum
+   *  size. */
   private fitMetricsOf(windowId: string): FitMetrics {
-    if (!isMinimalWindow(this.state, windowId)) return this.metrics;
+    if (windowSettingsOf(this.state, windowId).title_bar !== "compact") return this.metrics;
     return {
       ...this.metrics,
-      windowMinWidth: this.metrics.minimalWindowMinWidth,
-      windowMinHeight: this.metrics.minimalWindowMinHeight,
+      windowMinWidth: this.metrics.compactWindowMinWidth,
+      windowMinHeight: this.metrics.compactWindowMinHeight,
     };
   }
 
@@ -3136,11 +3137,11 @@ export class DesktopStore {
     this.dispatch({ type: "window_frame_set", windowId, frame });
   }
 
-  /** Maximize a window, or bring a maximized one back to its kept frame. A window in the minimal chrome is never
-   *  maximized, so for one this only brings it back, from whatever state a layout op left it in. */
+  /** Maximize a window, or bring a maximized one back to its kept frame. A window whose app declares it cannot
+   *  maximize never is, so for one this only brings it back, from whatever state a layout op left it in. */
   toggleMaximized(windowId: string): void {
     const placement = placementOf(this.state.layout, windowId);
-    if (placement.state === "MAXIMIZED" || isMinimalWindow(this.state, windowId)) {
+    if (placement.state === "MAXIMIZED" || !windowSettingsOf(this.state, windowId).can_maximize) {
       this.dispatch({ type: "window_restored", windowId });
     } else {
       this.dispatch({ type: "window_state_set", windowId, state: "MAXIMIZED" });
@@ -3340,9 +3341,9 @@ export class DesktopStore {
     const currentRect = movedRect(start.startRect, delta, this.backdrop, this.metrics);
     // While the chrome has the window out, no zone is offered; whether it is out is the chrome's word
     // (``setTearOut``), since the pointer events here stop at the chrome window's edge on some platforms. A window
-    // in the minimal chrome is never snapped.
+    // that cannot maximize is never snapped either.
     const zone =
-      start.isTearingOut || isMinimalWindow(this.state, start.windowId)
+      start.isTearingOut || !windowSettingsOf(this.state, start.windowId).can_maximize
         ? null
         : snapZoneForRelease(pointer, this.backdrop, this.metrics.snapThreshold);
     this.gesture = { ...start, currentRect, zone };
