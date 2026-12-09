@@ -48,7 +48,7 @@ so all of these take the ``--ssh-*`` options):
     Sort the top-level entries of the source's ``data/.state/``: the owner's
     choices the data copy brings over, the old machine's own state it leaves
     behind, and any other entry, which the copy leaves behind too and the
-    worker reads and decides on.
+    user decides on.
 
 ``audit-scan``
     Grep named source files for latchkey call sites, AI-integration call sites,
@@ -539,7 +539,7 @@ _SECRETS_DIR_BY_LAYOUT = {LAYOUT_CURRENT: ".secrets", LAYOUT_PRE_DECLUTTER: "sec
 # screen's and terminal's records, the old client layouts, the old update runs, which would hold an update
 # back or start one here. So the copy leaves ``.state/`` behind, apart from the few entries that record a
 # choice the owner made, and sorts every top-level entry it finds into one of three: brought over, left
-# behind, or neither, which the worker reads and decides on (``state-entries``). A pre-declutter source has
+# behind, or neither, which the user decides on (``state-entries``). A pre-declutter source has
 # no ``.state/``.
 _STATE_DIR = ".state"
 
@@ -616,7 +616,7 @@ def scrub_routine_state(state: Mapping[str, object]) -> dict[str, object]:
 
 
 class StateEntries(NamedTuple):
-    """The source's ``.state/`` entries, sorted: what comes over, what stays, and what the worker decides."""
+    """The source's ``.state/`` entries, sorted: what comes over, what stays, and what the user decides."""
 
     carried: tuple[str, ...]
     left_behind: tuple[str, ...]
@@ -2059,10 +2059,11 @@ def _cmd_state_entries(args: argparse.Namespace) -> int:
             "unclassified": list(entries.unclassified),
             "caveat": (
                 "The data copy brings the carried paths and leaves every other entry of .state/ "
-                "behind, unclassified ones included. Read each unclassified entry on the source: "
-                "copy it here only when it records something the owner chose or made rather than "
-                "what a program keeps about that machine, and name each one and what you did with "
-                "it in your report."
+                "behind, unclassified ones included. Read each unclassified entry on the source, "
+                "then tell the user what it holds and whether you would bring it (only when it "
+                "records something the owner chose or made rather than what a program keeps about "
+                "that machine), and record their answer: the worker copies each one they chose "
+                "over after the data copy."
             ),
         },
     )
