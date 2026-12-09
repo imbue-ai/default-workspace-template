@@ -71,6 +71,13 @@ class DesktopImportBody(FrozenModel):
     arrangements: tuple[CarriedArrangement, ...] = Field(description="Each person's arrangement, at most one each")
 
 
+class UninstalledTheme(FrozenModel):
+    """A theme an import named that this workspace does not have, so the standard one is worn instead."""
+
+    desktop_id: DesktopId | None = Field(description="The desktop that wore it; None for the workspace's default")
+    theme: str = Field(description="The theme's id")
+
+
 class DesktopImportAnswer(FrozenModel):
     """What an import did."""
 
@@ -80,6 +87,9 @@ class DesktopImportAnswer(FrozenModel):
     )
     carried_until: AwareDatetime = Field(
         description="Until when a new browser of a person still starts from their arrangement"
+    )
+    uninstalled_themes: tuple[UninstalledTheme, ...] = Field(
+        description="The themes the import named that are not installed here, each worn as the standard one"
     )
 
 

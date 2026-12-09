@@ -20,6 +20,7 @@ from workspace_layout.errors import InvalidLayoutValueError
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import WindowId
 from workspace_layout.records import StoredWindowPath
+from workspace_layout.state_names import WINDOW_PATHS_DIRNAME
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
@@ -27,7 +28,6 @@ from imbue.system_interface.shell.state_files import STATE_FILES_LOCK
 from imbue.system_interface.shell.state_files import read_json_object
 from imbue.system_interface.shell.state_files import write_json_atomic
 
-WINDOW_PATHS_DIRNAME: Final[str] = "window_paths"
 WINDOW_PATHS_FILE_VERSION: Final[int] = 1
 _FILE_SUFFIX: Final[str] = ".json"
 

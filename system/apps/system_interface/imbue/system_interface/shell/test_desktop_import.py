@@ -55,6 +55,8 @@ _WORK_FILES = WindowId("win-00000000000b5521")
 _WORK_CHAT = WindowId("win-00000000000c5521")
 _ALICE_FILES = WindowId("win-00000000000d5521")
 _ALICE_CHAT = WindowId("win-00000000000e5521")
+# A window of the owner's arrangement whose app did not come across, so the import does not hold it.
+_LEFT_BEHIND = WindowId("win-0000000000105521")
 
 
 @pytest.fixture
@@ -143,11 +145,14 @@ def _imported_body() -> DesktopImportBody:
                     _placement(_WORK_FILES, WindowState.NORMAL, is_minimized=True),
                     _placement(_WORK_TERMINAL, WindowState.MAXIMIZED, is_minimized=False),
                     _placement(_WORK_CHAT, WindowState.SNAPPED_LEFT, is_minimized=False),
+                    _placement(_LEFT_BEHIND, WindowState.NORMAL, is_minimized=False),
                 ),
-            )
+            ),
+            DesktopId("left-behind"): DesktopLayout(version=1, updated_at=TEST_NOW, placements=()),
         },
         window_path_by_window_id={
-            _WORK_CHAT: StoredWindowPath(path=WindowPath("/?chat=agent-5521"), title=WindowTitle("Planning"))
+            _WORK_CHAT: StoredWindowPath(path=WindowPath("/?chat=agent-5521"), title=WindowTitle("Planning")),
+            _WORK_FILES: StoredWindowPath(path=WindowPath("/elsewhere/"), title=WindowTitle("")),
         },
     )
     alices_arrangement = CarriedArrangement(
@@ -167,8 +172,8 @@ def _imported_body() -> DesktopImportBody:
     )
     return DesktopImportBody(
         desktops=(work, alices),
-        default_theme=None,
-        theme_by_desktop_id={},
+        default_theme="not-installed-5521",
+        theme_by_desktop_id={DesktopId("work"): "also-not-installed-5521"},
         offered_shortcut_targets=(
             ShortcutTarget(app=AppName("terminal"), launch=LaunchPathId("new")),
             ShortcutTarget(app=AppName("files"), launch=LaunchPathId("open")),
@@ -205,19 +210,27 @@ def test_an_import_replaces_the_desktops_and_every_browser_of_each_person_starts
     assert response.status_code == 200, response.get_data(as_text=True)
     assert response.get_json()["desktop_ids"] == ["work", "alice"]
     assert response.get_json()["rearranged_client_ids"] == [current]
+    assert response.get_json()["uninstalled_themes"] == [
+        {"desktop_id": None, "theme": "not-installed-5521"},
+        {"desktop_id": "work", "theme": "also-not-installed-5521"},
+    ]
     desktops = {desktop["id"]: desktop for desktop in client.get("/api/desktops").get_json()["desktops"]}
     assert list(desktops) == ["work", "alice"]
     assert desktops["alice"]["owner"] == str(_ALICE_KEY)
+    assert desktops["work"]["theme"] is None
     # The files' default shortcut, which the owner had taken off Work, stays off; the chat, which the other
     # workspace never had, gets its own.
     assert [shortcut["target"]["app"] for shortcut in desktops["work"]["shortcuts"]] == ["terminal", "chat"]
 
-    # The browser the owner is in now takes up their arrangement, and moves to the desktop they were last on.
+    # The browser the owner is in now takes up their arrangement, and moves to the desktop they were last on; what
+    # of it named a window or desktop the import does not hold, or a path for a window that keeps one path, is gone.
     current_record = _shell(app).clients.get_client(current)
     assert current_record is not None and current_record.active_desktop == "work"
     current_layout = _layout(client, "work", current)
     assert _window_ids_placed(current_layout) == _WORK_ARRANGED
-    assert current_layout["window_paths"][str(_WORK_CHAT)]["path"] == "/?chat=agent-5521"
+    assert {window_id: stored["path"] for window_id, stored in current_layout["window_paths"].items()} == {
+        str(_WORK_CHAT): "/?chat=agent-5521"
+    }
 
     # Another browser of the owner's, arriving later, starts from the same arrangement.
     phone = _arrive(client, "b-phone-5521", _OWNER)
@@ -306,28 +319,12 @@ def _with_alices_desktop_unowned() -> DesktopImportBody:
     )
 
 
-def _with_owner_path_for_a_linked_window() -> DesktopImportBody:
-    body = _imported_body()
-    owners = body.arrangements[0]
-    paths = {_WORK_FILES: StoredWindowPath(path=WindowPath("/elsewhere/"), title=WindowTitle(""))}
-    return body.model_copy_update(
-        to_update(
-            body.field_ref().arrangements,
-            (
-                owners.model_copy_update(to_update(owners.field_ref().window_path_by_window_id, paths)),
-                body.arrangements[1],
-            ),
-        )
-    )
-
-
 @pytest.mark.parametrize(
     ("body", "reason"),
     [
         (_with_window_on_work("retired-app"), "shows 'retired-app', which no app here registers"),
         (_with_shortcut_on_work("missing"), "runs terminal/missing, which no app here declares"),
         (_with_alices_desktop_unowned(), "desktop 'alice' is not owned by them"),
-        (_with_owner_path_for_a_linked_window(), "which is no imported independent window"),
     ],
 )
 def test_an_import_naming_what_this_workspace_does_not_hold_is_refused_and_changes_nothing(

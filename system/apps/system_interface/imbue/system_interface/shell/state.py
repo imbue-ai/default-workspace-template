@@ -26,6 +26,7 @@ from watchdog.observers.api import BaseObserver
 from workspace_layout.desktop_import import CarriedArrangement
 from workspace_layout.desktop_import import DesktopImportAnswer
 from workspace_layout.desktop_import import DesktopImportBody
+from workspace_layout.desktop_import import UninstalledTheme
 from workspace_layout.desktop_import import arrangement_participant_of_client
 from workspace_layout.desktop_import import arrangement_participant_of_identity
 from workspace_layout.ops import OpRequester
@@ -51,6 +52,7 @@ from workspace_layout.records import Window
 from workspace_layout.records import WindowView
 from workspace_profile.snapshot import SNAPSHOT_RELATIVE_PATH
 from workspace_themes.catalog import CachingThemeCatalogLoader
+from workspace_themes.data_types import ThemeCatalog
 from workspace_themes.interfaces import ThemeCatalogLoaderInterface
 from workspace_themes.primitives import ThemeId
 
@@ -59,6 +61,7 @@ from imbue.app_sdk.identity import participant_key_of
 from imbue.app_sdk.identity import visiting_user_id
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.mutable_model import MutableModel
+from imbue.imbue_common.pure import pure
 from imbue.system_interface.avatar.catalog import AvatarCatalogStore
 from imbue.system_interface.avatar.catalog import DEFAULT_AVATAR_CATALOG_DIRECTORY
 from imbue.system_interface.avatar.selection import AvatarSelectionStore
@@ -77,6 +80,7 @@ from imbue.system_interface.shell.app_lifecycle import build_app_lifecycle_manag
 from imbue.system_interface.shell.app_theming import AppThemingStore
 from imbue.system_interface.shell.carried_arrangements import CarriedArrangementStore
 from imbue.system_interface.shell.carried_arrangements import arrangement_of_participant
+from imbue.system_interface.shell.carried_arrangements import arrangement_within_desktops
 from imbue.system_interface.shell.client_activity import ClientActivityLog
 from imbue.system_interface.shell.clients import CLIENT_RETENTION
 from imbue.system_interface.shell.clients import ClientStore
@@ -456,16 +460,14 @@ class ShellState(MutableModel):
             problems = desktop_import_problems(body, rows)
             if problems:
                 raise DesktopValueError(f"The desktop import was refused: {'; '.join(problems)}")
-            themes = ThemeChoices(
-                default=ThemeId(body.default_theme) if body.default_theme is not None else None,
-                theme_by_desktop_id={
-                    desktop_id: ThemeId(theme) for desktop_id, theme in body.theme_by_desktop_id.items()
-                },
-            )
+            themes, uninstalled_themes = _installed_theme_choices(body, self.themes.load())
             offered = frozenset(body.offered_shortcut_targets) if body.offered_shortcut_targets is not None else None
             replaced = self.desktops.replace_desktops(body.desktops, themes, offered, rows)
             self._record_imported_visitors(body)
-            self.carried_arrangements.replace(body.arrangements, carried_until)
+            arrangements = tuple(
+                arrangement_within_desktops(arrangement, body.desktops) for arrangement in body.arrangements
+            )
+            self.carried_arrangements.replace(arrangements, carried_until)
             desktops = self._reconcile_desktops_with(rows)
             imported_ids = {desktop.id for desktop in desktops}
             for desktop in replaced:
@@ -474,7 +476,7 @@ class ShellState(MutableModel):
             rearranged_ids = tuple(
                 record.id
                 for record in self.clients.list_clients()
-                if self._rearrange_known_client(record, body.arrangements, desktops, now)
+                if self._rearrange_known_client(record, arrangements, desktops, now)
             )
         self.broadcast_desktops_updated()
         self.broadcast_themes_changed()
@@ -494,6 +496,7 @@ class ShellState(MutableModel):
             desktop_ids=tuple(desktop.id for desktop in desktops),
             rearranged_client_ids=rearranged_ids,
             carried_until=carried_until,
+            uninstalled_themes=uninstalled_themes,
         )
 
     def _record_imported_visitors(self, body: DesktopImportBody) -> None:
@@ -1300,6 +1303,31 @@ class ShellState(MutableModel):
                 report.report_id,
             )
         return outcome
+
+
+@pure
+def _installed_theme_choices(
+    body: DesktopImportBody, catalog: ThemeCatalog
+) -> tuple[ThemeChoices, tuple[UninstalledTheme, ...]]:
+    """An import's theme choices that this workspace can wear, and the ones it cannot, which wear the standard
+    theme instead."""
+    named: list[tuple[DesktopId | None, str]] = [
+        *([(None, body.default_theme)] if body.default_theme is not None else []),
+        *body.theme_by_desktop_id.items(),
+    ]
+    installed = {
+        desktop_id: ThemeId(theme) for desktop_id, theme in named if catalog.find_available(theme) is not None
+    }
+    choices = ThemeChoices(
+        default=installed.get(None),
+        theme_by_desktop_id={desktop_id: theme for desktop_id, theme in installed.items() if desktop_id is not None},
+    )
+    uninstalled = tuple(
+        UninstalledTheme(desktop_id=desktop_id, theme=theme)
+        for desktop_id, theme in named
+        if desktop_id not in installed
+    )
+    return choices, uninstalled
 
 
 def _count_windows_by_app(desktops: DesktopStore) -> Counter[str]:

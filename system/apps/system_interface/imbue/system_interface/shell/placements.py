@@ -22,6 +22,7 @@ from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import WindowId
 from workspace_layout.records import DesktopLayout
 from workspace_layout.records import WindowPlacement
+from workspace_layout.state_names import PLACEMENTS_DIRNAME
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
@@ -37,7 +38,6 @@ from imbue.system_interface.shell.state_files import STATE_FILES_LOCK
 from imbue.system_interface.shell.state_files import read_json_object
 from imbue.system_interface.shell.state_files import write_json_atomic
 
-PLACEMENTS_DIRNAME: Final[str] = "placements"
 LAYOUT_FILE_SUFFIX: Final[str] = ".json"
 
 

@@ -29,6 +29,10 @@ from workspace_layout.records import GridCell
 from workspace_layout.records import ShortcutTarget
 from workspace_layout.records import Wallpaper
 from workspace_layout.records import Window
+from workspace_layout.state_names import DEFAULT_SHORTCUTS_OFFERED_FILENAME
+from workspace_layout.state_names import DESKTOPS_FILENAME
+from workspace_layout.state_names import DESKTOP_THEMES_FILENAME
+from workspace_layout.state_names import VISITOR_DESKTOPS_ADOPTED_FILENAME
 from workspace_themes.primitives import ThemeId
 
 from imbue.app_sdk.identity import RequestIdentity
@@ -70,18 +74,10 @@ from imbue.system_interface.shell.state_files import parse_versioned_document
 from imbue.system_interface.shell.state_files import read_json_object
 from imbue.system_interface.shell.state_files import write_json_atomic
 
-DESKTOPS_FILENAME: Final[str] = "desktops.json"
-# The workspace's default theme and each desktop's own (workspace-themes plan section 5.2).
-DESKTOP_THEMES_FILENAME: Final[str] = "desktop_themes.json"
 DESKTOP_THEMES_FILE_VERSION: Final[int] = 1
-# The default shortcuts the shell has offered (desktop plan section 3.2).
-DEFAULT_SHORTCUTS_OFFERED_FILENAME: Final[str] = "default_shortcuts_offered.json"
 DEFAULT_SHORTCUTS_OFFERED_FILE_VERSION: Final[int] = 2
 # The record's version while it named apps (``AppsOfferedDocument``).
 _APPS_OFFERED_FILE_VERSION: Final[int] = 1
-# Written once the visitors' desktops from before desktop owners have been given their visitors, so the fill-in
-# runs on one start only: a visitor's record still names a desktop the owner deleted, whose id the owner may reuse.
-VISITOR_DESKTOPS_ADOPTED_FILENAME: Final[str] = "visitor_desktops_adopted"
 
 # The one desktop a fresh workspace starts with (desktop plan section 3.2).
 DEFAULT_DESKTOP_NAME: Final[str] = "Home"
