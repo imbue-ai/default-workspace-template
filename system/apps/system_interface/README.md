@@ -216,15 +216,16 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   allows and the desktop's. A page says a height once, so the store keeps the
   page's own height until the window closes (`noteContentHeight`) and fits the
   window to it again, with the chrome as drawn then, when the desktop changes
-  size, when a move of that window or a resize of its width alone ends, and
-  when the shell places the window. A resize that changes the window's height
-  is the person's own height, which the fit leaves as it is until the page
-  says a new height at the width it said the last one at (its content changed;
-  a new height at a new width is the same content rewrapped) or the shell
-  places the window (`heightsSetByHand`, in memory, so a reload fits the
-  window again). A height that cannot be applied at once (a gesture under way,
-  the overview up, the window minimized or not yet drawn) is applied when it
-  can be: the page layer asks after each redraw (`fitDueWindows`). One window
+  size, when a move of that window or a resize of its width alone ends, when
+  the shell places the window, and when a layout read from the shell replaces
+  its frame (an agent's place, a save refused as stale). A resize that changes
+  the window's height is the person's own height, which the fit leaves as it is
+  until the page says a new height at the width it said the last one at (its
+  content changed; a new height at a new width is the same content rewrapped) or
+  the shell places the window (`heightsSetByHand`, in memory, so a reload fits
+  the window again). A height that cannot be applied at once (a gesture under
+  way, the overview up, the window minimized or not yet drawn) is applied when
+  it can be: the page layer asks after each redraw (`fitDueWindows`). One window
   is fitted at most once in 200 ms (`FIT_MIN_INTERVAL_MS`), and a fit never
   pushes back a layout save that is waiting, so a page that keeps saying new
   heights neither shakes its window every frame nor holds the save off. A page

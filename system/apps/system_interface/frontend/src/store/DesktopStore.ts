@@ -3762,6 +3762,9 @@ export class DesktopStore {
     }
     this.layoutLoadsRevision += 1;
     this.dispatch({ type: "layout_loaded", desktopId, layout });
+    // The shell's frames replace the fitted ones (an agent's place, or a fit not yet saved when the stamp moved),
+    // and the pages will not say their heights again for that.
+    this.fitAgain(this.contentSizes.keys());
     this.healSoloWindowOnFirstLoad();
   }
 

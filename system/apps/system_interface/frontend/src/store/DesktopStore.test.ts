@@ -2510,7 +2510,7 @@ describe("a window whose app fits it to its page's height", () => {
     const store = await storeWithFittedWindow();
     store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
     passFitInterval();
-    // The frame as something other than the fit left it: an agent's place, another of this client's windows.
+    // The frame as something other than the fit left it, as a zone of the size menu sets it.
     store.setWindowFrame("win-2", { x: 0.1, y: 0.3, width: 0.3, height: 0.5 });
 
     store.beginWindowMove("win-2", { x: 200, y: 250 });
@@ -2519,6 +2519,39 @@ describe("a window whose app fits it to its page's height", () => {
     const after = fittedRect(store);
     expect(after.height).toBeCloseTo(250 + CHROME);
     expect(after.y + after.height).toBeCloseTo(0.8 * BACKDROP.height);
+  });
+
+  /** The shell writes win-2 at ``frame`` into this client's layout, as an agent's ``place`` does, and announces
+   *  it; the store reads the layout anew. */
+  async function placeFromShell(frame: { x: number; y: number; width: number; height: number }): Promise<void> {
+    api.writeLayout("home", CLIENT, {
+      updated_at: null,
+      placements: [placementRecord("win-2", { frame }), placementRecord("win-1")],
+    });
+    socket.deliver().onPlacementsUpdated({ desktopId: "home", clientId: CLIENT, saveId: "save-shell" });
+    await settle();
+  }
+
+  it("fits its page's height again when the shell's layout moves under the window, its new bottom edge kept", async () => {
+    const store = await storeWithFittedWindow();
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    passFitInterval();
+
+    await placeFromShell({ x: 0.1, y: 0.2, width: 0.3, height: 0.6 });
+
+    const after = fittedRect(store);
+    expect(after.height).toBeCloseTo(250 + CHROME);
+    expect(after.y + after.height).toBeCloseTo(0.8 * BACKDROP.height);
+  });
+
+  it("keeps the shell's height for a window whose height a person set", async () => {
+    const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
+
+    await placeFromShell({ x: 0.1, y: 0.2, width: 0.3, height: 0.6 });
+    passFitInterval();
+    store.fitDueWindows();
+
+    expect(fittedRect(store).height).toBeCloseTo(0.6 * BACKDROP.height);
   });
 
   it("fits nothing while the overview is up, and fits what was said under it once the desktop is drawn again", async () => {
