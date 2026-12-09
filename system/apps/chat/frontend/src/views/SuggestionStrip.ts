@@ -57,10 +57,6 @@ export interface SuggestionStripAttrs {
 // the column's edge, where the composer's box ends.
 const PILLS_CLASS = "suggestion-strip-pills ml-auto flex w-fit max-w-full flex-col items-stretch gap-1.5";
 
-const QUIET_LINK_CLASS =
-  "cursor-pointer rounded-sm type-caption text-content-subtlest hover:text-content-subtle hover:underline " +
-  "active:text-content focus-ring-gap";
-
 // One height whatever it holds, so a set that arrives moves nothing. What it holds sits at its right end.
 const LINE_CLASS = "suggestion-line flex h-5 w-full items-center justify-end";
 
@@ -105,10 +101,10 @@ const HIDE_LINK = "Hide suggestions";
 function disableLink(placement: SuggestionPlacement, onDisable: () => void, isShort: boolean): m.Vnode {
   const words = SUGGESTION_PLACEMENT_WORDS[placement].disableLink;
   return m(
-    "button",
+    Button,
     {
-      type: "button",
-      class: `suggestion-strip-disable ${QUIET_LINK_CLASS}`,
+      variant: "quiet",
+      extra: "suggestion-strip-disable",
       onclick: onDisable,
       ...(isShort ? { "aria-label": words, ...hoverTooltipAttrs(words, "above") } : {}),
     },
@@ -135,10 +131,10 @@ export function suggestionLine(attrs: SuggestionLineAttrs | null): m.Vnode {
   if (attrs === null) return m("div", { class: LINE_CLASS });
   const seeLabel = attrs.count === 1 ? "See 1 suggestion" : `See ${attrs.count} suggestions`;
   const toggle = m(
-    "button",
+    Button,
     {
-      type: "button",
-      class: `suggestion-line-toggle ${QUIET_LINK_CLASS}`,
+      variant: "quiet",
+      extra: "suggestion-line-toggle",
       "aria-expanded": attrs.isOpen ? "true" : "false",
       onclick: attrs.onToggle,
       ...(attrs.isOpen ? { "aria-label": HIDE_LINK, ...hoverTooltipAttrs(HIDE_LINK, "above") } : {}),

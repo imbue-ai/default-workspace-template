@@ -10,6 +10,7 @@
 import m from "mithril";
 import { Button, type ButtonVariant } from "@imbue/workspace-ui/src/components/Button";
 import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
+import { tileClass } from "@imbue/workspace-ui/src/components/Card";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { Switch } from "@imbue/workspace-ui/src/components/Switch";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
@@ -22,6 +23,7 @@ import {
   MODAL_TITLE_CLASS,
 } from "@imbue/workspace-ui/src/components/Modal";
 import { menuCardClass, menuDividerClass, menuRowClass } from "@imbue/workspace-ui/src/components/menu";
+import { SECTION_HEADING_CLASS, listRowClass, pageHeader } from "@imbue/workspace-ui/src/components/page";
 import {
   BADGE_PART,
   FIELD_PART,
@@ -38,6 +40,8 @@ import type { AppRecord } from "../model/records";
 import { chromeOf, resolveDesktopTheme, type ThemeCatalog, type ThemeRecord } from "../model/themes";
 import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "./character/ImbueCharacter";
 import { appGlyph } from "./glyphs";
+import { LauncherField } from "./LauncherField";
+import { TaskbarEntry } from "./TaskbarEntry";
 import { TitleBar } from "./TitleBar";
 
 const BUTTON_VARIANTS: readonly ButtonVariant[] = [
@@ -80,10 +84,7 @@ export function galleryStateOf(
 }
 
 function section(title: string, ...children: m.Children[]): m.Vnode {
-  return m("section", { class: "mb-8" }, [
-    m("h2", { class: "type-label mb-3 text-content-subtle" }, title),
-    ...children,
-  ]);
+  return m("section", { class: "mb-8" }, [m("h2", { class: `${SECTION_HEADING_CLASS} mb-3` }, title), ...children]);
 }
 
 function windowSpecimen(state: GalleryState, isFocused: boolean, title: string): m.Vnode {
@@ -165,7 +166,7 @@ function fields(): m.Children {
     m("input", { class: inputClass(), ...FIELD_PART, type: "text", placeholder: "A placeholder" }),
     m("textarea", { class: inputClass({ multiline: true }), ...FIELD_PART, rows: 2 }, "A text area"),
     m("label", { class: "flex items-center gap-2 type-body" }, [
-      m("input", { type: "checkbox", checked: true }),
+      m(Checkbox, { checked: true, onchange: () => undefined }),
       "A checkbox",
     ]),
     m("select", { ...partAttrs("select") }, [m("option", "A choice"), m("option", "Another")]),
@@ -209,27 +210,43 @@ function taskbar(state: GalleryState): m.Children {
       class: "taskbar flex h-(--desk-taskbar-height) items-center gap-2 bg-(--desk-taskbar-surface) px-2",
     },
     [
-      m(
-        "div",
-        {
-          ...partAttrs("launcher-field"),
-          class:
-            "launcher-field flex h-9 w-(--desk-launcher-field-width) max-w-[40vw] shrink-0 items-center overflow-hidden rounded-full border border-border-strong bg-surface-raised px-3 type-body whitespace-nowrap text-content-subtlest",
-        },
-        "Open an app or send a message",
-      ),
+      m(LauncherField, {
+        query: "",
+        isOpen: false,
+        isSending: false,
+        onOpen: () => undefined,
+        onClose: () => undefined,
+        onQuery: () => undefined,
+        onMoveHighlight: () => undefined,
+        onRunHighlight: () => undefined,
+        onRunSecondary: () => undefined,
+        onRise: () => undefined,
+      }),
       ...state.apps.slice(0, 3).map((app, index) =>
-        m(
-          "div",
-          {
-            ...partAttrs("taskbar-entry"),
-            "data-focused": index === 0 ? "true" : "false",
-            class:
-              "taskbar-entry flex h-(--desk-taskbar-entry-size) items-center gap-1.5 rounded-sm p-1 pr-2 " +
-              (index === 0 ? "bg-neutral-pressed" : ""),
+        m(TaskbarEntry, {
+          entry: {
+            window: {
+              id: `gallery-${app.name}`,
+              app: app.name,
+              path: "/",
+              title: "",
+              opened_at: "",
+              is_pinned: false,
+              scope: "linked",
+            },
+            app,
+            title: app.display_name,
+            // The first is the window you are in; the last is out of sight.
+            isMinimized: index === 2,
+            isDetached: false,
+            isFocused: index === 0,
+            isPinned: false,
+            look: null,
           },
-          [m.trust(appGlyph(app, 20)), m("span", app.display_name)],
-        ),
+          isMenuOpen: false,
+          onClick: () => undefined,
+          onContextMenu: () => undefined,
+        }),
       ),
     ],
   );
@@ -255,25 +272,18 @@ function desktop(state: GalleryState): m.Children {
   );
 }
 
+const ROW_SPECIMEN_LAYOUT = "flex h-control-row items-center px-2 type-body";
+
 function tilesAndRows(): m.Children {
   return m("div", { class: "flex gap-6" }, [
     m("div", { class: "grid w-96 grid-cols-2 gap-3" }, [
+      m("button", { ...TILE_PART, type: "button", "aria-pressed": "false", class: tileClass({ extra: "p-4" }) }, [
+        m("div", { class: "type-label" }, "A tile"),
+        m("div", { class: "type-caption text-content-subtle" }, "That opens something."),
+      ]),
       m(
         "button",
-        { ...TILE_PART, type: "button", class: "rounded-xl border border-border bg-surface-raised p-4 text-left" },
-        [
-          m("div", { class: "type-label" }, "A tile"),
-          m("div", { class: "type-caption text-content-subtle" }, "That opens something."),
-        ],
-      ),
-      m(
-        "button",
-        {
-          ...TILE_PART,
-          type: "button",
-          "aria-pressed": "true",
-          class: "rounded-xl border border-border-selected bg-surface-raised p-4 text-left",
-        },
+        { ...TILE_PART, type: "button", "aria-pressed": "true", class: tileClass({ selected: true, extra: "p-4" }) },
         [
           m("div", { class: "type-label" }, "A chosen tile"),
           m("div", { class: "type-caption text-content-subtle" }, "Pressed."),
@@ -283,10 +293,14 @@ function tilesAndRows(): m.Children {
     m("div", { class: "flex w-56 flex-col gap-1 border-r border-border-subtle bg-surface p-2" }, [
       m(
         "div",
-        { ...LIST_ROW_PART, "aria-current": "true", class: "rounded-sm bg-surface-selected px-2 py-1.5 type-body" },
+        {
+          ...LIST_ROW_PART,
+          "aria-current": "true",
+          class: listRowClass({ current: true, extra: ROW_SPECIMEN_LAYOUT }),
+        },
         "The current row",
       ),
-      m("div", { ...LIST_ROW_PART, class: "rounded-sm px-2 py-1.5 type-body hover:bg-neutral-hover" }, "Another row"),
+      m("div", { ...LIST_ROW_PART, class: listRowClass({ extra: ROW_SPECIMEN_LAYOUT }) }, "Another row"),
       m("div", { class: "mt-2 flex gap-2" }, [
         m("span", { class: badgeClass("neutral"), ...BADGE_PART }, "badge"),
         m("span", { class: badgeClass("success"), ...BADGE_PART }, "success"),
@@ -356,9 +370,8 @@ export function ThemeGallery(): m.Component<{ state: GalleryState }> {
         "main",
         { "data-gallery-ready": theme.id, class: "h-dvh overflow-y-auto bg-surface p-8 text-content" },
         [
-          m("header", { class: "mb-8" }, [
-            m("h1", { class: "type-display" }, theme.name),
-            m("p", { class: "type-body text-content-subtle" }, theme.description),
+          m("div", { class: "mb-8" }, [
+            pageHeader(theme.name, theme.description),
             m(
               "p",
               { "data-gallery-origin": "", class: "type-caption text-content-subtlest" },

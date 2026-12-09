@@ -9,6 +9,9 @@
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { BARE_INPUT_CLASS } from "@imbue/workspace-ui/src/components/Input";
+import { MODAL_TITLE_CLASS } from "@imbue/workspace-ui/src/components/Modal";
+import { listRowClass } from "@imbue/workspace-ui/src/components/page";
 import { matchesQuery } from "@imbue/workspace-ui/src/search";
 import type { AvatarState } from "../../reducers/desktopState";
 import type { PhoneWindowRow } from "../../reducers/phone";
@@ -34,10 +37,6 @@ export interface WindowsSheetAttrs {
   readonly onDismiss: () => void;
 }
 
-const ROW_ACTION_CLASS =
-  "flex size-control-touch shrink-0 items-center justify-center rounded-full text-content-subtlest active:bg-neutral-pressed " +
-  "focus-ring-inside";
-
 export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
   view(vnode) {
     const { rows, shownWindowId, avatar, query, onQuery, onShow, onClose, onMenu, onCloseAll, onDismiss } =
@@ -53,7 +52,7 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
         name: "windows",
         onDismiss,
         head: m("div", { class: "flex items-center justify-between px-4 pt-1.5 pb-2.5" }, [
-          m("h2", { class: "m-0 type-heading text-content" }, "Windows"),
+          m("h2", { class: MODAL_TITLE_CLASS }, "Windows"),
           m(
             Button,
             {
@@ -84,7 +83,7 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
                   type: "search",
                   placeholder: "Find a window",
                   value: query,
-                  class: "min-w-0 flex-1 bg-transparent type-body text-content outline-none",
+                  class: BARE_INPUT_CLASS,
                   oninput: (event: InputEvent) => onQuery((event.target as HTMLInputElement).value),
                 }),
               ],
@@ -102,11 +101,11 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
                 "data-current": row.window.id === shownWindowId ? "true" : "false",
                 role: "button",
                 tabindex: 0,
-                class:
-                  "phone-window-row mx-2 flex h-(--desk-phone-row-height) cursor-pointer items-center gap-3 " +
-                  "rounded-lg pr-1 pl-2 focus-ring-inside " +
-                  // The window on screen holds the pressed fill, as the focused window's taskbar entry does.
-                  (row.window.id === shownWindowId ? "bg-neutral-pressed" : "active:bg-neutral-pressed"),
+                "aria-current": row.window.id === shownWindowId ? "true" : undefined,
+                class: listRowClass({
+                  current: row.window.id === shownWindowId,
+                  extra: "phone-window-row mx-2 flex h-(--desk-phone-row-height) items-center gap-3 pr-1 pl-2",
+                }),
                 onclick: () => onShow(row.window.id),
                 // A row is a button to the keyboard too; its X and kebab, whose keys bubble here, are their own.
                 onkeydown: (event: KeyboardEvent) => {
@@ -119,12 +118,14 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
                 windowIcon(row.window, row.app, avatar, "size-(--desk-phone-row-icon)", ROW_GLYPH_SIZE),
                 m("span", { class: "min-w-0 flex-1 truncate type-body text-content" }, row.title),
                 m(
-                  "button",
+                  Button,
                   {
-                    type: "button",
+                    variant: "ghost",
+                    icon: true,
+                    touch: true,
+                    round: true,
                     "data-phone-window-menu": row.window.id,
                     "aria-label": `Menu of ${row.title}`,
-                    class: ROW_ACTION_CLASS,
                     onclick: (event: MouseEvent) => {
                       event.stopPropagation();
                       onMenu(row.window.id, event.currentTarget as HTMLElement);
@@ -136,12 +137,14 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
                   ? // Where the X would be, so the kebabs line up down the list.
                     m("span", { class: "size-control-touch shrink-0" })
                   : m(
-                      "button",
+                      Button,
                       {
-                        type: "button",
+                        variant: "ghost",
+                        icon: true,
+                        touch: true,
+                        round: true,
                         "data-phone-window-close": row.window.id,
                         "aria-label": `Close ${row.title}`,
-                        class: ROW_ACTION_CLASS,
                         onclick: (event: MouseEvent) => {
                           event.stopPropagation();
                           onClose(row.window.id);

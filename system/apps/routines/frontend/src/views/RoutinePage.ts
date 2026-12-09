@@ -8,8 +8,8 @@ import { appOf, type Outcome, type RoutineDetail, type RunRecord } from "../mode
 import { chatUrlOf } from "../models/chatLink";
 import { runPathOf } from "../models/routing";
 import { healthPill } from "./healthPill";
+import { breadcrumb } from "@imbue/workspace-ui/src/components/breadcrumb";
 import {
-  CRUMB_LINK_CLASS,
   EMPTY_NOTE_CLASS,
   LIST_ROW_CLASS,
   PAGE_COLUMN_CLASS,
@@ -73,7 +73,7 @@ export const RoutinePage: m.Component<RoutinePageAttrs> = {
     const needsFixing =
       row.health === "FAILING" || row.health === "OVERDUE" || row.health === "BROKEN" || row.health === "NEEDS_USER";
     return m("div", { class: `${PAGE_COLUMN_CLASS} gap-5` }, [
-      m("nav", { class: "type-caption" }, m("a", { href: "/", class: CRUMB_LINK_CLASS }, "All routines")),
+      breadcrumb([{ label: "All routines", href: "/" }, { label: row.title }], { extra: "-ml-3" }),
       m("header", { class: "flex flex-col gap-2" }, [
         m("div", { class: "flex flex-wrap items-center gap-3" }, [
           m("h1", { class: "type-display text-content" }, row.title),

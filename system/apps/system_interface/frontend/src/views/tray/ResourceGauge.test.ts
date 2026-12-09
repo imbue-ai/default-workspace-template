@@ -70,7 +70,7 @@ describe("ResourceGauge", () => {
     expect(barOf(root, "cpu").textContent).toBe("CPU");
     expect(barOf(root, "memory").textContent).toBe("RAM");
     expect(barOf(root, "disk").getAttribute("aria-label")).toBe("Disk: 60 GB left");
-    const diskFill = barOf(root, "disk").querySelector("[data-resource-gauge-fill]") as HTMLElement;
+    const diskFill = barOf(root, "disk").querySelector("[data-meter-fill]") as HTMLElement;
     expect(diskFill.style.width).toBe("40%");
     expect(root.querySelector("[data-resource-gauge-alert]")).toBeNull();
     barOf(root, "disk").click();
@@ -135,8 +135,8 @@ describe("ResourceGauge", () => {
     expect(root.querySelector("[data-resource-gauge-alert]")).toBeNull();
     expect(barOf(root, "disk").dataset.level).toBe("unknown");
     expect(barOf(root, "disk").getAttribute("aria-label")).toBe("Disk: not updating");
-    const fill = barOf(root, "disk").querySelector("[data-resource-gauge-fill]") as HTMLElement;
-    expect(fill.style.width).toBe("0%");
+    expect(barOf(root, "disk").querySelector("[data-meter-fill]")).toBeNull();
+    expect(barOf(root, "disk").querySelector("[role='meter']")?.getAttribute("aria-valuetext")).toBe("Unknown");
     const hidden = gaugeView({ settings: { visibility: "when_warning" }, alerts: [DISK_ALERT] });
     expect(render({ view: hidden, isStale: true }).querySelector("[data-resource-gauge]")).toBeNull();
   });

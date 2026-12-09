@@ -11,6 +11,7 @@
  */
 
 import m from "mithril";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { isBlockExpanded, toggleBlockExpanded } from "./expansion-state";
 import { MarkdownContent } from "../markdown";
@@ -289,19 +290,17 @@ function renderResentNote(eventId: string): m.Vnode {
     m("div", { class: "flex items-center gap-1 type-caption text-content-subtlest" }, [
       m("span", "Sent again"),
       m(
-        "button",
+        Button,
         {
-          type: "button",
-          class:
-            "message-resent-note-help flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full " +
-            "border border-current type-micro hover:text-content-subtle active:text-content focus-ring-gap",
+          variant: "quiet",
+          extra: "message-resent-note-help",
           "aria-label": "What does sent again mean?",
           "aria-expanded": String(isExpanded),
           onclick: () => {
             toggleBlockExpanded(expansionKey);
           },
         },
-        "?",
+        m.trust(icon("info", { size: 14 })),
       ),
     ]),
     isExpanded

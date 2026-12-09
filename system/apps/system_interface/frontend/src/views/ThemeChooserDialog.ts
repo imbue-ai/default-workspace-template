@@ -7,6 +7,8 @@
  */
 
 import m from "mithril";
+import { tileClass } from "@imbue/workspace-ui/src/components/Card";
+import { FIELD_ERROR_CLASS } from "@imbue/workspace-ui/src/components/Input";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { MODAL_LABEL_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
@@ -15,6 +17,9 @@ import type { AppRecord, Desktop } from "../model/records";
 import { availableTheme, resolveDesktopTheme, type ThemeCatalog, type ThemeRecord } from "../model/themes";
 import { appIconMarkupForApp } from "./components/appIcon";
 import { glyph as genericGlyph } from "./glyphs";
+
+/** A theme tile's own layout: its picture over its name, at one width. */
+const THEME_TILE_LAYOUT = "flex w-28 shrink-0 flex-col items-center gap-1 p-2";
 
 export interface ThemeChooserDialogAttrs {
   readonly desktop: Desktop;
@@ -125,10 +130,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         "data-theme": record.id,
         "data-workspace-default-theme": isWorkspaceDefaultTheme ? "" : undefined,
         ...TILE_PART,
-        class:
-          "flex w-28 shrink-0 flex-col items-center gap-1 rounded-md border bg-transparent p-2 " +
-          (isDisabled ? "cursor-not-allowed opacity-disabled " : "cursor-pointer ") +
-          (isSelected ? "border-border-selected ring-2 ring-border-selected" : "border-border"),
+        class: tileClass({ selected: isSelected, disabled: isDisabled, extra: THEME_TILE_LAYOUT }),
         "aria-pressed": isSelected ? "true" : "false",
         "aria-disabled": isDisabled ? "true" : undefined,
         title: unavailableReason ?? undefined,
@@ -156,9 +158,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         type: "button",
         "data-make-theme": "",
         ...TILE_PART,
-        class:
-          "flex w-28 shrink-0 cursor-pointer flex-col items-center gap-1 rounded-md border border-dashed " +
-          "border-border bg-transparent p-2",
+        class: tileClass({ dashed: true, extra: THEME_TILE_LAYOUT }),
         onclick: onMakeTheme,
       },
       [
@@ -275,7 +275,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         [
           m("label", { class: MODAL_LABEL_CLASS }, `Theme of ${attrs.desktop.name}`),
           themeRow(attrs),
-          error ? m("p", { class: "type-caption mt-1 text-content-danger" }, error) : null,
+          error ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, error) : null,
         ],
       );
     },

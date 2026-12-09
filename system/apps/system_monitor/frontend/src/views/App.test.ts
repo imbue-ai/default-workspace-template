@@ -280,6 +280,7 @@ describe("the CPU view", () => {
 
     expect(text(root, "h1")).toBe("CPU");
     expect(root.querySelector('a[aria-label="Back to the overview"]')?.getAttribute("href")).toBe("/");
+    expect(root.querySelector('nav [aria-current="page"]')?.textContent).toBe("CPU");
     expect(text(root, ".big-figure")).toBe("37% of 4 cores busy");
     expect(root.textContent).toContain("150 processes");
     expect(rowTexts(root)).toEqual(["Workspace20%", "Chat app20%", "Chats 2 running5.0%", "Report4.0%", "Inbox1.0%"]);
@@ -332,6 +333,8 @@ describe("the memory view", () => {
         "Stopping chats you aren't using frees memory.",
     );
     expect(root.querySelector(".guard-meter [data-meter-fill]")?.className).toContain("bg-surface-warning-bold");
+    expect(root.querySelector(".guard-meter")?.getAttribute("role")).toBe("meter");
+    expect(root.querySelector(".guard-meter")?.getAttribute("aria-valuenow")).toBe("88");
     expect(root.querySelector(".guard-line")).not.toBeNull();
   });
 

@@ -145,7 +145,6 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
      a touch target on the inverse surface. */
   #keys { display: none; flex: none; gap: 6px; padding: 6px; background: var(--color-surface-inverse); touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
   #keys button { flex: 1 1 0; min-width: 0; height: var(--control-touch); padding: 0; }
-  #keys button[aria-pressed="true"] { background: var(--_state-pressed-inverse); color: var(--color-content-inverse); }
   /* A finger on a phone-sized page, by the shell's phone rule: a mouse-driven desktop window that small never gets it. */
   @media (pointer: coarse) and (max-width: 500px) and (max-height: 1000px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) { #keys { display: flex; } }
   [hidden] { display: none !important; }

@@ -333,12 +333,10 @@ function renderEyebrow(): m.Vnode {
 function renderRawToggle(rawText: string, rawOpen: boolean, onToggleRaw: () => void): m.Vnode | null {
   if (!rawText) return null;
   return m(
-    "button",
+    Button,
     {
-      class:
-        "permission-request-raw-toggle cursor-pointer border-none bg-transparent p-0 " +
-        "rounded-sm type-caption text-content-subtlest transition-[color] duration-base ease-out hover:text-content-subtle active:text-content focus-ring-gap",
-      type: "button",
+      variant: "quiet",
+      extra: "permission-request-raw-toggle",
       onclick(e: Event) {
         e.preventDefault();
         e.stopPropagation();

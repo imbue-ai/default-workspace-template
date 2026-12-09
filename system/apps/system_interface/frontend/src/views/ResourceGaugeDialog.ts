@@ -9,7 +9,7 @@
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
-import { inputClass } from "@imbue/workspace-ui/src/components/Input";
+import { FIELD_ERROR_CLASS, inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { MODAL_LABEL_CLASS, MODAL_MESSAGE_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { SegmentedControl } from "@imbue/workspace-ui/src/components/segmentedControl";
 import {
@@ -233,9 +233,7 @@ export function ResourceGaugeDialog(): m.Component<ResourceGaugeDialogAttrs> {
             "A disk or memory warning sends one notification to Imbue Studio; every warning tells the agents " +
               "working here. The disk also warns when it is on course to fill within 15 minutes.",
           ),
-          error === null
-            ? null
-            : m("p", { class: "mt-2 mb-0 text-content-danger type-body", "data-gauge-error": "" }, error),
+          error === null ? null : m("p", { class: FIELD_ERROR_CLASS, role: "alert", "data-gauge-error": "" }, error),
         ],
       );
     },

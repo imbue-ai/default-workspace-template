@@ -9,7 +9,7 @@
  */
 
 import m from "mithril";
-import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { disclosureChevron } from "@imbue/workspace-ui/src/components/disclosure";
 import { railNodeAttrs } from "./agent-rail";
 
 /**
@@ -98,15 +98,10 @@ export function renderTimelineTitleText(text: string): m.Vnode {
   return m("span", { class: "pv-tl-title-text" }, text);
 }
 
-/** The expand chevron beside the title: the chevron icon at its 14px, turned a quarter while open. */
-const TIMELINE_CHEVRON_CLASS = "pv-chev ml-1 inline-flex transition-transform duration-base ease-out";
-
+/** The expand chevron beside the title, turned a quarter while open. */
 export function renderTimelineChevron(isExpanded: boolean): m.Vnode {
-  return m(
-    "span",
-    {
-      class: `${TIMELINE_CHEVRON_CLASS} ${isExpanded ? "pv-chev--open rotate-90 text-content" : "text-content-subtle"}`,
-    },
-    m.trust(icon("chevron-right", { size: 16 })),
-  );
+  return disclosureChevron(isExpanded, {
+    size: 16,
+    extra: `pv-chev ml-1 ${isExpanded ? "pv-chev--open text-content" : "text-content-subtle"}`,
+  });
 }

@@ -21,25 +21,9 @@
   --width-agent-text-edge: calc(var(--width-face-gutter) + --spacing(4));
 }
 
-/* The chat root's list (root/ChatRail.ts): a chat that is working wears a dot that breathes,
-   so the eye finds the live one without reading. Reduced motion holds it steady. */
-@keyframes chat-rail-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-
-.chat-rail-dot--pulse {
-  animation: chat-rail-pulse 1.6s ease-in-out infinite;
-}
-
-/* A chat waiting on a background task wears a dashed ring in the primary that turns slowly: alive,
-   but not working. The strip's wait line (views/BackgroundTasksLine.ts) wears the same ring. Reduced
-   motion holds it still. */
+/* A chat waiting on a background task (root/ChatRail.ts) wears a dashed ring that turns slowly: alive, but not
+   working. The strip's wait line (views/BackgroundTasksLine.ts) wears the same ring. Reduced motion holds it
+   still, and the working dot's pulse with it. */
 @keyframes chat-rail-spin {
   to {
     transform: rotate(360deg);
@@ -47,12 +31,6 @@
 }
 
 .chat-rail-dot--dashed {
-  width: --spacing(2.5);
-  height: --spacing(2.5);
-  margin: -1px;
-  border: 1.5px dashed currentColor;
-  background: transparent;
-  box-sizing: border-box;
   animation: chat-rail-spin 6s linear infinite;
 }
 
@@ -538,37 +516,6 @@
   }
 }
 
-/* The switch that turns the card over. Only the row around it is styled here -- the switch
-   itself is the shared one from `modelProviderMenuStyles`, at its own size. Its 8px side padding
-   matches the model selector's, so at rest the switch sits as far in from the composer's right
-   edge as the model's name does from its left. */
-.terminal-view-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: --spacing(1.5);
-  padding: --spacing(0.5) --spacing(2);
-  border: none;
-  background: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  /* Faint, like the model chip beside it: a view setting under the composer is not something to
-     draw the eye down there. */
-  color: var(--color-content-subtlest);
-  /* The model selector's role, so the two ends of the bar read as one line of text. */
-  @apply type-caption focus-ring-gap;
-  transition: color var(--duration-base) var(--ease-out);
-}
-.terminal-view-toggle:hover {
-  color: var(--color-content-subtle);
-}
-.terminal-view-toggle:active {
-  color: var(--color-content);
-}
-/* Switched ON is a state rather than a hover, and says so at full strength. */
-.terminal-view-toggle[aria-checked="true"] {
-  color: var(--color-content);
-}
-
 /* The model flyout's scroll region. A slim, always-visible track: the list is anchored at its
    base and grows upward, so its top edge is not somewhere the eye naturally checks for "more",
    and an overlay scrollbar that only appears mid-scroll says nothing until it is too late. */
@@ -617,27 +564,6 @@
    (views/message-renderers.ts renderThinkingDisclosure). */
 .thinking-disclosure {
   margin-bottom: --spacing(0.5);
-}
-
-.thinking-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: --spacing(1);
-  border: none;
-  background: transparent;
-  padding: 0;
-  @apply type-caption focus-ring-gap;
-  color: var(--color-content-subtlest);
-  cursor: pointer;
-  transition: color var(--duration-base) var(--ease-out);
-}
-
-.thinking-toggle:hover {
-  color: var(--color-content-subtle);
-}
-
-.thinking-toggle:active {
-  color: var(--color-content);
 }
 
 .thinking-disclosure--expanded .tool-call-chevron {

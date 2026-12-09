@@ -9,10 +9,11 @@
  */
 
 import m from "mithril";
+import { statusDotClass, type StatusDotTone } from "@imbue/workspace-ui/src/components/activityDot";
 import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { desktopsOf, isClientOf } from "../../model/Ownership";
 import type { AppRecord, ClientRecord, Desktop, RosterParticipant, WindowRecord } from "../../model/records";
-import { OWNER_KEY, presenceStateOf, statusLineOf } from "../../model/Roster";
+import { OWNER_KEY, type PresenceState, presenceStateOf, statusLineOf } from "../../model/Roster";
 import { appGlyph } from "../glyphs";
 import { TrayAvatar } from "./TrayAvatar";
 const CARD_PICTURE_SIZE_PX = 32;
@@ -78,18 +79,12 @@ export function domainOf(email: string | null): string | null {
   return at === -1 || at === email.length - 1 ? null : email.slice(at + 1);
 }
 
-function statusDotClass(state: ReturnType<typeof presenceStateOf>): string {
-  switch (state) {
-    case "active":
-      return "bg-surface-success-bold";
-    case "idle":
-      return "bg-surface-warning-bold";
-    case "offline":
-      return "bg-content-subtlest";
-    case "invited":
-      return "border border-dashed border-border-strong bg-transparent";
-  }
-}
+const TONE_BY_PRESENCE: Record<PresenceState, StatusDotTone> = {
+  active: "success",
+  idle: "warning",
+  offline: "neutral",
+  invited: "neutral",
+};
 
 /** The header's line of what they are looking at, or null when there is nothing to say. */
 function lookingAtLine(looking: LookingAt, isIdle: boolean): m.Vnode {
@@ -128,8 +123,8 @@ function desktopMarks(
           [
             // Their own colour, the one their picture and the viewing outline wear.
             m("span", {
-              class: "inline-block size-1.5 shrink-0 rounded-full",
-              style: { backgroundColor: entry.color },
+              class: "inline-block size-1.5 shrink-0 rounded-full bg-fill",
+              style: { "--fill-color": entry.color },
             }),
             "There now",
           ],
@@ -166,7 +161,7 @@ export function personCardRows(attrs: PersonCardAttrs): MenuRow[] {
           m("div", { class: "flex min-w-0 flex-col gap-0.5" }, [
             m("div", { class: "truncate type-title text-content", "data-tray-card-name": "" }, name),
             m("div", { class: "flex items-center gap-1.5 type-caption text-content-subtle" }, [
-              m("span", { class: `inline-block size-2 shrink-0 rounded-full ${statusDotClass(state)}` }),
+              m("span", { class: statusDotClass(TONE_BY_PRESENCE[state], { dashed: state === "invited" }) }),
               m(
                 "span",
                 { "data-tray-card-status": "" },

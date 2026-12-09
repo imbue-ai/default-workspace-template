@@ -22,18 +22,28 @@ describe("TrayAvatar", () => {
     expect(root.textContent).toBe("B");
   });
 
-  it("sits the monogram on the person's colour with text picked for it, and a picture on the raised surface", () => {
+  it("sits the monogram on the person's colour with text picked for it, and a picture on no colour", () => {
     const root = document.createElement("div");
     draw(root, null);
     const monogram = root.querySelector<HTMLElement>("[data-tray-avatar='person']");
     expect(monogram?.style.getPropertyValue("--fill-color")).not.toBe("");
     expect(monogram?.className).toContain("bg-fill text-content-on-fill");
-    expect(monogram?.className).not.toContain("bg-surface-raised");
 
     draw(root, "https://accounts.example.com/bob.png");
     const pictured = root.querySelector<HTMLElement>("[data-tray-avatar='person']");
     expect(pictured?.style.getPropertyValue("--fill-color")).toBe("");
-    expect(pictured?.className).toContain("bg-surface-raised");
+    expect(pictured?.className).not.toContain("bg-fill");
+  });
+
+  it("draws a visiting agent as a square tile with no colour, and fades an entry that is not here", () => {
+    const root = document.createElement("div");
+    const agent = rosterParticipantRecord("agent:scout", { kind: "visiting_agent", display_name: "Scout" });
+    m.render(root, m(TrayAvatar, { entry: agent, sizePx: 32, isFaded: true }));
+    const tile = root.querySelector<HTMLElement>("[data-tray-avatar='visiting-agent']");
+    expect(tile?.textContent).toBe("S");
+    expect(tile?.classList.contains("rounded-squircle")).toBe(true);
+    expect(tile?.style.getPropertyValue("--fill-color")).toBe("");
+    expect(tile?.classList.contains("opacity-disabled")).toBe(true);
   });
 
   it("falls back to the monogram when the picture fails to load, and tries a new URL afresh", () => {

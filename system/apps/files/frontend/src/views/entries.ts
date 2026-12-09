@@ -5,6 +5,7 @@
 
 import m from "mithril";
 
+import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { createMenu, type Menu } from "@imbue/workspace-ui/src/components/menu";
 
 import type { Entry } from "../models/server";
@@ -93,7 +94,7 @@ export const RenameField: m.Component<RenameFieldAttrs> = {
     const rename = app.model.rename;
     if (rename === null) return null;
     const fieldAttrs = {
-      class: `files-rename-field block w-full rounded-sm border border-border-selected bg-surface-raised px-1 text-content outline-none aria-invalid:border-border-danger ${extraClass}`,
+      class: inputClass({ inline: true, extra: `files-rename-field ${extraClass}` }),
       value: rename.draft,
       spellcheck: false,
       disabled: rename.isSaving,

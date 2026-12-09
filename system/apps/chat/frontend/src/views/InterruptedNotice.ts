@@ -7,6 +7,7 @@
 
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
 import { getChatById } from "../models/Chats";
 import { addOutgoing, dropOutgoing, dropOutgoingNoTurnWillRetire } from "../models/OutgoingMessages";
@@ -48,13 +49,11 @@ export function InterruptedNotice(): m.Component<{ chatId: string }> {
       return m(
         "div",
         {
-          class:
-            "interrupted-notice mx-auto mb-3 flex w-full max-w-(--width-message-column) flex-wrap items-center gap-2 " +
-            "rounded-md border border-transparent bg-surface-danger p-3",
+          class: `${bannerClass("interrupted-notice", "danger")} mx-auto mb-3 w-full max-w-(--width-message-column) flex-wrap`,
           role: "alert",
         },
         [
-          m("p", { class: "interrupted-notice-title type-label flex-1 text-content-danger" }, INTERRUPTED_TITLE),
+          m("p", { class: "interrupted-notice-title type-label flex-1" }, INTERRUPTED_TITLE),
           m(
             Button,
             {

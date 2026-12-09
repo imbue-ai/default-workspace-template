@@ -249,7 +249,8 @@ def test_the_sidebar_lists_the_shortcuts_and_every_share_with_how_it_reaches_the
     page.locator('[data-sidebar-row="share:host-mac:/Users/kim/notes"]').click()
     expect(_entry(page, "/home/user/synced_folders/host-mac/Users/kim/notes/todo.md")).to_be_visible()
 
-    expect(page.locator(".files-crumb")).to_have_text(["Kims-Mac", "notes"])
+    expect(page.locator(".files-breadcrumb [data-crumb]")).to_have_text(["Kims-Mac", "notes"])
+    expect(page.locator(".files-breadcrumb [aria-current='page']")).to_have_text("notes")
 
     page.locator('[data-sidebar-row="share:host-mac:/Users/kim/Brand Fonts"]').click()
     expect(page.locator(".files-sync-notice")).to_contain_text("Sync with Kims-Mac stopped")

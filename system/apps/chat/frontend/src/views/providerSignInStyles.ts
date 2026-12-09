@@ -19,12 +19,15 @@
 
 import { LINK_IN_TEXT_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { cardClass } from "@imbue/workspace-ui/src/components/Card";
+import { FIELD_ERROR_CLASS, FIELD_HELP_CLASS } from "@imbue/workspace-ui/src/components/Input";
+import { MODAL_TITLE_CLASS } from "@imbue/workspace-ui/src/components/Modal";
+import { popoverCardClass } from "@imbue/workspace-ui/src/components/popover";
 
 /** The workspace's modal-card chrome (see MODAL_CARD_CLASS in components/Modal.ts) minus its
  *  fixed width and padding -- the panel carries the width and pads its own regions. */
-export const MODAL =
-  "overflow-hidden rounded-xl border border-border bg-surface-overlay shadow-overlay " +
-  "animate-[modal-card-in_var(--duration-slow)_var(--ease-emphasized)]";
+export const MODAL = popoverCardClass(
+  "overflow-hidden animate-[modal-card-in_var(--duration-slow)_var(--ease-emphasized)]",
+);
 /** The panel's frame.
  *
  *  ONE width for every screen, so drilling in and backing out never resizes the dialog
@@ -61,7 +64,7 @@ export function panelBody(screen: "status" | "menu" | "form" | "chooser"): strin
 }
 
 export const HEADER = "flex items-center gap-1.5 px-4 pb-3 pt-3";
-export const TITLE = "m-0 type-heading text-content";
+export const TITLE = MODAL_TITLE_CLASS;
 
 export const ROW_STACK = "flex flex-col gap-2";
 
@@ -134,12 +137,10 @@ export const FOOTER_ROW = "flex justify-end";
 export const RELAY_ACTIONS = "mt-4 flex flex-wrap gap-2";
 
 /** Secondary prose under a field or step. */
-export const HINT = "mt-1.5 type-caption text-content-subtlest";
+export const HINT = FIELD_HELP_CLASS;
 /** The same line saying what went wrong. */
-export const HINT_ERROR = "mt-1.5 type-caption text-content-danger";
-export const HINT_ACTION =
-  "rounded-sm text-content-accent underline underline-offset-2 hover:text-accent-hover active:text-accent-pressed " +
-  "focus-ring-gap cursor-pointer";
+export const HINT_ERROR = FIELD_ERROR_CLASS;
+export const HINT_ACTION = `${LINK_IN_TEXT_CLASS} cursor-pointer rounded-sm`;
 
 /** Shown when a clipboard write was refused, so the value is still reachable by hand. */
 export const RAW_VALUE =

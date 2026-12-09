@@ -9,6 +9,7 @@
 import m from "mithril";
 
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { meter } from "@imbue/workspace-ui/src/components/meter";
 import { LINK_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 import type { DiskResponse, DiskScan } from "../models/api";
@@ -17,12 +18,11 @@ import {
   DISK_SHADES,
   DISK_SHADE_FALLBACK,
   HINT_CLASS,
-  INKS,
+  METER_INKS,
   ROW_CLASS,
   TAG_CLASS,
   bigFigure,
   dot,
-  meter,
   section,
   sectionHeading,
 } from "./parts";
@@ -121,7 +121,7 @@ export const DiskView: m.Component<DiskViewAttrs> = {
           m("span", figures === null ? "--" : size(figures.total)),
           " used",
         ]),
-        meter(percent, INKS.disk.bar, "mt-2.5 mb-1.5 h-2"),
+        meter({ value: percent / 100, size: "md", label: "Disk in use", extra: `mt-2.5 mb-1.5 ${METER_INKS.disk}` }),
         m("div", { class: ROW_CLASS }, [
           m("span", figures === null ? "" : `${percent}% used`),
           m("span", figures === null ? "" : `${size(figures.free)} free`),

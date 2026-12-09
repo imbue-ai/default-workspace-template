@@ -96,7 +96,9 @@ import {
 } from "./SwitchDialog";
 import type { ProviderAccount, ProviderChooserIntent } from "../models/Providers";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { SegmentedControl } from "@imbue/workspace-ui/src/components/segmentedControl";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import {
   createMenu,
@@ -433,28 +435,18 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
     if (shown.length < 2) return null;
     return m("div", { class: css.EFFORT_SEGMENTS_ROW }, [
       m("span", { class: css.ROW_LABEL }, "Effort"),
-      m(
-        "div",
-        { class: css.EFFORT_SEGMENTS, role: "radiogroup", "aria-label": "Reasoning effort" },
-        shown.map((effort) => {
-          const isCurrent = effort.level === opts.current;
-          return m(
-            "button",
-            {
-              type: "button",
-              key: effort.level,
-              role: "radio",
-              "aria-checked": isCurrent ? "true" : "false",
-              "data-effort-level": effort.level,
-              class: isCurrent ? css.EFFORT_SEGMENT_ON : css.EFFORT_SEGMENT,
-              onclick: () => {
-                if (!isCurrent) opts.onPick(effort.level);
-              },
-            },
-            capitalizeEffort(effort.level),
-          );
-        }),
-      ),
+      m(SegmentedControl<string>, {
+        label: "Reasoning effort",
+        stretch: true,
+        size: "lg",
+        value: opts.current ?? "",
+        segments: shown.map((effort) => ({
+          value: effort.level,
+          label: capitalizeEffort(effort.level),
+          attrs: { "data-effort-level": effort.level },
+        })),
+        onSelect: opts.onPick,
+      }),
     ]);
   }
 
@@ -651,31 +643,24 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
   }): m.Vnode {
     return m("div", { class: `${opts.markerClass} ${css.DEFAULT_ROW}` }, [
       m("span", { class: css.ROW_LABEL }, "New chats start with"),
-      m(
-        "div",
-        { class: css.DEFAULT_SEGMENTS, role: "radiogroup", "aria-label": opts.groupLabel },
-        opts.choices.map((choice) => {
-          const isSelected = opts.selected === choice.value;
-          return m(
-            "button",
-            {
-              type: "button",
-              key: choice.label,
-              role: "radio",
-              "aria-checked": isSelected ? "true" : "false",
-              ...choice.marker,
-              class: isSelected ? css.DEFAULT_SEGMENT_ON : css.DEFAULT_SEGMENT,
-              disabled: opts.selected === null,
-              onclick: () => {
-                const current = getChatSettings();
-                if (current === null || isSelected) return;
-                void opts.onPick(current, choice.value);
-              },
-            },
-            choice.label,
-          );
-        }),
-      ),
+      m(SegmentedControl<string>, {
+        label: opts.groupLabel,
+        extra: "ml-auto",
+        segmentExtra: "w-10",
+        value: opts.selected === null ? "" : String(opts.selected),
+        segments: opts.choices.map((choice) => ({
+          value: String(choice.value),
+          label: choice.label,
+          disabled: opts.selected === null,
+          attrs: choice.marker,
+        })),
+        onSelect: (value) => {
+          const current = getChatSettings();
+          const choice = opts.choices.find((candidate) => String(candidate.value) === value);
+          if (current === null || choice === undefined) return;
+          void opts.onPick(current, choice.value);
+        },
+      }),
     ]);
   }
 
@@ -1152,10 +1137,13 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       // do not fit beside a phone's composer.
       const opener = isCompact
         ? m(
-            "button",
+            Button,
             {
-              type: "button",
-              class: `composer-settings-button ${css.SETTINGS_BUTTON}`,
+              variant: "ghost",
+              icon: true,
+              touch: true,
+              pressed: menu.isOpen(),
+              extra: "composer-settings-button",
               "data-composer-settings": "",
               "aria-label": "Chat settings",
               ...menu.triggerAttrs(),

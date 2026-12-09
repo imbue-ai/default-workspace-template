@@ -8,7 +8,10 @@
  */
 
 import m from "mithril";
+import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { FIELD_ERROR_CLASS, FIELD_HELP_CLASS, inputClass } from "@imbue/workspace-ui/src/components/Input";
+import { SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { chordFromKeydown } from "@imbue/workspace-ui/src/keybindings";
 import {
   type KeybindingActionView,
@@ -122,16 +125,16 @@ export function KeyboardSettingsSection(): m.Component {
   function recorderRow(appView: KeybindingAppView, action: KeybindingActionView): m.Children {
     const isOwner = catalog?.is_owner === true;
     const canEverywhere = catalog?.can_save_everywhere === true;
-    return m("div", { class: "mb-2 rounded-md border border-border p-2", "data-keybinding-recorder": action.id }, [
+    return m("div", { class: "mt-1 mb-2", "data-keybinding-recorder": action.id }, [
       m("input", {
-        class: "type-body w-full bg-transparent outline-none",
+        class: inputClass({ mono: true }),
         readonly: true,
         placeholder: "Press the new shortcut...",
         value: recordedChord ?? "",
         oncreate: (created: m.VnodeDOM) => (created.dom as HTMLInputElement).focus(),
         onkeydown: (event: KeyboardEvent) => onRecorderKeydown(appView, action, event),
       }),
-      conflict !== null ? m("p", { class: "type-caption mt-1 text-content-danger" }, conflict) : null,
+      conflict !== null ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, conflict) : null,
       m("div", { class: "mt-2 flex flex-wrap gap-2" }, [
         m(
           Button,
@@ -161,7 +164,7 @@ export function KeyboardSettingsSection(): m.Component {
       isOwner && !canEverywhere
         ? m(
             "p",
-            { class: "type-caption mt-1 text-content-subtle" },
+            { class: FIELD_HELP_CLASS },
             "Shortcuts saved here apply only in this workspace: saving to your account needs Imbue Studio.",
           )
         : null,
@@ -176,7 +179,7 @@ export function KeyboardSettingsSection(): m.Component {
         m("span", { class: "type-body min-w-0 truncate" }, action.label),
         m("span", { class: "flex shrink-0 items-center gap-2" }, [
           m("span", { class: "type-caption text-content-subtle" }, chordsLabel(action.chords)),
-          badge !== undefined ? m("span", { class: "type-caption text-content-subtle" }, `(${badge})`) : null,
+          badge !== undefined ? m("span", { class: badgeClass("neutral") }, badge) : null,
           action.source === "workspace"
             ? m(
                 Button,
@@ -263,11 +266,11 @@ export function KeyboardSettingsSection(): m.Component {
           .filter((appView) => appView.actions.length > 0)
           .map((appView) =>
             m("div", { class: "mb-2" }, [
-              m("p", { class: "type-label text-content" }, appView.display_name),
+              m("p", { class: SECTION_HEADING_CLASS }, appView.display_name),
               ...appView.actions.map((action) => actionRow(appView, action)),
             ]),
           ),
-        notice !== null ? m("p", { class: "type-caption mt-1 text-content-subtle" }, notice) : null,
+        notice !== null ? m("p", { class: FIELD_HELP_CLASS }, notice) : null,
         unsentRows(loaded),
       ]);
     },

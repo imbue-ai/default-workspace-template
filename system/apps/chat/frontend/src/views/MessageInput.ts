@@ -171,12 +171,10 @@ const TOOLBAR_CLASS =
 const ATTACHMENT_DETAIL_CLASS = "composer-attachment-detail truncate type-micro";
 
 /** A small round button on an attachment chip's top edge (remove, paste as text): an inverse solid, shown while the
- *  chip is under the pointer or the button has the keyboard. Each caller adds its own horizontal place. */
-const CHIP_CORNER_BUTTON_CLASS =
-  "absolute -top-2.5 z-1 inline-flex size-5 cursor-pointer items-center justify-center rounded-full " +
-  "bg-surface-inverse text-content-inverse opacity-0 shadow-raised focus-ring-gap " +
-  "transition-[opacity,background-color] duration-base ease-out hover:bg-inverse-hover active:bg-inverse-pressed " +
-  "group-hover/chip:opacity-100 focus-visible:opacity-100";
+ *  chip is under the pointer or the button has the keyboard. Each caller adds its own horizontal place. z-1: above
+ *  the strip's end fades, so a half-hidden chip's button stays usable. */
+const CHIP_CORNER_BUTTON_EXTRA =
+  "absolute -top-2.5 z-1 opacity-0 shadow-raised group-hover/chip:opacity-100 focus-visible:opacity-100";
 
 const COMPOSER_HINT_KEY_PREFIX = "composer-hint:";
 
@@ -1188,12 +1186,14 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
     const remove = isUploading
       ? null
       : m(
-          "button",
+          Button,
           {
-            type: "button",
-            // z-1: above the strip's end fades, so a half-hidden chip's remove button stays usable.
+            variant: "inverse",
+            icon: true,
+            xs: true,
+            round: true,
             // Centred on the chip's corner.
-            class: `composer-attachment-remove -right-2.5 ${CHIP_CORNER_BUTTON_CLASS}`,
+            extra: `composer-attachment-remove -right-2.5 ${CHIP_CORNER_BUTTON_EXTRA}`,
             "aria-label": "Remove attachment",
             ...hoverTooltipAttrs("Remove attachment", "above"),
             onclick: () => removeComposerAttachment(chatId, attachment.localId),
@@ -1204,10 +1204,13 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
       isUploading || !isPastedText
         ? null
         : m(
-            "button",
+            Button,
             {
-              type: "button",
-              class: `composer-attachment-put-back right-4 ${CHIP_CORNER_BUTTON_CLASS}`,
+              variant: "inverse",
+              icon: true,
+              xs: true,
+              round: true,
+              extra: `composer-attachment-put-back right-4 ${CHIP_CORNER_BUTTON_EXTRA}`,
               "aria-label": "Paste as text",
               ...hoverTooltipAttrs("Paste as text", "above"),
               onclick: () => putPastedTextBack(attachment.localId),

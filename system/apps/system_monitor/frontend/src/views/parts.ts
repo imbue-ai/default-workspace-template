@@ -8,6 +8,8 @@
 
 import m from "mithril";
 
+import type { BackupTone } from "../models/format";
+import { statusDotClass, type StatusDotTone } from "@imbue/workspace-ui/src/components/activityDot";
 import { SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 /** The inks: colours that encode which resource a graph or a meter is of, so they are steps of the system's colour
@@ -15,13 +17,16 @@ import { SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
  * disk the neutral. A graph's line is the family's step 9 and the area under it step 3, a lighter tint of the same
  * hue in place of a see-through fill. */
 export const INKS = {
-  cpu: { stroke: "stroke-(--color-accent-9)", fill: "fill-(--color-accent-3)", bar: "bg-(--color-accent-9)" },
+  cpu: { stroke: "stroke-(--color-accent-9)", fill: "fill-(--color-accent-3)" },
   memory: { stroke: "stroke-(--color-primary-9)", fill: "fill-(--color-primary-3)", bar: "bg-(--color-primary-9)" },
-  disk: { bar: "bg-(--color-neutral-9)" },
 } as const;
 
-/** The memory meter's ink once memory runs short. */
-export const MEMORY_SHORT_BAR = "bg-surface-warning-bold";
+/** The same inks on the shared meter's bar, in place of its tone. */
+export const METER_INKS = {
+  cpu: "*:data-meter-fill:bg-(--color-accent-9)",
+  memory: "*:data-meter-fill:bg-(--color-primary-9)",
+  disk: "*:data-meter-fill:bg-(--color-neutral-9)",
+} as const;
 
 /** The swatch of each row of the disk breakdown: the disk's ink, lighter down the rows, and the lightest step for
  * the rest of the machine's disk. */
@@ -64,28 +69,14 @@ export function bigFigure(value: string, unit: m.Children): m.Vnode {
   ]);
 }
 
-/** A meter filled to ``percent`` in ``ink``; ``children`` sit over it (the memory guard's mark). */
-export function meter(percent: number, ink: string, extra: string, children: m.Children = null): m.Vnode {
-  return m("div", { class: `meter flex rounded-sm bg-surface-neutral ${extra}` }, [
-    m("span", {
-      class: `block h-full rounded-sm transition-[width] duration-base ease-out ${ink}`,
-      style: { width: `${percent}%` },
-      "data-meter-fill": "",
-    }),
-    children,
-  ]);
-}
+const DOT_TONES: Record<BackupTone, StatusDotTone> = {
+  none: "neutral",
+  live: "success",
+  warn: "warning",
+  bad: "danger",
+};
 
 /** A status dot: live (success), warn, bad (danger), or none. */
-export function dot(tone: "none" | "live" | "warn" | "bad", extra = ""): m.Vnode {
-  const color = {
-    none: "bg-content-subtlest",
-    live: "bg-surface-success-bold",
-    warn: "bg-surface-warning-bold",
-    bad: "bg-surface-danger-bold",
-  }[tone];
-  return m("span", {
-    class: `inline-block size-2 shrink-0 rounded-full ${color} ${extra}`,
-    "aria-hidden": "true",
-  });
+export function dot(tone: BackupTone, extra = ""): m.Vnode {
+  return m("span", { class: statusDotClass(DOT_TONES[tone], { extra }), "aria-hidden": "true" });
 }

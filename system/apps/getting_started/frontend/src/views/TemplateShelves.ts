@@ -19,7 +19,7 @@ import { HOVER_LIFT_GROUP } from "./hoverLift";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 
 const CARD_FALLBACK_GLYPH_SIZE = 20;
-const RAIL_ARROW_GLYPH_SIZE = 20;
+const RAIL_ARROW_GLYPH_SIZE = 16;
 
 // A card is sized so the rail shows exactly three and a half: with three gap-6 gaps before the
 // half one, 3.5w + 3 gaps is the rail's width. The sliced card is what says the rail scrolls.
@@ -216,7 +216,7 @@ export function TemplateShelves(): m.Component<TemplateShelvesAttrs> {
         "span",
         {
           class:
-            `new-tab-template-rail-arrow-circle absolute ${edge} flex h-6 w-6 -translate-y-1/2 items-center ` +
+            `new-tab-template-rail-arrow-circle absolute ${edge} flex size-control-sm -translate-y-1/2 items-center ` +
             "justify-center rounded-full text-content-subtle transition-[background-color,color] " +
             "duration-base ease-out group-hover:bg-neutral-hover group-hover:text-content " +
             "group-active:bg-neutral-pressed group-focus-visible:outline-2 group-focus-visible:outline-offset-2 " +

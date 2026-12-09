@@ -9,8 +9,8 @@
 import m from "mithril";
 
 import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
-import { icon } from "@imbue/workspace-ui/src/components/icons";
-import { CRUMB_LINK_CLASS, PAGE_COLUMN_CLASS, pageHeader } from "@imbue/workspace-ui/src/components/page";
+import { breadcrumb } from "@imbue/workspace-ui/src/components/breadcrumb";
+import { PAGE_COLUMN_CLASS, pageHeader } from "@imbue/workspace-ui/src/components/page";
 
 import type { StopTarget } from "../models/api";
 import { STOP_WORDS } from "../models/format";
@@ -31,14 +31,12 @@ function header(model: MonitorModel): m.Vnode {
     m("div", { class: "flex flex-col gap-1" }, [
       model.view === "overview"
         ? null
-        : m(
-            "a",
-            {
-              href: "/",
-              "aria-label": "Back to the overview",
-              class: `inline-flex w-fit items-center gap-1 type-body ${CRUMB_LINK_CLASS}`,
-            },
-            [m.trust(icon("chevron-left", { size: 16 })), APP_TITLE],
+        : breadcrumb(
+            [
+              { label: APP_TITLE, href: "/", attrs: { "aria-label": "Back to the overview" } },
+              { label: VIEW_TITLES[model.view] },
+            ],
+            { extra: "-ml-3" },
           ),
       pageHeader(model.view === "overview" ? APP_TITLE : VIEW_TITLES[model.view]),
     ]),

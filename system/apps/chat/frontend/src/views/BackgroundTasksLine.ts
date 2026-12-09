@@ -9,7 +9,8 @@
  */
 
 import m from "mithril";
-import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { statusDotClass } from "@imbue/workspace-ui/src/components/activityDot";
+import { DISCLOSURE_TRIGGER_CLASS, disclosureChevron } from "@imbue/workspace-ui/src/components/disclosure";
 import type { BackgroundTask } from "../models/Chats";
 import { railNodeAttrs } from "./agent-rail";
 
@@ -71,9 +72,7 @@ export function BackgroundTasksLine(): m.Component<BackgroundTasksLineAttrs> {
           "button",
           {
             type: "button",
-            class:
-              "background-tasks-line__summary flex w-full items-center gap-1.5 pr-1 text-left " +
-              "type-caption text-content-subtle hover:text-content active:text-content focus-ring-gap rounded-sm",
+            class: `background-tasks-line__summary ${DISCLOSURE_TRIGGER_CLASS} pr-1 type-caption`,
             "aria-expanded": String(isExpanded),
             onclick: () => {
               isExpanded = !isExpanded;
@@ -84,7 +83,12 @@ export function BackgroundTasksLine(): m.Component<BackgroundTasksLineAttrs> {
             m(
               "span",
               { class: "flex size-icon flex-none items-center justify-center", ...railNodeAttrs("point") },
-              m("span", { class: "background-tasks-line__ring chat-rail-dot--dashed flex-none rounded-full" }),
+              m("span", {
+                class: statusDotClass("primary", {
+                  dashed: true,
+                  extra: "background-tasks-line__ring chat-rail-dot--dashed",
+                }),
+              }),
             ),
             m("span", { class: "background-tasks-line__label truncate" }, waitSummary(tasks.length)),
             oldestElapsed === null
@@ -94,11 +98,7 @@ export function BackgroundTasksLine(): m.Component<BackgroundTasksLineAttrs> {
                   { class: "background-tasks-line__elapsed flex-none text-content-subtlest" },
                   `· ${oldestElapsed}`,
                 ),
-            m(
-              "span",
-              { class: `flex-none text-content-subtlest transition-transform ${isExpanded ? "rotate-180" : ""}` },
-              m.trust(icon("chevron-down", { size: 12 })),
-            ),
+            disclosureChevron(isExpanded, { size: 12, extra: "text-content-subtlest" }),
           ],
         ),
         isExpanded

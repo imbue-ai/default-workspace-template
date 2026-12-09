@@ -6,6 +6,8 @@
  */
 
 import m from "mithril";
+import { tileClass } from "@imbue/workspace-ui/src/components/Card";
+import { FIELD_ERROR_CLASS } from "@imbue/workspace-ui/src/components/Input";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { MODAL_LABEL_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
 import type { Desktop, Wallpaper, WallpaperListing } from "../model/records";
@@ -71,12 +73,15 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
       {
         type: "button",
         "data-wallpaper": value === null ? "default" : `${value.kind}:${value.name}`,
-        class:
-          "flex h-14 w-20 shrink-0 cursor-pointer flex-col items-center justify-end overflow-hidden rounded-md border bg-cover bg-center " +
-          // The default tile shows the default itself: the theme's wallpaper on its backdrop.
-          (url === null ? "bg-(--desk-backdrop) bg-(image:--desk-default-wallpaper) " : "") +
-          (isSelected ? "border-border-selected ring-2 ring-border-selected" : "border-border"),
-        style: url === null ? "" : `background-image: url("${url}")`,
+        class: tileClass({
+          selected: isSelected,
+          extra: "flex h-14 w-20 shrink-0 flex-col items-center justify-end overflow-hidden bg-cover bg-center",
+        }),
+        // The default tile shows the default itself: the theme's wallpaper on its backdrop.
+        style:
+          url === null
+            ? "background-color: var(--desk-backdrop); background-image: var(--desk-default-wallpaper)"
+            : `background-image: url("${url}")`,
         "aria-pressed": isSelected ? "true" : "false",
         onclick() {
           wallpaper = value;
@@ -128,7 +133,7 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
         [
           m("label", { class: MODAL_LABEL_CLASS }, `Wallpaper of ${attrs.desktop.name}`),
           m("div", { class: "mb-3" }, wallpaperPicker(attrs)),
-          error ? m("p", { class: "type-caption mt-1 text-content-danger" }, error) : null,
+          error ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, error) : null,
         ],
       );
     },

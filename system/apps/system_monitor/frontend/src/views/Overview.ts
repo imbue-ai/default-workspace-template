@@ -10,13 +10,14 @@ import m from "mithril";
 
 import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { meter } from "@imbue/workspace-ui/src/components/meter";
 import { TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
 
 import type { StatsResponse, StopTarget } from "../models/api";
 import { pct, plural, shownRows, size } from "../models/format";
 import { miniSpark } from "./Chart";
 import { EventList } from "./EventList";
-import { INKS, hint, meter, section, sectionHeading } from "./parts";
+import { INKS, METER_INKS, hint, section, sectionHeading } from "./parts";
 import { UsageTable } from "./UsageTable";
 
 export interface OverviewAttrs {
@@ -78,11 +79,11 @@ export const Overview: m.Component<OverviewAttrs> = {
             "Disk",
             diskPercent === null ? "--" : `${diskPercent}%`,
             stats === null ? "" : `of ${size(stats.disk.total)}`,
-            meter(
-              diskPercent ?? 0,
-              INKS.disk.bar,
-              "mt-6 h-1 max-phone:col-start-2 max-phone:row-span-2 max-phone:row-start-1 max-phone:mt-0 max-phone:self-center max-phone:h-1.5",
-            ),
+            meter({
+              value: (diskPercent ?? 0) / 100,
+              label: "Disk in use",
+              extra: `mt-6 max-phone:col-start-2 max-phone:row-span-2 max-phone:row-start-1 max-phone:mt-0 max-phone:self-center max-phone:h-1.5 ${METER_INKS.disk}`,
+            }),
           ),
         ]),
       ]),

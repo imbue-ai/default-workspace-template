@@ -102,7 +102,8 @@ The theme dresses a `<button>`, a text `<input>`, a `<textarea>`, and a `<select
 `data-part` of their own: the kit marks the page, and the theme's look for its button, field, and
 select parts reaches the bare controls. Give a control that should look like the workspace's its
 look from the app's layer like any other element. For emphasis, add `data-variant="primary"` (or
-`secondary`, `ghost`, `accent`, `destructive`); a button that is only an icon is `data-shape="icon"`.
+`secondary`, `ghost`, `destructive`); a button that is only an icon is `data-shape="icon"`, and one
+that is held down or chosen carries `aria-pressed="true"` (or `data-selected`).
 
 A control that keeps a look of its own on purpose (a big colored call-to-action, a glyph-only
 delete) can say so with an inline `style` or an unlayered rule of its own; it then takes the theme

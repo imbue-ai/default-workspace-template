@@ -174,7 +174,8 @@
   }
 
   /* A push button: <button>, or <button data-variant="primary|secondary|ghost|destructive|ghost-inverse">;
-     data-size="sm" for the small one; a button that is only an icon is data-shape="icon". */
+     data-size="sm" for the small one; a button that is only an icon is data-shape="icon"; aria-pressed="true" for a
+     toggle that is on, and data-selected for the choice in force. */
   [data-part="button"],
   button:not([data-part]) {
     display: inline-flex;
@@ -281,6 +282,39 @@
   }
   :is([data-part="button"], button:not([data-part]))[data-variant="ghost-inverse"]:focus-visible {
     outline-offset: 2px;
+  }
+  /* A toggle that is on (aria-pressed="true") holds its variant's pressed fill, and a button for the choice in
+     force (data-selected) the selected fill, under the pointer as well. */
+  :is([data-part="button"], button:not([data-part]))[aria-pressed="true"]:is(*, :not(:disabled):hover) {
+    border-color: transparent;
+    background: var(--_state-pressed-neutral);
+    color: var(--color-content);
+  }
+  :is([data-part="button"], button:not([data-part]))[data-variant="primary"][aria-pressed="true"]:is(
+      *,
+      :not(:disabled):hover
+    ) {
+    background: var(--_state-pressed-primary);
+    color: var(--color-content-on-primary);
+  }
+  :is([data-part="button"], button:not([data-part]))[data-variant="destructive"][aria-pressed="true"]:is(
+      *,
+      :not(:disabled):hover
+    ) {
+    background: var(--_state-pressed-danger);
+    color: var(--color-content-inverse);
+  }
+  :is([data-part="button"], button:not([data-part]))[data-variant="ghost-inverse"][aria-pressed="true"]:is(
+      *,
+      :not(:disabled):hover
+    ) {
+    background: var(--_state-pressed-inverse);
+    color: var(--color-content-inverse);
+  }
+  :is([data-part="button"], button:not([data-part]))[data-selected]:is(*, :not(:disabled):hover) {
+    border-color: transparent;
+    background: var(--color-surface-selected);
+    color: var(--color-content);
   }
 
   /* A text field, a text area, a select: 34 tall, sides 12, the text centred by the height. */

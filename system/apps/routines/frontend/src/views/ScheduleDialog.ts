@@ -3,6 +3,7 @@
 import m from "mithril";
 
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { Dropdown } from "@imbue/workspace-ui/src/components/dropdown";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { MODAL_LABEL_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { SegmentedControl } from "@imbue/workspace-ui/src/components/segmentedControl";
@@ -26,9 +27,11 @@ export interface ScheduleDialogAttrs {
 }
 
 const FIELD_CLASS = inputClass({ extra: "w-auto" });
+const EVERY_LABEL_ID = "schedule-every-label";
 
 export function ScheduleDialog(): m.Component<ScheduleDialogAttrs> {
   const Mode = SegmentedControl<"every" | "once">();
+  const Unit = Dropdown<ScheduleForm["unit"]>();
   return {
     view({ attrs: { form, isSaving, onChange, onSave, onCancel } }) {
       const problem = problemOf(form);
@@ -80,7 +83,7 @@ export function ScheduleDialog(): m.Component<ScheduleDialogAttrs> {
               ])
             : [
                 m("div", { class: "flex flex-wrap items-center gap-2" }, [
-                  m("span", { class: "type-body text-content-subtle" }, "Run every"),
+                  m("span", { id: EVERY_LABEL_ID, class: "type-body text-content-subtle" }, "Run every"),
                   m("input", {
                     class: inputClass({ extra: "w-20 text-right" }),
                     type: "number",
@@ -91,17 +94,15 @@ export function ScheduleDialog(): m.Component<ScheduleDialogAttrs> {
                     oninput: (event: Event) => set({ count: (event.target as HTMLInputElement).value }),
                   }),
                   m(
-                    "select",
-                    {
-                      class: FIELD_CLASS,
+                    "div",
+                    { class: "w-32", "data-unit": "" },
+                    m(Unit, {
+                      options: CADENCE_UNITS,
                       value: form.unit,
-                      "data-unit": "",
-                      onchange: (event: Event) =>
-                        set({ unit: (event.target as HTMLSelectElement).value as ScheduleForm["unit"] }),
-                    },
-                    CADENCE_UNITS.map((unit) =>
-                      m("option", { value: unit.value, selected: unit.value === form.unit }, unit.label),
-                    ),
+                      placeholder: "Unit",
+                      labelledBy: EVERY_LABEL_ID,
+                      onSelect: (unit) => set({ unit }),
+                    }),
                   ),
                 ]),
                 offersTimeOfDay(form)

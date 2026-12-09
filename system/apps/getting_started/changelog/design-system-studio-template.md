@@ -1,1 +1,1 @@
-Getting Started follows the design system: tiles and template cards are cards with a pressed state and focus ring, titles use the title role, section headings are labels in sentence case, and the hover lift runs at the gesture duration.
+Getting Started follows the design system: tiles and template cards are cards with a pressed state and focus ring, titles use the title role, section headings are labels in sentence case, and the hover lift runs at the gesture duration. The search field is the shared field shell.

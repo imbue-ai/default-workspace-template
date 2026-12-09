@@ -3,7 +3,9 @@
  * Used by both ChatPanel and SubagentView.
  */
 
-import { LINK_CLASS } from "@imbue/workspace-ui/src/components/page";
+import { LINK_CLASS, LINK_IN_TEXT_CLASS } from "@imbue/workspace-ui/src/components/page";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
+import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import m from "mithril";
 import { MarkdownContent } from "../markdown";
 import { readComposerDraft } from "../models/ComposerDraft";
@@ -456,9 +458,7 @@ export function renderSubagentCard(
  * out and signed in again as a new one), there is nothing to re-authenticate: the account signed
  * in, or picked, is what this chat moves to.
  */
-const REAUTH_ACTION_CLASS =
-  "message-api-error-action cursor-pointer rounded-sm text-content-accent underline hover:text-accent-hover " +
-  "active:text-accent-pressed focus-ring-gap disabled:cursor-not-allowed disabled:opacity-disabled";
+const REAUTH_ACTION_CLASS = `message-api-error-action ${LINK_IN_TEXT_CLASS} cursor-pointer rounded-sm disabled:cursor-not-allowed disabled:opacity-disabled`;
 
 /** A note under an API error: why, and what to do about it. */
 const API_ERROR_NOTE_CLASS = "message-api-error-note mt-1.5 type-caption text-content-subtle";
@@ -552,7 +552,7 @@ function renderSignedInAgain(event: AssistantMessageEvent, chatId: string, text:
               offer.label,
             ),
           ];
-  return m("div", { class: "message-auth-recovered rounded-lg bg-surface-neutral px-3 py-2 text-content-subtle" }, [
+  return m("div", { class: bannerClass("message-auth-recovered", "neutral", { block: true }) }, [
     m("p", { class: "message-auth-recovered-lead" }, ["Signed in again.", action]),
     m("details", { class: "message-auth-recovered-details mt-1.5 type-caption text-content-subtle" }, [
       m("summary", { class: "cursor-pointer" }, "See details"),
@@ -595,7 +595,7 @@ function renderThinkingDisclosure(event: AssistantMessageEvent, chatId: string):
       "button",
       {
         type: "button",
-        class: "thinking-toggle",
+        class: buttonClass("quiet", { extra: "thinking-toggle" }),
         onclick(e: Event) {
           const disclosure = (e.currentTarget as HTMLElement).parentElement;
           if (disclosure) {
@@ -777,7 +777,7 @@ function appendEventParts(
       // throwing a sign-in screen over whatever the user was doing.
       children.push(
         onLineAsBox(
-          m("div", { class: "message-api-error rounded-lg bg-surface-danger px-3 py-2 text-content-on-danger" }, [
+          m("div", { class: bannerClass("message-api-error", "danger", { block: true }) }, [
             m(MarkdownContent, {
               content: textContent,
               requestedAt: event.timestamp,

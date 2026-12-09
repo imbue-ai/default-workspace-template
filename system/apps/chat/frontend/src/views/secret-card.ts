@@ -17,7 +17,7 @@ import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
-import { inputClass } from "@imbue/workspace-ui/src/components/Input";
+import { FIELD_ERROR_CLASS, inputClass } from "@imbue/workspace-ui/src/components/Input";
 import type { ToolCall, ToolResultEvent } from "../models/Response";
 import type { SecretResolution } from "./message-classification";
 import { isSecretRequestCall } from "./message-classification";
@@ -386,9 +386,7 @@ export function renderSecretCard(
       ),
     ]),
     state.isDeclining ? renderDeclineForm(state, handlers) : renderInputs(details, state, handlers),
-    state.error
-      ? m("div", { class: "secret-request-error mt-2 type-caption text-content-danger" }, state.error)
-      : null,
+    state.error ? m("div", { class: `secret-request-error ${FIELD_ERROR_CLASS}` }, state.error) : null,
     state.isDeclining
       ? null
       : m("div", { class: "secret-request-actions mt-3 flex items-center gap-2.5" }, [

@@ -7,6 +7,7 @@
  */
 
 import m from "mithril";
+import { activityDotClass, statusDotClass } from "@imbue/workspace-ui/src/components/activityDot";
 import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import type { ChatActivity } from "../../model/records";
 import type { AvatarState } from "../../reducers/desktopState";
@@ -23,9 +24,9 @@ export interface AgentCardAttrs {
   readonly onOpenChat: (chatId: string) => void;
 }
 
-/** A chat's status dot, as a row's leading glyph. Spelled out whole so the class scanner sees each one. */
-const WORKING_DOT = '<span class="inline-block size-2 rounded-full bg-surface-primary-bold"></span>';
-const NEEDS_YOU_DOT = '<span class="inline-block size-2 rounded-full bg-surface-warning-bold"></span>';
+/** A chat's status dot, as a row's leading glyph: pulsing while the chat works, still while it waits on you. */
+const WORKING_DOT = `<span class="${activityDotClass("inline-block size-2")}"></span>`;
+const NEEDS_YOU_DOT = `<span class="${statusDotClass("warning")}"></span>`;
 
 function chatRows(
   label: string,
@@ -73,9 +74,7 @@ export function agentCardRows(attrs: AgentCardAttrs): MenuRow[] {
           m("div", { class: "flex min-w-0 flex-col gap-0.5" }, [
             m("span", { class: "truncate type-title text-content", "data-tray-card-name": "" }, name),
             m("div", { class: "flex items-center gap-1.5 type-caption text-content-subtle" }, [
-              m("span", {
-                class: `inline-block size-2 shrink-0 rounded-full ${isWorking ? "bg-surface-primary-bold" : "bg-content-subtlest"}`,
-              }),
+              m("span", { class: isWorking ? activityDotClass("inline-block size-2") : statusDotClass("neutral") }),
               m("span", { "data-tray-card-status": "" }, isWorking ? "Working" : "Idle"),
             ]),
           ]),

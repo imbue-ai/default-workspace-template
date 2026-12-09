@@ -11,6 +11,7 @@
  */
 
 import m from "mithril";
+import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import {
@@ -148,7 +149,7 @@ export function createSlidingMenuTrack(options: SlidingMenuTrackOptions = {}): S
         return m(
           "label",
           { class: menuRowClass({ extra: TONE_CLASS.default }), ...MENU_ITEM_PART, ...keyAttrs(row.key, row.tooltip) },
-          [m("input", { type: "checkbox", checked: row.isChecked, onchange: () => row.onToggle() }), row.label],
+          [m(Checkbox, { checked: row.isChecked, onchange: () => row.onToggle() }), row.label],
         );
       case "divider":
         return m("div", { role: "separator", class: menuDividerClass(), ...MENU_SEPARATOR_PART });

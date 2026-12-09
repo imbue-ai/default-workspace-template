@@ -35,7 +35,7 @@ import {
   type PendingBubbleRun,
 } from "./OutgoingMessageView";
 import { describeRequestError, describeRequestErrorKind } from "@imbue/workspace-ui/src/models/request-error";
-import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { Button, buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import {
   NOTICE_ROW_SPACING_CLASS,
   authorOfTurn,
@@ -199,8 +199,7 @@ export function renderQueuedMessages(chatId: string, run: PendingBubbleRun = clo
       m(
         "span",
         {
-          class:
-            "queued-info shrink-0 cursor-help rounded-full type-caption text-content-subtlest hover:text-content-subtle focus-ring-gap",
+          class: buttonClass("quiet", { readonly: true, extra: "queued-info" }),
           tabindex: 0,
           ...hoverTooltipAttrs(QUEUED_INFO_TOOLTIP, "above"),
           "aria-label": QUEUED_INFO_TOOLTIP,

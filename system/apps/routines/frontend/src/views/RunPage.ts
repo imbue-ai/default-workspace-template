@@ -5,8 +5,8 @@ import m from "mithril";
 import type { RunDetail } from "../models/api";
 import { chatUrlOf } from "../models/chatLink";
 import { logPathOf, routinePathOf } from "../models/routing";
+import { breadcrumb } from "@imbue/workspace-ui/src/components/breadcrumb";
 import {
-  CRUMB_LINK_CLASS,
   LINK_CLASS,
   PAGE_COLUMN_CLASS,
   pageHeader,
@@ -31,11 +31,14 @@ export const RunPage: m.ClosureComponent<RunPageAttrs> = () => {
     view({ attrs: { detail, routineTitle } }) {
       const { run } = detail;
       return m("div", { class: `${PAGE_COLUMN_CLASS} gap-5` }, [
-        m("nav", { class: "type-caption" }, [
-          m("a", { href: "/", class: CRUMB_LINK_CLASS }, "All routines"),
-          m("span", { class: "mx-2 text-content-subtlest" }, "/"),
-          m("a", { href: routinePathOf(run.routine_id), class: CRUMB_LINK_CLASS }, routineTitle),
-        ]),
+        breadcrumb(
+          [
+            { label: "All routines", href: "/" },
+            { label: routineTitle, href: routinePathOf(run.routine_id) },
+            { label: `${run.outcome_text}, ${run.when_text}` },
+          ],
+          { extra: "-ml-3" },
+        ),
         m("div", { class: "flex flex-col gap-1" }, [
           pageHeader(`${run.outcome_text}, ${run.when_text}`, [
             run.trigger === "MANUAL" ? "Started by you" : "Started on its schedule",

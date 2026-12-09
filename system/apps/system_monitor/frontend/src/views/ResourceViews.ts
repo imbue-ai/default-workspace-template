@@ -9,6 +9,7 @@
 import m from "mithril";
 
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
+import { meter } from "@imbue/workspace-ui/src/components/meter";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 
 import type { Span, StatsResponse, StopTarget } from "../models/api";
@@ -26,7 +27,7 @@ import {
 import type { MonitorModel } from "../models/monitor";
 import { Chart } from "./Chart";
 import { EventList, StopList } from "./EventList";
-import { INKS, MEMORY_SHORT_BAR, ROW_CLASS, bigFigure, hint, meter, section, sectionHeading } from "./parts";
+import { INKS, METER_INKS, ROW_CLASS, bigFigure, hint, section, sectionHeading } from "./parts";
 import { UsageTable } from "./UsageTable";
 
 export interface ResourceViewAttrs {
@@ -50,7 +51,7 @@ export const CpuView: m.Component<ResourceViewAttrs> = {
           hasCpu ? `${percent}%` : "--",
           cpu === null ? "" : hasCpu ? `of ${plural(cpu.cores, "core")} busy` : "no reading yet",
         ),
-        meter(percent, INKS.cpu.bar, "mt-2.5 mb-1.5 h-2"),
+        meter({ value: percent / 100, size: "md", label: "CPU in use", extra: `mt-2.5 mb-1.5 ${METER_INKS.cpu}` }),
         m("div", { class: ROW_CLASS }, [
           m(
             "span",
@@ -120,16 +121,19 @@ export const MemoryView: m.Component<ResourceViewAttrs> = {
           m("span", memory === null ? "--" : size(memory.total)),
           " used",
         ]),
-        meter(
-          percent,
-          isShort ? MEMORY_SHORT_BAR : INKS.memory.bar,
-          "guard-meter relative mt-2.5 mb-1.5 h-2",
-          m("i", {
+        meter({
+          value: percent / 100,
+          tone: isShort ? "warning" : "primary",
+          size: "md",
+          label: "Memory in use",
+          // The guard's mark stands taller than the bar.
+          extra: `guard-meter mt-2.5 mb-1.5 overflow-visible! ${isShort ? "" : METER_INKS.memory}`.trimEnd(),
+          children: m("i", {
             class: "absolute -top-[3px] -bottom-[3px] w-px bg-surface-danger-bold opacity-dimmed",
             style: { left: `${GUARD_PERCENT}%` },
             ...hoverTooltipAttrs(`Above ${GUARD_PERCENT}% the workspace stops programs to free memory`),
           }),
-        ),
+        }),
         m("div", { class: ROW_CLASS }, [
           m("span", memory === null ? "" : `${percent}% used`),
           m("span", memory === null ? "" : `${size(memory.available)} free`),

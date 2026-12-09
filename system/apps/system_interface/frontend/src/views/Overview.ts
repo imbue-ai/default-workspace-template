@@ -19,6 +19,7 @@
  */
 
 import m from "mithril";
+import { popoverCardClass } from "@imbue/workspace-ui/src/components/popover";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
@@ -453,9 +454,9 @@ export function Overview(): m.Component<OverviewAttrs> {
                 "data-overview-delete-confirmation": desktop.id,
                 // Above the thumbnail: the desktops row sits against the bottom of the screen, so a confirmation
                 // hung below it would clip past the viewport, buttons first.
-                class:
-                  "absolute bottom-full left-1/2 z-popover mb-1 flex w-56 -translate-x-1/2 flex-col gap-2 rounded-xl " +
-                  "border border-border bg-surface-overlay p-3 type-body text-content shadow-overlay",
+                class: popoverCardClass(
+                  "absolute bottom-full left-1/2 z-popover mb-1 flex w-56 -translate-x-1/2 flex-col gap-2 p-3 type-body text-content",
+                ),
               },
               [
                 m("div", ["Delete ", m("strong", desktop.name), "? Its windows close for everyone."]),

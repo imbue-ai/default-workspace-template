@@ -24,6 +24,7 @@
 import m from "mithril";
 import type { ToolCall, ToolResultEvent } from "../models/Response";
 import { activityDotClass } from "@imbue/workspace-ui/src/components/activityDot";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { icon, type IconName } from "@imbue/workspace-ui/src/components/icons";
 import { labelForToolCall, runningCallElapsed, runningToolCall } from "./ActivityIndicator";
 import { isBlockExpanded, setBlockExpanded } from "./expansion-state";
@@ -205,14 +206,6 @@ const DETAIL_HEADER_CLASS =
   "tool-chip-detail-header -mx-3 -mt-1.5 mb-1.5 flex items-start gap-1.5 " +
   "rounded-t-sm border-b px-3 py-1.5 type-caption";
 
-/** The close control: the same ghost treatment as a chip, squared off for an icon.
- *  `-mr-2` sets it nearer the panel's edge than its own padding would -- the gap that
- *  reads as right is the one to the glyph, not to the invisible box around it. */
-const DETAIL_CLOSE_CLASS =
-  "tool-chip-detail-close -mr-2 ml-auto flex shrink-0 cursor-pointer appearance-none items-center rounded-sm " +
-  "border-0 bg-transparent p-1 text-content-subtlest transition-colors duration-base ease-out hover:bg-neutral-hover " +
-  "hover:text-content active:bg-neutral-pressed focus-ring-gap";
-
 /** The code itself adds only how it wraps; the pane around it sets the face. */
 const PANE_CODE_CLASS = "break-all whitespace-pre-wrap";
 
@@ -326,14 +319,6 @@ export function closeChip(entry: ChipEntry): void {
   setBlockExpanded(outputKey(entry), false);
 }
 
-/** A text button under the clamped pane; sized and toned like a chip, since it is
- *  the same kind of thing (a small control the reader may ignore). `-ml-1` cancels
- *  its own padding so its ink starts on the pane's, as the chip row's does. */
-const OUTPUT_TOGGLE_CLASS =
-  "tool-call-output-toggle -ml-1 mt-1 cursor-pointer appearance-none rounded-sm border-0 bg-transparent px-1 " +
-  "py-0.5 type-caption text-content-subtle transition-colors " +
-  "duration-base ease-out hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed focus-ring-gap";
-
 /** The lines of an output, without the empty one a trailing newline leaves behind --
  *  otherwise a 20-line log that ends in a newline reports itself as 21. */
 function outputLines(text: string): string[] {
@@ -364,10 +349,10 @@ function renderOutput(entry: ChipEntry, marker: string, text: string): m.Vnode {
   return m("div", [
     renderPane(marker, showingAll ? text : clamped.shown),
     m(
-      "button",
+      Button,
       {
-        type: "button",
-        class: OUTPUT_TOGGLE_CLASS,
+        variant: "quiet",
+        extra: "tool-call-output-toggle mt-1",
         onclick: () => setBlockExpanded(outputKey(entry), !showingAll),
       },
       showingAll ? "Show less" : clamped.label,
@@ -402,10 +387,14 @@ function renderDetailHeader(entry: ChipEntry): m.Vnode {
       entry.kind === "tool" ? chipTitle(chipText(entry.call)) : entry.label,
     ),
     m(
-      "button",
+      Button,
       {
-        type: "button",
-        class: DETAIL_CLOSE_CLASS,
+        variant: "ghost",
+        icon: true,
+        xs: true,
+        // `-mr-1.5` sets it nearer the panel's edge than its own box would: the gap that reads as right is the one
+        // to the glyph.
+        extra: "tool-chip-detail-close -mr-1.5 ml-auto",
         "aria-label": "Close",
         title: "Close",
         onclick: () => closeChip(entry),

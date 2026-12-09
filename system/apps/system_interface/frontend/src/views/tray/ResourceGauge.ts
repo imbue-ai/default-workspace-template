@@ -13,7 +13,9 @@
  */
 
 import m from "mithril";
+import { meter, type MeterTone } from "@imbue/workspace-ui/src/components/meter";
 import {
+  RESOURCE_LABELS,
   RESOURCE_SHORT_LABELS,
   describeBar,
   isGaugeShown,
@@ -37,11 +39,11 @@ export interface ResourceGaugeAttrs {
   readonly cardTrigger: m.Attributes;
 }
 
-const BAR_FILL_CLASS: Readonly<Record<GaugeLevel, string>> = {
-  normal: "bg-surface-primary-bold",
-  warning: "bg-surface-warning-bold",
-  critical: "bg-surface-danger-bold",
-  unknown: "bg-transparent",
+const BAR_TONE: Readonly<Record<GaugeLevel, MeterTone>> = {
+  normal: "primary",
+  warning: "warning",
+  critical: "danger",
+  unknown: "primary",
 };
 
 const BAR_LABEL_CLASS: Readonly<Record<GaugeLevel, string>> = {
@@ -59,7 +61,6 @@ function bar(
 ): m.Vnode {
   const level = levelOf(view, resource, isStale);
   const shown = level === "unknown" ? null : shownPercentOf(view.readings, resource);
-  const width = shown === null ? 0 : Math.min(Math.max(shown, 0), 100);
   const isAlerting = level === "warning" || level === "critical";
   return m(
     "button",
@@ -80,22 +81,7 @@ function bar(
         { class: `text-center type-micro ${BAR_LABEL_CLASS[level]}` },
         isAlerting ? `${RESOURCE_SHORT_LABELS[resource]} !` : RESOURCE_SHORT_LABELS[resource],
       ),
-      m(
-        "span",
-        {
-          class:
-            level === "unknown"
-              ? "relative block h-1 overflow-hidden rounded-full border border-dashed border-border-strong"
-              : "relative block h-1 overflow-hidden rounded-full bg-neutral-pressed",
-        },
-        [
-          m("span", {
-            "data-resource-gauge-fill": "",
-            class: `absolute inset-y-0 left-0 block rounded-full ${BAR_FILL_CLASS[level]}`,
-            style: { width: `${width}%` },
-          }),
-        ],
-      ),
+      meter({ value: shown === null ? null : shown / 100, tone: BAR_TONE[level], label: RESOURCE_LABELS[resource] }),
     ],
   );
 }

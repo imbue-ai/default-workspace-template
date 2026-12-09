@@ -6,6 +6,8 @@
  */
 
 import m from "mithril";
+import { BARE_INPUT_CLASS } from "@imbue/workspace-ui/src/components/Input";
+import { MODAL_TITLE_CLASS } from "@imbue/workspace-ui/src/components/Modal";
 import type { LauncherMenuRows, LauncherRow } from "../../reducers/launcherRows";
 import { LAUNCHER_PLACEHOLDER, isLineBreakChord } from "../LauncherField";
 import { LauncherSections } from "../LauncherMenu";
@@ -32,7 +34,7 @@ export const StartSheet: m.Component<StartSheetAttrs> = {
       {
         name: "start",
         onDismiss,
-        head: m("h2", { class: "m-0 px-4 pt-1.5 pb-2.5 type-heading text-content" }, START_SHEET_TITLE),
+        head: m("h2", { class: `${MODAL_TITLE_CLASS} px-4 pt-1.5 pb-2.5` }, START_SHEET_TITLE),
       },
       [
         m(
@@ -50,9 +52,7 @@ export const StartSheet: m.Component<StartSheetAttrs> = {
             "aria-label": LAUNCHER_PLACEHOLDER,
             placeholder: LAUNCHER_PLACEHOLDER,
             value: query,
-            class:
-              "max-h-30 min-w-0 flex-1 resize-none bg-transparent py-2.5 type-body " +
-              "text-content outline-none placeholder:text-content-subtlest",
+            class: `${BARE_INPUT_CLASS} max-h-30 resize-none py-2.5`,
             oninput: (event: InputEvent) => onQuery((event.target as HTMLTextAreaElement).value),
             onkeydown: (event: KeyboardEvent) => {
               if (event.key !== "Enter" || isLineBreakChord(event) || event.isComposing) return;

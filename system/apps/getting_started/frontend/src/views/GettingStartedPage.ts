@@ -13,7 +13,7 @@
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { cardClass } from "@imbue/workspace-ui/src/components/Card";
-import { inputClass } from "@imbue/workspace-ui/src/components/Input";
+import { BARE_INPUT_CLASS, fieldShellClass } from "@imbue/workspace-ui/src/components/Input";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { CatalogListing, TemplateCatalogState } from "../models/TemplateCatalog";
 import { listingKey, resolveShelves, searchListings } from "../models/TemplateCatalog";
@@ -235,20 +235,15 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
   }
 
   function searchField(): m.Vnode {
-    return m("div", { class: "getting-started-search relative" }, [
-      m(
-        "span",
-        { class: "pointer-events-none absolute inset-y-0 left-3 flex items-center text-content-subtlest" },
-        m.trust(icon("search", { size: FIELD_GLYPH_SIZE })),
-      ),
+    return m("label", { class: fieldShellClass({ extra: "getting-started-search cursor-text" }), ...FIELD_PART }, [
+      m("span", { class: "flex shrink-0 text-content-subtlest" }, m.trust(icon("search", { size: FIELD_GLYPH_SIZE }))),
       m("input", {
         type: "text",
         "data-getting-started-search": "",
         "aria-label": SEARCH_PLACEHOLDER,
         placeholder: SEARCH_PLACEHOLDER,
         value: query,
-        class: inputClass({ extra: "pl-9" }),
-        ...FIELD_PART,
+        class: BARE_INPUT_CLASS,
         oninput: (event: InputEvent) => {
           query = (event.target as HTMLInputElement).value;
         },

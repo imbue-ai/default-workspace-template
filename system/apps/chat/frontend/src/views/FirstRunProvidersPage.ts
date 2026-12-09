@@ -36,6 +36,7 @@ import {
 import { reportProviderChooserOnScreenOnce } from "../shell";
 import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import { cardClass } from "@imbue/workspace-ui/src/components/Card";
+import { listRowClass } from "@imbue/workspace-ui/src/components/page";
 import { ProviderChooserModal, openSignInTab } from "./ProviderChooserModal";
 import { providerMark } from "./providerMarks";
 import { FIRST_RUN_DIALOG } from "./providerSignInStyles";
@@ -76,10 +77,8 @@ const TILE_CLASS = cardClass({ interactive: true, extra: "first-run-tile flex it
 const TILE_MARK_CLASS = "first-run-tile-mark inline-flex size-6.5 shrink-0 items-center justify-center";
 const NAME_CLASS = "type-title";
 const LINE_CLASS = "type-caption text-content-subtle";
-/** The row that makes an account the default: a row's neutral fills, its focus ring inside. */
-const ACCOUNT_CHOICE_CLASS =
-  "first-run-account-choice cursor-pointer rounded-lg text-left transition-colors duration-base ease-out " +
-  "hover:bg-neutral-hover active:bg-neutral-pressed focus-ring-inside";
+/** The row that makes an account the default. */
+const ACCOUNT_CHOICE_CLASS = listRowClass({ extra: "first-run-account-choice text-left" });
 
 /** Pin ``accountId`` as the default. A failure is reloaded over, so the tag never sits on an account the chat app
  *  does not hold as the default. */

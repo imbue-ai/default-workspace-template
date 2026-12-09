@@ -9,6 +9,8 @@
 
 import { LINK_IN_TEXT_CLASS } from "@imbue/workspace-ui/src/components/page";
 import m from "mithril";
+import { tileClass } from "@imbue/workspace-ui/src/components/Card";
+import { FIELD_HELP_CLASS } from "@imbue/workspace-ui/src/components/Input";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
@@ -75,15 +77,13 @@ function designCell(design: AvatarDesign, attrs: AvatarChooserDialogAttrs): m.Vn
       "data-avatar-design": design.id,
       ...TILE_PART,
       "aria-pressed": isSelected ? "true" : "false",
-      class:
-        "flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-md border p-2 text-center type-caption " +
-        "hover:bg-neutral-hover active:bg-neutral-pressed " +
-        (isSelected
-          ? "border-border-selected bg-neutral-pressed text-content"
-          : "border-transparent text-content-subtle"),
+      class: tileClass({
+        selected: isSelected,
+        extra: `flex min-w-0 flex-col items-center gap-1 p-2 type-caption ${isSelected ? "text-content" : "text-content-subtle"}`,
+      }),
       onclick: () => attrs.onSelect(design.id),
     },
-    [designPicture(design), m("span", { class: "w-full truncate" }, design.label)],
+    [designPicture(design), m("span", { class: "w-full truncate text-center" }, design.label)],
   );
 }
 
@@ -118,7 +118,7 @@ function designOwnRow(attrs: AvatarChooserDialogAttrs): m.Children {
     ),
     m(
       "p",
-      { class: "type-caption mt-1 text-content-subtle" },
+      { class: FIELD_HELP_CLASS },
       "Puts a request to draw your avatar into your chat, for you to edit and send.",
     ),
   ]);

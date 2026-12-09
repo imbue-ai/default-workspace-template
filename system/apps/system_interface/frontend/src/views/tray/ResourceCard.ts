@@ -6,7 +6,7 @@
  */
 
 import m from "mithril";
-import { MENU_ROW_FOCUS, MENU_ROW_SLAB, type MenuRow } from "@imbue/workspace-ui/src/components/menu";
+import { menuRowClass, type MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import {
   alertOf,
   describeCapacity,
@@ -30,10 +30,8 @@ export interface ResourceCardAttrs {
 /** The card lists what runs out first, first. */
 const CARD_RESOURCES: readonly GaugeResource[] = ["disk", "memory", "cpu"];
 
-/** A resource's row: the menu's own row slab, grown to the two or three lines a resource takes. */
-const RESOURCE_ROW_CLASS =
-  `flex flex-col py-1.5 text-left text-content cursor-pointer hover:bg-neutral-hover active:bg-neutral-pressed ` +
-  `${MENU_ROW_SLAB} ${MENU_ROW_FOCUS}`;
+/** A resource's row: a menu row of the two or three lines a resource takes. */
+const RESOURCE_ROW_CLASS = menuRowClass({ multiline: true, extra: "text-content" });
 
 function resourceRow(attrs: ResourceCardAttrs, resource: GaugeResource): MenuRow {
   const { view, isStale } = attrs;
