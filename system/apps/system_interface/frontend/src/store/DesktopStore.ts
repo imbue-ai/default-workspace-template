@@ -2634,15 +2634,15 @@ export class DesktopStore {
     this.dispatch({ type: "desktops_updated", desktops });
   }
 
-  /** Add a launch path to the active desktop at the first free cell in reading order over the current grid, drawn
-   *  at once and taken off again if the shell refuses; nothing when it is already there (the shell would move the
-   *  shortcut and reset its mode). A refusal takes off only the shortcut drawn here: one a broadcast put there in
-   *  the meantime is the shell's and stays. */
+  /** Add a launch path to the active desktop at the cell it has on the other desktops, else at the first free cell
+   *  in reading order over the current grid, drawn at once and taken off again if the shell refuses; nothing when
+   *  it is already there (the shell would move the shortcut and reset its mode). A refusal takes off only the
+   *  shortcut drawn here: one a broadcast put there in the meantime is the shell's and stays. */
   async addShortcut(app: string, launch: string, mode: ShortcutMode): Promise<void> {
     const desktop = activeDesktop(this.state);
     if (desktop === null) return;
     if (findShortcut(desktop, app, launch) !== undefined) return;
-    const cell = cellForAddedShortcut(desktop, this.gridDimensions());
+    const cell = cellForAddedShortcut(desktop, this.state.desktops, app, launch, this.gridDimensions());
     const shortcut: DesktopShortcut = { target: { kind: "launch", app, launch }, mode, cell };
     this.takeDesktop({ ...desktop, shortcuts: [...desktop.shortcuts, shortcut] });
     try {

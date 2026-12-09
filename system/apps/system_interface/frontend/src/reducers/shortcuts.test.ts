@@ -114,7 +114,17 @@ describe("new desktops and added shortcuts", () => {
   });
 
   it("puts an added shortcut at the first free cell in reading order over the current grid", () => {
-    expect(cellForAddedShortcut(home, { columns: 3, rows: 3 })).toEqual({ column: 1, row: 0 });
-    expect(cellForAddedShortcut(home, { columns: 1, rows: 3 })).toEqual({ column: 0, row: 2 });
+    expect(cellForAddedShortcut(home, [home], "chat", "new", { columns: 3, rows: 3 })).toEqual({ column: 1, row: 0 });
+    expect(cellForAddedShortcut(home, [home], "chat", "new", { columns: 1, rows: 3 })).toEqual({ column: 0, row: 2 });
+  });
+
+  it("puts an added shortcut in the cell it has on another desktop", () => {
+    const work = desktopRecord("work", {
+      shortcuts: [{ target: { kind: "launch", app: "chat", launch: "new" }, mode: "focus", cell: { column: 4, row: 2 } }],
+    });
+    expect(cellForAddedShortcut(home, [home, work], "chat", "new", { columns: 3, rows: 3 })).toEqual({
+      column: 4,
+      row: 2,
+    });
   });
 });

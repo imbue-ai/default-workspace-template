@@ -19,6 +19,7 @@ from workspace_layout.primitives import WindowId
 from workspace_layout.primitives import WindowPath
 from workspace_layout.primitives import WindowTitle
 from workspace_layout.records import ClientRecord
+from workspace_layout.records import Desktop
 from workspace_layout.records import DesktopShortcut
 from workspace_layout.records import GridCell
 from workspace_layout.records import ShortcutTarget
@@ -98,26 +99,116 @@ def test_a_late_apps_default_shortcut_is_offered_once_on_every_desktop_and_a_rem
     store.ensure_default(lambda: seed_desktop_shortcuts(before_chat))
     store.create_desktop("Work", "#111111", 1, seed_desktop_shortcuts(before_chat), (), None, before_chat)
     rearranged = store.move_shortcut("work", AppName("files"), LaunchPathId("new"), GridCell(column=0, row=3))
-    assert store.reconcile_shortcuts_with(before_chat).is_written is False
+    assert store.reconcile_shortcuts_with(before_chat, lambda: None).is_written is False
 
-    offered = store.reconcile_shortcuts_with(with_chat)
+    offered = store.reconcile_shortcuts_with(with_chat, lambda: None)
 
     assert offered.is_written is True
-    home, work = offered.desktops
-    # Home was untouched, so it reads as if the chat had registered first; Work keeps its arrangement.
-    assert home.shortcuts == seed_desktop_shortcuts(with_chat)
-    assert work.shortcuts[:-1] == rearranged.shortcuts
-    assert (shortcut_apps_on(work)[-1], work.shortcuts[-1].cell) == ("chat", next_shortcut_cell(rearranged))
+    # The move on Work moved the shortcut on Home too, so both keep that arrangement and take the chat's shortcut in
+    # the same free cell.
+    for desktop in offered.desktops:
+        assert desktop.shortcuts[:-1] == rearranged.shortcuts
+        assert (shortcut_apps_on(desktop)[-1], desktop.shortcuts[-1].cell) == ("chat", next_shortcut_cell(rearranged))
     assert store.list_desktops() == list(offered.desktops)
     assert offered_targets_recorded(tmp_path) == default_target_pairs(with_chat)
     stamp = (tmp_path / "desktops.json").stat().st_mtime_ns
-    assert store.reconcile_shortcuts_with(with_chat).is_written is False
+    assert store.reconcile_shortcuts_with(with_chat, lambda: None).is_written is False
     assert (tmp_path / "desktops.json").stat().st_mtime_ns == stamp
 
     # A shortcut the user removes stays removed while its app stays registered.
     store.remove_shortcut("home", AppName("chat"), LaunchPathId("root"))
-    assert store.reconcile_shortcuts_with(with_chat).is_written is False
+    assert store.reconcile_shortcuts_with(with_chat, lambda: None).is_written is False
     assert "chat" not in shortcut_apps_on(store.list_desktops()[0])
+
+
+def _desktop_named(desktop_id: str, *shortcuts: DesktopShortcut) -> Desktop:
+    home = default_desktop(shortcuts)
+    return home.model_copy_update(
+        to_update(home.field_ref().id, DesktopId(desktop_id)), to_update(home.field_ref().name, desktop_id.title())
+    )
+
+
+def test_a_shortcut_moved_on_one_desktop_moves_on_every_desktop_holding_it(tmp_path: Path) -> None:
+    write_desktops_file(
+        tmp_path,
+        _desktop_named("home", shortcut_at("chat", "new", 0, 0), shortcut_at("files", "new", 1, 0)),
+        _desktop_named("work", shortcut_at("chat", "new", 0, 0), shortcut_at("notes", "open", 3, 0)),
+        _desktop_named("play", shortcut_at("files", "new", 1, 0)),
+    )
+    store = DesktopStore(state_directory=tmp_path)
+
+    moved = store.move_shortcut("home", AppName("chat"), LaunchPathId("new"), GridCell(column=3, row=0))
+
+    home, work, play = store.list_desktops()
+    assert moved == home
+    assert targets_and_cells(home) == [("chat", "new", 3, 0), ("files", "new", 1, 0)]
+    # Work's own shortcut in that cell steps to the nearest free one, where it stands on every desktop.
+    assert targets_and_cells(work) == [("chat", "new", 3, 0), ("notes", "open", 2, 0)]
+    assert targets_and_cells(play) == [("files", "new", 1, 0)]
+
+
+def test_a_shortcut_set_on_one_desktop_takes_its_cell_on_every_desktop_holding_it(tmp_path: Path) -> None:
+    write_desktops_file(
+        tmp_path,
+        _desktop_named("home", shortcut_at("chat", "new", 0, 0)),
+        _desktop_named("work", shortcut_at("chat", "new", 0, 0), shortcut_at("files", "new", 1, 0)),
+    )
+    store = DesktopStore(state_directory=tmp_path)
+    assert store.shared_shortcut_cell(ShortcutTarget(app=AppName("chat"), launch=LaunchPathId("new"))) == GridCell(
+        column=0, row=0
+    )
+    assert store.shared_shortcut_cell(ShortcutTarget(app=AppName("notes"), launch=LaunchPathId("open"))) is None
+
+    store.set_shortcut("home", shortcut_at("chat", "new", 1, 0))
+
+    home, work = store.list_desktops()
+    assert targets_and_cells(home) == [("chat", "new", 1, 0)]
+    assert targets_and_cells(work) == [("chat", "new", 1, 0), ("files", "new", 0, 0)]
+
+
+def test_a_created_desktop_takes_the_cells_its_shortcuts_have_on_the_others(tmp_path: Path) -> None:
+    write_desktops_file(
+        tmp_path, _desktop_named("home", shortcut_at("chat", "new", 4, 2), shortcut_at("files", "new", 0, 0))
+    )
+    store = DesktopStore(state_directory=tmp_path)
+
+    created = store.create_desktop(
+        "Work",
+        "#111111",
+        1,
+        (shortcut_at("files", "new", 0, 0), shortcut_at("chat", "new", 1, 0), shortcut_at("notes", "open", 4, 2)),
+        (),
+        None,
+        (),
+    )
+
+    assert targets_and_cells(created) == [("files", "new", 0, 0), ("chat", "new", 4, 2), ("notes", "open", 3, 2)]
+    assert store.list_desktops()[-1] == created
+
+
+def test_desktops_that_place_a_shortcut_apart_are_lined_up_with_the_most_recently_used_one(tmp_path: Path) -> None:
+    write_desktops_file(
+        tmp_path,
+        _desktop_named("home", shortcut_at("chat", "new", 0, 0), shortcut_at("files", "new", 1, 0)),
+        _desktop_named("work", shortcut_at("files", "new", 0, 0), shortcut_at("chat", "new", 5, 5)),
+    )
+    store = DesktopStore(state_directory=tmp_path)
+    leaders_read: list[str] = []
+
+    def most_recently_used() -> DesktopId:
+        leaders_read.append("work")
+        return DesktopId("work")
+
+    outcome = store.reconcile_shortcuts_with([], most_recently_used)
+
+    assert outcome.is_written is True
+    home, work = outcome.desktops
+    assert targets_and_cells(home) == [("chat", "new", 5, 5), ("files", "new", 0, 0)]
+    assert targets_and_cells(work) == [("files", "new", 0, 0), ("chat", "new", 5, 5)]
+    assert store.list_desktops() == [home, work]
+    # Lined up, the desktops agree, so the next reconcile neither writes nor asks which desktop was used last.
+    assert store.reconcile_shortcuts_with([], most_recently_used).is_written is False
+    assert leaders_read == ["work"]
 
 
 def test_a_workspaces_own_apps_are_added_once_to_every_desktop_and_a_removal_sticks(tmp_path: Path) -> None:
@@ -139,7 +230,7 @@ def test_a_workspaces_own_apps_are_added_once_to_every_desktop_and_a_removal_sti
     store.ensure_default(lambda: seed_desktop_shortcuts(with_chat))
     store.create_desktop("Work", "#111111", 1, seed_desktop_shortcuts(with_chat), (), None, with_chat)
 
-    offered = store.reconcile_shortcuts_with(with_own_apps)
+    offered = store.reconcile_shortcuts_with(with_own_apps, lambda: None)
 
     assert offered.is_written is True
     for desktop in offered.desktops:
@@ -147,7 +238,7 @@ def test_a_workspaces_own_apps_are_added_once_to_every_desktop_and_a_removal_sti
     assert offered_targets_recorded(tmp_path / "state") == default_target_pairs(with_own_apps)
 
     store.remove_shortcut("home", AppName("notes"), LaunchPathId("open"))
-    assert store.reconcile_shortcuts_with(with_own_apps).is_written is False
+    assert store.reconcile_shortcuts_with(with_own_apps, lambda: None).is_written is False
     assert "notes" not in shortcut_apps_on(store.list_desktops()[0])
 
 
@@ -191,7 +282,7 @@ def test_a_workspace_updated_off_the_browser_app_trades_its_browser_shortcut_for
     )
     store = DesktopStore(state_directory=state_directory)
 
-    reconciled = store.reconcile_shortcuts_with(rows)
+    reconciled = store.reconcile_shortcuts_with(rows, lambda: None)
 
     assert reconciled.is_written is True
     for desktop in reconciled.desktops:
@@ -205,7 +296,7 @@ def test_a_workspace_updated_off_the_browser_app_trades_its_browser_shortcut_for
     assert offered_targets_recorded(state_directory) == default_target_pairs(rows)
     assert read_desktops_file_in_its_released_shape(state_directory) == reconciled.desktops
     stamp = (state_directory / "desktops.json").stat().st_mtime_ns
-    assert store.reconcile_shortcuts_with(rows).is_written is False
+    assert store.reconcile_shortcuts_with(rows, lambda: None).is_written is False
     assert (state_directory / "desktops.json").stat().st_mtime_ns == stamp
 
 
@@ -224,15 +315,15 @@ def test_an_app_that_leaves_the_registry_loses_its_shortcuts_and_is_offered_them
     store.ensure_default(lambda: seed_desktop_shortcuts(with_chat))
     store.create_desktop("Work", "#111111", 1, seed_desktop_shortcuts(with_chat), (), None, with_chat)
 
-    dropped = store.reconcile_shortcuts_with(without_files)
+    dropped = store.reconcile_shortcuts_with(without_files, lambda: None)
 
     assert dropped.is_written is True
     for desktop in dropped.desktops:
         assert "files" not in shortcut_apps_on(desktop)
     assert ("files", "new") not in offered_targets_recorded(tmp_path / "state")
-    assert store.reconcile_shortcuts_with(without_files).is_written is False
+    assert store.reconcile_shortcuts_with(without_files, lambda: None).is_written is False
 
-    returned = store.reconcile_shortcuts_with(with_chat)
+    returned = store.reconcile_shortcuts_with(with_chat, lambda: None)
 
     assert returned.is_written is True
     for before, after in zip(dropped.desktops, returned.desktops, strict=True):
@@ -254,8 +345,8 @@ def test_an_app_that_returns_is_offered_only_the_shortcuts_it_lost_not_one_the_u
     store.ensure_default(lambda: seed_desktop_shortcuts(with_screen))
     store.remove_shortcut("home", AppName("screen"), LaunchPathId("browser"))
 
-    assert store.reconcile_shortcuts_with(without_screen).is_written is True
-    (returned,) = store.reconcile_shortcuts_with(with_screen).desktops
+    assert store.reconcile_shortcuts_with(without_screen, lambda: None).is_written is True
+    (returned,) = store.reconcile_shortcuts_with(with_screen, lambda: None).desktops
 
     assert [(app, launch) for app, launch, _, _ in targets_and_cells(returned)] == [
         ("chat", "root"),
@@ -269,10 +360,10 @@ def test_a_registry_with_no_rows_drops_no_shortcut(tmp_path: Path) -> None:
     _, with_chat = builtin_registry_rows(tmp_path / "registry")
     store = DesktopStore(state_directory=tmp_path / "state")
     seeded = store.ensure_default(lambda: seed_desktop_shortcuts(with_chat))
-    store.reconcile_shortcuts_with(with_chat)
+    store.reconcile_shortcuts_with(with_chat, lambda: None)
     recorded = offered_targets_recorded(tmp_path / "state")
 
-    outcome = store.reconcile_shortcuts_with([])
+    outcome = store.reconcile_shortcuts_with([], lambda: None)
 
     assert outcome.is_written is False
     assert store.list_desktops() == seeded
@@ -280,9 +371,9 @@ def test_a_registry_with_no_rows_drops_no_shortcut(tmp_path: Path) -> None:
     # With no record either, it writes none, so the next reconcile with rows counts the desktops' apps as offered.
     offered_path = tmp_path / "state" / DEFAULT_SHORTCUTS_OFFERED_FILENAME
     offered_path.unlink()
-    store.reconcile_shortcuts_with([])
+    store.reconcile_shortcuts_with([], lambda: None)
     assert not offered_path.exists()
-    assert store.reconcile_shortcuts_with(with_chat).is_written is False
+    assert store.reconcile_shortcuts_with(with_chat, lambda: None).is_written is False
     assert offered_targets_recorded(tmp_path / "state") == recorded
 
 
@@ -303,7 +394,7 @@ def test_a_desktops_file_with_no_usable_offered_record_counts_its_shortcuts_as_o
         (state_directory / DEFAULT_SHORTCUTS_OFFERED_FILENAME).write_text(offered_record_text)
     store = DesktopStore(state_directory=state_directory)
 
-    offered = store.reconcile_shortcuts_with(with_chat)
+    offered = store.reconcile_shortcuts_with(with_chat, lambda: None)
 
     assert offered.is_written is True
     assert shortcut_apps_on(offered.desktops[0]) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
@@ -358,9 +449,14 @@ def test_a_desktop_added_before_the_registry_is_read_leaves_the_offered_record_f
         assert not offered_path.exists()
     else:
         assert offered_path.read_text() == offered_record_text
-    home, _, alpha = store.reconcile_shortcuts_with(with_chat).desktops
+    home, work, alpha = store.reconcile_shortcuts_with(with_chat, lambda: None).desktops
     assert "chat" not in shortcut_apps_on(home)
-    assert alpha.shortcuts == seed_desktop_shortcuts(before_chat)
+    # Alpha holds what it was seeded with, each in the cell it already had on Work.
+    cell_on_work = {shortcut.target: shortcut.cell for shortcut in work.shortcuts}
+    assert [shortcut.target for shortcut in alpha.shortcuts] == [
+        shortcut.target for shortcut in seed_desktop_shortcuts(before_chat)
+    ]
+    assert all(shortcut.cell == cell_on_work[shortcut.target] for shortcut in alpha.shortcuts)
     assert offered_targets_recorded(tmp_path / "state") == default_target_pairs(with_chat)
 
 
@@ -390,14 +486,14 @@ def test_seeding_the_default_desktop_again_starts_the_offered_record_over(
     state_directory = tmp_path / "state"
     store = DesktopStore(state_directory=state_directory)
     store.ensure_default(lambda: seed_desktop_shortcuts(before_chat))
-    store.reconcile_shortcuts_with(with_chat)
+    store.reconcile_shortcuts_with(with_chat, lambda: None)
     assert offered_targets_recorded(state_directory) == default_target_pairs(with_chat)
     spoil_desktops_file(state_directory / "desktops.json")
 
     (home,) = store.ensure_default(lambda: seed_desktop_shortcuts(before_chat))
 
     assert offered_targets_recorded(state_directory) == default_target_pairs(before_chat)
-    offered = store.reconcile_shortcuts_with(with_chat)
+    offered = store.reconcile_shortcuts_with(with_chat, lambda: None)
     assert offered.is_written is True
     assert offered.desktops[0].shortcuts == seed_desktop_shortcuts(with_chat)
 
@@ -440,7 +536,7 @@ def test_with_no_desktop_nothing_is_offered_or_recorded(tmp_path: Path) -> None:
     _, with_chat = builtin_registry_rows(tmp_path / "registry")
     store = DesktopStore(state_directory=tmp_path / "state")
 
-    outcome = store.reconcile_shortcuts_with(with_chat)
+    outcome = store.reconcile_shortcuts_with(with_chat, lambda: None)
 
     assert outcome.is_written is False and outcome.desktops == ()
     assert not (tmp_path / "state").exists()

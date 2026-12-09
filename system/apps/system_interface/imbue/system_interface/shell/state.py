@@ -385,6 +385,10 @@ class ShellState(MutableModel):
         except ShellStateError as e:
             logger.opt(exception=e).error("Failed to reconcile the desktops with the changed app registry")
 
+    def _most_recently_used_desktop_id(self) -> DesktopId | None:
+        """The desktop the most recently seen client is on; None when no client is on one."""
+        return next((record.active_desktop for record in self.clients.list_clients() if record.active_desktop), None)
+
     def _registry_rows(self) -> list[RegistryRow]:
         return [entry.row for entry in self.inventory.entries()]
 
@@ -393,7 +397,7 @@ class ShellState(MutableModel):
         offered (desktop plan section 3.2), and one pinned window per pinned app (pinned-taskbar-entries plan section
         3.2). A reconcile that wrote is announced once, after it, so nothing here recurses into itself. Callers hold
         the state lock and read ``rows`` under it."""
-        shortcuts_outcome = self.desktops.reconcile_shortcuts_with(rows)
+        shortcuts_outcome = self.desktops.reconcile_shortcuts_with(rows, self._most_recently_used_desktop_id)
         pinned_outcome = self.desktops.ensure_pinned_windows(pinned_apps(rows), datetime.now(timezone.utc))
         if shortcuts_outcome.is_written or pinned_outcome.is_written:
             self.broadcaster.broadcast_desktops_updated(self.desktop_views(pinned_outcome.desktops))
