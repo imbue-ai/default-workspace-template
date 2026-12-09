@@ -39,8 +39,8 @@ class TourProgress(FrozenModel):
     """What the tour has done in this workspace."""
 
     is_seen: bool = Field(
-        description="Whether the tour has started in this workspace, by itself or from the launcher, or is not "
-        "offered here (a workspace that existed before the tour)"
+        description="Whether the tour has started in this workspace, however it was started, or is not offered "
+        "here (a workspace that existed before the tour)"
     )
     resume_index: int | None = Field(
         default=None,
