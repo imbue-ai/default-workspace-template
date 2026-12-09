@@ -504,47 +504,19 @@ def test_data_rsync_exclude_args_anchor_every_per_workspace_secret_at_the_data_r
     assert "--exclude=/.secrets/restic.env" in current
     # The credentials of a setup the source had not finished, and every copy it kept aside.
     assert "--exclude=/.secrets/restic.env.*" in current
-    assert "--exclude=/.state/backup_setup/" in current
-    # What the source's boot recorded of its own initial data, which this workspace's boot would read as its own.
-    assert "--exclude=/.state/initial_data/" in current
     assert "--exclude=/.secrets/share.env" in current
     assert "--exclude=/.secrets/share_tls/" in current
     assert "--exclude=/.secrets/agent_access/" in current
-    # What the source recorded of its own update runs, which this workspace's dispatcher would read as its own.
-    update_records = [
-        "run.json",
-        "schedule.json",
-        "schedule-origin.json",
-        "last-dispatch.json",
-        "last-start.json",
-        "installed-version.json",
-        "release-tags-fetch.json",
-        "client-ceiling.json",
-        "watchdog.json",
-        "dispatch-attempt.json",
-    ]
-    for name in update_records:
-        assert f"--exclude=/.state/update-apply/{name}" in current
-    assert (
-        len(current)
-        == len(migrate_workspace.DATA_SECRETS_EXCLUDED_FROM_COPY)
-        + 2
-        + len(update_records)
-        + 7
-    )
-    # The update settings and the version the owner skipped are the workspace's own, and come over.
-    assert not any("settings.json" in flag for flag in current)
-    assert not any("skipped-target.json" in flag for flag in current)
     # The sign-in file the migration is supposed to carry is not excluded.
     assert not any("anthropic.env" in flag for flag in current)
     # A pre-declutter source keeps its secrets under runtime/secrets/.
-    assert (
-        "--exclude=/secrets/share_grants.toml"
-        in migrate_workspace.data_rsync_exclude_args("pre-declutter")
-    )
+    pre_declutter = migrate_workspace.data_rsync_exclude_args("pre-declutter")
+    assert "--exclude=/secrets/share_grants.toml" in pre_declutter
+    # A pre-declutter source has no .state/ to filter.
+    assert not any(".state" in flag for flag in pre_declutter)
 
 
-def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlog(
+def test_the_data_copy_leaves_the_sources_machine_and_run_state_behind_and_brings_its_choices_and_backlog(
     tmp_path: Path,
 ) -> None:
     """Run through rsync itself, as the worker runs it: the flags must say what the copy does."""
@@ -556,8 +528,23 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".tasks/fetch-process-show/flights/sample.json",
         ".apps/work-list/links.json",
         ".secrets/anthropic.env",
+        ".state/update-apply/settings.json",
+        ".state/update-apply/skipped-target.json",
+        ".state/user_timezone",
+        ".state/routines/work-dashboard-refresh/state.json",
+        ".state/routines/work-dashboard-refresh/runs/1.json",
+        ".state/caretaker/permissions.md",
     ]
     left_behind = [
+        ".state/update-apply/run.json",
+        ".state/update-apply/schedule.json",
+        ".state/apps.toml",
+        ".state/share_gateway/identity.json",
+        ".state/initial_data/state.json",
+        ".state/backup_setup/state.json",
+        ".state/system_interface/clients.json",
+        # Neither carried nor known: left behind for the worker to read and decide on.
+        ".state/paseo-relay/snapshot.json",
         ".tickets/wor-step-kr6n.md",
         ".tickets/cod-step-jivt.md",
         ".tasks/update-self/task.md",
@@ -592,6 +579,34 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         if path.is_file()
     )
     assert arrived == sorted(kept)
+
+
+def test_the_sources_state_entries_are_sorted_into_brought_left_and_to_decide() -> None:
+    """Every top-level entry of the source's .state/ lands in one of three lists, so a kind of state no one
+    has classified yet reaches the worker as a decision rather than being copied or lost unnoticed."""
+    entries = migrate_workspace.classify_state_entries(
+        [
+            "apps.toml",
+            ".apps.lock",
+            "update-apply",
+            "routines",
+            "user_timezone",
+            "share_gateway",
+            "paseo-relay",
+            "fast_mode_decision.json",
+        ]
+    )
+
+    assert entries == migrate_workspace.StateEntries(
+        carried=(
+            "update-apply/settings.json",
+            "update-apply/skipped-target.json",
+            "user_timezone",
+            "routines/",
+        ),
+        left_behind=(".apps.lock", "apps.toml", "share_gateway", "update-apply"),
+        unclassified=("fast_mode_decision.json", "paseo-relay"),
+    )
 
 
 def test_parse_agent_record_reads_a_deleted_agent_from_its_preservation_manifest() -> (

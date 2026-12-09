@@ -44,6 +44,12 @@ so all of these take the ``--ssh-*`` options):
     blocks) and its scheduled-job entries, with each job command path-rewritten
     for this workspace.
 
+``state-entries``
+    Sort the top-level entries of the source's ``data/.state/``: the owner's
+    choices the data copy brings over, the old machine's own state it leaves
+    behind, and any other entry, which the copy leaves behind too and the
+    worker reads and decides on.
+
 ``audit-scan``
     Grep named source files for latchkey call sites, AI-integration call sites,
     hard-coded legacy paths, and references to retired skills.
@@ -59,9 +65,10 @@ Local (no SSH):
     substitution it made.
 
 ``data-excludes``
-    Print the rsync ``--exclude`` flags that keep the source's per-workspace
-    secrets (its backup, tunnel and published-share identity) and the records
-    of its own backup setup and update runs out of the data copy.
+    Print the rsync filter flags that keep the source's per-workspace secrets
+    (its backup, tunnel and published-share identity), its ``data/.state/``
+    (apart from the owner's choices) and its agents' run state out of the data
+    copy.
 
 ``recreate-agents``
     Recreate each enumerated agent here via ``mngr create --type <harness>
@@ -521,37 +528,125 @@ DATA_SECRETS_EXCLUDED_FROM_COPY = (
 # ``runtime/`` on a pre-declutter source).
 _SECRETS_DIR_BY_LAYOUT = {LAYOUT_CURRENT: ".secrets", LAYOUT_PRE_DECLUTTER: "secrets"}
 
-# What the source keeps about its own machine that this workspace would read as
-# its own, relative to the source's data root: what its backup setup records of
-# the repository it was asked for, what its boot records of the initial data it
-# was created with, and what its update dispatcher and update
-# routes record of its own runs (the run and its verdict, the armed schedule,
-# the last dispatch and start, the version its checkout was read at, when it
-# last fetched its template's release tags, the last version a client named).
-# This workspace's dispatcher arms its own updates from those files, so a
-# copied one would hold an update back, arm one to the version already here,
-# or start one in this workspace's window. Its boot
-# applies each part of its own initial data once by the record it keeps, so the
-# source's record would have it apply a document it kept all over again, or
-# read as failed for a part the source failed. The update
-# settings and the version the owner skipped are the workspace's own and come
-# over. A pre-declutter source has none of this.
-_MACHINE_STATE_EXCLUDED_BY_LAYOUT = {
-    LAYOUT_CURRENT: (
-        ".state/backup_setup/",
-        ".state/initial_data/",
-        ".state/update-apply/run.json",
-        ".state/update-apply/schedule.json",
-        ".state/update-apply/schedule-origin.json",
-        ".state/update-apply/last-dispatch.json",
-        ".state/update-apply/last-start.json",
-        ".state/update-apply/installed-version.json",
-        ".state/update-apply/release-tags-fetch.json",
-        ".state/update-apply/client-ceiling.json",
-        ".state/update-apply/watchdog.json",
-        ".state/update-apply/dispatch-attempt.json",
+# What the source keeps under its data root's ``.state/`` is, by the workspace's rule, what a program keeps
+# about its own machine and can rebuild (docs/system/blueprint/workspace-app-model/contracts.md section 17):
+# copied here, this workspace would read it as its own -- the old app registry and share identity, the old
+# screen's and terminal's records, the old client layouts, the old update runs, which would hold an update
+# back or start one here. So the copy leaves ``.state/`` behind, apart from the few entries that record a
+# choice the owner made, and sorts every top-level entry it finds into one of three: brought over, left
+# behind, or neither, which the worker reads and decides on (``state-entries``). A pre-declutter source has
+# no ``.state/``.
+_STATE_DIR = ".state"
+
+# What comes over, relative to ``.state/``: the update settings and the version the owner skipped, the
+# workspace's timezone and whether the owner chose it, each routine's on/off switch with its run history,
+# and what the owner allowed the caretaker to do, with its logs.
+STATE_CARRIED = (
+    "update-apply/settings.json",
+    "update-apply/skipped-target.json",
+    "user_timezone",
+    "user_timezone_source",
+    "routines/",
+    "caretaker/",
+)
+
+# The top-level entries of ``.state/`` known to be the old machine's own, left behind.
+STATE_LEFT_BEHIND = frozenset(
+    {
+        "README.md",
+        "apps.toml",
+        "backup_setup",
+        "browser-fleet.json",
+        "chat",
+        "cron.d",
+        "disk_ballast",
+        "getting-started",
+        "initial_chat_created",
+        "initial_data",
+        "isolated-instances",
+        "jobs",
+        "last-restic-prune",
+        "last-slow-backup-notice",
+        "onboarding_activity",
+        "oom_priority",
+        "owner_exec_inner.toml",
+        "presence",
+        "profile",
+        "screen",
+        "share",
+        "share_domain",
+        "share_gateway",
+        "system-monitor",
+        "system_interface",
+        "terminal",
+        "update-apply",
+        "update-self",
+        "welcome",
+        "workspace_main_branch_initialized",
+    }
+)
+
+_LAYOUTS_WITH_STATE = frozenset({LAYOUT_CURRENT})
+
+
+class StateEntries(NamedTuple):
+    """The source's ``.state/`` entries, sorted: what comes over, what stays, and what the worker decides."""
+
+    carried: tuple[str, ...]
+    left_behind: tuple[str, ...]
+    unclassified: tuple[str, ...]
+
+
+def _top_level(path: str) -> str:
+    return path.split("/", 1)[0]
+
+
+def classify_state_entries(names: Sequence[str]) -> StateEntries:
+    """Sort the top-level entries of the source's ``.state/``.
+
+    A lock file is the old machine's. An entry only some of whose contents come over (``update-apply``) is
+    both: the carried paths under it are listed as carried, and the entry as left behind.
+    """
+    present = {name.rstrip("/") for name in names if name.strip()}
+    carried = tuple(path for path in STATE_CARRIED if _top_level(path) in present)
+    carried_tops = {_top_level(path) for path in carried}
+    left_behind = tuple(
+        sorted(
+            name
+            for name in present
+            if name in STATE_LEFT_BEHIND or name.endswith(".lock")
+        )
     )
-}
+    unclassified = tuple(
+        sorted(name for name in present - set(left_behind) - carried_tops)
+    )
+    return StateEntries(
+        carried=carried, left_behind=left_behind, unclassified=unclassified
+    )
+
+
+def state_rsync_filter_args() -> list[str]:
+    """The rsync filter flags that bring ``STATE_CARRIED`` over and leave the rest of ``.state/`` behind.
+
+    rsync takes the first filter a path matches, so each carried path and the folders leading to it are
+    included first, then the rest of each such folder and of ``.state/`` itself is excluded. ``*`` matches
+    within one folder, so a carried folder's contents are never excluded.
+    """
+    includes: list[str] = []
+    partial_parents: list[str] = []
+    for path in STATE_CARRIED:
+        parts = path.rstrip("/").split("/")
+        for depth in range(1, len(parts)):
+            parent = "/".join(parts[:depth])
+            if f"--include=/{_STATE_DIR}/{parent}/" not in includes:
+                includes.append(f"--include=/{_STATE_DIR}/{parent}/")
+                partial_parents.append(parent)
+        includes.append(f"--include=/{_STATE_DIR}/{path}")
+    return [
+        *includes,
+        *(f"--exclude=/{_STATE_DIR}/{parent}/*" for parent in partial_parents),
+        f"--exclude=/{_STATE_DIR}/*",
+    ]
 
 
 # What the source's agents kept of their own runs, relative to its data root: the scratch of
@@ -577,9 +672,9 @@ _RUN_STATE_EXCLUDED_BY_LAYOUT = {
 
 
 def data_rsync_exclude_args(layout: str) -> list[str]:
-    """The ``--exclude`` flags an rsync of the source's data root takes: one per excluded secret, one
-    per piece of the source's own machine state (its backup setup's, its initial data's, and its
-    update runs'), and one per piece of its agents' run state.
+    """The filter flags an rsync of the source's data root takes: an ``--exclude`` per excluded secret, the
+    filters that bring over only the owner's choices from its machine state (``state_rsync_filter_args``),
+    and an ``--exclude`` per piece of its agents' run state.
 
     Anchored at the data root (the leading ``/``), so a user file that happens
     to share a name elsewhere in the tree still comes over.
@@ -590,10 +685,7 @@ def data_rsync_exclude_args(layout: str) -> list[str]:
             f"--exclude=/{secrets_dir}/{name}"
             for name in DATA_SECRETS_EXCLUDED_FROM_COPY
         ),
-        *(
-            f"--exclude=/{path}"
-            for path in _MACHINE_STATE_EXCLUDED_BY_LAYOUT.get(layout, ())
-        ),
+        *(state_rsync_filter_args() if layout in _LAYOUTS_WITH_STATE else ()),
         *(
             f"--exclude=/{path}"
             for path in _RUN_STATE_EXCLUDED_BY_LAYOUT.get(layout, ())
@@ -1923,6 +2015,33 @@ def _cmd_rewrite_refs(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_state_entries(args: argparse.Namespace) -> int:
+    if _cached(args, "state-entries.json"):
+        return 0
+    target = _ssh_target(args)
+    listing = run_remote(
+        target,
+        f"ls -1A {_shell_quote(args.repo_root + '/data/' + _STATE_DIR)} 2>/dev/null",
+    )
+    entries = classify_state_entries(listing.splitlines())
+    return _emit(
+        args,
+        "state-entries.json",
+        {
+            "carried": list(entries.carried),
+            "left_behind": list(entries.left_behind),
+            "unclassified": list(entries.unclassified),
+            "caveat": (
+                "The data copy brings the carried paths and leaves every other entry of .state/ "
+                "behind, unclassified ones included. Read each unclassified entry on the source: "
+                "copy it here only when it records something the owner chose or made rather than "
+                "what a program keeps about that machine, and name each one and what you did with "
+                "it in your report."
+            ),
+        },
+    )
+
+
 def _cmd_data_excludes(args: argparse.Namespace) -> int:
     print(" ".join(data_rsync_exclude_args(args.layout)))
     return 0
@@ -2177,7 +2296,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     excludes_parser = sub.add_parser(
         "data-excludes",
-        help="Print the rsync --exclude flags that keep the source's per-workspace secrets and the records of its own backup setup and update runs out of the data copy.",
+        help="Print the rsync filter flags that keep the source's per-workspace secrets, its machine state (apart from the owner's choices) and its agents' run state out of the data copy.",
         parents=[common],
     )
     excludes_parser.add_argument(
@@ -2220,6 +2339,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--repo-root", required=True, help="The source's repo checkout."
     )
     jobs_parser.set_defaults(func=_cmd_list_jobs)
+
+    state_parser = sub.add_parser(
+        "state-entries",
+        help="Sort the source's data/.state/ entries into brought over, left behind, and ones to decide on.",
+        parents=[common],
+    )
+    _add_ssh_options(state_parser, required=True)
+    state_parser.add_argument(
+        "--repo-root", required=True, help="The source's repo checkout."
+    )
+    state_parser.set_defaults(func=_cmd_state_entries)
 
     audit_parser = sub.add_parser(
         "audit-scan",

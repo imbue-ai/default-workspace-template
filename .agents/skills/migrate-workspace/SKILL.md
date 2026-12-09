@@ -398,10 +398,7 @@ by default. What is excluded is per-workspace identity rather than user content:
 `restic.env` (a backup repository keyed by *that* workspace's own random
 password), with the copies of it the old workspace kept aside
 (`restic.env.<timestamp>`), the credentials of a backup setup it had not finished
-(`restic.env.pending`) and the record of that setup (`data/.state/backup_setup/`),
-the record of the initial data the old workspace was created with
-(`data/.state/initial_data/`, by which this workspace's boot knows which parts of
-its own it has applied),
+(`restic.env.pending`),
 `cloudflare_tunnel.env` (a tunnel minted per `agent_id`), and the old
 workspace's published share -- `share.env`, `share_auth_label`,
 `share_gateway_signing_key`, `share_grants.toml` and its lock,
@@ -410,14 +407,29 @@ workspace's published share -- `share.env`, `share_auth_label`,
 the old one's resources; copying the share files would have this workspace
 present the old one's hostname and certificate, with two machines claiming one
 share. This workspace's own share, and who may enter it, is set up from the
-desktop's Share panel. Also left behind is what the old workspace recorded of its
-own update runs under `data/.state/update-apply/` (`run.json`, `schedule.json`,
-`schedule-origin.json`, `last-dispatch.json`, `last-start.json`,
-`installed-version.json`, `release-tags-fetch.json`, `client-ceiling.json`,
-`watchdog.json`, `dispatch-attempt.json`): this workspace arms its own updates
-from those files, so a copied one would hold an update back, or start one here
-that the old workspace had scheduled. The update settings (`settings.json`) and
-the version the owner skipped (`skipped-target.json`) do come over. Also left
+desktop's Share panel.
+
+Also left behind is `data/.state/`, what the old workspace's programs kept
+about that machine: its app registry, its share gateway, its screen, terminal
+and client layouts, its update runs and backup setup. Copied here, each would
+read as this workspace's own (an old update run holds an update back, an old
+registry points apps at old ports). Only the entries that record a choice the
+owner made come over: the update settings and the version they skipped, the
+timezone, the routines' on/off switches and history, and what they allowed the
+caretaker. Before the copy, sort the old workspace's entries:
+
+```bash
+uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py \
+    state-entries --ssh-host <host> --ssh-port <port> --ssh-user <user> --repo-root <repo_root>
+```
+
+`carried` comes over with the copy and `left_behind` stays. The copy leaves
+each `unclassified` entry behind too: read it on the old workspace, copy it
+over by hand only when it holds something the owner chose or made rather than
+what a program keeps about that machine, and name each one in your report with
+what you did and why.
+
+Also left
 behind is what the old workspace's agents kept of their own runs: the scratch
 of the update and migration flows (`data/.tasks/update-self/`,
 `data/.tasks/migrate-workspace/`), whose single-flight checks would take it for
