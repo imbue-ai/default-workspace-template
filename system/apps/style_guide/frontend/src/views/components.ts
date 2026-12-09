@@ -606,13 +606,14 @@ function pickersSection(demos: ComponentDemos): CatalogSection {
         ]),
       ),
       demoRow(
-        "Segmented, stretched",
+        "Segmented, stretched at touch size (phone layouts only)",
         m("div", { id: "demo-segments-stretch", class: "w-full max-w-[360px]" }, [
           m(SegmentedControl<Effort>, {
             label: "Effort",
             value: demos.effort,
             onSelect: (value) => (demos.effort = value),
             stretch: true,
+            size: "lg",
             segments: [
               { value: "low", label: "Low" },
               { value: "medium", label: "Medium" },

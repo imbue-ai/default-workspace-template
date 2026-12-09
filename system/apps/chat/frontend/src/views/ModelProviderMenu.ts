@@ -438,6 +438,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       m(SegmentedControl<string>, {
         label: "Reasoning effort",
         stretch: true,
+        size: "lg",
         value: opts.current ?? "",
         segments: shown.map((effort) => ({
           value: effort.level,

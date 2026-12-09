@@ -85,6 +85,13 @@ describe("SegmentedControl options", () => {
     }
   });
 
+  it("has 24px segments by default and 36px ones at lg", () => {
+    expect(segmentsOf(renderWith({}))[0].classList.contains("h-6")).toBe(true);
+    const large = segmentsOf(renderWith({ size: "lg" }))[0];
+    expect(large.classList.contains("h-control-md")).toBe(true);
+    expect(large.classList.contains("h-6")).toBe(false);
+  });
+
   it("takes classes for the well and for every segment", () => {
     const root = renderWith({ extra: "ml-auto", segmentExtra: "w-10" });
     expect(root.querySelector('[role="radiogroup"]')?.classList.contains("ml-auto")).toBe(true);
