@@ -2,20 +2,24 @@
  * The wallpaper chooser (the multiplayer spec, section 8.2): what the desktop settings dialog became once a
  * desktop's name moved to the overview and its colour and glyph went away. Opened from "Change wallpaper..." on the
  * backdrop's context menu, it offers the bundled wallpapers and the files in the workspace's wallpapers directory,
- * and the theme's default.
+ * and the theme's default. A wallpaper picked here is shown on the desktop behind the dialog at once, for this
+ * viewer alone; Save keeps it and Cancel puts the desktop's own back.
  */
 
 import m from "mithril";
 import { tileClass } from "@imbue/workspace-ui/src/components/Card";
 import { FIELD_ERROR_CLASS } from "@imbue/workspace-ui/src/components/Input";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
-import { MODAL_LABEL_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
+import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
+import { Modal } from "@imbue/workspace-ui/src/components/Modal";
 import type { Desktop, Wallpaper, WallpaperListing } from "../model/records";
 
 export interface WallpaperChooserDialogAttrs {
   readonly desktop: Desktop;
   /** The wallpapers on offer, bundled first; null while they load. */
   readonly wallpapers: readonly WallpaperListing[] | null;
+  /** A wallpaper was picked: show it on the desktop until the dialog saves or closes. */
+  readonly onPreview: (wallpaper: Wallpaper | null) => void;
   readonly onSave: (wallpaper: Wallpaper | null) => Promise<void>;
   readonly onCancel: () => void;
 }
@@ -62,45 +66,50 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
   }
 
   function wallpaperChoice(
+    attrs: WallpaperChooserDialogAttrs,
     label: string,
     value: Wallpaper | null,
     url: string | null,
     selected: Wallpaper | null,
   ): m.Vnode {
     const isSelected = isSameWallpaper(value, selected);
-    return m(
-      "button",
-      {
-        type: "button",
-        "data-wallpaper": value === null ? "default" : `${value.kind}:${value.name}`,
-        class: tileClass({
-          selected: isSelected,
-          extra: "flex h-14 w-20 shrink-0 flex-col items-center justify-end overflow-hidden bg-cover bg-center",
-        }),
-        // The default tile shows the default itself: the theme's wallpaper on its backdrop.
-        style:
-          url === null
-            ? "background-color: var(--desk-backdrop); background-image: var(--desk-default-wallpaper)"
-            : `background-image: url("${url}")`,
-        "aria-pressed": isSelected ? "true" : "false",
-        onclick() {
-          wallpaper = value;
-        },
+    return m("button", {
+      type: "button",
+      "data-wallpaper": value === null ? "default" : `${value.kind}:${value.name}`,
+      class: tileClass({
+        selected: isSelected,
+        extra: "aspect-4/3 w-24 shrink-0 overflow-hidden bg-cover bg-center",
+      }),
+      // The tile is the image alone; its name is said to a screen reader and shown on hover.
+      "aria-label": label,
+      ...hoverTooltipAttrs(label, "above"),
+      // The default tile shows the default itself: the theme's wallpaper on its backdrop.
+      style:
+        url === null
+          ? "background-color: var(--desk-backdrop); background-image: var(--desk-default-wallpaper)"
+          : `background-image: url("${url}")`,
+      "aria-pressed": isSelected ? "true" : "false",
+      onclick() {
+        wallpaper = value;
+        attrs.onPreview(value);
       },
-      m("span", { class: "w-full truncate bg-surface-raised px-1 text-center type-caption text-content" }, label),
-    );
+    });
   }
 
   function wallpaperPicker(attrs: WallpaperChooserDialogAttrs): m.Children {
     if (attrs.wallpapers === null)
       return m("p", { class: "type-caption text-content-subtlest" }, "Loading wallpapers…");
     const selected = resolvedWallpaper(attrs.wallpapers);
-    return m("div", { class: "flex flex-wrap gap-2" }, [
-      wallpaperChoice("Default", null, null, selected),
-      attrs.wallpapers.map((listing) =>
-        wallpaperChoice(listing.name, { kind: listing.kind, name: listing.name }, listing.url, selected),
-      ),
-    ]);
+    return m(
+      "div",
+      { class: "flex flex-wrap gap-2", role: "group", "aria-label": `Wallpaper of ${attrs.desktop.name}` },
+      [
+        wallpaperChoice(attrs, "Default", null, null, selected),
+        attrs.wallpapers.map((listing) =>
+          wallpaperChoice(attrs, listing.name, { kind: listing.kind, name: listing.name }, listing.url, selected),
+        ),
+      ],
+    );
   }
 
   return {
@@ -131,7 +140,6 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
           ],
         },
         [
-          m("label", { class: MODAL_LABEL_CLASS }, `Wallpaper of ${attrs.desktop.name}`),
           m("div", { class: "mb-3" }, wallpaperPicker(attrs)),
           error ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, error) : null,
         ],

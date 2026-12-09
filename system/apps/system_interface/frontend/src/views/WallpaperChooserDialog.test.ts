@@ -17,6 +17,7 @@ function render(overrides: Partial<WallpaperChooserDialogAttrs> = {}): Wallpaper
     desktop: desktopRecord("home", { name: "Home" }),
     wallpapers: [HARBOUR, DAWN],
     onSave: vi.fn(async () => undefined),
+    onPreview: vi.fn(),
     onCancel: vi.fn(),
     ...overrides,
   };
@@ -47,7 +48,7 @@ async function settled(): Promise<void> {
 describe("WallpaperChooserDialog", () => {
   it("names the desktop, offers the default and every wallpaper, and saves the picked one", async () => {
     const attrs = render();
-    expect(card().textContent).toContain("Wallpaper of Home");
+    expect(card().querySelector('[role="group"]')?.getAttribute("aria-label")).toBe("Wallpaper of Home");
     expect(
       [...card().querySelectorAll("[data-wallpaper]")].map((swatch) => swatch.getAttribute("data-wallpaper")),
     ).toEqual(["default", "bundled:harbour", "bundled:dawn"]);
@@ -55,6 +56,11 @@ describe("WallpaperChooserDialog", () => {
     (card().querySelector('[data-wallpaper="bundled:dawn"]') as HTMLButtonElement).click();
     m.redraw.sync();
     expect(pressed()).toEqual(["bundled:dawn"]);
+    expect(attrs.onPreview).toHaveBeenLastCalledWith({ kind: "bundled", name: "dawn" });
+    (card().querySelector('[data-wallpaper="default"]') as HTMLButtonElement).click();
+    expect(attrs.onPreview).toHaveBeenLastCalledWith(null);
+    (card().querySelector('[data-wallpaper="bundled:dawn"]') as HTMLButtonElement).click();
+    m.redraw.sync();
     save();
     await settled();
     expect(attrs.onSave).toHaveBeenCalledWith({ kind: "bundled", name: "dawn" });

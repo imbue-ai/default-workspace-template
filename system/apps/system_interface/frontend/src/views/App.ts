@@ -43,6 +43,7 @@ import type {
   Desktop,
   DesktopShortcut,
   ShortcutMode,
+  Wallpaper,
   WallpaperListing,
 } from "../model/records";
 import { shortcutKey } from "../model/records";
@@ -231,6 +232,8 @@ export function App(): m.Component<AppAttrs> {
   let openMenu: OpenMenu | null = null;
   /** The desktop whose wallpaper chooser is up. */
   let wallpaperDialogDesktopId: string | null = null;
+  /** The wallpaper picked in the chooser and not yet saved, shown on that desktop for this viewer alone. */
+  let wallpaperPreview: { readonly desktopId: string; readonly wallpaper: Wallpaper | null } | null = null;
   /** The desktop whose theme chooser is up. */
   let themeDialogDesktopId: string | null = null;
   /** Whether the keyboard shortcuts dialog is up. */
@@ -972,6 +975,7 @@ export function App(): m.Component<AppAttrs> {
   function openWallpaperChooser(desktopId: string | null): void {
     if (desktopId === null) return;
     wallpaperDialogDesktopId = desktopId;
+    wallpaperPreview = null;
     // Read on every open: a file dropped into the wallpapers directory shows up, and a read that failed
     // last time is tried again; the last list stays on screen meanwhile.
     void fetchWallpapers()
@@ -1189,9 +1193,14 @@ export function App(): m.Component<AppAttrs> {
       onSave: async (wallpaper) => {
         if (!isSameWallpaper(wallpaper, desktop.wallpaper)) await current.setDesktopWallpaper(desktop.id, wallpaper);
         wallpaperDialogDesktopId = null;
+        wallpaperPreview = null;
+      },
+      onPreview: (wallpaper) => {
+        wallpaperPreview = { desktopId: desktop.id, wallpaper };
       },
       onCancel: () => {
         wallpaperDialogDesktopId = null;
+        wallpaperPreview = null;
       },
     });
   }
@@ -1538,8 +1547,12 @@ export function App(): m.Component<AppAttrs> {
       overviewTiling = desktop !== null && current.isOverviewOpen() ? overviewTilingOf(current) : null;
       // The wallpaper is the backdrop area's, the desktop above the taskbar, so the default's wordmark sits on the
       // desktop's bottom edge rather than under the bar; the layout behind the bar wears the backdrop colour.
+      const shownWallpaper =
+        desktop !== null && wallpaperPreview?.desktopId === desktop.id
+          ? wallpaperPreview.wallpaper
+          : (desktop?.wallpaper ?? null);
       const wallpaperStyle =
-        desktop?.wallpaper == null ? {} : { backgroundImage: wallpaperBackgroundImage(desktop.wallpaper) };
+        shownWallpaper === null ? {} : { backgroundImage: wallpaperBackgroundImage(shownWallpaper) };
       return m(
         "div",
         {
