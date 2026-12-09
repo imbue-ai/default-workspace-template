@@ -549,6 +549,38 @@
         "title": "ChatMessageRequest",
         "type": "object"
       },
+      "CloudConnectionsRequest": {
+        "additionalProperties": false,
+        "description": "Whether the workspace's agents are to load their provider accounts' cloud connections.",
+        "properties": {
+          "is_enabled": {
+            "description": "True to turn the workspace's cloud connections on; False to turn them off, after which no permission request offers them",
+            "title": "Is Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "is_enabled"
+        ],
+        "title": "CloudConnectionsRequest",
+        "type": "object"
+      },
+      "CloudConnectionsResponse": {
+        "additionalProperties": false,
+        "description": "The workspace's cloud connections setting, as it stands.",
+        "properties": {
+          "is_enabled": {
+            "description": "Whether agents load their provider account's cloud connections as they start",
+            "title": "Is Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "is_enabled"
+        ],
+        "title": "CloudConnectionsResponse",
+        "type": "object"
+      },
       "ErrorResponse": {
         "additionalProperties": false,
         "description": "What every route answers on a refusal or a failure: one line saying what went wrong.",
@@ -2268,7 +2300,7 @@
     }
   },
   "info": {
-    "description": "The state a workspace owns, read and changed over HTTP by a client outside it: its sharing grants, its profile snapshot and timezone, its backup configuration, its updates, its suggestion switches, its apps and its wallpaper.",
+    "description": "The state a workspace owns, read and changed over HTTP by a client outside it: its sharing grants, its profile snapshot and timezone, its backup configuration, its updates, its suggestion switches, whether its agents load their accounts' cloud connections, its apps and its wallpaper.",
     "title": "Workspace routes",
     "version": "1"
   },
@@ -3185,6 +3217,194 @@
         },
         "summary": "Send a message to one of the workspace's chats, as the workspace's owner, and answer what the chat app answered.",
         "x-workspace-operation": "chats.message.send"
+      }
+    },
+    "/api/workspace/cloud-connections": {
+      "get": {
+        "description": "Whether the workspace's agents load their provider accounts' cloud connections: the third-party services\nconnected on the provider's own side, which reach a service without the permissions granted in the workspace.\n\nFor the owner alone: anyone else is refused with 403 OWNER_ONLY. The setting is held\nby one of the workspace's apps, and the read is passed to it. When that app is not running or does not answer,\nthe answer is 503 CLOUD_CONNECTIONS_UNAVAILABLE, and asking again later is right. When no app of the workspace\nholds a setting that can be read here, which is an app from before it could, the answer is 501\nCLOUD_CONNECTIONS_UNSUPPORTED.",
+        "operationId": "get_api_workspace_cloud-connections",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudConnectionsResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Whether the workspace's agents load their provider accounts' cloud connections: the third-party services connected on the provider's own side, which reach a service without the permissions granted in the workspace.",
+        "x-workspace-operation": "cloud_connections.read"
+      },
+      "put": {
+        "description": "Turn the workspace's cloud connections on or off, and answer the setting as it then stands.\n\nEither holds for every agent that starts from then on; no agent is restarted, so one that is running keeps what\nit started with until it next starts. Turned off, no permission request offers the connections. For the owner\nalone, and passed to the app that holds the setting, so it is refused as the read is: 403 OWNER_ONLY, 503\nCLOUD_CONNECTIONS_UNAVAILABLE, or 501 CLOUD_CONNECTIONS_UNSUPPORTED.",
+        "operationId": "put_api_workspace_cloud-connections",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudConnectionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudConnectionsResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn the workspace's cloud connections on or off, and answer the setting as it then stands.",
+        "x-workspace-operation": "cloud_connections.write"
       }
     },
     "/api/workspace/profile": {
