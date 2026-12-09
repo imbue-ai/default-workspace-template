@@ -21,6 +21,7 @@ dependencies = [
     "routines-app",
     "screen",
     "style-guide-app",
+    "synced-data",
     "system-interface",
     "system-monitor",
     "terminal-app",
@@ -175,6 +176,7 @@ members = [
     "system/apps/routines",
     "system/apps/screen",
     "system/apps/style_guide",
+    "system/apps/synced_data",
     "system/apps/system_interface",
     "system/apps/system_monitor",
     "system/apps/terminal",
@@ -225,6 +227,7 @@ onboarding-checklist = { workspace = true }
 routines-app = { workspace = true }
 screen = { workspace = true }
 style-guide-app = { workspace = true }
+synced-data = { workspace = true }
 system-interface = { workspace = true }
 system-monitor = { workspace = true }
 terminal-app = { workspace = true }

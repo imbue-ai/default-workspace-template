@@ -233,6 +233,9 @@ SERVICE_BANDS: Final[dict[str, int]] = {
     # The Onboarding checklist page: one small page over the onboarding markers,
     # which stores nothing, so a shed costs one reload.
     "onboarding-checklist": 82,
+    # The Synced data page: one polling page over the datalib store, which it only reads (a
+    # sync it starts runs inside datalib-http, not here), so a shed costs one reload.
+    "synced-data": 83,
     # The Style Guide page: one static page cataloguing the design system, which
     # stores nothing, so a shed costs one reload; shed right before System Monitor
     # and its sampler.

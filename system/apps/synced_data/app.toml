@@ -5,7 +5,7 @@ display_name = "Synced data"
 description = "The person's accounts copied into the workspace: each source, how much space it takes, and whether a sync is running now."
 api_schema_path = "/api/schema"
 icon = "icon.svg"
-priority = "user"
+priority = "synced-data"
 program = "synced-data"
 # The shell stops the app once no window shows it (a minute after the last one
 # closes) and starts it again on the next request; false keeps it running for

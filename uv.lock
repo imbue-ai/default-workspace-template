@@ -66,6 +66,7 @@ members = [
     "share-gateway",
     "share-grants",
     "style-guide-app",
+    "synced-data",
     "system-interface",
     "system-monitor",
     "terminal-app",
@@ -1072,6 +1073,7 @@ dependencies = [
     { name = "screen" },
     { name = "share-gateway" },
     { name = "style-guide-app" },
+    { name = "synced-data" },
     { name = "system-interface" },
     { name = "system-monitor" },
     { name = "terminal-app" },
@@ -1127,6 +1129,7 @@ requires-dist = [
     { name = "screen", editable = "system/apps/screen" },
     { name = "share-gateway", editable = "system/services/share_gateway" },
     { name = "style-guide-app", editable = "system/apps/style_guide" },
+    { name = "synced-data", editable = "system/apps/synced_data" },
     { name = "system-interface", editable = "system/apps/system_interface" },
     { name = "system-monitor", editable = "system/apps/system_monitor" },
     { name = "terminal-app", editable = "system/apps/terminal" },
@@ -4272,6 +4275,45 @@ dev = [
     { name = "pytest", specifier = ">=9.0" },
     { name = "pytest-timeout", specifier = ">=2.3.0" },
     { name = "ruff", specifier = "~=0.12.8" },
+    { name = "ty", specifier = "==0.0.87" },
+]
+
+[[package]]
+name = "synced-data"
+version = "0.1.0"
+source = { editable = "system/apps/synced_data" }
+dependencies = [
+    { name = "app-schema" },
+    { name = "flask" },
+    { name = "flask-sock" },
+    { name = "imbue-common" },
+    { name = "loguru" },
+    { name = "pydantic" },
+    { name = "werkzeug" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "app-schema", extra = ["testing"] },
+    { name = "imbue-common", extra = ["testing"] },
+    { name = "ty" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "app-schema", editable = "system/libs/app_schema" },
+    { name = "flask", specifier = ">=3.0" },
+    { name = "flask-sock", specifier = ">=0.7" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=8eaa31733996380337bade865d54db83947da280" },
+    { name = "loguru", specifier = ">=0.7" },
+    { name = "pydantic", specifier = ">=2.0" },
+    { name = "werkzeug", specifier = ">=3.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "app-schema", extras = ["testing"], editable = "system/libs/app_schema" },
+    { name = "imbue-common", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=8eaa31733996380337bade865d54db83947da280" },
     { name = "ty", specifier = "==0.0.87" },
 ]
 
