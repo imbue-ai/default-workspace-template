@@ -8,7 +8,7 @@ put the sketch up; "Request changes" brings that chat forward. A control marked
 `data-not-built` in the sketch makes the frame say it is not built yet. While
 the frame is up, neither the frame nor the bare app is on the launcher, the
 desktop or any share surface, and `uv run --no-sync workspace-layout list`
-lists neither; `MOCK_FRAME status --app <name>` prints `framed` while it is up.
+lists neither; `status` (below) says whether a frame is up.
 
 ## The commands
 
@@ -37,6 +37,8 @@ Chain `up` and `refresh` after the restart with `&&`, in the same tool call;
   that first put the frame up, however often it is put up again, until `down`.
 - `refresh` re-frames the app with the frame's current note and reloads the
   frame's window. With no frame up, it reloads the app's own windows.
+- `status` prints `framed` while a frame is up and `not framed` otherwise: how
+  to tell an app still framed as a mock from an ordinary one.
 - `down` closes the frame's window, removes the frame, and puts the app back in
   the launcher as an ordinary app. The app is opened again only once it is
   real, with `verify_app.py ... --open` (`build-app` step 6).
