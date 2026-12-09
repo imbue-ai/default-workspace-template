@@ -1,1 +1,0 @@
-The desktop, its phone layout and the theme gallery fill the screen's height with `100svh` (`h-svh`) in place of `100dvh`, which Android Chrome resolves 56 px taller than the screen when the workspace is installed to the home screen. The phone layout still fits itself to the visual viewport once it loads; this is the height it starts at.
