@@ -1019,6 +1019,8 @@ def test_a_watcher_whose_build_raises_is_not_kept_and_the_next_read_builds_it_ag
             state.get_or_create_watcher(agent_info)
         assert state.watchers == {}
         assert "codex-agent" not in state.agent_manager._main_session_filter_by_agent
+        assert "codex-agent" not in state.agent_manager._queue_idle_handler_by_agent
+        assert "codex-agent" not in state.agent_manager._queue_busy_handler_by_agent
 
         vanished_rollout.unlink()
         write_codex_rollout(
@@ -1034,6 +1036,18 @@ def test_a_watcher_whose_build_raises_is_not_kept_and_the_next_read_builds_it_ag
         rebuilt = state.get_or_create_watcher(agent_info)
         assert state.watchers == {"codex-agent": rebuilt}
         assert [event["content"] for event in rebuilt.get_all_events()] == ["hello"]
+    finally:
+        state.shutdown()
+
+
+def test_an_evicted_watcher_of_an_agent_still_tracked_is_released(tmp_path: Path) -> None:
+    state = build_test_state()
+    agent_info = _claude_agent_info_with_one_message(tmp_path, "stopped-agent", "RUNNING")
+    try:
+        evicted = weakref.ref(state.get_or_create_watcher(agent_info))
+        state.stop_and_remove_watcher("stopped-agent")
+        gc.collect()
+        assert evicted() is None
     finally:
         state.shutdown()
 

@@ -6820,11 +6820,12 @@ class AgentManager:
         with self._lock:
             self._main_session_filter_by_agent[agent_id] = is_main_session_event
 
-    def unregister_main_session_filter(self, agent_id: str) -> None:
-        """Drop the agent's registered main-session test when its watcher is evicted, so the manager does not keep the
-        evicted watcher, and the transcript it holds, alive."""
+    def unregister_watcher_callbacks(self, agent_id: str) -> None:
+        """Release the bound methods that keep a removed watcher and its transcript alive."""
         with self._lock:
             self._main_session_filter_by_agent.pop(agent_id, None)
+            self._queue_idle_handler_by_agent.pop(agent_id, None)
+            self._queue_busy_handler_by_agent.pop(agent_id, None)
 
     def register_queue_busy_handler(self, agent_id: str, handler: Callable[[], list[dict[str, Any]] | None]) -> None:
         """Register the agent watcher's IDLE->working counterpart of the queue backstop.
