@@ -984,7 +984,7 @@
   font-family: "Besley", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   font-size: 40px;
   font-weight: var(--font-weight-medium);
-  --leading: 1.15;
+  line-height: 1.15;
   text-wrap: balance;
 }
 /* A lane's mark, or the "Add another" row's plus, centred in one slot so every row's words start on one edge. */
