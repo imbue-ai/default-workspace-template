@@ -22,13 +22,14 @@
  */
 
 import m from "mithril";
-import type { ToolCall, ToolResultEvent } from "../models/Response";
+import { isRefusedResult, type ToolCall, type ToolResultEvent } from "../models/Response";
 import { activityDotClass } from "@imbue/workspace-ui/src/components/activityDot";
 import { icon, type IconName } from "@imbue/workspace-ui/src/components/icons";
 import { labelForToolCall, runningCallElapsed, runningToolCall } from "./ActivityIndicator";
 import { isBlockExpanded, setBlockExpanded } from "./expansion-state";
 import { TOOL_CALL_PART } from "./ToolCallBlock";
 import { resolveToolPayloads } from "./tool-payloads";
+import { hasOutputImages, renderToolResultImages } from "./tool-result-images";
 
 /** One call in a run, with the assistant event that issued it. */
 export interface ChipCall {
@@ -440,8 +441,8 @@ function toolDetailSections(chip: ChipCall, toolResult: ToolResultEvent | null, 
     // The verb leads the input only when the chip is showing the agent's note
     // instead: there it is the missing half, turning the pane into "ran <the
     // command>". When the chip already reads "edited <file>", the verb here
-    // would say it twice.
-    const verb = chip.call.action_note ? chip.call.action_verb : undefined;
+    // would say it twice, and a call that was refused did not do what it says.
+    const verb = chip.call.action_note && !isRefusedResult(toolResult) ? chip.call.action_verb : undefined;
     if (input) sections.push(renderPane("tool-call-input", input, "", verb));
   } else {
     sections.push(renderPaneNote("tool-call-input", inputState));
@@ -450,6 +451,12 @@ function toolDetailSections(chip: ChipCall, toolResult: ToolResultEvent | null, 
     if (outputText) sections.push(renderOutput(chip, "tool-call-output", outputText));
   } else {
     sections.push(renderPaneNote("tool-call-output", outputState));
+  }
+  // Generated images show on the transcript on their own (see tool-result-images), so only the others are here.
+  if (toolResult !== null && hasOutputImages(toolResult)) {
+    sections.push(
+      m("div", { class: "tool-call-images py-1" }, renderToolResultImages(chatId, toolResult, "Image from this call")),
+    );
   }
 
   // A call with nothing recorded either way still says so: an empty box would

@@ -11,6 +11,7 @@
 
 import m from "mithril";
 import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu } from "@imbue/workspace-ui/src/components/menu";
 import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
@@ -40,6 +41,7 @@ import type {
   AvatarDesign,
   Desktop,
   DesktopShortcut,
+  ShortcutMode,
   WallpaperListing,
 } from "../model/records";
 import { shortcutKey } from "../model/records";
@@ -168,6 +170,13 @@ function withReferenceRows(rows: MenuRow[] | null, referenceRows: readonly MenuR
   if (rows === null || referenceRows.length === 0) return rows;
   return [...rows, { kind: "divider" }, ...referenceRows];
 }
+
+/** What a shortcut does in each mode, as its menu's "Default" submenu lists them. */
+const SHORTCUT_MODE_LABELS: Record<ShortcutMode, string> = {
+  focus: "Open last used",
+  new: "Open new",
+};
+const SHORTCUT_MODES: readonly ShortcutMode[] = ["focus", "new"];
 
 /** Set on the desktop's root while a window is being dragged by its title bar, for as long as the
  *  pointer should hold the closed hand (style.css). Written straight onto the element: the drag
@@ -749,22 +758,21 @@ export function App(): m.Component<AppAttrs> {
     const app = appByName(state, shortcut.target.app);
     const launchPath = app === undefined ? null : launchPathOf(app, shortcut.target.launch);
     const recent = app === undefined ? null : mostRecentlyFocusedWindowOfApp(state.layout, desktop, app.name);
-    const otherMode = shortcut.mode === "focus" ? "new" : "focus";
     const rows: MenuRow[] = [
       { kind: "action", key: "open", label: "Open", onSelect: () => void current.runShortcut(shortcut) },
     ];
-    if (shortcut.mode === "focus" && launchPath !== null) {
+    if (app !== undefined && shortcut.mode === "focus" && launchPath !== null) {
       rows.push({
         kind: "action",
         key: "open-new",
-        label: launchPath.label,
+        label: "New window",
         onSelect: () => void current.runLaunch(shortcut.target.app, shortcut.target.launch, "new"),
       });
-    } else if (shortcut.mode === "new" && app !== undefined) {
+    } else if (app !== undefined && shortcut.mode === "new") {
       rows.push({
         kind: "action",
         key: "focus-last",
-        label: `Focus last ${app.display_name}`,
+        label: SHORTCUT_MODE_LABELS.focus,
         isDisabled: recent === null,
         onSelect: () => {
           if (recent !== null) current.raiseWindow(recent.id);
@@ -772,11 +780,22 @@ export function App(): m.Component<AppAttrs> {
       });
     }
     rows.push(
+      { kind: "divider" },
       {
-        kind: "action",
-        key: "change-mode",
-        label: otherMode === "new" ? "Always open a new window" : "Focus the last window instead",
-        onSelect: () => void current.setShortcut(desktop.id, { ...shortcut, mode: otherMode }),
+        kind: "submenu",
+        key: "default-mode",
+        label: "Default",
+        value: SHORTCUT_MODE_LABELS[shortcut.mode],
+        rows: () =>
+          SHORTCUT_MODES.map((mode) => ({
+            kind: "action" as const,
+            key: `default-mode-${mode}`,
+            label: SHORTCUT_MODE_LABELS[mode],
+            trailing: shortcut.mode === mode ? m.trust(icon("check", { size: 14 })) : null,
+            onSelect: () => {
+              if (shortcut.mode !== mode) void current.setShortcut(desktop.id, { ...shortcut, mode });
+            },
+          })),
       },
       { kind: "divider" },
       removeFromDesktopRow(current, shortcut.target.app, shortcut.target.launch),
@@ -1272,11 +1291,22 @@ export function App(): m.Component<AppAttrs> {
     return defaultHighlightIndex(rows);
   }
 
-  /** Run a row (plan section 4.3): the menu closes and the field is cleared first, whatever the row does. */
+  /** Run a row (plan section 4.3): the menu closes and the field is cleared first, whatever the row does, but for
+   *  a free-text row, whose text stays in the field until the shell has taken it. No row runs while one is on its
+   *  way: the field holds its text. */
   function runLauncherRow(current: DesktopStore, row: LauncherRow): void {
+    if (current.isLauncherSending()) return;
     closeLauncher();
-    launcherQuery = "";
     launcherHighlight = null;
+    if (row.kind === "text") {
+      void current.sendLauncherText(row.app.name, row.launchPath.id, row.text).then((isSent) => {
+        if (!isSent) return;
+        launcherQuery = "";
+        m.redraw();
+      });
+      return;
+    }
+    launcherQuery = "";
     switch (row.kind) {
       case "launch":
         void current.runLaunchRow(row.app.name, row.launchPath.id);
@@ -1287,9 +1317,6 @@ export function App(): m.Component<AppAttrs> {
         } else {
           current.restoreWindow(row.window.id);
         }
-        return;
-      case "text":
-        void current.runFreeText(row.app.name, row.launchPath.id, row.text);
         return;
       case "tour":
         tour?.start();
@@ -1444,7 +1471,7 @@ export function App(): m.Component<AppAttrs> {
       const soloWindowId = current.getSoloWindowId();
       if (soloWindowId !== null) {
         // A pulled-out window's own desktop window: that one window edge to edge, and the banners above it.
-        return m("div", { class: "app-layout flex h-dvh flex-col overflow-clip bg-page" }, [
+        return m("div", { class: "app-layout flex h-svh flex-col overflow-clip bg-page" }, [
           m(UpdateStalenessBanner),
           m(UpdateNoticeBanner, { store: current }),
           m(SoloView, {
@@ -1500,7 +1527,7 @@ export function App(): m.Component<AppAttrs> {
         {
           ...partAttrs("desktop"),
           class:
-            "app-layout relative flex h-dvh flex-col overflow-clip bg-(--desk-backdrop) bg-cover bg-center bg-(image:--desk-default-wallpaper)",
+            "app-layout relative flex h-svh flex-col overflow-clip bg-(--desk-backdrop) bg-cover bg-center bg-(image:--desk-default-wallpaper)",
           // A fullscreen window paints over the taskbar's band, which the backdrop otherwise clips (style.css).
           [FULLSCREEN_WINDOW_ATTRIBUTE]: current.isFullscreenShown() ? "" : undefined,
           style: wallpaperStyle,
@@ -1597,6 +1624,7 @@ export function App(): m.Component<AppAttrs> {
             launcher: {
               query: launcherQuery,
               isOpen: isLauncherOpen,
+              isSending: current.isLauncherSending(),
               onOpen: () => current.openLauncher(),
               onClose: closeLauncher,
               onQuery: (query) => {

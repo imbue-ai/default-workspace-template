@@ -27,7 +27,6 @@ import "../style.css";
 import { connectToShell } from "@imbue/workspace-ui/src/app_contract";
 import type { ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import { createContextMenuOpener } from "@imbue/workspace-ui/src/components/contextMenuOpener";
-import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
 import { installElementContextMenu } from "@imbue/workspace-ui/src/context_menu";
 import { installCursorHidingWhileTyping } from "@imbue/workspace-ui/src/hideCursorWhileTyping";
 import { scopeOfHandshake } from "@imbue/workspace-ui/src/element_reference";
@@ -78,14 +77,17 @@ import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { COMPACT_MEDIA_QUERY } from "../compactLayout";
 import { ChatDrawer } from "./ChatDrawer";
 import { ChatHeader } from "./ChatHeader";
-import { ChatRail } from "./ChatRail";
+import { ChatRail, endRenameOfUnlisted } from "./ChatRail";
 import type { ChatRailAttrs } from "./ChatRail";
+import { RootNoticeView, isRootNoticeUp, raiseRootNotice } from "./rootNotice";
 import { SendPicker } from "./SendPicker";
 import { initChatUnread, markRead, noteStatuses } from "./chatUnread";
 import { initRailWidth } from "./railWidth";
 import { startNewChat } from "./newChat";
+import { requestTailEvents } from "../models/Response";
 import { makeNewChatPointerAsk, showNewChatCoachMark } from "./newChatCoachMark";
 import { InnerFramePool } from "./framePool";
+import { TranscriptPrefetch } from "./transcriptPrefetch";
 import { startInnerFrameRelay } from "./relay";
 import type { InnerFrameRelay } from "./relay";
 import { getMentionedChatIds, watchPendingMentions } from "../models/Mentions";
@@ -118,6 +120,7 @@ let handshake: ShellHandshake | null = null;
 let isRootShown = true;
 let pool: InnerFramePool | null = null;
 let relay: InnerFrameRelay | null = null;
+const transcripts = new TranscriptPrefetch(requestTailEvents, (chatId) => getChatById(chatId) !== undefined);
 // The intake the root's URL named and has not yet applied or given up (waiting for the chats, fetched, offered
 // through the picker); null otherwise. While one is pending the shell holds the window at the token path it put it
 // at, and the root reports no other location, so a reload or another client finds the token too.
@@ -237,18 +240,12 @@ function openChatForEmptyList(): void {
     });
 }
 
-// Why the last thing started from the root's own chrome (New chat, the chooser's room row) did not start, shown as a
-// notice until dismissed; null otherwise.
-let refusal: { title: string; detail: string } | null = null;
-const refusalNotice = makeNoticeDialog();
-
 /** The New chat button: a chat on the account the chat app picks, or with nothing signed in the chat awaiting its
  *  first send, whose page asks for a provider. A create the chat app refuses says why rather than opening a chat. */
 async function openNewChat(): Promise<void> {
   const outcome = await startNewChat();
   if (outcome.kind === "refused") {
-    refusal = { title: "Couldn't start a new chat", detail: outcome.detail };
-    m.redraw();
+    raiseRootNotice({ title: "Couldn't start a new chat", body: [outcome.detail], retry: null });
     return;
   }
   if (outcome.kind === "created") startedHere.add(outcome.chatId);
@@ -410,7 +407,7 @@ async function makeRoom(chatId: string | null): Promise<void> {
     }
     await launchChat(roomId, "", "", "room");
   } catch (error) {
-    refusal = { title: "Couldn't make a room", detail: describeRequestError(error) };
+    raiseRootNotice({ title: "Couldn't make a room", body: [describeRequestError(error)], retry: null });
   }
   m.redraw();
 }
@@ -471,6 +468,7 @@ function onChatsUpdated(): void {
     if (rows.some((row) => row.chatId === chatId && row.lastActiveMs !== null)) startedHere.delete(chatId);
   }
   const listed = new Set(rows.map((row) => row.chatId));
+  endRenameOfUnlisted(listed);
   // A chat opened here can be deleted while it still waits for a push to name it, and none will now.
   for (const chatId of settlePendingDeletes(listed)) awaitingListing.delete(chatId);
   for (const chatId of listed) awaitingListing.delete(chatId);
@@ -506,7 +504,7 @@ const ChatRoot: m.Component = {
     return m(
       "div",
       {
-        class: ["chat-root relative flex h-screen w-screen overflow-hidden bg-page", isCompact ? "flex-col" : ""].join(
+        class: ["chat-root relative flex h-svh w-screen overflow-hidden bg-page", isCompact ? "flex-col" : ""].join(
           " ",
         ),
         "data-compact": isCompact ? "true" : "false",
@@ -529,7 +527,7 @@ const ChatRoot: m.Component = {
             class: "chat-root-frames absolute inset-0",
             // The frames are the pool's DOM, not mithril's: never reconciled.
             oncreate: ({ dom }: m.VnodeDOM) => {
-              pool = new InnerFramePool(dom as HTMLElement, (inner) => relay?.forgetAgentWorking(inner));
+              pool = new InnerFramePool(dom as HTMLElement, transcripts, (inner) => relay?.forgetAgentWorking(inner));
               pool.setCompact(isCompact);
               if (handshake !== null) pool.setHandshake(handshake);
               pool.setRootShown(isRootShown);
@@ -556,22 +554,13 @@ const ChatRoot: m.Component = {
         isCompact && isDrawerOpen
           ? m(ChatDrawer, {
               rail,
-              isCovered: pendingPick !== null,
+              isCovered: pendingPick !== null || isRootNoticeUp(),
               onDismiss: () => {
                 isDrawerOpen = false;
               },
             })
           : null,
-        refusal === null
-          ? null
-          : m(refusalNotice, {
-              title: refusal.title,
-              body: [refusal.detail],
-              dismissLabel: "OK",
-              onDismiss: () => {
-                refusal = null;
-              },
-            }),
+        m(RootNoticeView),
         pendingPick === null
           ? null
           : m(SendPicker, {
@@ -726,6 +715,7 @@ function bootstrap(): void {
     (chatId) => select(chatId),
   );
   window.chatRootEmbed = {
+    takeTranscriptSnapshot: (chatId) => transcripts.take(chatId),
     chooseProviderForFirstSend: () => firstSendChooser.open(),
     showNewChatCoachMark: () => void showNewChatCoachMark(revealChatList),
   };

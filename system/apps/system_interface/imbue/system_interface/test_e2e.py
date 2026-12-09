@@ -585,7 +585,14 @@ def _broadcast_op(base_url: str, op: str, args: dict[str, Any]) -> dict[str, Any
 
 
 def _client_id(page: Page) -> str:
-    client_id = page.evaluate("() => localStorage.getItem('si-client-id')")
+    """The client the page is: the one the shell names for the page's browser and whoever its requests come as."""
+    answer = page.evaluate(
+        """async () => {
+            const browserId = encodeURIComponent(localStorage.getItem("si-client-id"));
+            return (await fetch(`/api/browsers/${browserId}/client`)).json();
+        }"""
+    )
+    client_id = answer["client_id"]
     assert isinstance(client_id, str) and client_id
     return client_id
 
@@ -2128,11 +2135,16 @@ def test_shortcut_drag_lifts_the_icon_and_sends_the_shortcut_in_its_way_aside(tm
 
 @pytest.mark.timeout(60, func_only=False)
 def test_shortcut_menu_changes_mode_and_removes(e2e_server: E2EServer, page: Page) -> None:
-    """The shortcut's menu flips its mode and removes it."""
+    """The shortcut's menu states its default mode, changes it from its submenu, and removes the shortcut."""
     _land(page, e2e_server)
     shortcut = page.locator(f'[data-shortcut="{_STUB_SHORTCUT_KEY}"]')
     shortcut.click(button="right")
-    page.locator('[data-menu-row="change-mode"]').click()
+    default_mode = page.locator('[data-menu-row="default-mode"]')
+    expect(default_mode).to_contain_text("Default")
+    expect(default_mode).to_contain_text("Open last used")
+    default_mode.click()
+    expect(page.locator('[data-menu-part="submenu"]')).to_be_visible()
+    page.locator('[data-menu-row="default-mode-new"]').click()
     wait_for(
         lambda: _desktop(e2e_server.base_url)["shortcuts"][0]["mode"] == "new",
         timeout=10.0,
@@ -2689,6 +2701,40 @@ def test_a_pinned_app_has_one_window_on_every_desktop_whose_entry_restores_minim
         assert answer["window_id"] == born["id"]
         _assert_no_further_window(page, server, [pinned["id"]])
         assert [window["id"] for window in _windows(server.base_url, created["id"])] == [born["id"]]
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_a_pinned_window_first_shows_centred_at_its_largest_size_on_a_large_screen(tmp_path: Path, page: Page) -> None:
+    """On a screen with room to spare, the first show of the pinned window for a client (an agent's ``show`` of a
+    chat, as a new workspace's welcome chat is shown) lands centred over the backdrop at 1400 by 1000 pixels, not
+    at most of the backdrop."""
+    page.set_viewport_size({"width": 2400, "height": 1500})
+    with _running_e2e_server(tmp_path, pin=("plain", "independent", "bar")) as server:
+        _land(page, server)
+        pinned = _pinned_window(server.base_url)
+        client_id = _client_id(page)
+        backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
+        # The shell sizes the window by the backdrop the page reports once it has arrived.
+        wait_for(
+            lambda: any(
+                client["id"] == client_id and client["viewport"] is not None
+                for client in _get_json(f"{server.base_url}/api/clients")["clients"]
+            ),
+            timeout=15.0,
+            poll_interval=0.1,
+            error_message="the page never reported its backdrop size",
+        )
+
+        _broadcast_op(
+            server.base_url, "show", {"app": _PINNED_APP_NAME, "path": "/?chat=welcome", "client": client_id}
+        )
+        window = _window(page, pinned["id"])
+        expect(window).to_be_visible(timeout=15000)
+        shown = _box(window)
+        _assert_close(shown["width"], 1400, "pinned window width")
+        _assert_close(shown["height"], 1000, "pinned window height")
+        _assert_close(_center(shown)[0], _center(backdrop)[0], "pinned window centre x")
+        _assert_close(_center(shown)[1], _center(backdrop)[1], "pinned window centre y")
 
 
 # Flaky: failed once in CI on a navigate the page never followed (the window showed no "Stub /?doc=1"), and
@@ -3385,6 +3431,65 @@ def test_a_visiting_user_lands_on_a_desktop_of_their_own_seeded_from_home(e2e_se
         expect(visitor.locator('[data-desktop-id="alice"]')).to_be_visible()
         visitor.locator(".replaced-desktop-dismiss").click()
         expect(visitor.locator("[data-replaced-desktop-notice]")).to_have_count(0)
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_switching_accounts_in_one_browser_lands_each_person_where_they_left_it(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """One browser keeps one id whoever is signed in. The owner loads the shell, a visitor signs in there and loads
+    it, and the owner signs back in: each lands on a desktop of their own, the owner is not left viewing the
+    visitor's, and the visitor coming back finds the window she had shown still shown."""
+    alice = identity_headers(RequestIdentity(owner=False, user_id="user-alice", email="alice@example.com"))
+    # She is granted the workspace, so the owner's page knows whose her desktop is and would show it as a viewed one.
+    grants_path = e2e_server.repo_root / DEFAULT_SHARE_GRANTS_PATH
+    grants_path.parent.mkdir(parents=True, exist_ok=True)
+    (e2e_server.repo_root / DEFAULT_SHARE_ENV_PATH).write_text("SHARE_BROKER_URL=https://broker.example\n")
+    grants_path.write_text('[workspace]\nusers = ["user-alice"]\n')
+    _land(page, e2e_server)
+    _open_via_shortcut(page, e2e_server)
+
+    page.context.set_extra_http_headers(alice)
+    _land(page, e2e_server, desktop_id="alice")
+    (copied,) = _windows(e2e_server.base_url, "alice")
+    _taskbar_entry(page, copied["id"]).click()
+    expect(_window(page, copied["id"])).to_be_visible(timeout=15000)
+    _wait_for_stored_placement(
+        e2e_server,
+        _client_id(page),
+        copied["id"],
+        lambda placement: not placement["is_minimized"],
+        "alice's copied-window restore",
+        desktop_id="alice",
+    )
+
+    page.context.set_extra_http_headers({})
+    _land(page, e2e_server)
+    expect(page.locator('[data-tray-widget="viewing"]')).to_have_count(0)
+    expect(page.locator('[data-tray-widget="overview"]')).to_be_visible()
+
+    page.context.set_extra_http_headers(alice)
+    _land(page, e2e_server, desktop_id="alice")
+    expect(_window(page, copied["id"])).to_be_visible(timeout=15000)
+    expect(page.locator('[data-tray-widget="viewing"]')).to_have_count(0)
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_a_page_the_shell_does_not_name_a_client_for_says_so_and_boots_once_it_does(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """A page draws nothing until the shell says which client it is. While the shell answers neither its arrival
+    nor its lookup the page says the workspace is not responding, and it boots as soon as the lookup answers."""
+    browser_routes = re.compile(r".*/api/browsers/.*")
+    page.route(browser_routes, lambda route: route.fulfill(status=503, json={"detail": "the shell is restarting"}))
+    page.goto(f"{e2e_server.base_url}/")
+    notice = page.locator("[data-boot-notice]")
+    expect(notice).to_be_visible(timeout=15000)
+    expect(page.locator("[data-desktop-id]")).to_have_count(0)
+
+    page.unroute(browser_routes)
+    expect(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=40000)
+    expect(notice).to_have_count(0)
 
 
 def _css_rgb(hex_color: str) -> str:

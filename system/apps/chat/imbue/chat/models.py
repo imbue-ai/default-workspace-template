@@ -12,6 +12,7 @@ from workspace_layout.roster import RosterParticipant
 from imbue.app_sdk.api_schema import ErrorResponse
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.activity_state import CompactionCause
+from imbue.chat.activity_state import RunningToolCall
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.background_tasks import BackgroundTask
 from imbue.chat.chat_autocompact import ChatAutocompactState
@@ -348,12 +349,37 @@ class InterruptAgentRequest(FrozenModel):
         default=False,
         description="Resend the messages queued for the agent as one turn after the restart, instead of dropping them",
     )
+    upgrade_agent_files: bool = Field(
+        default=False,
+        description="Rewrite the agent's mngr-written files with the running mngr (`mngr upgrade`) while it is down "
+        "for the restart",
+    )
 
 
 class InterruptAgentResponse(FrozenModel):
     """Response from the /api/chats/{id}/interrupt endpoint."""
 
     status: str = Field(description="Status of the interrupt operation")
+
+
+class AgentFilesUpgrade(LowerCaseStrEnum):
+    """What an interrupt asked to upgrade the agent's mngr-written files did with them."""
+
+    # Rewritten while the agent was down; it restarted on them.
+    UPGRADED = auto()
+    # Already what the running mngr writes.
+    CURRENT = auto()
+    # mngr has no upgrade for the agent's type.
+    UNSUPPORTED = auto()
+    # The upgrade failed or did not finish; the agent restarted as a plain interrupt restarts it.
+    FAILED = auto()
+
+
+class AgentFilesInterruptResponse(InterruptAgentResponse):
+    """Response from the /api/chats/{id}/interrupt endpoint to a request with ``upgrade_agent_files``."""
+
+    agent_files: AgentFilesUpgrade = Field(description="What the restart did with the agent's mngr-written files")
+    agent_files_detail: str = Field(description="Why they were left as they were (unsupported, failed); else empty")
 
 
 class ScreenCaptureResponse(FrozenModel):
@@ -513,6 +539,10 @@ class AgentStateItem(FrozenModel):
             "COMPACTING / IDLE), or None when no activity tracking is available "
             "for this agent."
         ),
+    )
+    running_tool_call: RunningToolCall | None = Field(
+        default=None,
+        description="The tool call the agent is running while ``activity_state`` is TOOL_RUNNING; None otherwise",
     )
     is_turn_closing: bool = Field(
         default=False,
@@ -733,6 +763,12 @@ class SendFailureResponse(ErrorResponse):
     kind: str = Field(description="The failure's kind: what trying again can and cannot help with")
 
 
+class RenameRefusalResponse(ErrorResponse):
+    """A rename the chat would not take, with its kind, so the list can keep the name field open for a taken name."""
+
+    kind: str = Field(description="The refusal's kind")
+
+
 class ConvergingResponse(ErrorResponse):
     """The 409 a verb answers while the chat converges on a new agent, with the handoff's phase."""
 
@@ -797,6 +833,10 @@ class ActiveAgentSnapshot(FrozenModel):
     compaction_cause: CompactionCause | None = Field(
         description="Why the agent is compacting while ``activity_state`` is COMPACTING; None otherwise or when unknown"
     )
+    running_tool_call: RunningToolCall | None = Field(
+        description="The tool call the agent is running while ``activity_state`` is TOOL_RUNNING (the latest call of "
+        "its current turn with no result yet, in its own conversation); None otherwise"
+    )
     model_choice: ModelChoice | None = Field(description="The live model/effort/fast selection, or None")
     queued_messages: tuple[QueuedMessageState, ...] = Field(description="The harness queue, in enqueue order")
     shoulder_tap_available: bool = Field(description="Whether something is queued and no send is in flight")
@@ -804,6 +844,12 @@ class ActiveAgentSnapshot(FrozenModel):
         description=(
             "Whether a send is in flight and waiting for the agent to come up: it was stopped, or its "
             "harness had not finished starting. The Connecting sub-state of Sending (contract A1)."
+        )
+    )
+    is_waking_up: bool = Field(
+        description=(
+            "Whether a connecting send is starting the agent from stopped (a chat left idle long enough "
+            "to be stopped), rather than waiting on a harness that is already starting"
         )
     )
     is_resending_after_sign_in: bool = Field(
@@ -817,6 +863,12 @@ class ActiveAgentSnapshot(FrozenModel):
     )
     background_tasks: tuple[BackgroundTaskSnapshot, ...] = Field(
         description="The chat's pending background tasks, oldest first"
+    )
+    is_interrupted: bool = Field(
+        description=(
+            "Whether the agent's process died mid-turn and nothing has reached it since: the chat offers to resume "
+            "it, and the page never sends that on its own"
+        )
     )
 
 

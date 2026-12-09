@@ -161,12 +161,10 @@ Only a message that is plainly something else, such as a question for you or a r
 
 ## Path C: "See what Studio can do"
 
-Open the Getting Started app on the left half of the desktop, in front, with the chat on the right half, which is where the tour puts the chat. Run these three commands in this order:
+Open the Getting Started app in a window of its own, in front, where any app opens, and leave the chat where it is. Run this command:
 
 ```bash
-uv run --no-sync workspace-layout place self --state snapped-right
 uv run --no-sync workspace-layout open getting-started
-uv run --no-sync workspace-layout place getting-started --state snapped-left
 ```
 
 Then reply with exactly this message:
@@ -184,9 +182,9 @@ Sure! Here is a list of some of the features in Studio:
 
 Feel free to ask me for more details about any of them!
 
-I've also opened the **Getting Started** app next to our chat. It has some simple ways to get started, as well as templates and apps other people built that you can get started with immediately or use as a starting point for your own apps and ideas.
+I've also opened the **Getting Started** app in its own window. It has some simple ways to get started, as well as templates and apps other people built that you can get started with immediately or use as a starting point for your own apps and ideas.
 ```
 
-If the `open` command failed, leave out the last paragraph, since nothing was opened, and do not retry it. A `place` command that failed only leaves a window where it was: say nothing about it and do not retry it.
+If the command failed, leave out the last paragraph, since nothing was opened, and do not retry it.
 
 Then stop following this skill: what the user says next is an ordinary request.

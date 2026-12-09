@@ -18,7 +18,8 @@ needs a directory put on `sys.path`, and each stub says which. See
   which the apply runs as a self-contained unit), and the boot-convergence units in
   `env.d/`.
 - Cross-harness agent policy hooks (`agent_*.sh` / `agent_*.py`), wired in
-  `.claude/settings.json` for claude and `.codex/hooks.json` for codex; pi's
+  `.claude/settings.json` for claude, `.codex/hooks.json` for codex and
+  `.grok/hooks/policy.json` (through `agent_grok_policy_guards.py`) for grok; pi's
   `.pi/extensions/policy_guards.ts` and agy's `agy_shim/bash` feed the same
   scripts the payload they read on stdin. See `tool-call-policies.md` for what
   each one enforces.
@@ -35,9 +36,11 @@ needs a directory put on `sys.path`, and each stub says which. See
   Re-provisioning restores plugin enablement after mngr rewrites the config.
   Install failures warn without blocking launch; use `--strict` for verification.
   The marketplace source and plugin enablement are declared in the Codex agent
-  type's `config_overrides`. Existing reviewer settings still control gates;
-  the worker's disabled review/CI/fetch gates are unchanged. mngr's existing
-  workspace-trust consent governs hook execution.
+  type's `config_overrides`, which also turn off every other plugin (including
+  those the ChatGPT account enables) and Codex's bundled skills. Existing
+  reviewer settings still control gates; the worker's disabled review/CI/fetch
+  gates are unchanged. mngr's existing workspace-trust consent governs hook
+  execution.
 - Session start: `session_start_sync.sh`, claude's and codex's `SessionStart`
   hook (wired in `.claude/settings.json` and `.codex/hooks.json`). It never
   relocks: it syncs the venv `--frozen` from the committed `uv.lock`, and when
@@ -49,7 +52,9 @@ needs a directory put on `sys.path`, and each stub says which. See
   replacement for `mngr message <agent>`; `--create` makes a new chat there
   the same way, with `mngr create` as the backoff; `--interrupt` first restarts
   the chat's agent through the chat app's interrupt route, keeping its
-  conversation and resending anything queued for it, with
+  conversation, resending anything queued for it and rewriting its
+  mngr-written files with the workspace's mngr unless
+  `system/config/updates.toml` turns that off, with
   `mngr start --restart` as the backoff), `rename_chat.py` (rename the
   chat under one title to another through the chat app's rename route, for an
   app whose display name changed; the `build-app` skill runs it),

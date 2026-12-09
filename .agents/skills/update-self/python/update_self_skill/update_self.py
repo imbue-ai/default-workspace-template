@@ -64,6 +64,12 @@ belong in tested code rather than agent prose:
     -- the raw input for the worker's "what's new" report. ``--out`` writes their text
     to one file.
 
+``retired-names``
+    List the names the tree itself declares that the target no longer has: the
+    ``[project.scripts]`` commands of every ``pyproject.toml`` and the skill
+    directories under ``.agents/skills/``, each renamed skill with its new name.
+    The worker's impact analysis searches the user's creations for each.
+
 ``pending-rollbacks``
     List the rollbacks of earlier updates that nothing has undone yet, newest
     first -- the commits the worker reverts before it merges, since until then git
@@ -71,17 +77,21 @@ belong in tested code rather than agent prose:
     still carries one, by the same rule.
 
 ``restart-agents``
-    After a successful apply of an update that changes what an agent process loads at
-    start, restart every chat that has ended its turn (not the pass's own, not its
-    worker, not one the pass's resume started after the update landed, not a room), through
-    the chat app, and report as JSON which were restarted, which were left running because they
-    were busy (``busy_with`` says with what), and which failed.
+    After a successful apply, restart every chat that has ended its turn (not the pass's own,
+    not its worker, not one the pass's resume started after the update landed, not a room),
+    through the chat app; with ``--only-out-of-date``, only those whose agent's mngr-written
+    files the update's mngr would rewrite (``mngr upgrade --dry-run``). Unless the update's
+    agent upgrade is off, each restart upgrades those files while the agent is down. Report as
+    JSON which were restarted, which were left running because they were busy (``busy_with``
+    says with what), which failed, which were restarted on the files they had
+    (``not_updated``), and whether the pass's own chat is out of date.
 
 ``restart-self``
-    Detach a helper that restarts the pass's own chat once its last turn ends, then sends
-    it a note (a ``<background-task-report>``, one line to the user) asking it to confirm
-    the restart, or, when the restart does not happen, a note saying so. The helper
-    drops ``MNGR_AGENT_ID`` so the restart's stop does not kill it.
+    Detach a helper that restarts the pass's own chat once its last turn ends, upgrading its
+    agent's files as ``restart-agents`` does, then sends it a note (a
+    ``<background-task-report>``, one line to the user) asking it to confirm the restart, or,
+    when the restart does not happen, a note saying so. The helper drops ``MNGR_AGENT_ID`` so
+    the restart's stop does not kill it.
 
 ``bootstrap-skill``
     Stage the copy of the update-self skill (SKILL.md, references, scripts) that
@@ -162,9 +172,10 @@ belong in tested code rather than agent prose:
     (emergency recorded, marker cleared).
 
 Impact analysis -- which services and skills depend on a changed file -- is
-deliberately NOT scripted here: it requires open-ended exploration (imports,
-shelled-out scripts, API-surface coupling) that a deterministic helper would
-only pretend to cover. The worker reference owns that recipe.
+deliberately NOT scripted here beyond ``retired-names``: it requires open-ended
+exploration (imports, shelled-out scripts, API-surface coupling) that a
+deterministic helper would only pretend to cover. The worker reference owns that
+recipe.
 
 This module is the command line: argument parsing and the git-touching wrappers;
 ``scripts/update_self.py`` is its entry stub, run with the system ``python3`` and
@@ -177,8 +188,9 @@ verdict and record the Imbue Studio app, bootstrap and the system interface read
 ``update_layout``, ``update_banding``, ``update_runtime``,
 ``update_environment``, ``update_probes``, ``update_ledger``,
 ``update_history_bridge``, ``update_whats_new`` (what ``changelog-entries``
-lists), ``update_machine`` (asking the machine for the doorway a release
-names), ``update_apply`` (the apply and recover
+lists), ``update_retired_names`` (the commands and skills a release drops),
+``update_machine`` (asking the machine for the doorway a release names),
+``update_apply`` (the apply and recover
 orchestration), ``update_chat_pause`` (``run-status stop-chats`` /
 ``resume-chats``), ``update_app_pause`` (``run-status stop-apps`` /
 ``resume-apps``), ``update_resume_note`` (the note a resumed chat is
@@ -212,6 +224,10 @@ from update_self_skill.update_agent_restarts import (
     restart_idle_agents,
     restart_self_when_idle,
     start_self_restart,
+)
+from update_self_skill.update_agent_upgrade import (
+    is_agent_upgrade_on,
+    out_of_date_agent_ids,
 )
 from update_self_skill.update_app_pause import start_programs, stop_programs
 from update_self_skill.update_apply import (
@@ -274,6 +290,15 @@ from update_self_skill.update_machine import (
     MachineUpdateStoppedError,
     stop_detail,
     update_machine_for_release,
+)
+from update_self_skill.update_retired_names import (
+    SKILLS_DIR,
+    EntryPoint,
+    UnreadablePyprojectError,
+    entry_points,
+    is_pyproject,
+    removed_entry_points,
+    retired_skills,
 )
 from update_self_skill.update_runtime import (
     ApplyPreconditionError,
@@ -716,6 +741,76 @@ def _cmd_changelog_entries(args: argparse.Namespace) -> int:
     return 0
 
 
+def _entry_points_at(ref: str, repo_root: Path) -> tuple[list[EntryPoint], list[str]]:
+    """Every entry point the tree at ``ref`` declares, and the manifests that do not parse."""
+    found: list[EntryPoint] = []
+    unreadable: list[str] = []
+    tracked = _list_names(
+        _git(["ls-tree", "-r", "--full-tree", "--name-only", ref], repo_root)
+    )
+    for path in filter(is_pyproject, tracked):
+        try:
+            found.extend(entry_points(path, _git(["show", f"{ref}:{path}"], repo_root)))
+        except UnreadablePyprojectError:
+            unreadable.append(path)
+    return found, unreadable
+
+
+def _skills_at(ref: str, repo_root: Path) -> list[str]:
+    listed = _git(
+        ["ls-tree", "-d", "--full-tree", "--name-only", ref, f"{SKILLS_DIR}/"],
+        repo_root,
+    )
+    return [Path(path).name for path in _list_names(listed)]
+
+
+def _cmd_retired_names(args: argparse.Namespace) -> int:
+    repo_root = _repo_root(args)
+    base_entries, base_unreadable = _entry_points_at(args.base, repo_root)
+    target_entries, target_unreadable = _entry_points_at(args.target, repo_root)
+    # ``-l0`` lifts the rename limit, so a release that moves many skill files at once
+    # is still traced; ``top`` anchors the pathspec at the repository root.
+    renames = _list_names(
+        _git(
+            [
+                "diff",
+                "--name-status",
+                "-M",
+                "-l0",
+                "--diff-filter=R",
+                args.base,
+                args.target,
+                "--",
+                f":(top){SKILLS_DIR}",
+            ],
+            repo_root,
+        )
+    )
+    renamed_files = [
+        (old_path, new_path)
+        for _, old_path, new_path in (line.split("\t") for line in renames)
+    ]
+    removed_skills, renamed_skills = retired_skills(
+        _skills_at(args.base, repo_root),
+        _skills_at(args.target, repo_root),
+        renamed_files,
+    )
+    print(
+        json.dumps(
+            {
+                "removed_entry_points": removed_entry_points(
+                    base_entries, target_entries
+                ),
+                "removed_skills": removed_skills,
+                "renamed_skills": renamed_skills,
+                "unreadable_pyprojects": sorted({*base_unreadable, *target_unreadable}),
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
 def _cmd_pending_rollbacks(args: argparse.Namespace) -> int:
     for rollback in pending_update_rollbacks(
         args.target, "HEAD", _repo_root(args), Runner()
@@ -843,9 +938,21 @@ def _cmd_restart_agents(args: argparse.Namespace) -> int:
             if entry.is_started_after_landing
         }
     )
+    runner = Runner()
     try:
         report = restart_idle_agents(
-            repo_root, chat_id, started_after_landing, HttpClient()
+            repo_root,
+            chat_id,
+            started_after_landing,
+            HttpClient(),
+            args.only_out_of_date,
+            (
+                lambda agent_ids: out_of_date_agent_ids(
+                    runner, repo_root, agent_ids, os.environ
+                )
+            )
+            if is_agent_upgrade_on(repo_root)
+            else None,
         )
     except ChatListUnavailableError as exc:
         print(f"error: no agent was restarted: {exc}", file=sys.stderr)
@@ -863,7 +970,13 @@ def _cmd_restart_self(args: argparse.Namespace) -> int:
         # The helper has to outlive the chat it restarts, so it leaves the band of the tool
         # call that started it, which is shed before the agent.
         move_to_runner_oom_band(OWN_OOM_SCORE_ADJ_PATH)
-        return restart_self_when_idle(repo_root, chat_id, HttpClient(), Runner())
+        return restart_self_when_idle(
+            repo_root,
+            chat_id,
+            HttpClient(),
+            Runner(),
+            is_agent_upgrade_on(repo_root),
+        )
     if not args.reason or args.restart_report is None:
         print(
             "error: --reason (what the restart picks up, in one plain line) and --restart-report "
@@ -1517,6 +1630,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     changelog_parser.set_defaults(func=_cmd_changelog_entries)
 
+    retired_parser = sub.add_parser(
+        "retired-names",
+        help="List the commands ([project.scripts] of every pyproject.toml) and the "
+        "skill directories the target no longer has, as JSON. Reads only.",
+        parents=[common],
+    )
+    retired_parser.add_argument("--base", required=True, help="Base ref.")
+    retired_parser.add_argument("--target", required=True, help="Target ref.")
+    retired_parser.set_defaults(func=_cmd_retired_names)
+
     pending_parser = sub.add_parser(
         "pending-rollbacks",
         help="List the rollbacks of earlier updates that nothing has undone yet, "
@@ -1533,13 +1656,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Restart every chat that has ended its turn (not this pass's own, not its worker, not "
         "one this pass's resume started after the update landed, not a room) onto what the update "
         "installed, "
-        "and report which were restarted, left running, or failed.",
+        "and report which were restarted, left running, failed, or kept their old agent files.",
         parents=[common],
     )
     restart_agents_parser.add_argument(
         "--chat-id",
         default="",
         help="This pass's own chat, which is left alone (default: $MINDS_CHAT_ID, else $MNGR_AGENT_ID).",
+    )
+    restart_agents_parser.add_argument(
+        "--only-out-of-date",
+        action="store_true",
+        help="Restart only the chats whose agent's mngr-written files the update's mngr would rewrite.",
     )
     restart_agents_parser.set_defaults(func=_cmd_restart_agents)
 
