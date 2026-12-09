@@ -12,6 +12,7 @@ from workspace_layout.roster import RosterParticipant
 from imbue.app_sdk.api_schema import ErrorResponse
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.activity_state import CompactionCause
+from imbue.chat.activity_state import RunningToolCall
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.background_tasks import BackgroundTask
 from imbue.chat.chat_autocompact import ChatAutocompactState
@@ -550,6 +551,10 @@ class AgentStateItem(FrozenModel):
             "for this agent."
         ),
     )
+    running_tool_call: RunningToolCall | None = Field(
+        default=None,
+        description="The tool call the agent is running while ``activity_state`` is TOOL_RUNNING; None otherwise",
+    )
     is_turn_closing: bool = Field(
         default=False,
         description=(
@@ -769,6 +774,12 @@ class SendFailureResponse(ErrorResponse):
     kind: str = Field(description="The failure's kind: what trying again can and cannot help with")
 
 
+class RenameRefusalResponse(ErrorResponse):
+    """A rename the chat would not take, with its kind, so the list can keep the name field open for a taken name."""
+
+    kind: str = Field(description="The refusal's kind")
+
+
 class ConvergingResponse(ErrorResponse):
     """The 409 a verb answers while the chat converges on a new agent, with the handoff's phase."""
 
@@ -833,6 +844,10 @@ class ActiveAgentSnapshot(FrozenModel):
     compaction_cause: CompactionCause | None = Field(
         description="Why the agent is compacting while ``activity_state`` is COMPACTING; None otherwise or when unknown"
     )
+    running_tool_call: RunningToolCall | None = Field(
+        description="The tool call the agent is running while ``activity_state`` is TOOL_RUNNING (the latest call of "
+        "its current turn with no result yet, in its own conversation); None otherwise"
+    )
     model_choice: ModelChoice | None = Field(description="The live model/effort/fast selection, or None")
     queued_messages: tuple[QueuedMessageState, ...] = Field(description="The harness queue, in enqueue order")
     shoulder_tap_available: bool = Field(description="Whether something is queued and no send is in flight")
@@ -840,6 +855,12 @@ class ActiveAgentSnapshot(FrozenModel):
         description=(
             "Whether a send is in flight and waiting for the agent to come up: it was stopped, or its "
             "harness had not finished starting. The Connecting sub-state of Sending (contract A1)."
+        )
+    )
+    is_waking_up: bool = Field(
+        description=(
+            "Whether a connecting send is starting the agent from stopped (a chat left idle long enough "
+            "to be stopped), rather than waiting on a harness that is already starting"
         )
     )
     is_resending_after_sign_in: bool = Field(

@@ -12,8 +12,11 @@ import base64
 import io
 import json
 import os
+import random
 import shlex
+import shutil
 import sqlite3
+import string
 import time
 import zipfile
 from collections.abc import Mapping, Sequence
@@ -203,15 +206,17 @@ def _write_mngr_stub(
     panes_by_agent: Mapping[str, str] | None = None,
     chat_of_agent: Mapping[str, tuple[str, int]] | None = None,
     stopped_agents: Sequence[str] = (),
+    active_by_agent: Mapping[str, float] | None = None,
     transcript_rendezvous_dir: Path | None = None,
     exit_code: int = 0,
+    hanging_subcommands: Sequence[str] = (),
 ) -> Path:
     """Write a stub standing in for the workspace's mngr.
 
     The collector asks mngr three things -- which agents exist, what was said in
     one, and what is on one's pane -- so the stub answers exactly those three
     shapes: the pipe template
-    ``{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}``
+    ``{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{agent_activity_time}``
     for ``list``, raw JSONL for ``transcript``, and pane text for ``capture``. Both
     per-agent targets arrive as the pinned ``id@host-id.provider`` form the
     listing handed out, so the stub keys its canned answers by the id in front
@@ -221,12 +226,18 @@ def _write_mngr_stub(
     ``chat_of_agent`` maps an agent name to the ``(chat id, sequence)`` it is a
     segment of; an agent absent from it lists with both label columns empty,
     which is what mngr prints for an agent carrying neither. Every agent lists as
-    ``RUNNING`` but those in ``stopped_agents``, which list as ``STOPPED``.
+    ``RUNNING`` but those in ``stopped_agents``, which list as ``STOPPED``. An
+    agent in ``active_by_agent`` lists that epoch as its activity
+    time, rendered to the second as mngr renders a datetime; any other lists none.
 
     With a ``transcript_rendezvous_dir``, each ``transcript`` call announces itself
     there and waits (up to five seconds) for a second call to be in flight before
     answering, then records how many calls it saw: one call at a time sees only
     itself.
+
+    Every call of a subcommand in ``hanging_subcommands`` (``list``,
+    ``transcript``, ``capture``) hangs instead of answering, as a wedged or badly
+    overloaded mngr does.
     """
     events_dir = tmp_path / "stub-events"
     events_dir.mkdir(parents=True, exist_ok=True)
@@ -237,24 +248,36 @@ def _write_mngr_stub(
     for agent_name, pane in (panes_by_agent or {}).items():
         (panes_dir / _agent_id_for(agent_name)).write_text(pane, encoding="utf-8")
     chat_labels = chat_of_agent or {}
+    active_times = active_by_agent or {}
     listing = "".join(
-        "{}|{}|{}|{}|{}|{}\n".format(
+        "{}|{}|{}|{}|{}|{}|{}\n".format(
             name,
             _agent_id_for(name),
             _target_for(name),
             *(chat_labels.get(name) or ("", "")),
             "STOPPED" if name in stopped_agents else "RUNNING",
+            datetime.fromtimestamp(int(active_times[name]), tz=timezone.utc)
+            if name in active_times
+            else "",
         )
         for name in agents
     )
     listing_path = tmp_path / "stub-listing.txt"
     listing_path.write_text(listing, encoding="utf-8")
     argv_log = tmp_path / "stub-argv.log"
+    hang = (
+        'case "$1" in {}) exec sleep 600 ;; esac\n'.format(
+            "|".join(hanging_subcommands)
+        )
+        if hanging_subcommands
+        else ""
+    )
     script = tmp_path / "mngr-stub"
     script.write_text(
         "#!/bin/sh\n"
         f'printf "%s\\n" "$*" >> "{argv_log}"\n'
         f"if [ {exit_code} -ne 0 ]; then exit {exit_code}; fi\n"
+        f"{hang}"
         'if [ "$1" = "list" ]; then\n'
         f'  cat "{listing_path}"\n'
         "  exit 0\n"
@@ -334,6 +357,9 @@ def _write_content_matching_stub_scan_gate(scan_gate_dir: Path, *, secret: str) 
     predicts. This one reads its targets instead, so what it reports is evidence
     about the bytes the collector staged rather than about a filename -- which is
     the whole question for an attachment assembled from several files.
+
+    Each finding names the file alone, as a path-only rule's does, so a flagged
+    chat is withheld whole; ``_write_line_reporting_stub_scan_gate`` gives lines.
     """
     scan_gate_dir.mkdir(parents=True, exist_ok=True)
     (scan_gate_dir / "betterleaks.toml").write_text("", encoding="utf-8")
@@ -345,9 +371,42 @@ def _write_content_matching_stub_scan_gate(scan_gate_dir: Path, *, secret: str) 
         'for target in "$@"; do\n'
         '  case "$target" in --config|*.toml) continue ;; esac\n'
         f'  if grep -qF {shlex.quote(secret)} "$target"; then\n'
-        '    echo "scan_secrets.sh: SECRET SCAN FINDING [betterleaks] aws-key: $target:1 (value redacted)" >&2\n'
+        '    echo "scan_secrets.sh: SECRET SCAN FINDING [betterleaks] aws-key: $target (value redacted)" >&2\n'
         "    status=1\n"
         "  fi\n"
+        "done\n"
+        "exit $status\n",
+        encoding="utf-8",
+    )
+
+
+def _write_line_reporting_stub_scan_gate(
+    scan_gate_dir: Path,
+    *,
+    secret: str,
+    sleep_seconds: float = 0,
+    is_first_line_only: bool = False,
+) -> None:
+    """A stub gate that flags every line of every target containing ``secret``, by number.
+
+    The real gate's finding lines carry the 1-based line after the path, which is
+    what lets a chat lose only its flagged records. Each run takes
+    ``sleep_seconds`` before it answers, as a slow scan does. With
+    ``is_first_line_only`` it names only the first such line in each target, as a
+    scanner reporting one occurrence per file would.
+    """
+    scan_gate_dir.mkdir(parents=True, exist_ok=True)
+    (scan_gate_dir / "betterleaks.toml").write_text("", encoding="utf-8")
+    (scan_gate_dir / "scan_secrets.sh").write_text(
+        "#!/bin/sh\n"
+        f"sleep {sleep_seconds}\n"
+        "status=0\n"
+        'for target in "$@"; do\n'
+        '  case "$target" in --config|*.toml) continue ;; esac\n'
+        f'  for n in $(grep -nF {"-m 1 " if is_first_line_only else ""}{shlex.quote(secret)} "$target" | cut -d: -f1); do\n'
+        '    echo "scan_secrets.sh: SECRET SCAN FINDING [betterleaks] generic-api-key: $target:$n (value redacted)" >&2\n'
+        "    status=1\n"
+        "  done\n"
         "done\n"
         "exit $status\n",
         encoding="utf-8",
@@ -389,13 +448,82 @@ def test_the_scan_gate_path_points_at_a_gate_that_exists_in_this_repo() -> None:
     kept pointing at the old path, so every CI collection reported
     scanner_unavailable.
     """
-    repo_root = Path(__file__).resolve().parents[3]
-    gate_dir = repo_root / Path(diagnostics.SCAN_GATE_DIR).relative_to(
-        diagnostics.WORKSPACE_DIR
-    )
+    gate_dir = _repo_scan_gate_dir()
 
     assert (gate_dir / "scan_secrets.sh").is_file(), f"no scan gate at {gate_dir}"
     assert (gate_dir / "betterleaks.toml").is_file(), f"no scanner config at {gate_dir}"
+
+
+def _repo_scan_gate_dir() -> Path:
+    repo_root = Path(__file__).resolve().parents[3]
+    return repo_root / Path(diagnostics.SCAN_GATE_DIR).relative_to(
+        diagnostics.WORKSPACE_DIR
+    )
+
+
+def _kingfisher_only_credential() -> str:
+    """A value kingfisher's ZeroTier rule flags and betterleaks has no rule for.
+
+    Built at run time, so the test file carries nothing a scanner of this repo
+    would flag. The rule wants 32 alphanumerics with at least three digits,
+    three upper- and three lower-case letters, after ``zerotier`` or ``zt``.
+    """
+    rng = random.SystemRandom()
+    characters = [rng.choice(string.digits) for _ in range(4)]
+    characters += [rng.choice(string.ascii_uppercase) for _ in range(4)]
+    characters += [rng.choice(string.ascii_lowercase) for _ in range(4)]
+    characters += [rng.choice(string.ascii_letters + string.digits) for _ in range(20)]
+    rng.shuffle(characters)
+    return "".join(characters)
+
+
+@pytest.mark.skipif(
+    any(shutil.which(tool) is None for tool in ("betterleaks", "kingfisher")),
+    reason="needs the workspace image's secret scanners (betterleaks, kingfisher)",
+)
+@pytest.mark.timeout(120)
+def test_a_credential_in_two_chats_is_left_out_of_both_through_the_real_scan_gate(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each file is released unless a finding line names it, so the gate has to
+    name every file a credential is in. kingfisher reports a value once across
+    all its targets by default; the same credential pasted into two chats would
+    have been cut from one and shipped in the other. With the gate naming both,
+    each chat ships without the record that carried it."""
+    credential = _kingfisher_only_credential()
+    chats = {
+        "first": _transcript_events(f"our zerotier network {credential} is down"),
+        "second": _transcript_events(
+            "earlier today", f"zerotier member {credential}", "thanks"
+        ),
+        "clean": _transcript_events("nothing to see"),
+    }
+    collector = _collector(
+        mngr_binary=_mngr_stub_for_chats(tmp_path, chats),
+        scan_gate_dir=_repo_scan_gate_dir(),
+        workspace_dir=tmp_path / "workspace",
+    )
+
+    collector.run(["--transcript", "--scan-timeout=100"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        shipped = {
+            name: archive.read(name).decode("utf-8")
+            for name in archive.namelist()
+            if name.startswith("chats/")
+        }
+        notes = sorted(_notes_lines(archive))
+    assert sorted(shipped) == [
+        "chats/clean-claude.jsonl",
+        "chats/first-claude.jsonl",
+        "chats/second-claude.jsonl",
+    ]
+    assert not any(credential in content for content in shipped.values())
+    assert "thanks" in shipped["chats/second-claude.jsonl"]
+    assert notes == [
+        "recent chats: chats/first-claude.jsonl: 1 record(s) left out: the secret scan reported findings in them",
+        "recent chats: chats/second-claude.jsonl: 1 record(s) left out: the secret scan reported findings in them",
+    ]
 
 
 def test_collector_caps_match_the_documented_limits() -> None:
@@ -480,6 +608,7 @@ def test_every_agent_is_a_transcript_candidate(
     stub = _write_mngr_stub(
         tmp_path,
         agents=("chatty", "system-services", "worker"),
+        active_by_agent={"chatty": 1767355200},
     )
     collector = _collector(mngr_binary=stub)
 
@@ -491,6 +620,7 @@ def test_every_agent_is_a_transcript_candidate(
             "",
             1,
             "RUNNING",
+            1767355200.0,
         ),
         (
             "system-services",
@@ -499,6 +629,7 @@ def test_every_agent_is_a_transcript_candidate(
             "",
             1,
             "RUNNING",
+            None,
         ),
         (
             "worker",
@@ -507,6 +638,7 @@ def test_every_agent_is_a_transcript_candidate(
             "",
             1,
             "RUNNING",
+            None,
         ),
     ]
 
@@ -748,6 +880,511 @@ def test_an_idle_workspace_still_carries_its_most_recent_chats(
     ]
 
 
+def _fetched_transcripts(tmp_path: Path) -> set[str]:
+    """The agent names the stub was asked for a transcript of."""
+    invocations = (tmp_path / "stub-argv.log").read_text(encoding="utf-8")
+    return {
+        line.split()[1].split("@", 1)[0].removeprefix("agent-")
+        for line in invocations.splitlines()
+        if line.startswith("transcript ")
+    }
+
+
+def test_only_the_chats_a_report_can_keep_are_fetched(tmp_path: Path) -> None:
+    """Every fetch is a whole mngr CLI start, so a busy workspace's chats past the
+    window and the floor are never asked for."""
+    now = time.time()
+    events_by_agent = {
+        "fresh": _transcript_events("fresh", timestamp=_stamp_seconds_ago(60))
+    }
+    active_by_agent = {"fresh": now - 60}
+    for index in range(6):
+        name = f"stale-{index}"
+        age = 10_000 + 100 * index
+        events_by_agent[name] = _transcript_events(
+            name, timestamp=_stamp_seconds_ago(age)
+        )
+        active_by_agent[name] = now - age
+    stub = _write_mngr_stub(
+        tmp_path,
+        agents=tuple(events_by_agent),
+        events_by_agent=events_by_agent,
+        active_by_agent=active_by_agent,
+    )
+    collector = _collector(mngr_binary=stub)
+
+    members = collector.collect_transcript_members(5.0)
+
+    assert [name for name, _, _ in members] == [
+        "chats/fresh-claude.jsonl",
+        *(f"chats/stale-{index}-claude.jsonl" for index in range(4)),
+    ]
+    assert _fetched_transcripts(tmp_path) == {
+        "fresh",
+        "stale-0",
+        "stale-1",
+        "stale-2",
+        "stale-3",
+    }
+
+
+def test_a_chat_with_a_segment_mngr_reports_no_activity_time_for_is_still_fetched(
+    tmp_path: Path,
+) -> None:
+    """The listed activity time is only a shortcut: a segment mngr gives none for
+    (a harness that does not keep that clock) leaves its
+    chat's recency unknown, and an unknown chat is asked for rather than lost.
+    Here the chat's archived segment is the oldest stream in the workspace, so
+    ranking the chat by the segments that had a time would drop the conversation
+    the user is holding right now."""
+    now = time.time()
+    events_by_agent = {}
+    active_by_agent = {}
+    for index in range(5):
+        name = f"stale-{index}"
+        age = 10_000 + 100 * index
+        events_by_agent[name] = _transcript_events(
+            name, timestamp=_stamp_seconds_ago(age)
+        )
+        active_by_agent[name] = now - age
+    events_by_agent["handed-off-archived"] = _transcript_events(
+        "before the handoff", timestamp=_stamp_seconds_ago(90_000)
+    )
+    active_by_agent["handed-off-archived"] = now - 90_000
+    events_by_agent["handed-off-live"] = _transcript_events(
+        "after the handoff", timestamp=_stamp_seconds_ago(30), source="codex"
+    )
+    stub = _write_mngr_stub(
+        tmp_path,
+        agents=tuple(events_by_agent),
+        events_by_agent=events_by_agent,
+        chat_of_agent={
+            "handed-off-archived": ("chat-h", 1),
+            "handed-off-live": ("chat-h", 2),
+        },
+        active_by_agent=active_by_agent,
+    )
+    collector = _collector(mngr_binary=stub)
+
+    members = collector.collect_transcript_members(5.0)
+
+    assert [name for name, _, _ in members][0] == "chats/handed-off-live-codex.jsonl"
+    assert "before the handoff" in members[0][1]
+    assert {"handed-off-archived", "handed-off-live"} <= _fetched_transcripts(tmp_path)
+
+
+def _png_data_url(payload_bytes: bytes) -> str:
+    return "data:image/png;base64," + base64.b64encode(payload_bytes).decode("ascii")
+
+
+def test_an_image_inlined_into_a_chat_rides_as_a_stub_and_cannot_cost_the_chat(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A codex chat carries the images its tools returned as data URLs: most of its
+    bytes, and long random runs the scanners' short random-token rules match by
+    chance, withholding the whole chat. Stubbed before
+    staging, a match inside an image can no longer cost the chat, and the reader
+    still sees that an image was there, its type and its size."""
+    image = os.urandom(1000)
+    data_url = _png_data_url(image)
+    # The run the stub gate flags sits inside the image, where the scanners'
+    # random-token rules match by chance.
+    flagged_run = data_url[200:240]
+    events = (
+        json.dumps(
+            {
+                "timestamp": _stamp_seconds_ago(60),
+                "type": "observation",
+                "emitter": "codex/common_transcript",
+                "results": [{"content": data_url}],
+            }
+        )
+        + "\n"
+        + _transcript_events("look at this screenshot", source="codex")
+    )
+    gate = tmp_path / "gate"
+    _write_content_matching_stub_scan_gate(gate, secret=flagged_run)
+    collector = _collector(
+        mngr_binary=_mngr_stub_for_chats(tmp_path, {"viewer": events}),
+        scan_gate_dir=gate,
+        workspace_dir=tmp_path / "workspace",
+    )
+
+    collector.run(["--transcript"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        assert _notes_lines(archive) == []
+        shipped = archive.read("chats/viewer-codex.jsonl").decode("utf-8")
+    records = [json.loads(line) for line in shipped.splitlines()]
+    assert records[0]["results"][0]["content"] == (
+        "[image/png image, 1000 bytes, left out of the bug report]"
+    )
+    assert records[1]["message"] == "look at this screenshot"
+    assert base64.b64encode(image).decode("ascii")[:40] not in shipped
+
+
+def test_a_chat_ships_without_the_records_the_scan_flagged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A chat is one record per line, so a finding costs the record it is in rather
+    than the whole conversation. Nothing flagged ships either way -- the record is
+    gone and the rest is scanned again."""
+    secret = "flagged-value-" + "q" * 24
+    gate = tmp_path / "gate"
+    _write_line_reporting_stub_scan_gate(gate, secret=secret)
+    chats = {
+        "leaky": _transcript_events("before", f"the key is {secret}", "after"),
+        "clean": _chat_events("clean"),
+    }
+    collector = _collector(
+        mngr_binary=_mngr_stub_for_chats(tmp_path, chats), scan_gate_dir=gate
+    )
+
+    collector.run(["--transcript"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        shipped = archive.read("chats/leaky-claude.jsonl").decode("utf-8")
+        assert _notes_lines(archive) == [
+            "recent chats: chats/leaky-claude.jsonl: 1 record(s) left out: the secret scan reported findings in them"
+        ]
+    records = [json.loads(line) for line in shipped.splitlines()]
+    assert [record.get("message") for record in records] == ["before", None, "after"]
+    assert records[1] == json.loads(diagnostics.WITHHELD_RECORD)
+    assert secret not in shipped
+
+
+def test_a_chat_still_carrying_the_value_after_its_flagged_record_is_cut_stays_home(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Cutting the records the findings name is only safe because what is left is
+    scanned again: a finding names where a match was, not every place the value is.
+    Here the gate names only the first of two records carrying it, and the rescan
+    of the stripped chat finds the second."""
+    secret = "flagged-value-" + "q" * 24
+    gate = tmp_path / "gate"
+    _write_line_reporting_stub_scan_gate(gate, secret=secret, is_first_line_only=True)
+    chats = {
+        "leaky": _transcript_events(
+            f"the key is {secret}", "between", f"again: {secret}"
+        )
+    }
+    collector = _collector(
+        mngr_binary=_mngr_stub_for_chats(tmp_path, chats), scan_gate_dir=gate
+    )
+
+    collector.run(["--transcript"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        assert archive.namelist() == ["collection-notes.txt"]
+        assert _notes_lines(archive) == [
+            "recent chats: withheld: the secret scan reported findings"
+        ]
+
+
+def test_a_finding_that_names_no_line_still_withholds_the_whole_chat(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A rule that matches a file rather than a line gives nothing to cut out, so
+    the chat it names stays home whole."""
+    secret = "flagged-value-" + "q" * 24
+    gate = tmp_path / "gate"
+    _write_content_matching_stub_scan_gate(gate, secret=secret)
+    chats = {"leaky": _transcript_events("before", f"the key is {secret}", "after")}
+    collector = _collector(
+        mngr_binary=_mngr_stub_for_chats(tmp_path, chats), scan_gate_dir=gate
+    )
+
+    collector.run(["--transcript"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        assert archive.namelist() == ["collection-notes.txt"]
+        assert _notes_lines(archive) == [
+            "recent chats: withheld: the secret scan reported findings"
+        ]
+
+
+@pytest.mark.timeout(30)
+def test_the_rescan_of_a_flagged_chat_shares_the_scan_timeout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--scan-timeout is the scan's whole share of the host's exec budget, so the
+    rescan of a chat stripped of its flagged records gets only what the first scan
+    left of it. A second full share could outlast the exec, which then ships
+    nothing; a rescan that runs out of time keeps the chat home whole instead."""
+    secret = "flagged-value-" + "q" * 24
+    gate = tmp_path / "gate"
+    _write_line_reporting_stub_scan_gate(gate, secret=secret, sleep_seconds=2)
+    chats = {"leaky": _transcript_events("before", f"the key is {secret}", "after")}
+    collector = _collector(
+        mngr_binary=_mngr_stub_for_chats(tmp_path, chats), scan_gate_dir=gate
+    )
+
+    collector.run(["--transcript", "--scan-timeout=3"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        assert archive.namelist() == ["collection-notes.txt"]
+        assert _notes_lines(archive) == [
+            "recent chats: withheld: the secret scan reported findings"
+        ]
+
+
+@pytest.mark.timeout(30)
+def test_a_collection_that_runs_out_of_its_budget_still_ships_what_it_gathered(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The host's exec is all-or-nothing: a collector still working when it times
+    out sends nothing. Under --budget-seconds the collector stops gathering in
+    time to scan and ship what it has, and says what it could not get to, instead
+    of letting one wedged mngr call cost the report every log it had already read."""
+    gate = tmp_path / "gate"
+    _write_stub_scan_gate(gate, exit_code=0)
+    log_dir = tmp_path / "supervisor"
+    _write_log(
+        log_dir, "system_interface-stdout.log", mtime=time.time(), content="up\n"
+    )
+    conf = tmp_path / "supervisord.conf"
+    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
+    names = ("first", "second")
+    stub = _write_mngr_stub(
+        tmp_path,
+        agents=names,
+        events_by_agent={name: _chat_events(name) for name in names},
+        panes_by_agent={name: "on screen\n" for name in names},
+        hanging_subcommands=("transcript", "capture"),
+    )
+    collector = _collector(
+        supervisor_log_dir=log_dir,
+        mngr_binary=stub,
+        supervisord_conf=conf,
+        workspace_dir=tmp_path / "workspace",
+        scan_gate_dir=gate,
+    )
+
+    started = time.monotonic()
+    collector.run(
+        ["--logs", "--transcript", "--scan-timeout=300", "--budget-seconds=8"]
+    )
+    elapsed = time.monotonic() - started
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        assert "metadata.json" in archive.namelist()
+        assert "logs/system_interface.log" in archive.namelist()
+        notes = _notes_lines(archive)
+    assert (
+        "recent chats: 2 chat(s) could not be read in full before the collection's time ran out"
+        in notes
+    )
+    assert (
+        "agent logs: 2 agent pane(s) could not be captured before the collection's time ran out"
+        in notes
+    )
+    assert not any(diagnostics.NOTE_NO_CHAT_TRANSCRIPT in note for note in notes)
+    assert elapsed < 8
+
+
+def test_panes_cut_short_by_the_budget_do_not_hide_that_there_were_no_chats(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each absence note answers for its own part of the collection: a workspace
+    whose chats were all read and held nothing still says so when the deadline
+    only cut its panes short."""
+    gate = tmp_path / "gate"
+    _write_stub_scan_gate(gate, exit_code=0)
+    stub = _write_mngr_stub(
+        tmp_path,
+        agents=("quiet",),
+        panes_by_agent={"quiet": "on screen\n"},
+        hanging_subcommands=("capture",),
+    )
+    collector = _collector(
+        mngr_binary=stub,
+        workspace_dir=tmp_path / "workspace",
+        scan_gate_dir=gate,
+    )
+
+    collector.run(["--logs", "--transcript", "--budget-seconds=8"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        notes = _notes_lines(archive)
+    assert (
+        "agent logs: 1 agent pane(s) could not be captured before the collection's time ran out"
+        in notes
+    )
+    assert "recent chats: " + diagnostics.NOTE_NO_CHAT_TRANSCRIPT in notes
+
+
+@pytest.mark.parametrize(
+    ("flags", "unlisted"),
+    [
+        (["--logs", "--transcript"], "agent logs or chats"),
+        (["--logs"], "agent logs"),
+    ],
+)
+def test_an_agent_listing_cut_short_by_the_budget_is_not_reported_as_no_agents(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+    unlisted: str,
+) -> None:
+    """When the deadline stops the agent listing itself, nothing is known about
+    agent logs or chats, so the archive says the listing ran out of time rather
+    than that no agent wrote a log and no chat exists -- naming only what was
+    asked for."""
+    gate = tmp_path / "gate"
+    _write_stub_scan_gate(gate, exit_code=0)
+    stub = _write_mngr_stub(tmp_path, agents=("quiet",), hanging_subcommands=("list",))
+    collector = _collector(
+        mngr_binary=stub,
+        workspace_dir=tmp_path / "workspace",
+        scan_gate_dir=gate,
+    )
+
+    collector.run([*flags, "--budget-seconds=4"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        notes = _notes_lines(archive)
+    assert (
+        "agents: the agent list could not be read before the collection's time"
+        f" ran out, so no {unlisted} were collected"
+    ) in notes
+    assert not any(diagnostics.NOTE_NO_AGENT_LOGS in note for note in notes)
+    assert not any(diagnostics.NOTE_NO_CHAT_TRANSCRIPT in note for note in notes)
+
+
+def test_a_collection_asked_for_nothing_asks_mngr_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With neither consent given there is nothing to collect, so not even the
+    agent listing is worth a CLI start, and nothing is printed."""
+    stub = _write_mngr_stub(tmp_path, agents=("quiet",))
+    collector = _collector(mngr_binary=stub)
+
+    collector.run(["--budget-seconds=4"])
+
+    assert capsys.readouterr().out == ""
+    assert not (tmp_path / "stub-argv.log").exists()
+
+
+def test_an_image_in_a_harness_log_is_stubbed_and_cannot_cost_the_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Harness logs can carry the same data URLs a codex chat does, and logs are
+    withheld whole, so a chance match inside an image would cost the whole log."""
+    image = os.urandom(1000)
+    data_url = _png_data_url(image)
+    gate = tmp_path / "gate"
+    _write_content_matching_stub_scan_gate(gate, secret=data_url[200:240])
+    agents_dir = tmp_path / "agents"
+    _write_agent_log(
+        agents_dir,
+        "viewer",
+        "app_server.log",
+        mtime=time.time(),
+        content=f"tool result {data_url}\nturn done\n",
+    )
+    conf = tmp_path / "supervisord.conf"
+    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
+    collector = _collector(
+        supervisor_log_dir=tmp_path / "supervisor",
+        mngr_binary=_write_mngr_stub(tmp_path, agents=("viewer",)),
+        supervisord_conf=conf,
+        workspace_dir=tmp_path / "workspace",
+        scan_gate_dir=gate,
+        agents_dir=agents_dir,
+    )
+
+    collector.run(["--logs"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        shipped = archive.read("agent-logs/viewer/app_server.log").decode("utf-8")
+    assert shipped == (
+        "tool result [image/png image, 1000 bytes, left out of the bug report]\nturn done"
+    )
+
+
+def test_a_harness_log_carrying_an_image_is_budgeted_at_the_size_of_its_stub(
+    tmp_path: Path,
+) -> None:
+    """The image ships as a few dozen bytes, so costing the log at its raw size
+    would spend the class's byte budget on bytes that never ship and push the
+    older logs out of the report."""
+    agents_dir = tmp_path / "agents"
+    now = time.time()
+    _write_agent_log(
+        agents_dir,
+        "viewer",
+        "app_server.log",
+        mtime=now,
+        content="tool result {}\n".format(_png_data_url(os.urandom(50_000))),
+    )
+    _write_agent_log(
+        agents_dir, "viewer", "stderr.log", mtime=now - 60, content="turn failed\n"
+    )
+    collector = _collector(
+        mngr_binary=_write_mngr_stub(tmp_path, agents=("viewer",)),
+        agents_dir=agents_dir,
+        max_log_class_bytes=10_000,
+    )
+
+    members, dropped = collector.collect_agent_log_members(5.0, is_pane_included=False)
+
+    assert dropped == 0
+    assert [(name, content) for name, content, _ in members] == [
+        (
+            "agent-logs/viewer/app_server.log",
+            "tool result [image/png image, 50000 bytes, left out of the bug report]",
+        ),
+        ("agent-logs/viewer/stderr.log", "turn failed"),
+    ]
+
+
+def test_a_log_tail_that_begins_inside_an_image_cannot_cost_the_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A log's tail is read from a byte offset, which in an image-heavy log lands
+    inside an image: the part kept has lost the ``data:`` prefix a stub is
+    recognized by, so it would reach the scan as a bare random run."""
+    data_url = _png_data_url(os.urandom(diagnostics.MAX_READ_BYTES))
+    gate = tmp_path / "gate"
+    _write_content_matching_stub_scan_gate(gate, secret=data_url[-100:-60])
+    agents_dir = tmp_path / "agents"
+    _write_agent_log(
+        agents_dir,
+        "viewer",
+        "app_server.log",
+        mtime=time.time(),
+        content=f"turn started\ntool result {data_url}\nturn done\n",
+    )
+    conf = tmp_path / "supervisord.conf"
+    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
+    collector = _collector(
+        supervisor_log_dir=tmp_path / "supervisor",
+        mngr_binary=_write_mngr_stub(tmp_path, agents=("viewer",)),
+        supervisord_conf=conf,
+        workspace_dir=tmp_path / "workspace",
+        scan_gate_dir=gate,
+        agents_dir=agents_dir,
+    )
+
+    collector.run(["--logs"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        assert archive.read("agent-logs/viewer/app_server.log").decode() == "turn done"
+
+
+def test_a_log_tail_that_begins_on_a_line_boundary_keeps_its_first_line(
+    tmp_path: Path,
+) -> None:
+    """Only a fragment is dropped from the start of a tail: a read window that
+    begins exactly where a line does holds that line whole."""
+    first = "kept line\n"
+    filler = "x" * (diagnostics.MAX_READ_BYTES - len(first) - 1) + "\n"
+    log = tmp_path / "service.log"
+    log.write_text("older line\n" + first + filler, encoding="utf-8")
+
+    assert diagnostics.read_tail(str(log), 10).splitlines()[0] == "kept line"
+
+
 def test_a_workspace_whose_mngr_cannot_be_asked_reports_no_chats(
     tmp_path: Path,
 ) -> None:
@@ -828,7 +1465,9 @@ def test_scan_targets_releases_every_file_on_a_clean_scan(tmp_path: Path) -> Non
     _write_stub_scan_gate(gate, exit_code=0)
     collector = _collector(scan_gate_dir=gate)
 
-    verdicts = collector.scan_targets(["/tmp/logs.txt", "/tmp/transcript.txt"], 10)
+    verdicts = collector.scan_targets(
+        ["/tmp/logs.txt", "/tmp/transcript.txt"], 10
+    ).verdicts
 
     assert verdicts == {"/tmp/logs.txt": None, "/tmp/transcript.txt": None}
 
@@ -842,7 +1481,9 @@ def test_scan_targets_drops_only_the_file_a_finding_names(tmp_path: Path) -> Non
     )
     collector = _collector(scan_gate_dir=gate)
 
-    verdicts = collector.scan_targets(["/tmp/logs.txt", "/tmp/transcript.txt"], 10)
+    verdicts = collector.scan_targets(
+        ["/tmp/logs.txt", "/tmp/transcript.txt"], 10
+    ).verdicts
 
     assert verdicts == {
         "/tmp/logs.txt": None,
@@ -876,7 +1517,9 @@ def test_scan_targets_disqualifies_every_file_when_a_scanner_did_not_complete(
     )
     collector = _collector(scan_gate_dir=gate)
 
-    verdicts = collector.scan_targets(["/tmp/logs.txt", "/tmp/transcript.txt"], 10)
+    verdicts = collector.scan_targets(
+        ["/tmp/logs.txt", "/tmp/transcript.txt"], 10
+    ).verdicts
 
     assert verdicts == {
         "/tmp/logs.txt": diagnostics.NOTE_SCANNER_UNAVAILABLE,
@@ -895,7 +1538,9 @@ def test_scan_targets_drops_every_file_when_a_report_could_not_be_parsed(
     )
     collector = _collector(scan_gate_dir=gate)
 
-    verdicts = collector.scan_targets(["/tmp/logs.txt", "/tmp/transcript.txt"], 10)
+    verdicts = collector.scan_targets(
+        ["/tmp/logs.txt", "/tmp/transcript.txt"], 10
+    ).verdicts
 
     assert verdicts == {
         "/tmp/logs.txt": diagnostics.NOTE_SECRETS_FOUND,
@@ -914,7 +1559,9 @@ def test_scan_targets_drops_every_file_when_a_finding_names_none_of_them(
     )
     collector = _collector(scan_gate_dir=gate)
 
-    verdicts = collector.scan_targets(["/tmp/logs.txt", "/tmp/transcript.txt"], 10)
+    verdicts = collector.scan_targets(
+        ["/tmp/logs.txt", "/tmp/transcript.txt"], 10
+    ).verdicts
 
     assert verdicts == {
         "/tmp/logs.txt": diagnostics.NOTE_SECRETS_FOUND,
@@ -929,7 +1576,7 @@ def test_scan_targets_drops_every_file_when_a_failed_scan_said_nothing(
     _write_stub_scan_gate(gate, exit_code=1)
     collector = _collector(scan_gate_dir=gate)
 
-    verdicts = collector.scan_targets(["/tmp/logs.txt"], 10)
+    verdicts = collector.scan_targets(["/tmp/logs.txt"], 10).verdicts
 
     assert verdicts == {"/tmp/logs.txt": diagnostics.NOTE_SCANNER_UNAVAILABLE}
 
@@ -938,7 +1585,7 @@ def test_scan_targets_fails_closed_when_the_scan_gate_is_absent(tmp_path: Path) 
     """A workspace missing the template's gate must never release anything."""
     collector = _collector(scan_gate_dir=tmp_path / "no-such-gate")
 
-    verdicts = collector.scan_targets(["/tmp/logs.txt"], 10)
+    verdicts = collector.scan_targets(["/tmp/logs.txt"], 10).verdicts
 
     assert verdicts == {"/tmp/logs.txt": diagnostics.NOTE_SCANNER_UNAVAILABLE}
 
@@ -948,7 +1595,9 @@ def test_scan_targets_fails_closed_when_the_scan_times_out(tmp_path: Path) -> No
     _write_sleeping_stub_scan_gate(gate, sleep_seconds=5)
     collector = _collector(scan_gate_dir=gate)
 
-    verdicts = collector.scan_targets(["/tmp/logs.txt", "/tmp/transcript.txt"], 0.5)
+    verdicts = collector.scan_targets(
+        ["/tmp/logs.txt", "/tmp/transcript.txt"], 0.5
+    ).verdicts
 
     assert verdicts == {
         "/tmp/logs.txt": diagnostics.NOTE_SCANNER_UNAVAILABLE,
@@ -1824,6 +2473,49 @@ def test_a_log_db_renders_oldest_first_and_drops_whole_oldest_rows_to_fit(
     assert all(line.startswith("2026-") for line in lines)
 
 
+def test_a_log_db_row_carrying_an_image_is_budgeted_at_the_size_of_its_stub(
+    tmp_path: Path,
+) -> None:
+    """The image is replaced by a few dozen bytes before anything is staged, so
+    counting its raw size against the byte ceiling would spend the member on bytes
+    that never ship: an image larger than the ceiling in the newest row would
+    leave the member empty."""
+    image = os.urandom(diagnostics.MAX_READ_BYTES)
+    agents_dir = tmp_path / "agents"
+    _write_log_db(
+        agents_dir,
+        "viewer",
+        [
+            (
+                1789078900,
+                0,
+                "TRACE",
+                "codex_app_server::message_processor",
+                "turn started",
+            ),
+            (
+                1789078901,
+                0,
+                "TRACE",
+                "codex_app_server::message_processor",
+                "tool result {}".format(_png_data_url(image)),
+            ),
+        ],
+    )
+    collector = _collector(agents_dir=agents_dir)
+
+    rendered = diagnostics.read_log_db(
+        str(collector.select_agent_log_dbs("agent-viewer")[0])
+    )
+
+    assert [line.split(": ", 1)[1] for line in rendered.splitlines()] == [
+        "turn started",
+        "tool result [image/png image, {} bytes, left out of the bug report]".format(
+            len(image)
+        ),
+    ]
+
+
 def test_a_log_db_the_collector_cannot_read_reports_itself_rather_than_raising(
     tmp_path: Path,
 ) -> None:
@@ -2401,5 +3093,5 @@ def test_a_whole_collection_asks_mngr_for_the_agent_listing_once(
     list_calls = [line for line in invocations.splitlines() if line.startswith("list ")]
     assert list_calls == [
         "list --provider local --format "
-        "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}"
+        "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{agent_activity_time}"
     ], invocations
