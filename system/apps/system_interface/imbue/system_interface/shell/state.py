@@ -599,9 +599,7 @@ class ShellState(MutableModel):
                         self.edit_desktop_layout(
                             shown.desktop,
                             request.client_id,
-                            lambda current: with_windows_side_by_side(
-                                current, window.id, beside.id, unsnappable_ids
-                            ),
+                            lambda current: with_windows_side_by_side(current, window.id, beside.id, unsnappable_ids),
                         )
                 seen = effective_window(
                     window, self.read_window_paths(shown.desktop, request.client_id).get(window.id)

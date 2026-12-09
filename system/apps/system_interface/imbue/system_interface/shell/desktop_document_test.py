@@ -1006,9 +1006,7 @@ def test_side_by_side_leaves_a_window_that_cannot_be_snapped_at_its_own_frame_an
 
     minimized = _layout(_placed(_WIN_1, 0.1, 0.3, is_minimized=True), beside)
     both_left = with_windows_side_by_side(minimized, _WIN_1, _WIN_2, frozenset({_WIN_1, _WIN_2}))
-    assert [
-        (placement.window_id, placement.state, placement.is_minimized) for placement in both_left.placements
-    ] == [
+    assert [(placement.window_id, placement.state, placement.is_minimized) for placement in both_left.placements] == [
         (_WIN_2, WindowState.NORMAL, False),
         (_WIN_1, WindowState.NORMAL, False),
     ]
