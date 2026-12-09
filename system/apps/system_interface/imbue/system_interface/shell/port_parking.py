@@ -68,7 +68,7 @@ def parking_target_of(url: str) -> ParkingTarget | None:
     return ParkingTarget(host=parsed.hostname, port=parsed.port)
 
 
-# Sized to the window, which may be as small as the onboarding checklist's 260px-wide panel.
+# The type scales with the window's width, so the page shows whole in a small panel rather than scrolling.
 _PAGE_STYLE: Final[str] = (
     "body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;\n"
     "box-sizing:border-box;min-height:100vh;margin:0;padding:1rem;color:#334155}\n"
