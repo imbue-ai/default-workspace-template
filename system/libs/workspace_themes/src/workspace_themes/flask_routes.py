@@ -13,6 +13,7 @@ from workspace_themes.data_types import ThemeCatalog
 from workspace_themes.errors import ThemeFileNotFoundError
 from workspace_themes.serving import (
     CSS_MIMETYPE,
+    REVISION_QUERY_PARAMETER,
     THEME_STATIC_ROUTE_PREFIX,
     ThemeBundle,
     ThemeFile,
@@ -21,8 +22,14 @@ from workspace_themes.serving import (
     theme_file_security_headers,
 )
 
-# Every theme answer is revalidated on each use, so an edited theme shows on the next load (section 5.1).
+# A bundle, and a file asked for by its bare address, are revalidated on each use, so an edited theme shows on the
+# next load (section 5.1).
 _CACHE_CONTROL: Final[str] = "no-cache"
+# A file a bundle imports is asked for by the theme's revision, and an edit anywhere in the theme's chain changes the
+# revision and so the address. A browser may keep that answer instead of asking for every style file of the chain on
+# every page load. For an hour rather than for good: the text sent also depends on how this code rewrites a style
+# file (serving.style_text_to_serve), which the revision does not cover.
+_REVISIONED_CACHE_CONTROL: Final[str] = "private, max-age=3600"
 _ENDPOINT: Final[str] = "workspace_theme_static"
 
 # The route-table entry for ``register_theme_static_route``'s route, which every app serving it merges into its own.
@@ -67,7 +74,12 @@ def serve_theme_static(
             response.make_conditional(request)
         case _ as unreachable:
             assert_never(unreachable)
-    response.headers["Cache-Control"] = _CACHE_CONTROL
+    is_asked_for_by_revision = not isinstance(asset, ThemeBundle) and bool(
+        request.args.get(REVISION_QUERY_PARAMETER)
+    )
+    response.headers["Cache-Control"] = (
+        _REVISIONED_CACHE_CONTROL if is_asked_for_by_revision else _CACHE_CONTROL
+    )
     return response
 
 
