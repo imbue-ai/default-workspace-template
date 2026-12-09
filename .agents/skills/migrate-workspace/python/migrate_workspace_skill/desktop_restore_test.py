@@ -52,6 +52,7 @@ from workspace_layout.records import (
 
 from migrate_workspace_skill import migrate_workspace
 from migrate_workspace_skill.desktop_restore import (
+    LeftBehindKind,
     plan_desktop_import,
     read_source_desktop_state,
     remap_chat_path,
@@ -289,9 +290,9 @@ def test_an_old_workspaces_desktops_arrive_with_each_persons_arrangement_on_thei
 
     assert response.status_code == 200, response.get_data(as_text=True)
     assert [(entry.kind, entry.detail) for entry in plan.left_behind] == [
-        ("window", "chat Old idea"),
-        ("window", "retired-app Retired"),
-        ("shortcut", "retired-app open"),
+        (LeftBehindKind.WINDOW, "chat Old idea"),
+        (LeftBehindKind.WINDOW, "retired-app Retired"),
+        (LeftBehindKind.SHORTCUT, "retired-app open"),
     ]
     desktops = {
         desktop["id"]: desktop

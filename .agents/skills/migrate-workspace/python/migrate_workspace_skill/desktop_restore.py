@@ -12,6 +12,7 @@ only ``restore-desktops`` imports it.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from enum import auto
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -19,6 +20,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from app_manifest.manifest import LocationScope
 from imbue.chat.chat_intakes import CHAT_QUERY_KEY, chat_id_selected_by_window_path
 from imbue.chat.primitives import CHAT_APP_NAME
+from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.model_update import to_update
 from imbue.system_interface.shell.clients import ClientStore
 from imbue.system_interface.shell.data_types import UserRecord
@@ -75,10 +77,18 @@ class SourceDesktopState(NamedTuple):
     window_paths_by_client_id: dict[ClientId, dict[WindowId, StoredWindowPath]]
 
 
+class LeftBehindKind(LowerCaseStrEnum):
+    """What of the source's desktops did not come across."""
+
+    WINDOW = auto()
+    SHORTCUT = auto()
+    VISITOR = auto()
+
+
 class LeftBehind(NamedTuple):
     """Something of the source's desktops that does not come across, and why."""
 
-    kind: str
+    kind: LeftBehindKind
     desktop: str
     detail: str
     reason: str
@@ -161,7 +171,7 @@ def _carried_window(
 ) -> Window | LeftBehind:
     if str(window.app) not in launch_ids_by_app:
         return LeftBehind(
-            "window",
+            LeftBehindKind.WINDOW,
             desktop.name,
             f"{window.app} {window.title or window.path}",
             f"no app named {window.app} is installed here",
@@ -171,7 +181,7 @@ def _carried_window(
     remapped = remap_chat_path(str(window.path), created_agent_id_by_source_id)
     if remapped is None:
         return LeftBehind(
-            "window",
+            LeftBehindKind.WINDOW,
             desktop.name,
             f"chat {window.title or window.path}",
             "its chat was not brought over",
@@ -204,7 +214,7 @@ def _carried_desktop(
         else:
             left_behind.append(
                 LeftBehind(
-                    "shortcut",
+                    LeftBehindKind.SHORTCUT,
                     desktop.name,
                     f"{app} {launch}",
                     f"no app here offers {app}'s {launch}",
@@ -315,7 +325,7 @@ def _carried_visitors(
         ):
             left_behind.append(
                 LeftBehind(
-                    "visitor",
+                    LeftBehindKind.VISITOR,
                     user.desktop_name,
                     user.email or str(user.user_id),
                     "the desktop made for them is gone or no longer theirs; one is made anew when they arrive",
