@@ -202,8 +202,9 @@ Below is everything copying a supported source takes.
    again; a failed sync keeps what it fetched, and the next one carries on. The
    one exception is a render step of a source the user added in the Datalib
    app's wizard: it fails here as "When datalib fits" says, and the download
-   beside it runs. A sync of `claude` or `chatgpt` that returns Cloudflare
-   challenge pages is in `references/sources.md`.
+   beside it runs. When a sync of `claude` or `chatgpt` returns Cloudflare
+   challenge pages instead of data, read `references/sources.md`
+   ("Cloudflare-walled sources").
 
 5. **Say what the copy covers** in your first answer from it, from the
    source's limitations, or ask before the first sync when that would change
