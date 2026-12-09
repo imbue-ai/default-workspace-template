@@ -150,7 +150,17 @@ def _routine_files_of(repo_root: Path, name: str) -> list[Path]:
 
 
 def _meaningful_lines(text: str) -> list[str]:
-    return [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith(_COMMENT_PREFIXES)]
+    """A program file's settings and section headers without comments, each a value supervisord continues on
+    indented lines (a multi-line ``environment=``, say) joined onto its setting's line."""
+    lines: list[str] = []
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith(_COMMENT_PREFIXES):
+            continue
+        if line[0].isspace() and lines:
+            lines[-1] = f"{lines[-1]} {line.strip()}"
+        else:
+            lines.append(line)
+    return lines
 
 
 def _environment_variables(line: str) -> dict[str, str] | None:

@@ -257,7 +257,12 @@ def test_replacing_a_program_file_keeps_the_port_line_the_generated_one_also_has
 
 
 @pytest.mark.parametrize(
-    "environment_line", ['environment=NOTES_ACCOUNTS="a@b.c"', 'environment = NOTES_ACCOUNTS="a@b.c"']
+    "environment_line",
+    [
+        'environment=NOTES_ACCOUNTS="a@b.c"',
+        'environment = NOTES_ACCOUNTS="a@b.c"',
+        'environment=\n    NOTES_ACCOUNTS="a@b.c"',
+    ],
 )
 def test_replacing_a_program_file_never_drops_its_environment(tmp_path: Path, environment_line: str) -> None:
     package = _write_old_layout_app(tmp_path)
@@ -268,7 +273,7 @@ def test_replacing_a_program_file_never_drops_its_environment(tmp_path: Path, en
     outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=True)
 
     assert outcome.is_converted is False
-    assert environment_line in outcome.problems[0]
+    assert 'NOTES_ACCOUNTS="a@b.c"' in outcome.problems[0]
     assert _tree(tmp_path) == before
 
 
