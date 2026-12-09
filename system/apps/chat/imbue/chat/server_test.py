@@ -5710,7 +5710,7 @@ def test_the_messaging_scripts_create_is_refused_as_needing_a_provider_while_the
         [{"type": "assistant_message", "content": "Please run /login", "is_auth_error": True}],
     )
     refused = client.post("/api/chats/create", json=script_create_body)
-    attended = client.post("/api/chats/create", json={})
+    rail_new_chat = client.post("/api/chats/create", json={})
     agent_manager.report_sign_in_failures(
         ChatId("agent-on-default"),
         "agent-on-default",
@@ -5721,7 +5721,7 @@ def test_the_messaging_scripts_create_is_refused_as_needing_a_provider_while_the
     assert refused.status_code == 400
     assert refused.get_json()["kind"] == "no_provider_account"
     assert refused.get_json()["detail"].startswith("Connect an AI provider")
-    assert attended.status_code == 201
+    assert rail_new_chat.status_code == 201
     assert after_a_reply.status_code == 201
 
 
