@@ -3062,7 +3062,7 @@ class AgentManager:
             clear_sign_in_failure(account_id)
         # The mark sits outside the index the accounts poller watches, so pages hear of it only from here: the
         # chooser starts "Set as default for new chats" ticked from the account list a page holds.
-        if is_refused != was_failing:
+        if is_sign_in_failing(account_id) != was_failing:
             self._broadcaster.broadcast_accounts_updated()
 
     def read_streamed_reply(self, agent_id: str) -> StreamedReply | None:

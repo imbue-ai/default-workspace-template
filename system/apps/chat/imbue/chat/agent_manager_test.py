@@ -11078,7 +11078,7 @@ def test_an_account_starting_or_stopping_failing_its_sign_in_tells_every_page_to
 ) -> None:
     """The mark lives outside the index the accounts poller watches, so a page that read the list before a refused
     reply would open the chooser with "Set as default for new chats" unticked. Only a change of the mark is pushed,
-    not every reply."""
+    not every reply, and a refused reply on an account signed out meanwhile marks nothing and pushes nothing."""
     default = choose_default_account(read_index())
     assert default is not None
     seed_agent_state(agent_manager, "agent-on-default", name="Chat-1", labels={"account": default.id})
@@ -11102,6 +11102,9 @@ def test_an_account_starting_or_stopping_failing_its_sign_in_tells_every_page_to
         agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", working_reply)
         assert accounts_updates_since_last_read() == 1
         agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", working_reply)
+        assert accounts_updates_since_last_read() == 0
+        delete_account(default.id)
+        agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", refused_reply)
         assert accounts_updates_since_last_read() == 0
     finally:
         agent_manager.stop()
