@@ -6,9 +6,10 @@ arguments, and what it reads back is the app's workspace command contract,
 ``apps/minds/imbue/minds/workspace_programs/workspace_command_contract.py`` in mngr, published
 beside it as ``workspace_command_contract.json``, which ``system/scripts/fetch_mngr_assets.sh``
 vendors here from the commit ``pyproject.toml`` pins.
-These checks run every declared command for real against this checkout. They live directly in
-``system/``, so every change runs them (``app-manifest select-tests`` always selects
-``system/test_*.py``).
+These checks run every declared command for real against this checkout. ``app-manifest
+select-tests`` runs them for any change to a path that can break one of those commands
+(``STUDIO_COMMAND_CONTRACT_PATHS`` in ``app_manifest.selection``), and the last check here keeps
+that list covering every path the contract names.
 
 A failure here means a change in this workspace broke the app's way in, not that the contract
 is wrong: put the command back the way the contract says. A change to the contract itself is
@@ -23,6 +24,8 @@ may not have it, so an absent vendor directory skips rather than fails.
 from __future__ import annotations
 
 import ast
+import importlib.metadata
+import importlib.util
 import json
 import os
 import re
@@ -32,6 +35,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from app_manifest.primitives import is_path_covered_by
+from app_manifest.selection import STUDIO_COMMAND_CONTRACT_PATHS
 from entry_points_testing import REPO_ROOT, SYSTEM_SCRIPTS
 
 _VENDOR_ASSETS_DIR = REPO_ROOT / "system" / "vendor" / "mngr-assets"
@@ -284,4 +289,30 @@ def test_every_path_the_app_checks_for_is_here() -> None:
         "Imbue Studio checks for these template paths, and they are gone (its workspace "
         f"command contract, vendored at {_CONTRACT_PATH.relative_to(REPO_ROOT)}, lists them):\n"
         + "\n".join(missing)
+    )
+
+
+def _entry_point_module_path(command: dict[str, Any]) -> str:
+    """The repo-relative source file a root-venv console script runs."""
+    (entry_point,) = importlib.metadata.entry_points(group="console_scripts", name=command["target"])
+    spec = importlib.util.find_spec(entry_point.module)
+    assert spec is not None and spec.origin is not None, f"{command['target']} names no importable module"
+    return Path(spec.origin).resolve().relative_to(REPO_ROOT).as_posix()
+
+
+def test_every_path_the_contract_names_selects_these_checks() -> None:
+    contract = _load_contract()
+    named = [required["path"] for required in contract["required_paths"]]
+    for command in contract["commands"]:
+        if command["runner"] == _SYSTEM_PYTHON:
+            named.append(command["target"])
+        elif command["runner"] == _ROOT_VENV_ENTRY_POINT:
+            named.append(_entry_point_module_path(command))
+    uncovered = sorted(
+        path for path in named if not any(is_path_covered_by(entry, path) for entry in STUDIO_COMMAND_CONTRACT_PATHS)
+    )
+
+    assert not uncovered, (
+        "A change to these paths could break a command Imbue Studio runs here, but would not run "
+        "these checks: add them to STUDIO_COMMAND_CONTRACT_PATHS in app_manifest.selection:\n" + "\n".join(uncovered)
     )

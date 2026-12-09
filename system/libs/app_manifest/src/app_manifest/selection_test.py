@@ -6,6 +6,7 @@ import pytest
 from app_manifest.errors import SuiteSelectionError
 from app_manifest.primitives import RepoRelativePath
 from app_manifest.selection import ALWAYS_RUN_GUARDS
+from app_manifest.selection import STUDIO_COMMAND_CONTRACT_GUARD
 from app_manifest.selection import ChangedPathClass
 from app_manifest.selection import CreationReach
 from app_manifest.selection import SuiteSelection
@@ -300,6 +301,28 @@ def test_every_non_documentation_change_runs_the_always_run_set(workspace: Path)
 
     assert _command_lines(selection) == [_ALWAYS_RUN]
     assert selection.paths[0].classes == (ChangedPathClass.GUARD,)
+
+
+@pytest.mark.parametrize(
+    ("changed_path", "is_guard_run"),
+    [
+        ("system/scripts/run_notes.sh", True),
+        ("system/libs/corelib/src/corelib/core.py", False),
+        ("system/test_layout.py", False),
+    ],
+    ids=["a-studio-run-script", "a-library-nothing-in-the-contract-uses", "another-repo-wide-guard"],
+)
+def test_the_studio_command_contract_guard_runs_only_when_a_path_it_covers_changes(
+    workspace: Path, changed_path: str, is_guard_run: bool
+) -> None:
+    write_repo_file(workspace, STUDIO_COMMAND_CONTRACT_GUARD, "def test_contract() -> None:\n    pass\n")
+    commit_everything(workspace, "the contract guard")
+
+    selection = _select(workspace, [changed_path])
+
+    selected = {arg for command in selection.commands for arg in command.argv}
+    assert (STUDIO_COMMAND_CONTRACT_GUARD in selected) is is_guard_run
+    assert "system/test_layout.py" in selected
 
 
 @pytest.mark.parametrize(
