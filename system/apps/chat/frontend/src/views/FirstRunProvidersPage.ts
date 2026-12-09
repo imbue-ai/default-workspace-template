@@ -293,7 +293,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
       return m("div", { id: "first-run-providers", class: "first-run-page" }, [
         m("div", { class: "my-auto flex w-full max-w-[640px] flex-col" }, [
           m("h1", { class: "first-run-headline text-center type-display text-balance" }, FIRST_RUN_PROVIDERS_TITLE),
-          m("p", { class: "first-run-lead mt-3 text-center type-heading" }, FIRST_RUN_PROVIDERS_LINE),
+          m("p", { class: "first-run-lead mt-3 text-center type-heading font-regular" }, FIRST_RUN_PROVIDERS_LINE),
           m(
             "div",
             {

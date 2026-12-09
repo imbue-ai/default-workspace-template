@@ -2,4 +2,4 @@ The chat follows the design system: the send button is primary, the chat on scre
 
 The first-run provider page takes its new layout (the connected list with its status, the default and "Add another", and Next held back until an account is connected) in the design system: cards, list rows, buttons and the tooltip are the shared ones, in the workspace theme instead of fixed cream and brown.
 
-The first-run provider page sets its headline in the display role and the line under it in the heading role, in the workspace face, with no font of its own.
+The first-run provider page sets its headline in the display role and the line under it at the heading size in the regular weight, in the workspace face, with no font of its own.
