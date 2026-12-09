@@ -30,12 +30,15 @@ says so. A path below that starts `references/` is under
   `question`.
 - **Exit 3 from any `migrate_workspace.py` call means the SSH grant lapsed**,
   or the host went away. Broker the session again yourself and retry, with
-  the `host`, `port` and `user` the answer carries from then on:
+  the `host`, `port` and `user` the answer carries from then on. The
+  requester is this workspace, addressed by its primary agent's id, not your
+  own `$MNGR_AGENT_ID`:
 
   ```bash
+  WORKSPACE_ID=$(mngr ls --include 'has(labels.is_primary)' --ids)
   latchkey curl -XPOST http://latchkey-self.invalid/minds-api-proxy/api/v1/workspaces/<source_workspace_id>/ssh \
     -H 'Content-Type: application/json' \
-    -d '{"public_key": "'"$(cat /tmp/mind_key.pub)"'", "requester_workspace_id": "'"$MNGR_AGENT_ID"'"}'
+    -d '{"public_key": "'"$(cat /tmp/mind_key.pub)"'", "requester_workspace_id": "'"${WORKSPACE_ID:-$MNGR_AGENT_ID}"'"}'
   ```
 
 - **Hold the `editing service <name>` lease** (the `update-app` skill's "One
