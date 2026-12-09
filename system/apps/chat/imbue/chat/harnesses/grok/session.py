@@ -1,5 +1,5 @@
 """grok's session: a message sent during a turn is held for the outbox, stop and send-now end the turn through mngr
-with one Ctrl+C, and the model bar shows a live model the catalog does not list."""
+with one Ctrl+C, and the model bar shows a live model the agent's model list does not hold."""
 
 from collections.abc import Callable
 from typing import Final
@@ -9,6 +9,7 @@ from loguru import logger
 from imbue.chat.activity_state import is_lifecycle_dead
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import SendFailedError
+from imbue.chat.harnesses.grok.model import agent_model_options
 from imbue.chat.harnesses.grok.outbox import GrokOutbox
 from imbue.chat.harnesses.grok.outbox import drop_outbox
 from imbue.chat.harnesses.grok.outbox import get_outbox
@@ -145,8 +146,8 @@ class GrokHarnessSession(FileHarnessSession):
         return block
 
     def switch_options(self) -> tuple[ModelOption, ...]:
-        """The catalog, plus a derived option when the live model is not in it, such as an account's newer default."""
-        options = self._deps.catalog_options()
+        """The models the agent's grok lists, plus a derived option when the live model is not among them."""
+        options = agent_model_options(self._deps.state_dir)
         identity = read_model_identity(self._deps.model_state_path)
         if identity is None or match_option(identity, options) is not None:
             return options

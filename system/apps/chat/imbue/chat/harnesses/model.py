@@ -149,9 +149,10 @@ class PickerMode(StrEnum):
     # A search box filters the options by tag (pi -- huge, auth-gated sets).
     SEARCH = "search"
     # A LIST-rendered picker whose OPTIONS are per-agent, fetched live from the model-options
-    # endpoint (not the static catalog, which is empty). Codex uses it: its model set, each
+    # endpoint rather than read from the static catalog. Codex uses it: its model set, each
     # model's efforts, and fast support all come from the daemon's ``model/list``, so there is
     # no static list to render -- the picker sources the full options per open (D2: always fresh).
+    # Grok uses it for the model list its agent caches, with its catalog standing in until one is cached.
     DYNAMIC = "dynamic"
 
 
