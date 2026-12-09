@@ -17,8 +17,8 @@ import { listingActions, listingParagraphs, templateRequirements } from "./Templ
 import { listingCaption, listingMarker } from "./TemplateShowcase";
 
 const POPOVER_WIDTH = 1040;
-const ART_FALLBACK_GLYPH_SIZE = 32;
-const CLOSE_GLYPH_SIZE = 18;
+const ART_FALLBACK_GLYPH_SIZE = 20;
+const CLOSE_GLYPH_SIZE = 20;
 const LINK_GLYPH_SIZE = 14;
 
 export interface TemplatePopoverAttrs {
@@ -66,7 +66,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
               },
               m(TemplateArt, {
                 listing,
-                frameClass: "w-full rounded-lg border border-default shadow-raised",
+                frameClass: "w-full rounded-lg border border-border shadow-raised",
                 glyphSize: ART_FALLBACK_GLYPH_SIZE,
               }),
             ),
@@ -77,25 +77,25 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                   type: "button",
                   class:
                     "getting-started-popover-close absolute top-4 right-4 flex h-8 w-8 cursor-pointer items-center " +
-                    "justify-center rounded-full text-secondary hover:bg-fill-hover hover:text-primary " +
-                    "focus-visible:outline-2 focus-visible:outline-accent",
+                    "justify-center rounded-full text-content-subtle hover:bg-neutral-hover hover:text-content " +
+                    "focus-ring-gap",
                   "aria-label": "Close",
                   onclick: onClose,
                 },
                 m.trust(icon("close", { size: CLOSE_GLYPH_SIZE })),
               ),
-              m("h2", { class: "getting-started-featured-title m-0 pr-10 text-primary" }, caption.title),
-              caption.author === "" ? null : m("p", { class: "m-0 mt-1 text-faint" }, `by ${caption.author}`),
+              m("h2", { class: "getting-started-featured-title m-0 pr-10 text-content" }, caption.title),
+              caption.author === "" ? null : m("p", { class: "m-0 mt-1 text-content-subtlest" }, `by ${caption.author}`),
               // Only the text scrolls, so the actions stay in reach however long the write-up runs.
               m("div", { class: "getting-started-popover-text -mr-3 mt-4 min-h-0 flex-1 overflow-y-auto pr-3" }, [
                 caption.description === ""
                   ? null
-                  : m("p", { class: "getting-started-popover-lead m-0 text-primary" }, caption.description),
-                writeUp.map((paragraph) => m("p", { class: "m-0 mt-3 text-secondary" }, paragraph)),
+                  : m("p", { class: "getting-started-popover-lead m-0 text-content" }, caption.description),
+                writeUp.map((paragraph) => m("p", { class: "m-0 mt-3 text-content-subtle" }, paragraph)),
                 requirements.length === 0
                   ? null
                   : m("section", { class: "mt-6" }, [
-                      m("h3", { class: "getting-started-overline m-0 text-faint" }, "Needs"),
+                      m("h3", { class: "getting-started-overline m-0 text-content-subtlest" }, "Needs"),
                       m(
                         "ul",
                         { class: "m-0 mt-2 flex list-none flex-wrap gap-2 p-0" },
@@ -103,7 +103,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                           m(
                             "li",
                             {
-                              class: "getting-started-need rounded-md border border-default px-2.5 py-1 text-primary",
+                              class: "getting-started-need rounded-md border border-border px-2.5 py-1 text-content",
                               title: requirement.detail,
                             },
                             requirement.label,
@@ -112,15 +112,15 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                       ),
                     ]),
               ]),
-              m("div", { class: "mt-5 shrink-0 border-t border-default pt-5" }, [
+              m("div", { class: "mt-5 shrink-0 border-t border-border pt-5" }, [
                 m(
                   "button",
                   {
                     type: "button",
                     class:
                       `${primaryAction.marker} getting-started-popover-primary w-full cursor-pointer rounded-lg ` +
-                      "bg-accent px-4 py-3 text-on-accent transition-colors duration-200 hover:bg-accent-hover " +
-                      "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                      "bg-surface-primary-bold px-4 py-3 text-content-on-primary transition-colors duration-base hover:bg-primary-hover " +
+                      "focus-ring-gap",
                     onclick: () => onStartWithText(primaryAction.message),
                   },
                   primaryAction.label,
@@ -130,7 +130,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                     "button",
                     {
                       type: "button",
-                      class: `${secondaryAction.marker} cursor-pointer text-primary underline underline-offset-4 hover:text-accent`,
+                      class: `${secondaryAction.marker} cursor-pointer text-content underline underline-offset-4 hover:text-content-accent`,
                       onclick: () => onStartWithText(secondaryAction.message),
                     },
                     secondaryAction.label,
@@ -138,7 +138,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                   m(
                     "a",
                     {
-                      class: "inline-flex items-center gap-1.5 text-faint hover:text-primary",
+                      class: "inline-flex items-center gap-1.5 text-content-subtlest hover:text-content",
                       href: entry.repository_url,
                       target: "_blank",
                       rel: "noopener noreferrer",

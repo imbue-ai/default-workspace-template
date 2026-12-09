@@ -4,6 +4,8 @@ import m from "mithril";
 
 import type { RunRecord } from "../models/api";
 import { routinePathOf, runPathOf } from "../models/routing";
+import { breadcrumb } from "@imbue/workspace-ui/src/components/breadcrumb";
+import { PAGE_COLUMN_CLASS, pageHeader } from "@imbue/workspace-ui/src/components/page";
 
 export interface LogPageAttrs {
   run: RunRecord;
@@ -13,24 +15,21 @@ export interface LogPageAttrs {
 
 export const LogPage: m.Component<LogPageAttrs> = {
   view({ attrs: { run, log, routineTitle } }) {
-    return m("div", { class: "mx-auto flex max-w-[1040px] flex-col gap-5 px-4 py-6 sm:px-7" }, [
-      m("nav", { class: "type-helper" }, [
-        m("a", { href: "/", class: "text-secondary hover:underline" }, "All routines"),
-        m("span", { class: "mx-2 text-faint" }, "/"),
-        m("a", { href: routinePathOf(run.routine_id), class: "text-secondary hover:underline" }, routineTitle),
-        m("span", { class: "mx-2 text-faint" }, "/"),
-        m(
-          "a",
-          { href: runPathOf(run.routine_id, run.run_id), class: "text-secondary hover:underline" },
-          `${run.outcome_text}, ${run.when_text}`,
-        ),
-      ]),
-      m("header", m("h1", { class: "type-heading-lg text-primary" }, "Whole log")),
+    return m("div", { class: `${PAGE_COLUMN_CLASS} gap-5` }, [
+      breadcrumb(
+        [
+          { label: "All routines", href: "/" },
+          { label: routineTitle, href: routinePathOf(run.routine_id) },
+          { label: `${run.outcome_text}, ${run.when_text}`, href: runPathOf(run.routine_id, run.run_id) },
+        ],
+        { trail: true, extra: "-ml-1.5" },
+      ),
+      pageHeader("Whole log"),
       m(
         "pre",
         {
           class:
-            "rounded-lg bg-inverse p-3 font-mono text-(length:--font-size-helper) whitespace-pre-wrap text-on-accent",
+            "rounded-md bg-surface-inverse p-3 type-caption type-literal whitespace-pre-wrap text-content-inverse",
           "data-log": "",
         },
         log === "" ? "Nothing was printed." : log,

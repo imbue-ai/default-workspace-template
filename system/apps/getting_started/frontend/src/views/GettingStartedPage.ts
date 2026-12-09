@@ -48,8 +48,8 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
 
   function hero(): m.Vnode {
     return m("header", { class: "getting-started-hero flex flex-col items-center pt-6 text-center" }, [
-      m("h1", { class: "getting-started-title text-primary" }, TITLE),
-      m("p", { class: "getting-started-subtitle mt-3 text-secondary" }, SUBTITLE),
+      m("h1", { class: "getting-started-title text-content" }, TITLE),
+      m("p", { class: "getting-started-subtitle mt-3 text-content-subtle" }, SUBTITLE),
     ]);
   }
 
@@ -67,7 +67,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
   function templatesStatus(message: string): m.Vnode {
     return m(
       "p",
-      { class: "getting-started-templates-status getting-started-body mt-12 text-center text-faint" },
+      { class: "getting-started-templates-status getting-started-body mt-12 text-center text-content-subtlest" },
       message,
     );
   }
@@ -136,7 +136,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
         "main",
         {
           class:
-            "getting-started-page getting-started-body h-svh w-full overflow-y-auto bg-page px-6 pt-5 pb-16 text-primary",
+            "getting-started-page getting-started-body h-svh w-full overflow-y-auto bg-surface px-6 pt-5 pb-16 text-content",
         },
         [
           detailListing === null ? energyBand() : null,

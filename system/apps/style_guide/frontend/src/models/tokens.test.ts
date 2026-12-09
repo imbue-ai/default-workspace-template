@@ -1,93 +1,210 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 
-import { BASE_CSS as baseCss } from "../testing/baseCss";
-import { blockBody, readDesignTokens, tokensWithPrefix } from "./tokens";
+import { TOKENS_CSS as tokensCss } from "../testing/tokensCss";
+import { blockBody, readDesignTokens, sectionTokens, tokensWithPrefix } from "./tokens";
 
-describe("readDesignTokens over the shared stylesheet", () => {
-  const tokens = readDesignTokens(baseCss);
-  const colors = tokens.colorGroups.flatMap((group) => group.colors);
+/** Every custom property ``:root`` declares between two marker comments of tokens.css. */
+function declaredBetween(start: string, end: string): string[] {
+  const root = blockBody(tokensCss, /:root\s*\{/);
+  const body = root.slice(root.indexOf(start), root.indexOf(end));
+  return Array.from(body.matchAll(/--([\w-]+)\s*:/g), (match) => match[1]);
+}
 
-  it("lists every --c-* color value of :root exactly once", () => {
-    const declared = Array.from(
-      blockBody(baseCss, /:root\s*\{/).matchAll(/--(c-[\w-]+)\s*:/g),
-      (match) => match[1],
-    ).filter((name) => !name.startsWith("c-shadow-"));
-    expect(declared.length).toBeGreaterThan(20);
-    expect(colors.map((color) => color.variable).sort()).toEqual([...declared].sort());
+describe("readDesignTokens over the shared tokens", () => {
+  const tokens = readDesignTokens(tokensCss);
+  const roles = tokens.colorGroups.flatMap((group) => group.colors);
+
+  it("lists every colour role between the colour tokens and states markers exactly once, without recipe steps", () => {
+    const declared = declaredBetween("---- Colour tokens", "---- States").filter((name) => !name.startsWith("_"));
+    expect(declared.length).toBeGreaterThan(30);
+    expect(roles.map((color) => color.name)).toEqual(declared);
+    expect(roles.map((color) => color.name)).not.toContain("_on-primary");
   });
 
-  it("names each color by its utility and resolves it to the value :root declares", () => {
-    const accent = colors.find((color) => color.utility === "bg-accent");
-    expect(accent).toMatchObject({ name: "accent", variable: "c-accent", value: "#2f6b4f" });
-    expect(colors.find((color) => color.utility === "text-primary")?.variable).toBe("c-text-primary");
-    expect(colors.find((color) => color.utility === "border-default")?.variable).toBe("c-border");
-    expect(colors.find((color) => color.name === "danger-border")?.role).toBe("border");
-  });
-
-  it("groups the colors under the stylesheet's own headers, in its order", () => {
-    const labels = tokens.colorGroups.map((group) => group.label);
-    expect(labels.slice(0, 4)).toEqual(["text", "borders", "surfaces", "fills"]);
-    expect(labels).toContain("status");
-  });
-
-  it("reads the scales from :root and the theme block, without the colors", () => {
-    expect(tokens.scales.filter((token) => token.name.startsWith("c-")).map((token) => token.name)).toEqual([
-      "c-shadow-raised",
-      "c-shadow-overlay",
+  it("groups the roles by the layer they paint, in the stylesheet's order", () => {
+    expect(tokens.colorGroups.map((group) => group.label)).toEqual(["Surface", "Content", "Border", "Scrim"]);
+    expect(tokens.colorGroups.find((group) => group.label === "Border")?.colors.map((color) => color.name)).toEqual([
+      "color-border",
+      "color-border-subtle",
+      "color-border-strong",
+      "color-border-selected",
+      "color-border-focused",
+      "color-border-danger",
     ]);
-    expect(tokensWithPrefix(tokens.scales, "font-size-").map((token) => token.name)).toContain("font-size-body");
-    expect(tokensWithPrefix(tokens.scales, "dur-").map((token) => token.value)).toEqual(["80ms", "120ms", "200ms"]);
-    expect(tokensWithPrefix(tokens.theme, "radius-").map((token) => token.name)).toEqual([
-      "radius-sm",
-      "radius-md",
-      "radius-lg",
-      "radius-xl",
+    expect(tokens.colorGroups.find((group) => group.label === "Content")?.colors.map((color) => color.name)).toContain(
+      "color-content-on-primary",
+    );
+  });
+
+  it("keeps each role's value as written and the comment that says what it is for", () => {
+    const byName = new Map(roles.map((color) => [color.name, color]));
+    expect(byName.get("color-surface-primary-bold")?.value).toBe("var(--color-key-primary)");
+    expect(byName.get("color-surface")?.value).toBe("var(--color-neutral-1)");
+    expect(byName.get("color-surface-accent")?.note).toContain("your chat bubble");
+    expect(byName.get("color-surface-primary-bold")?.note).toContain("the user's colour");
+  });
+
+  it("reads the keys, and the twelve steps of each family", () => {
+    expect(tokensWithPrefix(tokens.keys, "color-key-").map((token) => token.name)).toContain("color-key-primary-l");
+    expect(tokens.keys.filter((token) => /^color-key-[a-z]+$/.test(token.name)).map((token) => token.name)).toEqual([
+      "color-key-neutral",
+      "color-key-primary",
+      "color-key-accent",
+      "color-key-success",
+      "color-key-warning",
+      "color-key-wallpaper",
+      "color-key-danger",
     ]);
-    expect(tokensWithPrefix(tokens.theme, "font-").map((token) => token.name)).toEqual([
+    expect(tokens.families.map((family) => family.name)).toEqual([
+      "neutral",
+      "primary",
+      "accent",
+      "success",
+      "warning",
+      "danger",
+      "wallpaper",
+    ]);
+    for (const family of tokens.families) {
+      expect(family.steps.map((step) => step.name)).toEqual(
+        Array.from({ length: 12 }, (_, index) => `color-${family.name}-${index + 1}`),
+      );
+    }
+  });
+
+  it("reads the computed hover and pressed states of every family that has them", () => {
+    const declared = declaredBetween("---- States: hover", "---- Type");
+    expect(tokens.states.map((token) => token.name)).toEqual(declared);
+    expect(tokens.states.find((token) => token.name === "_state-pressed-primary")).toMatchObject({
+      family: "primary",
+      state: "pressed",
+    });
+    expect(new Set(tokens.states.map((token) => token.family))).toEqual(
+      new Set(["neutral", "primary", "accent", "success", "warning", "danger", "inverse"]),
+    );
+  });
+
+  it("reads every scale into its section, and reads no colour there", () => {
+    expect(tokens.sections.map((section) => section.label)).toEqual([
+      "Type",
+      "Type roles",
+      "Spacing",
+      "Sizes",
+      "Shape",
+      "Elevation",
+      "Focus",
+      "States",
+      "Motion",
+      "Layers",
+    ]);
+    expect(sectionTokens(tokens, "Sizes").map((token) => token.name)).toEqual([
+      "control-xs",
+      "control-sm",
+      "control-md",
+      "control-row",
+      "control-touch",
+      "icon",
+      "icon-lg",
+      "width-message-column",
+    ]);
+    expect(sectionTokens(tokens, "Type roles").map((token) => token.name)).toContain(
+      "text-caption-tight--line-height",
+    );
+    expect(sectionTokens(tokens, "Type").map((token) => token.name)).toEqual([
       "font-sans",
+      "font-control",
       "font-mono",
-      "font-display",
+      "font-weight-regular",
+      "font-weight-medium",
+      "font-weight-bold",
     ]);
+    expect(sectionTokens(tokens, "Shape").map((token) => token.value)).toEqual([
+      "6px",
+      "8px",
+      "12px",
+      "16px",
+      "9999px",
+      "32%",
+    ]);
+    expect(sectionTokens(tokens, "States").map((token) => [token.name, token.value])).toEqual([
+      ["opacity-disabled", "0.4"],
+      ["opacity-dimmed", "0.7"],
+    ]);
+    expect(tokensWithPrefix(sectionTokens(tokens, "Motion"), "duration-").map((token) => token.value)).toEqual([
+      "80ms",
+      "120ms",
+      "200ms",
+      "300ms",
+    ]);
+    expect(sectionTokens(tokens, "Layers").map((token) => token.name)).toEqual([
+      "layer-content",
+      "layer-floating",
+      "layer-overlay",
+      "layer-popover",
+      "layer-tooltip",
+    ]);
+    const scaleNames = tokens.sections.flatMap((section) => section.tokens.map((token) => token.name));
+    const colourNames = new Set([
+      ...roles.map((color) => color.name),
+      ...tokens.keys.map((token) => token.name),
+      ...tokens.families.flatMap((family) => family.steps.map((step) => step.name)),
+    ]);
+    expect(scaleNames.filter((name) => colourNames.has(name) || name.startsWith("_"))).toEqual([]);
   });
 });
 
 describe("readDesignTokens over a small stylesheet", () => {
   const css = `
-    /* :root below holds the values */
     :root {
-      --c-ink: #111;
-      /* a note */
-      --c-orphan: rgb(0 0 0 / 0.5);
-      --font-size-body: 14px;
-    }
-    @theme inline {
-      /* text: text-ink */
-      --color-ink: var(--c-ink);
-    }
-    @theme {
-      --radius-md: 6px;
+      /* ---- Colour keys (set elsewhere) ---------- */
+      --color-key-ink: #111;
+      /* ---- Colour families: two steps */
+      --color-ink-1: oklch(0.9 0 0);
+      --color-ink-2: oklch(0.2 0 0);
+      /* ---- Colour tokens (3), named layer first. Each pair reads. ---- */
+      /* ink: the one colour */
+      --color-surface-ink: var(--color-ink-1);
+      --_on-ink: var(--color-ink-2);
+      --color-content-on-ink: var(--_on-ink);   /* text on it */
+      /* glow */
+      --color-glow-ink: var(--color-ink-2); /* a soft light */
+      /* ---- States: computed */
+      --_state-hover-ink: oklch(0.8 0 0);
+      /* ---- Sparkle: a kind of token nobody draws yet ---- */
+      --sparkle-amount: 3;
+      /* ---- Sizes: heights */
+      --control-row: 32px;
     }`;
   const tokens = readDesignTokens(css);
 
-  it("puts a value no utility is registered over in a group of its own, with no utility name", () => {
-    expect(tokens.colorGroups.map((group) => group.label)).toEqual(["text", "values with no utility"]);
-    expect(tokens.colorGroups[1].colors).toEqual([
-      { name: "c-orphan", role: "bg", utility: null, variable: "c-orphan", value: "rgb(0 0 0 / 0.5)" },
+  it("puts a new role, a new family and a new section where they belong, with no list to edit", () => {
+    expect(tokens.keys.map((token) => token.name)).toEqual(["color-key-ink"]);
+    expect(tokens.families).toEqual([
+      {
+        name: "ink",
+        steps: [
+          { name: "color-ink-1", value: "oklch(0.9 0 0)", note: "" },
+          { name: "color-ink-2", value: "oklch(0.2 0 0)", note: "" },
+        ],
+      },
     ]);
-    expect(tokens.colorGroups[0].colors[0].utility).toBe("text-ink");
-  });
-
-  it("keeps the plain theme block apart from the inline one", () => {
-    expect(tokens.theme).toEqual([{ name: "radius-md", value: "6px" }]);
-    expect(tokens.scales).toEqual([{ name: "font-size-body", value: "14px" }]);
-  });
-});
-
-describe("readDesignTokens over a stylesheet with shadow values in the value layer", () => {
-  it("keeps a --c-shadow-* value out of the colors", () => {
-    const tokens = readDesignTokens(":root { --c-ink: #111; --c-shadow-raised: 0 1px 2px #000; }");
-    expect(tokens.colorGroups.flatMap((group) => group.colors).map((color) => color.variable)).toEqual(["c-ink"]);
-    expect(tokens.scales).toEqual([{ name: "c-shadow-raised", value: "0 1px 2px #000" }]);
+    expect(tokens.colorGroups).toEqual([
+      {
+        label: "Surface",
+        colors: [{ name: "color-surface-ink", value: "var(--color-ink-1)", note: "ink: the one colour" }],
+      },
+      {
+        label: "Content",
+        colors: [{ name: "color-content-on-ink", value: "var(--_on-ink)", note: "text on it" }],
+      },
+      { label: "Glow", colors: [{ name: "color-glow-ink", value: "var(--color-ink-2)", note: "a soft light" }] },
+    ]);
+    expect(tokens.states).toEqual([
+      { name: "_state-hover-ink", value: "oklch(0.8 0 0)", note: "", family: "ink", state: "hover" },
+    ]);
+    expect(tokens.sections).toEqual([
+      { label: "Sparkle", tokens: [{ name: "sparkle-amount", value: "3", note: "" }] },
+      { label: "Sizes", tokens: [{ name: "control-row", value: "32px", note: "" }] },
+    ]);
   });
 });

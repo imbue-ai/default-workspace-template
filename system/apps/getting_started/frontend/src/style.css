@@ -15,10 +15,11 @@
 /* The brand typefaces (Imbue brand guidelines, Typography): Caslon Ionic for the largest headings, ABC Diatype
    Semi-Mono for overlines and tags, ABC Diatype for body and UI text (the hero's lead line included).
 
-   They are licensed fonts and this repository is public, so the files are NOT committed: a workspace that has them
-   puts them in frontend/public/assets/fonts/ (gitignored; the build copies that folder into the served bundle,
-   under /assets/fonts/). Without them each role falls back to the stack after its brand name, and the page still
-   reads as intended. */
+   Diatype and Semi-Mono are the workspace's own type: the shared library declares them, the shell fetches them
+   from imbue.com and every app serves them (workspace_themes.fonts), so this page only names them. Caslon Ionic is
+   licensed and this repository is public, so its file is NOT committed: a workspace that has it puts
+   CaslonIonic-Regular-Web.woff2 in frontend/public/assets/fonts/ (gitignored; the build copies that folder into
+   the served bundle, under /assets/fonts/). Without it the headings fall back to the serif stack after its name. */
 @font-face {
   font-family: "Caslon Ionic";
   font-style: normal;
@@ -27,42 +28,10 @@
   src: url("/assets/fonts/CaslonIonic-Regular-Web.woff2") format("woff2");
 }
 
-@font-face {
-  font-family: "ABC Diatype";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/assets/fonts/ABCDiatype-Regular.woff2") format("woff2");
-}
-
-@font-face {
-  font-family: "ABC Diatype";
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url("/assets/fonts/ABCDiatype-Medium.woff2") format("woff2");
-}
-
-@font-face {
-  font-family: "ABC Diatype";
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url("/assets/fonts/ABCDiatype-Bold.woff2") format("woff2");
-}
-
-@font-face {
-  font-family: "ABC Diatype Semi-Mono";
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url("/assets/fonts/ABCDiatypeSemi-MonoVariable.woff2") format("woff2");
-}
-
 .getting-started-page {
   --gs-font-display: "Caslon Ionic", "Iowan Old Style", "Charter", Georgia, serif;
-  --gs-font-body: "ABC Diatype", var(--font-sans);
-  --gs-font-semi-mono: "ABC Diatype Semi-Mono", "ABC Diatype Mono", ui-monospace, var(--font-mono);
+  --gs-font-body: var(--font-sans);
+  --gs-font-semi-mono: var(--font-control);
 }
 
 /* Body: ABC Diatype, regular. Sized a step under the brand's 16px for a window's denser UI; the featured
@@ -151,7 +120,7 @@
 /* A More to explore card's picture is set in a warm sand tint. The theme's strong border and page colours carry
    it, so its lightness follows the theme (a dark theme gets a dark frame); the one literal only warms the hue. */
 .getting-started-card-frame {
-  background-color: color-mix(in srgb, color-mix(in srgb, var(--c-border-strong) 60%, #a88f6c) 45%, var(--c-bg));
+  background-color: color-mix(in srgb, color-mix(in srgb, var(--color-border-strong) 60%, #a88f6c) 45%, var(--color-surface));
 }
 
 /* The pop-over's lead line: the listing's description at the brand body size, a step heavier than the write-up
