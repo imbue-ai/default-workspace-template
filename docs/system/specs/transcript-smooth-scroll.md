@@ -31,7 +31,7 @@ Supersedes the scroll portions of [chat-scroll-and-selection-bugs.md](chat-scrol
 - Per-agent scroll state (`FOLLOW` or anchor) persists to localStorage and restores across app reload; a vanished anchor row falls back to `FOLLOW`.
 - Live text selections survive: while a selection is active inside the transcript, unmounting and eviction freeze (window grows only) — the disjoint pinned-run machinery is gone.
 - Panel width changes fully invalidate measured heights; visible rows re-measure immediately, the offscreen pass re-runs, the anchor holds the reading position.
-- SubagentView behaves identically with an empty virtual layer (its transcript is fully loaded): same engine, same scrollbar (100% physical), same states.
+- SubagentView behaves identically with an empty virtual layer (its transcript is fully loaded): same engine, same scrollbar (100% physical), same states. It has no composer, so it leaves the touchscreen bottom-edge keep off.
 - `?debug=scroll` traces state transitions, anchor + offset, and every compensation write into a ring buffer exposed on `window` (JSON-dumpable), with optional console echo.
 - Not in scope, noted as follow-ups in the PR description: a "jump to latest" pill, a thumb-drag position tooltip.
 
