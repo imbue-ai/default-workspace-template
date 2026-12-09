@@ -11,8 +11,9 @@
  * title (``shareLookOf``): it wears its word beside its glyph where the title leaves room for both, its glyph alone
  * where it leaves room for that, and is not drawn where it leaves room for neither, which leaves Share to the
  * window menu. A theme may rearrange the slots and align the title its own way, never drop a slot's
- * control; the balloon and Share follow Refresh wherever the theme puts it, and a theme whose controls have no
- * room for a word hides Share, which its window menu still offers. Resting on the maximize control opens the
+ * control: which slots a bar draws is the window's own matter (its focus, and its app's window settings, below).
+ * The balloon and Share follow Refresh wherever the theme puts it, and a theme whose controls have no room for a
+ * word hides Share, which its window menu still offers. Resting on the maximize control opens the
  * window's size menu, which the window menu opens under Move and resize too. It is the drag handle
  * (``data-drag-handle``); a double click toggles maximize. A pinned window keeps its close control too, so the
  * habit of reaching for it holds; the desktop answers it by minimizing the window.
@@ -20,9 +21,11 @@
  * An app whose manifest asks for the compact title bar (``[window] title_bar = "compact"``, for a small panel beside
  * the work) gets a quieter bar: the app icon and the title in the bar's own run, never centred, then the window
  * controls, in the order the theme sets those slots; no rule under the bar, and the bar's colour whether or not the
- * window is focused, so it runs on into the page. It has no window menu, Refresh, or title actions. An app whose
- * manifest says its windows cannot maximize (``can_maximize = false``) gets no maximize control under either bar, and
- * a double click on its bar does nothing.
+ * window is focused, so it runs on into the page (a theme that styles the title-bar part keeps its own rule and
+ * colours). It has no window menu, Refresh, or title actions. An app whose manifest says its windows cannot maximize
+ * (``can_maximize = false``) gets no maximize control under either bar, and a double click on its bar does nothing.
+ * A window of such an app that is snapped, maximized, or fullscreen all the same (its placement was stored before
+ * the app said so) gets Restore alone in the maximize slot.
  */
 
 import m from "mithril";
@@ -240,7 +243,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
           case "menu":
             return isFocused;
           case "maximize":
-            return settings.can_maximize;
+            return settings.can_maximize || state !== "NORMAL";
           case "minimize":
           case "close":
             return true;
@@ -313,6 +316,11 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
               extra: margin,
             });
           case "maximize":
+            if (!settings.can_maximize) {
+              return control("restore", "Restore", glyph("restore", CONTROL_GLYPH_SIZE), false, onControl, {
+                extra: margin,
+              });
+            }
             // Maximized, the slot cycles on: Fullscreen fills the whole viewport, Restore brings the frame back.
             return isMaximized
               ? [

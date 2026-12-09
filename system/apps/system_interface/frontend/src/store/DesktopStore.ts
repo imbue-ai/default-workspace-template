@@ -3138,7 +3138,7 @@ export class DesktopStore {
   }
 
   /** Maximize a window, or bring a maximized one back to its kept frame. A window whose app declares it cannot
-   *  maximize never is, so for one this only brings it back, from whatever state a layout op left it in. */
+   *  maximize never is, so for one this only brings it back, from whatever state its stored placement holds. */
   toggleMaximized(windowId: string): void {
     const placement = placementOf(this.state.layout, windowId);
     if (placement.state === "MAXIMIZED" || !windowSettingsOf(this.state, windowId).can_maximize) {

@@ -270,7 +270,7 @@ describe("TitleBar", () => {
 
 describe("TitleBar, compact", () => {
   const COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: true } });
-  const FIXED_COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } });
+  const NO_MAXIMIZE_COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } });
 
   it("draws the icon and the title at the left, then the window controls, and nothing else", () => {
     const bar = render({ app: COMPACT_APP, hasAppChat: true, share: shareOn(600) });
@@ -294,8 +294,8 @@ describe("TitleBar, compact", () => {
     ]);
   });
 
-  it("draws no maximize control for an app that cannot maximize, even on a window a layout op maximized", () => {
-    const bar = render({ app: FIXED_COMPACT_APP, state: "MAXIMIZED" });
+  it("draws no maximize control for an app that cannot maximize", () => {
+    const bar = render({ app: NO_MAXIMIZE_COMPACT_APP });
 
     expect(slotOrder(bar)).toEqual(["window-icon", "window-title", "minimize", "close"]);
     for (const control of ["maximize", "restore", "fullscreen", "menu", "refresh"]) {
@@ -339,12 +339,12 @@ describe("TitleBar, compact", () => {
       "minimize",
       "maximize",
     ]);
-    expect(slotOrder(render({ app: FIXED_COMPACT_APP, chrome: MAC_CHROME }))).toEqual([
+    expect(slotOrder(render({ app: NO_MAXIMIZE_COMPACT_APP, chrome: MAC_CHROME }))).toEqual([
       "close",
       "window-title",
       "minimize",
     ]);
-    expect(slotOrder(render({ app: FIXED_COMPACT_APP, chrome: START_CHROME }))).toEqual([
+    expect(slotOrder(render({ app: NO_MAXIMIZE_COMPACT_APP, chrome: START_CHROME }))).toEqual([
       "window-icon",
       "window-title",
       "minimize",
@@ -358,16 +358,17 @@ describe("TitleBar, compact", () => {
 });
 
 describe("TitleBar for an app that cannot maximize", () => {
-  const FIXED_APP = appRecord("docs", { window: { title_bar: "standard", can_maximize: false } });
+  const NO_MAXIMIZE_APP = appRecord("docs", { window: { title_bar: "standard", can_maximize: false } });
+  const NO_MAXIMIZE_COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } });
 
   it("keeps the standard bar's window menu, Refresh, title actions and centred title, and draws no maximize", () => {
-    const bar = render({ app: FIXED_APP, hasAppChat: true, state: "MAXIMIZED" });
+    const bar = render({ app: NO_MAXIMIZE_APP, hasAppChat: true });
 
     expect(slotOrder(bar)).toEqual(["menu", "refresh", "app-chat", "minimize", "close"]);
     expect(bar.querySelector('[data-part="window-title"]')?.closest(".absolute")).not.toBeNull();
     expect(bar.className).toContain("border-b");
     // The theme's centred title, with no icon slot, is laid over the bar after its runs.
-    expect(slotOrder(render({ app: FIXED_APP, chrome: MAC_CHROME }))).toEqual([
+    expect(slotOrder(render({ app: NO_MAXIMIZE_APP, chrome: MAC_CHROME }))).toEqual([
       "close",
       "refresh",
       "menu",
@@ -376,12 +377,38 @@ describe("TitleBar for an app that cannot maximize", () => {
     ]);
   });
 
+  it.each(["SNAPPED_LEFT", "SNAPPED_RIGHT", "MAXIMIZED", "FULLSCREEN"] as const)(
+    "draws Restore alone in the maximize slot of a %s window, under either bar",
+    (state) => {
+      const onControl = vi.fn();
+      const bar = render({
+        app: NO_MAXIMIZE_APP,
+        state,
+        onControl,
+        sizeMenuTrigger: { "data-opens-size-menu": "" },
+      });
+
+      expect(slotOrder(bar)).toEqual(["menu", "refresh", "minimize", "restore", "close"]);
+      expect(slotOrder(render({ app: NO_MAXIMIZE_COMPACT_APP, state }))).toEqual([
+        "window-icon",
+        "window-title",
+        "minimize",
+        "restore",
+        "close",
+      ]);
+      const restore = bar.querySelector('[data-control="restore"]') as HTMLElement;
+      // Every row of the size menu but Restore is one the window cannot take.
+      expect(restore.hasAttribute("data-opens-size-menu")).toBe(false);
+      restore.click();
+      expect(onControl.mock.calls.map(([control]) => control)).toEqual(["restore"]);
+    },
+  );
+
   it("does nothing on a double click, under either bar; a bar whose app can maximize toggles it", () => {
     const COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: true } });
-    const FIXED_COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } });
     for (const [app, calls] of [
-      [FIXED_APP, 0],
-      [FIXED_COMPACT_APP, 0],
+      [NO_MAXIMIZE_APP, 0],
+      [NO_MAXIMIZE_COMPACT_APP, 0],
       [COMPACT_APP, 1],
       [appRecord("docs"), 1],
     ] as const) {

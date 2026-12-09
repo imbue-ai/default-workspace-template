@@ -1328,7 +1328,7 @@ describe("gestures", () => {
     expect(placementOf(store.getState().layout, "win-1").state).toBe("FULLSCREEN");
   });
 
-  it("the entry's Restore size brings back a window that cannot maximize a layout op left fullscreen or maximized", async () => {
+  it("the entry's Restore size brings back a window that cannot maximize from a stored fullscreen or maximized placement", async () => {
     api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: false } }), appRecord("notes")];
     for (const state of ["FULLSCREEN", "MAXIMIZED"] as const) {
       api.writeLayout("home", CLIENT, { updated_at: null, placements: [placementRecord("win-1", { state })] });
