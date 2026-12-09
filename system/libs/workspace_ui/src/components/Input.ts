@@ -20,6 +20,9 @@ export interface InputOptions {
   /** A <textarea>: grows with its rows instead of the field's one-line height. */
   multiline?: boolean;
   withAction?: boolean;
+  /** A name edited where it stands (a row being renamed): no height of its own, 4px sides and the sm corner, so
+   *  the row keeps its size. Sets aside `multiline` and `withAction`. */
+  inline?: boolean;
   extra?: string;
 }
 
@@ -33,12 +36,48 @@ const INPUT_BASE =
   "disabled:opacity-disabled disabled:cursor-not-allowed";
 const SINGLE_LINE_CLASS = "h-control-md";
 const MULTILINE_CLASS = "min-h-control-md py-1.5";
+const INLINE_INPUT =
+  "input block w-full min-w-0 px-1 type-body text-content placeholder:text-content-subtlest " +
+  "bg-surface-raised border border-border rounded-sm focus-ring-edge " +
+  "aria-invalid:border-border-danger disabled:opacity-disabled disabled:cursor-not-allowed";
 
 export function inputClass(options: InputOptions = {}): string {
-  const { mono = false, multiline = false, withAction = false, extra = "" } = options;
-  const parts = [INPUT_BASE, multiline ? MULTILINE_CLASS : SINGLE_LINE_CLASS];
+  const { mono = false, multiline = false, withAction = false, inline = false, extra = "" } = options;
+  const parts = inline ? [INLINE_INPUT] : [INPUT_BASE, multiline ? MULTILINE_CLASS : SINGLE_LINE_CLASS];
   if (mono) parts.push("type-literal");
-  if (withAction) parts.push("pr-16");
+  if (withAction && !inline) parts.push("pr-16");
   if (extra !== "") parts.push(extra);
   return parts.join(" ");
 }
+
+export interface FieldShellOptions {
+  /** The danger edge and ring, for a shell whose input is invalid. */
+  invalid?: boolean;
+  extra?: string;
+}
+
+const FIELD_SHELL =
+  "field-shell flex h-control-md items-center gap-2 px-3 text-content bg-surface-raised border rounded-lg " +
+  "transition-[border-color] duration-base ease-out focus-within:outline-2 focus-within:-outline-offset-1 " +
+  "has-disabled:opacity-disabled";
+const FIELD_SHELL_VALID = "border-border hover:border-border-strong focus-within:outline-border-focused";
+const FIELD_SHELL_INVALID = "border-border-danger focus-within:outline-border-danger";
+
+/** A field that holds more than its input (a leading glyph, a trailing button, chips): the wrapper wears the
+ *  field's edge, surface and corner, and takes the focus ring while anything inside it has focus. The input inside
+ *  is `BARE_INPUT_CLASS`. */
+export function fieldShellClass(options: FieldShellOptions = {}): string {
+  const { invalid = false, extra = "" } = options;
+  const parts = [FIELD_SHELL, invalid ? FIELD_SHELL_INVALID : FIELD_SHELL_VALID];
+  if (extra !== "") parts.push(extra);
+  return parts.join(" ");
+}
+
+/** The input inside a `fieldShellClass` wrapper: the field's text and placeholder, and nothing of its own to draw. */
+export const BARE_INPUT_CLASS =
+  "min-w-0 flex-1 bg-transparent type-body text-content outline-none placeholder:text-content-subtlest";
+
+/** The line under a field that says what is wrong with its value. */
+export const FIELD_ERROR_CLASS = "type-caption mt-1 text-content-danger";
+/** The line under a field that says what it is for. */
+export const FIELD_HELP_CLASS = "type-caption mt-1 text-content-subtle";

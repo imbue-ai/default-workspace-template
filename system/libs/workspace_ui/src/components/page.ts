@@ -19,6 +19,23 @@ export const LIST_ROW_CLASS =
   "cursor-pointer rounded-md no-underline transition-colors duration-base ease-out hover:bg-neutral-hover " +
   "active:bg-neutral-pressed focus-ring-inside";
 
+export interface ListRowOptions {
+  /** The row for what is on screen now: the selected fill, held under the pointer and the press. Mark the element
+   *  `aria-current` as well. */
+  current?: boolean;
+  extra?: string;
+}
+
+const LIST_ROW_CURRENT =
+  "cursor-pointer rounded-md no-underline bg-surface-selected text-content transition-colors duration-base ease-out focus-ring-inside";
+
+/** A row of a list or a sidebar, and the same row as the current one. */
+export function listRowClass(options: ListRowOptions = {}): string {
+  const parts = [options.current === true ? LIST_ROW_CURRENT : LIST_ROW_CLASS];
+  if (options.extra !== undefined && options.extra !== "") parts.push(options.extra);
+  return parts.join(" ");
+}
+
 /** A link that stands on its own (a "View conversation", a back link): the accent, underlined under the pointer. */
 export const LINK_CLASS = "text-content-accent hover:underline active:text-accent-pressed focus-ring-gap";
 

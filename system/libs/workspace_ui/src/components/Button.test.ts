@@ -120,3 +120,47 @@ describe("Button theme part", () => {
     ]);
   });
 });
+
+describe("Button touch size", () => {
+  it("is 44px tall with the lg corner, over sm", () => {
+    const element = renderButton({ touch: true, sm: true });
+    expect(element.classList.contains("h-control-touch")).toBe(true);
+    expect(element.classList.contains("rounded-lg")).toBe(true);
+    expect(element.classList.contains("h-control-sm")).toBe(false);
+    expect(element.classList.contains("rounded-md")).toBe(false);
+    expect(element.hasAttribute("touch")).toBe(false);
+  });
+
+  it("is a 44px square for an icon, over xs", () => {
+    const element = renderButton({ touch: true, icon: true, xs: true });
+    expect(element.classList.contains("size-control-touch")).toBe(true);
+    expect(element.classList.contains("size-control-xs")).toBe(false);
+    expect(element.classList.contains("rounded-lg")).toBe(true);
+  });
+});
+
+describe("Button quiet variant", () => {
+  it("is caption text with no box, fill or height", () => {
+    const element = renderButton({ variant: "quiet", sm: true });
+    const names = Array.from(element.classList);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "btn--quiet",
+        "type-caption",
+        "p-0",
+        "bg-transparent",
+        "text-content-subtlest",
+        "focus-ring-gap",
+        "cursor-pointer",
+      ]),
+    );
+    expect(names).not.toContain("border");
+    expect(names).not.toContain("type-control");
+    expect(names.some((name) => name.startsWith("h-control") || name.includes("hover:bg-"))).toBe(false);
+  });
+
+  it("carries no theme part, since a theme dresses a button as a box", () => {
+    expect(renderButton({ variant: "quiet" }).hasAttribute("data-part")).toBe(false);
+    expect(renderButton({ variant: "ghost" }).getAttribute("data-part")).toBe("button");
+  });
+});

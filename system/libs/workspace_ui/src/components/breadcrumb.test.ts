@@ -1,0 +1,58 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from "vitest";
+import m from "mithril";
+import { breadcrumb, type Crumb } from "./breadcrumb";
+
+function render(crumbs: readonly Crumb[], extra?: string): HTMLElement {
+  const root = document.createElement("div");
+  m.render(root, breadcrumb(crumbs, { extra }));
+  return root;
+}
+
+describe("breadcrumb", () => {
+  it("is a named trail whose last crumb is the page: bold, current, not a link", () => {
+    const root = render([{ label: "Routines", href: "/" }, { label: "Backup", href: "/backup" }, { label: "Run 4" }]);
+    expect(root.querySelector("nav")?.getAttribute("aria-label")).toBe("Breadcrumb");
+    const items = Array.from(root.querySelectorAll("li"));
+    expect(items).toHaveLength(3);
+    expect(root.querySelectorAll("a")).toHaveLength(2);
+    const current = root.querySelector('[aria-current="page"]');
+    expect(current?.textContent).toBe("Run 4");
+    expect(current?.tagName).toBe("SPAN");
+    expect(current?.classList.contains("font-bold")).toBe(true);
+  });
+
+  it("puts a chevron before every crumb but the first", () => {
+    const root = render([{ label: "A", href: "/" }, { label: "B", href: "/b" }, { label: "C" }]);
+    const items = Array.from(root.querySelectorAll("li"));
+    expect(items.map((item) => item.querySelectorAll("svg").length)).toEqual([0, 1, 1]);
+  });
+
+  it("draws a crumb as a link, a button, or plain text by what it is given", () => {
+    const onclick = vi.fn();
+    const root = render([
+      { label: "Home", href: "/" },
+      { label: "Folder", onclick },
+      { label: "Plain" },
+      { label: "Here" },
+    ]);
+    const crumbs = Array.from(root.querySelectorAll("[data-crumb]"));
+    expect(crumbs.map((crumb) => crumb.tagName)).toEqual(["A", "BUTTON", "SPAN", "SPAN"]);
+    expect(crumbs[0].classList.contains("btn--ghost")).toBe(true);
+    (crumbs[1] as HTMLElement).click();
+    expect(onclick).toHaveBeenCalledTimes(1);
+  });
+
+  it("honours a marked current crumb, each crumb's own attributes, and the list's classes", () => {
+    const root = render(
+      [
+        { label: "A", onclick: () => {}, current: true, attrs: { "data-drop": "a" } },
+        { label: "B", onclick: () => {}, attrs: { "data-drop": "b" } },
+      ],
+      "px-2",
+    );
+    expect(root.querySelector('[aria-current="page"]')?.getAttribute("data-drop")).toBe("a");
+    expect(root.querySelector('button[data-drop="b"]')).not.toBeNull();
+    expect(root.querySelector("ol")?.classList.contains("px-2")).toBe(true);
+  });
+});

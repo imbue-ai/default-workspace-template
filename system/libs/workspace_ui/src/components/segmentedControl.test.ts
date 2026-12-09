@@ -65,3 +65,52 @@ describe("SegmentedControl", () => {
     expect(onSelect).toHaveBeenLastCalledWith("columns");
   });
 });
+
+describe("SegmentedControl options", () => {
+  function renderWith(attrs: Record<string, unknown>, segments: readonly Segment<Mode>[] = SEGMENTS): HTMLElement {
+    const root = document.createElement("div");
+    m.render(
+      root,
+      m(SegmentedControl<Mode>, { label: "View", segments, value: "icons", onSelect: () => {}, ...attrs }),
+    );
+    return root;
+  }
+
+  it("fills its container and shares the width when stretched", () => {
+    const root = renderWith({ stretch: true });
+    expect(root.querySelector('[role="radiogroup"]')?.classList.contains("w-full")).toBe(true);
+    for (const button of segmentsOf(root)) {
+      expect(button.classList.contains("flex-1")).toBe(true);
+      expect(button.classList.contains("w-7")).toBe(false);
+    }
+  });
+
+  it("has 24px segments by default and 36px ones at lg", () => {
+    expect(segmentsOf(renderWith({}))[0].classList.contains("h-6")).toBe(true);
+    const large = segmentsOf(renderWith({ size: "lg" }))[0];
+    expect(large.classList.contains("h-control-md")).toBe(true);
+    expect(large.classList.contains("h-6")).toBe(false);
+  });
+
+  it("takes classes for the well and for every segment", () => {
+    const root = renderWith({ extra: "ml-auto", segmentExtra: "w-10" });
+    expect(root.querySelector('[role="radiogroup"]')?.classList.contains("ml-auto")).toBe(true);
+    expect(segmentsOf(root).every((button) => button.classList.contains("w-10"))).toBe(true);
+  });
+
+  it("disables a segment, and the arrow keys step over it", () => {
+    const onSelect = vi.fn();
+    const segments: Segment<Mode>[] = [
+      { value: "icons", label: "Icons" },
+      { value: "list", label: "List", disabled: true },
+      { value: "columns", label: "Columns" },
+    ];
+    const root = renderWith({ onSelect }, segments);
+    const buttons = segmentsOf(root);
+    expect(buttons[1].disabled).toBe(true);
+    buttons[1].click();
+    expect(onSelect).not.toHaveBeenCalled();
+    buttons[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(onSelect).toHaveBeenLastCalledWith("columns");
+  });
+});

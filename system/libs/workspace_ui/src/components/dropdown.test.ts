@@ -111,3 +111,42 @@ describe("Dropdown", () => {
     document.removeEventListener("keydown", outer);
   });
 });
+
+describe("Dropdown options", () => {
+  function renderWith(attrs: Record<string, unknown>): HTMLElement {
+    m.render(
+      root,
+      m(Dropdown<"a" | "b">, {
+        options: OPTIONS,
+        value: null,
+        placeholder: "Choose one...",
+        onSelect: () => {},
+        ...attrs,
+      }),
+    );
+    return part("trigger")!;
+  }
+
+  it("is field-sized by default, and 28px with the md corner when small", () => {
+    const field = renderWith({});
+    expect(field.classList.contains("h-control-md")).toBe(true);
+    expect(field.classList.contains("rounded-lg")).toBe(true);
+    const small = renderWith({ sm: true });
+    expect(small.classList.contains("h-control-sm")).toBe(true);
+    expect(small.classList.contains("rounded-md")).toBe(true);
+    expect(small.classList.contains("h-control-md")).toBe(false);
+  });
+
+  it("is named by a label on the page, and can be pointed at by id", () => {
+    const trigger = renderWith({ labelledBy: "harness-label", id: "harness" });
+    expect(trigger.getAttribute("aria-labelledby")).toBe("harness-label");
+    expect(trigger.id).toBe("harness");
+  });
+
+  it("does not open while disabled", () => {
+    const trigger = renderWith({ disabled: true });
+    expect((trigger as HTMLButtonElement).disabled).toBe(true);
+    trigger.click();
+    expect(part("list")).toBeNull();
+  });
+});

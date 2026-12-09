@@ -11,6 +11,9 @@ const NOTICE_BASE = `${NOTICE_SHAPE} py-2`;
 // A banner inside a toolbar row: a small button's height (28) plus 2 of padding, so it sits in a 36 or 40 row.
 const COMPACT_BANNER = `${NOTICE_SHAPE} h-8 py-0.5 pr-0.5 whitespace-nowrap`;
 
+// A banner of several lines or blocks: the banner's shape without the row, so what is inside stacks.
+const BLOCK_BANNER = "rounded-(--desk-toast-radius,var(--radius-lg)) px-3 py-2 type-body";
+
 const BANNER_TONES: Record<NoticeTone, string> = {
   neutral: "bg-surface-neutral text-content-on-neutral",
   success: "bg-surface-success text-content-on-success",
@@ -23,11 +26,14 @@ const TOAST_CLASS = "bg-surface-inverse text-content-inverse shadow-overlay";
 export interface BannerOptions {
   /** One line inside a toolbar, holding at most a small button at its end. */
   compact?: boolean;
+  /** Content that stacks (a heading over a paragraph, a list) instead of one row of items. Wins over `compact`. */
+  block?: boolean;
 }
 
 /** A banner: in the page, on its tone's subtle pair. */
 export function bannerClass(marker: string, tone: NoticeTone, options: BannerOptions = {}): string {
-  return `${marker} ${options.compact === true ? COMPACT_BANNER : NOTICE_BASE} ${BANNER_TONES[tone]}`;
+  const shape = options.block === true ? BLOCK_BANNER : options.compact === true ? COMPACT_BANNER : NOTICE_BASE;
+  return `${marker} ${shape} ${BANNER_TONES[tone]}`;
 }
 
 /** A toast: floating, on the inverse surface. */

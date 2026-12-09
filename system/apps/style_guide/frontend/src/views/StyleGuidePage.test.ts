@@ -242,7 +242,7 @@ describe("StyleGuidePage", () => {
   it("draws every icon, every button variant, badge tone and banner tone, a toast and every kind of field", () => {
     const root = mountPage();
     for (const name of ICON_NAMES) expect(root.querySelector(`#icon-${name} svg`), name).not.toBeNull();
-    expect(BUTTON_VARIANTS).toHaveLength(7);
+    expect(BUTTON_VARIANTS).toHaveLength(8);
     for (const variant of BUTTON_VARIANTS)
       expect(root.querySelector(`#button-${variant}.btn--${variant}`), variant).not.toBeNull();
     for (const tone of BADGE_TONES) expect(root.querySelector(`#badge-${tone}.badge`)).not.toBeNull();
@@ -251,6 +251,39 @@ describe("StyleGuidePage", () => {
     expect(root.querySelector("#field-invalid")?.getAttribute("aria-invalid")).toBe("true");
     expect(root.querySelector("#field-textarea")?.tagName).toBe("TEXTAREA");
     expect(root.querySelector("#button-pressed")?.className).toContain("bg-neutral-pressed");
+  });
+
+  it("draws the avatars, dots, meters, tiles and the pieces a page is laid out with", () => {
+    const root = mountPage();
+    expect(root.querySelector("#button-touch")?.className).toContain("h-control-touch");
+    expect(root.querySelector("#field-shell input")).not.toBeNull();
+    expect(root.querySelector("#field-inline")?.className).toContain("rounded-sm");
+    expect(root.querySelectorAll("[data-demo-avatar]")).toHaveLength(3);
+    expect(root.querySelector('[data-avatar="invited"]')).not.toBeNull();
+    expect(root.querySelectorAll("#demo-status-dots .status-dot")).toHaveLength(7);
+    expect(root.querySelectorAll('#demo-meters [role="meter"]')).toHaveLength(4);
+    expect(root.querySelector('#demo-breadcrumb [aria-current="page"]')?.textContent).toBe("Run on Tuesday");
+    expect(root.querySelectorAll("#demo-popovers [data-popover]")).toHaveLength(4);
+    expect(root.querySelector('#demo-resize-pane [role="separator"]')).not.toBeNull();
+    expect(root.querySelector("#banner-block")?.className).not.toContain("items-center");
+  });
+
+  it("picks a tile, moves the current row and opens the disclosure", () => {
+    const root = mountPage();
+    root.querySelector<HTMLElement>('[data-tile="Moss"]')?.click();
+    m.redraw.sync();
+    expect(root.querySelector('[data-tile="Moss"]')?.className).toContain("ring-border-selected");
+    expect(root.querySelector('[data-tile="Slate"]')?.className).not.toContain("ring-border-selected");
+
+    const rows = root.querySelectorAll<HTMLElement>("#demo-list-rows button");
+    rows[2].click();
+    m.redraw.sync();
+    expect(root.querySelector('#demo-list-rows [aria-current="true"]')?.textContent).toBe("Archive");
+
+    root.querySelector<HTMLElement>("#demo-disclosure")?.click();
+    m.redraw.sync();
+    expect(root.querySelector("#demo-disclosure")?.getAttribute("aria-expanded")).toBe("true");
+    expect(root.querySelector("#demo-disclosure [data-disclosure-chevron]")?.className).toContain("rotate-90");
   });
 
   it("ticks the checkbox and flips the switch", () => {

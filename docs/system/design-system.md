@@ -47,18 +47,35 @@ with `var(--...)`, never a literal.
 Before building a control, reach for the one in `system/libs/workspace_ui/src/components/`:
 
 - `Button`: variants `primary`, `secondary`, `ghost`, `destructive`,
-  `ghost-destructive`, `inverse`, `ghost-inverse`; options `sm`, `xs` (icon only), `icon`, `round`, `selected`,
-  `pressed`, `readonly`, `block`.
-- `inputClass({ mono, multiline, withAction })` for fields; `Dropdown`; `SegmentedControl`; `Checkbox`; `Switch`.
+  `ghost-destructive`, `inverse`, `ghost-inverse`, and `quiet` (words that act in a line of text: caption, no box
+  or fill); options `sm`, `xs` (icon only), `touch` (44px), `icon`, `round`, `selected`, `pressed`, `readonly`,
+  `block`.
+- `inputClass({ mono, multiline, withAction, inline })` for fields (`inline` is a name edited in its row);
+  `fieldShellClass({ invalid })` with `BARE_INPUT_CLASS` for a field that holds a glyph or a button beside its
+  input; `FIELD_HELP_CLASS` and `FIELD_ERROR_CLASS` for the line under a field.
+- `Dropdown` (options `sm`, `disabled`, `labelledBy`), which replaces a native select; `SegmentedControl` (options
+  `stretch`, `size`, a `disabled` segment); `Checkbox`; `Switch`.
 - `createMenu`, with rows `action`, `submenu`, `value`, `check`, `divider`, `section` (a sentence-case label) and
-  `header` (the menu's subject, such as a person over their actions).
+  `header` (the menu's subject, such as a person over their actions). `menuRowClass({ selected, multiline })` dresses
+  a row of your own like the menu's.
 - `badgeClass(tone)`, with tones `neutral`, `success`, `warning` and `danger`, each on its subtle pair.
 - `bannerClass` and `toastClass` (`notice.ts`): one component. A banner sits in the page on its tone's subtle
-  pair; a toast floats on the inverse surface. `Toasts` stacks toasts.
-- `page.ts`: the page column and `pageHeader`, `SECTION_HEADING_CLASS`, `LIST_ROW_CLASS`, `LINK_CLASS`,
-  `CRUMB_LINK_CLASS`, `TOOLBAR_CLASS`, `statTile`, `emptyState` and `EMPTY_NOTE_CLASS`.
-- `cardClass({ interactive })`, `Modal`, `NoticeDialog`, `CoachMark`, `hoverTooltipAttrs`, and `icon(name, { size })`,
-  whose size is typed to the icon scale.
+  pair (`block` for one of several lines); a toast floats on the inverse surface. `Toasts` stacks toasts.
+- `page.ts`: the page column and `pageHeader`, `SECTION_HEADING_CLASS`, `listRowClass({ current })` (and
+  `LIST_ROW_CLASS`), `LINK_CLASS`, `CRUMB_LINK_CLASS`, `TOOLBAR_CLASS`, `statTile`, `emptyState` and
+  `EMPTY_NOTE_CLASS`.
+- `breadcrumb(crumbs)`: the trail to a page, its last crumb the page itself.
+- `cardClass({ interactive })`, and `tileClass({ selected, dashed, disabled })` for a tile picked from a set.
+- `Avatar`: a person's picture, or their initials (`monogramOf`) on their own color; `shape`, `variant: "invited"`,
+  `glyph`, `tooltip`.
+- `statusDotClass(tone, { size, dashed })` for a still status dot; `activityDotClass` for the pulsing one.
+- `meter({ value, tone, size, label })`: how full something is; a null value is unknown.
+- `disclosureChevron(expanded)` and `DISCLOSURE_TRIGGER_CLASS`: a row that opens what is under it.
+- `ResizeHandle`: the dragged edge of a sidebar, with keyboard steps and a double-click reset.
+- `popoverCardClass()`, `popoverArrowClass(side)`, `popoverArrowStyle(side, offset)` and `placePopover(...)`: a
+  floating card that points at something. `CoachMark` is built on them.
+- `Modal`, `NoticeDialog`, `CoachMark`, `hoverTooltipAttrs`, and `icon(name, { size })`, whose size is typed to the
+  icon scale.
 
 If something is repeated across apps and isn't here, add it to the library rather than to one app.
 

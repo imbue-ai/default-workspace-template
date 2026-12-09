@@ -16,13 +16,16 @@ import { splitAttrs } from "./attrs";
  * contiguous literal -- never build one by string interpolation. */
 
 export type ButtonVariant =
-  "primary" | "secondary" | "ghost" | "destructive" | "ghost-destructive" | "inverse" | "ghost-inverse";
+  "primary" | "secondary" | "ghost" | "destructive" | "ghost-destructive" | "inverse" | "ghost-inverse" | "quiet";
 
 export interface ButtonOptions {
   /** 28px tall, 12px sides. */
   sm?: boolean;
   /** The smallest step, icon-only (20px box: a toast's close). Wins over `sm`; requires `icon`. */
   xs?: boolean;
+  /** The touch target: 44px tall (a 44px square with `icon`), radius lg. For a control of the phone layout or a
+   *  touch bar. Wins over `sm` and `xs`. */
+  touch?: boolean;
   icon?: boolean;
   round?: boolean;
   /** Toggled on: the selected fill (the primary's lightest tint). An icon ghost with `selected` is the on/off
@@ -38,14 +41,19 @@ export interface ButtonOptions {
   extra?: string;
 }
 
-// The spec's button (docs/system/design-system.md): 36 tall (small 28, icon-only 20), sides 14 (small 12), radius
+// The spec's button (docs/system/design-system.md): 36 tall (small 28, icon-only 20, touch 44), sides 14 (small 12), radius
 // lg (md small, sm at 20), control text, centred on the line. Every property is emitted once, resolved in the builder: two utilities on one property
 // tie-break by their order in the compiled bundle, not by class order.
 const BTN_BASE =
-  "btn inline-flex shrink-0 items-center justify-center gap-1.5 align-middle type-control whitespace-nowrap border " +
+  "btn inline-flex shrink-0 items-center justify-center gap-1.5 align-middle whitespace-nowrap " +
   "transition-[color,background-color,border-color] duration-base ease-out " +
-  "disabled:opacity-disabled disabled:cursor-not-allowed " +
-  "not-disabled:not-aria-disabled:active:translate-y-px";
+  "disabled:opacity-disabled disabled:cursor-not-allowed";
+// The box every variant but `quiet` has: control text, an edge, and the 1px press.
+const BTN_BOXED = "type-control border not-disabled:not-aria-disabled:active:translate-y-px";
+// The quiet variant: words that act, set in a line of text. No fill at any state, no box, and so no size: caption
+// text that darkens a step on hover and another on press.
+const BTN_QUIET =
+  "type-caption rounded-sm p-0 focus-ring-gap bg-transparent text-content-subtlest not-disabled:not-aria-disabled:hover:text-content-subtle not-disabled:not-aria-disabled:active:text-content";
 
 // Cursor and the aria-disabled treatment: an interactive button dims when a caller marks it aria-disabled, but a
 // readonly one keeps its resting look -- readonly IS the aria-disabled state, worn deliberately and explained by a
@@ -56,7 +64,7 @@ const BTN_READONLY = "cursor-default";
 
 // Hover and pressed are the colour's own computed states. A bordered button's focus ring takes its edge; a filled
 // or bare one's stands 2px clear.
-const BTN_VARIANTS: Record<ButtonVariant, string> = {
+const BTN_VARIANTS: Record<Exclude<ButtonVariant, "quiet">, string> = {
   primary:
     "focus-ring-gap bg-surface-primary-bold text-content-on-primary border-transparent not-disabled:not-aria-disabled:hover:bg-primary-hover not-disabled:not-aria-disabled:active:bg-primary-pressed",
   secondary:
@@ -87,6 +95,7 @@ export function buttonClass(variant: ButtonVariant = "secondary", options: Butto
   const {
     sm = false,
     xs = false,
+    touch = false,
     icon = false,
     round = false,
     selected = false,
@@ -98,29 +107,35 @@ export function buttonClass(variant: ButtonVariant = "secondary", options: Butto
   if (xs && !icon) {
     throw new Error("buttonClass: xs is an icon-only size (pass icon: true)");
   }
-  const size = icon
-    ? xs
-      ? "size-control-xs p-0"
-      : sm
-        ? "size-control-sm p-0"
-        : "size-control-md p-0"
-    : sm
-      ? "h-control-sm px-3"
-      : "h-control-md px-3.5";
   // `btn--<variant>` is a bare marker like `btn` (tests find "the primary button" by it) -- interpolating it is
   // fine because it is not a utility the scanner needs to see.
-  const parts = [
-    BTN_BASE,
-    readonly ? BTN_READONLY : BTN_INTERACTIVE,
-    `btn--${variant}`,
+  const lead = [BTN_BASE, readonly ? BTN_READONLY : BTN_INTERACTIVE, `btn--${variant}`];
+  const tail: string[] = [];
+  if (block) tail.push("w-full");
+  if (extra !== "") tail.push(extra);
+  if (variant === "quiet") return [...lead, BTN_QUIET, ...tail].join(" ");
+  const size = icon
+    ? touch
+      ? "size-control-touch p-0"
+      : xs
+        ? "size-control-xs p-0"
+        : sm
+          ? "size-control-sm p-0"
+          : "size-control-md p-0"
+    : touch
+      ? "h-control-touch px-3.5"
+      : sm
+        ? "h-control-sm px-3"
+        : "h-control-md px-3.5";
+  return [
+    ...lead,
+    BTN_BOXED,
     size,
-    // The corner steps down with the height: 36 lg, 28 md, 20 sm.
-    round ? "rounded-full" : xs ? "rounded-sm" : sm ? "rounded-md" : "rounded-lg",
+    // The corner steps down with the height: 44 and 36 lg, 28 md, 20 sm.
+    round ? "rounded-full" : touch ? "rounded-lg" : xs ? "rounded-sm" : sm ? "rounded-md" : "rounded-lg",
     pressed ? BTN_PRESSED : selected ? BTN_SELECTED : BTN_VARIANTS[variant],
-  ];
-  if (block) parts.push("w-full");
-  if (extra !== "") parts.push(extra);
-  return parts.join(" ");
+    ...tail,
+  ].join(" ");
 }
 
 /** The contract part a button is (docs/system/blueprint/workspace-themes/, section 4.2), for an element that
@@ -140,6 +155,7 @@ const OWN_KEYS = [
   "variant",
   "sm",
   "xs",
+  "touch",
   "icon",
   "round",
   "selected",
@@ -152,7 +168,19 @@ const OWN_KEYS = [
 export function Button(): m.Component<ButtonAttrs> {
   return {
     view(vnode) {
-      const { variant = "secondary", sm, xs, icon, round, selected, pressed, readonly, block, extra } = vnode.attrs;
+      const {
+        variant = "secondary",
+        sm,
+        xs,
+        touch,
+        icon,
+        round,
+        selected,
+        pressed,
+        readonly,
+        block,
+        extra,
+      } = vnode.attrs;
       // The passthrough spread comes after `type` (so a caller can still opt
       // into type="submit" if a form ever appears) and after the readonly
       // aria-disabled default (so an explicit caller value wins).
@@ -160,8 +188,9 @@ export function Button(): m.Component<ButtonAttrs> {
         "button",
         {
           type: "button",
-          class: buttonClass(variant, { sm, xs, icon, round, selected, pressed, readonly, block, extra }),
-          ...buttonPartAttrs(variant, icon === true),
+          class: buttonClass(variant, { sm, xs, touch, icon, round, selected, pressed, readonly, block, extra }),
+          // A quiet button is words in a line, not the push button a theme dresses, so it carries no part.
+          ...(variant === "quiet" ? null : buttonPartAttrs(variant, icon === true)),
           ...(readonly === true ? { "aria-disabled": "true" } : null),
           ...splitAttrs(vnode.attrs, OWN_KEYS),
         },

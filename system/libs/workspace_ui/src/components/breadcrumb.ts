@@ -1,0 +1,75 @@
+/* Breadcrumb: the trail from the top of a place to where the page is. Each step back is a small ghost button; the
+ * last crumb is where you are, in bold, and leads nowhere. Chevrons stand between them. Keep every utility name a
+ * contiguous literal. */
+
+import m from "mithril";
+import { buttonClass } from "./Button";
+import { icon } from "./icons";
+
+export interface Crumb {
+  label: m.Children;
+  /** Where the crumb leads; a crumb with neither this nor `onclick` is plain text. */
+  href?: string;
+  onclick?: (event: MouseEvent) => void;
+  /** Where the page is. Default: the last crumb. */
+  current?: boolean;
+  /** Attributes for the crumb's own element (a drop target's handlers, a data attribute). */
+  attrs?: m.Attributes;
+}
+
+export interface BreadcrumbOptions {
+  /** What the trail is, for assistive tech. Default "Breadcrumb". */
+  label?: string;
+  /** Classes for the list. */
+  extra?: string;
+}
+
+const LIST_CLASS = "breadcrumb flex min-w-0 items-center gap-0.5";
+const ITEM_CLASS = "flex min-w-0 items-center gap-0.5";
+const SEPARATOR_CLASS = "inline-flex shrink-0 text-content-subtlest";
+const LINK_CLASS = buttonClass("ghost", { sm: true });
+const PLAIN_CLASS = "min-w-0 truncate px-3 type-control text-content-subtle";
+const CURRENT_CLASS = "min-w-0 truncate px-3 type-control font-bold text-content";
+
+export function breadcrumb(crumbs: readonly Crumb[], options: BreadcrumbOptions = {}): m.Vnode {
+  const hasMarked = crumbs.some((crumb) => crumb.current === true);
+  const listClass =
+    options.extra === undefined || options.extra === "" ? LIST_CLASS : `${LIST_CLASS} ${options.extra}`;
+  return m(
+    "nav",
+    { "aria-label": options.label ?? "Breadcrumb", class: "min-w-0" },
+    m(
+      "ol",
+      { class: listClass },
+      crumbs.map((crumb, index) => {
+        const isCurrent = hasMarked ? crumb.current === true : index === crumbs.length - 1;
+        const label = m("span", { class: "truncate" }, crumb.label);
+        const body = isCurrent
+          ? m("span", { class: CURRENT_CLASS, "aria-current": "page", "data-crumb": "current", ...crumb.attrs }, label)
+          : crumb.href !== undefined
+            ? m(
+                "a",
+                { class: LINK_CLASS, href: crumb.href, onclick: crumb.onclick, "data-crumb": "", ...crumb.attrs },
+                label,
+              )
+            : crumb.onclick !== undefined
+              ? m(
+                  "button",
+                  { type: "button", class: LINK_CLASS, onclick: crumb.onclick, "data-crumb": "", ...crumb.attrs },
+                  label,
+                )
+              : m("span", { class: PLAIN_CLASS, "data-crumb": "", ...crumb.attrs }, label);
+        return m("li", { class: ITEM_CLASS }, [
+          index === 0
+            ? null
+            : m(
+                "span",
+                { class: SEPARATOR_CLASS, "aria-hidden": "true" },
+                m.trust(icon("chevron-right", { size: 16 })),
+              ),
+          body,
+        ]);
+      }),
+    ),
+  );
+}

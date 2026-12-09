@@ -35,6 +35,14 @@ export interface DropdownAttrs<V extends string> {
   placeholder: string;
   onSelect: (value: V) => void;
   "aria-label"?: string;
+  /** The id of the label that names the field, when it has one on the page (a dialog's `MODAL_LABEL_CLASS`
+   *  line). */
+  labelledBy?: string;
+  /** The trigger's own id, so a `<label for>` can point at it. */
+  id?: string;
+  /** 28px tall with the md corner and caption text, for a toolbar or a dense row. */
+  sm?: boolean;
+  disabled?: boolean;
 }
 
 /** Marks the trigger, the sheet and the list: `[data-dropdown-part="list"]`. */
@@ -45,9 +53,12 @@ export const DROPDOWN_OPTION_ATTR = "data-dropdown-option";
 /** The field-shaped trigger. Sized and framed like a text input (see `inputClass`), so a
  *  dropdown and the field beside it read as one form. */
 const TRIGGER_CLASS =
-  "flex h-control-md w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface-raised " +
-  "px-3 text-left type-body transition-[border-color] duration-base ease-out " +
-  "hover:border-border-strong focus-ring-edge cursor-pointer";
+  "flex w-full items-center justify-between gap-2 border border-border bg-surface-raised " +
+  "text-left transition-[border-color] duration-base ease-out " +
+  "not-disabled:hover:border-border-strong focus-ring-edge cursor-pointer " +
+  "disabled:opacity-disabled disabled:cursor-not-allowed";
+const TRIGGER_MD_CLASS = "h-control-md rounded-lg px-3 type-body";
+const TRIGGER_SM_CLASS = "h-control-sm rounded-md px-2 type-caption";
 const TRIGGER_VALUE_CLASS = "flex min-w-0 items-baseline gap-2";
 const TRIGGER_LABEL_CLASS = "truncate text-content";
 const TRIGGER_DETAIL_CLASS = "shrink-0 type-literal type-caption text-content-subtlest";
@@ -156,12 +167,15 @@ export function Dropdown<V extends string>(): m.Component<DropdownAttrs<V>> {
           "button",
           {
             type: "button",
-            class: TRIGGER_CLASS,
+            class: `${TRIGGER_CLASS} ${attrs.sm === true ? TRIGGER_SM_CLASS : TRIGGER_MD_CLASS}`,
+            id: attrs.id,
+            disabled: attrs.disabled === true,
             ...partAttrs("select"),
             role: "combobox",
             "aria-haspopup": "listbox",
             "aria-expanded": isOpen ? "true" : "false",
             "aria-label": attrs["aria-label"],
+            "aria-labelledby": attrs.labelledBy,
             [DROPDOWN_PART_ATTR]: "trigger",
             onclick: (event: MouseEvent) => {
               event.stopPropagation();

@@ -69,6 +69,11 @@ export interface MenuRowOptions {
   /** A row that highlights but does not act (e.g. a read-only value): default arrow instead
    *  of the pointer. */
   inert?: boolean;
+  /** The row for the chosen or current thing: the selected fill, held under the pointer and the press. */
+  selected?: boolean;
+  /** A row of two or three lines: stacked, as tall as its lines, with 6px above and below. Its lines set their
+   *  own gap. */
+  multiline?: boolean;
   extra?: string;
 }
 
@@ -89,10 +94,12 @@ function rowGapClass(tightGap: boolean | undefined): string {
 
 export function menuRowClass(options: MenuRowOptions = {}): string {
   const parts = [
-    `flex h-control-row items-center ${MENU_ROW_SLAB} text-left hover:bg-neutral-hover active:bg-neutral-pressed ${MENU_ROW_FOCUS}`,
+    `flex ${MENU_ROW_SLAB} text-left ${MENU_ROW_FOCUS}`,
+    options.multiline === true ? "flex-col py-1.5" : "h-control-row items-center",
+    options.selected === true ? "bg-surface-selected" : "hover:bg-neutral-hover active:bg-neutral-pressed",
     options.inert === true ? "cursor-default" : "cursor-pointer",
-    rowGapClass(options.tightGap),
   ];
+  if (options.multiline !== true) parts.push(rowGapClass(options.tightGap));
   if (options.extra !== undefined && options.extra !== "") parts.push(options.extra);
   return parts.join(" ");
 }
