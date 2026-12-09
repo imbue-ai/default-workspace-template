@@ -66,9 +66,9 @@ Then, before you write the one profile script this step allows, read
 ## Step 2: Test-first parsing (~3 minutes)
 
 Before writing any tool code, read `references/ingestion-errors.md`: `parse` reports every
-problem through its sink, and one of these tests is the one it requires. Then write
-`test_parse.py` against a not-yet-implemented pure
-function per source, `parse(record) -> row` (no I/O, no store). Make it **table-driven**: one
+problem through its sink, and the contract requires one of these tests. Then write
+`test_parse.py` against a not-yet-implemented pure function per source,
+`parse(record) -> row` (no I/O, no store). Make it **table-driven**: one
 list of `(name, record, expected_row_fields)` tuples and a single parametrized test, so a case
 is one line to add or edit. At most eight rows, one per oddity class step 1 showed (a list
 where a string is declared and a bare string where a list is; an int where a string is; an
