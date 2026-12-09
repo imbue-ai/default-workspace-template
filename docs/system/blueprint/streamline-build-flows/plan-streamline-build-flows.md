@@ -489,6 +489,10 @@ Paths are in this repository. Every edited skill must pass
     reached by a one-line pointer in `harden-lead.md`.
 - **`.agents/shared/references/harden-contention/takeover.md`**
   - The line that sends a `final-creation` gate to the user.
+  - The last report is acted on after reading what the dispatching skill's
+    poll step has its lead read.
+  - The `done` step it resumes names the check for records the user already
+    has, as `harden-lead.md` says, and ends with the one line to the user.
 - **`.agents/skills/crystallize-creation/SKILL.md`**
   - Standing instructions and Step 5: the gates a skill pass emits.
   - Step 5's checks before a merge, a milestone's or the one on `done`, end
