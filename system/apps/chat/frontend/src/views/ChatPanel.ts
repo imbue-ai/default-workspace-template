@@ -65,6 +65,7 @@ import { accountForFirstSend, openProviderChooser, whenAccountsReadyToChoose } f
 import { maybeApplyFastModeLimit } from "./fast-mode-limit";
 import { FastModeNotice } from "./FastModeNotice";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
+import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { EmptySlot } from "./EmptySlot";
 import { uploadFilesToComposer } from "../models/ComposerAttachments";
 import { MessageInput } from "./MessageInput";
@@ -240,6 +241,9 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
   const engine = createTranscriptScrollEngine({
     isVisible: () => panelVisible,
     getEndOverlayEl: () => suggestionLayerElement,
+    // A soft keyboard opening over the composer must leave what sat just above the composer there, as a phone's
+    // chat apps do.
+    isBottomKeptOnViewportResize: () => window.matchMedia(TOUCH_MEDIA_QUERY).matches,
     dataSource: {
       getRows: () => cachedRows,
       getWindowEventIds: () => getEventsForChat(currentChatId ?? "").map((event) => event.event_id),
