@@ -1974,13 +1974,22 @@ class DataCopyError(Exception):
     """rsync could not copy the source's data tree."""
 
 
+# rsync's exit status for a partial transfer due to vanished source files.
+_RSYNC_EXIT_VANISHED = 24
+
+
 def _run_data_rsync(arguments: Sequence[str], files_from: Sequence[str] = ()) -> str:
     """Run one rsync of the data copy and return its stdout.
 
-    ``files_from`` narrows it to those paths, relative to the source's data root.
+    ``files_from`` narrows it to those paths, relative to the source's data root;
+    one the source has removed since they were listed is skipped.
     """
     result = subprocess.run(
-        ["rsync", *arguments, *(["--files-from=-"] if files_from else [])],
+        [
+            "rsync",
+            *arguments,
+            *(["--files-from=-", "--ignore-missing-args"] if files_from else []),
+        ],
         input="".join(f"{path}\n" for path in files_from),
         capture_output=True,
         text=True,
@@ -1991,7 +2000,11 @@ def _run_data_rsync(arguments: Sequence[str], files_from: Sequence[str] = ()) ->
         raise SshError(
             result.stderr.strip() or "ssh failed to connect to the source workspace"
         )
-    if result.returncode != 0:
+    # The source is a live workspace, so a file vanishing mid-transfer is
+    # expected; rsync still transferred everything else.
+    if result.returncode == _RSYNC_EXIT_VANISHED:
+        sys.stderr.write(result.stderr)
+    elif result.returncode != 0:
         raise DataCopyError(
             f"rsync exited {result.returncode}: {result.stderr.strip()}"
         )
