@@ -41,8 +41,8 @@ than no entry, because the next person plans around it.
   cancel that cannot be trusted to have landed.
 
 - **grok (mid-turn messages are held by the chat):** grok
-  queues a message sent during a turn where only its screen shows it, and its Ctrl+C runs what
-  is queued there at once. So a message sent while mngr reports a turn running is held in the
+  records a message queued during a turn in no hook, file or documented interface, and its Ctrl+C
+  runs what is queued at once. So a message sent while mngr reports a turn running is held in the
   agent's outbox (`harnesses/grok/outbox.py`, antigravity's queue with grok's journal) and
   shows as a chip. One typist at a time types through mngr: a send that finds grok free types
   at once, behind anything still held, and its request fails with mngr's reason and kind when
@@ -321,8 +321,8 @@ reload re-reads real state; stopping the agent returns the message to the compos
 The scope is deliberately minimal: this is reachable only when the backend keeps running but
 stops publishing for a given agent, which is not a state ordinary failures produce.
 
-### E17. grok — what the chat cannot see or take back
-- **A3 identity is unreachable**, as for antigravity (E11): the displayed queue is the chat's
+### E17. grok — what the chat does not see or take back
+- **A3 identity is not met**, as for antigravity (E11): the displayed queue is the chat's
   own. A message typed in grok's terminal, or sent with `mngr message`, during a turn sits in
   grok's own queue, which the chat does not show.
 - **A turn that starts between the typist's check and its typing takes the block into grok's
