@@ -3173,13 +3173,14 @@ _SCRATCH_FOLDER = _AbsoluteFolder()
 
 
 def _shell_preflight_argv(repo_root: Path) -> list[object]:
-    """The shell's pre-flight boot: its console script, with its state and presence in a scratch folder."""
+    """The shell's pre-flight boot: its console script as a preview, with its state and presence in a scratch folder."""
     return [
         _venv_entry_point(repo_root, "system-interface"),
         "--state-dir",
         _SCRATCH_FOLDER,
         "--presence-dir",
         _SCRATCH_FOLDER,
+        "--preview",
     ]
 
 
@@ -3207,7 +3208,13 @@ def _supervisord_exec_target(program_conf: Path) -> list[str]:
         (
             "system_interface.conf",
             update_probes.preflight,
-            ["--state-dir", _SCRATCH_FOLDER, "--presence-dir", _SCRATCH_FOLDER],
+            [
+                "--state-dir",
+                _SCRATCH_FOLDER,
+                "--presence-dir",
+                _SCRATCH_FOLDER,
+                "--preview",
+            ],
         ),
         ("chat.conf", update_probes.preflight_chat, ["--preflight"]),
     ],
