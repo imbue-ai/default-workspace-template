@@ -1,0 +1,1 @@
+Tests for how long a browser may keep each answer of the theme route: one case per kind of file (the bundle, a style file sent as written or rewritten, a base theme's file, an asset) and per address (bare, or the one a bundle imports it by). The cases a browser should keep are marked as expected failures until the route sends them cacheable (issue #1430).
