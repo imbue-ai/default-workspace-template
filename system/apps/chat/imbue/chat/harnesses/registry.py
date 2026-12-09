@@ -633,8 +633,8 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         # No `/login` popup, unlike codex and pi: agy has no such command. Signing in is what
         # a bare `agy` does on first launch, which is what the instructions below say.
     ),
-    # Reads mngr's common transcript of the agent, holds the messages sent while a turn runs (grok's own
-    # queue shows only on its screen), and stops and sends-now with one Ctrl+C through mngr.
+    # Reads mngr's common transcript of the agent, holds the messages sent while a turn runs (no hook, file or
+    # documented interface records grok's own queue), and stops and sends-now with one Ctrl+C through mngr.
     HarnessType.GROK: HarnessSpec(
         name=HarnessType.GROK,
         watcher_class=GrokSessionWatcher,
