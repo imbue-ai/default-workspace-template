@@ -30,3 +30,33 @@ export function badgeClass(tone: BadgeTone, options: BadgeOptions = {}): string 
   if (extra !== "") parts.push(extra);
   return parts.join(" ");
 }
+
+export type CountPillTone = "neutral" | "primary" | "warning" | "danger";
+
+export interface CountPillOptions {
+  tone?: CountPillTone;
+  /** 18px (beside a label), or 24px (standing alone on a bar). Default sm. */
+  size?: "sm" | "md";
+  extra?: string;
+}
+
+const COUNT_PILL_BASE = "count-pill inline-flex shrink-0 items-center justify-center rounded-full tabular-nums";
+
+const COUNT_PILL_TONES: Record<CountPillTone, string> = {
+  neutral: "bg-surface-neutral text-content-on-neutral",
+  primary: "bg-surface-primary-bold text-content-on-primary",
+  warning: "bg-surface-warning text-content-on-warning",
+  danger: "bg-surface-danger text-content-on-danger",
+};
+
+/** A count on its own (open windows, unread chats): a pill that is a circle at one digit and widens with more. */
+export function countPillClass(options: CountPillOptions = {}): string {
+  const { tone = "neutral", size = "sm", extra = "" } = options;
+  const parts = [
+    COUNT_PILL_BASE,
+    size === "md" ? "h-6 min-w-6 px-1.5 type-caption" : "h-4.5 min-w-4.5 px-1 type-caption-tight",
+    COUNT_PILL_TONES[tone],
+  ];
+  if (extra !== "") parts.push(extra);
+  return parts.join(" ");
+}

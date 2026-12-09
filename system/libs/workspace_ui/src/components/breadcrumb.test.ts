@@ -56,3 +56,39 @@ describe("breadcrumb", () => {
     expect(root.querySelector("ol")?.classList.contains("px-2")).toBe(true);
   });
 });
+
+describe("breadcrumb options", () => {
+  it("is only the way back when it is a trail", () => {
+    const root = document.createElement("div");
+    m.render(
+      root,
+      breadcrumb(
+        [
+          { label: "Routines", href: "/" },
+          { label: "Backup", href: "/backup" },
+        ],
+        { trail: true },
+      ),
+    );
+    expect(root.querySelector('[aria-current="page"]')).toBeNull();
+    expect(root.querySelectorAll("a")).toHaveLength(2);
+  });
+
+  it("puts navExtra on the nav and adds a crumb's own classes to the recipe", () => {
+    const root = document.createElement("div");
+    m.render(
+      root,
+      breadcrumb(
+        [{ label: "Home", href: "/", attrs: { class: "drop-target", "data-path": "/" } }, { label: "Here" }],
+        {
+          navExtra: "-ml-3",
+        },
+      ),
+    );
+    expect(root.querySelector("nav")?.classList.contains("-ml-3")).toBe(true);
+    const link = root.querySelector("a");
+    expect(link?.classList.contains("drop-target")).toBe(true);
+    expect(link?.classList.contains("btn")).toBe(true);
+    expect(link?.getAttribute("data-path")).toBe("/");
+  });
+});

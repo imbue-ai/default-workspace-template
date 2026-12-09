@@ -30,3 +30,15 @@ describe("DISCLOSURE_TRIGGER_CLASS", () => {
     );
   });
 });
+
+describe("disclosureChevron('auto')", () => {
+  it("turns from an open ancestor instead of from a redraw", () => {
+    const root = document.createElement("div");
+    m.render(root, disclosureChevron("auto"));
+    const chevron = root.firstElementChild as HTMLElement;
+    expect(chevron.getAttribute("data-disclosure-chevron")).toBe("auto");
+    expect(chevron.classList.contains("in-open:rotate-90")).toBe(true);
+    expect(chevron.classList.contains("in-aria-expanded:rotate-90")).toBe(true);
+    expect(chevron.classList.contains("rotate-90")).toBe(false);
+  });
+});

@@ -23,6 +23,10 @@ export interface InputOptions {
   /** A name edited where it stands (a row being renamed): no height of its own, 4px sides and the sm corner, so
    *  the row keeps its size. Sets aside `multiline` and `withAction`. */
   inline?: boolean;
+  /** With `inline`: caption text, for a name set smaller than the body. */
+  compact?: boolean;
+  /** With `inline`: no width of its own, so `extra` can give it one (`w-36`). */
+  fit?: boolean;
   extra?: string;
 }
 
@@ -37,13 +41,24 @@ const INPUT_BASE =
 const SINGLE_LINE_CLASS = "h-control-md";
 const MULTILINE_CLASS = "min-h-control-md py-1.5";
 const INLINE_INPUT =
-  "input block w-full min-w-0 px-1 type-body text-content placeholder:text-content-subtlest " +
+  "input block min-w-0 px-1 text-content placeholder:text-content-subtlest " +
   "bg-surface-raised border border-border rounded-sm focus-ring-edge " +
   "aria-invalid:border-border-danger disabled:opacity-disabled disabled:cursor-not-allowed";
 
 export function inputClass(options: InputOptions = {}): string {
-  const { mono = false, multiline = false, withAction = false, inline = false, extra = "" } = options;
-  const parts = inline ? [INLINE_INPUT] : [INPUT_BASE, multiline ? MULTILINE_CLASS : SINGLE_LINE_CLASS];
+  const {
+    mono = false,
+    multiline = false,
+    withAction = false,
+    inline = false,
+    compact = false,
+    fit = false,
+    extra = "",
+  } = options;
+  const parts = inline
+    ? [INLINE_INPUT, compact ? "type-caption" : "type-body"]
+    : [INPUT_BASE, multiline ? MULTILINE_CLASS : SINGLE_LINE_CLASS];
+  if (inline && !fit) parts.push("w-full");
   if (mono) parts.push("type-literal");
   if (withAction && !inline) parts.push("pr-16");
   if (extra !== "") parts.push(extra);
@@ -53,22 +68,41 @@ export function inputClass(options: InputOptions = {}): string {
 export interface FieldShellOptions {
   /** The danger edge and ring, for a shell whose input is invalid. */
   invalid?: boolean;
+  /** 44px tall, for the phone layout or a touch bar. */
+  touch?: boolean;
+  /** A shell around a field that grows with its lines: at least the control's height, its own 6px above and
+   *  below, and what stands beside the field (a leading mark, trailing buttons) held to the bottom line. */
+  multiline?: boolean;
+  /** Wears the focus ring whether or not anything inside has focus: a field whose list is open. */
+  open?: boolean;
   extra?: string;
 }
 
 const FIELD_SHELL =
-  "field-shell flex h-control-md items-center gap-2 px-3 text-content bg-surface-raised border rounded-lg " +
+  "field-shell flex gap-2 px-3 text-content bg-surface-raised border rounded-lg " +
   "transition-[border-color] duration-base ease-out focus-within:outline-2 focus-within:-outline-offset-1 " +
   "has-disabled:opacity-disabled";
 const FIELD_SHELL_VALID = "border-border hover:border-border-strong focus-within:outline-border-focused";
 const FIELD_SHELL_INVALID = "border-border-danger focus-within:outline-border-danger";
+const FIELD_SHELL_OPEN = "outline-2 -outline-offset-1 outline-border-focused";
 
 /** A field that holds more than its input (a leading glyph, a trailing button, chips): the wrapper wears the
  *  field's edge, surface and corner, and takes the focus ring while anything inside it has focus. The input inside
  *  is `BARE_INPUT_CLASS`. */
 export function fieldShellClass(options: FieldShellOptions = {}): string {
-  const { invalid = false, extra = "" } = options;
-  const parts = [FIELD_SHELL, invalid ? FIELD_SHELL_INVALID : FIELD_SHELL_VALID];
+  const { invalid = false, touch = false, multiline = false, open = false, extra = "" } = options;
+  const parts = [
+    FIELD_SHELL,
+    multiline
+      ? touch
+        ? "min-h-control-touch items-end py-1.5"
+        : "min-h-control-md items-end py-1.5"
+      : touch
+        ? "h-control-touch items-center"
+        : "h-control-md items-center",
+    invalid ? FIELD_SHELL_INVALID : FIELD_SHELL_VALID,
+  ];
+  if (open) parts.push(FIELD_SHELL_OPEN);
   if (extra !== "") parts.push(extra);
   return parts.join(" ");
 }

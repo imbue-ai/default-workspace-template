@@ -43,6 +43,10 @@ export interface DropdownAttrs<V extends string> {
   /** 28px tall with the md corner and caption text, for a toolbar or a dense row. */
   sm?: boolean;
   disabled?: boolean;
+  /** A width class for the trigger in place of the full width of its container (`w-32`). */
+  width?: string;
+  /** More classes for the trigger (a marker a test or a stylesheet finds it by). */
+  extra?: string;
 }
 
 /** Marks the trigger, the sheet and the list: `[data-dropdown-part="list"]`. */
@@ -53,7 +57,7 @@ export const DROPDOWN_OPTION_ATTR = "data-dropdown-option";
 /** The field-shaped trigger. Sized and framed like a text input (see `inputClass`), so a
  *  dropdown and the field beside it read as one form. */
 const TRIGGER_CLASS =
-  "flex w-full items-center justify-between gap-2 border border-border bg-surface-raised " +
+  "flex items-center justify-between gap-2 border border-border bg-surface-raised " +
   "text-left transition-[border-color] duration-base ease-out " +
   "not-disabled:hover:border-border-strong focus-ring-edge cursor-pointer " +
   "disabled:opacity-disabled disabled:cursor-not-allowed";
@@ -167,7 +171,14 @@ export function Dropdown<V extends string>(): m.Component<DropdownAttrs<V>> {
           "button",
           {
             type: "button",
-            class: `${TRIGGER_CLASS} ${attrs.sm === true ? TRIGGER_SM_CLASS : TRIGGER_MD_CLASS}`,
+            class: [
+              TRIGGER_CLASS,
+              attrs.width ?? "w-full",
+              attrs.sm === true ? TRIGGER_SM_CLASS : TRIGGER_MD_CLASS,
+              attrs.extra ?? "",
+            ]
+              .join(" ")
+              .trimEnd(),
             id: attrs.id,
             disabled: attrs.disabled === true,
             ...partAttrs("select"),

@@ -114,3 +114,17 @@ describe("SegmentedControl options", () => {
     expect(onSelect).toHaveBeenLastCalledWith("columns");
   });
 });
+
+describe("SegmentedControl with nothing chosen", () => {
+  it("makes the first segment that can be chosen the tab stop, and the arrows start from the ends", () => {
+    const onSelect = vi.fn();
+    const segments: readonly Segment<Mode>[] = [{ ...SEGMENTS[0], disabled: true }, SEGMENTS[1], SEGMENTS[2]];
+    const root = render("other" as Mode, onSelect, segments);
+    const [icons, list, columns] = segmentsOf(root);
+    expect([icons.tabIndex, list.tabIndex, columns.tabIndex]).toEqual([-1, 0, -1]);
+    list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(onSelect).toHaveBeenLastCalledWith("list");
+    list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    expect(onSelect).toHaveBeenLastCalledWith("columns");
+  });
+});

@@ -150,3 +150,17 @@ describe("Dropdown options", () => {
     expect(part("list")).toBeNull();
   });
 });
+
+describe("Dropdown trigger classes", () => {
+  it("fills its container unless given a width, and carries the caller's marker", () => {
+    const holder = document.createElement("div");
+    const base = { options: OPTIONS, value: null, placeholder: "Choose", onSelect: () => {} };
+    m.render(holder, m(Dropdown<"a" | "b">, base));
+    expect(holder.querySelector("button")?.classList.contains("w-full")).toBe(true);
+    m.render(holder, m(Dropdown<"a" | "b">, { ...base, width: "w-32", extra: "unit-picker" }));
+    const trigger = holder.querySelector("button");
+    expect(trigger?.classList.contains("w-32")).toBe(true);
+    expect(trigger?.classList.contains("w-full")).toBe(false);
+    expect(trigger?.classList.contains("unit-picker")).toBe(true);
+  });
+});

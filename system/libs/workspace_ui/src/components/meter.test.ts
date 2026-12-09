@@ -40,3 +40,20 @@ describe("meter", () => {
     expect(element.getAttribute("aria-valuetext")).toBe("Unknown");
   });
 });
+
+describe("meter options", () => {
+  it("takes a fill of the caller's in place of the tone's", () => {
+    const fill = render({ value: 0.5, label: "Memory", tone: "warning", fill: "bg-chart-2" }).querySelector(
+      "[data-meter-fill]",
+    );
+    expect(fill?.classList.contains("bg-chart-2")).toBe(true);
+    expect(fill?.classList.contains("bg-surface-warning-bold")).toBe(false);
+  });
+
+  it("clips what sits over the bar unless told not to", () => {
+    expect(render({ value: 0.5, label: "Disk" }).classList.contains("overflow-hidden")).toBe(true);
+    const open = render({ value: 0.5, label: "Disk", overflowVisible: true });
+    expect(open.classList.contains("overflow-visible")).toBe(true);
+    expect(open.classList.contains("overflow-hidden")).toBe(false);
+  });
+});

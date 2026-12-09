@@ -9,7 +9,7 @@ import m from "mithril";
 import { DestroyConfirmDialog } from "@imbue/workspace-ui/src/DestroyConfirmDialog";
 import { activityDotClass, statusDotClass } from "@imbue/workspace-ui/src/components/activityDot";
 import { Avatar } from "@imbue/workspace-ui/src/components/Avatar";
-import { badgeClass, type BadgeTone } from "@imbue/workspace-ui/src/components/Badge";
+import { badgeClass, countPillClass, type BadgeTone } from "@imbue/workspace-ui/src/components/Badge";
 import { breadcrumb } from "@imbue/workspace-ui/src/components/breadcrumb";
 import { Button, type ButtonVariant } from "@imbue/workspace-ui/src/components/Button";
 import { cardClass, tileClass } from "@imbue/workspace-ui/src/components/Card";
@@ -17,7 +17,7 @@ import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { showCoachMark } from "@imbue/workspace-ui/src/components/CoachMark";
 import { DISCLOSURE_TRIGGER_CLASS, disclosureChevron } from "@imbue/workspace-ui/src/components/disclosure";
 import { Dropdown } from "@imbue/workspace-ui/src/components/dropdown";
-import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
+import { hoverTooltipAttrs, TOOLTIP_CLASS } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon, spinnerIcon } from "@imbue/workspace-ui/src/components/icons";
 import {
   BARE_INPUT_CLASS,
@@ -261,6 +261,25 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
           m.trust(icon("list", { size: 20 })),
         ),
       ]),
+      demoRow('Touch only in a touch layout (touch: "auto"), and a bin that turns danger on hover', [
+        m(
+          Button,
+          { id: "button-touch-auto", variant: "ghost", sm: true, icon: true, touch: "auto", "aria-label": "More" },
+          m.trust(icon("list", { size: 16 })),
+        ),
+        m(
+          Button,
+          {
+            id: "button-hover-danger",
+            variant: "ghost",
+            xs: true,
+            icon: true,
+            hoverTone: "danger",
+            "aria-label": "Delete",
+          },
+          m.trust(icon("trash", { size: 14 })),
+        ),
+      ]),
       demoRow(
         "Quiet, in a line of text",
         m("p", { class: "type-caption text-content-subtle" }, [
@@ -333,7 +352,7 @@ function fieldsSection(demos: ComponentDemos): CatalogSection {
     toc: "Text fields",
     title: "Text fields",
     desc: [
-      code("inputClass({ mono, multiline, withAction, inline })"),
+      code("inputClass({ mono, multiline, withAction, inline, compact, fit })"),
       " styles an input or a textarea: 34 tall, body text, radius lg, the edge darkening on hover. Focus takes the " +
         "edge; an invalid field's edge and ring are the danger color. Mono is for a literal value: a key, a path, an " +
         "id.",
@@ -419,6 +438,24 @@ function fieldsSection(demos: ComponentDemos): CatalogSection {
           m("input", { class: BARE_INPUT_CLASS, value: "not a url", "aria-label": "Address", "aria-invalid": "true" }),
         ]),
       ]),
+      demoRow("At touch height, and growing with its lines", [
+        m("label", { id: "field-shell-touch", class: fieldShellClass({ touch: true, extra: "w-64" }) }, [
+          m("span", { class: "inline-flex shrink-0 text-content-subtlest" }, m.trust(icon("search", { size: 16 }))),
+          m("input", { class: BARE_INPUT_CLASS, placeholder: "Search windows", "aria-label": "Search windows" }),
+        ]),
+        m("label", { id: "field-shell-multiline", class: fieldShellClass({ multiline: true, extra: "w-64" }) }, [
+          m(
+            "textarea",
+            { class: `${BARE_INPUT_CLASS} resize-none py-0.5`, rows: 2, "aria-label": "Message" },
+            "A message that runs to a second line keeps its button on the bottom line.",
+          ),
+          m(
+            Button,
+            { variant: "primary", sm: true, icon: true, round: true, "aria-label": "Send" },
+            m.trust(icon("send", { size: 16 })),
+          ),
+        ]),
+      ]),
       demoRow(
         "Renamed in its row",
         m("div", { class: "flex h-control-row w-64 items-center gap-2 rounded-md bg-surface-selected px-2" }, [
@@ -430,6 +467,15 @@ function fieldsSection(demos: ComponentDemos): CatalogSection {
             "aria-label": "Name",
           }),
         ]),
+      ),
+      demoRow(
+        "Renamed small, at a width of its own",
+        m("input", {
+          id: "field-inline-compact",
+          class: inputClass({ inline: true, compact: true, fit: true, extra: "w-36 text-center" }),
+          value: "Desktop 2",
+          "aria-label": "Desktop name",
+        }),
       ),
       demoRow("Lines under a field", [
         m("div", { class: "w-64" }, [
@@ -547,13 +593,14 @@ function pickersSection(demos: ComponentDemos): CatalogSection {
         "Small, named by a label",
         m("div", { class: "flex items-center gap-2" }, [
           m("span", { id: "demo-dropdown-label", class: "type-caption text-content-subtle" }, "Provider"),
-          m("div", { id: "demo-dropdown-sm", class: "w-44" }, [
+          m("div", { id: "demo-dropdown-sm" }, [
             m(Dropdown<Provider>, {
               options: PROVIDERS,
               value: demos.provider,
               placeholder: "Choose",
               labelledBy: "demo-dropdown-label",
               sm: true,
+              width: "w-44",
               onSelect: (value) => (demos.provider = value),
             }),
           ]),
@@ -621,6 +668,7 @@ function tooltipsSection(): CatalogSection {
     ],
     body: () =>
       m("div", { class: "flex flex-wrap items-center gap-3" }, [
+        m("span", { id: "tooltip-still", class: `${TOOLTIP_CLASS} inline-flex` }, "A still copy: TOOLTIP_CLASS"),
         m(Button, { ...hoverTooltipAttrs("Centred below") }, "Below"),
         m(Button, { ...hoverTooltipAttrs("Above the control", "above") }, "Above"),
         m(Button, { ...hoverTooltipAttrs("To the right", "right") }, "Right"),
@@ -700,6 +748,13 @@ function badgesSection(): CatalogSection {
           "Connected",
         ]),
         m("span", { ...BADGE_PART, class: badgeClass("danger") }, [m.trust(icon("alert", { size: 12 })), "Failing"]),
+      ]),
+      demoRow("A count on its own: countPillClass({ tone, size })", [
+        m("span", { id: "count-pill", class: countPillClass() }, "3"),
+        m("span", { class: countPillClass({ tone: "primary" }) }, "12"),
+        m("span", { class: countPillClass({ tone: "warning" }) }, "+2"),
+        m("span", { class: countPillClass({ tone: "neutral", size: "md" }) }, "4"),
+        m("span", { class: countPillClass({ tone: "danger", size: "md" }) }, "128"),
       ]),
     ],
   };
@@ -1082,7 +1137,7 @@ function peopleSection(): CatalogSection {
       " is a still dot for a state that holds; the pulsing one is ",
       code("activityDotClass"),
       ". ",
-      code("meter({ value, tone, size, label })"),
+      code("meter({ value, tone, fill, size, label, overflowVisible })"),
       " shows how full something is.",
     ],
     body: () => [
@@ -1127,6 +1182,14 @@ function peopleSection(): CatalogSection {
           meter({ value: 0.72, tone: "warning", label: "Memory" }),
           meter({ value: 0.96, tone: "danger", size: "md", label: "Processor" }),
           meter({ value: null, label: "Not known yet" }),
+          meter({
+            value: 0.6,
+            size: "md",
+            label: "Memory, with its guard mark",
+            fill: "bg-surface-inverse",
+            overflowVisible: true,
+            children: m("span", { class: "absolute -inset-y-1 left-[80%] w-0.5 rounded-full bg-surface-danger-bold" }),
+          }),
         ]),
       ),
     ],
@@ -1141,7 +1204,7 @@ function structureSection(demos: ComponentDemos): CatalogSection {
     desc: [
       code("listRowClass({ current })"),
       " and ",
-      code("menuRowClass({ selected, multiline })"),
+      code("menuRowClass({ selected, multiline, tall })"),
       " hold the selected fill on the row for what is on screen. ",
       code("breadcrumb(crumbs)"),
       " is the trail to the page, ",
@@ -1151,7 +1214,7 @@ function structureSection(demos: ComponentDemos): CatalogSection {
       " opens what is under a row, ",
       code("m(ResizeHandle, { edge, width, min, max, onResize })"),
       " is the dragged edge of a sidebar, and ",
-      code("popoverCardClass()"),
+      code("popoverCardClass({ radius, edge })"),
       " with ",
       code("popoverArrowClass(side)"),
       " is the floating card that points at something.",
@@ -1189,6 +1252,13 @@ function structureSection(demos: ComponentDemos): CatalogSection {
             m("span", { class: "type-body text-content" }, "Disk"),
             m("span", { class: "type-caption text-content-subtle" }, "A row of two lines: 41 GB of 64 GB used"),
           ]),
+          m("button", { type: "button", class: menuRowClass({ tall: true, selected: true }) }, [
+            m("span", { class: "flex min-w-0 flex-1 flex-col" }, [
+              m("span", { class: "type-body text-content" }, "Fast mode"),
+              m("span", { class: "type-caption text-content-subtle" }, "A tall row keeps its tick beside the lines"),
+            ]),
+            m("span", { class: "inline-flex shrink-0 text-content" }, m.trust(icon("check", { size: 16 }))),
+          ]),
         ]),
       ),
       demoRow(
@@ -1202,6 +1272,19 @@ function structureSection(demos: ComponentDemos): CatalogSection {
             { label: "Run on Tuesday" },
           ]),
         ),
+      ),
+      demoRow(
+        "Breadcrumb as the way back alone (trail), over the page's own title",
+        m("div", { id: "demo-breadcrumb-trail" }, [
+          breadcrumb(
+            [
+              { label: "Routines", href: "#structure" },
+              { label: "Morning summary", href: "#structure" },
+            ],
+            { trail: true, navExtra: "-ml-3" },
+          ),
+          m("h3", { class: "type-heading text-content" }, "Run on Tuesday"),
+        ]),
       ),
       demoRow(
         "Disclosure",
@@ -1220,6 +1303,16 @@ function structureSection(demos: ComponentDemos): CatalogSection {
           demos.isDisclosureOpen
             ? m("p", { class: "type-caption px-1 pt-1 text-content-subtle" }, "git status, npm test, npm run build")
             : null,
+        ]),
+      ),
+      demoRow(
+        'Disclosure the page opens itself: disclosureChevron("auto")',
+        m("details", { id: "demo-disclosure-auto", class: "w-64" }, [
+          m("summary", { class: `${DISCLOSURE_TRIGGER_CLASS} h-control-sm list-none px-1 type-caption` }, [
+            disclosureChevron("auto"),
+            "Thought for 12 seconds",
+          ]),
+          m("p", { class: "type-caption px-1 pt-1 text-content-subtle" }, "No redraw turned that chevron."),
         ]),
       ),
       demoRow(
@@ -1267,6 +1360,28 @@ function structureSection(demos: ComponentDemos): CatalogSection {
               ],
             ),
           ),
+        ),
+      ),
+      demoRow(
+        "With the selected edge and a corner of its own",
+        m(
+          "div",
+          {
+            id: "demo-popover-selected",
+            class: popoverCardClass({
+              edge: "selected",
+              radius: "rounded-lg",
+              extra: "relative mb-2 px-3 py-2 type-caption text-content",
+            }),
+          },
+          [
+            m("span", {
+              class: popoverArrowClass("above", { edge: "selected" }),
+              style: popoverArrowStyle("above", 18, "selected"),
+              "aria-hidden": "true",
+            }),
+            "A bubble that mentions you",
+          ],
         ),
       ),
     ],

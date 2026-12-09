@@ -5,9 +5,28 @@
  * The arrow is a square turned on its corner, half out of the card's edge, bordered on the two sides that show.
  * Keep every utility name a contiguous literal. */
 
-/** The card's look alone: no position, padding or layer. */
-export function popoverCardClass(extra = ""): string {
-  const parts = ["rounded-xl border border-border bg-surface-overlay shadow-overlay"];
+/** The card's edge: the default 1px, or the 2px selected edge of a card that is about you (a mention). */
+export type PopoverEdge = "default" | "selected";
+
+export interface PopoverCardOptions {
+  /** A corner class in place of the xl one (a theme's own: `rounded-(--desk-bubble-radius)`). */
+  radius?: string;
+  edge?: PopoverEdge;
+  extra?: string;
+}
+
+/** The card's look alone: no position, padding or layer. A bare string is `extra`. */
+export function popoverCardClass(options: PopoverCardOptions | string = {}): string {
+  const {
+    radius = "rounded-xl",
+    edge = "default",
+    extra = "",
+  } = typeof options === "string" ? { extra: options } : options;
+  const parts = [
+    radius,
+    edge === "selected" ? "border-2 border-border-selected" : "border border-border",
+    "bg-surface-overlay shadow-overlay",
+  ];
   if (extra !== "") parts.push(extra);
   return parts.join(" ");
 }
@@ -22,19 +41,39 @@ const ARROW_CLASS_BY_SIDE: Record<PopoverSide, string> = {
   right: "absolute size-2.5 rotate-45 border-border bg-surface-overlay border-b border-l",
   left: "absolute size-2.5 rotate-45 border-border bg-surface-overlay border-t border-r",
 };
+const SELECTED_ARROW_CLASS_BY_SIDE: Record<PopoverSide, string> = {
+  below: "absolute size-2.5 rotate-45 border-border-selected bg-surface-overlay border-t-2 border-l-2",
+  above: "absolute size-2.5 rotate-45 border-border-selected bg-surface-overlay border-b-2 border-r-2",
+  right: "absolute size-2.5 rotate-45 border-border-selected bg-surface-overlay border-b-2 border-l-2",
+  left: "absolute size-2.5 rotate-45 border-border-selected bg-surface-overlay border-t-2 border-r-2",
+};
 /** Half the arrow's box, which is how far it sticks out of the card. */
 const ARROW_HALF = 5;
 
-/** The arrow of a popover on ``side`` of its target; a child of the card, placed by `popoverArrowStyle`. */
-export function popoverArrowClass(side: PopoverSide, extra = ""): string {
-  return extra === "" ? ARROW_CLASS_BY_SIDE[side] : `${extra} ${ARROW_CLASS_BY_SIDE[side]}`;
+export interface PopoverArrowOptions {
+  /** The card's edge, which the arrow continues. */
+  edge?: PopoverEdge;
+  extra?: string;
+}
+
+/** The arrow of a popover on ``side`` of its target; a child of the card, placed by `popoverArrowStyle`. A bare
+ *  string is `extra`. */
+export function popoverArrowClass(side: PopoverSide, options: PopoverArrowOptions | string = {}): string {
+  const { edge = "default", extra = "" } = typeof options === "string" ? { extra: options } : options;
+  const recipe = edge === "selected" ? SELECTED_ARROW_CLASS_BY_SIDE[side] : ARROW_CLASS_BY_SIDE[side];
+  return extra === "" ? recipe : `${extra} ${recipe}`;
 }
 
 /** Where the arrow sits in its card: on the edge that faces the target, its centre ``offset`` px along that edge
  *  from the edge's start. */
-export function popoverArrowStyle(side: PopoverSide, offset: number): Record<string, string> {
+export function popoverArrowStyle(
+  side: PopoverSide,
+  offset: number,
+  edge: PopoverEdge = "default",
+): Record<string, string> {
   const along = `${offset - ARROW_HALF}px`;
-  const out = `${-ARROW_HALF - 1}px`;
+  // Out by half its box and the card's edge, which the card's padding box does not include.
+  const out = `${-ARROW_HALF - (edge === "selected" ? 2 : 1)}px`;
   switch (side) {
     case "below":
       return { top: out, left: along };

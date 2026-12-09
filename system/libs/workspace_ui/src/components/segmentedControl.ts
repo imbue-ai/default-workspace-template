@@ -2,7 +2,8 @@
  * The workspace's segmented control: a few choices side by side in one outlined well, exactly one of them chosen and
  * filled. A segment shows a glyph (named by its label, which the tooltip and a screen reader read) or its label.
  *
- * It is a radio group: the chosen segment is the one tab stop, and the arrow keys move the choice along it.
+ * It is a radio group: the chosen segment is the one tab stop, and the arrow keys move the choice along it. With
+ * nothing chosen (a value the segments do not offer) the first segment that can be chosen is the tab stop.
  *
  * The Tailwind scanner reads utility names from the literals in this file: keep every utility name a contiguous
  * literal.
@@ -67,10 +68,12 @@ export function SegmentedControl<V extends string>(): m.Component<SegmentedContr
         if (step === undefined) return;
         event.preventDefault();
         const index = segments.findIndex((segment) => segment.value === value);
-        let nextIndex = index;
+        // From nothing chosen, forward lands on the first segment and back on the last.
+        let nextIndex = index === -1 && step === -1 ? 0 : index;
+        let tries = 0;
         do nextIndex = (nextIndex + step + segments.length) % segments.length;
-        while (segments[nextIndex].disabled === true && nextIndex !== index);
-        if (nextIndex === index) return;
+        while (segments[nextIndex].disabled === true && ++tries < segments.length);
+        if (nextIndex === index || segments[nextIndex].disabled === true) return;
         const next = segments[nextIndex];
         onSelect(next.value);
         const group = (event.currentTarget as HTMLElement).closest('[role="radiogroup"]');
@@ -79,11 +82,14 @@ export function SegmentedControl<V extends string>(): m.Component<SegmentedContr
           group?.querySelector<HTMLElement>(`[data-segment="${CSS.escape(next.value)}"]`)?.focus(),
         );
       };
+      const hasChosen = segments.some((segment) => segment.value === value);
+      const firstEnabled = segments.find((segment) => segment.disabled !== true);
       return m(
         "div",
         { role: "radiogroup", "aria-label": label, class: wellParts.join(" ") },
         segments.map((segment) => {
           const isChosen = segment.value === value;
+          const isTabStop = hasChosen ? isChosen : segment === firstEnabled;
           return m(
             "button",
             {
@@ -92,7 +98,7 @@ export function SegmentedControl<V extends string>(): m.Component<SegmentedContr
               role: "radio",
               "aria-checked": isChosen ? "true" : "false",
               "data-segment": segment.value,
-              tabindex: isChosen ? 0 : -1,
+              tabindex: isTabStop ? 0 : -1,
               disabled: segment.disabled === true,
               class: `${segmentShape} ${
                 segment.icon === undefined ? LABEL_SEGMENT_CLASS : stretch === true ? "" : GLYPH_SEGMENT_CLASS

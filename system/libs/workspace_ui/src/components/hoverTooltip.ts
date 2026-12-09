@@ -54,13 +54,15 @@ const TOOLTIP_GAP = 6;
 /** Minimum gap from the window edges. */
 const TOOLTIP_MARGIN = 6;
 
-/** The bubble's skin, as design-system utilities (`hover-tooltip` is a bare
- * marker for tests and devtools, with no CSS attached). One literal string so
- * Tailwind's source scan sees every class. `hidden` is the resting state --
- * ``showBubble`` toggles `display` inline -- and there is deliberately no
- * transition. `z-tooltip` clears the modal overlays. */
-const TOOLTIP_CLASS =
-  "hover-tooltip type-caption pointer-events-none fixed z-tooltip hidden max-w-[480px] items-center gap-1.5 rounded-md bg-surface-inverse px-2 py-1 text-center whitespace-normal text-content-inverse shadow-overlay";
+/** The bubble's skin alone, as design-system utilities: what a tooltip looks like, for a still copy of one (a
+ * theme's sample). One literal string so Tailwind's source scan sees every class. */
+export const TOOLTIP_CLASS =
+  "type-caption max-w-[480px] items-center gap-1.5 rounded-md bg-surface-inverse px-2 py-1 text-center whitespace-normal text-content-inverse shadow-overlay";
+
+/** The live bubble: the skin, fixed over the page (`hover-tooltip` is a bare marker for tests and devtools, with
+ * no CSS attached). `hidden` is the resting state -- ``showBubble`` toggles `display` inline -- and there is
+ * deliberately no transition. `z-tooltip` clears the modal overlays. */
+const BUBBLE_CLASS = `hover-tooltip pointer-events-none fixed z-tooltip hidden ${TOOLTIP_CLASS}`;
 
 /** The second line: the bubble's own text, quieter, and cut off after two lines with an ellipsis -- a glance, not the
  * place to read a long error in full. */
@@ -193,7 +195,7 @@ let shownObserver: MutationObserver | null = null;
 function ensureBubble(): HTMLDivElement {
   if (bubbleElement === null) {
     bubbleElement = document.createElement("div");
-    bubbleElement.className = TOOLTIP_CLASS;
+    bubbleElement.className = BUBBLE_CLASS;
     bubbleElement.setAttribute("role", "tooltip");
     applyPartAttrs(bubbleElement, partAttrs("tooltip"));
     document.body.appendChild(bubbleElement);

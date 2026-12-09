@@ -10,6 +10,10 @@ export interface MeterOptions {
   /** From 0 (empty) to 1 (full), held to that range; null when the level is not known. */
   value: number | null;
   tone?: MeterTone;
+  /** A fill class in place of the tone's (a chart's own series colour). */
+  fill?: string;
+  /** Lets what sits over the bar reach past the track's edge (a mark taller than the bar). */
+  overflowVisible?: boolean;
   /** 4px tall, or 8px. Default sm. */
   size?: "sm" | "md";
   /** What is being measured, for assistive tech. */
@@ -26,14 +30,24 @@ const FILL_BY_TONE: Record<MeterTone, string> = {
   danger: "bg-surface-danger-bold",
 };
 
-const TRACK_CLASS = "meter relative block overflow-hidden rounded-full";
+const TRACK_CLASS = "meter relative block rounded-full";
 const FILL_CLASS = "absolute inset-y-0 left-0 block rounded-full transition-[width] duration-base ease-out";
 
 export function meter(options: MeterOptions): m.Vnode {
-  const { value, tone = "primary", size = "sm", label, extra = "", children = null } = options;
+  const {
+    value,
+    tone = "primary",
+    fill,
+    overflowVisible = false,
+    size = "sm",
+    label,
+    extra = "",
+    children = null,
+  } = options;
   const level = value === null || Number.isNaN(value) ? null : Math.max(0, Math.min(value, 1));
   const parts = [
     TRACK_CLASS,
+    overflowVisible ? "overflow-visible" : "overflow-hidden",
     size === "md" ? "h-2" : "h-1",
     level === null ? "border border-dashed border-border-strong" : "bg-surface-neutral",
   ];
@@ -53,7 +67,7 @@ export function meter(options: MeterOptions): m.Vnode {
       level === null
         ? null
         : m("span", {
-            class: `${FILL_CLASS} ${FILL_BY_TONE[tone]}`,
+            class: `${FILL_CLASS} ${fill ?? FILL_BY_TONE[tone]}`,
             style: { width: `${level * 100}%` },
             "data-meter-fill": "",
           }),

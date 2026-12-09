@@ -68,3 +68,16 @@ describe("the arrow", () => {
     expect(popoverArrowStyle("left", 50)).toEqual({ right: "-6px", top: "45px" });
   });
 });
+
+describe("a popover with its own corner and edge", () => {
+  it("swaps the corner and takes the 2px selected edge, arrow included", () => {
+    const card = popoverCardClass({ radius: "rounded-(--desk-bubble-radius)", edge: "selected", extra: "p-2" });
+    expect(card).toBe(
+      "rounded-(--desk-bubble-radius) border-2 border-border-selected bg-surface-overlay shadow-overlay p-2",
+    );
+    const arrow = popoverArrowClass("above", { edge: "selected" });
+    expect(arrow).toContain("border-border-selected");
+    expect(arrow).toContain("border-b-2 border-r-2");
+    expect(popoverArrowStyle("above", 50, "selected")).toEqual({ bottom: "-7px", left: "45px" });
+  });
+});

@@ -48,33 +48,38 @@ Before building a control, reach for the one in `system/libs/workspace_ui/src/co
 
 - `Button`: variants `primary`, `secondary`, `ghost`, `destructive`,
   `ghost-destructive`, `inverse`, `ghost-inverse`, and `quiet` (words that act in a line of text: caption, no box
-  or fill); options `sm`, `xs` (icon only), `touch` (44px), `icon`, `round`, `selected`, `pressed`, `readonly`,
-  `block`.
-- `inputClass({ mono, multiline, withAction, inline })` for fields (`inline` is a name edited in its row);
-  `fieldShellClass({ invalid })` with `BARE_INPUT_CLASS` for a field that holds a glyph or a button beside its
-  input; `FIELD_HELP_CLASS` and `FIELD_ERROR_CLASS` for the line under a field.
-- `Dropdown` (options `sm`, `disabled`, `labelledBy`), which replaces a native select; `SegmentedControl` (options
+  or fill); options `sm`, `xs` (icon only), `touch` (44px; `"auto"` for 44px only inside a touch
+  layout), `icon`, `round`, `selected`, `pressed`, `readonly`, `block`, and `hoverTone: "danger"` for a ghost bin.
+- `inputClass({ mono, multiline, withAction, inline })` for fields (`inline` is a name edited in its row, with
+  `compact` for caption text and `fit` for a width of its own); `fieldShellClass({ invalid, touch, multiline, open })`
+  with `BARE_INPUT_CLASS` for a field that holds a glyph or a button beside its input (`multiline` grows with its
+  lines, `open` holds the focus ring); `FIELD_HELP_CLASS` and `FIELD_ERROR_CLASS` for the line under a field.
+- `Dropdown` (options `sm`, `disabled`, `labelledBy`, `width`, `extra`), which replaces a native select; `SegmentedControl` (options
   `stretch`, `size`, a `disabled` segment); `Checkbox`; `Switch`.
 - `createMenu`, with rows `action`, `submenu`, `value`, `check`, `divider`, `section` (a sentence-case label) and
-  `header` (the menu's subject, such as a person over their actions). `menuRowClass({ selected, multiline })` dresses
-  a row of your own like the menu's.
-- `badgeClass(tone)`, with tones `neutral`, `success`, `warning` and `danger`, each on its subtle pair.
+  `header` (the menu's subject, such as a person over their actions). `menuRowClass({ selected, multiline, tall })` dresses
+  a row of your own like the menu's (`tall` for two lines beside a tick).
+- `badgeClass(tone)`, with tones `neutral`, `success`, `warning` and `danger`, each on its subtle pair;
+  `countPillClass({ tone, size })` for a count on its own.
 - `bannerClass` and `toastClass` (`notice.ts`): one component. A banner sits in the page on its tone's subtle
   pair (`block` for one of several lines); a toast floats on the inverse surface. `Toasts` stacks toasts.
 - `page.ts`: the page column and `pageHeader`, `SECTION_HEADING_CLASS`, `listRowClass({ current })` (and
   `LIST_ROW_CLASS`), `LINK_CLASS`, `CRUMB_LINK_CLASS`, `TOOLBAR_CLASS`, `statTile`, `emptyState` and
   `EMPTY_NOTE_CLASS`.
-- `breadcrumb(crumbs)`: the trail to a page, its last crumb the page itself.
+- `breadcrumb(crumbs)`: the trail to a page, its last crumb the page itself; `{ trail: true }` is the way back
+  alone, for a page whose title stands right under it.
 - `cardClass({ interactive })`, and `tileClass({ selected, dashed, disabled })` for a tile picked from a set.
 - `Avatar`: a person's picture, or their initials (`monogramOf`) on their own color; `shape`, `variant: "invited"`,
   `glyph`, `tooltip`.
-- `statusDotClass(tone, { size, dashed })` for a still status dot; `activityDotClass` for the pulsing one.
-- `meter({ value, tone, size, label })`: how full something is; a null value is unknown.
-- `disclosureChevron(expanded)` and `DISCLOSURE_TRIGGER_CLASS`: a row that opens what is under it.
+- `statusDotClass(tone, { size, dashed })` for a still status dot; `activityDotClass` for the pulsing one, which
+  holds still under reduced motion. A turning ring is the `spinner` class.
+- `meter({ value, tone, fill, size, label, overflowVisible })`: how full something is; a null value is unknown.
+- `disclosureChevron(expanded)` and `DISCLOSURE_TRIGGER_CLASS`: a row that opens what is under it;
+  `disclosureChevron("auto")` turns from an open `<details>` or an `aria-expanded` ancestor, with no redraw.
 - `ResizeHandle`: the dragged edge of a sidebar, with keyboard steps and a double-click reset.
-- `popoverCardClass()`, `popoverArrowClass(side)`, `popoverArrowStyle(side, offset)` and `placePopover(...)`: a
-  floating card that points at something. `CoachMark` is built on them.
-- `Modal`, `NoticeDialog`, `CoachMark`, `hoverTooltipAttrs`, and `icon(name, { size })`, whose size is typed to the
+- `popoverCardClass({ radius, edge })`, `popoverArrowClass(side, { edge })`, `popoverArrowStyle(side, offset, edge)`
+  and `placePopover(...)`: a floating card that points at something (`edge: "selected"` is the 2px selected edge). `CoachMark` is built on them.
+- `Modal`, `NoticeDialog`, `CoachMark`, `hoverTooltipAttrs` (`TOOLTIP_CLASS` is its skin, for a still copy), and `icon(name, { size })`, whose size is typed to the
   icon scale.
 
 If something is repeated across apps and isn't here, add it to the library rather than to one app.

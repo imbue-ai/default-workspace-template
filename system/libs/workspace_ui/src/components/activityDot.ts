@@ -11,7 +11,9 @@ const TONE_CLASS: Record<ActivityDotTone, string> = {
 };
 
 export function activityDotClass(extra = "", tone: ActivityDotTone = "accent"): string {
-  const parts = [`shrink-0 rounded-full ${TONE_CLASS[tone]} animate-[agent-activity-pulse_1.4s_ease-in-out_infinite]`];
+  const parts = [
+    `shrink-0 rounded-full ${TONE_CLASS[tone]} animate-[agent-activity-pulse_1.4s_ease-in-out_infinite] motion-reduce:animate-none`,
+  ];
   if (extra !== "") parts.push(extra);
   return parts.join(" ");
 }

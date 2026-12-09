@@ -261,7 +261,12 @@ describe("StyleGuidePage", () => {
     expect(root.querySelectorAll("[data-demo-avatar]")).toHaveLength(3);
     expect(root.querySelector('[data-avatar="invited"]')).not.toBeNull();
     expect(root.querySelectorAll("#demo-status-dots .status-dot")).toHaveLength(7);
-    expect(root.querySelectorAll('#demo-meters [role="meter"]')).toHaveLength(4);
+    expect(root.querySelectorAll('#demo-meters [role="meter"]')).toHaveLength(5);
+    expect(root.querySelector("#demo-meters .overflow-visible [data-meter-fill]")).not.toBeNull();
+    expect(root.querySelector("#demo-breadcrumb-trail [aria-current]")).toBeNull();
+    expect(root.querySelector('#demo-disclosure-auto [data-disclosure-chevron="auto"]')).not.toBeNull();
+    expect(root.querySelector("#count-pill")?.classList.contains("rounded-full")).toBe(true);
+    expect(root.querySelector("#demo-popover-selected")?.classList.contains("border-border-selected")).toBe(true);
     expect(root.querySelector('#demo-breadcrumb [aria-current="page"]')?.textContent).toBe("Run on Tuesday");
     expect(root.querySelectorAll("#demo-popovers [data-popover]")).toHaveLength(4);
     expect(root.querySelector('#demo-resize-pane [role="separator"]')).not.toBeNull();

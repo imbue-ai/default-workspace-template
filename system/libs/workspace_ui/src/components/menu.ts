@@ -74,6 +74,9 @@ export interface MenuRowOptions {
   /** A row of two or three lines: stacked, as tall as its lines, with 6px above and below. Its lines set their
    *  own gap. */
   multiline?: boolean;
+  /** A row as tall as what it holds, laid out as a row still: two lines of text beside a leading glyph or a
+   *  trailing tick. Wrap the lines in a `min-w-0 flex-1 flex-col` box. Sets aside `multiline`. */
+  tall?: boolean;
   extra?: string;
 }
 
@@ -95,11 +98,15 @@ function rowGapClass(tightGap: boolean | undefined): string {
 export function menuRowClass(options: MenuRowOptions = {}): string {
   const parts = [
     `flex ${MENU_ROW_SLAB} text-left ${MENU_ROW_FOCUS}`,
-    options.multiline === true ? "flex-col py-1.5" : "h-control-row items-center",
+    options.tall === true
+      ? "min-h-control-row items-center py-1.5"
+      : options.multiline === true
+        ? "flex-col py-1.5"
+        : "h-control-row items-center",
     options.selected === true ? "bg-surface-selected" : "hover:bg-neutral-hover active:bg-neutral-pressed",
     options.inert === true ? "cursor-default" : "cursor-pointer",
   ];
-  if (options.multiline !== true) parts.push(rowGapClass(options.tightGap));
+  if (options.tall === true || options.multiline !== true) parts.push(rowGapClass(options.tightGap));
   if (options.extra !== undefined && options.extra !== "") parts.push(options.extra);
   return parts.join(" ");
 }

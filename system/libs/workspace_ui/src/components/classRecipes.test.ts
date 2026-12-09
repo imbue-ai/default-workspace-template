@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { statusDotClass } from "./activityDot";
+import { activityDotClass, statusDotClass } from "./activityDot";
+import { countPillClass } from "./Badge";
+import { buttonClass } from "./Button";
 import { cardClass, tileClass } from "./Card";
 import { BARE_INPUT_CLASS, FIELD_ERROR_CLASS, FIELD_HELP_CLASS, fieldShellClass, inputClass } from "./Input";
+import { TOOLTIP_CLASS } from "./hoverTooltip";
 import { menuRowClass } from "./menu";
 import { bannerClass } from "./notice";
 import { LIST_ROW_CLASS, listRowClass } from "./page";
@@ -139,5 +142,74 @@ describe("bannerClass", () => {
     expect(block).not.toContain("flex");
     expect(block).not.toContain("items-center");
     expect(block).toEqual(expect.arrayContaining(["x", "px-3", "py-2", "type-body", "bg-surface-warning"]));
+  });
+});
+
+describe("the options that fit a recipe to a harder case", () => {
+  it("gives the field shell a touch height, a growing form, and a held ring", () => {
+    expect(classes(fieldShellClass())).toEqual(expect.arrayContaining(["h-control-md", "items-center"]));
+    const touch = classes(fieldShellClass({ touch: true }));
+    expect(touch).toContain("h-control-touch");
+    expect(touch).not.toContain("h-control-md");
+    const growing = classes(fieldShellClass({ multiline: true }));
+    expect(growing).toEqual(expect.arrayContaining(["min-h-control-md", "items-end", "py-1.5"]));
+    expect(growing.some((name) => name.startsWith("h-control"))).toBe(false);
+    expect(classes(fieldShellClass({ multiline: true, touch: true }))).toContain("min-h-control-touch");
+    expect(classes(fieldShellClass({ open: true }))).toEqual(
+      expect.arrayContaining(["outline-2", "outline-border-focused"]),
+    );
+  });
+
+  it("lets the inline field take caption text and a width of the caller's", () => {
+    expect(classes(inputClass({ inline: true }))).toEqual(expect.arrayContaining(["w-full", "type-body"]));
+    const small = classes(inputClass({ inline: true, compact: true, fit: true, extra: "w-36" }));
+    expect(small).toEqual(expect.arrayContaining(["type-caption", "w-36"]));
+    expect(small).not.toContain("w-full");
+    expect(small).not.toContain("type-body");
+  });
+
+  it("keeps a tall menu row a row, as tall as its lines", () => {
+    const row = classes(menuRowClass({ tall: true }));
+    expect(row).toEqual(expect.arrayContaining(["min-h-control-row", "items-center", "py-1.5", "gap-2"]));
+    expect(row).not.toContain("h-control-row");
+    expect(row).not.toContain("flex-col");
+  });
+
+  it("makes a count a pill that is round at one digit", () => {
+    expect(classes(countPillClass())).toEqual(
+      expect.arrayContaining(["rounded-full", "h-4.5", "min-w-4.5", "bg-surface-neutral"]),
+    );
+    expect(classes(countPillClass({ tone: "primary", size: "md", extra: "ml-1" }))).toEqual(
+      expect.arrayContaining(["h-6", "min-w-6", "bg-surface-primary-bold", "text-content-on-primary", "ml-1"]),
+    );
+  });
+
+  it("holds the working dot still for reduced motion", () => {
+    expect(classes(activityDotClass())).toContain("motion-reduce:animate-none");
+  });
+
+  it("exports the tooltip's skin without its place on the page", () => {
+    const skin = classes(TOOLTIP_CLASS);
+    expect(skin).toEqual(expect.arrayContaining(["bg-surface-inverse", "text-content-inverse", "rounded-md"]));
+    expect(skin).not.toContain("hidden");
+    expect(skin).not.toContain("fixed");
+  });
+
+  it("sizes a button for touch only inside a touch layout when asked to", () => {
+    const auto = classes(buttonClass("ghost", { icon: true, sm: true, touch: "auto" }));
+    expect(auto).toEqual(expect.arrayContaining(["size-control-sm", "in-data-touch:size-control-touch"]));
+    expect(auto).not.toContain("size-control-touch");
+    const text = classes(buttonClass("secondary", { touch: "auto" }));
+    expect(text).toEqual(expect.arrayContaining(["h-control-md", "in-data-touch:h-control-touch"]));
+    expect(classes(buttonClass("ghost", { icon: true, touch: true }))).toContain("size-control-touch");
+  });
+
+  it("turns a ghost's glyph danger under the pointer, in place of its own hover colour", () => {
+    const bin = classes(buttonClass("ghost", { icon: true, xs: true, hoverTone: "danger" }));
+    expect(bin).toContain("not-disabled:not-aria-disabled:hover:text-content-danger");
+    expect(bin).not.toContain("not-disabled:not-aria-disabled:hover:text-content");
+    expect(classes(buttonClass("secondary", { hoverTone: "danger" }))).not.toContain(
+      "not-disabled:not-aria-disabled:hover:text-content-danger",
+    );
   });
 });

@@ -24,8 +24,11 @@ export interface ButtonOptions {
   /** The smallest step, icon-only (20px box: a toast's close). Wins over `sm`; requires `icon`. */
   xs?: boolean;
   /** The touch target: 44px tall (a 44px square with `icon`), radius lg. For a control of the phone layout or a
-   *  touch bar. Wins over `sm` and `xs`. */
-  touch?: boolean;
+   *  touch bar. Wins over `sm` and `xs`. `"auto"` keeps the button's own size and takes the touch target only
+   *  inside a touch layout (under an ancestor carrying `data-touch`). */
+  touch?: boolean | "auto";
+  /** A ghost whose glyph turns danger under the pointer: a row's bin. Ghost only. */
+  hoverTone?: "danger";
   icon?: boolean;
   round?: boolean;
   /** Toggled on: the selected fill (the primary's lightest tint). An icon ghost with `selected` is the on/off
@@ -90,6 +93,9 @@ const BTN_VARIANTS: Record<Exclude<ButtonVariant, "quiet">, string> = {
 export const BTN_SELECTED = "focus-ring-gap bg-surface-selected text-content border-transparent";
 // The neutral counterpart: the ghost variant's own pressed fill, held.
 export const BTN_PRESSED = "focus-ring-gap bg-neutral-pressed text-content border-transparent";
+// The ghost with `hoverTone: "danger"`: the same fills, the hover's text in the danger colour.
+const BTN_GHOST_DANGER_HOVER =
+  "focus-ring-gap bg-transparent text-content-subtle border-transparent not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:hover:text-content-danger not-disabled:not-aria-disabled:active:bg-neutral-pressed";
 
 export function buttonClass(variant: ButtonVariant = "secondary", options: ButtonOptions = {}): string {
   const {
@@ -102,8 +108,10 @@ export function buttonClass(variant: ButtonVariant = "secondary", options: Butto
     pressed = false,
     readonly = false,
     block = false,
+    hoverTone,
     extra = "",
   } = options;
+  const isTouch = touch === true;
   if (xs && !icon) {
     throw new Error("buttonClass: xs is an icon-only size (pass icon: true)");
   }
@@ -115,27 +123,33 @@ export function buttonClass(variant: ButtonVariant = "secondary", options: Butto
   if (extra !== "") tail.push(extra);
   if (variant === "quiet") return [...lead, BTN_QUIET, ...tail].join(" ");
   const size = icon
-    ? touch
+    ? isTouch
       ? "size-control-touch p-0"
       : xs
         ? "size-control-xs p-0"
         : sm
           ? "size-control-sm p-0"
           : "size-control-md p-0"
-    : touch
+    : isTouch
       ? "h-control-touch px-3.5"
       : sm
         ? "h-control-sm px-3"
         : "h-control-md px-3.5";
-  return [
-    ...lead,
-    BTN_BOXED,
-    size,
-    // The corner steps down with the height: 44 and 36 lg, 28 md, 20 sm.
-    round ? "rounded-full" : touch ? "rounded-lg" : xs ? "rounded-sm" : sm ? "rounded-md" : "rounded-lg",
-    pressed ? BTN_PRESSED : selected ? BTN_SELECTED : BTN_VARIANTS[variant],
-    ...tail,
-  ].join(" ");
+  const sized = [size];
+  // The corner steps down with the height: 44 and 36 lg, 28 md, 20 sm.
+  sized.push(round ? "rounded-full" : isTouch ? "rounded-lg" : xs ? "rounded-sm" : sm ? "rounded-md" : "rounded-lg");
+  if (touch === "auto") {
+    sized.push(icon ? "in-data-touch:size-control-touch" : "in-data-touch:h-control-touch in-data-touch:px-3.5");
+    if (!round) sized.push("in-data-touch:rounded-lg");
+  }
+  const colours = pressed
+    ? BTN_PRESSED
+    : selected
+      ? BTN_SELECTED
+      : variant === "ghost" && hoverTone === "danger"
+        ? BTN_GHOST_DANGER_HOVER
+        : BTN_VARIANTS[variant];
+  return [...lead, BTN_BOXED, ...sized, colours, ...tail].join(" ");
 }
 
 /** The contract part a button is (docs/system/blueprint/workspace-themes/, section 4.2), for an element that
@@ -162,6 +176,7 @@ const OWN_KEYS = [
   "pressed",
   "readonly",
   "block",
+  "hoverTone",
   "extra",
 ] as const;
 
@@ -179,6 +194,7 @@ export function Button(): m.Component<ButtonAttrs> {
         pressed,
         readonly,
         block,
+        hoverTone,
         extra,
       } = vnode.attrs;
       // The passthrough spread comes after `type` (so a caller can still opt
@@ -188,7 +204,19 @@ export function Button(): m.Component<ButtonAttrs> {
         "button",
         {
           type: "button",
-          class: buttonClass(variant, { sm, xs, touch, icon, round, selected, pressed, readonly, block, extra }),
+          class: buttonClass(variant, {
+            sm,
+            xs,
+            touch,
+            icon,
+            round,
+            selected,
+            pressed,
+            readonly,
+            block,
+            hoverTone,
+            extra,
+          }),
           // A quiet button is words in a line, not the push button a theme dresses, so it carries no part.
           ...(variant === "quiet" ? null : buttonPartAttrs(variant, icon === true)),
           ...(readonly === true ? { "aria-disabled": "true" } : null),
