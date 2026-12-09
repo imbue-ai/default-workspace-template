@@ -143,9 +143,15 @@ When the request does not say which, ask first.
    supervisorctl status github-sync
    ```
 
-   The status must say `RUNNING` (or `STARTING`, until it settles). If it
-   keeps exiting, read `/var/log/supervisor/github-sync-stderr.log` and fix
-   that before you commit.
+   Supervisord's `RUNNING` alone does not prove the service started: the
+   program counts as running while its `uv sync` is still at work, and it
+   restarts forever. The proof is the service's own status:
+   `uv run --no-sync github-sync status` shows a `service` entry, with a
+   `timestamp` after you loaded the program, once `github-sync run` has
+   written its first status; it writes one every tick. If `service` stays
+   empty or old while `supervisorctl status github-sync` cycles through
+   `BACKOFF` or `EXITED`, read `/var/log/supervisor/github-sync-stderr.log`
+   and fix that before you commit.
 
 10. **Commit the enablement**: the `github-sync.conf` now in
     `system/supervisord.conf.d/` (the config file is gitignored under
@@ -179,7 +185,10 @@ the status, read `references/app-dev-repositories.md`.
 (visibility, errors); `supervisorctl status github-sync` shows the
 process; logs are at `/var/log/supervisor/github-sync-*.log` and
 `/tmp/github-sync.log`, hook output at `/tmp/post-commit-push.log`. Explain
-findings in plain language. If `is_push_allowed` is false, the repo is public
+findings in plain language. A GitHub call refused with `Request not
+permitted by the user.` is about that endpoint, not a missing grant: read
+`references/permissions.md` ("After the grants") before you re-request
+anything. If `is_push_allowed` is false, the repo is public
 or unverifiable -- tell the user to make it private again; sync resumes
 automatically. Each app's repository is reported under `service.apps` (each
 `state` is in `references/app-dev-repositories.md`); one app's trouble never
