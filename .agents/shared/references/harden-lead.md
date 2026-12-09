@@ -222,9 +222,10 @@ line what they can now do, in their terms (`user-facing-language.md`), and
 never ask them to approve it. What else the line carries comes from the
 `done` body's `User will notice:` and `Decisions made:` lines:
 
-- **`User will notice:` names a change**: say what is different, and offer to
-  put it back.
-- **A change marked "not asked for"**: name it.
+- **`User will notice:` names a change**: say what is different, and end the
+  line with an offer to put it back ("I can put any of that back").
+- **A change marked "not asked for"**: name it as one they did not ask for.
+  The offer to put it back covers it too.
 - **`Decisions made:` lists a choice**: name the choice and the alternative on
   offer.
 - **`User will notice: nothing`, and no decisions**: say only that the thing
@@ -243,7 +244,7 @@ When the user wants a pass you applied put back, revert its merge, then go
 live by type again so that what runs is what is on disk:
 
 ```bash
-git revert -m 1 <the merge commit of the worker's branch>
+git revert -m 1 <MERGE_COMMIT>
 ```
 
 A pass you merged in parts (a milestone, then `done`) has one merge commit per

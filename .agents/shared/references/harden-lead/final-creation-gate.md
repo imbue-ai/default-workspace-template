@@ -15,7 +15,7 @@ your workspace updated, or by the chat you took the pass over from.
 
   ```bash
   uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py reply \
-      --task-file <the pass's task file> -m "Go ahead and save it."
+      --task-file <TASK_FILE> -m "Go ahead and save it."
   ```
 
   Then re-arm the poll.
@@ -26,5 +26,5 @@ your workspace updated, or by the chat you took the pass over from.
   `reports/consumed/` in the runtime dir.
 - **It has no `User will notice:`, `Decisions made:`, `Retention:` or
   `Removes existing records:` line.** Work them out yourself from the gate's
-  body and the branch's diff (`git diff HEAD...<the worker's branch>`) before
+  body and the branch's diff (`git diff HEAD...<WORKER_BRANCH>`) before
   you merge, and handle them as if the worker had written them.

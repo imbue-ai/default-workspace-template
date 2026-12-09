@@ -42,6 +42,9 @@ Say your assumptions twice:
 
   > Building this for just you, starting empty. Say if that's wrong.
 
+  Say it before your first step of visible progress, not partway through the
+  work, where the user is unlikely to read it.
+
 - **With the first result, again**: the ones that shaped what the user is
   looking at, three at most.
 
