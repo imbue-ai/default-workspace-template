@@ -4,6 +4,6 @@
 
 - Chat rooms are recreated, where before the create failed. A room comes back with its transcript, on no account, and running, created the way the chat app creates one.
 
-- Recreated chats keep their titles, and their per-chat records (who wrote each message, naming, autocompact and fast-mode settings) are copied to their new ids.
+- Recreated chats keep their titles. A chat that only ever ran on one agent also keeps its per-chat records (who wrote each message, naming, autocompact and fast-mode settings), copied to its new id; a seeded or handed-off chat's records stay where they were, and the ledger says so.
 
 - The skill gives the command for copying app folders, leaving each `.venv` link behind, which arrived dangling and failed every app's first `app-install verify`.
