@@ -225,8 +225,20 @@ describe("windows of an app that declares where they first show", () => {
   it("are left alone once placed, and while the layout has not loaded", () => {
     const placed = withDeclaredWindowsPlacedIn(withChecklistShown(), backdrop);
     expect(withDeclaredWindowsPlacedIn(placed, backdrop)).toBe(placed);
-    const switched = reduceDesktopState(withChecklistShown(), { type: "desktop_activated", desktopId: "work" });
+    const workWithChecklist = desktopRecord("work", { windows: [windowRecord("win-4", "checklist", "/")] });
+    const switched = reduceAll(
+      withChecklistShown(),
+      { type: "desktops_updated", desktops: [withChecklist, workWithChecklist] },
+      { type: "desktop_activated", desktopId: "work" },
+    );
     expect(withDeclaredWindowsPlacedIn(switched, backdrop)).toBe(switched);
+    const workLoaded = reduceDesktopState(switched, {
+      type: "layout_loaded",
+      desktopId: "work",
+      layout: layoutRecord([], "t2"),
+    });
+    const placedOnWork = withDeclaredWindowsPlacedIn(workLoaded, backdrop);
+    expect(placedOnWork.layout.placements.map((placement) => placement.window_id)).toEqual(["win-4"]);
   });
 });
 
