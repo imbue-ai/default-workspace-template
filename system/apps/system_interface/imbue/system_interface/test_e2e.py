@@ -2295,14 +2295,14 @@ def test_the_overview_reorders_the_viewers_desktops_and_the_backdrop_menu_change
     chooser = page.locator(f'[data-wallpaper-chooser="{created["id"]}"]')
     expect(chooser).to_be_visible(timeout=5000)
     chooser.locator('[data-wallpaper="file:harbour"]').click()
-    chooser.locator(".wallpaper-chooser-save").click()
-    expect(chooser).to_be_hidden(timeout=5000)
     wait_for(
         lambda: _desktop(e2e_server.base_url, created["id"])["wallpaper"] == {"kind": "file", "name": "harbour"},
         timeout=10.0,
         poll_interval=0.1,
         error_message="the wallpaper never landed",
     )
+    chooser.locator(".wallpaper-chooser-close").click()
+    expect(chooser).to_be_hidden(timeout=5000)
 
 
 # Rapid desktop switches (desktop contracts.md section 6)

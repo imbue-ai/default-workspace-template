@@ -2,8 +2,8 @@
  * The wallpaper chooser (the multiplayer spec, section 8.2): what the desktop settings dialog became once a
  * desktop's name moved to the overview and its colour and glyph went away. Opened from "Change wallpaper..." on the
  * backdrop's context menu, it offers the bundled wallpapers and the files in the workspace's wallpapers directory,
- * and the theme's default. A wallpaper picked here is shown on the desktop behind the dialog at once, for this
- * viewer alone; Save keeps it and Cancel puts the desktop's own back. It closes on Cancel, Escape or Save alone.
+ * and the theme's default. There is nothing to save: the wallpaper picked is the desktop's wallpaper from that
+ * press on, and the dialog only closes.
  */
 
 import m from "mithril";
@@ -18,10 +18,9 @@ export interface WallpaperChooserDialogAttrs {
   readonly desktop: Desktop;
   /** The wallpapers on offer, bundled first; null while they load. */
   readonly wallpapers: readonly WallpaperListing[] | null;
-  /** A wallpaper was picked: show it on the desktop until the dialog saves or closes. */
-  readonly onPreview: (wallpaper: Wallpaper | null) => void;
-  readonly onSave: (wallpaper: Wallpaper | null) => Promise<void>;
-  readonly onCancel: () => void;
+  /** A wallpaper was picked: make it the desktop's. Rejects when the shell refuses it. */
+  readonly onPick: (wallpaper: Wallpaper | null) => Promise<void>;
+  readonly onClose: () => void;
 }
 
 /**
@@ -38,35 +37,35 @@ export function isSameWallpaper(first: Wallpaper | null, second: Wallpaper | nul
 }
 
 export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttrs> {
-  let wallpaper: Wallpaper | null = null;
-  let isSaving = false;
+  /** The pick on its way to the shell, lit at once; cleared when the shell has answered. */
+  let pending: { readonly wallpaper: Wallpaper | null } | null = null;
   let error: string | null = null;
 
-  async function save(attrs: WallpaperChooserDialogAttrs): Promise<void> {
-    if (isSaving) return;
-    isSaving = true;
+  async function pick(attrs: WallpaperChooserDialogAttrs, wallpaper: Wallpaper | null): Promise<void> {
+    const mine = { wallpaper };
+    pending = mine;
     error = null;
-    m.redraw();
     try {
-      await attrs.onSave(resolvedWallpaper(attrs.wallpapers));
+      await attrs.onPick(wallpaper);
     } catch (e) {
-      error = (e as Error).message;
-      isSaving = false;
+      if (pending === mine) error = (e as Error).message;
     }
+    if (pending === mine) pending = null;
     m.redraw();
   }
 
   /**
-   * The held reference, or null when the wallpapers on offer do not have it.
+   * The wallpaper the picker lights: the pick in flight, else the desktop's own, or null (the default) when the
+   * wallpapers on offer do not have it.
    *
-   * A reference outlives the file it names -- a bundled wallpaper the shell stopped shipping, a
-   * file taken back out of the wallpapers directory -- and the backdrop already draws the default
-   * in its place. The picker says the same thing rather than leaving every swatch unlit, and a
-   * save writes what the picker showed, so agreeing with the backdrop also clears the dead
-   * reference. While the listings are still loading there is nothing to check it against, so the
-   * reference stands.
+   * A reference outlives the file it names -- a bundled wallpaper the shell stopped shipping, a file taken back out
+   * of the wallpapers directory -- and the backdrop already draws the default in its place. The picker says the
+   * same thing rather than leaving every tile unlit. While the listings are still loading there is nothing to check
+   * it against, so the reference stands.
    */
-  function resolvedWallpaper(listings: readonly WallpaperListing[] | null): Wallpaper | null {
+  function shownWallpaper(attrs: WallpaperChooserDialogAttrs): Wallpaper | null {
+    const wallpaper = pending === null ? attrs.desktop.wallpaper : pending.wallpaper;
+    const listings = attrs.wallpapers;
     if (wallpaper === null || listings === null) return wallpaper;
     return listings.some((listing) => isSameWallpaper({ kind: listing.kind, name: listing.name }, wallpaper))
       ? wallpaper
@@ -84,10 +83,7 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
     return m("button", {
       type: "button",
       "data-wallpaper": value === null ? "default" : `${value.kind}:${value.name}`,
-      class: tileClass({
-        selected: isSelected,
-        extra: "aspect-4/3 w-full overflow-hidden bg-cover bg-center",
-      }),
+      class: tileClass({ selected: isSelected, extra: "aspect-4/3 w-full overflow-hidden bg-cover bg-center" }),
       // The tile is the image alone; its name is said to a screen reader and shown on hover.
       "aria-label": label,
       ...hoverTooltipAttrs(label, "above"),
@@ -97,17 +93,14 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
           ? "background-color: var(--desk-backdrop); background-image: var(--desk-default-wallpaper)"
           : `background-image: url("${url}")`,
       "aria-pressed": isSelected ? "true" : "false",
-      onclick() {
-        wallpaper = value;
-        attrs.onPreview(value);
-      },
+      onclick: () => pick(attrs, value),
     });
   }
 
   function wallpaperPicker(attrs: WallpaperChooserDialogAttrs): m.Children {
     if (attrs.wallpapers === null)
       return m("p", { class: "type-caption text-content-subtlest" }, "Loading wallpapers…");
-    const selected = resolvedWallpaper(attrs.wallpapers);
+    const selected = shownWallpaper(attrs);
     return m("div", { class: PICKER_GRID_CLASS, role: "group", "aria-label": `Wallpaper of ${attrs.desktop.name}` }, [
       wallpaperChoice(attrs, "Default", null, null, selected),
       attrs.wallpapers.map((listing) =>
@@ -117,34 +110,16 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
   }
 
   return {
-    oninit(vnode) {
-      wallpaper = vnode.attrs.desktop.wallpaper;
-    },
     view(vnode) {
       const attrs = vnode.attrs;
       return m(
         Modal,
         {
-          // A press outside does not close it: the desktop behind is showing the pick, and only Cancel, Escape or
-          // Save says what becomes of that.
-          onDismiss: () => {},
-          onEscape: attrs.onCancel,
+          onDismiss: attrs.onClose,
+          onEscape: attrs.onClose,
           title: "Change wallpaper",
           card: { "data-wallpaper-chooser": attrs.desktop.id },
-          actions: [
-            m(Button, { onclick: attrs.onCancel, disabled: isSaving }, "Cancel"),
-            m(
-              Button,
-              {
-                variant: "primary",
-                extra: "wallpaper-chooser-save",
-                onclick: () => save(attrs),
-                // Nothing to save until the pick differs from the desktop's own wallpaper.
-                disabled: isSaving || isSameWallpaper(resolvedWallpaper(attrs.wallpapers), attrs.desktop.wallpaper),
-              },
-              isSaving ? "Saving..." : "Save",
-            ),
-          ],
+          actions: [m(Button, { extra: "wallpaper-chooser-close", onclick: attrs.onClose }, "Close")],
         },
         [
           m("div", { class: "@container mb-3" }, wallpaperPicker(attrs)),

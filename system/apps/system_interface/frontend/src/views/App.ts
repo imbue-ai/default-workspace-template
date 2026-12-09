@@ -232,7 +232,7 @@ export function App(): m.Component<AppAttrs> {
   let openMenu: OpenMenu | null = null;
   /** The desktop whose wallpaper chooser is up. */
   let wallpaperDialogDesktopId: string | null = null;
-  /** The wallpaper picked in the chooser and not yet saved, shown on that desktop for this viewer alone. */
+  /** The wallpaper just picked in the chooser, shown on that desktop for this viewer until the shell has it. */
   let wallpaperPreview: { readonly desktopId: string; readonly wallpaper: Wallpaper | null } | null = null;
   /** The desktop whose theme chooser is up. */
   let themeDialogDesktopId: string | null = null;
@@ -1190,15 +1190,17 @@ export function App(): m.Component<AppAttrs> {
     return m(WallpaperChooserDialog, {
       desktop,
       wallpapers,
-      onSave: async (wallpaper) => {
-        if (!isSameWallpaper(wallpaper, desktop.wallpaper)) await current.setDesktopWallpaper(desktop.id, wallpaper);
-        wallpaperDialogDesktopId = null;
-        wallpaperPreview = null;
+      // The desktop shows the pick at once, for this viewer, while the shell takes it; a refusal puts its own back.
+      onPick: async (wallpaper) => {
+        const preview = { desktopId: desktop.id, wallpaper };
+        wallpaperPreview = preview;
+        try {
+          if (!isSameWallpaper(wallpaper, desktop.wallpaper)) await current.setDesktopWallpaper(desktop.id, wallpaper);
+        } finally {
+          if (wallpaperPreview === preview) wallpaperPreview = null;
+        }
       },
-      onPreview: (wallpaper) => {
-        wallpaperPreview = { desktopId: desktop.id, wallpaper };
-      },
-      onCancel: () => {
+      onClose: () => {
         wallpaperDialogDesktopId = null;
         wallpaperPreview = null;
       },

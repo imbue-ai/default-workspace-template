@@ -16,9 +16,8 @@ function render(overrides: Partial<WallpaperChooserDialogAttrs> = {}): Wallpaper
   const attrs: WallpaperChooserDialogAttrs = {
     desktop: desktopRecord("home", { name: "Home" }),
     wallpapers: [HARBOUR, DAWN],
-    onSave: vi.fn(async () => undefined),
-    onPreview: vi.fn(),
-    onCancel: vi.fn(),
+    onPick: vi.fn(async () => undefined),
+    onClose: vi.fn(),
     ...overrides,
   };
   mountView(() => m(WallpaperChooserDialog, attrs));
@@ -29,8 +28,9 @@ function card(): HTMLElement {
   return document.querySelector("[data-wallpaper-chooser]") as HTMLElement;
 }
 
-function save(): void {
-  (card().querySelector(".wallpaper-chooser-save") as HTMLButtonElement).click();
+function press(wallpaper: string): void {
+  (card().querySelector(`[data-wallpaper="${wallpaper}"]`) as HTMLButtonElement).click();
+  m.redraw.sync();
 }
 
 function pressed(): string[] {
@@ -39,84 +39,64 @@ function pressed(): string[] {
     .map((swatch) => swatch.getAttribute("data-wallpaper") as string);
 }
 
-/** Let the save promise settle and the view take its outcome. */
+/** Let the pick's promise settle and the view take its outcome. */
 async function settled(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
   m.redraw.sync();
 }
 
 describe("WallpaperChooserDialog", () => {
-  it("names the desktop, offers the default and every wallpaper, and saves the picked one", async () => {
+  it("offers the default and every wallpaper as bare tiles, and makes the one pressed the desktop's at once", async () => {
     const attrs = render();
     expect(card().querySelector('[role="group"]')?.getAttribute("aria-label")).toBe("Wallpaper of Home");
     expect(
       [...card().querySelectorAll("[data-wallpaper]")].map((swatch) => swatch.getAttribute("data-wallpaper")),
     ).toEqual(["default", "bundled:harbour", "bundled:dawn"]);
+    expect(card().querySelector('[data-wallpaper="bundled:dawn"]')?.getAttribute("aria-label")).toBe("dawn");
     expect(pressed()).toEqual(["default"]);
-    (card().querySelector('[data-wallpaper="bundled:dawn"]') as HTMLButtonElement).click();
-    m.redraw.sync();
+    press("bundled:dawn");
+    expect(attrs.onPick).toHaveBeenLastCalledWith({ kind: "bundled", name: "dawn" });
+    // Lit while the shell takes it, before the desktop's record says so.
     expect(pressed()).toEqual(["bundled:dawn"]);
-    expect(attrs.onPreview).toHaveBeenLastCalledWith({ kind: "bundled", name: "dawn" });
-    (card().querySelector('[data-wallpaper="default"]') as HTMLButtonElement).click();
-    expect(attrs.onPreview).toHaveBeenLastCalledWith(null);
-    (card().querySelector('[data-wallpaper="bundled:dawn"]') as HTMLButtonElement).click();
-    m.redraw.sync();
-    save();
+    press("default");
+    expect(attrs.onPick).toHaveBeenLastCalledWith(null);
     await settled();
-    expect(attrs.onSave).toHaveBeenCalledWith({ kind: "bundled", name: "dawn" });
   });
 
-  it("shows the shell's refusal of a save and lets the user try again", async () => {
-    const attrs = render({ onSave: vi.fn(async () => Promise.reject(new Error("no such wallpaper"))) });
-    save();
+  it("has nothing to save: one button, which closes, as Escape and a press outside the card do", () => {
+    const attrs = render();
+    expect([...card().querySelectorAll("button:not([data-wallpaper])")].map((button) => button.textContent)).toEqual([
+      "Close",
+    ]);
+    (card().querySelector(".wallpaper-chooser-close") as HTMLButtonElement).click();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    (card().parentElement as HTMLElement).dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
+    expect(attrs.onClose).toHaveBeenCalledTimes(3);
+    expect(attrs.onPick).not.toHaveBeenCalled();
+  });
+
+  it("shows the shell's refusal of a pick and goes back to the desktop's own wallpaper", async () => {
+    render({ onPick: vi.fn(async () => Promise.reject(new Error("no such wallpaper"))) });
+    press("bundled:dawn");
     await settled();
     expect(card().textContent).toContain("no such wallpaper");
-    expect((card().querySelector(".wallpaper-chooser-save") as HTMLButtonElement).disabled).toBe(false);
-    expect(attrs.onSave).toHaveBeenCalledTimes(1);
+    expect(pressed()).toEqual(["default"]);
   });
 
-  it("Escape cancels", () => {
-    const attrs = render();
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    m.redraw.sync();
-    expect(attrs.onCancel).toHaveBeenCalledTimes(1);
-  });
-
-  it("reads a wallpaper the workspace no longer offers as Default and saves it as such, clearing the dead reference", async () => {
-    const attrs = render({
+  it("reads a wallpaper the workspace no longer offers as Default", () => {
+    render({
       desktop: desktopRecord("home", { name: "Home", wallpaper: { kind: "bundled", name: "retired" } }),
       wallpapers: [HARBOUR],
     });
     expect(pressed()).toEqual(["default"]);
-    save();
-    await settled();
-    expect(attrs.onSave).toHaveBeenCalledWith(null);
   });
 
-  it("leaves a wallpaper that is still on offer selected, with nothing to save until another is picked", async () => {
-    const attrs = render({
+  it("lights the desktop's own wallpaper when it is still on offer", () => {
+    render({
       desktop: desktopRecord("home", { name: "Home", wallpaper: { kind: "bundled", name: "harbour" } }),
-      wallpapers: [HARBOUR, DAWN],
+      wallpapers: [HARBOUR],
     });
-    const saveButton = card().querySelector(".wallpaper-chooser-save") as HTMLButtonElement;
     expect(pressed()).toEqual(["bundled:harbour"]);
-    expect(saveButton.disabled).toBe(true);
-    (card().querySelector('[data-wallpaper="bundled:dawn"]') as HTMLButtonElement).click();
-    m.redraw.sync();
-    expect(saveButton.disabled).toBe(false);
-    (card().querySelector('[data-wallpaper="bundled:harbour"]') as HTMLButtonElement).click();
-    m.redraw.sync();
-    expect(saveButton.disabled).toBe(true);
-    expect(attrs.onSave).not.toHaveBeenCalled();
-  });
-
-  it("stays open on a press outside the card", () => {
-    const attrs = render();
-    const overlay = card().parentElement as HTMLElement;
-    overlay.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
-    m.redraw.sync();
-    expect(attrs.onCancel).not.toHaveBeenCalled();
-    expect(card()).not.toBeNull();
   });
 });
 
