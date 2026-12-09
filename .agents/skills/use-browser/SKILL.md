@@ -52,9 +52,9 @@ Everything here is deterministic and needs no API key.
   `attach` a second time, `close-all`, `kill-all` or `delete-data`, and do not
   `detach` a session another agent may be driving (`browser-1`, the slug the
   attach line gives every agent). Detaching a session only you use, like one a
-  script attached under its own slug, is how it ends; `driven_browser` does it for you. `browser close <name>` deletes the
-  profile, every login with it: use it only when the user asks for a fresh
-  browser.
+  script attached under its own slug, is how it ends; `driven_browser` does it
+  for you. `browser close <name>` deletes the profile, every login with it: use
+  it only when the user asks for a fresh browser.
 - **Never re-attach a slug whose session died.** Your session dies with the
   browser: after a crash, a stop or the Screen ending, attach the line `new`
   prints under a new slug (`-s=browser-1b`), never the old one, which hangs
