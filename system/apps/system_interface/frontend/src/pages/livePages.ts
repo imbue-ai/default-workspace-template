@@ -168,6 +168,8 @@ interface LivePage {
   readonly app: string;
   readonly wrapper: HTMLElement;
   readonly frame: HTMLIFrameElement;
+  /** The colour the wrapper wears under the page (``pageSurfaceClass``). */
+  surfaceClass: string;
   /** The path the page last reported, or was last pointed at. */
   lastReportedPath: string;
   /** A report of the page's own the shell has not yet shown in a desktops update: the path the page left
@@ -676,7 +678,8 @@ export class LivePagesLayer implements PageDriver {
 
   /** Whether a page about to be shown can be: the page of an app that is stopped and that nothing brings back on
    *  a request is hidden and held (false), and a held page is reloaded once its app runs again. A stoppable app's
-   *  page stays: the shell's parker answers it with a loading page until the app is up. */
+   *  page stays: the shell's parker answers it with a loading page until the app is up. A page that can be shown
+   *  wears the colour its app's title bar asks for, whichever one it was made under. */
   private prepareShownPage(page: LivePage, app: AppRecord): boolean {
     if (isAppShownStopped(this.store.getState(), app)) {
       page.isHeldForStop = true;
@@ -686,6 +689,12 @@ export class LivePagesLayer implements PageDriver {
     if (page.isHeldForStop) {
       page.isHeldForStop = false;
       this.reloadPage(page);
+    }
+    // A page outlives an app's registration, and the title bar over it follows each one as it lands.
+    const surfaceClass = pageSurfaceClass(app);
+    if (surfaceClass !== page.surfaceClass) {
+      page.wrapper.classList.replace(page.surfaceClass, surfaceClass);
+      page.surfaceClass = surfaceClass;
     }
     return true;
   }
@@ -928,7 +937,8 @@ export class LivePagesLayer implements PageDriver {
     // A surface while the page loads, under the chrome (whose content box is transparent) and over the
     // wallpaper; the bottom corners follow the chrome's rounding. Clipped, not hidden: a hidden box is a scroll
     // container, which the page's own scrollIntoView would scroll.
-    wrapper.className = `live-page absolute overflow-clip ${PAGE_CORNERS_CLASS} ${pageSurfaceClass(app)}`;
+    const surfaceClass = pageSurfaceClass(app);
+    wrapper.className = `live-page absolute overflow-clip ${PAGE_CORNERS_CLASS} ${surfaceClass}`;
     const frame = document.createElement("iframe");
     frame.setAttribute(LIVE_PAGE_ATTRIBUTE, window.id);
     frame.setAttribute("sandbox", PAGE_FRAME_SANDBOX);
@@ -943,6 +953,7 @@ export class LivePagesLayer implements PageDriver {
       app: window.app,
       wrapper,
       frame,
+      surfaceClass,
       lastReportedPath: openingPath,
       pendingReport: null,
       isNavigationCapable: false,

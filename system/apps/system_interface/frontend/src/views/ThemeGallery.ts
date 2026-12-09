@@ -32,7 +32,7 @@ import {
   partAttrs,
 } from "@imbue/workspace-ui/src/themes/parts";
 import { avatarImageUrl } from "../model/api";
-import type { AppRecord } from "../model/records";
+import { STANDARD_WINDOW_SETTINGS, type AppRecord } from "../model/records";
 import { chromeOf, resolveDesktopTheme, type ThemeCatalog, type ThemeRecord } from "../model/themes";
 import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "./character/ImbueCharacter";
 import { appGlyph } from "./glyphs";
@@ -83,7 +83,9 @@ function section(title: string, ...children: m.Children[]): m.Vnode {
 }
 
 function windowSpecimen(state: GalleryState, isFocused: boolean, title: string): m.Vnode {
-  const app = state.apps[0];
+  // The first app lends the specimen its icon only: the window drawn is a standard one, which shows every control.
+  const lender = state.apps[0];
+  const app = lender === undefined ? undefined : { ...lender, window: STANDARD_WINDOW_SETTINGS };
   return m("div", { class: "relative h-56 w-96" }, [
     // The stand-in page, under the window as an app's frame is under a live window.
     m(
