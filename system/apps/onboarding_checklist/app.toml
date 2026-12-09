@@ -25,8 +25,8 @@ system = true
 launch = "open"
 mode = "focus"
 
-# A small panel beside the work rather than a window to work in: the compact title bar, kept at its own size, and as
-# tall as its list.
+# A small panel beside the work rather than a window to work in: the compact title bar, never maximized, snapped,
+# or made fullscreen, and as tall as its list.
 [window]
 title_bar = "compact"
 can_maximize = false

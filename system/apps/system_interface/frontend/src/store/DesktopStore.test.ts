@@ -1339,7 +1339,7 @@ describe("gestures", () => {
     expect(placementOf(store.getState().layout, "win-1").state).toBe("FULLSCREEN");
   });
 
-  it("the entry's Restore size brings back a window that cannot maximize a layout op left fullscreen or maximized", async () => {
+  it("the entry's Restore size brings back a window that cannot maximize from a stored fullscreen or maximized placement", async () => {
     api.apps = [
       appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact", can_maximize: false } }),
       appRecord("notes"),

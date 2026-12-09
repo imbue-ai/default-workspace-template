@@ -1,11 +1,13 @@
 """Tests for the Flask server."""
 
 import fcntl
+import gc
 import io
 import json
 import os
 import threading
 import time
+import weakref
 from collections.abc import Callable
 from collections.abc import Generator
 from collections.abc import Mapping
@@ -15,6 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from typing import Final
+from typing import IO
 from unittest.mock import patch
 from urllib.parse import parse_qs
 from urllib.parse import quote
@@ -26,7 +29,9 @@ import pytest
 from app_manifest.manifest import load_manifest
 from app_manifest.testing import assert_document_policy_admits_page
 from chat_background_tasks.listing import chats_from_agents_payload
+from disk_headroom.full import DISK_FULL_MESSAGE
 from flask import Flask
+from flask import Request
 from flask.testing import FlaskClient
 from latchkey_access.gateway import GatewayAccess
 from mngr_cli_contract.contract import assert_mngr_argv_valid
@@ -78,6 +83,7 @@ from imbue.chat.agent_manager import HandoffCapabilities
 from imbue.chat.agent_manager import PENDING_COMPACTION_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import _build_chat_destroy_command
 from imbue.chat.agent_manager import _build_chat_stop_command
+from imbue.chat.attachments import get_uploads_directory
 from imbue.chat.authors import author_prefix
 from imbue.chat.authors import text_sha256
 from imbue.chat.background_tasks import BackgroundTaskReader
@@ -143,6 +149,7 @@ from imbue.chat.presence import PresenceReport
 from imbue.chat.presence import PresenceState
 from imbue.chat.primitives import ChatId
 from imbue.chat.server import COMPACT_WHILE_STOPPED_DETAIL
+from imbue.chat.server import NAME_TAKEN_RENAME_REFUSAL_KIND
 from imbue.chat.server import _DEFAULT_TAIL_COUNT
 from imbue.chat.server import _agent_switch_options
 from imbue.chat.server import _attributed_send
@@ -160,6 +167,7 @@ from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
 from imbue.chat.suggestions import SuggestionSource
 from imbue.chat.suggestions import write_chat_suggestions
+from imbue.chat.testing import DiskFullStream
 from imbue.chat.testing import InlineExecutor
 from imbue.chat.testing import ONE_PIXEL_PNG
 from imbue.chat.testing import RecordingGateway
@@ -504,6 +512,26 @@ def test_a_chat_being_created_can_be_renamed_and_deleted_through_the_routes() ->
     assert manager.get_provisional_chat(chat_id) is None
 
 
+def test_a_rename_to_another_chats_name_is_refused_with_the_name_taken_kind() -> None:
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    other_id = ChatId(f"agent-{uuid4().hex}")
+    manager, client = _creating_chat_and_client(chat_id)
+    with manager._lock:
+        manager._provisional_chats[other_id] = ProvisionalChat(
+            chat_id=other_id, name="Trip plans", account_id="acct-1", phase=ProvisionalChatPhase.CREATING
+        )
+
+    refused = client.post(f"/api/chats/{chat_id}/rename", json={"title": "trip-plans"})
+
+    assert refused.status_code == 409
+    assert refused.get_json() == {
+        "detail": "A chat named 'trip-plans' already exists; pick another name",
+        "kind": NAME_TAKEN_RENAME_REFUSAL_KIND,
+    }
+    proto = manager.get_provisional_chat(chat_id)
+    assert proto is not None and proto.name == "Chat 1"
+
+
 def test_the_launch_choice_route_sets_the_account_and_model_of_a_chat_being_created(signed_in_account: str) -> None:
     chat_id = ChatId(f"agent-{uuid4().hex}")
     manager, client = _creating_chat_and_client(chat_id)
@@ -686,6 +714,39 @@ def test_a_chat_upload_refuses_an_id_that_is_not_a_chats(client: FlaskClient) ->
     assert response.status_code == 404
     assert client.get("/api/chats/not-a-chat/uploads/abc/pasted-text-1.txt").status_code == 404
     assert client.delete("/api/chats/not-a-chat/uploads/abc/pasted-text-1.txt").status_code == 404
+
+
+class _DiskFullUploadRequest(Request):
+    def _get_file_stream(
+        self,
+        total_content_length: int | None,
+        content_type: str | None,
+        filename: str | None = None,
+        content_length: int | None = None,
+    ) -> IO[bytes]:
+        return DiskFullStream()
+
+
+@pytest.mark.parametrize("is_chat_scoped", [False, True], ids=["workspace", "chat"])
+def test_an_upload_the_full_disk_refuses_answers_the_disk_full_line(app: Flask, is_chat_scoped: bool) -> None:
+    """Both upload routes answer 507 with the one line the composer shows, and leave no partial copy behind."""
+    app.request_class = _DiskFullUploadRequest
+    if is_chat_scoped:
+        route = f"/api/chats/{_UPLOAD_CHAT_ID}/uploads"
+        uploads_directory = state_of(app).agent_manager.chat_files_root / _UPLOAD_CHAT_ID / "uploads"
+    else:
+        route = "/api/uploads"
+        uploads_directory = get_uploads_directory()
+
+    response = app.test_client().post(
+        route,
+        data={"file": (io.BytesIO(b"too big"), "big.bin")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 507
+    assert response.get_json()["detail"] == DISK_FULL_MESSAGE
+    assert list(uploads_directory.iterdir()) == []
 
 
 def test_a_chats_uploads_go_with_the_chat_when_it_is_destroyed(tmp_path: Path) -> None:
@@ -936,6 +997,21 @@ def test_stop_and_remove_watcher_evicts_and_rebuilds_on_demand(tmp_path: Path) -
     state.shutdown()
 
 
+def test_an_evicted_watcher_of_a_removed_agent_is_released(tmp_path: Path) -> None:
+    """Once a removed agent's watcher is evicted and its tracking stopped, nothing the manager registered for it keeps
+    the watcher, and the transcript it holds, in memory."""
+    state = build_test_state()
+    agent_info = _claude_agent_info_with_one_message(tmp_path, "removed-agent", "RUNNING")
+    try:
+        evicted = weakref.ref(state.get_or_create_watcher(agent_info))
+        state.stop_and_remove_watcher("removed-agent")
+        state.agent_manager._stop_activity_tracking("removed-agent")
+        gc.collect()
+        assert evicted() is None
+    finally:
+        state.shutdown()
+
+
 def _presence(sequence: int, state: PresenceState, is_focused: bool) -> PresenceReport:
     return PresenceReport(
         instance_id="page-4417", client_id="client-4417", state=state, is_focused=is_focused, sequence=sequence
@@ -1175,6 +1251,7 @@ def _fake_watcher(
         notify_busy=lambda: None,
         set_flush_hooks=lambda _send, _is_alive, _note_resent: None,
         set_watch_observer=lambda _watch_observer: None,
+        is_main_session_event=lambda _event: True,
         get_all_events=get_all_events,
         start=start,
         stop=stop,
@@ -1689,6 +1766,53 @@ def test_a_secret_request_notice_still_reaches_a_chat_whose_account_was_signed_o
         bridge.deliver_notice(agent_id, "The secret you asked for is ready.")
 
     assert messenger.sent == [(agent_id, "The secret you asked for is ready.")]
+
+
+def test_the_cloud_connections_bridge_sends_through_the_ordinary_send_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The notice answers the agent's own permission request, so it reaches the agent whatever became of its account."""
+    agent_id = "agent-00000000000000000000000000000738"
+    client, messenger = _client_with_account_labeled_chat(tmp_path, monkeypatch, agent_id, "signed-out-account-8816")
+    bridge = state_of(client.application).cloud_connections_bridge
+    assert bridge is not None
+
+    with client.application.app_context():
+        bridge.send(agent_id, "The user chose to enable cloud MCP connections instead.")
+
+    assert messenger.sent == [(agent_id, "The user chose to enable cloud MCP connections instead.")]
+
+
+def test_the_cloud_connections_bridge_restarts_the_agent_and_hands_back_what_was_queued(client: FlaskClient) -> None:
+    agent_info = _agent_info()
+    fake_watcher = _fake_queue_watcher("queued text")
+    bridge = state_of(client.application).cloud_connections_bridge
+    assert bridge is not None
+
+    with (
+        patch.object(ChatAppState, "get_or_create_watcher", return_value=fake_watcher),
+        patch("imbue.chat.server.run_local_command_modern_version", return_value=_restart_ok()) as mock_run,
+        patch.object(AgentManager, "reset_activity_state"),
+        client.application.app_context(),
+    ):
+        assert bridge.refuse_restart(agent_info.id, agent_info) is None
+        block = bridge.restart(agent_info.id, agent_info)
+
+    assert block == "queued text"
+    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", "claude-agent", "--restart", "--no-resume"]
+    assert fake_watcher.clear_calls == [True]
+
+
+def test_the_cloud_connections_bridge_refuses_to_restart_the_services_agent(client: FlaskClient) -> None:
+    primary = _agent_info(agent_id="services-1", name="system-services", labels={"is_primary": "true"})
+    bridge = state_of(client.application).cloud_connections_bridge
+    assert bridge is not None
+
+    with client.application.app_context():
+        refusal = bridge.refuse_restart(primary.id, primary)
+
+    assert refusal is not None
+    assert refusal.status_code == 400
 
 
 def test_a_rooms_mention_is_refused_by_a_chat_whose_account_was_signed_out(
@@ -7746,6 +7870,27 @@ def test_the_path_the_manifest_names_reads_and_changes_the_suggestion_switches_a
     switches = ("is_next_step_suggestions_enabled", "is_new_chat_suggestions_enabled")
     assert [read.get_json()["settings"][switch] for switch in switches] == [True, True]
     assert [changed.get_json()["settings"][switch] for switch in switches] == [False, True]
+    assert client.get(path).get_json() == changed.get_json()
+
+
+def test_the_path_the_manifest_names_reads_and_changes_the_cloud_connections_setting_as_the_shell_asks(
+    client: FlaskClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The shell's workspace routes pass the owner's read and write to the manifest's ``cloud_connections_path``,
+    and read ``is_enabled`` out of what comes back."""
+    path = load_manifest(Path(__file__).resolve().parents[2] / "app.toml").cloud_connections_path
+    assert path is not None
+    host_dir = tmp_path / "host"
+    host_dir.mkdir()
+    (host_dir / "env").write_text("ENABLE_CLAUDEAI_MCP_SERVERS=false\n")
+    monkeypatch.setenv("MNGR_HOST_DIR", str(host_dir))
+
+    read = client.get(path)
+    changed = client.put(path, json={"is_enabled": True})
+
+    assert (read.status_code, changed.status_code) == (200, 200)
+    assert read.get_json() == {"is_enabled": False}
+    assert changed.get_json() == {"is_enabled": True}
     assert client.get(path).get_json() == changed.get_json()
 
 

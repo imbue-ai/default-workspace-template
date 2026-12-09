@@ -342,6 +342,14 @@ describe("creating and positioning", () => {
     );
     expect(pageSurfaceClass(appRecord("docs"))).toBe("bg-page");
     expect(wrapperOf("win-1").classList.contains("bg-page")).toBe(true);
+
+    socket
+      .deliver()
+      .onAppsUpdated([docs, { ...notes, window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } }]);
+    store.restoreWindow("win-2");
+    layer.reconcile();
+    expect(wrapperOf("win-2").classList.contains("bg-surface")).toBe(true);
+    expect(wrapperOf("win-2").classList.contains("bg-page")).toBe(false);
   });
 
   it("creates no page for a minimized window until it is restored", () => {

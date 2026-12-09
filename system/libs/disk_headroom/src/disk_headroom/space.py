@@ -7,7 +7,10 @@ depending on how much of the disk the filesystem holds for its own metadata,
 so the machine publishes the quota's limit and usage into the workspace's
 volume (``/mngr-vol/.host-diskinfo``) and the room left is the smaller of the
 two. Where no fresh file exists (a local docker workspace, or a machine that
-publishes none), the filesystem's figures are the answer.
+publishes none), the filesystem's figures are the answer. A file that has stopped
+being rewritten reads as no room left: the machine writes it inside the volume
+the quota covers, so a full quota is what stops it publishing, and its last
+figures (however roomy) predate whatever filled it.
 """
 
 import os
@@ -18,7 +21,8 @@ from pathlib import Path
 from typing import Final, NamedTuple
 
 HOST_DISKINFO_PATH: Final[Path] = Path("/mngr-vol/.host-diskinfo")
-# Readers ignore a file older than this: the machine stopped publishing.
+# A file older than this has stopped being rewritten. The machine rewrites it inside the volume the
+# quota covers, so a full quota is what stops it: a stale file reads as no room left.
 HOST_DISKINFO_MAX_AGE_SECONDS: Final[float] = 30.0
 # The bytes a reader takes of the file: three short lines when well-formed.
 _HOST_DISKINFO_MAX_BYTES: Final[int] = 4096
@@ -64,7 +68,7 @@ def parse_host_diskinfo(text: str) -> tuple[HostQuota, float] | None:
 
 
 def read_host_quota(host_diskinfo: Path, now_seconds: float) -> HostQuota | None:
-    """The published quota while the file is fresh, else None (no quota known)."""
+    """The published quota while the file is fresh, a full one once it is stale, None when there is no file."""
     try:
         with host_diskinfo.open("rb") as file:
             text = file.read(_HOST_DISKINFO_MAX_BYTES).decode("utf-8", errors="replace")
@@ -74,9 +78,24 @@ def read_host_quota(host_diskinfo: Path, now_seconds: float) -> HostQuota | None
     if parsed is None:
         return None
     quota, published_at = parsed
-    if not 0 <= now_seconds - published_at <= HOST_DISKINFO_MAX_AGE_SECONDS:
-        return None
-    return quota
+    if 0 <= now_seconds - published_at <= HOST_DISKINFO_MAX_AGE_SECONDS:
+        return quota
+    # Its last figures predate whatever filled the quota, however fast that was.
+    return HostQuota(limit=quota.limit, used=quota.limit)
+
+
+def is_host_quota_stale(host_diskinfo: Path, now_seconds: float) -> bool:
+    """Whether the machine publishes a quota file that has stopped being rewritten (so its figures are suspect)."""
+    try:
+        with host_diskinfo.open("rb") as file:
+            text = file.read(_HOST_DISKINFO_MAX_BYTES).decode("utf-8", errors="replace")
+    except OSError:
+        return False
+    parsed = parse_host_diskinfo(text)
+    if parsed is None:
+        return False
+    _quota, published_at = parsed
+    return not 0 <= now_seconds - published_at <= HOST_DISKINFO_MAX_AGE_SECONDS
 
 
 def is_on_same_filesystem(path: Path, other: Path) -> bool:

@@ -68,6 +68,7 @@ def _full_manifest_data() -> dict[str, object]:
         "window": {"title_bar": "compact", "can_maximize": False, "fits_content_height": True},
         "window_closed_path": "/api/window-closed",
         "suggestion_settings_path": "/api/settings/suggestions",
+        "cloud_connections_path": "/api/cloud-connections",
         "chat_message_path": "/api/chats/{chat_id}/message",
     }
 
@@ -96,6 +97,7 @@ def test_full_manifest_round_trips_every_field() -> None:
     assert manifest.pin.default_mode is EntryMode.FLOATING
     assert manifest.window_closed_path == "/api/window-closed"
     assert manifest.suggestion_settings_path == "/api/settings/suggestions"
+    assert manifest.cloud_connections_path == "/api/cloud-connections"
     assert manifest.chat_message_path == "/api/chats/{chat_id}/message"
     assert manifest.stop_when_no_windows is True
     assert manifest.uses_microphone is True
@@ -125,33 +127,42 @@ def test_each_window_setting_is_declared_on_its_own() -> None:
         True,
         False,
     )
-    fixed = AppManifest.model_validate({**bare, "window": {"can_maximize": False}}).window
-    assert (fixed.title_bar, fixed.can_maximize, fixed.fits_content_height) == (TitleBarStyle.STANDARD, False, False)
+    no_maximize = AppManifest.model_validate({**bare, "window": {"can_maximize": False}}).window
+    assert (no_maximize.title_bar, no_maximize.can_maximize, no_maximize.fits_content_height) == (
+        TitleBarStyle.STANDARD,
+        False,
+        False,
+    )
     fitted = AppManifest.model_validate({**bare, "window": {"fits_content_height": True}}).window
     assert (fitted.title_bar, fitted.can_maximize, fitted.fits_content_height) == (TitleBarStyle.STANDARD, True, True)
 
 
+_NOT_A_TITLE_BAR = r"window\.title_bar\n +Input should be 'standard' or 'compact'"
+_NOT_A_BOOLEAN = r"window\.can_maximize\n +Input should be a valid boolean"
+_FIT_NOT_A_BOOLEAN = r"window\.fits_content_height\n +Input should be a valid boolean"
+
+
 @pytest.mark.parametrize(
-    "window",
+    ("window", "complaint"),
     [
-        {"title_bar": "minimal"},
-        {"title_bar": "COMPACT"},
-        {"title_bar": ""},
-        {"title_bar": True},
-        {"can_maximize": "sometimes"},
-        {"can_maximize": 0.5},
-        {"fits_content_height": "sometimes"},
-        {"fits_content_height": 2},
-        {"chrome": "minimal"},
-        "compact",
+        ({"title_bar": "tall"}, _NOT_A_TITLE_BAR),
+        ({"title_bar": "COMPACT"}, _NOT_A_TITLE_BAR),
+        ({"title_bar": ""}, _NOT_A_TITLE_BAR),
+        ({"title_bar": True}, _NOT_A_TITLE_BAR),
+        ({"can_maximize": "sometimes"}, _NOT_A_BOOLEAN),
+        ({"can_maximize": 0.5}, _NOT_A_BOOLEAN),
+        ({"fits_content_height": "sometimes"}, _FIT_NOT_A_BOOLEAN),
+        ({"fits_content_height": 2}, _FIT_NOT_A_BOOLEAN),
+        ({"shape": "round"}, r"window\.shape\n +Extra inputs are not permitted"),
+        ("compact", r"window\n +Input should be a valid dictionary"),
     ],
 )
-def test_a_window_table_outside_its_vocabulary_is_refused(window: object) -> None:
-    with pytest.raises(ValidationError, match="window"):
+def test_a_window_table_outside_its_vocabulary_is_refused(window: object, complaint: str) -> None:
+    with pytest.raises(ValidationError, match=complaint):
         AppManifest.model_validate({"name": "news", "display_name": "News", "icon": "icon.svg", "window": window})
 
 
-def test_a_user_apps_manifest_may_declare_window_settings_in_the_strict_mode(tmp_path: Path) -> None:
+def test_a_manifest_file_with_a_window_table_loads_in_the_strict_mode(tmp_path: Path) -> None:
     manifest_path = _write_manifest_beside_its_icon(
         tmp_path,
         'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\n[window]\ntitle_bar = "compact"\n'
@@ -275,6 +286,13 @@ def test_suggestion_settings_path_follows_the_launch_path_rule() -> None:
     with pytest.raises(ValidationError, match="no query string"):
         AppManifest.model_validate(
             {**_full_manifest_data(), "suggestion_settings_path": "/settings?x=1"}
+        )
+
+
+def test_cloud_connections_path_follows_the_launch_path_rule() -> None:
+    with pytest.raises(ValidationError, match="no query string"):
+        AppManifest.model_validate(
+            {**_full_manifest_data(), "cloud_connections_path": "/connections?x=1"}
         )
 
 
@@ -973,6 +991,7 @@ def test_minimal_manifest_takes_the_documented_defaults() -> None:
     assert manifest.pin is None
     assert manifest.window_closed_path is None
     assert manifest.suggestion_settings_path is None
+    assert manifest.cloud_connections_path is None
     assert manifest.chat_message_path is None
 
 

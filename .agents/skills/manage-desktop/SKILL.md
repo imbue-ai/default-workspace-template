@@ -1,6 +1,6 @@
 ---
 name: manage-desktop
-description: Use when you want to open, arrange, or close windows on the user's desktop (open an app or a page, show a page, focus, place, minimize, maximize, close, navigate, refresh), switch or read desktops, edit a desktop's shortcuts or wallpaper, or work out which screen a request came from.
+description: Use to open, arrange, or close windows on the user's desktop (open an app or a page, show a page, focus, place, minimize, maximize, close, navigate, refresh), switch or read desktops, edit a desktop's shortcuts or wallpaper, or work out which screen a request came from.
 metadata:
   author: imbue
   crystallized: true
@@ -208,6 +208,12 @@ target client's placements only:
 | Minimize / restore / maximize | `uv run --no-sync workspace-layout minimize <window>` / `restore <window>` / `maximize <window>` |
 | Point a window at another path under its app | `uv run --no-sync workspace-layout navigate <window> /other/path` |
 | Reload one window's page, or every page of an app | `uv run --no-sync workspace-layout refresh <window>` / `refresh --app <name>` |
+
+`maximize` and `place --state` are refused (exit code `1`, changing nothing,
+`--force` or not) for a window whose app declares `can_maximize = false` in its
+manifest's `[window]` table (a small companion panel, the onboarding checklist
+for one): such a window is never snapped, maximized, or made fullscreen. Give
+it a `--frame` instead.
 
 `navigate` and `refresh` reach the page itself: `navigate` sets the window's
 path as if its page had reported it (the client's page follows), and `refresh`

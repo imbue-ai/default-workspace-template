@@ -99,6 +99,7 @@ from imbue.system_interface.shell.data_types import effective_launch_paths
 from imbue.system_interface.shell.data_types import effective_window
 from imbue.system_interface.shell.data_types import stoppable_program_of
 from imbue.system_interface.shell.data_types import window_view
+from imbue.system_interface.shell.desktop_document import BackdropSize
 from imbue.system_interface.shell.desktop_document import choose_show_target
 from imbue.system_interface.shell.desktop_document import default_shortcut_targets_on
 from imbue.system_interface.shell.desktop_document import desktop_seeded_from
@@ -431,6 +432,13 @@ class ShellState(MutableModel):
             raise DesktopValueError(f"No registered app named {app!r}")
         return entry
 
+    def is_window_maximizable(self, window: Window) -> bool:
+        """Whether the window may be snapped, maximized, or made fullscreen: not when its app declares
+        ``can_maximize = false`` (desktop contracts.md section 10). A window whose app is not registered reads as
+        the default."""
+        entry = self.inventory.entry(str(window.app))
+        return entry is None or entry.row.window.can_maximize
+
     def require_launch_path(self, entry: AppInventoryEntry, launch: LaunchPathId) -> RegistryLaunchPath:
         """The launch path the app offers under ``launch`` (the synthesized ``open`` included); raises
         DesktopValueError (a 400) for any other id."""
@@ -577,6 +585,7 @@ class ShellState(MutableModel):
                     is_minimized=request.minimized,
                     requester=None,
                 )
+                window = require_window(shown.desktop, shown.window_id)
                 # The pinned window's own balloon names it as ``beside`` and the show navigates it: one window, nothing
                 # to lay out beside.
                 if beside is not None and beside.id != shown.window_id and not shown.is_raised_in_own_window:
@@ -584,12 +593,16 @@ class ShellState(MutableModel):
                     # A ``beside`` pulled out into a window of the chrome's own is left out, as the shown window is:
                     # snapping it would pull it back.
                     if not placement_of(layout, beside.id).is_detached:
+                        unsnappable_ids = {
+                            candidate.id for candidate in (window, beside) if not self.is_window_maximizable(candidate)
+                        }
                         self.edit_desktop_layout(
                             shown.desktop,
                             request.client_id,
-                            lambda current: with_windows_side_by_side(current, shown.window_id, beside.id),
+                            lambda current: with_windows_side_by_side(
+                                current, window.id, beside.id, unsnappable_ids
+                            ),
                         )
-                window = require_window(shown.desktop, shown.window_id)
                 seen = effective_window(
                     window, self.read_window_paths(shown.desktop, request.client_id).get(window.id)
                 )
@@ -640,9 +653,17 @@ class ShellState(MutableModel):
 
     def read_desktop_layout(self, desktop: Desktop, client_id: ClientId) -> DesktopLayout:
         """The client's layout of the desktop as it reads: its own file with stale placements dropped, else empty,
-        and every pinned window it has never placed at the pinned frame (pinned-taskbar-entries plan section 4.3)."""
+        and every pinned window it has never placed at the pinned frame for its backdrop (pinned-taskbar-entries plan
+        section 4.3)."""
         stored = self.placements.read_layout(str(desktop.id), client_id, {window.id for window in desktop.windows})
-        return with_pinned_windows_placed(stored, desktop)
+        return with_pinned_windows_placed(stored, desktop, self._reported_backdrop(client_id))
+
+    def _reported_backdrop(self, client_id: ClientId) -> BackdropSize | None:
+        """The backdrop size the client's desktop layout last reported; None before it has."""
+        record = self.clients.get_client(client_id)
+        if record is None or record.viewport is None:
+            return None
+        return BackdropSize(width=record.viewport.width, height=record.viewport.height)
 
     def read_window_paths(self, desktop: Desktop, client_id: ClientId) -> dict[WindowId, StoredWindowPath]:
         """The client's stored paths and titles for the desktop's independent windows, by window id."""
@@ -666,11 +687,12 @@ class ShellState(MutableModel):
     ) -> PlacementsEditOutcome:
         # The edit starts from the layout as the client reads it, pinned windows placed, so an op's first restore of
         # a pinned window lands where a click's would.
+        backdrop = self._reported_backdrop(client_id)
         return self.placements.edit_layout(
             desktop.id,
             client_id,
             {window.id for window in desktop.windows},
-            lambda current: transform(with_pinned_windows_placed(current, desktop)),
+            lambda current: transform(with_pinned_windows_placed(current, desktop, backdrop)),
             datetime.now(timezone.utc),
         )
 

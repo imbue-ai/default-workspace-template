@@ -194,7 +194,9 @@ do with them. Each key is optional and stands on its own:
   the page's body in the surface colour (`bg-surface`, or `var(--c-surface)`)
   so the bar runs on into it.
 - `can_maximize = false` (default `true`): no maximize control, and no way to
-  maximize, snap, or go fullscreen.
+  maximize, snap, or go fullscreen, for the user or for you: `workspace-layout
+  maximize` and `place --state` are refused for such a window (`place --frame`
+  still applies).
 - `fits_content_height = true` (default `false`): the page sets its window's
   height. Once the page says how tall its content is (`contentHeight(height)`
   from the app contract, sent again whenever it changes), the shell gives the
