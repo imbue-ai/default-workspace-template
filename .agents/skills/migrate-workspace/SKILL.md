@@ -57,7 +57,7 @@ questions, merge, verify, and write the summary.
 
 1. Identify the source
 2. Get access, in one batched request. *Ends the turn until it is approved.*
-3. Preconditions
+3. Preconditions. *A question to the user ends the turn.*
 4. Detect the layout, then resolve the baseline
 5. Inventory and audit: ask everything now. *Ends the turn.*
 6. Dispatch the worker. *Ends the turn.*
