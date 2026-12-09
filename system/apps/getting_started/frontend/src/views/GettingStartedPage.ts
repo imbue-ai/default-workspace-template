@@ -1,26 +1,21 @@
 /**
- * The Getting Started page (launcher-and-getting-started plan section 3.6), top to bottom: a
- * heading, one composer to describe what to make, and the template showcase -- "Featured" and
- * "More to explore", grids of framed cards for the catalog's templates and published apps. The
- * page is its own scroller, since the shared base styles pin the body to the viewport. Picking a
- * card shows its detail as a page inside this one, with a way back. Sending the composer and both
- * detail actions start a chat with a seeded text through the one callback the page is given
- * (``shell:start-with-text``); the page names no app.
+ * The Getting Started page, shown to people as "Showcase" (launcher-and-getting-started plan
+ * section 3.6), top to bottom: a heading and its lead line, then the template showcase --
+ * "Featured" and "More to explore", grids of cards for the catalog's templates and published apps.
+ * The page is its own scroller, since the shared base styles pin the body to the viewport. A
+ * featured card pops its details over the page; a More to explore card shows its detail as a page
+ * inside this one, with a way back. Every action starts a chat with a seeded text through the one
+ * callback the page is given (``shell:start-with-text``); the page names no app.
  */
 
 import m from "mithril";
-import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { CatalogListing, TemplateCatalogState } from "../models/TemplateCatalog";
 import { TemplateDetail } from "./TemplateDetail";
 import { TemplatePopover } from "./TemplatePopover";
 import { ShowcaseSection, listingCategory, showcaseSections } from "./TemplateShowcase";
-import { FIELD_PART } from "@imbue/workspace-ui/src/themes/parts";
 
-const EYEBROW = "Showcase";
 const TITLE = "What will you make?";
-const SUBTITLE = "Start from something someone already built, or describe your own.";
-const COMPOSER_PLACEHOLDER = "Describe the app you want, or just what's bugging you";
-const SEND_LABEL = "Start a chat";
+const SUBTITLE = "See how people use Studio, then start from something someone already built.";
 const FEATURED_TITLE = "Featured";
 const FEATURED_CAPTION = "Hand-picked favorites from the Studio team and community.";
 const MORE_TITLE = "More to explore";
@@ -30,8 +25,6 @@ const SEE_MORE_LABEL = "See more";
 export const INSPIRATIONS_URL = "https://imbue.com/inspirations";
 const TEMPLATES_LOADING_MESSAGE = "Loading templates…";
 const TEMPLATES_FAILED_MESSAGE = "Failed to load templates.";
-
-const SEND_GLYPH_SIZE = 18;
 
 // The brand's Energy band across the top of the page, as the Inspirations page hangs its header: a solid fill
 // whose foot runs down in rounded drips that meet at upward points. Drawn on a 1440-wide box and stretched to the
@@ -49,78 +42,14 @@ export interface GettingStartedPageAttrs {
 }
 
 export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
-  let draft = "";
   let detailListing: CatalogListing | null = null;
   // A featured listing opens over the page instead of replacing it.
   let popoverListing: CatalogListing | null = null;
 
-  function send(attrs: GettingStartedPageAttrs): void {
-    const text = draft.trim();
-    if (text === "") return;
-    draft = "";
-    attrs.onStartWithText(text);
-  }
-
-  function hero(attrs: GettingStartedPageAttrs): m.Vnode {
-    const isEmpty = draft.trim() === "";
-    return m("header", { class: "getting-started-hero flex flex-col items-center pt-4 text-center" }, [
-      m("p", { class: "getting-started-overline text-faint" }, EYEBROW),
-      m("h1", { class: "getting-started-title mt-3 text-primary" }, TITLE),
+  function hero(): m.Vnode {
+    return m("header", { class: "getting-started-hero flex flex-col items-center pt-6 text-center" }, [
+      m("h1", { class: "getting-started-title text-primary" }, TITLE),
       m("p", { class: "getting-started-subtitle mt-3 text-secondary" }, SUBTITLE),
-      m(
-        "form",
-        {
-          class:
-            "getting-started-composer mt-6 flex w-full max-w-2xl items-end gap-3 rounded-2xl border border-default " +
-            "bg-surface py-2.5 pr-2.5 pl-4 text-left shadow-raised transition-[border-color,box-shadow] duration-200 " +
-            "focus-within:border-strong focus-within:shadow-overlay",
-          ...FIELD_PART,
-          onsubmit: (event: SubmitEvent) => {
-            event.preventDefault();
-            send(attrs);
-          },
-        },
-        [
-          m("textarea", {
-            "data-getting-started-composer": "",
-            "aria-label": COMPOSER_PLACEHOLDER,
-            placeholder: COMPOSER_PLACEHOLDER,
-            rows: 2,
-            value: draft,
-            class:
-              "getting-started-composer-input min-w-0 flex-1 resize-none self-center py-1.5 border-0 bg-transparent text-primary " +
-              "outline-none placeholder:text-faint",
-            oninput: (event: InputEvent) => {
-              draft = (event.target as HTMLTextAreaElement).value;
-            },
-            onkeydown: (event: KeyboardEvent) => {
-              // Enter sends, as in the chat; Shift+Enter (or an IME composition) keeps typing.
-              if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
-              event.preventDefault();
-              send(attrs);
-            },
-          }),
-          m("div", { class: "flex shrink-0" }, [
-            m(
-              "button",
-              {
-                type: "submit",
-                "data-getting-started-send": "",
-                "aria-label": SEND_LABEL,
-                title: SEND_LABEL,
-                disabled: isEmpty,
-                class:
-                  "flex h-10 w-10 items-center justify-center rounded-full bg-accent text-on-accent " +
-                  "transition-[background-color,opacity] duration-200 hover:bg-accent-hover " +
-                  "disabled:cursor-default disabled:hover:bg-accent " +
-                  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent " +
-                  (isEmpty ? "" : "cursor-pointer"),
-              },
-              m.trust(icon("send", { size: SEND_GLYPH_SIZE, strokeWidth: 2.25 })),
-            ),
-          ]),
-        ],
-      ),
     ]);
   }
 
@@ -202,7 +131,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
               },
               onStartWithText: attrs.onStartWithText,
             })
-          : [hero(attrs), showcase(attrs.catalog)];
+          : [hero(), showcase(attrs.catalog)];
       return m(
         "main",
         {
