@@ -1269,6 +1269,46 @@ def test_a_stretch_of_the_agents_output_is_prose_bubbles_and_work_on_one_line(tm
                 )
 
 
+@pytest.mark.timeout(60, func_only=False)
+def test_a_bubbles_copy_button_shows_on_hover_beside_it_and_copies_its_words(tmp_path: Path, page: Page) -> None:
+    """Each bubble carries a copy button just outside it, on the side away from the speaker (left of the viewer's
+    own, right of the agent's), hidden until the bubble is hovered; a click puts the bubble's words on the
+    clipboard and shows a check mark."""
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    with _running_e2e_server(tmp_path, session_events=_STEPPED_TURN_SESSION_EVENTS) as server:
+        _open_fixture_chat(page, server)
+        chat = _chat(page)
+        user_bubble = chat.locator(".message-user-bubble", has_text="Install the update")
+        agent_bubble = chat.locator("[data-machine-bubble]", has_text="Your workspace is on the new version.")
+        expect(user_bubble).to_be_visible(timeout=15000)
+        expect(agent_bubble).to_be_visible()
+        frame = _chat_frame(page)
+
+        for bubble, side, words in (
+            (user_bubble, "left", "Install the update"),
+            (agent_bubble, "right", "Your workspace is on the new version."),
+        ):
+            button = bubble.locator(":scope > button[data-copy-message]")
+            expect(button).to_have_css("opacity", "0")
+            bubble.hover()
+            expect(button).to_have_css("opacity", "1")
+            bubble_box = _box(bubble)
+            button_box = _box(button)
+            if side == "left":
+                assert button_box["right"] <= bubble_box["left"], "the viewer's copy button is not left of the bubble"
+            else:
+                assert button_box["left"] >= bubble_box["right"], "the agent's copy button is not right of the bubble"
+            assert abs(button_box["bottom"] - bubble_box["bottom"]) <= 1, "the copy button is not at the bubble's foot"
+
+            button.hover()
+            button.click()
+            expect(button).to_have_attribute("data-copied", "")
+            expect(button).to_have_attribute("aria-label", "Copied")
+            assert frame.evaluate("() => navigator.clipboard.readText()") == words
+            expect(button).not_to_have_attribute("data-copied", "", timeout=5000)
+            expect(button).to_have_attribute("aria-label", "Copy message")
+
+
 def _text_line(uuid: str, timestamp: str, text: str) -> dict[str, Any]:
     return assistant_record(uuid, timestamp, [{"type": "text", "text": text}], "tool_use")
 

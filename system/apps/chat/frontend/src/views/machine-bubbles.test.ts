@@ -120,3 +120,62 @@ describe("renderAgentProse", () => {
     expect(root.querySelector("[data-rail-node]")).toBeNull();
   });
 });
+
+describe("renderAgentProse copy button", () => {
+  const bubble = (text: string, layout: "bubble" | "plain" = "bubble"): HTMLElement =>
+    render(
+      renderAgentProse({
+        text,
+        timestamp: "t",
+        expansionKeyPrefix: "e1",
+        layout,
+        isStretchHead: false,
+        chatId: "agent-1",
+        isPickerLive: true,
+      }),
+    );
+
+  /** What a click on the bubble's copy button puts on the clipboard. */
+  async function copiedFrom(root: HTMLElement): Promise<string> {
+    const writeText = vi.fn((_text: string) => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    try {
+      root.querySelector<HTMLButtonElement>("[data-machine-bubble] > button[data-copy-message]")?.click();
+      await Promise.resolve();
+      expect(writeText).toHaveBeenCalledOnce();
+      return writeText.mock.calls[0][0];
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  }
+
+  it("sits to the right of the agent's bubble, which anchors it and shows it on hover", () => {
+    const root = bubble("words");
+    const host = root.querySelector("[data-machine-bubble]");
+    expect(host?.className).toContain("relative");
+    expect(host?.className).toContain("group/copyhost");
+    const button = host?.querySelector(":scope > button[data-copy-message]");
+    expect(button?.className).toContain("left-full");
+  });
+
+  it("copies the bubble's markdown as written, trimmed", async () => {
+    expect(await copiedFrom(bubble("\n**Bold** and `code`\n\n- one\n- two\n"))).toBe(
+      "**Bold** and `code`\n\n- one\n- two",
+    );
+  });
+
+  it("copies the words around a picker without the picker's tag", async () => {
+    const text = "**Which apps do you use most?**\n\n<studio_connector_picker/>\n\nPick any.";
+    expect(await copiedFrom(bubble(text))).toBe("**Which apps do you use most?**\n\nPick any.");
+  });
+
+  it("draws no copy button for a bubble that is only a picker", () => {
+    const root = bubble("<studio_connector_picker/>");
+    expect(root.querySelector("[data-studio-picker]")).not.toBeNull();
+    expect(root.querySelector("[data-copy-message]")).toBeNull();
+  });
+
+  it("draws no copy button on plain prose inside a piece that holds it", () => {
+    expect(bubble("words", "plain").querySelector("[data-copy-message]")).toBeNull();
+  });
+});
