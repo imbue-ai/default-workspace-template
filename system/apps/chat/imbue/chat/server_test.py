@@ -5692,9 +5692,10 @@ def test_the_messaging_scripts_create_is_refused_as_needing_a_provider_while_the
     client: FlaskClient, app: Flask, signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The Imbue Studio app's update and help chats come through ``message_chat.py --create``, which asks to be refused
-    on a failing default: once a chat on the default account has a reply refused for want of a sign-in, that create is refused with the
-    no-provider kind and words, which the update dispatchers read as needing a sign-in, instead of starting a chat
-    whose every reply would be refused. The rail's New chat is still made, and a reply that goes through lifts it."""
+    on a failing default: once a chat on the default account has a reply refused for want of a sign-in, that create is
+    refused with the no-provider kind and words, which the update dispatchers read as needing a sign-in, instead of
+    starting a chat whose every reply would be refused. The rail's New chat is still made, and a reply that goes
+    through lifts it."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     monkeypatch.setenv("MNGR_AGENT_ID", "agent-123")
     _register_agent(app, "agent-123", "primary", "RUNNING")
