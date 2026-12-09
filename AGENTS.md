@@ -96,7 +96,7 @@ Several people, and visiting agents, may share this workspace. A message prefixe
 python3 .agents/skills/notify-user/python/notify_user_skill/notify_user.py "<one plain sentence saying what is ready or what you need>"
 ```
 
-A non-zero exit means it did not go out: say so in your reply. The test is whether the user cares about the outcome, not how much work it was: none for chitchat, acknowledgements, progress with no result, or trivial answers, and at most one per turn. Nothing reminds you: decide it as you finish, silently. Never send one if another agent launched you. The `notify-user` skill has the full guidance.
+When it fails, leave that out of your reply and do not retry. The test is whether the user cares about the outcome, not how much work it was: none for chitchat, acknowledgements, progress with no result, or trivial answers, and at most one per turn. Nothing reminds you: decide it as you finish, silently. Never send one if another agent launched you. The `notify-user` skill has the full guidance.
 
 # Self-modification
 
