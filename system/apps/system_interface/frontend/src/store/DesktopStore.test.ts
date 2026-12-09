@@ -2188,7 +2188,11 @@ describe("a page the shell asks for by a message's type, and places", () => {
 
 describe("a window whose app fits it to its page's height", () => {
   /** A small panel's window settings: the compact title bar, never maximized, as tall as its page. */
-  const COMPACT_FITTED_WINDOW: WindowSettings = { title_bar: "compact", can_maximize: false, fits_content_height: true };
+  const COMPACT_FITTED_WINDOW: WindowSettings = {
+    title_bar: "compact",
+    can_maximize: false,
+    fits_content_height: true,
+  };
   /** The backdrop every store here is measured at (``makeStore``). */
   const BACKDROP = { width: 1000, height: 800 };
   /** The setting on its own: the standard title bar, and maximizable. */
