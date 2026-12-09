@@ -294,8 +294,8 @@ def account_model_options(account_id: str) -> Response:
     """The models a switch onto ``account_id`` can pick from: the switch dialog's offer for a handoff or a rebind.
 
     The account-level twin of the per-chat ``/model-options``. A static harness offers its whole
-    catalog (``models`` and ``options`` both null). A harness whose set is account-derived (codex)
-    has no catalog to offer, so the account's own codex is asked for it.
+    catalog (``models`` and ``options`` both null). A harness whose set is account-derived (codex,
+    antigravity) has no catalog to offer, so the account's own codex or agy is asked for it.
 
     The question is put to the ACCOUNT, never to some other account's agent: the two accounts of one
     provider can be on different subscriptions and genuinely offer different models, so an answer
