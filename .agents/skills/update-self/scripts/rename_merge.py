@@ -12,7 +12,8 @@ Run from the repo root in the middle of ``git merge --no-commit``, after the tri
     uv run --no-sync python \
         data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/rename_merge.py --target "$TARGET_REF"
 
-Prints one line per file it looked at. Does nothing when the target carries no rename table.
+Prints one line per file it looked at. Does nothing when the target carries no rename table, or when this workspace
+already holds one: the rename is not safe to apply twice, so it runs only on the update that crosses it.
 """
 
 import argparse
@@ -62,6 +63,9 @@ def main() -> int:
         renames = _load_rename_table(args.target, scratch)
         if renames is None:
             print("the target carries no design-token rename table; nothing to do")
+            return 0
+        if _git("cat-file", "-e", f"HEAD:{RENAME_TABLE_PATH}").returncode == 0:
+            print("this workspace is already on the renamed design tokens; nothing to do")
             return 0
         for path in conflicted:
             if Path(path).suffix not in RENAMED_SUFFIXES:

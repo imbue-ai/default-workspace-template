@@ -10,8 +10,9 @@ A release that moves the design system's tokens (theme contract 1 to 2)
 rewrites every built-in frontend file, so a workspace edit to one conflicts on
 lines whose only difference is the rename. This renames the base and this
 workspace's side with the target's table and merges each conflicted file
-again, staging the ones that come out clean; it does nothing when the target
-has no rename table:
+again, staging the ones that come out clean. It does nothing when the target
+has no rename table, or when this workspace already has one (the rename is not
+safe to apply twice, so it runs only on the update that crosses it):
 
 ```bash
 uv run --no-sync python \

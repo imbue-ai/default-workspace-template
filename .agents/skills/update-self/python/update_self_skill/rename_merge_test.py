@@ -49,3 +49,26 @@ def test_an_edit_on_a_renamed_line_merges_clean_once_both_sides_are_renamed(tmp_
         'const a = "text-content p-3";\nconst keep = 1;\nconst b = "bg-surface-raised gap-1";\n'
     )
     assert _git(repo, "diff", "--name-only", "--diff-filter=U").split() == []
+
+
+def test_a_workspace_already_on_the_renamed_tokens_is_left_alone(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
+    table = repo / "system/libs/workspace_themes/src/workspace_themes/token_renames.py"
+    table.parent.mkdir(parents=True)
+    shutil.copy(_RENAME_TABLE, table)
+    _commit(repo, "app/view.ts", 'const a = "bg-surface p-2";\n', "base, already renamed")
+    _git(repo, "checkout", "-qb", "release")
+    _commit(repo, "app/view.ts", 'const a = "bg-surface p-2 gap-1";\n', "release")
+    _git(repo, "checkout", "-q", "main")
+    _commit(repo, "app/view.ts", 'const a = "bg-surface p-3";\n', "workspace edit")
+    _git(repo, "merge", "--no-commit", "--no-ff", "release", is_failure_expected=True)
+    conflicted = (repo / "app/view.ts").read_text(encoding="utf-8")
+    assert "<<<<<<<" in conflicted
+
+    subprocess.run([sys.executable, str(_SCRIPT), "--target", "release"], cwd=repo, check=True)
+
+    assert (repo / "app/view.ts").read_text(encoding="utf-8") == conflicted
+    assert _git(repo, "diff", "--name-only", "--diff-filter=U").split() == ["app/view.ts"]
