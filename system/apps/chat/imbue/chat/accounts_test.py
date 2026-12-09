@@ -18,6 +18,7 @@ from imbue.chat.accounts import INDEX_VERSION
 from imbue.chat.accounts import SIGNED_IN_AT_FILENAME
 from imbue.chat.accounts import account_dir
 from imbue.chat.accounts import accounts_root
+from imbue.chat.accounts import adopt_account
 from imbue.chat.accounts import choose_default_account
 from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import delete_account
@@ -204,6 +205,40 @@ def test_reconcile_removes_unreachable_folders_and_keeps_committed_ones(tmp_path
     assert dropped == ()
     assert not abandoned_path.exists()
     assert account_dir(kept.id, tmp_path).is_dir()
+
+
+def test_an_adopted_folder_from_another_workspace_survives_reconcile_with_its_history_and_moves_no_default(
+    tmp_path: Path,
+) -> None:
+    """A migration copies another workspace's account folders in; unindexed, boot would remove them as debris."""
+    own = _add(tmp_path, "anthropic", "Anthropic")
+    set_default_account(own.id, True, tmp_path)
+    brought = account_dir("7d2cec44336e4fcd88b8865bfdff5a68", tmp_path)
+    (brought / "projects" / "-mngr-vol-home-workspace").mkdir(parents=True)
+    (brought / "projects" / "-mngr-vol-home-workspace" / "6f8c51e1.jsonl").write_text("{}\n")
+    (brought / ".credentials.json").write_text("{}")
+    (brought / SIGNED_IN_AT_FILENAME).write_text("2026-09-18T17:03:00+00:00")
+    as_the_old_index_had_it = Account(
+        id="7d2cec44336e4fcd88b8865bfdff5a68", lane="anthropic", seq=1, display="Anthropic", name="work"
+    )
+
+    adopted = adopt_account(as_the_old_index_had_it, tmp_path)
+    again = adopt_account(as_the_old_index_had_it, tmp_path)
+    removed, dropped = reconcile(tmp_path)
+
+    index = read_index(tmp_path)
+    assert (adopted.seq, adopted.name, adopted.lane) == (2, "work", "anthropic")
+    assert again == adopted
+    assert [a.id for a in index.accounts] == [own.id, adopted.id]
+    assert (index.default_account, index.mru) == (own.id, own.id)
+    assert (removed, dropped) == ((), ())
+    assert (brought / "projects" / "-mngr-vol-home-workspace" / "6f8c51e1.jsonl").is_file()
+    assert read_signed_in_at(adopted.id, tmp_path) == "2026-09-18T17:03:00+00:00"
+
+
+def test_adopting_a_folder_that_is_not_here_raises(tmp_path: Path) -> None:
+    with pytest.raises(AccountError, match="does not exist"):
+        adopt_account(Account(id="0" * 32, lane="anthropic", seq=1, display="Anthropic"), tmp_path)
 
 
 def test_reconcile_drops_a_row_whose_folder_is_gone(tmp_path: Path) -> None:
