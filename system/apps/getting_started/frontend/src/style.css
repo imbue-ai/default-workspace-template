@@ -155,7 +155,11 @@
 /* A More to explore card's picture is set in a warm sand tint. The theme's strong border and page colours carry
    it, so its lightness follows the theme (a dark theme gets a dark frame); the one literal only warms the hue. */
 .getting-started-card-frame {
-  background-color: color-mix(in srgb, color-mix(in srgb, var(--color-border-strong) 60%, #a88f6c) 45%, var(--color-surface));
+  background-color: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--color-border-strong) 60%, #a88f6c) 45%,
+    var(--color-surface)
+  );
 }
 
 /* The pop-over's lead line: the listing's description as body copy, ahead of the quieter write-up. */

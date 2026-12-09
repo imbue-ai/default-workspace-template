@@ -140,7 +140,8 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                   m(
                     "a",
                     {
-                      class: "getting-started-meta inline-flex items-center gap-1.5 text-content-subtlest hover:text-content",
+                      class:
+                        "getting-started-meta inline-flex items-center gap-1.5 text-content-subtlest hover:text-content",
                       href: entry.repository_url,
                       target: "_blank",
                       rel: "noopener noreferrer",
