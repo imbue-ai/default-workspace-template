@@ -307,10 +307,11 @@ def test_every_non_documentation_change_runs_the_always_run_set(workspace: Path)
     ("changed_path", "is_guard_run"),
     [
         ("system/scripts/run_notes.sh", True),
+        (".agents/skills/update-self/SKILL.md", True),
         ("system/libs/corelib/src/corelib/core.py", False),
         ("system/test_layout.py", False),
     ],
-    ids=["a-studio-run-script", "a-library-nothing-in-the-contract-uses", "another-repo-wide-guard"],
+    ids=["a-studio-run-script", "the-update-self-skill", "a-library-nothing-in-the-contract-uses", "another-repo-wide-guard"],
 )
 def test_the_studio_command_contract_guard_runs_only_when_a_path_it_covers_changes(
     workspace: Path, changed_path: str, is_guard_run: bool
@@ -321,8 +322,8 @@ def test_the_studio_command_contract_guard_runs_only_when_a_path_it_covers_chang
     selection = _select(workspace, [changed_path])
 
     selected = {arg for command in selection.commands for arg in command.argv}
-    assert (STUDIO_COMMAND_CONTRACT_GUARD in selected) is is_guard_run
-    assert "system/test_layout.py" in selected
+    assert (selection.is_full_root or STUDIO_COMMAND_CONTRACT_GUARD in selected) is is_guard_run
+    assert selection.is_full_root or "system/test_layout.py" in selected
 
 
 @pytest.mark.parametrize(
