@@ -18,7 +18,7 @@ export interface OpeningSuggestionsAttrs {
 
 // The 30px sets a pill's label where the composer's text starts: past the composer's edge, padding and leading
 // button, less the pill's own padding and border.
-const GROUP_CLASS = "opening-suggestions pl-[30px]";
+const GROUP_CLASS = "opening-suggestions pl-7.5";
 
 const PILLS_CLASS = "opening-suggestions-pills flex w-fit max-w-full flex-col items-stretch gap-1.5";
 

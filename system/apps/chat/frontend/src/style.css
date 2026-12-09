@@ -913,14 +913,13 @@
  * The first conversation's opening suggestions, docked above the composer (views/OpeningSuggestions.ts). Their look
  * is set here because it overrides the shared pill's unlayered rules, which no utility can. The first time they are
  * drawn they rise from the bottom one at a time, after a beat; reduced motion shows them in place. The one the arrow
- * keys reached wears the composer's focus ring: a solid edge and a ring outside it, so it reads as 2px without moving
- * its text.
+ * keys reached wears the composer's focus ring: the 2px ring in the selection colour takes its edge, so nothing moves.
  */
 .suggestion-pill--opening {
-  padding: 4px 10px;
-  border-color: var(--c-text-faint);
-  background-color: var(--c-surface);
-  font-size: var(--font-size-row);
+  padding: --spacing(1) --spacing(2.5);
+  border-color: var(--color-neutral-8);
+  background-color: var(--color-surface-raised);
+  @apply type-caption;
 }
 
 .suggestion-pill--opening:active {
@@ -929,9 +928,9 @@
 
 .suggestion-pill--opening[data-reached] {
   border-style: solid;
-  border-color: var(--c-accent);
-  outline: 1px solid var(--c-accent);
-  outline-offset: 0;
+  border-color: var(--color-border-selected);
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: -1px;
 }
 
 /* Hidden while it waits its turn to rise, so no click lands on a pill that cannot be seen. */
@@ -945,7 +944,7 @@
 
 /* A pill's turn to rise counts up from the bottom one's 0 (--rise-order, views/OpeningSuggestions.ts). */
 .opening-suggestions--rising .suggestion-pill--opening {
-  animation: opening-pill-rise 220ms ease-out backwards;
+  animation: opening-pill-rise var(--duration-slow) var(--ease-out) backwards;
   animation-delay: calc(450ms + var(--rise-order) * 110ms);
 }
 

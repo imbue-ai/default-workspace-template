@@ -1037,9 +1037,9 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
         expect(textarea).to_be_focused()
 
         assert frame.evaluate(_OPENING_PILL_ANIMATIONS_JS) == [
-            ["opening-pill-rise", "0.67s", "0.22s"],
-            ["opening-pill-rise", "0.56s", "0.22s"],
-            ["opening-pill-rise", "0.45s", "0.22s"],
+            ["opening-pill-rise", "0.67s", "0.2s"],
+            ["opening-pill-rise", "0.56s", "0.2s"],
+            ["opening-pill-rise", "0.45s", "0.2s"],
         ]
         frame.wait_for_function(_OPENING_PILLS_HAVE_RISEN_JS, timeout=5000)
         assert frame.evaluate(_OPENING_PILL_VISIBILITIES_AS_THE_RISE_STARTS_JS) == ["hidden"] * 3

@@ -933,8 +933,8 @@ The first-run chat's opening is the one set that does not float (`views/opening-
 on (`is_first_run`), its start suggestions are docked in the footer directly above the composer,
 in place of the line, which they do without (no "Hide", no disable link): one pill to a row, all
 as wide as the widest, each label starting where the composer's text does. They are white
-(`--c-surface`) with a dashed edge in `--c-text-faint`, the row text size, and the same light
-shadow, none of them recommended. The first time the page draws
+(`--color-surface-raised`) with a dashed edge in `--color-neutral-8`, caption-sized text
+(`type-caption`), and the same light shadow, none of them recommended. The first time the page draws
 them the pills rise from the bottom one at a time (`opening-pill-rise` in `style.css`, which
 holds the timings), each out of the pointer's and Tab's reach until it starts to show; under
 reduced motion they are drawn in place. The composer has the keyboard, as in any chat a page
