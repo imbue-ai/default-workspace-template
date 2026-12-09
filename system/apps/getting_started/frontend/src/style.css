@@ -1,8 +1,9 @@
 @import "tailwindcss" source(none);
 /* The design system: colour and type tokens, the typography roles, the base layer and the
    component keyframes, shared with every other frontend of the workspace (see
-   system/libs/workspace_ui). What follows is this page's own: the hero's display size and the
-   showcase cards' frame tint, which no utility or token expresses. */
+   system/libs/workspace_ui). What follows is this page's own: the brand typefaces and the text
+   roles built on them, and the showcase's frame tint and category tag, which no utility or token
+   expresses. */
 @import "@imbue/workspace-ui/src/base.css";
 
 /* Why explicit sources (`source(none)` + `@source`): the utility classes live in the TS views'
@@ -11,26 +12,144 @@
    with `@source inline("...")`. */
 @source "./**/*.ts";
 
-/* The hero's title sits a step above the largest heading role, as the page's one display line. */
+/* The brand typefaces (Imbue brand guidelines, Typography): Caslon Ionic for the largest headings, ABC Diatype
+   Semi-Mono for subheadings and overlines, ABC Diatype for body and UI text.
+
+   They are licensed fonts and this repository is public, so the files are NOT committed: a workspace that has them
+   puts them in frontend/public/assets/fonts/ (gitignored; the build copies that folder into the served bundle,
+   under /assets/fonts/). Without them each role falls back to the stack after its brand name, and the page still
+   reads as intended. */
+@font-face {
+  font-family: "Caslon Ionic";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/assets/fonts/CaslonIonic-Regular-Web.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "ABC Diatype";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/assets/fonts/ABCDiatype-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "ABC Diatype";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/assets/fonts/ABCDiatype-Medium.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "ABC Diatype";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/assets/fonts/ABCDiatype-Bold.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "ABC Diatype Semi-Mono";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/assets/fonts/ABCDiatypeSemi-MonoVariable.woff2") format("woff2");
+}
+
+.getting-started-page {
+  --gs-font-display: "Caslon Ionic", "Iowan Old Style", "Charter", Georgia, serif;
+  --gs-font-body: "ABC Diatype", var(--font-sans);
+  --gs-font-semi-mono: "ABC Diatype Semi-Mono", "ABC Diatype Mono", ui-monospace, var(--font-mono);
+}
+
+/* Body: ABC Diatype, regular. Sized a step under the brand's 16px for a window's denser UI; the featured
+   descriptions take the full brand size below. */
+.getting-started-body {
+  font-family: var(--gs-font-body);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.55;
+  letter-spacing: 0;
+}
+
+/* Heading 1: Caslon Ionic, regular, set solid as the brand sets it (line-height equal to the size); scaled to the
+   window so the hero never wraps awkwardly in a narrow one. */
 .getting-started-title {
-  font-size: calc(var(--font-size-heading-lg) * 1.5);
-  letter-spacing: -0.015em;
+  font-family: var(--gs-font-display);
+  font-size: clamp(40px, 7cqw, 64px);
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: 0;
 }
 
+/* Subheading: ABC Diatype Semi-Mono, regular, the brand's 4% tracking. */
 .getting-started-subtitle {
-  font-size: calc(var(--font-size-body) * 1.15);
-  line-height: 1.5;
+  font-family: var(--gs-font-semi-mono);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 24px;
+  letter-spacing: 0.04em;
 }
 
-/* The composer's text reads at the subtitle's size, so the box looks like a place to write rather than a form
-   field. */
+/* Overline: the eyebrow and the section labels, in Semi-Mono capitals with the brand's 8% tracking. */
+.getting-started-overline {
+  font-family: var(--gs-font-semi-mono);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* The composer's text reads in the body face at the brand's body size, so the box looks like a place to write
+   rather than a form field. */
 .getting-started-composer-input {
-  font-size: calc(var(--font-size-body) * 1.15);
-  line-height: 1.5;
+  font-family: var(--gs-font-body);
+  font-size: 16px;
+  line-height: 24px;
 }
 
-/* A showcase card's picture is set in a warm sand tint. The theme's strong border and page colours carry it, so
-   its lightness follows the theme (a dark theme gets a dark frame); the one literal only warms the hue. */
+/* A featured card follows the Inspirations page: its title is a Heading 2 in Caslon Ionic, and its description
+   takes the brand body size. */
+.getting-started-featured-title {
+  font-family: var(--gs-font-display);
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+.getting-started-featured-card .getting-started-body {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+/* A More to explore card's title: the body face, medium, one step up. */
+.getting-started-card-title {
+  font-family: var(--gs-font-body);
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+/* The category tag on a featured card, as the Inspirations page draws it: Semi-Mono on a pale olive chip. The two
+   olives are the brand's, so they are literal rather than theme tokens. */
+.getting-started-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background-color: #e9ebd0;
+  color: #3b4216;
+  font-family: var(--gs-font-semi-mono);
+  font-size: 14px;
+  line-height: 22px;
+  letter-spacing: 0.04em;
+}
+
+/* A More to explore card's picture is set in a warm sand tint. The theme's strong border and page colours carry
+   it, so its lightness follows the theme (a dark theme gets a dark frame); the one literal only warms the hue. */
 .getting-started-card-frame {
   background-color: color-mix(in srgb, color-mix(in srgb, var(--c-border-strong) 60%, #a88f6c) 45%, var(--c-bg));
 }

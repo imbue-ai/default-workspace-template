@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TemplateCatalog } from "../models/TemplateCatalog";
 import { listingKey } from "../models/TemplateCatalog";
 import { catalogAppRecord, catalogTemplateRecord } from "../testing/records";
-import { FEATURED_COUNT, listingCaption, showcaseSections } from "./TemplateShowcase";
+import { FEATURED_COUNT, listingCaption, listingCategory, showcaseSections } from "./TemplateShowcase";
 
 function catalog(overrides: Partial<TemplateCatalog>): TemplateCatalog {
   return {
@@ -30,6 +30,7 @@ describe("showcaseSections", () => {
     );
     expect(keys(sections)).toEqual({ featured: ["d", "b", "a"], more: ["c", "e"] });
     expect(sections.featured).toHaveLength(FEATURED_COUNT);
+    expect(sections.featuredShelfKey).toBe("popular");
   });
 
   it("skips a shelf that names nothing the catalog carries", () => {
@@ -47,6 +48,7 @@ describe("showcaseSections", () => {
   it("with no usable shelf, features the first listings, apps before templates", () => {
     const sections = showcaseSections(catalog({ apps: [catalogAppRecord("weather")] }));
     expect(keys(sections)).toEqual({ featured: ["app:weather", "a", "b"], more: ["c", "d", "e"] });
+    expect(sections.featuredShelfKey).toBeNull();
   });
 
   it("an empty catalog has nothing in either section", () => {
@@ -66,5 +68,32 @@ describe("listingCaption", () => {
       author: "sky",
       description: "What weather does.",
     });
+  });
+});
+
+describe("listingCategory", () => {
+  const shelved = catalog({
+    apps: [catalogAppRecord("weather")],
+    shelves: [
+      { key: "popular", title: "Most popular", slugs: ["a", "b", "app:weather"] },
+      { key: "inbox", title: "Rethink your inbox", slugs: ["a"] },
+      { key: "fun", title: "Just for the fun of it", slugs: ["a", "app:weather"] },
+    ],
+  });
+
+  it("is the first shelf naming the listing, passing over the one Featured came from", () => {
+    expect(listingCategory(shelved, { kind: "template", template: catalogTemplateRecord("a") }, "popular")).toBe(
+      "Rethink your inbox",
+    );
+    expect(listingCategory(shelved, { kind: "app", app: catalogAppRecord("weather") }, "popular")).toBe(
+      "Just for the fun of it",
+    );
+  });
+
+  it("is empty when only the skipped shelf names it, and takes any shelf when none is skipped", () => {
+    expect(listingCategory(shelved, { kind: "template", template: catalogTemplateRecord("b") }, "popular")).toBe("");
+    expect(listingCategory(shelved, { kind: "template", template: catalogTemplateRecord("b") }, null)).toBe(
+      "Most popular",
+    );
   });
 });

@@ -4,10 +4,11 @@ The Getting Started app: the ways into the workspace, on one page a window of th
 frames at the app's own origin (`docs/system/blueprint/launcher-and-getting-started/`).
 Top to bottom: a heading ("What will you make?"); one composer to describe what to make, whose
 text starts a chat as its first message (Enter sends, Shift+Enter adds a line); and the template
-showcase, two grids of framed cards -- "Featured", the first three entries of the catalog's first
-shelf, and "More to explore", everything else the catalog carries, published apps before
-templates. A card is the listing's picture set in a warm tinted frame over its title, byline and
-description; it opens a detail page (the drawing, the write-up, what the template needs, its
+showcase, two grids of cards -- "Featured", the first three entries of the catalog's first shelf,
+drawn as the brand's Inspirations page draws them (the picture alone, a serif title, a category tag
+naming the first other shelf that lists it, and the description), and "More to explore",
+everything else the catalog carries, published apps before templates, each its picture set in a
+warm tinted frame over its title, byline and description. Any card opens a detail page (the drawing, the write-up, what the template needs, its
 repository) whose two actions adopt the template into this workspace or have a new workspace made
 from it. A published app's detail page offers "Add to this workspace", which starts a chat on
 `/install-app <repository_url>`, and "Create a new workspace with this", which asks the agent to
@@ -19,6 +20,14 @@ the page names no app, and the Getting Started window stays where it is while th
 beside it. The page wears the workspace's theme: it is built only from the shared components and
 design tokens (`[theming] mode = "tokens"` in `app.toml`), and its composer and cards carry the
 shared `field` and `tile` parts.
+
+The page is set in the brand typefaces: Caslon Ionic for the heading and featured titles, ABC
+Diatype Semi-Mono for the subheading, overlines and tags, and ABC Diatype for the body. They are
+licensed and this repository is public, so their files are never committed: put
+`CaslonIonic-Regular-Web.woff2`, `ABCDiatype-Regular.woff2`, `ABCDiatype-Medium.woff2`,
+`ABCDiatype-Bold.woff2` and `ABCDiatypeSemi-MonoVariable.woff2` in `frontend/public/assets/fonts/`
+(gitignored) before `npm run build`, and the bundle serves them under `/assets/fonts/`. Without
+them every role falls back to a system face (`style.css` names each stack).
 
 It runs as the `getting-started` supervisord program (`system/supervisord.conf.d/getting-started.conf`)
 from the workspace venv (`.venv/bin/getting-started`), serving on

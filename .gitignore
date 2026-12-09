@@ -398,3 +398,6 @@ system/vendor/mngr-assets.tmp/
 
 # macOS Finder metadata -- never tracked
 **/.DS_Store
+
+# Licensed brand fonts for the Getting Started page: never committed (this repository is public).
+system/apps/getting_started/frontend/public/assets/fonts/
