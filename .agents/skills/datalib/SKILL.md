@@ -156,11 +156,11 @@ Below is everything copying a supported source takes.
    option under the source's `[steps.params.<method>]` in `$DATALIB_CONFIG`
    (named for the method: `api` for most services, `gmail` or `jmap` for
    email, `export` or `mbox` for files on disk), then run `check` again.
-   `datalib-step help <type> <method>` lists every option with its default. A copy the user will ask you to bring up to date on
-   demand should turn off the source's wait between re-reads of recent
-   messages, where its limitations name one. If the probe reports missing
-   credentials or "not permitted", read `references/sources.md` ("Authorizing
-   a source").
+   `datalib-step help <type> <method>` lists every option with its default.
+   A copy the user will ask you to bring up to date on demand should turn off
+   the source's wait between re-reads of recent messages, where its
+   limitations name one. If the probe reports missing credentials or "not
+   permitted", read `references/sources.md` ("Authorizing a source").
 
 3. **Sync it through the Datalib app, without holding your turn.** The first
    sync of a source takes minutes to an hour; later ones pull only what
