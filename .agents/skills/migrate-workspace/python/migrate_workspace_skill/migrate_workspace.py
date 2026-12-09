@@ -2080,6 +2080,7 @@ def _cmd_scrub_carried_state(args: argparse.Namespace) -> int:
             print(f"Leaving {path} as it is: {e}", file=sys.stderr)
             continue
         if not isinstance(state, dict):
+            print(f"Leaving {path} as it is: not a JSON object", file=sys.stderr)
             continue
         clean = scrub_routine_state(state)
         if clean != state:
