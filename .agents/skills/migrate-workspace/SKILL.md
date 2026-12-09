@@ -343,6 +343,7 @@ source_repo_root: <repo_root>
 source_host_dir: <host_dir>
 source_layout: <layout>
 ssh_dest: <user>@<host>:<port>
+branch_point: $(git rev-parse HEAD)
 FRONTMATTER_EOF
 cat << 'BODY_EOF'
 ---
@@ -605,9 +606,11 @@ mkdir -p "$CHECKS_DIR"
     echo "TARGET_REF=$(git describe --tags --abbrev=0 --match 'minds-v*' HEAD)"
     echo "SOURCE_REF=$(ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no <user>@<host> \
         "git -C <repo_root> describe --tags --abbrev=0 --match 'minds-v*'")"
-    echo "BRANCH_POINT=$(git merge-base HEAD main)"
+    echo "BRANCH_POINT=<branch_point>"
 } > "$CHECKS_DIR/inputs.env"
 ```
+
+(`<branch_point>` is the task file's: the commit this branch started from.)
 
 Then follow the `update-self` skill, which has a way in for checking a
 migration, with that `CHECKS_DIR`. What it hands back goes in your report:
