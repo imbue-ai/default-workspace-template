@@ -18,7 +18,7 @@ connection simply dying, a generic disconnect, not a crash; `ls` says
 `crashed`. Run `new`: it starts the same browser again on its profile and tabs
 and prints a fresh attach line.
 
-Do not re-attach under the old `-s` name. Your `playwright-cli` session for it
+Do not re-attach under the old slug. Your `playwright-cli` session for it
 is dead too: a session whose socket drops never rebinds, and every command on
 it then **hangs with empty output**. Attach under a new slug
 (`playwright-cli -s=browser-1b attach --cdp=...`) and drive with that slug from
