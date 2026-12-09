@@ -336,6 +336,13 @@ def test_an_old_workspaces_desktops_arrive_with_each_persons_arrangement_on_thei
         ),
         ("/", "/"),
         ("/?chat=agent-old-forgotten-3307", None),
+        # A chat's own page, and a subagent view of it, land on the recreated chat's page.
+        ("/agent-old-planning-3307", "/agent-new-planning-3307"),
+        (
+            "/agent-old-planning-3307.agent-old-planning-3307.session-9",
+            "/agent-new-planning-3307",
+        ),
+        ("/agent-old-forgotten-3307", None),
     ],
 )
 def test_a_chat_path_follows_the_chat_recreated_from_the_one_it_named(

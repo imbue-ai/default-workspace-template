@@ -17,7 +17,7 @@ from typing import NamedTuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from app_manifest.manifest import LocationScope
-from imbue.chat.chat_intakes import CHAT_QUERY_KEY
+from imbue.chat.chat_intakes import CHAT_QUERY_KEY, chat_id_selected_by_window_path
 from imbue.chat.primitives import CHAT_APP_NAME
 from imbue.imbue_common.model_update import to_update
 from imbue.system_interface.shell.clients import ClientStore
@@ -133,17 +133,22 @@ def remap_chat_path(
     path: str, created_agent_id_by_source_id: Mapping[str, str]
 ) -> str | None:
     """A chat window's path with the chat it names pointed at the chat recreated from it; the path unchanged when it
-    names none, and None when the chat it names was not recreated."""
+    names none, and None when the chat it names was not recreated.
+
+    The root's ``?chat=`` keeps its place in the query; a chat's own page or one of its subagent views becomes the
+    recreated chat's page, since a subagent view names the old agent and session."""
+    source_id = chat_id_selected_by_window_path(path)
+    if source_id is None:
+        return path
+    created_id = created_agent_id_by_source_id.get(str(source_id))
+    if created_id is None:
+        return None
     parts = urlsplit(path)
     query = parse_qsl(parts.query, keep_blank_values=True)
-    source_ids = [value for key, value in query if key == CHAT_QUERY_KEY]
-    if not source_ids:
-        return path
-    if any(source_id not in created_agent_id_by_source_id for source_id in source_ids):
-        return None
+    if not any(key == CHAT_QUERY_KEY for key, _ in query):
+        return urlunsplit(parts._replace(path=f"/{created_id}"))
     remapped = [
-        (key, created_agent_id_by_source_id[value] if key == CHAT_QUERY_KEY else value)
-        for key, value in query
+        (key, created_id if key == CHAT_QUERY_KEY else value) for key, value in query
     ]
     return urlunsplit(parts._replace(query=urlencode(remapped)))
 
