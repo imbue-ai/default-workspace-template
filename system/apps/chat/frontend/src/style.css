@@ -966,9 +966,7 @@
 
 /*
  * The first run's provider page (views/FirstRunProvidersPage.ts) covers the desktop until a provider is connected
- * or skipped. It is drawn from the system's tokens and components like any page; only its headline keeps the face
- * of Imbue Studio's own first-run pages (mngr apps/minds/frontend/src/style.css), whose welcome it continues:
- * Besley Medium at the welcome's 40px, bundled for this one line (index.ts).
+ * or skipped. It is drawn from the system's tokens and components like any page.
  */
 .first-run-page {
   position: fixed;
@@ -979,13 +977,6 @@
   padding: --spacing(12) --spacing(6);
   background: var(--color-surface);
   color: var(--color-content);
-}
-.first-run-headline {
-  font-family: "Besley", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-  font-size: 40px;
-  font-weight: var(--font-weight-medium);
-  line-height: 1.15;
-  text-wrap: balance;
 }
 /* A lane's mark, or the "Add another" row's plus, centred in one slot so every row's words start on one edge. */
 .first-run-mark {

@@ -12,8 +12,8 @@
  * account gone the page is back where it started. Skip and Next both finish the step for good
  * (`finishFirstRunProviderStep`), after which the shell takes its cover down.
  *
- * The dialogs the page opens (the chooser, the removal's confirmation) are white cards over the page's cream wash
- * (`FIRST_RUN_DIALOG`); no dialog wears the cream itself.
+ * The dialogs the page opens (the chooser, the removal's confirmation) fade the page into its own surface behind
+ * them (`FIRST_RUN_DIALOG`), where a dialog elsewhere dims what is behind it.
  */
 
 import m from "mithril";
@@ -292,7 +292,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
       const removal = accounts.find((account) => account.id === removalAccountId) ?? null;
       return m("div", { id: "first-run-providers", class: "first-run-page" }, [
         m("div", { class: "my-auto flex w-full max-w-[640px] flex-col" }, [
-          m("h1", { class: "first-run-headline text-center" }, FIRST_RUN_PROVIDERS_TITLE),
+          m("h1", { class: "first-run-headline text-center type-display text-balance" }, FIRST_RUN_PROVIDERS_TITLE),
           m("p", { class: "first-run-lead mt-3 text-center type-heading" }, FIRST_RUN_PROVIDERS_LINE),
           m(
             "div",

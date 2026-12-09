@@ -137,21 +137,6 @@
       "reason": "The terminal placeholder mimics ttyd's own terminal leading."
     },
     {
-      "path": "system/apps/chat/frontend/src/style.css",
-      "match": "\"Besley\", \"Iowan Old Style\"",
-      "reason": "The first-run welcome headline continues Imbue Studio's own welcome, in its face."
-    },
-    {
-      "path": "system/apps/chat/frontend/src/style.css",
-      "match": "font-size: 40px;",
-      "reason": "The first-run welcome headline continues Imbue Studio's own welcome, at its size."
-    },
-    {
-      "path": "system/apps/chat/frontend/src/style.css",
-      "match": "line-height: 1.15;",
-      "reason": "The first-run welcome headline continues Imbue Studio's own welcome, at its line height."
-    },
-    {
       "path": "system/apps/chat/frontend/src/models/participantFixture.ts",
       "match": "color: \"#000\"",
       "reason": "Fixture data for a participant's own colour."
