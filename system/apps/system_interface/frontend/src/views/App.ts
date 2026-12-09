@@ -22,6 +22,7 @@ import { elementReferenceRows } from "@imbue/workspace-ui/src/context_menu_rows"
 import { describeElement } from "@imbue/workspace-ui/src/element_reference";
 import type { ReferenceScope } from "@imbue/workspace-ui/src/element_reference";
 import { fetchWallpapers, wallpaperBackgroundImage } from "../model/api";
+import { watchWallpaper, type WallpaperWatch } from "../theme/wallpaperWatch";
 import { appShortcutsOf, launchPathOf } from "../model/launch";
 import { SHELL_APP_NAME } from "../model/UpdateNotice";
 import {
@@ -250,6 +251,9 @@ export function App(): m.Component<AppAttrs> {
   // The window the last redraw painted as dragged, for one more paint once the gesture is gone.
   let draggedWindowId: string | null = null;
   let backdropArea: HTMLElement | null = null;
+  /** The reading of the wallpaper the backdrop area paints, and the area's own wallpaper as last checked. */
+  let wallpaperWatch: WallpaperWatch | null = null;
+  let checkedWallpaper = "";
   let resizeObserver: ResizeObserver | null = null;
   /** How many of a travelling window's properties are still in transition, by window id. A count
    *  rather than a flag: a move runs one transition per property it changes, each ending on its own. */
@@ -1437,6 +1441,13 @@ export function App(): m.Component<AppAttrs> {
     },
     onupdate(vnode) {
       if (store !== null) bindGestures(store, vnode.dom as HTMLElement, vnode.attrs.gestures);
+      // The wallpaper is read again only when the desktop's own changes: a redraw for anything else costs one
+      // string compare.
+      const ownWallpaper = backdropArea?.style.backgroundImage ?? "";
+      if (ownWallpaper !== checkedWallpaper) {
+        checkedWallpaper = ownWallpaper;
+        wallpaperWatch?.check();
+      }
       if (store !== null) syncElementContextMenu(store);
       // The chrome's word on a tear-out arrives between pointer moves (its window has the cursor by then), so
       // the dragged window is painted here too, hidden or shown as the store now has it. Its word can also end
@@ -1465,6 +1476,7 @@ export function App(): m.Component<AppAttrs> {
       menu.dispose();
       uninstallContextMenu?.();
       detachGestures?.();
+      wallpaperWatch?.stop();
       resizeObserver?.disconnect();
       pages?.stop();
       if (travelFrame !== null) cancelAnimationFrame(travelFrame);
@@ -1552,6 +1564,8 @@ export function App(): m.Component<AppAttrs> {
               oncreate: (created: m.VnodeDOM) => {
                 backdropArea = created.dom as HTMLElement;
                 observeBackdropSize(current, backdropArea);
+                checkedWallpaper = backdropArea.style.backgroundImage;
+                wallpaperWatch = watchWallpaper(backdropArea);
                 // The window roots are rendered and re-rendered under here, so the travel is bound
                 // once to the backdrop the events bubble to rather than per window.
                 backdropArea.addEventListener("transitionrun", onWindowTravelStart);
