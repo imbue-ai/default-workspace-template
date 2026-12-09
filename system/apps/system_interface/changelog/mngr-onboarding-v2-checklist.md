@@ -8,6 +8,6 @@ The first time a new workspace's agent goes to work, the desktop puts the onboar
 
 - The "Starting ..." page of a stopped app scales its text to the window, so it shows whole in a small panel.
 
-- A page can start the tour (`shell:start-tour`) and say how tall its content is (`shell:content-height`). With `fits_content_height = true` in the app's `[window]` table, the shell keeps the window's height fitted to it, bottom edge kept.
+- A page can start the tour (`shell:start-tour`).
 
 - `/api/tour` gains `is_checklist_offered`. A record without it reads as offered, so an existing workspace never has the checklist come up by itself.
