@@ -20,7 +20,6 @@ const HANDSHAKE: ShellHandshake = {
   path: "/",
   opensLocalFiles: false,
   opensWorkspaceSettings: false,
-  opensConnections: false,
   showsCoachMarks: false,
   declinesProviderRelay: false,
   isViewing: false,

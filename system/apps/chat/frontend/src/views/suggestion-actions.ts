@@ -1,18 +1,18 @@
 /**
  * What a click on an action suggestion does (``models/NewChatSuggestions.ts``), and whether this page can do it.
  *
- * Each action points the user at a control, and the layer that owns the control draws the bubble: the chat root for
- * its New chat button, this page for its own composer, the shell for a card under the Imbue Studio chrome's
- * permissions button, and the chrome itself inside its share panel. A suggestion whose click needs a layer this
- * page cannot reach is not offered.
+ * Most actions point the user at a control, and the layer that owns the control draws the bubble: the chat root for
+ * its New chat button, this page for its own composer, and the chrome itself inside its share panel. Connect your
+ * data instead sends the chat's agent a request for help, as a picked suggestion is sent. A suggestion whose click
+ * needs a layer this page cannot reach is not offered.
  */
 
 import { showCoachMark } from "@imbue/workspace-ui/src/components/CoachMark";
-import { BUILD_APP_COACH_TEXT, CONNECT_DATA_COACH_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
+import { BUILD_APP_COACH_TEXT, CONNECT_DATA_REQUEST_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
 import { framingChatRoot } from "../embedApi";
 import type { SuggestionAction } from "../models/Suggestions";
-import { openShareSettingsWithCoachMark, showCoachCard, showsCoachMarks } from "../shell";
-import { focusComposer } from "./MessageInput";
+import { openShareSettingsWithCoachMark, showsCoachMarks } from "../shell";
+import { focusComposer, submitSuggestion } from "./MessageInput";
 
 // The composer's text area (``views/MessageInput.ts``), of which a page has one.
 const COMPOSER_TEXTBOX_SELECTOR = ".message-input-textbox";
@@ -31,9 +31,9 @@ export function canRunSuggestionAction(action: SuggestionAction): boolean {
     case "new_chat_coach":
       return newChatCoachMarkOfRoot() !== null;
     case "phone_access":
-    case "connect_data_coach":
       return showsCoachMarks();
     case "build_app_coach":
+    case "connect_data_request":
       return true;
     default: {
       const unknown: never = action;
@@ -42,8 +42,8 @@ export function canRunSuggestionAction(action: SuggestionAction): boolean {
   }
 }
 
-/** Do what a click on a suggestion carrying ``action`` asks for. */
-export function runSuggestionAction(action: SuggestionAction): void {
+/** Do what a click on a suggestion carrying ``action`` asks for, in the chat ``chatId``. */
+export function runSuggestionAction(action: SuggestionAction, chatId: string): void {
   switch (action) {
     case "new_chat_coach":
       newChatCoachMarkOfRoot()?.();
@@ -58,8 +58,8 @@ export function runSuggestionAction(action: SuggestionAction): void {
       focusComposer();
       return;
     }
-    case "connect_data_coach":
-      showCoachCard(CONNECT_DATA_COACH_TEXT, "permissions");
+    case "connect_data_request":
+      submitSuggestion(chatId, CONNECT_DATA_REQUEST_TEXT);
       return;
     default: {
       const unknown: never = action;

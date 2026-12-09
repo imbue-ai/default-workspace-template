@@ -350,6 +350,9 @@ import {
   submitSuggestion,
   takeComposerDraft,
 } from "./MessageInput";
+import { ComposerAddMenu } from "./ComposerAddMenu";
+import type { ComposerAddMenuAttrs } from "./ComposerAddMenu";
+import { CONNECT_DATA_REQUEST_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
 
 type AnyVnode = { tag?: unknown; attrs?: Record<string, unknown>; children?: unknown; text?: unknown };
 
@@ -444,6 +447,26 @@ function findEscapeGuard(node: unknown): (() => void) | undefined {
     return findEscapeGuard(rendered);
   }
   return findEscapeGuard(vnode.children);
+}
+
+/** The attrs the composer hands its + menu. Walks the raw vnodes, since flatten() draws a closure component in its
+ *  place and drops the component's own vnode. */
+function composerAddMenuAttrs(node: unknown): ComposerAddMenuAttrs | undefined {
+  if (node === null || node === undefined || typeof node !== "object") {
+    return undefined;
+  }
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = composerAddMenuAttrs(child);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  const vnode = node as AnyVnode;
+  if (vnode.tag === ComposerAddMenu) {
+    return vnode.attrs as unknown as ComposerAddMenuAttrs;
+  }
+  return composerAddMenuAttrs(vnode.children);
 }
 
 /** Let queued promise callbacks run. The notice's buttons are `() => void action()`, which is
@@ -2605,6 +2628,45 @@ describe("submitSuggestion", () => {
     expect(mocks.sendMessage).not.toHaveBeenCalled();
     expect(mocks.switchChat).not.toHaveBeenCalled();
     expect(findByTag(after, "textarea")?.attrs?.value).toBe("half a thought");
+  });
+});
+
+describe("the + menu's Connect your data", () => {
+  const CHAT = "agent-connecting";
+
+  beforeEach(() => {
+    mocks.sendMessage.mockClear();
+    mocks.agent.harness = "claude";
+    mocks.agent.activity_state = undefined;
+    mocks.getComposerAttachments.mockReturnValue([]);
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    mocks.isRoom = false;
+  });
+
+  const render = (component: m.Component<{ chatId: string | null }>) =>
+    component.view!({ attrs: { chatId: CHAT } } as never);
+
+  it("sends the chat's agent a request for help connecting the user's data, as a picked suggestion is sent", async () => {
+    const component = MessageInput();
+    const onConnectData = composerAddMenuAttrs(render(component))?.onConnectData;
+    expect(onConnectData).toEqual(expect.any(Function));
+
+    onConnectData!();
+    render(component);
+    await flushAsync();
+
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, CONNECT_DATA_REQUEST_TEXT, expect.stringMatching(/^m-/));
+    expect(CONNECT_DATA_REQUEST_TEXT).toBe("Can you help me connect my data?");
+  });
+
+  it("is left out of a room, where no agent answers", () => {
+    mocks.isRoom = true;
+
+    expect(composerAddMenuAttrs(render(MessageInput()))?.onConnectData).toBeNull();
   });
 });
 

@@ -14,7 +14,6 @@ import { refreshKeybindings } from "./models/keybindings";
 import type { CreatedChat } from "./models/Chats";
 import type { ModelIdentity } from "./models/ModelSettings";
 import { ensureParticipants } from "./models/Participants";
-import { noteConnectDataCapabilities } from "./models/connectData";
 import { noteProviderRelayDeclined } from "./models/providerRelay";
 import { rereadNextStepSuggestions } from "./models/Suggestions";
 import {
@@ -27,7 +26,7 @@ import {
   setEmbedderMessageHandler,
 } from "@imbue/workspace-ui/src/embed";
 import { connectToShell } from "@imbue/workspace-ui/src/app_contract";
-import type { ShellChromeAnchor, ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
+import type { ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import type { ShareSettingsCoachMark } from "@imbue/workspace-ui/src/embed";
 import {
   currentPresenceState,
@@ -82,11 +81,6 @@ export function showsCoachMarks(): boolean {
  *  ``coachMark``. */
 export function openShareSettingsWithCoachMark(coachMark: ShareSettingsCoachMark): void {
   sendToEmbedder(OPEN_SHARE_SETTINGS, { coachMark });
-}
-
-/** Ask the shell to show ``text`` as a one-button card under ``chromeAnchor``, a control of the chrome. */
-export function showCoachCard(text: string, chromeAnchor: ShellChromeAnchor): void {
-  connection?.showCoachCard(text, { chromeAnchor });
 }
 
 // What this page last told the shell of its chat's agent. No to begin with, which is what a shell that has not heard
@@ -171,7 +165,6 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
   const onHandshake = (received: ShellHandshake): void => {
     lastHandshake = received;
     isWorkspaceSettingsOpenedByChrome = received.opensWorkspaceSettings;
-    noteConnectDataCapabilities(received);
     isCoachMarkDrawnByChrome = received.showsCoachMarks;
     noteProviderRelayDeclined(received.declinesProviderRelay);
     adoptClientIdentity({ clientId: received.clientId, desktopId: received.desktopId });
@@ -212,10 +205,6 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
   mirrorParentTheme();
   setEmbedderMessageHandler(EMBEDDER_CAPABILITIES, (message) => {
     isWorkspaceSettingsOpenedByChrome = message.opensWorkspaceSettings === true;
-    noteConnectDataCapabilities({
-      opensConnections: message.opensConnections === true,
-      opensLocalFiles: message.opensLocalFiles === true,
-    });
     isCoachMarkDrawnByChrome = message.showsCoachMarks === true;
     noteProviderRelayDeclined(message.declinesProviderRelay === true);
     m.redraw();

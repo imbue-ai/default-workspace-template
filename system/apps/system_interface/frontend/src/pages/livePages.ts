@@ -1046,7 +1046,6 @@ export class LivePagesLayer implements PageDriver {
       path,
       opensLocalFiles: this.store.getOpensLocalFiles(),
       opensWorkspaceSettings: this.store.getOpensWorkspaceSettings(),
-      opensConnections: this.store.getOpensConnections(),
       showsCoachMarks: this.store.getShowsCoachMarks(),
       declinesProviderRelay: this.store.getDeclinesProviderRelay(),
       isViewing,

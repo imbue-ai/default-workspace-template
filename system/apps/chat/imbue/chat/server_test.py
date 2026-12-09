@@ -4973,7 +4973,7 @@ _ALL_NEW_CHAT_SUGGESTIONS = [
     {
         "suggestion_id": "connect_data",
         "label": "Connect some data",
-        "action": "connect_data_coach",
+        "action": "connect_data_request",
         "is_recommended": False,
     },
 ]

@@ -665,9 +665,7 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
     if (handshake === null) return;
     handshake = {
       ...handshake,
-      opensLocalFiles: message.opensLocalFiles === true,
       opensWorkspaceSettings: message.opensWorkspaceSettings === true,
-      opensConnections: message.opensConnections === true,
       showsCoachMarks: message.showsCoachMarks === true,
       declinesProviderRelay: message.declinesProviderRelay === true,
     };

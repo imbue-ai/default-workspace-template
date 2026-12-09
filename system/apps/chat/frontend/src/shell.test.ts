@@ -380,56 +380,6 @@ describe("whether the chrome opens its workspace settings", () => {
   });
 });
 
-describe("where Connect your data takes the user", () => {
-  const CAPABILITIES = { type: "minds:embedder-capabilities", canPopOut: false };
-
-  async function loadConnectedModel(): Promise<typeof import("./models/connectData")> {
-    vi.resetModules();
-    const shell = await import("./shell");
-    connection = shell.connectChatToShell("agent-1", { isPresenceReported: true, path: "/agent-1" });
-    return import("./models/connectData");
-  }
-
-  function sentTypes(parent: ReturnType<typeof framed>): unknown[] {
-    return parent.postMessage.mock.calls
-      .map(([data]) => (data as { type: unknown }).type)
-      .filter((type) => type === "minds:open-connections" || type === "minds:open-local-files");
-  }
-
-  it("is nowhere until the chrome says it opens Add connection or the Local files settings", async () => {
-    const parent = framed();
-    const { connectDataOpener } = await loadConnectedModel();
-    expect(connectDataOpener()).toBeNull();
-
-    deliver(HANDSHAKE, parent);
-    expect(connectDataOpener()).toBeNull();
-  });
-
-  it("asks for Add connection where the chrome opens it, whether it said so in the handshake or later", async () => {
-    const parent = framed();
-    const { connectDataOpener } = await loadConnectedModel();
-    deliver({ ...HANDSHAKE, opensConnections: true, opensLocalFiles: true }, parent);
-    connectDataOpener()?.();
-    expect(sentTypes(parent)).toEqual(["minds:open-connections"]);
-
-    deliver(CAPABILITIES, parent);
-    expect(connectDataOpener()).toBeNull();
-    deliver({ ...CAPABILITIES, opensConnections: true }, parent);
-    connectDataOpener()?.();
-    expect(sentTypes(parent)).toEqual(["minds:open-connections", "minds:open-connections"]);
-  });
-
-  it("asks for the Local files settings under a chrome that opens those but not Add connection", async () => {
-    const parent = framed();
-    const { connectDataOpener } = await loadConnectedModel();
-    deliver({ ...HANDSHAKE, opensLocalFiles: true }, parent);
-    connectDataOpener()?.();
-    deliver({ ...CAPABILITIES, opensLocalFiles: true }, parent);
-    connectDataOpener()?.();
-    expect(sentTypes(parent)).toEqual(["minds:open-local-files", "minds:open-local-files"]);
-  });
-});
-
 describe("whether the chrome draws coach marks on its own controls", () => {
   const CAPABILITIES = { type: "minds:embedder-capabilities", canPopOut: false };
 
@@ -468,19 +418,6 @@ describe("whether the chrome draws coach marks on its own controls", () => {
     expect(parent.postMessage.mock.calls.map(([data]) => data)).toContainEqual({
       type: "minds:open-share-settings",
       coachMark: "mobile-access",
-    });
-  });
-
-  it("asks the shell for a coach card under a control of the chrome", async () => {
-    const parent = framed();
-    const shell = await loadConnectedShell();
-
-    shell.showCoachCard("Your connections live here.", "permissions");
-
-    expect(parent.postMessage.mock.calls.map(([data]) => data)).toContainEqual({
-      type: "shell:show-coach-card",
-      text: "Your connections live here.",
-      chromeAnchor: "permissions",
     });
   });
 });

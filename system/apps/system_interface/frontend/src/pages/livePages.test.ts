@@ -851,7 +851,6 @@ describe("the contract", () => {
         path: "/?doc=1",
         opensLocalFiles: false,
         opensWorkspaceSettings: false,
-        opensConnections: false,
         showsCoachMarks: false,
         declinesProviderRelay: false,
         isViewing: false,
@@ -875,7 +874,6 @@ describe("the contract", () => {
         path: "/?doc=1",
         opensLocalFiles: false,
         opensWorkspaceSettings: false,
-        opensConnections: false,
         showsCoachMarks: false,
         declinesProviderRelay: false,
         isViewing: false,
@@ -926,13 +924,6 @@ describe("the contract", () => {
     const spy = spyOnFrame("win-1");
     load("win-1");
     expect(spy.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, opensWorkspaceSettings: true });
-  });
-
-  it("tells a page in its handshake whether the embedder opens its Add connection", () => {
-    store.setOpensConnections(true);
-    const spy = spyOnFrame("win-1");
-    load("win-1");
-    expect(spy.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, opensConnections: true });
   });
 
   it("tells a page in its handshake whether the embedder draws coach marks on its own controls", () => {

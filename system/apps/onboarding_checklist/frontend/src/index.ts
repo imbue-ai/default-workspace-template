@@ -61,6 +61,7 @@ function bootstrap(): void {
     sendMessage: (type, fields) => connection.sendMessage(type, fields),
     showCoachCard: (text, place) => connection.showCoachCard(text, place),
     openShareSettings: (coachMark) => sendToEmbedder(OPEN_SHARE_SETTINGS, { coachMark }),
+    startWithText: (text) => connection.startWithText(text),
   };
   m.mount(rootElement, {
     view: () =>

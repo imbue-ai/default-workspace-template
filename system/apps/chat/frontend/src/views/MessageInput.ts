@@ -109,6 +109,7 @@ import { appPartAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import { ATTACHMENT_CHIP_HEIGHT_CLASS, AttachmentStrip } from "./AttachmentStrip";
 import { isHandledByInputMethod, keydownMatchesChords } from "@imbue/workspace-ui/src/keybindings";
 import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
+import { CONNECT_DATA_REQUEST_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
 import { QueryObserver, skipToken } from "@tanstack/query-core";
 import {
   createDictation,
@@ -2533,6 +2534,9 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                   m(ComposerAddMenu, {
                     isDisabled: isComposerDisabled,
                     extra: ADD_BUTTON_CLASS,
+                    onConnectData: isRoomChat(chatId)
+                      ? null
+                      : () => submitSuggestion(chatId, CONNECT_DATA_REQUEST_TEXT),
                     onAttachFiles: openFilePicker,
                   }),
                   attachments.length > 0

@@ -1,1 +1,0 @@
-The shell tells every page in its `shell:handshake` whether the Imbue Studio chrome opens its settings at Add connection (`opensConnections`, embed contract version 21), as it already does for the chrome's other settings, so the chat's "Connect your data" knows where it can take the user.

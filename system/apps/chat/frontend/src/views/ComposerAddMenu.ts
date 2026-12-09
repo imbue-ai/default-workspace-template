@@ -1,7 +1,7 @@
 /**
  * The composer's "+": a small menu above it of what the user can bring into the chat. "Connect your data" asks the
- * Imbue Studio chrome to open where the user connects the workspace to an account of theirs (``models/connectData``),
- * and is left out where no chrome above this page opens one. "Attach files" opens the file picker.
+ * chat's agent for help connecting the user's data, and is left out of a room, where no agent answers. "Attach files"
+ * opens the file picker.
  *
  * The shared menu opens and closes the card. What a keyboard needs is added here, since the card is portalled to
  * <body> and so is out of the tab order: Enter or Space on the "+" opens it with focus on its first row, the arrow
@@ -16,7 +16,6 @@ import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu } from "@imbue/workspace-ui/src/components/menu";
 import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { isHandledByInputMethod } from "@imbue/workspace-ui/src/keybindings";
-import { connectDataOpener } from "../models/connectData";
 
 /** The card's marker, for tests and for finding its rows. */
 const MENU_CLASS = "composer-add-menu";
@@ -60,6 +59,9 @@ export interface ComposerAddMenuAttrs {
   isDisabled: boolean;
   /** Where the "+" sits in the composer's row. */
   extra: string;
+  /** Sends the agent a request for help connecting the user's data; null where no agent answers, which leaves the
+   *  row out. */
+  onConnectData: (() => void) | null;
   onAttachFiles: () => void;
 }
 
@@ -107,16 +109,15 @@ export function ComposerAddMenu(): m.Component<ComposerAddMenuAttrs> {
     },
   });
 
-  function menuItems(onAttachFiles: () => void): MenuRow[] {
-    const openConnections = connectDataOpener();
+  function menuItems(onConnectData: (() => void) | null, onAttachFiles: () => void): MenuRow[] {
     const shown: MenuRow[] = [];
-    if (openConnections !== null) {
+    if (onConnectData !== null) {
       shown.push({
         kind: "action",
         key: "connect-data",
         label: "Connect your data",
         icon: "key",
-        onSelect: openConnections,
+        onSelect: onConnectData,
       });
     }
     shown.push({
@@ -146,7 +147,7 @@ export function ComposerAddMenu(): m.Component<ComposerAddMenuAttrs> {
       trigger = null;
     },
     view(vnode) {
-      const { isDisabled, extra, onAttachFiles } = vnode.attrs;
+      const { isDisabled, extra, onConnectData, onAttachFiles } = vnode.attrs;
       return [
         m(
           Button,
@@ -178,7 +179,7 @@ export function ComposerAddMenu(): m.Component<ComposerAddMenuAttrs> {
           },
           m.trust(icon("plus", { size: 16, strokeWidth: 1.75 })),
         ),
-        menu.view(menuItems(onAttachFiles)),
+        menu.view(menuItems(onConnectData, onAttachFiles)),
       ];
     },
   };

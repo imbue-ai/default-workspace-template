@@ -607,8 +607,6 @@ export class DesktopStore {
   private opensLocalFiles = false;
   /** Whether the embedder opens its workspace settings when a page asks; off until it says so. */
   private opensWorkspaceSettings = false;
-  /** Whether the embedder opens its Add connection when a page asks; off until it says so. */
-  private opensConnections = false;
   /** Whether the embedder draws coach marks on its own controls when a page asks; off until it says so. */
   private showsCoachMarks = false;
   /** Whether the embedder said it relays no provider sign-in; off until it says so, and under one that relays. */
@@ -760,17 +758,6 @@ export class DesktopStore {
    *  greeted hear it as the shell's rebroadcast of that message. */
   setOpensWorkspaceSettings(opensWorkspaceSettings: boolean): void {
     this.opensWorkspaceSettings = opensWorkspaceSettings;
-  }
-
-  /** Whether the embedder opens its Add connection when a page asks, which each page is told in its handshake. */
-  getOpensConnections(): boolean {
-    return this.opensConnections;
-  }
-
-  /** The embedder said whether it opens its Add connection (``minds:embedder-capabilities``). Pages already greeted
-   *  hear it as the shell's rebroadcast of that message. */
-  setOpensConnections(opensConnections: boolean): void {
-    this.opensConnections = opensConnections;
   }
 
   /** Whether the embedder draws coach marks on its own controls when a page asks, which each page is told in its
