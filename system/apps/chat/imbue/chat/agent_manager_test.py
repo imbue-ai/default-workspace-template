@@ -13306,6 +13306,8 @@ def test_a_recurrence_carries_the_chats_account_project_idle_compaction_and_fast
     """The settings live on the chat, and its next agent is created with them."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    # Signed in after the chat's own account, so this one is what a create that names no account would run on.
+    _signed_in_anthropic_account()
     chat.manager.set_fast_mode_state(chat.chat_id, ChatFastModeState(mode=FastModeMode.ON))
     write_autocompact_state(tmp_path / "chats" / chat.chat_id, ChatAutocompactState(is_enabled=False))
     try:
