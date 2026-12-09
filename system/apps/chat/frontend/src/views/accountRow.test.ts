@@ -23,6 +23,7 @@ const ACCOUNT: ProviderAccount = {
   label: "Anthropic (Claude Code)",
   reauth_method: "browser",
   signed_in_at: null,
+  is_sign_in_failing: false,
 };
 
 function renameKeydown(state: AccountRowState): (event: unknown) => void {

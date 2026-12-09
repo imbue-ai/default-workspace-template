@@ -52,6 +52,9 @@ from imbue.chat.accounts import SIGNED_IN_AT_FILENAME
 from imbue.chat.accounts import account_dir
 from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import delete_account
+from imbue.chat.accounts import read_index
+from imbue.chat.accounts import record_sign_in_failure
+from imbue.chat.accounts import set_default_account
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.agent_discovery import MngrMessenger
 from imbue.chat.authors import new_author_annotation
@@ -3355,6 +3358,36 @@ def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_note(tmp_p
 
         snapshot = _rebound_chat_snapshot(server, server.account_ids[1])
         assert snapshot.agent_ids == (FIXTURE_AGENT_ID,)
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_moving_a_chat_off_a_failing_default_from_the_error_note_makes_the_account_picked_the_default(
+    tmp_path: Path, page: Page
+) -> None:
+    """The chat runs on the pinned default, whose sign-in is failing: the chooser the error note opens offers
+    "Set as default for new chats" already ticked, so picking another account moves new chats there too, rather
+    than leaving them (and the Imbue Studio app's update chat) on the dead login."""
+    with _switched_workspace(
+        tmp_path, additional_accounts=(("anthropic", "Anthropic"),), session_events=_AUTH_FAILED_SESSION_EVENTS
+    ) as server:
+        _backdate_sign_ins(server)
+        failing, replacement = server.account_ids
+        set_default_account(failing, True)
+        record_sign_in_failure(failing)
+        _open_fixture_chat(page, server)
+        chat = _chat(page)
+
+        expect(chat.locator(".message-list")).to_contain_text("Login expired", timeout=15000)
+        chat.get_by_role("button", name="switch to another provider").click()
+        expect(chat.locator('[data-e2e="set-default-for-new-chats"]')).to_be_checked(timeout=15000)
+        chat.locator(f'[data-e2e="pick-account-{replacement}"]').click()
+
+        wait_for(
+            lambda: read_index().default_account == replacement,
+            timeout=15.0,
+            poll_interval=0.1,
+            error_message="picking the account never pinned it as the default",
+        )
 
 
 @pytest.mark.timeout(90, func_only=False)

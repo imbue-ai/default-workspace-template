@@ -367,3 +367,128 @@ describe("the first run's provider step, across frames", () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("the chooser's offer to set the account it signs in or picks as the default for new chats", () => {
+  // A fresh module per test: the account list, the pin and the box are module state.
+  let providers: typeof import("./Providers");
+  // Each GET of the account list answers with the pin as the latest PATCH left it, as the server does.
+  let pinned: string | null;
+  let isPinnedFailing: boolean;
+
+  function accountRow(id: string, isFailing: boolean): Record<string, unknown> {
+    return { id, lane: "claude", harness: "claude", provider: "Anthropic", name: "", is_sign_in_failing: isFailing };
+  }
+
+  function pinRequests(): { url: string; body: unknown }[] {
+    return mockRequest.mock.calls
+      .map(([args]) => args as { method: string; url: string; body: unknown })
+      .filter((args) => args.method === "PATCH");
+  }
+
+  beforeEach(async () => {
+    mockRequest.mockReset();
+    vi.resetModules();
+    providers = await import("./Providers");
+    pinned = "acct-old";
+    isPinnedFailing = false;
+    mockRequest.mockImplementation(async (args: { method: string; url: string; body?: { is_default?: boolean } }) => {
+      if (args.method === "GET" && args.url === "/api/accounts") {
+        return {
+          accounts: [accountRow("acct-old", isPinnedFailing), accountRow("acct-new", false)],
+          mru: "acct-old",
+          default: pinned,
+        };
+      }
+      if (args.method === "PATCH") {
+        if (args.body?.is_default === true) pinned = args.url.split("/").pop() ?? null;
+        return {};
+      }
+      if (args.method === "POST" && args.url === "/api/accounts") {
+        return { flow_id: "flow-1", shape: "paste", url: null, code: null };
+      }
+      if (args.method === "POST" && args.url === "/api/accounts/flow/flow-1") {
+        return { state: "ok", detail: null, account_id: "acct-new" };
+      }
+      throw new Error(`unexpected request ${args.method} ${args.url}`);
+    });
+  });
+
+  afterEach(() => {
+    providers.closeProviderChooser();
+  });
+
+  it("is offered only while an account is pinned, since otherwise a new chat already starts on the latest sign-in", async () => {
+    pinned = null;
+    await providers.loadAccounts();
+    expect(providers.isDefaultChoiceOffered()).toBe(false);
+
+    pinned = "acct-old";
+    await providers.loadAccounts();
+    expect(providers.isDefaultChoiceOffered()).toBe(true);
+  });
+
+  it("starts ticked when the pinned account's sign-in is failing, and unticked when it works", async () => {
+    await providers.loadAccounts();
+    providers.openProviderChooser();
+    expect(providers.getDefaultChoice()).toBe(false);
+    providers.closeProviderChooser();
+
+    isPinnedFailing = true;
+    await providers.loadAccounts();
+    providers.openProviderChooser();
+    expect(providers.getDefaultChoice()).toBe(true);
+  });
+
+  it("pins a new sign-in when ticked, before the sign-in hook runs", async () => {
+    await providers.loadAccounts();
+    const pinnedWhenHookRan: (string | null)[] = [];
+    providers.openProviderChooser({ onSignedIn: () => pinnedWhenHookRan.push(providers.getDefaultAccountId()) });
+    providers.setDefaultChoice(true);
+
+    await providers.startFlow("anthropic", "api_key");
+    await providers.submitKey("sk-test", null);
+
+    expect(pinRequests()).toEqual([
+      expect.objectContaining({ url: "/api/accounts/acct-new", body: { is_default: true } }),
+    ]);
+    expect(pinnedWhenHookRan).toEqual(["acct-new"]);
+  });
+
+  it("leaves the pin alone for a new sign-in when unticked", async () => {
+    await providers.loadAccounts();
+    providers.openProviderChooser();
+
+    await providers.startFlow("anthropic", "api_key");
+    await providers.submitKey("sk-test", null);
+
+    expect(pinRequests()).toEqual([]);
+    expect(providers.getDefaultAccountId()).toBe("acct-old");
+  });
+
+  it("leaves the pin alone when an account signs in again, which keeps the account it already is", async () => {
+    isPinnedFailing = true;
+    await providers.loadAccounts();
+    providers.openProviderChooser({ accountId: "acct-new" });
+    providers.setDefaultChoice(true);
+
+    await providers.startFlow("anthropic", "api_key", "acct-new");
+    await providers.submitKey("sk-test", null);
+
+    expect(pinRequests()).toEqual([]);
+  });
+
+  it("pins a signed-in account picked while ticked, the way a chat moves off a failing default", async () => {
+    isPinnedFailing = true;
+    await providers.loadAccounts();
+    const onSignedIn = vi.fn();
+    providers.openProviderChooser({ onSignedIn, unpickable: { accountId: "acct-old", reason: "failing" } });
+
+    providers.pickAccount("acct-new");
+    await vi.waitFor(() => expect(providers.getDefaultAccountId()).toBe("acct-new"));
+
+    expect(onSignedIn).toHaveBeenCalledWith("acct-new");
+    expect(pinRequests()).toEqual([
+      expect.objectContaining({ url: "/api/accounts/acct-new", body: { is_default: true } }),
+    ]);
+  });
+});

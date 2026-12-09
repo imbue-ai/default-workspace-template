@@ -32,10 +32,12 @@ from workspace_layout.testing import connected_client
 from imbue.chat.account_labels import account_id_of
 from imbue.chat.accounts import Account
 from imbue.chat.accounts import account_dir
+from imbue.chat.accounts import choose_default_account
 from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import delete_account
 from imbue.chat.accounts import mint_account_dir
 from imbue.chat.accounts import read_index
+from imbue.chat.accounts import set_default_account
 from imbue.chat.accounts import set_mru
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.activity_state import CompactionCause
@@ -159,6 +161,7 @@ from imbue.chat.models import HeldSendOrigin
 from imbue.chat.models import ModelApplyError
 from imbue.chat.models import ModelPick
 from imbue.chat.models import ModelPickRejectedError
+from imbue.chat.models import NoProviderAccountError
 from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatPhase
 from imbue.chat.models import QueuedMessageState
@@ -11112,6 +11115,73 @@ def test_a_room_is_never_starred_or_fallen_to_as_the_main_chat(
         manager.stop()
 
 
+def test_a_create_asking_to_be_refused_on_a_failing_default_is_refused_while_a_chat_on_it_fails_its_sign_in(
+    agent_manager: AgentManager,
+) -> None:
+    """A refused reply marks the account its agent runs on, so a create that asks to stay off it does; a create that
+    names the account, and one that does not ask, are still made, and the account's next working reply lifts it.
+    A reply from an agent on another account says nothing about the default."""
+    default = choose_default_account(read_index())
+    assert default is not None
+    other, _ = mint_account_dir()
+    commit_account(other, "anthropic", "Anthropic")
+    set_default_account(default.id, True)
+    seed_agent_state(agent_manager, "agent-on-default", name="Chat-1", labels={"account": default.id})
+    seed_agent_state(agent_manager, "agent-on-other", name="Chat-2", labels={"account": other})
+    refused_reply = [{"type": "user_message", "content": "hi"}, {"type": "assistant_message", "is_auth_error": True}]
+    working_reply = [{"type": "assistant_message", "content": "Done", "is_auth_error": False}]
+    try:
+        agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", refused_reply)
+        agent_manager.report_sign_in_failures(ChatId("agent-on-other"), "agent-on-other", working_reply)
+
+        with pytest.raises(NoProviderAccountError):
+            agent_manager.create_chat("Update", should_refuse_failing_default=True)
+        agent_manager.create_chat("Named", account_id=default.id, should_refuse_failing_default=True)
+        agent_manager.create_chat("New-chat")
+
+        agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", working_reply)
+        agent_manager.create_chat("Update-again", should_refuse_failing_default=True)
+    finally:
+        agent_manager.stop()
+
+
+def test_an_account_starting_or_stopping_failing_its_sign_in_tells_every_page_to_read_the_account_list_again(
+    agent_manager: AgentManager, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The mark lives outside the index the accounts poller watches, so a page that read the list before a refused
+    reply would open the chooser with "Set as default for new chats" unticked. Only a change of the mark is pushed,
+    not every reply, and a refused reply on an account signed out meanwhile marks nothing and pushes nothing."""
+    default = choose_default_account(read_index())
+    assert default is not None
+    seed_agent_state(agent_manager, "agent-on-default", name="Chat-1", labels={"account": default.id})
+    refused_reply = [{"type": "assistant_message", "is_auth_error": True}]
+    working_reply = [{"type": "assistant_message", "content": "Done", "is_auth_error": False}]
+    q = broadcaster.register()
+
+    def accounts_updates_since_last_read() -> int:
+        count = 0
+        while not q.empty():
+            raw = q.get_nowait()
+            if raw is not None and json.loads(raw) == {"type": "accounts_updated"}:
+                count += 1
+        return count
+
+    try:
+        agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", refused_reply)
+        assert accounts_updates_since_last_read() == 1
+        agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", refused_reply)
+        assert accounts_updates_since_last_read() == 0
+        agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", working_reply)
+        assert accounts_updates_since_last_read() == 1
+        agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", working_reply)
+        assert accounts_updates_since_last_read() == 0
+        delete_account(default.id)
+        agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", refused_reply)
+        assert accounts_updates_since_last_read() == 0
+    finally:
+        agent_manager.stop()
+
+
 def test_a_chat_refusing_turns_for_sign_in_notifies_the_app_once_per_run_naming_its_watchers() -> None:
     """The first refused reply posts one notification as the chat's own agent, carrying the pages watching the chat;
     the run's later refusals post nothing, and a refusal after a reply that went through posts again."""
@@ -11137,12 +11207,12 @@ def test_a_chat_refusing_turns_for_sign_in_notifies_the_app_once_per_run_naming_
                     sequence=1,
                 ),
             )
-            manager.report_sign_in_failures(chat_id, refused)
-            manager.report_sign_in_failures(chat_id, refused)
+            manager.report_sign_in_failures(chat_id, str(chat_id), refused)
+            manager.report_sign_in_failures(chat_id, str(chat_id), refused)
             manager.report_sign_in_failures(
-                chat_id, [{"type": "assistant_message", "content": "Done", "is_auth_error": False}]
+                chat_id, str(chat_id), [{"type": "assistant_message", "content": "Done", "is_auth_error": False}]
             )
-            manager.report_sign_in_failures(chat_id, refused)
+            manager.report_sign_in_failures(chat_id, str(chat_id), refused)
             # The client posts one call at a time in order, so once a later call settles every report has posted.
             manager._imbue_studio_notifications.mark_chat_read(chat_id).result(timeout=15.0)
         finally:

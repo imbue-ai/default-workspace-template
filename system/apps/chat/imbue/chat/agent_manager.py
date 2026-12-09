@@ -37,9 +37,12 @@ from imbue.chat.accounts import UnknownAccountError
 from imbue.chat.accounts import account_dir
 from imbue.chat.accounts import account_label_for
 from imbue.chat.accounts import choose_default_account
+from imbue.chat.accounts import clear_sign_in_failure
 from imbue.chat.accounts import harness_for
 from imbue.chat.accounts import index_path
+from imbue.chat.accounts import is_sign_in_failing
 from imbue.chat.accounts import read_index
+from imbue.chat.accounts import record_sign_in_failure
 from imbue.chat.accounts import resolve_account
 from imbue.chat.accounts import set_mru
 from imbue.chat.activity_state import ActivityState
@@ -238,6 +241,7 @@ from imbue.chat.primitives import parse_chat_ref
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_TITLE
 from imbue.chat.sign_in_notices import SignInFailureNotices
+from imbue.chat.sign_in_notices import last_reply_sign_in_verdict
 from imbue.chat.suggestion_store import ChatSuggestionStore
 from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.ws_broadcaster import WebSocketBroadcaster
@@ -3031,16 +3035,37 @@ class AgentManager:
         agent the app cannot post as sends nothing."""
         self._imbue_studio_notifications.notify_mention(mentioned_in, title, message)
 
-    def report_sign_in_failures(self, chat_id: ChatId, events: list[dict[str, Any]]) -> None:
+    def report_sign_in_failures(self, chat_id: ChatId, agent_id: str, events: list[dict[str, Any]]) -> None:
         """Tell the Imbue Studio app's feed when a live batch of ``chat_id``'s events starts a run of replies
         refused for want of a signed-in AI account; once per run, and recorded read there for anyone already
-        watching the chat, who sees the sign-in action in the reply itself."""
+        watching the chat, who sees the sign-in action in the reply itself.
+
+        The batch's last reply also marks the account ``agent_id`` runs on as failing its sign-in, or no longer
+        failing it, which is what keeps a create that asks for it off a dead login (``_creation_target``)."""
+        self._record_account_sign_in_verdict(agent_id, last_reply_sign_in_verdict(events))
         if not self._sign_in_failure_notices.record_live_events(chat_id, events):
             return
         _loguru_logger.info("Chat {} could not reply: its AI account is signed out; notifying the owner", chat_id)
         self._imbue_studio_notifications.notify_sign_in_needed(
             chat_id, SIGN_IN_NEEDED_TITLE, SIGN_IN_NEEDED_MESSAGE, tuple(self.chat_watchers(chat_id))
         )
+
+    def _record_account_sign_in_verdict(self, agent_id: str, is_refused: bool | None) -> None:
+        if is_refused is None:
+            return
+        agent = self.get_agent_by_id(agent_id)
+        account_id = account_id_of(agent.harness, agent.labels) if agent is not None else None
+        if account_id is None:
+            return
+        was_failing = is_sign_in_failing(account_id)
+        if is_refused:
+            record_sign_in_failure(account_id)
+        else:
+            clear_sign_in_failure(account_id)
+        # The mark sits outside the index the accounts poller watches, so pages hear of it only from here: the
+        # chooser starts "Set as default for new chats" ticked from the account list a page holds.
+        if is_sign_in_failing(account_id) != was_failing:
+            self._broadcaster.broadcast_accounts_updated()
 
     def read_streamed_reply(self, agent_id: str) -> StreamedReply | None:
         """The reply the agent's harness session is streaming over its live connection, or None.
@@ -5352,6 +5377,7 @@ class AgentManager:
         kind: ChatKind = ChatKind.AGENT,
         message_id: str = "",
         on_message_delivered: Callable[[ChatId, str], None] | None = None,
+        should_refuse_failing_default: bool = False,
     ) -> CreatedChat:
         """Create a chat, as an agent in the primary agent's work dir on the given harness.
 
@@ -5414,9 +5440,14 @@ class AgentManager:
         ``kind`` makes the chat a room instead (the multiplayer spec, section 7.3): its agent is the room's
         reader on the ``room`` harness, bound to no account, so ``account_id`` and ``model_pick`` are refused
         beside it, and its first message is appended to the room once the agent is up.
+
+        ``should_refuse_failing_default`` (sent by ``message_chat.py --create``: the Imbue Studio app's update and help
+        chats and the Routines app's Fix chat) has a create that names no account refused with
+        ``NoProviderAccountError`` while the default account's sign-in is failing, rather than made into a chat whose
+        every reply would be refused.
         """
         extra_labels = dict(labels or {})
-        account, harness = self._creation_target(kind, account_id, model_pick)
+        account, harness = self._creation_target(kind, account_id, model_pick, should_refuse_failing_default)
 
         explicit_name = explicit_chat_name(requested_name)
         if chat_id and (explicit_name or project_id or extra_labels):
@@ -5635,10 +5666,12 @@ class AgentManager:
         return CreatedChat(chat_id=launched_chat_id, name=canonical_name, display_name=display_name)
 
     def _creation_target(
-        self, kind: ChatKind, account_id: str, model_pick: ModelPick | None
+        self, kind: ChatKind, account_id: str, model_pick: ModelPick | None, should_refuse_failing_default: bool
     ) -> tuple[Account | None, HarnessType]:
         """What a create runs on: the account and its harness for an agent chat, no account and the room harness
-        for a room. Raises ``AgentCreationError`` (and its account subclasses) for what cannot be resolved."""
+        for a room. Raises ``AgentCreationError`` (and its account subclasses) for what cannot be resolved, and
+        ``NoProviderAccountError`` for a create asking to be refused that would land on a default account failing
+        its sign-in."""
         match kind:
             case ChatKind.ROOM:
                 if account_id or model_pick is not None:
@@ -5655,6 +5688,11 @@ class AgentManager:
                     ) from e
                 except (AccountError, BindingError) as e:
                     raise AgentCreationError(str(e)) from e
+                if should_refuse_failing_default and not account_id and is_sign_in_failing(account.id):
+                    raise NoProviderAccountError(
+                        "Connect an AI provider to start chatting: the AI account new chats start on is signed out."
+                        " Sign in to it again from any chat's provider menu."
+                    )
                 harness = harness_for(account)
                 assert harness is not None, "resolve_binding rejects an account whose lane is unknown"
                 return account, harness

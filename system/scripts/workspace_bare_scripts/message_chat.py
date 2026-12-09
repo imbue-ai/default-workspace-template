@@ -73,7 +73,8 @@ the text. A restart with no message exits 0 once the agent is back.
 
 ``--create`` makes a new chat instead of messaging one, through the chat app's
 create route, so the chat is what a launcher-started chat would be: the app mints its id,
-binds it to the workspace's default account and harness, names it (``--name``,
+binds it to the workspace's default account and harness (and refuses, as it does with
+nothing signed in, while that account's sign-in is failing), names it (``--name``,
 else the next free "Chat N"), and sends the message as its first one. ``--label``
 adds a label to the chat's agent (``auto_open=true`` has the workspace surface its
 window). The script waits for the chat app to finish the create and exits 0 with one
@@ -138,6 +139,10 @@ CREATE_CHAT_PATH = "/api/chats/create"
 # The create route's field that asks it to answer once the create has finished; a route
 # from before it rejects the field by name.
 WAIT_FIELD = "should_wait"
+# The create route's field asking it to refuse the create rather than start the chat on a
+# default account whose sign-in is failing; a route from before it rejects it by name, as it
+# does the wait field.
+REFUSE_FAILING_DEFAULT_FIELD = "should_refuse_failing_default"
 
 # The interrupt route's request: the messages queued for the agent are resent after the restart
 # rather than dropped with the process. The chat app's server tests pin it against the route.
@@ -491,6 +496,7 @@ def create_request_body(request: CreateRequest) -> dict[str, object]:
         "message": request.message,
         "labels": dict(request.labels),
         WAIT_FIELD: True,
+        REFUSE_FAILING_DEFAULT_FIELD: True,
     }
 
 
@@ -511,7 +517,9 @@ def create_through_chat_app(
     )
     if isinstance(answer, SendResult):
         return answer
-    if answer.status == 400 and WAIT_FIELD in answer.detail:
+    if answer.status == 400 and any(
+        field in answer.detail for field in (WAIT_FIELD, REFUSE_FAILING_DEFAULT_FIELD)
+    ):
         # The route predates these fields (a chat app not yet restarted after an update):
         # its refusal names the field it does not know, and mngr makes the chat instead.
         return SendResult(Outcome.NOT_FOUND, answer.detail)

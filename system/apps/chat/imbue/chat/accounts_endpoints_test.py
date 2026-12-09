@@ -113,6 +113,7 @@ def test_accounts_carry_every_key_the_picker_reads() -> None:
         "label",
         "reauth_method",
         "signed_in_at",
+        "is_sign_in_failing",
     }
     assert row["provider"] == "Anthropic"
     assert row["harness_label"] == "Claude Code"

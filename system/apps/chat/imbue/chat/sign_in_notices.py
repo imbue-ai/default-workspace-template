@@ -52,3 +52,12 @@ class SignInFailureNotices(MutableModel):
                 else:
                     self._failing_chat_ids.discard(chat_id)
             return is_episode_started and chat_id in self._failing_chat_ids
+
+
+def last_reply_sign_in_verdict(events: list[dict[str, Any]]) -> bool | None:
+    """Whether the batch's last reply was refused for want of a sign-in: True if it was, False if it was not, and
+    None for a batch with no reply in it, which says nothing about the account."""
+    for event in reversed(events):
+        if event.get("type") == "assistant_message":
+            return event.get("is_auth_error") is True
+    return None

@@ -61,9 +61,10 @@ observe`, its own supervised service) writes, and serves:
   a new chat starts on. A create the chat app refuses for any other reason shows
   its reason in a notice rather than opening a chat. Every page is told when the
   account list changes (`accounts_updated` on `/api/ws`, from a poll of the
-  account index) and reads it again, so a chat whose account was removed
-  elsewhere shows the signed-out notice at once; a send refused for it anyway
-  offers "Choose a provider" in place of Retry. Each account carries when it
+  account index, and when an account starts or stops failing its sign-in) and
+  reads it again, so a chat whose account was removed elsewhere shows the
+  signed-out notice at once; a send refused for it anyway offers "Choose a
+  provider" in place of Retry. Each account carries when it
   last finished a sign-in (`signed_in_at`, kept in its own folder), so a turn
   that failed on the chat's sign-in before then reads "Signed in again." in
   every open chat (a turn of the chat's current agent only: an earlier agent's
@@ -595,9 +596,11 @@ The create route is likewise how a chat is made from outside the chat page:
 and update chats go through it, run inside the workspace by `mngr exec`). Beside
 `name`, `account_id`, and `message`, the request takes `labels` for the chat's
 agent (`auto_open=true` has the shell surface its window; the labels the app sets
-itself are refused) and `should_wait`, which holds the answer until `mngr create`
+itself are refused), `should_wait`, which holds the answer until `mngr create`
 has finished: the chat's identity when it landed, a 500 carrying the create's own
-reason when it failed, a 504 if it is still running at the wait's ceiling. The
+reason when it failed, a 504 if it is still running at the wait's ceiling, and
+`should_refuse_failing_default`, which the script always sends, so a create naming no
+account is refused while the default account's sign-in is failing (see "Provider accounts"). The
 script falls back to a plain `mngr create --template chat` on the send's terms
 plus one of its own: a chat app that cannot be reached, one with no create
 route, and one whose create route predates these fields, which it tells apart by
@@ -1470,9 +1473,26 @@ one (the account of the latest sign-in, chat create, or switch). The user pins o
 provider menu, and a sign-in pins its own account when it lands while the first run's provider
 page is still owed and nothing is pinned (`commit_account`'s `is_default_when_none_pinned`), so
 the provider connected first on that page stays the default whatever is connected after it;
-removing the pinned account clears the pin. Pressing
+removing the pinned account clears the pin. While an account is pinned, the provider chooser also
+offers "Set as default for new chats" for the account it signs in or the signed-in account picked
+from it (not for signing an account in again, which keeps the account it is); the box starts ticked
+when the pinned account's sign-in is failing (below). Pressing
 another account in a chat's provider menu switches the chat to it (through the dialog, or at
 once for a chat with nothing to hand over -- see the switch above).
+
+A reply refused for want of a sign-in (`is_auth_error`) marks the account its chat runs on as
+failing (`.sign_in_failed_at` in the account's folder), until a reply on that account goes through
+or the account signs in again; the account list carries it as `is_sign_in_failing`. It is what a
+chat saw, not a probe: `claude auth status` answers logged in for an expired login. While the
+default account is marked, a create that names no account and asks to be refused rather than
+start on a failing default (`should_refuse_failing_default`) is refused with the no-provider kind
+("Connect an AI provider to start chatting: ..."). `system/scripts/message_chat.py --create` always
+asks, so the Imbue Studio app's update and help chats and the Routines app's Fix chat are refused
+this way, which the update dispatchers read as needing a sign-in. The chat page's own creates (New
+chat, the launcher) do not ask: they are made as before, and fail at their first reply with the
+sign-in action. The request asks in a field of its own rather than through an empty `client_id`,
+which says whether a person started the chat: a person starts the help and Fix chats too, and
+those are refused all the same.
 
 Removing (signing out of) an account deletes its credential files and its index
 row; its chats keep running, since their harness already holds the credential,

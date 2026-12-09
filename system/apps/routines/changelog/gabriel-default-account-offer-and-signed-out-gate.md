@@ -1,0 +1,1 @@
+The Fix chat's create asks to be refused rather than start on a failing default account (`should_refuse_failing_default`, sent by `message_chat.py --create`), so while the chat app's default account is failing its sign-in the chat app refuses it ("Connect an AI provider to start chatting: ...") instead of starting a Fix chat whose every reply would be refused.
