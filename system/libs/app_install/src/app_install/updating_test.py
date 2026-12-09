@@ -440,7 +440,8 @@ def test_an_update_steps_over_a_port_recorded_only_in_the_primary_checkout(tmp_p
     digest_package = write_user_app(workspace, "digest", '\n[[ports]]\nname = "metrics"\n')
     digest = add_app(workspace, digest_package, None, never_bound)
     (published / "app.toml").write_text(
-        'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\nversion = "0.2.0"\n\n[[ports]]\nname = "stream"\n'
+        'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\nversion = "0.2.0"\n'
+        '\n[[ports]]\nname = "stream"\n'
     )
     commit_all(published, "notes 0.2.0")
     run_git(published, ["tag", "v0.2.0"])

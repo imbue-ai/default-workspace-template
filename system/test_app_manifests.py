@@ -498,9 +498,7 @@ def test_every_declared_wiring_program_has_a_supervisord_block() -> None:
             )
 
 
-def test_the_wiring_of_an_installed_app_is_not_held_to_this_tree(
-    tmp_path: Path,
-) -> None:
+def test_the_wiring_of_an_installed_app_is_not_held_to_this_tree(tmp_path: Path) -> None:
     wired = '[wiring]\nprograms = ["indexer-of-its-publisher"]\n'
     manifest_paths = {
         name: write_app_manifest(
@@ -850,9 +848,7 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     }
     # The composer's dictation (the workspace-voice-input spec in the mngr repository) is the one built-in that
     # listens, so the chat's frames alone are handed the microphone.
-    assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {
-        "chat"
-    }
+    assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {"chat"}
     # Where the minds Share tab lists each built-in: never for an internal one, under its System group for the
     # interfaces the workspace is built out of, and up front for the rest.
     assert {
