@@ -1818,7 +1818,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           return;
         }
         // An on-screen keyboard's return key is its only way to break a line, so on a touchscreen a bare Enter
-        // types one and the send button sends; a chord with a modifier still sends from an attached keyboard.
+        // types one and the send button sends; a send chord with a modifier still sends from an attached keyboard.
         if (chordFromKeydown(event) === "enter" && pageDeviceClass() === "touch") return;
         // The fallback is the manifest's defaults, so sending works in the moment
         // before the resolved chords land; Shift+Enter stays the fixed line break.
