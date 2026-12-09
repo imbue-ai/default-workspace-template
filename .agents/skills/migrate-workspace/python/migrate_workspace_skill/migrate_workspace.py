@@ -889,10 +889,10 @@ def build_recreate_argv(
     worked in, which the data step brought over at the same path. It is always
     passed, because without it mngr runs the agent in the git root of the
     create's cwd, and the migrator runs from its own worktree. Each ``--adopt``
-    copies one session in, and the last
-    one listed is the session it resumes. ``account_dir`` binds the agent to
-    the account it ran on (see :func:`account_binding_args`) and stamps the
-    chat app's account label, so the app shows which account the chat is on.
+    copies one session in, and the last one listed is the session it resumes.
+    ``account_dir`` binds the agent to the account it ran on (see
+    :func:`account_binding_args`) and stamps the chat app's account label, so
+    the app shows which account the chat is on.
     ``--no-connect`` keeps the create from attaching a terminal. A new agent id
     is minted deliberately: the old one may still be live on the old host.
     """
