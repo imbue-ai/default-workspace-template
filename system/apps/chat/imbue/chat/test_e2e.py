@@ -1246,7 +1246,9 @@ _WELCOME_MESSAGE_STARTS = ("Hi, I'm your Studio agent.", "With Studio you can", 
 def _record_whether_the_welcome_is_staged(page: Page, chat_id: str) -> Frame:
     """Once the first-run chat's page holds its welcome's messages, start recording whether it ever stages them
     (``window.__welcomeStaged``). Returns the page's frame."""
-    expect(_chat(page, chat_id).locator(".message-assistant")).to_have_count(len(_WELCOME_MESSAGE_STARTS), timeout=45000)
+    expect(_chat(page, chat_id).locator(".message-assistant")).to_have_count(
+        len(_WELCOME_MESSAGE_STARTS), timeout=45000
+    )
     frame = _chat_frame(page, chat_id)
     frame.evaluate(_RECORD_WHETHER_THE_WELCOME_IS_STAGED_JS)
     return frame
@@ -1292,6 +1294,50 @@ def test_the_first_run_welcome_is_carried_in_by_the_character_ahead_of_the_sugge
         assert frame.evaluate("() => window.__welcomeStaged") is True, "the recorder sees a welcome that plays"
         assert frame.evaluate(f"() => localStorage.getItem('first-run-welcome-played:{main_chat_id}')") is not None
         page.screenshot(path=str(tmp_path / "2-welcome-played.png"))
+
+
+# Installed before the chat page's scripts run: once the welcome's character first shows, records whether a message
+# of the welcome, the agent's name or its face was shown at any moment before that, into
+# ``window.__welcomeShownBeforeItsCharacter``.
+_RECORD_WHETHER_THE_WELCOME_SHOWS_BEFORE_ITS_CHARACTER_SCRIPT = """
+(() => {
+  const isShown = (element) => {
+    const style = getComputedStyle(element);
+    return style.visibility !== 'hidden' && style.opacity !== '0';
+  };
+  let wasShown = false;
+  const observer = new MutationObserver(() => {
+    const character = document.querySelector('[data-welcome-character]');
+    if (character !== null && isShown(character)) {
+      window.__welcomeShownBeforeItsCharacter = wasShown;
+      observer.disconnect();
+      return;
+    }
+    const parts = document.querySelectorAll('.message-assistant, [data-machine-header], .machine-face');
+    if ([...parts].some(isShown)) wasShown = true;
+  });
+  observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
+})();
+"""
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_is_held_on_a_page_the_chat_list_has_not_reached(tmp_path: Path, page: Page) -> None:
+    """The chat list reaches a page over its socket, and can come after the transcript the page fetches. Here it
+    never comes: the page's socket opens on nothing. The first-run chat's page still plays its welcome, knowing from
+    its own document which chat it shows, and draws nothing of the welcome before the character appears."""
+    page.add_init_script(_RECORD_WHETHER_THE_WELCOME_SHOWS_BEFORE_ITS_CHARACTER_SCRIPT)
+    page.route_web_socket("**/api/ws", lambda _socket: None)
+    with running_workspace(tmp_path) as server:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        finish_provider_step(manager.chat_files_root)
+
+        page.goto(f"{server.chat_url}/{main_chat_id}")
+
+        expect(page.locator(".message-assistant")).to_have_count(len(_WELCOME_MESSAGE_STARTS), timeout=45000)
+        expect(page.locator("[data-welcome-character]")).to_have_css("visibility", "visible", timeout=15000)
+        assert page.evaluate("() => window.__welcomeShownBeforeItsCharacter") is False
 
 
 @pytest.mark.timeout(120, func_only=False)
