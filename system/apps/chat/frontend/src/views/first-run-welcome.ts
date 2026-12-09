@@ -3,9 +3,8 @@
  *
  * ``followFirstRunWelcome`` runs on every draw of the chat panel, before anything in the panel is drawn, so the
  * welcome is held in the draw that would first show the opening's suggestions, which wait behind it
- * (``isWelcomeComingIn``): they never show ahead of it. It plays once the user can see it: the transcript loaded,
- * the provider page off the chat by the opening's own measure (``isFirstRunProviderPageUp``), the panel on screen.
- * Reduced motion, or anybody speaking, ends it at once.
+ * (``isWelcomeComingIn``): they never show ahead of it. It plays once the user can see it; reduced motion, or
+ * anybody speaking, ends it at once.
  */
 
 import m from "mithril";
@@ -41,6 +40,8 @@ export function watchMotionPreference(): void {
   window.matchMedia(REDUCED_MOTION_QUERY).addEventListener("change", () => m.redraw());
 }
 
+/** Whether the user can see the welcome play. The provider page is off the chat by the opening's own measure, so
+ *  the welcome and the opening agree on when the chat is uncovered. */
 function isReadyToPlay(chatId: string, isOnScreen: boolean): boolean {
   return isOnScreen && isTranscriptLoaded(chatId) && areAccountsLoaded() && !isFirstRunProviderPageUp();
 }
