@@ -29,7 +29,8 @@ Built-in apps:
 - `onboarding_checklist/` - The Onboarding checklist: the four things worth
   trying in a new workspace on one small page, the done ones checked (read
   from the `onboarding_activity` library, `system/libs/onboarding_activity/`),
-  each showing where it is when clicked. In the launcher, with no desktop
+  each showing where it is when clicked, or for connecting data asking the
+  agent for help. In the launcher, with no desktop
   shortcut (`seeds_shortcuts = false`); the desktop's tour opens it as it ends,
   by the message type its manifest registers. Served on port 8070 by the
   `onboarding-checklist` package; it stores nothing.
