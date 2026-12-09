@@ -43,7 +43,9 @@ export function LastMessageMark(): m.Component<{ chatId: string; events: Transcr
       if (atMs === null) return null;
       return m(
         "div",
-        { class: `last-message-mark -mt-3.5 mb-5 ${AGENT_TEXT_EDGE_CLASS} font-mono text-[11px] text-faint` },
+        {
+          class: `last-message-mark -mt-3.5 mb-5 ${AGENT_TEXT_EDGE_CLASS} type-micro type-literal text-content-subtlest`,
+        },
         [
           "Last message ",
           m(Age, { atMs, format: longAge, tooltipLead: "Last message", class: "last-message-mark__age" }),
