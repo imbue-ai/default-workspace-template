@@ -102,6 +102,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -2322,9 +2323,9 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
 
 def _stage_source_desktop_state(
     target: SshTarget, source_state_dir: str, staging_dir: Path
-) -> list[str]:
+) -> None:
     """Copy the source's desktop-state files under ``staging_dir`` at their places relative to its shell's state
-    directory, and answer them; the files a pass reads, and the raw record of what it read them from."""
+    directory."""
     relative_paths = [
         line.strip()
         for line in run_remote(
@@ -2342,7 +2343,31 @@ def _stage_source_desktop_state(
         destination = staging_dir / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(text, encoding="utf-8")
-    return relative_paths
+
+
+def _staged_source_desktops(args: argparse.Namespace) -> tuple[Path, list[str]]:
+    """The checkpoint directory holding the source's desktop-state files, and the files it holds.
+
+    A first pass, or ``--refresh``, stages them afresh into a directory of its own and only then puts it in place of
+    the old one, so a later pass never reads a staging that was cut short or files the source no longer has."""
+    staging_dir = _checkpoint_path(args, "source-desktops")
+    if getattr(args, "refresh", False) or not staging_dir.is_dir():
+        incoming = staging_dir.with_name(f"{staging_dir.name}.incoming")
+        if incoming.exists():
+            shutil.rmtree(incoming)
+        incoming.mkdir()
+        _stage_source_desktop_state(
+            _ssh_target(args), f"{args.repo_root}/data/{SHELL_STATE_DIR}", incoming
+        )
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir)
+        incoming.rename(staging_dir)
+    staged = sorted(
+        str(path.relative_to(staging_dir))
+        for path in staging_dir.rglob("*")
+        if path.is_file()
+    )
+    return staging_dir, staged
 
 
 def _created_agent_id_by_source_id(ledger_path: Path) -> dict[str, str]:
@@ -2381,17 +2406,7 @@ def _cmd_restore_desktops(args: argparse.Namespace) -> int:
     if _cached(args, "desktops-restored.json"):
         return 0
 
-    staging_dir = _checkpoint_path(args, "source-desktops")
-    if getattr(args, "refresh", False) or not staging_dir.is_dir():
-        staged = _stage_source_desktop_state(
-            _ssh_target(args), f"{args.repo_root}/data/{SHELL_STATE_DIR}", staging_dir
-        )
-    else:
-        staged = sorted(
-            str(path.relative_to(staging_dir))
-            for path in staging_dir.rglob("*")
-            if path.is_file()
-        )
+    staging_dir, staged = _staged_source_desktops(args)
     source = read_source_desktop_state(staging_dir)
     if not source.desktops:
         print(
