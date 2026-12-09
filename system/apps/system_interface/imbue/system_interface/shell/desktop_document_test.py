@@ -12,6 +12,8 @@ from app_manifest.manifest import LocationScope
 from app_manifest.manifest import Pin
 from app_manifest.manifest import PinStyle
 from app_manifest.manifest import ShortcutMode
+from app_manifest.manifest import WindowOpensAt
+from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
 from app_manifest.primitives import LaunchPathValue
@@ -60,6 +62,7 @@ from imbue.system_interface.shell.desktop_document import grid_dimensions
 from imbue.system_interface.shell.desktop_document import most_recently_focused_window_of_app
 from imbue.system_interface.shell.desktop_document import nearest_free_cell
 from imbue.system_interface.shell.desktop_document import next_shortcut_cell
+from imbue.system_interface.shell.desktop_document import open_frame
 from imbue.system_interface.shell.desktop_document import paired_frames
 from imbue.system_interface.shell.desktop_document import path_carries_marker
 from imbue.system_interface.shell.desktop_document import pinned_apps
@@ -71,6 +74,7 @@ from imbue.system_interface.shell.desktop_document import shortcut_targets_on
 from imbue.system_interface.shell.desktop_document import snap_zone_for_release
 from imbue.system_interface.shell.desktop_document import unsnap_frame
 from imbue.system_interface.shell.desktop_document import viewport_rect
+from imbue.system_interface.shell.desktop_document import with_declared_windows_placed
 from imbue.system_interface.shell.desktop_document import with_default_shortcuts_offered
 from imbue.system_interface.shell.desktop_document import with_pinned_windows_ensured
 from imbue.system_interface.shell.desktop_document import with_pinned_windows_placed
@@ -465,6 +469,55 @@ def test_the_pinned_frame_stands_unchanged_where_it_fits_and_while_the_backdrop_
     assert pinned_window_frame(None) == PINNED_WINDOW_FRAME
 
 
+# A small panel's open frame: 260 by 220 pixels in the backdrop's bottom-left corner.
+_CORNER_PANEL = WindowSettings(opens_at=WindowOpensAt.BOTTOM_LEFT, open_width=260, open_height=220)
+_LAPTOP_BACKDROP = BackdropSize(width=1280, height=672)
+
+
+@pytest.mark.parametrize("case", _VECTORS["open_frame"], ids=lambda case: case["name"])
+def test_open_frame_vectors(case: dict[str, Any]) -> None:
+    backdrop = None if case["backdrop"] is None else BackdropSize.model_validate(case["backdrop"])
+    frame = open_frame(WindowSettings.model_validate(case["window"]), backdrop, case["placed_count"])
+    _assert_frames_close(frame, _frame(case["expected"]))
+
+
+def test_a_window_whose_app_declares_its_open_frame_reads_there_until_the_client_places_it() -> None:
+    corner = window_record(WindowId("win-00000000000000ab"), "checklist", "/")
+    ordinary = window_record(WindowId("win-00000000000000cd"), "docs", "/a")
+    unregistered = window_record(WindowId("win-00000000000000ef"), "gone", "/")
+    desktop = desktop_with_windows(ordinary, corner, unregistered)
+    settings_by_app = {AppName("checklist"): _CORNER_PANEL, AppName("docs"): WindowSettings()}
+    layout = DesktopLayout(version=1, updated_at=None, placements=(placement_record(ordinary.id),))
+
+    placed = with_declared_windows_placed(layout, desktop, _LAPTOP_BACKDROP, settings_by_app)
+
+    assert [placement.window_id for placement in placed.placements] == [corner.id, ordinary.id]
+    assert placed.placements[0] == WindowPlacement(
+        window_id=corner.id,
+        frame=open_frame(_CORNER_PANEL, _LAPTOP_BACKDROP, 1),
+        state=WindowState.NORMAL,
+        is_minimized=True,
+    )
+    # Placed once (by hand, or by this rule then saved), the stored placement stands.
+    assert with_declared_windows_placed(placed, desktop, _LAPTOP_BACKDROP, settings_by_app) is placed
+    # Without the backdrop's size there is no frame in pixels to place it at, so it reads as the cascade.
+    assert with_declared_windows_placed(layout, desktop, None, settings_by_app) is layout
+
+
+def test_an_open_puts_the_window_where_its_app_declares_however_the_layout_read_it() -> None:
+    layout = _layout(placement_record(_WIN_1), placement_record(_WIN_2))
+    opened = with_window_placed_on_open(layout, _WIN_3, False, _CORNER_PANEL, _LAPTOP_BACKDROP)
+    assert opened.placements[-1].window_id == _WIN_3
+    assert opened.placements[-1].frame == open_frame(_CORNER_PANEL, _LAPTOP_BACKDROP, 2)
+    assert opened.placements[-1].is_minimized is False
+    # The placement the read gave the new window does not count as one placed before it.
+    cascaded = WindowSettings(open_width=260)
+    read_with_it = _layout(placement_record(_WIN_3, is_minimized=True), placement_record(_WIN_1))
+    reopened = with_window_placed_on_open(read_with_it, _WIN_3, False, cascaded, _LAPTOP_BACKDROP)
+    assert [placement.window_id for placement in reopened.placements] == [_WIN_1, _WIN_3]
+    assert reopened.placements[-1].frame == open_frame(cascaded, _LAPTOP_BACKDROP, 1)
+
+
 def test_the_pinned_apps_are_the_non_internal_rows_that_carry_a_pin(tmp_path: Path) -> None:
     rows = read_registry(
         write_registry(
@@ -829,7 +882,7 @@ def test_windows_without_a_placement_read_as_minimized_at_the_bottom_and_stale_p
 
 def test_the_verbs_edit_one_placement_and_the_stack() -> None:
     layout = _layout(placement_record(_WIN_1), placement_record(_WIN_2))
-    opened = with_window_placed_on_open(layout, _WIN_3, False)
+    opened = with_window_placed_on_open(layout, _WIN_3, False, WindowSettings(), None)
     assert [placement.window_id for placement in opened.placements] == [_WIN_1, _WIN_2, _WIN_3]
     assert opened.placements[-1].frame == cascade_frame(2) and opened.placements[-1].is_minimized is False
     raised = with_window_raised(opened, _WIN_1)

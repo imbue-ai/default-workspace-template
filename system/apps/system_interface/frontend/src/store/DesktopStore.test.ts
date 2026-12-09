@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cascadeFrame } from "../geometry/frames";
+import { cascadeFrame, openFrame } from "../geometry/frames";
 import { placementOf } from "../geometry/stack";
 import { getPresentUsers, resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
 import { BUBBLE_LIFETIME_MS } from "../model/Bubbles";
@@ -2186,9 +2186,101 @@ describe("a page the shell asks for by a message's type, and places", () => {
   });
 });
 
+describe("a window whose app declares where its windows first show", () => {
+  /** A small panel's window settings: 260 by 220 pixels in the backdrop's bottom-left corner. */
+  const CORNER_PANEL: WindowSettings = {
+    ...STANDARD_WINDOW_SETTINGS,
+    opens_at: "bottom_left",
+    open_width: 260,
+    open_height: 220,
+  };
+  /** The backdrop every store here is measured at (``makeStore``). */
+  const BACKDROP = { width: 1000, height: 800 };
+
+  beforeEach(() => {
+    api.apps = [appRecord("docs"), appRecord("notes"), appRecord("checklist", { window: CORNER_PANEL })];
+  });
+
+  /** Another client opened the checklist on the home desktop: the desktop gains the window, and this client's layout
+   *  file does not move. */
+  function deliverChecklistOpenedElsewhere(): void {
+    const [home, ...rest] = api.desktops;
+    api.desktops = [{ ...home, windows: [...home.windows, windowRecord("win-3", "checklist", "/")] }, ...rest];
+    socket.deliver().onDesktopsUpdated(api.desktops);
+  }
+
+  it("opens there at once, where the shell places it", async () => {
+    const store = await startedStore();
+    const windowId = await store.openWindowAt("checklist", "/", "new");
+    const atOnce = last(activePlacements(store.getState()));
+    await settle();
+
+    const expected = { window_id: windowId, frame: openFrame(CORNER_PANEL, BACKDROP, 1), is_minimized: false };
+    expect(atOnce).toMatchObject(expected);
+    expect(last(activePlacements(store.getState()))).toMatchObject(expected);
+    expect(last(api.layoutOf("home", CLIENT).placements)).toMatchObject(expected);
+  });
+
+  it("reads there while this client has never placed it, restores there, and is saved there", async () => {
+    const store = await startedStore();
+    deliverChecklistOpenedElsewhere();
+
+    const corner = openFrame(CORNER_PANEL, BACKDROP, 1);
+    expect(placementOf(store.getState().layout, "win-3")).toEqual({
+      window_id: "win-3",
+      frame: corner,
+      state: "NORMAL",
+      is_minimized: true,
+      is_detached: false,
+    });
+    expect(isLayoutDirty(store.getState())).toBe(false);
+
+    store.restoreWindow("win-3");
+    await store.flushPendingSave();
+    expect(last(api.layoutOf("home", CLIENT).placements)).toMatchObject({
+      window_id: "win-3",
+      frame: corner,
+      is_minimized: false,
+    });
+  });
+
+  it("waits for the backdrop to be measured, since a size in pixels means nothing without it", async () => {
+    const store = new DesktopStore({
+      clientId: CLIENT,
+      api,
+      socket,
+      metrics: METRICS,
+      modes: MODES,
+      redraw: () => undefined,
+      reloadInterface: () => undefined,
+    });
+    stores.push(store);
+    await store.start(NO_LINK);
+    deliverChecklistOpenedElsewhere();
+    expect(store.getState().layout.placements.map((placement) => placement.window_id)).toEqual(["win-1"]);
+
+    store.setBackdropSize({ width: 1200, height: 700 });
+    expect(placementOf(store.getState().layout, "win-3").frame).toEqual(
+      openFrame(CORNER_PANEL, { width: 1200, height: 700 }, 1),
+    );
+  });
+
+  it("is left to the phone, which places nothing", async () => {
+    const store = await startedStore();
+    store.setThemeMetrics(METRICS, { isPhone: true, isTouch: true });
+    deliverChecklistOpenedElsewhere();
+    expect(store.getState().layout.placements.map((placement) => placement.window_id)).toEqual(["win-1"]);
+  });
+});
+
 describe("a window whose app fits it to its page's height", () => {
   /** A small panel's window settings: the compact title bar, never maximized, as tall as its page. */
-  const COMPACT_FITTED_WINDOW: WindowSettings = { title_bar: "compact", can_maximize: false, fits_content_height: true };
+  const COMPACT_FITTED_WINDOW: WindowSettings = {
+    ...STANDARD_WINDOW_SETTINGS,
+    title_bar: "compact",
+    can_maximize: false,
+    fits_content_height: true,
+  };
   /** The backdrop every store here is measured at (``makeStore``). */
   const BACKDROP = { width: 1000, height: 800 };
   /** The setting on its own: the standard title bar, and maximizable. */

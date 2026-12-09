@@ -159,6 +159,14 @@ class TitleBarStyle(LowerCaseStrEnum):
     COMPACT = auto()
 
 
+class WindowOpensAt(LowerCaseStrEnum):
+    """Where the shell puts a window of the app that a client has not placed yet: one step along the cascade from
+    the last window it opened, or in the backdrop's bottom-left corner, a small inset from its edges."""
+
+    CASCADE = auto()
+    BOTTOM_LEFT = auto()
+
+
 class WindowSettings(FrozenModel):
     """The manifest's ``[window]`` table: how the shell draws the app's windows and what a person may do with them.
     Each key stands on its own, and the defaults are the standard window's."""
@@ -177,6 +185,25 @@ class WindowSettings(FrozenModel):
         default=False,
         description="Whether the app's pages set the height of their windows: a page that says how tall its content "
         "is (shell:content-height) has its window take that height, the window's bottom edge kept where it is",
+    )
+    opens_at: WindowOpensAt = Field(
+        default=WindowOpensAt.CASCADE,
+        description="Where a window of the app first shows for a client that has not placed it: along the "
+        "cascade, or in the backdrop's bottom-left corner",
+    )
+    open_width: int | None = Field(
+        default=None,
+        ge=1,
+        strict=True,
+        description="The width in CSS pixels a window of the app first shows at, at most the backdrop's; absent, "
+        "the cascade's",
+    )
+    open_height: int | None = Field(
+        default=None,
+        ge=1,
+        strict=True,
+        description="The height in CSS pixels a window of the app first shows at, at most the backdrop's; absent, "
+        "the cascade's",
     )
 
 

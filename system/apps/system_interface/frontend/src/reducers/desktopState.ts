@@ -27,9 +27,11 @@ import type {
 } from "../model/records";
 import { EMPTY_LAYOUT, SHOWN_HOME, STANDARD_WINDOW_SETTINGS } from "../model/records";
 import type { UpdateNotice } from "../model/UpdateNotice";
+import type { PixelSize } from "../geometry/frames";
 import {
   effectivePlacements,
   focusedWindowId,
+  withDeclaredWindowsPlaced,
   withWindowDetached,
   withWindowFrame,
   withWindowFrameInPlace,
@@ -168,6 +170,8 @@ export type DesktopEvent =
       readonly isNew: boolean;
       /** The shell placed a new window out of sight for this client. */
       readonly isMinimized: boolean;
+      /** The backdrop a new window's open frame is worked out for; null while it is not measured. */
+      readonly backdrop: PixelSize | null;
     }
   | { readonly type: "window_closed_here"; readonly desktopId: string; readonly windowId: string }
   | { readonly type: "window_location_reported"; readonly desktopId: string; readonly window: WindowRecord }
@@ -226,6 +230,7 @@ function withWindowOpenedHere(
   window: WindowRecord,
   isNew: boolean,
   isMinimized: boolean,
+  backdrop: PixelSize | null,
 ): DesktopState {
   const desktops = state.desktops.map((desktop) => {
     if (desktop.id !== desktopId || desktop.windows.some((candidate) => candidate.id === window.id)) return desktop;
@@ -237,13 +242,29 @@ function withWindowOpenedHere(
   // it is not counted as a gesture to save. When the broadcast's refetch landed before the answer,
   // the layout already holds the stored placement, which is kept rather than cascaded again.
   const isPlaced = state.layout.placements.some((placement) => placement.window_id === window.id);
+  const settings = appByName(state, window.app)?.window ?? STANDARD_WINDOW_SETTINGS;
+  const placedOnOpen = (): Layout => withWindowPlacedOnOpen(state.layout, window.id, settings, backdrop);
   if (isMinimized) {
     if (!isNew || isPlaced) return withWindow;
-    return { ...withWindow, layout: withWindowMinimized(withWindowPlacedOnOpen(state.layout, window.id), window.id) };
+    return { ...withWindow, layout: withWindowMinimized(placedOnOpen(), window.id) };
   }
-  const layout =
-    isNew && !isPlaced ? withWindowPlacedOnOpen(state.layout, window.id) : withWindowRaised(state.layout, window.id);
+  const layout = isNew && !isPlaced ? placedOnOpen() : withWindowRaised(state.layout, window.id);
   return { ...withWindow, layout };
+}
+
+/** The state with each window of the active desktop this client has never placed whose app declares where or at
+ *  what size its windows first show placed there for ``backdrop``, as the shell's read of the layout gives it. Not
+ *  a gesture: the layout's version stands, so nothing is saved for it alone. */
+export function withDeclaredWindowsPlacedIn(state: DesktopState, backdrop: PixelSize): DesktopState {
+  const desktop = activeDesktop(state);
+  if (desktop === null || !state.isLayoutLoaded) return state;
+  const layout = withDeclaredWindowsPlaced(
+    state.layout,
+    desktop,
+    backdrop,
+    (app) => appByName(state, app)?.window ?? null,
+  );
+  return layout === state.layout ? state : { ...state, layout };
 }
 
 /** ``entry`` moved to the end of ``history`` (an entry is recorded once), keeping the newest ``SHOWN_HISTORY_LIMIT``. */
@@ -347,7 +368,14 @@ export function reduceDesktopState(state: DesktopState, event: DesktopEvent): De
     case "window_reattached":
       return withLayoutEdited(state, withWindowReattached(state.layout, event.windowId, event.frame));
     case "window_opened_here":
-      return withWindowOpenedHere(state, event.desktopId, event.window, event.isNew, event.isMinimized);
+      return withWindowOpenedHere(
+        state,
+        event.desktopId,
+        event.window,
+        event.isNew,
+        event.isMinimized,
+        event.backdrop,
+      );
     case "window_closed_here":
       return withWindowClosedHere(state, event.desktopId, event.windowId);
     case "window_location_reported":

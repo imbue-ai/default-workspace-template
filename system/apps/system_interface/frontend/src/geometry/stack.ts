@@ -7,9 +7,10 @@
  * which is how the store tells a gesture from a no-op. Nothing here reads the DOM.
  */
 
-import type { Desktop, Frame, Layout, Placement, WindowRecord, WindowState } from "../model/records";
+import type { Desktop, Frame, Layout, Placement, WindowRecord, WindowSettings, WindowState } from "../model/records";
 import { isSamePlacement } from "../model/records";
-import { cascadeFrame, clampFrameIntoUnitSquare } from "./frames";
+import type { PixelSize } from "./frames";
+import { cascadeFrame, clampFrameIntoUnitSquare, isOpenFrameDeclared, openFrame } from "./frames";
 
 /** What a window with no placement reads as: the cascade frame at the bottom of the stack, minimized. */
 export function defaultPlacement(windowId: string, storedCount: number): Placement {
@@ -22,15 +23,35 @@ export function defaultPlacement(windowId: string, storedCount: number): Placeme
   };
 }
 
-/** The placement an open writes for the requesting client: the cascade frame, normal, shown. */
-export function openedPlacement(windowId: string, storedCount: number): Placement {
-  return {
-    window_id: windowId,
-    frame: cascadeFrame(storedCount),
-    state: "NORMAL",
-    is_minimized: false,
-    is_detached: false,
-  };
+/** The placement an open writes for the requesting client: at ``frame``, normal, shown. */
+export function openedPlacement(windowId: string, frame: Frame): Placement {
+  return { window_id: windowId, frame, state: "NORMAL", is_minimized: false, is_detached: false };
+}
+
+/** The layout with a placement for each window the client has never placed whose app declares where or at what
+ *  size its windows first show: at its ``openFrame`` for ``backdrop``, normal, minimized, at the bottom of the stack
+ *  in opening order. What the shell's read of a client's layout gives, so the first restore of such a window lands
+ *  where its app says rather than at the cascade; the same object when there is none. */
+export function withDeclaredWindowsPlaced(
+  layout: Layout,
+  desktop: Desktop,
+  backdrop: PixelSize,
+  settingsOf: (app: string) => WindowSettings | null,
+): Layout {
+  const placed = new Set(layout.placements.map((placement) => placement.window_id));
+  const missing: Placement[] = [];
+  for (const window of desktop.windows) {
+    const settings = settingsOf(window.app);
+    if (placed.has(window.id) || settings === null || !isOpenFrameDeclared(settings)) continue;
+    missing.push({
+      window_id: window.id,
+      frame: openFrame(settings, backdrop, layout.placements.length),
+      state: "NORMAL",
+      is_minimized: true,
+      is_detached: false,
+    });
+  }
+  return missing.length === 0 ? layout : { ...layout, placements: [...missing, ...layout.placements] };
 }
 
 /** The layout without every placement naming a window the desktop no longer holds. */
@@ -103,9 +124,16 @@ function withPlacementInPlace(layout: Layout, placement: Placement): Layout {
   };
 }
 
-/** The layout with a just-opened window on top of the stack, at the cascade frame, shown. */
-export function withWindowPlacedOnOpen(layout: Layout, windowId: string): Layout {
-  return withPlacementOnTop(layout, openedPlacement(windowId, layout.placements.length));
+/** The layout with a just-opened window on top of the stack, at its ``openFrame`` for the windows placed before it
+ *  (a placement the layout read with for it does not count), shown. */
+export function withWindowPlacedOnOpen(
+  layout: Layout,
+  windowId: string,
+  settings: WindowSettings,
+  backdrop: PixelSize | null,
+): Layout {
+  const placedBefore = layout.placements.filter((placement) => placement.window_id !== windowId).length;
+  return withPlacementOnTop(layout, openedPlacement(windowId, openFrame(settings, backdrop, placedBefore)));
 }
 
 // Every verb that shows a window on the desktop brings a pulled-out one back: the desktop is where

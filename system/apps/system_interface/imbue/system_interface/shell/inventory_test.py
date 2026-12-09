@@ -86,7 +86,14 @@ def test_the_registry_read_lists_every_app_with_its_launch_paths(
     }
     assert serialized[1]["pin"] is None
     assert [app["window"] for app in serialized] == [
-        {"title_bar": "standard", "can_maximize": True, "fits_content_height": False}
+        {
+            "title_bar": "standard",
+            "can_maximize": True,
+            "fits_content_height": False,
+            "opens_at": "cascade",
+            "open_width": None,
+            "open_height": None,
+        }
     ] * 2
     # Neither app declares [theming], so each offers to be made themeable.
     assert [app["theming"] for app in serialized] == ["unthemed", "unthemed"]

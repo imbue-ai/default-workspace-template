@@ -9,6 +9,7 @@ applies is written once here and once in TypeScript against the same constants a
 """
 
 import math
+from collections.abc import Mapping
 from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
 from datetime import datetime
@@ -20,6 +21,8 @@ from urllib.parse import urlsplit
 from app_manifest.manifest import DefaultShortcut
 from app_manifest.manifest import LocationScope
 from app_manifest.manifest import ShortcutMode
+from app_manifest.manifest import WindowOpensAt
+from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
 from app_manifest.registry import RegistryLaunchPath
@@ -70,6 +73,9 @@ CASCADE_CYCLE: Final[int] = 6
 PINNED_WINDOW_FRAME: Final[Frame] = Frame(x=0.05, y=0.05, width=0.9, height=0.9)
 PINNED_WINDOW_MAX_WIDTH_PIXELS: Final[float] = 1400.0
 PINNED_WINDOW_MAX_HEIGHT_PIXELS: Final[float] = 1000.0
+
+# How far in from the backdrop's edges a window whose app declares a corner to open in (``opens_at``) first shows.
+OPEN_CORNER_INSET_PIXELS: Final[float] = 16.0
 
 # The snap frames (fixed).
 SNAPPED_LEFT_FRAME: Final[Frame] = Frame(x=0.0, y=0.0, width=0.5, height=1.0)
@@ -880,11 +886,82 @@ def with_pinned_windows_placed(
 
 
 @pure
-def opened_placement(window_id: WindowId, stored_count: int, is_minimized: bool) -> WindowPlacement:
-    """The placement an open writes for the requesting client: the cascade frame, normal, shown unless the open
-    asked for it minimized (an agent surfacing something without pulling it over the user's work)."""
+def is_open_frame_declared(settings: WindowSettings) -> bool:
+    """Whether an app says where or at what size its windows first show, rather than leaving both to the cascade."""
+    return (
+        settings.opens_at is not WindowOpensAt.CASCADE
+        or settings.open_width is not None
+        or settings.open_height is not None
+    )
+
+
+@pure
+def open_frame(settings: WindowSettings, backdrop: BackdropSize | None, placed_count: int) -> Frame:
+    """Where a window of an app with ``settings`` first shows on a client's backdrop, ``placed_count`` windows
+    already placed there: the cascade frame, at the width and height the app declares in pixels (each at most the
+    backdrop's), and in the corner it declares, ``OPEN_CORNER_INSET_PIXELS`` in from the backdrop's edges. The cascade
+    frame itself while the backdrop's size is unknown, since a size in pixels means nothing without it."""
+    cascade = cascade_frame(placed_count)
+    if backdrop is None or not is_open_frame_declared(settings):
+        return cascade
+    width = cascade.width if settings.open_width is None else min(settings.open_width / backdrop.width, 1.0)
+    height = cascade.height if settings.open_height is None else min(settings.open_height / backdrop.height, 1.0)
+    match settings.opens_at:
+        case WindowOpensAt.CASCADE:
+            return clamp_frame_into_unit_square(cascade.x, cascade.y, width, height)
+        case WindowOpensAt.BOTTOM_LEFT:
+            return clamp_frame_into_unit_square(
+                OPEN_CORNER_INSET_PIXELS / backdrop.width,
+                1.0 - height - OPEN_CORNER_INSET_PIXELS / backdrop.height,
+                width,
+                height,
+            )
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
+@pure
+def with_declared_windows_placed(
+    layout: DesktopLayout,
+    desktop: Desktop,
+    backdrop: BackdropSize | None,
+    settings_by_app: Mapping[AppName, WindowSettings],
+) -> DesktopLayout:
+    """The layout with a placement for each window the client has never placed whose app declares where or at what
+    size its windows first show: at its ``open_frame`` for the client's backdrop, normal, minimized, at the bottom of
+    the stack in opening order. What a client's layout reads as, so the first restore of such a window lands where
+    its app says rather than at the cascade; the same object when there is none, and while the backdrop's size is
+    unknown."""
+    if backdrop is None:
+        return layout
+    placed = {placement.window_id for placement in layout.placements}
+    missing: list[WindowPlacement] = []
+    for window in desktop.windows:
+        settings = settings_by_app.get(window.app)
+        if window.id in placed or settings is None or not is_open_frame_declared(settings):
+            continue
+        frame = open_frame(settings, backdrop, len(layout.placements))
+        missing.append(WindowPlacement(window_id=window.id, frame=frame, state=WindowState.NORMAL, is_minimized=True))
+    if not missing:
+        return layout
+    return layout.model_copy_update(to_update(layout.field_ref().placements, (*missing, *layout.placements)))
+
+
+@pure
+def opened_placement(
+    window_id: WindowId,
+    stored_count: int,
+    is_minimized: bool,
+    settings: WindowSettings,
+    backdrop: BackdropSize | None,
+) -> WindowPlacement:
+    """The placement an open writes for the requesting client: at the window's ``open_frame``, normal, shown unless
+    the open asked for it minimized (an agent surfacing something without pulling it over the user's work)."""
     return WindowPlacement(
-        window_id=window_id, frame=cascade_frame(stored_count), state=WindowState.NORMAL, is_minimized=is_minimized
+        window_id=window_id,
+        frame=open_frame(settings, backdrop, stored_count),
+        state=WindowState.NORMAL,
+        is_minimized=is_minimized,
     )
 
 
@@ -1021,9 +1098,17 @@ def _with_placement_in_place(layout: DesktopLayout, placement: WindowPlacement) 
 
 
 @pure
-def with_window_placed_on_open(layout: DesktopLayout, window_id: WindowId, is_minimized: bool) -> DesktopLayout:
-    """The layout with a just-opened window on top of the stack, at the cascade frame, shown or minimized."""
-    return _with_placement_on_top(layout, opened_placement(window_id, len(layout.placements), is_minimized))
+def with_window_placed_on_open(
+    layout: DesktopLayout,
+    window_id: WindowId,
+    is_minimized: bool,
+    settings: WindowSettings,
+    backdrop: BackdropSize | None,
+) -> DesktopLayout:
+    """The layout with a just-opened window on top of the stack, at its ``open_frame`` for the windows placed before
+    it (a placement the layout read with for it does not count), shown or minimized."""
+    placed_before = sum(1 for placement in layout.placements if placement.window_id != window_id)
+    return _with_placement_on_top(layout, opened_placement(window_id, placed_before, is_minimized, settings, backdrop))
 
 
 # Every verb that shows a window on the desktop brings a pulled-out one back: the desktop is where it is
