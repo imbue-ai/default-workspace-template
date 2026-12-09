@@ -76,7 +76,7 @@ def test_seq_counts_per_lane(tmp_path: Path) -> None:
     assert _add(tmp_path, "anthropic", "Anthropic").seq == 1
     assert _add(tmp_path, "anthropic", "Anthropic").seq == 2
     # A different lane numbers independently.
-    assert _add(tmp_path, "google", "Google").seq == 1
+    assert _add(tmp_path, "google", "Gemini").seq == 1
 
 
 def test_seq_is_never_reused_after_a_delete(tmp_path: Path) -> None:
@@ -91,7 +91,7 @@ def test_seq_is_never_reused_after_a_delete(tmp_path: Path) -> None:
 
 def test_committing_sets_the_mru(tmp_path: Path) -> None:
     _add(tmp_path, "anthropic", "Anthropic")
-    second = _add(tmp_path, "google", "Google")
+    second = _add(tmp_path, "google", "Gemini")
     assert read_index(tmp_path).mru == second.id
 
 
@@ -109,7 +109,7 @@ def test_delete_removes_the_row_the_folder_and_a_stale_mru(tmp_path: Path) -> No
 
 def test_delete_leaves_an_unrelated_mru_alone(tmp_path: Path) -> None:
     keeper = _add(tmp_path, "anthropic", "Anthropic")
-    doomed = _add(tmp_path, "google", "Google")
+    doomed = _add(tmp_path, "google", "Gemini")
     set_mru(keeper.id, tmp_path)
 
     delete_account(doomed.id, tmp_path)
@@ -126,7 +126,7 @@ def test_resolve_answers_an_explicit_id_only(tmp_path: Path) -> None:
     this one -- it needs to know which lanes the build has, and two functions answering it
     differently would land two launches on different providers."""
     first = _add(tmp_path, "anthropic", "Anthropic")
-    second = _add(tmp_path, "google", "Google")
+    second = _add(tmp_path, "google", "Gemini")
 
     assert resolve_account(first.id, tmp_path) == first
     assert resolve_account(second.id, tmp_path) == second
@@ -426,7 +426,7 @@ def test_pinning_a_default_survives_later_launches_and_sign_ins(tmp_path: Path) 
     """The pin is the user's; the mru moves under it without touching it."""
     pinned = _add(tmp_path, "anthropic", "Anthropic")
     set_default_account(pinned.id, True, tmp_path)
-    later = _add(tmp_path, "google", "Google")
+    later = _add(tmp_path, "google", "Gemini")
     set_mru(later.id, tmp_path)
 
     index = read_index(tmp_path)
@@ -455,7 +455,7 @@ def test_a_first_run_sign_in_leaves_a_pin_the_user_moved(tmp_path: Path) -> None
     chosen = _add_as_first_run_sign_in(tmp_path, "openai", "OpenAI")
     set_default_account(chosen.id, True, tmp_path)
 
-    _add_as_first_run_sign_in(tmp_path, "google", "Google")
+    _add_as_first_run_sign_in(tmp_path, "google", "Gemini")
 
     assert read_index(tmp_path).default_account == chosen.id
 
@@ -491,7 +491,7 @@ def test_a_sign_in_outside_the_first_run_pins_nothing(tmp_path: Path) -> None:
 
 def test_unpinning_clears_the_default_only_when_it_is_the_pinned_one(tmp_path: Path) -> None:
     pinned = _add(tmp_path, "anthropic", "Anthropic")
-    other = _add(tmp_path, "google", "Google")
+    other = _add(tmp_path, "google", "Gemini")
     set_default_account(pinned.id, True, tmp_path)
 
     set_default_account(other.id, False, tmp_path)
@@ -508,7 +508,7 @@ def test_pinning_an_unknown_account_raises(tmp_path: Path) -> None:
 
 def test_delete_clears_a_default_pointing_at_the_deleted_account(tmp_path: Path) -> None:
     keeper = _add(tmp_path, "anthropic", "Anthropic")
-    doomed = _add(tmp_path, "google", "Google")
+    doomed = _add(tmp_path, "google", "Gemini")
     set_default_account(doomed.id, True, tmp_path)
 
     delete_account(doomed.id, tmp_path)
@@ -591,7 +591,7 @@ def test_the_create_defaults_follow_the_pin_then_the_mru_then_the_oldest(tmp_pat
 
 def test_a_pinned_account_on_a_lane_this_build_lacks_is_skipped_for_the_defaults(tmp_path: Path) -> None:
     stale = _add(tmp_path, "a-lane-from-the-future", "Mystery")
-    usable = _add(tmp_path, "google", "Google")
+    usable = _add(tmp_path, "google", "Gemini")
     set_default_account(stale.id, True, tmp_path)
 
     assert _written_type() == "antigravity"

@@ -110,6 +110,7 @@ const mocks = vi.hoisted(() => {
     // Whether this page has read the account list; until it has, no account reads as missing.
     accountsLoaded: true,
     isFirstRunProviderStepPending: false,
+    isFirstRunProviderPageUp: false,
     listeners,
     agent,
     // Whether the page offers dictation, and the dictation the composer made: a stand-in whose state the test
@@ -317,6 +318,7 @@ vi.mock("../models/Providers", () => ({
   accountForFirstSend: () => mocks.selectedAccount,
   areAccountsLoaded: () => mocks.accountsLoaded,
   isFirstRunProviderStepPending: () => mocks.isFirstRunProviderStepPending,
+  isFirstRunProviderPageUp: () => mocks.isFirstRunProviderPageUp,
   isAccountSignedOut: (accountId: string | null | undefined) =>
     !!accountId && mocks.signedOutAccountIds.has(accountId),
   loadAccounts: () => mocks.loadAccounts(),
@@ -365,7 +367,7 @@ import { handoffStateFixture } from "../models/chatSnapshotFixture";
 import { toggleComposerFragment } from "../models/ComposerDraft";
 import { DICTATION_NOTE, hasDictatedSpeech, withDictationNote } from "../models/dictationNote";
 import { setMentionsForTesting } from "../models/Mentions";
-import { holdOpening, openingReachedIndex, resetFirstRunOpeningForTests } from "../models/FirstRunOpening";
+import { openingReachedIndex, resetOpeningKeysForTests } from "../models/OpeningKeys";
 import { getOutgoingMessages } from "../models/OutgoingMessages";
 import { setSwitchSending } from "../models/PendingLane";
 import {
@@ -756,7 +758,7 @@ describe("MessageInput on the first-run chat's opening", () => {
     mocks.openingSet = LABELS.map((label) => ({ label }));
     mocks.hasUserMessage = false;
     mocks.accountsLoaded = true;
-    resetFirstRunOpeningForTests();
+    resetOpeningKeysForTests();
     localStorage.clear();
   });
 
@@ -771,6 +773,10 @@ describe("MessageInput on the first-run chat's opening", () => {
 
   function placeholder(): unknown {
     return findByTag(render(MessageInput()), "textarea")?.attrs?.placeholder;
+  }
+
+  function accessibleName(): unknown {
+    return findByTag(render(MessageInput()), "textarea")?.attrs?.["aria-label"];
   }
 
   /** Press ``key`` in the composer; whether the composer was told to do nothing more with it. */
@@ -795,15 +801,11 @@ describe("MessageInput on the first-run chat's opening", () => {
 
   it("says the user can answer something else while the opening is offered, and its usual words otherwise", () => {
     expect(placeholder()).toBe("Or something else...");
+    expect(accessibleName()).toBe("Message");
 
-    const release = holdOpening(CHAT);
+    mocks.isFirstRunProviderPageUp = true;
     expect(placeholder()).toBe("Type a message...");
-    release();
-    expect(placeholder()).toBe("Or something else...");
-
-    mocks.isFirstRunProviderStepPending = true;
-    expect(placeholder()).toBe("Type a message...");
-    mocks.isFirstRunProviderStepPending = false;
+    mocks.isFirstRunProviderPageUp = false;
 
     mocks.accountsLoaded = false;
     expect(placeholder()).toBe("Type a message...");
@@ -815,37 +817,25 @@ describe("MessageInput on the first-run chat's opening", () => {
 
     mocks.isFirstRun = false;
     expect(placeholder()).toBe("Type a message...");
+    expect(accessibleName()).toBe("Message");
   });
 
-  it("walks the suggestions up from an empty draft and sends the one Enter picks", async () => {
+  it("sends the suggestion its keys pick, and leaves the keys to a draft with text in it", async () => {
     const component = MessageInput();
 
     expect(press(component, "ArrowUp")).toBe(true);
-    expect(openingReachedIndex(CHAT, LABELS.length)).toBe(2);
-    expect(press(component, "ArrowUp")).toBe(true);
-    expect(press(component, "ArrowDown")).toBe(true);
-    expect(press(component, "ArrowUp")).toBe(true);
-    expect(openingReachedIndex(CHAT, LABELS.length)).toBe(1);
-
     expect(press(component, "Enter")).toBe(true);
     render(component);
     await flushAsync();
-
     expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
-    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "Get ideas for what to make", expect.stringMatching(/^m-/));
-    expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
-  });
+    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "See what Studio can do", expect.stringMatching(/^m-/));
 
-  it("lets go on Escape, and on a typed key, which the draft then takes", () => {
-    const component = MessageInput();
-
-    press(component, "ArrowUp");
-    expect(press(component, "Escape")).toBe(true);
+    typeDraft(component, "Plan my week");
+    expect(press(component, "ArrowUp")).toBe(false);
     expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
-
-    press(component, "ArrowUp");
-    expect(press(component, "h")).toBe(false);
-    expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
+    expect(press(component, "Enter")).toBe(true);
+    await flushAsync();
+    expect(mocks.sendMessage).toHaveBeenLastCalledWith(CHAT, "Plan my week", expect.stringMatching(/^m-/));
   });
 
   it("lets go when the composer loses focus, and when its draft changes without a key", () => {
@@ -857,26 +847,6 @@ describe("MessageInput on the first-run chat's opening", () => {
 
     press(component, "ArrowUp");
     typeDraft(component, "Pasted from the menu");
-    expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
-  });
-
-  it("leaves the arrows and Enter to a draft with text in it", async () => {
-    const component = MessageInput();
-    typeDraft(component, "Plan my week");
-
-    expect(press(component, "ArrowUp")).toBe(false);
-    expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
-
-    expect(press(component, "Enter")).toBe(true);
-    await flushAsync();
-    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "Plan my week", expect.stringMatching(/^m-/));
-  });
-
-  it("leaves the keys alone while the opening is held back", () => {
-    const component = MessageInput();
-    holdOpening(CHAT);
-
-    expect(press(component, "ArrowUp")).toBe(false);
     expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
   });
 });

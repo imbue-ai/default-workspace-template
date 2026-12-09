@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   isRoom: false,
   isFirstRun: false,
   areAccountsLoaded: true,
-  isProviderStepPending: false,
+  isProviderPageUp: false,
   events: [] as unknown[],
   isTranscriptLoaded: true,
   submitSuggestion: vi.fn(),
@@ -40,7 +40,7 @@ vi.mock("../models/Response", async (importOriginal) => ({
 vi.mock("../models/Providers", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Providers")>()),
   areAccountsLoaded: () => mocks.areAccountsLoaded,
-  isFirstRunProviderStepPending: () => mocks.isProviderStepPending,
+  isFirstRunProviderPageUp: () => mocks.isProviderPageUp,
 }));
 vi.mock("../shell", () => ({
   opensWorkspaceSettings: () => mocks.opensWorkspaceSettings,
@@ -56,7 +56,7 @@ vi.mock("./MessageInput", () => ({
 
 import type { ChatSettings } from "../models/ChatSettings";
 import { DEFAULT_CHAT_SETTINGS, resetChatSettingsForTests } from "../models/ChatSettings";
-import { holdOpening, pressOpeningKey, resetFirstRunOpeningForTests } from "../models/FirstRunOpening";
+import { pressOpeningKey, resetOpeningKeysForTests } from "../models/OpeningKeys";
 import { chatSnapshotFixture, provisionalChatFixture } from "../models/chatSnapshotFixture";
 import { resetNewChatSuggestionsForTests } from "../models/NewChatSuggestions";
 import type { NewChatAnswer } from "../models/NewChatSuggestions";
@@ -74,6 +74,7 @@ import { assistantMessageFixture, userMessageFixture } from "../models/transcrip
 import { ChatSuggestions } from "./ChatSuggestions";
 import { SuggestionLayer } from "./SuggestionLayer";
 import { hasUserMessage } from "./last-reply";
+import { resetOpeningEntranceForTests } from "./OpeningSuggestions";
 import { SUGGESTIONS_OFF_NOTICE_MS } from "./suggestion-placement";
 
 const CHAT = "agent-chat";
@@ -235,7 +236,8 @@ beforeEach(() => {
   resetSuggestionsForTests();
   resetNewChatSuggestionsForTests();
   resetChatSettingsForTests();
-  resetFirstRunOpeningForTests();
+  resetOpeningKeysForTests();
+  resetOpeningEntranceForTests();
   setParticipantsForTesting("owner", []);
   stored = { settings: { ...DEFAULT_CHAT_SETTINGS }, nextSteps: NO_NEXT_STEPS, offered: ALL_FOUR };
   requests = [];
@@ -244,7 +246,7 @@ beforeEach(() => {
   mocks.isRoom = false;
   mocks.isFirstRun = false;
   mocks.areAccountsLoaded = true;
-  mocks.isProviderStepPending = false;
+  mocks.isProviderPageUp = false;
   mocks.isTranscriptLoaded = true;
   mocks.opensWorkspaceSettings = false;
   mocks.showsCoachMarks = true;
@@ -705,10 +707,6 @@ describe("the first-run chat's opening", () => {
     return [...(docked()?.querySelectorAll(".suggestion-pill--opening") ?? [])].map((pill) => pill.textContent ?? "");
   }
 
-  beforeEach(() => {
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
-  });
-
   it("docks the pills above the composer, with no line under them and nothing over the transcript", async () => {
     opening();
     await drawAndSettle();
@@ -728,27 +726,20 @@ describe("the first-run chat's opening", () => {
     expect(root.querySelector(".chat-suggestions")?.classList.contains("pl-(--width-face-gutter)")).toBe(true);
   });
 
-  it("rises in the first time it is drawn, as the composer takes the keyboard, and is drawn in place after", async () => {
+  it("rises in the first time it is drawn, the pill nearest the composer first, and is drawn in place after", async () => {
     opening();
     await drawAndSettle();
     expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(true);
-    expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
+    const riseOrders = [...docked()!.querySelectorAll<HTMLElement>(".suggestion-pill")].map((pill) =>
+      pill.style.getPropertyValue("--rise-order"),
+    );
+    expect(riseOrders).toEqual(["1", "0"]);
 
     m.render(root, null);
     draw();
 
     expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
     expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(false);
-    expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
-  });
-
-  it("leaves the keyboard where it is when the page does not have it", async () => {
-    vi.mocked(document.hasFocus).mockReturnValue(false);
-    opening();
-    await drawAndSettle();
-
-    expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
-    expect(mocks.focusComposer).not.toHaveBeenCalled();
   });
 
   it("sends a clicked pill through the composer", async () => {
@@ -774,29 +765,11 @@ describe("the first-run chat's opening", () => {
 
     const pills = [...docked()!.querySelectorAll<HTMLElement>(".suggestion-pill")];
     expect(pills.map((pill) => pill.getAttribute("data-reached"))).toEqual([null, "true"]);
-    expect(announcement()?.textContent).toBe("Change the plan, suggestion 2 of 2");
-  });
-
-  it("keeps the empty line while something holds it back, and rises in once it is let go", async () => {
-    opening();
-    const release = holdOpening(CHAT);
-    await drawAndSettle();
-
-    expect(docked()).toBeNull();
-    expect(root.querySelector("footer .suggestion-line")?.textContent).toBe("");
-    expect(root.querySelector("main .suggestion-layer")?.childElementCount).toBe(0);
-    expect(mocks.focusComposer).not.toHaveBeenCalled();
-
-    release();
-    draw();
-
-    expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
-    expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(true);
-    expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
+    expect(announcement()?.textContent).toBe("Change the plan, suggestion 2 of 2, press Enter to send");
   });
 
   it.each([
-    ["the first run's provider page is up", (isWaiting: boolean) => (mocks.isProviderStepPending = isWaiting)],
+    ["the first run's provider page is up", (isWaiting: boolean) => (mocks.isProviderPageUp = isWaiting)],
     ["the page has not read whether it is", (isWaiting: boolean) => (mocks.areAccountsLoaded = !isWaiting)],
   ])("waits while %s, and rises in once that is past", async (_reason, setWaiting) => {
     opening();
@@ -805,14 +778,12 @@ describe("the first-run chat's opening", () => {
 
     expect(docked()).toBeNull();
     expect(root.querySelector("footer .suggestion-line")?.textContent).toBe("");
-    expect(mocks.focusComposer).not.toHaveBeenCalled();
 
     setWaiting(false);
     draw();
 
     expect(dockedLabels()).toEqual(["Go ahead", "Change the plan"]);
     expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(true);
-    expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
   });
 
   it("floats a later reply's set over the transcript once somebody has spoken", async () => {

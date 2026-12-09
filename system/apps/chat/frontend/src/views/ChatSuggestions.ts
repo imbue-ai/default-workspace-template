@@ -9,7 +9,7 @@
  * off take it away. The pills are drawn over the end of the transcript (``views/SuggestionLayer.ts``), from the
  * same read of the chat (``chatStrips``).
  *
- * The first-run chat's opening is the exception (``views/first-run-opening.ts``): its pills are docked in this
+ * The first-run chat's opening is the exception (``views/opening-placement.ts``): its pills are docked in this
  * column in place of the line, with no line and no link, and nothing of them floats over the transcript
  * (``views/OpeningSuggestions.ts``). While the opening waits the column keeps the empty line.
  *
@@ -27,7 +27,7 @@ import { isViewerOwner } from "../models/Participants";
 import { SUGGESTION_SWITCHES } from "../models/Suggestions";
 import type { SuggestionPlacement } from "../models/Suggestions";
 import { newChatStrip } from "./NewChatStrip";
-import { isOpeningWaiting } from "./first-run-opening";
+import { isOpeningWaiting } from "./opening-placement";
 import { followNextStepSuggestions, isNextStepSwitchedOff, nextStepStrip } from "./NextStepSuggestions";
 import { OpeningSuggestions } from "./OpeningSuggestions";
 import { makeSuggestionSwitchLink } from "./suggestion-placement";
@@ -97,7 +97,7 @@ export function ChatSuggestions(): m.Component<{ chatId: string; isGutterHeld?: 
         const strip = strips[placement];
         if (strip !== null && strip.isDocked) {
           children.push(
-            isOpeningWaiting(chatId)
+            isOpeningWaiting()
               ? m.fragment({ key: `${placement}:empty` }, [emptyNextStepLine()])
               : m(OpeningSuggestions, { key: `${placement}:opening:${strip.setKey}`, chatId, strip }),
           );

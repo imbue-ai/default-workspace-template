@@ -1,16 +1,13 @@
 /**
- * The first conversation's opening suggestions, docked above the composer (``views/first-run-opening.ts`` says
+ * The first conversation's opening suggestions, docked above the composer (``views/opening-placement.ts`` says
  * when): one pill to a row, all as wide as the widest, each pill's text starting where the composer's does. Their
- * look is ``style.css``'s (``suggestion-pill--opening``).
- *
- * The first time they are drawn on the page the composer takes the keyboard, unless the page does not have it to
- * give, and the pills rise in from the bottom one at a time. The pill the composer's arrow keys reached wears the
- * composer's focus ring, and is read out to a screen reader, since the keyboard stays in the composer.
+ * look, and the rise they make the first time the page draws them, are ``style.css``'s (``suggestion-pill--opening``,
+ * ``opening-pill-rise``). The pill the composer's keys reached (``models/OpeningKeys.ts``) wears the composer's focus
+ * ring, and is read out to a screen reader, since the keyboard stays in the composer.
  */
 
 import m from "mithril";
-import { openingReachedIndex, releaseOpeningKeys, takeOpeningEntrance } from "../models/FirstRunOpening";
-import { focusComposer } from "./MessageInput";
+import { openingReachedIndex, releaseOpeningKeys } from "../models/OpeningKeys";
 import type { PlacementStrip } from "./suggestion-placement";
 import { SUGGESTION_PLACEMENT_WORDS } from "./SuggestionStrip";
 
@@ -30,18 +27,23 @@ const REACHED_ANNOUNCEMENT_CLASS = "opening-suggestions-reached sr-only";
 
 function reachedAnnouncement(strip: PlacementStrip, reached: number | null): string {
   if (reached === null) return "";
-  return `${strip.suggestions[reached].label}, suggestion ${reached + 1} of ${strip.suggestions.length}`;
+  const place = `suggestion ${reached + 1} of ${strip.suggestions.length}`;
+  return `${strip.suggestions[reached].label}, ${place}, press Enter to send`;
+}
+
+// The chats whose opening this page has drawn: an opening rises in once, and is drawn in place after that.
+const enteredChatIds = new Set<string>();
+
+export function resetOpeningEntranceForTests(): void {
+  enteredChatIds.clear();
 }
 
 export function OpeningSuggestions(): m.Component<OpeningSuggestionsAttrs> {
   let isRising = false;
   return {
     oninit({ attrs }) {
-      isRising = takeOpeningEntrance(attrs.chatId);
-    },
-
-    oncreate() {
-      if (isRising && document.hasFocus()) focusComposer();
+      isRising = !enteredChatIds.has(attrs.chatId);
+      enteredChatIds.add(attrs.chatId);
     },
 
     onremove({ attrs }) {
@@ -70,6 +72,7 @@ export function OpeningSuggestions(): m.Component<OpeningSuggestionsAttrs> {
                   key: suggestion.suggestion_id,
                   type: "button",
                   class: "suggestion-pill suggestion-pill--opening",
+                  style: `--rise-order: ${strip.suggestions.length - 1 - index}`,
                   "data-reached": index === reached ? "true" : undefined,
                   onclick: () => {
                     releaseOpeningKeys(chatId);

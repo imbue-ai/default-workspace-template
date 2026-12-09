@@ -33,6 +33,7 @@ import pytest
 from app_manifest.manifest import load_manifest
 from app_manifest.registry_location import registry_path
 from app_manifest.user_apps import has_user_built_app
+from flask import Flask
 from onboarding_activity.markers import Marker
 from onboarding_activity.markers import mark
 from onboarding_checklist.items import read_checklist_items
@@ -52,6 +53,8 @@ from imbue.chat.accounts import SIGNED_IN_AT_FILENAME
 from imbue.chat.accounts import account_dir
 from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import delete_account
+from imbue.chat.accounts import mint_account_dir
+from imbue.chat.accounts import read_index
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.agent_discovery import MngrMessenger
 from imbue.chat.authors import new_author_annotation
@@ -975,22 +978,43 @@ _OPENING_PILL_ANIMATIONS_JS = """
 })
 """
 
+_OPENING_PILLS_HAVE_RISEN_JS = (
+    "() => document.querySelector('.opening-suggestions').getAnimations({ subtree: true }).length === 0"
+)
+
+# Plays the docked pills' entrance again and says, before any time passes, whether each pill can be seen and pressed.
+_OPENING_PILL_VISIBILITIES_AS_THE_RISE_STARTS_JS = """
+() => {
+  const group = document.querySelector('.opening-suggestions');
+  group.classList.remove('opening-suggestions--rising');
+  group.getBoundingClientRect();
+  group.classList.add('opening-suggestions--rising');
+  return [...group.querySelectorAll('.suggestion-pill')].map((pill) => getComputedStyle(pill).visibility);
+}
+"""
+
+
+def _open_first_run_chat_past_the_provider_page(page: Page, server: RunningWorkspace) -> str:
+    """Open a new workspace's first chat, its provider step already ended, in a window of its own. Returns the
+    chat's id."""
+    manager = server.chat_state.agent_manager
+    main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+    finish_provider_step(manager.chat_files_root)
+    _land(page, server, "?" + urllib.parse.urlencode({"open": f"{CHAT_APP_NAME}:{chat_root_path(main_chat_id)}"}))
+    return main_chat_id
+
 
 @pytest.mark.timeout(120, func_only=False)
-def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_and_the_keys_walk_them(
+def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_and_the_keys_pick_one(
     tmp_path: Path, page: Page
 ) -> None:
     """A new workspace's first chat opens on its welcome's question with the start suggestions docked above the
     composer rather than over the transcript: one to a row, all as wide as the widest, each label starting where the
     composer's text does, which says "Or something else..." and has the keyboard. They rise from the bottom one at a
-    time, and not at all under reduced motion. ArrowUp reaches the one nearest the composer and a screen reader hears
-    which, Escape or leaving the composer lets it go, and Enter sends the one reached, which takes the docked pills
-    away."""
+    time, each out of reach until it starts to show. ArrowUp reaches the one nearest the composer, which a screen
+    reader hears, and Enter sends it, which takes the docked pills away."""
     with running_workspace(tmp_path) as server:
-        manager = server.chat_state.agent_manager
-        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
-        finish_provider_step(manager.chat_files_root)
-        _land(page, server, "?" + urllib.parse.urlencode({"open": f"{CHAT_APP_NAME}:{chat_root_path(main_chat_id)}"}))
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
         chat = _chat(page, main_chat_id)
         frame = _chat_frame(page, main_chat_id)
 
@@ -1002,6 +1026,7 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
         expect(chat.locator(".chat-suggestions .suggestion-line")).to_have_count(0)
         textarea = chat.locator(".message-input-textbox")
         expect(textarea).to_have_attribute("placeholder", "Or something else...")
+        expect(textarea).to_have_accessible_name("Message")
         expect(textarea).to_be_focused()
 
         assert frame.evaluate(_OPENING_PILL_ANIMATIONS_JS) == [
@@ -1009,10 +1034,11 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
             ["opening-pill-rise", "0.56s", "0.22s"],
             ["opening-pill-rise", "0.45s", "0.22s"],
         ]
-        frame.wait_for_function(
-            "() => document.querySelector('.opening-suggestions').getAnimations({ subtree: true }).length === 0",
-            timeout=5000,
-        )
+        frame.wait_for_function(_OPENING_PILLS_HAVE_RISEN_JS, timeout=5000)
+        assert frame.evaluate(_OPENING_PILL_VISIBILITIES_AS_THE_RISE_STARTS_JS) == ["hidden"] * 3
+        frame.wait_for_function(_OPENING_PILLS_HAVE_RISEN_JS, timeout=5000)
+        for index in range(3):
+            expect(pills.nth(index)).to_be_visible()
         boxes = [_box(pills.nth(index)) for index in range(pills.count())]
         for upper, lower in zip(boxes, boxes[1:], strict=False):
             assert lower["top"] >= upper["bottom"], "each pill has a row of its own"
@@ -1023,37 +1049,16 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
             assert abs(pill_left - lefts["composer"]) <= 1, "a pill's label starts where the composer's text does"
         page.screenshot(path=str(tmp_path / "1-opening-docked.png"))
 
-        page.emulate_media(reduced_motion="reduce")
-        assert [animation[0] for animation in frame.evaluate(_OPENING_PILL_ANIMATIONS_JS)] == ["none"] * 3
-        assert (
-            pills.evaluate_all("pills => pills.map((pill) => getComputedStyle(pill).transitionDuration)") == ["0s"] * 3
-        )
-
         textarea.press("ArrowUp")
         expect(pills.nth(2)).to_have_attribute("data-reached", "true")
-        textarea.press("ArrowUp")
-        expect(pills.nth(1)).to_have_attribute("data-reached", "true")
-        expect(pills.nth(2)).not_to_have_attribute("data-reached", "true")
         expect(textarea).to_be_focused()
-        assert pills.nth(1).evaluate("e => getComputedStyle(e).borderTopStyle") == "solid"
+        assert pills.nth(2).evaluate("e => getComputedStyle(e).borderTopStyle") == "solid"
+        expect(chat.locator(".opening-suggestions [aria-live='polite']")).to_have_text(
+            f"{_START_LABELS[2]}, suggestion 3 of 3, press Enter to send"
+        )
         page.screenshot(path=str(tmp_path / "2-opening-reached.png"))
         chat.locator(".app-footer").screenshot(path=str(tmp_path / "2-opening-reached-footer.png"))
 
-        expect(chat.locator(".opening-suggestions [aria-live='polite']")).to_have_text(
-            f"{_START_LABELS[1]}, suggestion 2 of 3"
-        )
-
-        textarea.press("Escape")
-        expect(chat.locator(".opening-suggestions [data-reached]")).to_have_count(0)
-        expect(chat.locator(".opening-suggestions [aria-live='polite']")).to_have_text("")
-
-        textarea.press("ArrowUp")
-        expect(pills.nth(2)).to_have_attribute("data-reached", "true")
-        textarea.blur()
-        expect(chat.locator(".opening-suggestions [data-reached]")).to_have_count(0)
-        textarea.focus()
-
-        textarea.press("ArrowUp")
         textarea.press("Enter")
 
         expect(chat.locator(".opening-suggestions")).to_have_count(0, timeout=15000)
@@ -1062,6 +1067,164 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
         expect(textarea).to_have_value("")
         expect(textarea).not_to_have_attribute("placeholder", "Or something else...")
         page.screenshot(path=str(tmp_path / "3-opening-picked.png"))
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_chat_draws_its_docked_suggestions_in_place_under_reduced_motion(
+    tmp_path: Path, page: Page
+) -> None:
+    """A page loaded under reduced motion draws the first-run chat's docked suggestions in place: none rises, none
+    is hidden to wait its turn, and none eases a change."""
+    page.emulate_media(reduced_motion="reduce")
+    with running_workspace(tmp_path) as server:
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
+        pills = _chat(page, main_chat_id).locator(".app-footer .opening-suggestions .suggestion-pill")
+        expect(pills).to_have_text(_START_LABELS, timeout=45000)
+        frame = _chat_frame(page, main_chat_id)
+
+        assert [animation[0] for animation in frame.evaluate(_OPENING_PILL_ANIMATIONS_JS)] == ["none"] * 3
+        assert frame.evaluate(_OPENING_PILL_VISIBILITIES_AS_THE_RISE_STARTS_JS) == ["visible"] * 3
+        assert (
+            pills.evaluate_all("pills => pills.map((pill) => getComputedStyle(pill).transitionDuration)") == ["0s"] * 3
+        )
+
+
+# Run in the shell's document while the first run's cover is up: records when the cover leaves it.
+_RECORD_WHEN_THE_COVER_LEAVES_JS = """
+() => {
+  new MutationObserver((_records, observer) => {
+    if (document.getElementById('first-run-cover') !== null) return;
+    window.__coverLeftAt = Date.now();
+    observer.disconnect();
+  }).observe(document, { childList: true, subtree: true });
+}
+"""
+
+# Run in a chat page before it draws its docked pills: records when it first does.
+_RECORD_WHEN_THE_OPENING_PILLS_ARE_DRAWN_JS = """
+() => {
+  new MutationObserver((_records, observer) => {
+    if (document.querySelector('.opening-suggestions .suggestion-pill') === null) return;
+    window.__openingPillsDrawnAt = Date.now();
+    observer.disconnect();
+  }).observe(document, { childList: true, subtree: true });
+}
+"""
+
+# A stand-in for the Imbue Studio chrome: it frames the shell named in its query, answers the shell's readiness by
+# saying it washes the provider page's exit, and records when the shell says the step ended.
+_WASHING_CHROME_PAGE = """<!doctype html>
+<body style="margin: 0">
+<iframe id="workspace" style="border: 0; width: 100vw; height: 100vh"></iframe>
+<script>
+  const frame = document.getElementById("workspace");
+  window.addEventListener("message", (event) => {
+    if (event.source !== frame.contentWindow) return;
+    if (event.data.type === "minds:workspace-ready") {
+      frame.contentWindow.postMessage(
+        { type: "minds:embedder-capabilities", canPopOut: false, washesFirstRunExit: true },
+        "*",
+      );
+    }
+    if (event.data.type === "minds:first-run-provider-step" && event.data.isPending === false) {
+      window.__providerStepEndedAt = Date.now();
+    }
+  });
+  frame.src = new URLSearchParams(window.location.search).get("workspace");
+</script>
+</body>
+"""
+
+# The shell and a chat page each hear of the provider step's end by themselves, a moment apart: far less than the
+# time a washing chrome has the shell keep the provider page up.
+_HEARD_APART_MS = 250
+
+
+def _washing_chrome_app() -> Flask:
+    app = Flask("washing-chrome")
+    app.add_url_rule("/", view_func=lambda: _WASHING_CHROME_PAGE)
+    return app
+
+
+def _leave_the_provider_page_over_the_first_run_chat(
+    page: Page, server: RunningWorkspace, shell: Frame, main_chat_id: str
+) -> float:
+    """With the first-run chat on screen under the provider page, press Next, and see the chat dock its pills,
+    rising, with the keyboard in the composer, no sooner than the page leaves the shell's document. Returns when it
+    left, in epoch milliseconds.
+
+    The caller holds the create that Next starts (``FAKE_MNGR_CREATE_RELEASE_FILE``): the fake agent it makes reports
+    no activity, and a chat listed on one never reads as waiting on its user, which takes the pills away."""
+    client_id = shell.evaluate("() => localStorage.getItem('si-client-id')")
+    _post_chat_json(server, "/api/focus-chat", {"type": "minds:focus-chat", "client_id": client_id})
+    cover = shell.locator("#first-run-cover")
+    next_button = cover.content_frame.locator("#first-run-next")
+    expect(next_button).to_be_visible(timeout=30000)
+    chat = _chat_frame(page, main_chat_id)
+    expect(chat.locator(".message-assistant").last).to_contain_text("How do you want to start?", timeout=45000)
+    textarea = chat.locator(".message-input-textbox")
+    expect(textarea).not_to_have_attribute("placeholder", "Or something else...")
+    expect(chat.locator(".opening-suggestions")).to_have_count(0)
+    shell.evaluate(_RECORD_WHEN_THE_COVER_LEAVES_JS)
+    chat.evaluate(_RECORD_WHEN_THE_OPENING_PILLS_ARE_DRAWN_JS)
+
+    next_button.click()
+
+    expect(cover).to_have_count(0, timeout=15000)
+    expect(chat.locator(".app-footer .opening-suggestions .suggestion-pill")).to_have_text(
+        _START_LABELS, timeout=15000
+    )
+    expect(chat.locator(".opening-suggestions")).to_have_class(re.compile("opening-suggestions--rising"))
+    expect(textarea).to_have_attribute("placeholder", "Or something else...")
+    expect(textarea).to_be_focused()
+    cover_left_at = shell.evaluate("() => window.__coverLeftAt")
+    pills_drawn_at = chat.evaluate("() => window.__openingPillsDrawnAt")
+    assert pills_drawn_at >= cover_left_at - _HEARD_APART_MS, "the pills were drawn under the provider page"
+    return cover_left_at
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_chat_docks_its_suggestions_once_the_provider_page_over_it_is_left(
+    tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first-run chat is on screen under the first run's provider page: it draws no start suggestions while the
+    page is up, and docks them as the owner leaves the page and the shell takes it down."""
+    release_create = tmp_path / "release-create"
+    monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
+    with running_workspace(tmp_path, is_chat_pinned=True) as server:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        try:
+            _land(page, server)
+            _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
+        finally:
+            release_create.touch()
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_chats_suggestions_wait_out_a_chrome_washing_the_provider_pages_exit(
+    tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under a chrome that washes the provider page's exit, the shell keeps the page up after the owner leaves it,
+    for the chrome's colour to cover the window, and the first-run chat under it draws its start suggestions only
+    once the page is down."""
+    release_create = tmp_path / "release-create"
+    monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
+    with running_workspace(tmp_path, is_chat_pinned=True) as server, serve_app(_washing_chrome_app()) as chrome:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        try:
+            page.goto(f"{chrome.http_url}/?" + urllib.parse.urlencode({"workspace": f"{server.shell_url}/"}))
+            shell = page.frame_locator("#workspace")
+            expect(shell.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=15000)
+            shell_frame = next(frame for frame in page.frames if frame.url.startswith(f"{server.shell_url}/"))
+
+            cover_left_at = _leave_the_provider_page_over_the_first_run_chat(page, server, shell_frame, main_chat_id)
+
+            step_ended_at = page.evaluate("() => window.__providerStepEndedAt")
+            assert cover_left_at - step_ended_at > _HEARD_APART_MS, "the wash kept the page up"
+        finally:
+            release_create.touch()
 
 
 @pytest.mark.timeout(120, func_only=False)
@@ -3027,6 +3190,165 @@ def test_a_message_sent_from_the_launcher_as_the_first_run_provider_page_is_left
         expect(chat.locator(".message-input-textbox")).to_have_value("")
 
 
+# Installed before the provider page's scripts run: records how Next's slot looks at the moment the first connected
+# account's row lands in the document, into ``window.__nextSlotAsRowLanded``.
+_RECORD_NEXT_SLOT_AS_ROW_LANDS_SCRIPT = """
+(() => {
+  const observer = new MutationObserver(() => {
+    if (document.querySelector("[data-first-run-account]") === null) return;
+    const slot = getComputedStyle(document.querySelector("[data-first-run-next-slot]"));
+    window.__nextSlotAsRowLanded = { visibility: slot.visibility, opacity: slot.opacity };
+    observer.disconnect();
+  });
+  observer.observe(document, { childList: true, subtree: true });
+})();
+"""
+
+
+def _open_first_run_provider_page(page: Page, server: RunningWorkspace) -> None:
+    """Open the provider page at the chat app's own URL, the page the shell's cover frames."""
+    page.goto(f"{server.chat_url}/?view=first-run")
+    expect(page.locator("#first-run-providers")).to_be_visible(timeout=15000)
+
+
+def _connect_account(server: RunningWorkspace, lane: str, display: str) -> str:
+    """Sign an account in as a finished sign-in does, wherever it ran, and announce it to the pages; its id."""
+    account_id, _ = mint_account_dir()
+    commit_account(account_id, lane, display)
+    server.chat_state.agent_manager._accounts_index_poller.poll_once()
+    return account_id
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_provider_page_lists_a_connected_account_on_one_row_and_brings_next_in_after_it(
+    tmp_path: Path, page: Page
+) -> None:
+    """With nothing connected the page offers Skip and holds Next hidden in its place. A connection lands as a row
+    marked Connected on a narrower card, ahead of Add another: Skip goes, and Next, still hidden as the row lands,
+    comes in a beat later."""
+    page.add_init_script(_RECORD_NEXT_SLOT_AS_ROW_LANDS_SCRIPT)
+    with _running_e2e_server(tmp_path, is_account_signed_in=False) as server:
+        _open_first_run_provider_page(page, server)
+        expect(page.locator('[data-first-run-lane="anthropic"]')).to_be_visible(timeout=15000)
+        next_button = page.locator("#first-run-next")
+        expect(page.locator("#first-run-skip")).to_be_visible()
+        expect(next_button).to_be_hidden()
+        expect(next_button).to_be_disabled()
+        card = page.locator("[data-first-run-card]")
+        card_before = _box(card)
+
+        account_id = _connect_account(server, "anthropic", "Anthropic")
+
+        row = page.locator(f'[data-first-run-account="{account_id}"]')
+        expect(row.locator("[data-first-run-connected]")).to_have_text("Connected", timeout=15000)
+        expect(page.locator("[data-first-run-lane]")).to_have_count(0)
+        expect(page.locator("#first-run-skip")).to_have_count(0)
+        expect(page.locator("[data-first-run-add-another]")).to_be_visible()
+        assert page.evaluate("() => window.__nextSlotAsRowLanded") == {"visibility": "hidden", "opacity": "0"}
+        expect(next_button).to_be_visible()
+        expect(next_button).to_be_enabled()
+        card_after = _box(card)
+        assert card_after["right"] - card_after["left"] == 520 < card_before["right"] - card_before["left"]
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_under_reduced_motion_next_comes_in_with_the_first_connected_account(tmp_path: Path, page: Page) -> None:
+    """With reduced motion asked for, Next neither waits nor fades: it is there whole as the first account's row
+    lands."""
+    page.emulate_media(reduced_motion="reduce")
+    page.add_init_script(_RECORD_NEXT_SLOT_AS_ROW_LANDS_SCRIPT)
+    with _running_e2e_server(tmp_path, is_account_signed_in=False) as server:
+        _open_first_run_provider_page(page, server)
+        expect(page.locator('[data-first-run-lane="anthropic"]')).to_be_visible(timeout=15000)
+        expect(page.locator("#first-run-next")).to_be_hidden()
+
+        account_id = _connect_account(server, "anthropic", "Anthropic")
+
+        expect(page.locator(f'[data-first-run-account="{account_id}"]')).to_be_visible(timeout=15000)
+        assert page.evaluate("() => window.__nextSlotAsRowLanded") == {"visibility": "visible", "opacity": "1"}
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_make_default_on_the_first_run_provider_page_pins_that_account_and_moves_the_tag(
+    tmp_path: Path, page: Page
+) -> None:
+    """With two accounts connected one row is tagged Default and the other offers Make default; pressing it pins
+    that account as the workspace's default, and the tag moves to it."""
+    with running_workspace(tmp_path, additional_accounts=(("openai", "OpenAI"),)) as server:
+        _open_first_run_provider_page(page, server)
+        expect(page.locator("[data-first-run-account]")).to_have_count(2, timeout=15000)
+        tagged = page.locator("[data-first-run-account]:has([data-first-run-default])")
+        expect(tagged).to_have_count(1)
+        was_default = tagged.get_attribute("data-first-run-account")
+        (made_default,) = [account_id for account_id in server.account_ids if account_id != was_default]
+
+        page.locator(f'[data-first-run-account="{made_default}"] [data-first-run-make-default]').click()
+
+        expect(page.locator(f'[data-first-run-account="{made_default}"] [data-first-run-default]')).to_have_text(
+            "Default", timeout=15000
+        )
+        expect(page.locator(f'[data-first-run-account="{was_default}"] [data-first-run-make-default]')).to_be_visible()
+        assert read_index().default_account == made_default
+
+
+_CONNECTED_ROW_COLUMNS = (
+    "[data-first-run-connected]",
+    "[data-first-run-default], [data-first-run-make-default]",
+    "[data-first-run-remove]",
+)
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_provider_page_lines_up_the_columns_of_its_connected_rows_and_fits_them_on_a_phone(
+    tmp_path: Path, page: Page
+) -> None:
+    """With two accounts connected one row ends in the short Default tag and the other in Make default, and still
+    each row's Connected, default control and Remove start on the same edge as the other row's. On a phone's width
+    every row still fits, its provider's name clear of its status."""
+    page.set_viewport_size({"width": 1100, "height": 760})
+    with running_workspace(tmp_path, additional_accounts=(("openai", "OpenAI"),)) as server:
+        _open_first_run_provider_page(page, server)
+        rows = page.locator("[data-first-run-account]")
+        expect(rows).to_have_count(2, timeout=15000)
+        expect(page.locator("[data-first-run-make-default]")).to_have_count(1)
+
+        for column in _CONNECTED_ROW_COLUMNS:
+            lefts = {_box(row.locator(column))["left"] for row in rows.all()}
+            assert len(lefts) == 1, f"{column} starts at {sorted(lefts)} across the rows"
+
+        page.set_viewport_size({"width": 375, "height": 760})
+
+        for name in ("Anthropic", "OpenAI"):
+            provider = page.get_by_text(name, exact=True)
+            row = rows.filter(has=provider)
+            assert _box(provider)["right"] <= _box(row.locator("[data-first-run-connected]"))["left"]
+            assert row.evaluate("(row) => row.scrollWidth <= row.clientWidth")
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_add_another_on_the_first_run_provider_page_explains_itself_on_hover_and_opens_the_chooser_on_its_lanes(
+    tmp_path: Path, page: Page
+) -> None:
+    """The connected list ends in an Add another row whose hover shows a word on using several providers; pressing
+    it opens the chooser, titled Add another AI, on every lane."""
+    with _running_e2e_server(tmp_path) as server:
+        _open_first_run_provider_page(page, server)
+        add_another = page.locator("[data-first-run-add-another]")
+        expect(add_another).to_contain_text("Seamlessly switch providers and plans", timeout=15000)
+        tip = page.get_by_role("tooltip")
+        expect(tip).to_be_hidden()
+
+        add_another.hover()
+
+        expect(tip).to_be_visible()
+        expect(tip).to_contain_text("Studio supports multiple subscriptions")
+        add_another.click()
+        chooser = page.locator('[data-e2e="provider-chooser"]')
+        expect(chooser).to_contain_text("Add another AI", timeout=15000)
+        for lane_id in ("anthropic", "openai", "google"):
+            expect(chooser.locator(f'[data-e2e="lane-{lane_id}"]')).to_be_visible()
+
+
 # Flaky: in CI the chat page's socket has twice taken about twenty seconds to connect while the create failed at
 # once, so the notice arrived after a twenty-second wait had given up; the wait below outlasts that stall.
 @pytest.mark.flaky
@@ -3579,7 +3901,7 @@ def test_a_failed_switch_shows_its_reason_and_retries_on_a_third_account(
     with _switched_workspace(
         tmp_path,
         messenger=SummaryWritingMngrMessenger(),
-        additional_accounts=(("openai", "OpenAI"), ("google", "Google")),
+        additional_accounts=(("openai", "OpenAI"), ("google", "Gemini")),
     ) as server:
         _open_fixture_chat(page, server)
         chat = _chat(page)
@@ -3613,7 +3935,7 @@ def test_a_failed_switch_shows_its_reason_and_retries_on_a_third_account(
         # The lane picked before the failure is spent too: the next send is an ordinary one.
         chat.locator(".model-selector-trigger").click()
         provider_row = chat.locator('[data-menu-row="providers"]')
-        expect(provider_row).to_contain_text("Google")
+        expect(provider_row).to_contain_text("Gemini")
         expect(provider_row).not_to_contain_text("next:")
 
 
@@ -3957,7 +4279,7 @@ def test_the_phone_header_kebab_renames_the_chat_on_screen(e2e_server: RunningWo
     page.locator("[data-chat-header-menu]").click()
     menu = page.locator(".chat-header-menu")
     expect(menu.locator("[data-menu-row]")).to_have_text(
-        ["Rename", "Delete chat", "Copy reference", "Explain...", "Modify..."]
+        ["Rename", "Restart chat", "Delete chat", "Copy reference", "Explain...", "Modify..."]
     )
     menu.locator('[data-menu-row="rename"]').click()
     field = page.locator(".chat-header .chat-rail-rename-input")
@@ -4008,6 +4330,9 @@ def _expect_window_title_to_follow_a_refused_rename(page: Page, row: Locator, ti
     expect(page).to_have_title("Typed name")
     _refuse_held_verb(page, held, "the name is taken")
     expect(page).to_have_title(title)
+    notice = page.locator(".modal-card")
+    expect(notice).to_contain_text(f'"{title}" was not renamed to "Typed name".')
+    expect(notice).to_contain_text("the name is taken")
 
 
 @pytest.mark.timeout(60, func_only=False)
@@ -4040,12 +4365,12 @@ def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_th
 ) -> None:
     """The last chat leaves the list and the selection the moment its delete is confirmed, and no new chat is asked
     for while the delete is on its way, since the chat could yet come back. A refusal puts it back on screen and says
-    why."""
+    why in a notice rather than a browser alert."""
     dialogs: list[str] = []
     awaiting_requests: list[str] = []
 
     def record_and_accept(dialog: Dialog) -> None:
-        dialogs.append(dialog.message)
+        dialogs.append(dialog.type)
         dialog.accept()
 
     page.on("dialog", record_and_accept)
@@ -4070,7 +4395,10 @@ def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_th
     expect(rows).to_have_count(1)
     expect(page.locator(".chat-root-empty")).to_have_count(0)
     assert _selection_of(page.url) == FIXTURE_AGENT_ID
-    assert "mngr failed" in dialogs[-1]
+    notice = page.locator(".modal-card")
+    expect(notice).to_contain_text("Couldn't delete the chat")
+    expect(notice).to_contain_text("mngr failed")
+    assert dialogs == ["confirm"]
     assert awaiting_requests == []
 
 
@@ -4109,7 +4437,9 @@ def test_a_drawer_row_kebab_stops_that_chat(tmp_path: Path, page: Page) -> None:
         page.locator("[data-chat-header-list]").click()
         page.locator(f'[data-chat-row-menu="{_SECOND_AGENT_ID}"]').click()
         menu = page.locator(".chat-rail-menu")
-        expect(menu.locator("[data-menu-row]")).to_have_text(["Rename", "Make main chat", "Stop chat", "Delete chat"])
+        expect(menu.locator("[data-menu-row]")).to_have_text(
+            ["Rename", "Make main chat", "Restart chat", "Stop chat", "Delete chat"]
+        )
 
         with page.expect_response(
             lambda response: response.request.method == "POST" and "/stop" in response.url

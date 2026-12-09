@@ -22,6 +22,7 @@
 
 import m from "mithril";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
+import { FIRST_RUN_EXIT_COVER_MS } from "@imbue/workspace-ui/src/embed";
 import { ReconnectBackoff } from "@imbue/workspace-ui/src/models/backoff";
 import { type PendingTab, endProviderRelay } from "./providerRelay";
 
@@ -179,9 +180,41 @@ export async function loadLanes(): Promise<void> {
 
 // Whether the first run's provider page (views/FirstRunProvidersPage.ts) is still owed to the workspace's owner.
 let firstRunProviderStepPending = false;
+// Whether the step ended while this page watched and the shell still keeps the provider page up, for the chrome's
+// color to cover the window first.
+let isFirstRunProviderPageComingDown = false;
 
 export function isFirstRunProviderStepPending(): boolean {
   return firstRunProviderStepPending;
+}
+
+/** Whether the first run's provider page still covers this page: the step is owed, or it ended while this page
+ *  watched and the shell has yet to take the page down. A page loaded after the step ended was never under it. */
+export function isFirstRunProviderPageUp(): boolean {
+  return firstRunProviderStepPending || isFirstRunProviderPageComingDown;
+}
+
+// Set by the provider page's frame while the chrome above it washes the page's exit. The shell repeats what the
+// chrome can do to that frame alone, so this app's other frames in the window read it here.
+const FIRST_RUN_EXIT_WASHED_KEY = "first-run-exit-washed";
+
+/** The chrome said whether it washes the provider page's exit (``washesFirstRunExit``), as that page's frame hears. */
+export function noteFirstRunExitWashed(isWashed: boolean): void {
+  if (isWashed) sessionStorage.setItem(FIRST_RUN_EXIT_WASHED_KEY, "1");
+  else sessionStorage.removeItem(FIRST_RUN_EXIT_WASHED_KEY);
+}
+
+/** Take the step as the accounts just read say it is. When it ends under a chrome that washes the exit, the shell
+ *  keeps the provider page up for the chrome's cover time, and this page counts it up for as long. */
+function noteFirstRunProviderStep(isPending: boolean): void {
+  const hasJustEnded = firstRunProviderStepPending && !isPending;
+  firstRunProviderStepPending = isPending;
+  if (!hasJustEnded || sessionStorage.getItem(FIRST_RUN_EXIT_WASHED_KEY) === null) return;
+  isFirstRunProviderPageComingDown = true;
+  setTimeout(() => {
+    isFirstRunProviderPageComingDown = false;
+    m.redraw();
+  }, FIRST_RUN_EXIT_COVER_MS);
 }
 
 // Written by the provider page's frame when the owner leaves it; the chat window, another frame of this app, hears
@@ -220,7 +253,7 @@ export async function loadAccounts(): Promise<void> {
   accounts = body.accounts;
   mru = body.mru;
   defaultAccountId = body.default;
-  firstRunProviderStepPending = body.is_first_run_provider_step_pending === true;
+  noteFirstRunProviderStep(body.is_first_run_provider_step_pending === true);
   accountsLoaded = true;
   markAccountsLoaded();
 }

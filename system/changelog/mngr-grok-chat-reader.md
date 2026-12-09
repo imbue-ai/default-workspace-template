@@ -1,0 +1,1 @@
+grok's guard dispatcher records each call it refuses, with the guard's whole reason, in `grok_policy_refusals.jsonl` in the agent's state dir, keyed by grok's session and call ids, so the chat can say why the call did not run.

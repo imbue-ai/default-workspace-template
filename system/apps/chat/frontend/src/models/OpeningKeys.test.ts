@@ -1,16 +1,12 @@
-import m from "mithril";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
-  holdOpening,
-  isOpeningHeld,
   openingKeyStep,
   openingReachedIndex,
   pressOpeningKey,
   releaseOpeningKeys,
-  resetFirstRunOpeningForTests,
-  takeOpeningEntrance,
-} from "./FirstRunOpening";
-import type { OpeningKeyPress } from "./FirstRunOpening";
+  resetOpeningKeysForTests,
+} from "./OpeningKeys";
+import type { OpeningKeyPress } from "./OpeningKeys";
 
 const CHAT = "agent-first-run";
 
@@ -19,8 +15,7 @@ function plain(key: string, isDraftEmpty = true): OpeningKeyPress {
 }
 
 beforeEach(() => {
-  resetFirstRunOpeningForTests();
-  vi.spyOn(m, "redraw").mockImplementation(() => undefined);
+  resetOpeningKeysForTests();
 });
 
 describe("the keys that walk the opening", () => {
@@ -60,8 +55,13 @@ describe("the keys that walk the opening", () => {
     });
   });
 
-  it("change nothing on a modifier pressed alone", () => {
-    expect(openingKeyStep({ key: "Shift", isPlain: false, isDraftEmpty: true }, 1, 3)).toEqual({
+  it.each([
+    ["Shift", false],
+    ["CapsLock", true],
+    ["NumLock", true],
+    ["Fn", true],
+  ])("change nothing on %s pressed alone", (key, isPlain) => {
+    expect(openingKeyStep({ key, isPlain, isDraftEmpty: true }, 1, 3)).toEqual({
       reached: 1,
       picked: null,
       isConsumed: false,
@@ -85,29 +85,5 @@ describe("the keys that walk the opening", () => {
   it("reach nothing past the suggestions there are now", () => {
     pressOpeningKey(CHAT, plain("ArrowUp"), 3);
     expect(openingReachedIndex(CHAT, 2)).toBeNull();
-  });
-});
-
-describe("holding the opening back", () => {
-  it("holds until every hold is let go, each once, and redraws as one goes", () => {
-    const first = holdOpening(CHAT);
-    const second = holdOpening(CHAT);
-    expect(isOpeningHeld(CHAT)).toBe(true);
-    expect(isOpeningHeld("agent-other")).toBe(false);
-
-    first();
-    first();
-    expect(isOpeningHeld(CHAT)).toBe(true);
-    second();
-    expect(isOpeningHeld(CHAT)).toBe(false);
-    expect(m.redraw).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("the opening's entrance", () => {
-  it("is taken once per chat", () => {
-    expect(takeOpeningEntrance(CHAT)).toBe(true);
-    expect(takeOpeningEntrance(CHAT)).toBe(false);
-    expect(takeOpeningEntrance("agent-other")).toBe(true);
   });
 });

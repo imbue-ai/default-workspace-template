@@ -98,8 +98,8 @@ import { isAgentProcessDead } from "./agentLiveness";
 import { apiUrl, getBasePath } from "@imbue/workspace-ui/src/base-path";
 import { harnessLabel } from "./harness-labels";
 import { handoffComposerPlaceholder } from "./handoff-phase";
-import { handleOpeningKeydown, openingPlaceholder } from "./first-run-opening";
-import { releaseOpeningKeys } from "../models/FirstRunOpening";
+import { handleOpeningKeydown, openingPlaceholder } from "./opening-placement";
+import { releaseOpeningKeys } from "../models/OpeningKeys";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { ensureMentionHandles, matchingHandles } from "../models/Mentions";
 import type { MentionHandle } from "../models/Mentions";
@@ -1465,7 +1465,10 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           clearActionFailureNotice();
           actionFailureTitle =
             failedAttachments.length === 1 ? "An attachment didn't upload" : "Some attachments didn't upload";
-          actionFailureDetail = `${names} could not be uploaded, so the message was not sent. Remove the attachment, or try again.`;
+          const diskFullAttachment = failedAttachments.find((attachment) => attachment.isDiskFull === true);
+          actionFailureDetail =
+            diskFullAttachment?.error ??
+            `${names} could not be uploaded, so the message was not sent. Remove the attachment, or try again.`;
           m.redraw();
           return null;
         }
@@ -2480,6 +2483,8 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                       "px-1 py-1 font-sans text-(length:--font-size-body) leading-[1.4] text-primary focus:outline-none " +
                       "placeholder:text-faint group-data-[stacked]/row:col-span-3 group-data-[stacked]/row:col-start-1 " +
                       "disabled:cursor-not-allowed disabled:opacity-60",
+                    // A name of its own, so a screen reader does not call the composer by whatever its placeholder says.
+                    "aria-label": "Message",
                     // A switch off a room holds the message like any switch, so its wording comes first.
                     placeholder:
                       isSwitchInTheWay && handoff !== null

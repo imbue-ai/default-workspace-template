@@ -18,7 +18,7 @@ import {
   toggleNextStepSuggestions,
 } from "../models/Suggestions";
 import type { NextStepFacts } from "../models/Suggestions";
-import { isOpeningDocked } from "./first-run-opening";
+import { isOpeningDocked } from "./opening-placement";
 import { isTurnDoneForSuggestions, lastReplyEventId } from "./last-reply";
 import { submitSuggestion } from "./MessageInput";
 import type { PlacementStrip } from "./suggestion-placement";

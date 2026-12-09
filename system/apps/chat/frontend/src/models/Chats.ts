@@ -17,6 +17,14 @@ import { parseJsonMessage } from "@imbue/workspace-ui/src/models/ws-json";
 import { loadAccounts } from "./Providers";
 import { rereadChatSettings } from "./ChatSettings";
 
+/** The tool call a chat's agent is running (the backend's ``RunningToolCall``): the latest call of its current turn
+ *  with no result yet, in its own conversation. */
+export interface RunningToolCall {
+  tool_call_id: string;
+  // The caption its harness's parser gave it, or null for none.
+  caption_label: string | null;
+}
+
 /** The agent-level facts about a chat's active agent that the pages render (the backend's
  *  ``ActiveAgentSnapshot``). */
 export interface ActiveAgent {
@@ -35,6 +43,8 @@ export interface ActiveAgent {
   // Who started the compaction while ``activity_state`` is COMPACTING; null otherwise, or when the
   // chat app cannot tell.
   compaction_cause: CompactionCause | null;
+  // The tool call the agent is running while ``activity_state`` is TOOL_RUNNING; null otherwise.
+  running_tool_call: RunningToolCall | null;
   // The live model/effort/fast selection plus the catalog option it matched. Null when no
   // model resolution is available.
   model_choice: ModelChoice | null;
@@ -195,8 +205,7 @@ export interface ChatSnapshot {
    *  first message: the row shows their pictures when there are two or more (section 5.4). Absent from an older
    *  backend's snapshot. */
   participants?: string[];
-  /** Whether this is the chat a first-run workspace opened on, whose first conversation opens on the start
-   *  suggestions docked above the composer. */
+  /** Whether this is the chat a first-run workspace opened on. */
   is_first_run: boolean;
 }
 
@@ -572,9 +581,10 @@ export function getChatById(chatId: string): ChatSnapshot | undefined {
   return chats.find((c) => c.chat_id === chatId);
 }
 
-/** Whether ``chatId`` is the chat a first-run workspace opened on, listed or still provisional. */
+/** Whether ``chatId`` is the chat a first-run workspace opened on, listed or still provisional; false for a chat the
+ *  page has not heard of. */
 export function isFirstRunChat(chatId: string): boolean {
-  return (getChatById(chatId) ?? getProvisionalChat(chatId))?.is_first_run === true;
+  return (getChatById(chatId) ?? getProvisionalChat(chatId))?.is_first_run ?? false;
 }
 
 /** The full snapshot of the messages queued on the chat's active agent, in enqueue order. */

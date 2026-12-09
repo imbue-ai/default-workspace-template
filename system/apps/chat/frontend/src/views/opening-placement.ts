@@ -1,19 +1,18 @@
 /**
- * Whether the chat on the page opens on the first conversation's docked suggestions (``models/FirstRunOpening.ts``),
- * and what the composer lends them: its placeholder, and the keys that walk them while it keeps focus
- * (``views/MessageInput.ts``). ``views/OpeningSuggestions.ts`` draws them.
+ * Whether the chat on the page opens on the first conversation's docked suggestions, and what the composer lends them
+ * while they are offered: its placeholder, and its keys (``models/OpeningKeys.ts``). ``views/OpeningSuggestions.ts``
+ * draws them.
  *
  * Only the first-run chat's opening docks, while nobody has spoken in it: every other set of suggestions, the
  * first-run chat's later ones included, floats over the end of the transcript (``views/SuggestionLayer.ts``).
  *
- * The opening waits while the first run's provider page may still cover the chat (until the page's accounts say it
- * does not), so it rises once the welcome's question is on screen, and while anything else holds it back
- * (``holdOpening``).
+ * The opening waits while the first run's provider page is up, and until the page's accounts say whether it is, so it
+ * rises once the welcome's question is on screen.
  */
 
 import { isFirstRunChat } from "../models/Chats";
-import { isOpeningHeld, pressOpeningKey } from "../models/FirstRunOpening";
-import { areAccountsLoaded, isFirstRunProviderStepPending } from "../models/Providers";
+import { pressOpeningKey } from "../models/OpeningKeys";
+import { areAccountsLoaded, isFirstRunProviderPageUp } from "../models/Providers";
 import { getNextStepSuggestions } from "../models/Suggestions";
 import type { Suggestion } from "../models/Suggestions";
 import { hasUserMessage } from "./last-reply";
@@ -25,16 +24,16 @@ export function isOpeningDocked(chatId: string): boolean {
   return isFirstRunChat(chatId) && hasUserMessage(chatId) === false;
 }
 
-/** Whether the chat's opening waits to be offered: the provider page is still up, or the page has not yet read
- *  whether it is, or something holds it back. */
-export function isOpeningWaiting(chatId: string): boolean {
-  return !areAccountsLoaded() || isFirstRunProviderStepPending() || isOpeningHeld(chatId);
+/** Whether the opening waits to be offered: the provider page is still up, or the page has not yet read whether it
+ *  is. */
+export function isOpeningWaiting(): boolean {
+  return !areAccountsLoaded() || isFirstRunProviderPageUp();
 }
 
 /** The opening's suggestions while they are offered, as the chat's next-step set adopted on this draw; null while
  *  there is none, or while the opening waits. */
 export function openingSuggestions(chatId: string): readonly Suggestion[] | null {
-  if (!isOpeningDocked(chatId) || isOpeningWaiting(chatId)) return null;
+  if (!isOpeningDocked(chatId) || isOpeningWaiting()) return null;
   return getNextStepSuggestions(chatId)?.set.suggestions ?? null;
 }
 

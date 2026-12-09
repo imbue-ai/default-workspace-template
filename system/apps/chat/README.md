@@ -19,7 +19,7 @@ observe`, its own supervised service) writes, and serves:
 
 - `GET /`: the chat root, the built `root.html`: the chat list down the left
   (`frontend/src/root/`, grouped by the chat that started each helper and
-  ordered by recency under the main chat, with rename, make main, stop and restart, and delete) beside an inner
+  ordered by recency under the main chat, with rename, make main, restart, stop, and delete) beside an inner
   frame of the selected chat's page. The selection is the `chat` query parameter,
   so the root's path is `/?chat=<chat-id>`, which it reports to the shell with the
   chat's title. Loading the page sends and writes nothing. With nothing selected
@@ -31,7 +31,11 @@ observe`, its own supervised service) writes, and serves:
   "Choose a provider" button, so a new workspace's welcome chat lands alone.
   A chat leaves the list the moment its delete is confirmed and comes back if
   the delete is refused, and with no chats left the one awaiting its first send
-  is only asked for once no delete is on its way.
+  is only asked for once no delete is on its way. A name another chat has keeps
+  the rename field open with a line under it. Any other refused delete or rename
+  says why in a notice over the list (the chat app's reason, or that the
+  workspace didn't answer, so whether it happened isn't known), with Try again
+  or Rename again; the list's notices wait while a chat's name is being typed.
   With nothing signed in, a chat awaiting its first send shows "Connect an AI
   provider to start chatting." and a "Choose a provider" button above its
   composer, which stays in view (holding any draft) but disabled. The root opens
@@ -119,7 +123,9 @@ observe`, its own supervised service) writes, and serves:
   `/api/chats/<chat-id>/uploads`),
   `/api/claude-auth`, `/api/accounts`, `/api/lanes`, `/api/latchkey`, and
   `/api/secret-requests` (an agent's `request_secret.py` files a secret request;
-  the transcript's secret card submits, declines, and re-reads it).
+  the transcript's secret card submits, declines, and re-reads it). The per-chat
+  `cloud-connections` routes are the permission card's offer of the account's own
+  connections ("Cloud connections" below).
   `/api/agents` is the plain listing of every mngr agent (the loopback callers'
   view of background agents too); the older `/api/agents/<id>/...` spellings of
   the per-chat routes are gone.
@@ -336,6 +342,29 @@ generating; the watcher takes the newest such row as the draft and drops it
 in the scan that sees the row settle. A chat in the background (no page, a hidden
 or unfocused window, or a frame the chat root keeps loaded out of sight) is
 never read.
+
+`harnesses/grok/` reads a Grok Build agent's transcript from mngr's common
+transcript, `events/grok/common_transcript/events.jsonl` in the agent's state
+dir, not from grok's own session files, which hold no tool results, times or
+ids. mngr writes a message there once grok has finished it, so a grok turn in
+flight shows no draft, and its dot follows mngr's lifecycle and `active`
+marker. A tool call reads as running from when mngr writes it, as its tool
+starts, until its result lands, and the text grok writes with the call, which
+comes as the tool ends, goes in above the call. Each subagent session is a
+conversation of its own behind its `Task` call's card, which reads as running
+from when mngr writes the call, as the subagent starts, and links to that
+conversation once the call's result names it. The calls a cancelled
+turn left without a result read "Interrupted.", a call a permission rule denied
+reads "Denied by a workspace rule.", one a workspace guard refused reads
+"Blocked by a workspace guard: " and the reason the guards recorded in
+`grok_policy_refusals.jsonl` in the agent's state dir, less that reason's own
+leading "Blocked:", and any other call grok
+gave no result for reads "Grok gave no result for this call.". A failed turn
+reads as an error message carrying grok's details: its `rate_limit` (a usage
+limit) as a rate-limit error, and its `authentication_failed` as a sign-in
+error. Grok is not a registered harness yet (`harnesses/registry.py`), so no
+chat reads through this: a grok agent made through mngr still reads as a
+Claude chat.
 
 Every `/events` read also carries `history_missing`: whether a segment read so
 far holds history that existed and is gone. For Claude that is a session the
@@ -704,13 +733,18 @@ below). The turn a handover brings follows the welcome, so the suggestions sit u
 chat with a first message is not launched for it while the provider page is owed, whatever is signed in: the
 launch the owner's leaving that page makes (below) sends it, or the sign-in's when they left with nothing connected.
 The message moves the chat's tree as one the user sent would, so a slash command leaves it at its
-start. The provider page (`frontend/src/views/FirstRunProvidersPage.ts`) lists what is connected
-under its lanes; the first account connected there is pinned as the workspace's default (see
-"Provider accounts"), and with two or more connected the page marks the default's row "Default"
-and gives every other row a button that pins that account instead. Every row ends in Remove, which
-asks first (the chat's own remove-account dialog) and then signs the account out; with the last
-one removed the page offers Skip again and holds Next. The dialogs the page opens, that one and
-the provider chooser a tile opens, are white cards in the standard look's regular ink over the
+start. The provider page (`frontend/src/views/FirstRunProvidersPage.ts`) offers the lanes as
+tiles while nothing is connected, with Skip, and holds Next hidden in its place. Once an account is
+connected the tiles give way to one row per account, marked Connected, and a last row, Add another,
+whose hover says several providers can be used side by side and whose press opens the provider
+chooser on its lanes under the title "Add another AI"; Skip goes, and Next comes in a beat after the
+first row (with it, under reduced motion). The first account connected there is pinned as the
+workspace's default (see "Provider accounts"), and with two or more connected the page tags the
+default's row "Default" and gives every other row Make default, which pins that account instead.
+Every row ends in Remove, which asks first (the chat's own remove-account dialog) and then signs the
+account out; with the last one removed the page shows the tiles and Skip again and holds Next. The
+dialogs the page opens, that one and the provider chooser a tile or Add another opens, are white
+cards in the standard look's regular ink over the
 page's cream wash whatever theme the workspace wears (no dialog wears the cream itself), where
 the chooser opened from anywhere else wears the workspace's look. Leaving
 the provider page with a provider connected starts the chat's agent at once, on the default account and with no
@@ -755,7 +789,15 @@ rename as the name its first agent will be created with (a seeded one keeps it o
 while its create runs. It never sleeps: whenever a chat-list push finds its agent stopped (a stop
 from elsewhere, a routine, the memory guard shedding it), the app starts it again with
 `mngr start --no-resume`, trying again no sooner than a minute after a start that did not
-take, and its menu offers no stop or restart.
+take, and its menu offers no stop.
+
+Every chat whose agent is running, the main chat included, has "Restart chat" in its menu (the
+list's, and the header's where the list is a drawer). It is `POST /api/chats/<chat-id>/interrupt`
+with `keep_queue`, so the agent's process restarts in place, whatever it was in the middle of
+stops, and the messages queued for it are sent again once it is back; a chat that is working is
+restarted only after the user confirms. That is how a chat picks up what agents read only as they
+start, such as the workspace's cloud connections. A stopped chat keeps its own "Restart chat", which
+starts it, and a room has no agent to restart.
 
 A chat that starts with no message sends nothing and waits for the user's
 first one. Fast mode is a per-chat setting with three modes
@@ -886,28 +928,30 @@ A chat's transcript ends with no padding of its own. What it ends on (the last r
 mark, a person's bubble, the status row) brings a 20px margin, which is all that separates it
 from the footer's line, and the first pill of a shown strip sits 4px under that.
 
-The first-run chat's opening is the one set that does not float (`views/first-run-opening.ts`,
+The first-run chat's opening is the one set that does not float (`views/opening-placement.ts`,
 `views/OpeningSuggestions.ts`). While nobody has spoken in the chat a first-run workspace opened
 on (`is_first_run`), its start suggestions are docked in the footer directly above the composer,
 in place of the line, which they do without (no "Hide", no disable link): one pill to a row, all
 as wide as the widest, each label starting where the composer's text does (30px in from the
 composer's box). They are white (`--c-surface`) with a dashed edge in `--c-text-faint`, the row
 text size, and the same light shadow, none of them recommended. The first time the page draws
-them the composer takes the keyboard, unless the page does not have it, and the pills rise from
-the bottom one at a time, each over 220 ms and 110 ms apart, the first 450 ms after the composer
-took the keyboard; under reduced motion they are drawn in place. While they are offered the
-composer's placeholder is "Or something else...", and its keys walk them while it keeps focus:
-ArrowUp from an empty draft reaches the pill nearest the composer and climbs, ArrowDown comes
-back and, past the nearest, returns to the text, Enter sends the one reached as a click would,
-and Escape or any other key lets it go, the key then going on to the draft, as does the composer
-losing focus or its draft changing without a key (a paste from the menu). The reached pill wears
-the composer's focus ring, and a polite live region reads its label and place out to a screen
-reader, since the keyboard never leaves the composer. The opening waits while the first run's
-provider page is still up, or before the page's accounts have said whether it is, so the pills
-rise once the welcome's question is on screen, and while something still introduces the chat
-holds it back (`holdOpening`, `models/FirstRunOpening.ts`): the footer keeps its empty line, the
-keys and the placeholder are the composer's usual ones, and the pills rise once the page is left
-and every hold is let go.
+them the pills rise from the bottom one at a time (`opening-pill-rise` in `style.css`, which
+holds the timings), each out of the pointer's and Tab's reach until it starts to show; under
+reduced motion they are drawn in place. The composer has the keyboard, as in any chat a page
+opens on: while the pills are offered its placeholder is "Or something else...", and its keys
+walk them while it keeps focus (the rules are `openingKeyStep`'s, `models/OpeningKeys.ts`): the
+arrows reach a pill from an empty draft, Enter sends the one reached as a click would, and
+Escape, any other key, the composer losing focus or its draft changing without a key (a paste
+from the menu) lets it go. The reached pill wears the composer's focus ring, and a polite live
+region reads its label, its place and that Enter sends it out to a screen reader, since the
+keyboard never leaves the composer, which a screen reader hears named "Message" whatever its
+placeholder says. The opening waits while the first run's provider page is up
+(`isFirstRunProviderPageUp`, `models/Providers.ts`): while the step is owed and, under a chrome
+that washes the page's exit, for the cover time the shell keeps the page up after it
+(`FIRST_RUN_EXIT_COVER_MS`; the provider page's frame hears of the wash and leaves it in session
+storage for the chat pages under it). It waits too until the page's accounts have said whether
+the step is owed, so the pills rise once the welcome's question is on screen: until then the
+footer keeps its empty line, and the keys and the placeholder are the composer's usual ones.
 
 The first-run chat's welcome is carried in by the agent's character, once
 (`models/FirstRunWelcome.ts`, `views/first-run-welcome.ts`, `views/WelcomeCharacter.ts`), the
@@ -927,9 +971,7 @@ seconds in. It is marked played in the page's `localStorage` as it starts, so a 
 middle of it, or any later visit, shows it as it ends; reduced motion skips it, and a message
 sent while it plays ends it at once.
 
-Every later set of the first-run chat, and every set of any other chat, floats as above. Other
-chats keep the floating placement because the design docks only the first conversation's
-opening.
+Every later set of the first-run chat, and every set of any other chat, floats as above.
 
 Next-step suggestions wait on one quiet line directly above the composer
 (`views/NextStepSuggestions.ts`). In a chat with an agent the line's height is always kept,
@@ -1269,6 +1311,18 @@ over such a snapshot (`_RecentRename`) until the stream reports the rename, so
 the list never flips back to the old name. The rail shows a typed name at once
 (`root/pendingRenames.ts`) and keeps it until the chat app answers: an automatic
 name shown meanwhile does not replace it, and a refusal brings the old name back.
+A name another chat already has never gets a dialog: the list checks the names
+it shows before sending (case aside), and keeps the field open with a red line
+under it ("A chat named "X" already exists. Pick another name."); Escape, or
+leaving the field, puts the old name back. The chat app's own rule is wider (it
+also counts names that differ only in punctuation), so its 409 for a taken name
+carries `kind: "name_taken"` and the list reopens the field with the same line.
+Any other refused rename or delete says why in the chat root's notice
+(`root/rootNotice.ts`, a dialog over the list): a fixed line saying what did not
+happen with the chat app's reason under it, or that whether it happened is not
+known when nothing answered, plus Rename again or Try again. A notice that comes
+while a chat's name is being typed waits until that field closes, since the
+dialog would take its focus and save the half-typed name.
 
 ## Compaction
 
@@ -1639,6 +1693,115 @@ exception is a workspace with no ledger to read (its chats predate this app
 keeping one, or the file was lost): every labeled chat it already has is adopted
 as shown, since a window for each is worse than missing one.
 
+## Cloud connections
+
+A Claude subscription or a ChatGPT account can have third-party services connected on the
+provider's own side (claude.ai connectors, ChatGPT apps), which claude and codex load as MCP
+servers the provider hosts. The workspace turns that off for every agent, because those connections reach
+a service without the latchkey gateway and the permissions granted there. One line of the host's
+env file is the switch for both harnesses (`.mngr/settings.toml`): `ENABLE_CLAUDEAI_MCP_SERVERS=false`,
+which Claude Code reads itself and which each codex agent is started with as
+`-c features.apps=${ENABLE_CLAUDEAI_MCP_SERVERS:-false}`, over the `features.apps = false` in its config.
+mngr sources the host's env file at every agent start and never rewrites it. A permission card can offer the way around
+(`cloud_connections.py`, `harnesses/cloud_connections.py`).
+
+When an account signs in, the chat app asks its provider once, on a thread of its own, which
+connectors the account has connected, and keeps the names in the account's folder
+(`.cloud_connections.json`), each with the address of the MCP server behind it where the provider
+tells it: claude's from the endpoint Claude Code itself reads, with the token a subscription sign-in
+leaves there (name and address), and codex's from `app/list` on a short-lived `codex app-server`
+bound to the account (name alone: every app is reached through the one server OpenAI hosts). The list is never read again, and a read that fails keeps nothing, so no
+offer is ever made for that account. An account signed in before this existed has no list until
+it signs in again.
+
+The card of a pending request for a service asks `GET /api/chats/<chat-id>/cloud-connections`, with
+`?scope=<scope>` for a service the gateway's catalog knows and `?domain=<domain>` for a custom
+service (plus `&mcp_endpoint=<url>` when the request signs in to the service's own MCP server, the
+`mcp` login flow). The offer is made when the chat's agent runs claude or codex, does not load its
+account's connections yet, the request comes from the owner, and one of the account's
+connectors is taken to be for the service, and the user has not already chosen to connect services
+through Imbue Studio (below). The answer names that connector (`connector_name`), what the user
+calls the account (`account_name`: Claude, ChatGPT), and every connector on the account, that one
+first (`connector_names`), which is what the dialog lists.
+
+A connector is for a catalog service when it is named like it: its name contains the service's
+catalog key read as words and without a trailing `-mcp` (`google-gmail` as "google gmail"), or the
+catalog's display name without a parenthesized transport ("Notion (MCP)" as "notion"), whatever
+the case. A custom service request names no service, only a domain, so a connector is for it when:
+
+- its server's address has the host the request names, as its domain or as its MCP endpoint (only
+  claude's connectors carry an address); or, failing that,
+- it is named like the domain: every word of its name, less generic ones ("MCP", "API", "com"),
+  is a whole label of the domain other than the last, or those words run together are one. So
+  "ClickUp" is for `api.clickup.com` and "Google Drive" for `drive.google.com`, while "Google
+  Calendar" is for neither that nor `www.googleapis.com`, and "Box" is not for `api.dropbox.com`.
+
+This leans towards making no offer: a service whose API lives on a domain that does not carry its
+name, or whose connector's name says more than its domain, is not matched. Whether an
+agent loads the connections is read each time off the switch and the agent itself: the switch is
+on, and the agent's process started after the host's env file was last written (the marker its
+harness touches at each start). So a chat that was running when another chat turned the switch on
+is still offered it, and taking the offer there only restarts it.
+
+The switch is the host's line, not one in an agent's own env file, because the host's value wins
+for a claude agent whatever its own file says: the interactive shell it is launched from sources
+the host's file again (`~/.bashrc`) after mngr has applied the agent's. The variable must stay out
+of the agents' own files, since the codex daemon's shell reads those last.
+
+The offer adds nothing to the card. While it stands, the card's "Review & respond" opens a dialog
+of the chat's own first (`CloudConnectionsDialog.ts`) instead of the request's review: "Use your
+Claude connectors?", the services the account already connects to, and two options with one
+Continue button, with the recommended one chosen to begin with. Closing it without answering
+answers nothing.
+
+- "Re-connect through Studio" (marked as recommended) is
+  `POST /api/chats/<chat-id>/cloud-connections/decline`: the choice is kept in the chat app's data
+  directory (`cloud_connections_choice.json`), the workspace's switch is turned off if another chat
+  had turned it on, no card of the workspace is offered the connectors again, and the dialog goes on
+  to the request's own review. The route answers 403 to a visitor, 404 for an unknown chat, 409 on a
+  preview, and 500 when the switch cannot be written.
+- "Use existing Claude connectors" is
+  `POST /api/chats/<chat-id>/cloud-connections/enable` with the request's id. That turns the
+workspace's switch on (for every agent that starts from then on: new chats, restarted ones, and
+background agents, each with the connections of the account it runs on), removes the
+permission request from the gateway (`DELETE /permission-requests/<id>`, which Imbue Studio hears
+of), restarts the chat's agent, since both harnesses read the switch as they start, and sends it a
+notice saying what happened. The notice carries the permission-resolution tag with a verdict of
+its own (`cloud_connections`), so the page draws no row for it and the card reads "Cloud
+connections enabled instead". Messages queued for the agent are sent again after the notice, and
+the choice is kept in the same file (`CLOUD`). The
+route answers 403 to a visitor, 409 for a chat that already loads the
+connections, is switching agents, or is a preview, and 500 when the switch cannot be written or
+the agent will not restart; the switch is written before the restart, so a failed restart still
+takes effect on the agent's next start.
+
+A chat that was running when the switch was turned on, from another chat's dialog or from the
+setting below, has none of the connections until it restarts, and the workspace has already
+answered. Its offer says so (`is_restart_only`), and its card asks nothing: "Review & respond" opens
+the request's review as it always did, and a second button beside it, "Restart chat to use Claude
+connectors", is the same `enable` POST, which there leaves the switch as it is, withdraws the
+request, and restarts the chat.
+
+The same choice is a setting, for a settings page outside the chat (Imbue Studio's).
+`GET /api/cloud-connections` answers `is_enabled`, the workspace's switch.
+Off covers both a user who chose to connect services through Imbue Studio and one the dialog has
+yet to ask. `PUT /api/cloud-connections` with `{"is_enabled": true}` or `{"is_enabled": false}`
+writes the switch and keeps the choice that goes with it, and answers the setting as it then
+stands. Turning it off there is the choice of Imbue Studio, so no card offers the connectors
+afterwards, even for a user the dialog never asked: a settings page should send it only when the
+user changes the setting. It restarts no agent, so a chat that is running keeps what it started
+with until it restarts. Both answer 403 to a visitor, and the PUT answers 409 on a preview.
+
+Whether the workspace is shared makes no difference to any of this: the owner can turn the
+connections on, and is asked about them, in a workspace other people or visiting agents are
+admitted to. Only the owner is ever asked or can change the setting, but an agent that loads the
+connections uses them for whoever it takes a message from.
+
+A client outside the workspace cannot call this app, so the manifest names the path as
+`cloud_connections_path`, and the shell's workspace routes (`GET` and
+`PUT /api/workspace/cloud-connections`, for the owner alone) pass a read and a write there over
+loopback. That is the route a settings page calls, in the desktop app and on the web alike.
+
 ## Dictation
 
 The composer dictates (the workspace-voice-input spec in the mngr repository):
@@ -1849,8 +2012,12 @@ bubbles' text edge, and its cards line up with the bubbles. One thin line thread
 stretch, through the chip icons, step bullets and notice ticks, stopping short of each
 piece; the pieces sit 12px apart. The call the agent is running shows in its chip on the
 line (the working dot, the harness's caption, and how long the turn has run); a call in a
-step's work is said by the status line instead, which is the stretch's last piece on the
-line whenever it shows; the done mark sits just under the stretch. A command a person
+step's work is said by the status line instead. Which call is running is the backend's
+answer, the snapshot's `active_agent.running_tool_call` (set only while the state is
+`TOOL_RUNNING`): the latest call of the current turn with no result yet, in the agent's own
+conversation, so a call left unanswered when a new turn opens is over and a subagent's
+calls are never the agent's. The status line is the stretch's last piece on the line
+whenever it shows; the done mark sits just under the stretch. A command a person
 runs in bash mode (`!ls`) and its output are theirs, not the agent's: they stand on the
 person's side and end the stretch (display `person_chip`). The reply the agent is still
 writing, and a switch the transcript does not show yet, end the last stretch while it is

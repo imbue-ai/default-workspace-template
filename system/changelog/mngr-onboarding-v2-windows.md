@@ -1,0 +1,1 @@
+`system/apps/README.md` no longer says the Getting Started app opens its own window once per workspace (it opens none; it opens as an ordinary window when asked for), and the desktop interface contracts and the pinned-taskbar-entries plan give the pinned window's first frame its new size limit of 1400 by 1000 pixels of the client's reported backdrop.
