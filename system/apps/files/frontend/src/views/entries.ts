@@ -125,7 +125,7 @@ export const RenameField: m.Component<RenameFieldAttrs> = {
             "div.files-rename-error",
             {
               class:
-                "absolute top-full left-0 z-floating mt-1 w-max max-w-[240px] rounded-sm bg-surface-danger-bold px-2 py-1 text-left type-caption text-content-inverse shadow-overlay",
+                "absolute top-full left-0 z-floating mt-1 w-max max-w-[240px] rounded-md bg-surface-danger-bold px-2 py-1 text-left type-caption text-content-inverse shadow-overlay",
             },
             rename.error,
           ),

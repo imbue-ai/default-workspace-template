@@ -688,7 +688,7 @@
   margin: --spacing(1.5) 0;
   padding: --spacing(1.5) --spacing(2.5);
   background: var(--color-border-subtle);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   overflow-x: auto;
   font-style: normal;
   -webkit-text-fill-color: var(--color-content-subtle);

@@ -178,7 +178,7 @@ export function Chart(): m.Component<ChartAttrs> {
                 "div",
                 {
                   class:
-                    "spark-readout pointer-events-none absolute z-tooltip -translate-x-1/2 -translate-y-[calc(100%+8px)] rounded-sm bg-surface-inverse px-2 py-1 type-caption whitespace-nowrap text-content-inverse shadow-overlay",
+                    "spark-readout pointer-events-none absolute z-tooltip -translate-x-1/2 -translate-y-[calc(100%+8px)] rounded-md bg-surface-inverse px-2 py-1 type-caption whitespace-nowrap text-content-inverse shadow-overlay",
                   style: { left: `${readout.left}px`, top: `${readout.top}px` },
                 },
                 readout.text,

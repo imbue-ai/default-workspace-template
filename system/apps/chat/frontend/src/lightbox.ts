@@ -139,7 +139,7 @@ export function openImageLightbox(imageUrl: string, altText: string, name?: stri
   body.addEventListener("click", onBackdropClick);
 
   const image = document.createElement("img");
-  image.className = "image-lightbox-img max-h-full max-w-full cursor-default rounded-sm object-contain shadow-overlay";
+  image.className = "image-lightbox-img max-h-full max-w-full cursor-default rounded-md object-contain shadow-overlay";
   image.src = imageUrl;
   image.alt = altText;
   body.appendChild(image);

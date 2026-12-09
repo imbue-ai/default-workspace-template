@@ -29,7 +29,7 @@ export const TOOL_CALL_PART = appPartAttrs("chat", "tool-call");
 
 /** The class names are bare markers (markdown.ts drives the same state class;
  *  the inspector reads them); the utilities beside them carry the look. */
-const BLOCK_CLASS = "tool-call-block group/tool overflow-hidden rounded-sm border bg-surface-sunken";
+const BLOCK_CLASS = "tool-call-block group/tool overflow-hidden rounded-md border bg-surface-sunken";
 
 const HEADER_CLASS =
   "tool-call-header flex cursor-pointer items-center gap-1.5 px-2.5 py-0.5 " +

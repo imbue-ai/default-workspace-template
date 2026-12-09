@@ -77,7 +77,7 @@ export function PdfViewer(): m.Component<PdfViewerAttrs> {
         m("input.files-pdf-page-input", {
           // A toolbar's compact field, as Files' rename field is: the shared text field is a form's.
           class:
-            "h-7 w-12 rounded-sm border border-border bg-surface-raised px-1 text-center type-body " +
+            "h-7 w-12 rounded-md border border-border bg-surface-raised px-1 text-center type-body " +
             "text-content tabular-nums outline-none focus-visible:border-border-selected",
           "aria-label": "Page",
           inputmode: "numeric",

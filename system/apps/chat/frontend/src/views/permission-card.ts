@@ -357,7 +357,7 @@ function renderRawBlock(rawText: string, rawOpen: boolean): m.Vnode | null {
       "pre",
       {
         class:
-          "overflow-auto rounded-sm bg-surface-sunken p-2 type-caption type-literal whitespace-pre-wrap text-content-subtle",
+          "overflow-auto rounded-md bg-surface-sunken p-2 type-caption type-literal whitespace-pre-wrap text-content-subtle",
       },
       m("code", rawText),
     ),

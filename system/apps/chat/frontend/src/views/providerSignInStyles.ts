@@ -144,13 +144,13 @@ export const HINT_ACTION = `${LINK_IN_TEXT_CLASS} cursor-pointer rounded-sm`;
 
 /** Shown when a clipboard write was refused, so the value is still reachable by hand. */
 export const RAW_VALUE =
-  "mt-2 select-all break-all rounded-sm border border-border bg-surface-sunken p-2 " +
+  "mt-2 select-all break-all rounded-md border border-border bg-surface-sunken p-2 " +
   "type-caption type-literal text-content";
 
 /** The device flow's one-time code. Label weight in the literal face: legible enough to read aloud and retype, and
  *  level with the copy button beside it. */
 export const CODE =
-  "flex-1 rounded-sm bg-surface-sunken p-2 text-center type-label type-literal text-content select-all";
+  "flex-1 rounded-md bg-surface-sunken p-2 text-center type-label type-literal text-content select-all";
 
 /** verifying / success / error, one shape for all three.
  *
