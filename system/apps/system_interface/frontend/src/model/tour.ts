@@ -48,8 +48,8 @@ export const IDLE_TOUR: TourState = { phase: "idle" };
 export const TOUR_START_AFTER_WORKING_MS = 0;
 export const TOUR_START_QUERY_PARAM = "tour_start_ms";
 
-/** The wait before the tour begins for a page opened with ``search``: the query parameter when it is a whole
- *  number of milliseconds, else the default. */
+/** That wait for a page opened with ``search``: the query parameter when it is a whole number of milliseconds,
+ *  else the default. */
 export function tourStartDelayFromSearch(search: string): number {
   const raw = new URLSearchParams(search).get(TOUR_START_QUERY_PARAM);
   if (raw === null || !/^\d+$/.test(raw)) return TOUR_START_AFTER_WORKING_MS;

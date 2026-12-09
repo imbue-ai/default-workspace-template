@@ -165,7 +165,7 @@ note = "Writes the resume note whose tag and outcomes harnesses/message_display.
 type = "minds:focus-chat"
 path = "/api/focus-chat"
 
-# Another app's ask to point the user at the chat list's New chat button (the onboarding checklist's first entry):
+# Another app's ask to point the user at the chat list's New chat button (an entry of the onboarding checklist's):
 # the shell posts it here, and this app has the shell bring the chat root forward at a path that tells the root to
 # draw its coach mark.
 [[message_handlers]]
