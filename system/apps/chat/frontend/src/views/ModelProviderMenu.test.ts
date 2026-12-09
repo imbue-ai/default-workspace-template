@@ -389,9 +389,10 @@ describe("the combo card", () => {
     agentState.agent = null;
     agentState.provisional = { account_id: "", phase: "creating", model_pick: null };
     catalogState.catalog = catalogOf({ picker_mode: "dynamic", options: [] });
+    let answerSecondAsk: (value: unknown) => void = () => {};
     vi.spyOn(m, "request")
       .mockRejectedValueOnce(new Error("agy is still listing"))
-      .mockResolvedValue({ models: null, options: [NEON] });
+      .mockReturnValueOnce(new Promise((resolve) => (answerSecondAsk = resolve)));
     vi.spyOn(console, "warn").mockImplementation(() => {});
     render();
 
@@ -405,6 +406,11 @@ describe("the combo card", () => {
     click(".model-selector-trigger");
     click(".model-selector-trigger");
     click('[data-menu-row="model"]');
+    render();
+    expect(screenText()).toContain("Loading models...");
+    expect(screenText()).not.toContain("No models available.");
+
+    answerSecondAsk({ models: null, options: [NEON] });
     await vi.waitFor(() => {
       render();
       expect(screenText()).toContain("Gemini 4 Neon");
