@@ -12,7 +12,11 @@ vi.hoisted(() => {
 
 import m from "mithril";
 import { createTranscriptScrollEngine } from "./transcript-scroll-engine";
-import type { TranscriptScrollDataSource, TranscriptScrollEngine } from "./transcript-scroll-engine";
+import type {
+  TranscriptScrollDataSource,
+  TranscriptScrollEngine,
+  TranscriptScrollEngineConfig,
+} from "./transcript-scroll-engine";
 import type { RowDescriptor } from "./conversation-rows";
 
 const CLIENT_HEIGHT_PX = 655;
@@ -108,8 +112,9 @@ function fireResizeObserverOf(target: Element): void {
 async function openFollowingChat(
   dataSource: TranscriptScrollDataSource,
   element: HTMLElement,
+  options: Omit<TranscriptScrollEngineConfig, "dataSource"> = {},
 ): Promise<TranscriptScrollEngine> {
-  const engine = createTranscriptScrollEngine({ dataSource });
+  const engine = createTranscriptScrollEngine({ dataSource, ...options });
   engine.setChat("agent-1");
   engine.computeRenderPlan();
   engine.afterRender(element);
@@ -406,17 +411,8 @@ describe("transcript scroll engine on a touchscreen, as the soft keyboard opens 
   let layout: ScrollLayout;
   let element: HTMLElement;
 
-  async function open(): Promise<TranscriptScrollEngine> {
-    const opened = createTranscriptScrollEngine({
-      dataSource: makeDataSource(200),
-      isBottomKeptOnViewportResize: () => true,
-    });
-    opened.setChat("agent-1");
-    opened.computeRenderPlan();
-    opened.afterRender(element);
-    await flushMicrotasks();
-    expect(element.scrollTop).toBe(BOTTOM_PX);
-    return opened;
+  function open(): Promise<TranscriptScrollEngine> {
+    return openFollowingChat(makeDataSource(200), element, { isBottomKeptOnViewportResize: () => true });
   }
 
   /** A finger dragging the transcript to show what is ``upPx`` above: the browser cancels the press to pan. */
