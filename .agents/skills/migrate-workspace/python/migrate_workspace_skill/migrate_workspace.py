@@ -47,6 +47,14 @@ so all of these take the ``--ssh-*`` options):
     Grep named source files for latchkey call sites, AI-integration call sites,
     hard-coded legacy paths, and references to retired skills.
 
+Copying from the source (over the same SSH session, so it takes the
+``--ssh-*`` options too):
+
+``copy-data``
+    Copy the source's data tree into this workspace's checkout, leaving out what
+    ``data-excludes`` names and keeping every file already here. Reports the
+    files it kept whose contents differ on the source.
+
 Local (no SSH):
 
 ``map-paths``
@@ -56,12 +64,6 @@ Local (no SSH):
 ``rewrite-refs``
     Rewrite legacy path references inside already-migrated files, reporting every
     substitution it made.
-
-``copy-data``
-    Copy the source's data tree into this workspace's checkout, leaving out what
-    ``data-excludes`` names and keeping every file already here. Reports the
-    files it kept whose contents differ on the source. (Reaches the source, so
-    it takes the ``--ssh-*`` options.)
 
 ``data-excludes``
     Print the rsync ``--exclude`` flags that keep the source's per-workspace
@@ -2028,13 +2030,22 @@ class DataCopyError(Exception):
     """rsync could not copy the source's data tree."""
 
 
+# rsync's exit status for a partial transfer due to vanished source files.
+_RSYNC_EXIT_VANISHED = 24
+
+
 def _run_data_rsync(arguments: Sequence[str], files_from: Sequence[str] = ()) -> str:
     """Run one rsync of the data copy and return its stdout.
 
-    ``files_from`` narrows it to those paths, relative to the source's data root.
+    ``files_from`` narrows it to those paths, relative to the source's data root;
+    one the source has removed since they were listed is skipped.
     """
     result = subprocess.run(
-        ["rsync", *arguments, *(["--files-from=-"] if files_from else [])],
+        [
+            "rsync",
+            *arguments,
+            *(["--files-from=-", "--ignore-missing-args"] if files_from else []),
+        ],
         input="".join(f"{path}\n" for path in files_from),
         capture_output=True,
         text=True,
@@ -2045,7 +2056,11 @@ def _run_data_rsync(arguments: Sequence[str], files_from: Sequence[str] = ()) ->
         raise SshError(
             result.stderr.strip() or "ssh failed to connect to the source workspace"
         )
-    if result.returncode != 0:
+    # The source is a live workspace, so a file vanishing mid-transfer is
+    # expected; rsync still transferred everything else.
+    if result.returncode == _RSYNC_EXIT_VANISHED:
+        sys.stderr.write(result.stderr)
+    elif result.returncode != 0:
         raise DataCopyError(
             f"rsync exited {result.returncode}: {result.stderr.strip()}"
         )
@@ -2080,8 +2095,15 @@ def _cmd_copy_data(args: argparse.Namespace) -> int:
     _run_data_rsync([*shared, "--ignore-existing", *endpoints])
     # A file kept here differs from the source's by more than its timestamp only
     # when its checksum does. The quick check narrows the files to checksum, so
-    # the source is not read end to end.
-    compare = [*shared, "--dry-run", "--existing", "--itemize-changes"]
+    # the source is not read end to end. The names one run prints are the next
+    # one's input, so rsync must print them unescaped in any locale.
+    compare = [
+        *shared,
+        "--dry-run",
+        "--existing",
+        "--itemize-changes",
+        "--8-bit-output",
+    ]
     candidates = _itemized_files_to_transfer(_run_data_rsync([*compare, *endpoints]))
     kept_here = (
         _itemized_files_to_transfer(
