@@ -184,5 +184,5 @@ the same run that writes. Before you write it, read `references/retention.md`.
 ## Step 10: Verify (~4 minutes), then write it down
 
 Before you start, read `references/verify.md`: it says what the full load must show and what
-the scenario tests, the spot check and the README hold. Then start the one whole-dataset load
+the scenario tests, the spot check and the README hold. Then start the one whole-dataset run
 in the background and write those while it runs.
