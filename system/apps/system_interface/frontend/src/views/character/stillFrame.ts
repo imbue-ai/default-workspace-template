@@ -15,7 +15,7 @@
  *     && node /tmp/emit.mjs > \
  *     ../imbue/system_interface/avatar/assets/imbue-character.svg
  */
-import { CHARACTER_COLOR, STILL_BODY_SPAN } from "@imbue/workspace-ui/src/character/ImbueCharacter";
+import { CHARACTER_COLOR, STILL_BODY_SPAN } from "@imbue/workspace-ui/src/character/appearance";
 import { REST_TILT } from "@imbue/workspace-ui/src/character/poses";
 import { createBlobRig } from "@imbue/workspace-ui/src/character/rig";
 

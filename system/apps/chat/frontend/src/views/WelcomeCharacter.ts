@@ -6,7 +6,8 @@
  * picture of it, so the picture takes over without a jump.
  */
 
-import { ImbueCharacter, STILL_BODY_SPAN } from "@imbue/workspace-ui/src/character/ImbueCharacter";
+import { STILL_BODY_SPAN } from "@imbue/workspace-ui/src/character/appearance";
+import { ImbueCharacter } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 import m from "mithril";
 import type { WelcomeMotion, WelcomeSpot, WelcomeStage } from "../models/FirstRunWelcome";
 import { TURN_FACE_SIZE_PX } from "./participant-picture";

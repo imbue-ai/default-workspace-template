@@ -2,10 +2,11 @@
  * The imbue character: one filled SVG path, no outline, no face -- the way the
  * imbue mark is drawn. The character is the motion.
  *
- * Unlike every other avatar design, this one is not a drawing the shell serves
- * as an image; it is a rig running in the page that shows it. That is the
- * whole reason it can be poked. The passive designs stay passive -- see the
- * shell's `AvatarImage`, which picks between the two.
+ * It is a rig running in the page that shows it, not a picture, which is the
+ * whole reason it can be poked. The shell draws it as the workspace's default
+ * avatar, where every other avatar design is an image it serves
+ * (`docs/system/avatar-designs.md`), and the chat draws it carrying a first
+ * run's welcome in.
  *
  * Mithril renders this once. After that the rig's own loop owns the path and
  * the transforms, and a redraw only happens when something changes at human
@@ -13,6 +14,7 @@
  */
 
 import m from "mithril";
+import { CHARACTER_COLOR } from "./appearance";
 import { type CharacterElements, driveCharacter, paintAtRest } from "./characterView";
 import { applyMood, type CharacterMood, hover, jump, land, posture, press, releasePress, unhover } from "./poses";
 import { type BlobRig, createBlobRig } from "./rig";
@@ -21,17 +23,6 @@ import { partAttrs } from "../themes/parts";
 /** The catalog id the workspace answers with this component instead of an image.
  *  Matches `LIVE_DESIGN_ID` in the shell's avatar package. */
 export const IMBUE_CHARACTER_DESIGN_ID = "imbue-character";
-
-/** The character's fill: imbue red. */
-export const CHARACTER_COLOR = "#F50D00";
-
-/**
- * How much of a still picture's width the resting body spans. A still leaves the
- * room around the body that the drawn designs keep for a hop, where this live
- * character is drawn tight to its body, so the two line up when this one is
- * drawn at this fraction of the picture's size, centred on it.
- */
-export const STILL_BODY_SPAN = 0.8;
 
 /** Rest radius in viewBox units. The viewBox is tight to the resting body;
  *  motion spills past it and the svg is set to let it. */

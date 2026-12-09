@@ -82,7 +82,9 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   poses that drive it (`poses.ts`), the frame loop that paints it
   (`characterView.ts`), and `ImbueCharacter.ts`, the Mithril component the shell
   draws as the avatar and the chat draws as the agent's character in a first
-  run's welcome.
+  run's welcome. Its fill and the room a still picture leaves around it are
+  plain values in `appearance.ts`, which imports nothing, so the shell's
+  build-time generator of the still reads them without the component.
 - `src/onboarding_pointers.ts`: the words of the two onboarding pointers more
   than one app shows (building an app, connecting some data), which the chat's
   new-chat suggestions and the onboarding checklist both send, so they are
