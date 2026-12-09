@@ -62,6 +62,8 @@ from app_manifest.records import write_record
 
 _REGISTERED_URL_PATTERN: Final[re.Pattern[str]] = re.compile(r"--url\s+http://(?:localhost|127\.0\.0\.1):(\d+)")
 _COMMENT_PREFIXES: Final[tuple[str, ...]] = ("#", ";")
+# A setting line as supervisord's config parser splits it: the name up to the first `=` or `:`.
+_OPTION_LINE_PATTERN: Final[re.Pattern[str]] = re.compile(r"(?P<option>[^\[\s][^=:]*?)\s*[=:]\s*(?P<value>.*)")
 # Lines of an old program file whose loss changes what runs, so replacing the file never drops one: the app's
 # manifest has to say it first. supervisord reads an option's name in any case and before `=` or `:`, spaced or not.
 _NEVER_DROPPED_PATTERN: Final[re.Pattern[str]] = re.compile(r"\[program:|(?i:environment)\s*[=:]")
@@ -149,9 +151,19 @@ def _routine_files_of(repo_root: Path, name: str) -> list[Path]:
     return routines
 
 
+def _as_supervisord_reads_it(line: str) -> str:
+    """A setting line as ``<name>=<value>``, its name lower-cased and its value stripped, the way supervisord
+    reads it whatever its spelling; a section header as it is."""
+    match = _OPTION_LINE_PATTERN.fullmatch(line)
+    if match is None:
+        return line
+    return f"{match.group('option').lower()}={match.group('value').strip()}"
+
+
 def _meaningful_lines(text: str) -> list[str]:
     """A program file's settings and section headers without comments, each a value supervisord continues on
-    indented lines (a multi-line ``environment=``, say) joined onto its setting's line."""
+    indented lines (a multi-line ``environment=``, say) joined onto its setting's line, and each setting
+    spelled as supervisord reads it."""
     lines: list[str] = []
     for line in text.splitlines():
         if not line.strip() or line.lstrip().startswith(_COMMENT_PREFIXES):
@@ -160,7 +172,7 @@ def _meaningful_lines(text: str) -> list[str]:
             lines[-1] = f"{lines[-1]} {line.strip()}"
         else:
             lines.append(line)
-    return lines
+    return [_as_supervisord_reads_it(line) for line in lines]
 
 
 def _environment_variables(line: str) -> dict[str, str] | None:
