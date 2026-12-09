@@ -1,1 +1,1 @@
-The desktop import's contract (`workspace_layout.desktop_import`: the body, its answer, and whose carried arrangement a client or requester takes) and `ShellLayoutClient.import_desktops`.
+The desktop import's contract (`workspace_layout.desktop_import`: the body, its answer, and whose carried arrangement a client or requester takes), `ShellLayoutClient.import_desktops`, and `workspace_layout.state_names`, the names of the shell's desktop state files, which the shell's stores now read.

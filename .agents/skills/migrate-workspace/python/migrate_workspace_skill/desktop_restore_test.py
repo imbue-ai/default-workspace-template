@@ -16,6 +16,7 @@ from flask.testing import FlaskClient
 from imbue.app_sdk.identity import RequestIdentity
 from imbue.system_interface.shell.clients import ClientStore
 from imbue.system_interface.shell.data_types import UserRecord
+from imbue.system_interface.shell.desktop_export import DesktopExport, export_desktops
 from imbue.system_interface.shell.placements import PlacementStore
 from imbue.system_interface.shell.testing import (
     build_inventory,
@@ -51,11 +52,11 @@ from workspace_layout.records import (
 )
 
 from migrate_workspace_skill import migrate_workspace
+from migrate_workspace_skill.chat_app_contract import remap_chat_window_path
 from migrate_workspace_skill.desktop_restore import (
     LeftBehindKind,
+    chat_ids_named_by,
     plan_desktop_import,
-    read_source_desktop_state,
-    remap_chat_path,
 )
 
 _SEEN = datetime(2026, 12, 8, 14, 35, tzinfo=timezone.utc)
@@ -245,6 +246,12 @@ def _write_old_workspace(state_dir: Path) -> None:
     )
 
 
+def _export(state_dir: Path) -> DesktopExport:
+    export = export_desktops(state_dir)
+    assert export is not None
+    return export
+
+
 @pytest.fixture
 def new_shell(tmp_path: Path) -> tuple[FlaskClient, dict[str, frozenset[str]]]:
     """This workspace's shell over the terminal, the files and the chat, and what each of its apps offers."""
@@ -282,7 +289,7 @@ def test_an_old_workspaces_desktops_arrive_with_each_persons_arrangement_on_thei
     _write_old_workspace(old_state)
 
     plan = plan_desktop_import(
-        read_source_desktop_state(old_state), launch_ids_by_app, _CREATED_BY_SOURCE
+        _export(old_state), launch_ids_by_app, _CREATED_BY_SOURCE
     )
     response = client.post(
         "/api/desktops/import", json=plan.body.model_dump(mode="json")
@@ -315,6 +322,7 @@ def test_an_old_workspaces_desktops_arrive_with_each_persons_arrangement_on_thei
     owners_placed = _placed(client, "work-prs", owners["client_id"])
     assert owners_placed["states"][_PLANNING_CHAT] == "SNAPPED_RIGHT"
     assert owners_placed["states"][_TERMINAL] == "MAXIMIZED"
+    assert _RETIRED not in owners_placed["states"]
     assert owners_placed["paths"][_PINNED_CHAT] == "/?chat=agent-new-pinned-3307"
 
     alices = client.post(
@@ -349,14 +357,21 @@ def test_an_old_workspaces_desktops_arrive_with_each_persons_arrangement_on_thei
 def test_a_chat_path_follows_the_chat_recreated_from_the_one_it_named(
     path: str, expected: str | None
 ) -> None:
-    assert remap_chat_path(path, _CREATED_BY_SOURCE) == expected
+    assert remap_chat_window_path(path, _CREATED_BY_SOURCE) == expected
 
 
-def test_a_source_with_no_shell_state_reads_as_no_desktops(tmp_path: Path) -> None:
-    source = read_source_desktop_state(tmp_path / "missing")
+def test_the_chats_the_old_desktops_show_are_named_whether_a_window_or_a_persons_own_path_shows_them(
+    tmp_path: Path,
+) -> None:
+    """What restore-desktops checks the recreated chats against: every chat a chat window shows, by its shared path
+    or by the path one person left it at."""
+    _write_old_workspace(tmp_path)
 
-    assert source.desktops == ()
-    assert source.clients == ()
+    assert chat_ids_named_by(_export(tmp_path)) == {
+        "agent-old-planning-3307",
+        "agent-old-forgotten-3307",
+        "agent-old-pinned-3307",
+    }
 
 
 def test_the_listing_names_every_desktop_state_file_relative_to_the_state_dir(

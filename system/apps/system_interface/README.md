@@ -310,11 +310,14 @@ shell only writes them; what reads them is each reader's own business.
   refusing an order that is not exactly their own. `POST /api/desktops/import`
   (the owner's alone, from loopback; `migrate-workspace`'s `restore-desktops`
   calls it) replaces every desktop with another workspace's
-  (`workspace_layout.desktop_import`), refusing one that names an app, launch
-  path, desktop or window this workspace does not hold; each person's
-  arrangement it carries is taken up at once by the clients already here and,
-  for the client retention period, by each new browser of that person on its
-  first arrival (`shell/carried_arrangements.py`). A placements save carries a save id
+  (`workspace_layout.desktop_import`), refusing one whose desktops name an app,
+  launch path or visitor this workspace does not hold. Each person's arrangement
+  it carries, trimmed to what it imported, is taken up at once by the clients
+  already here and, for the client retention period, by each new browser of
+  that person on its first arrival (`shell/carried_arrangements.py`); a theme
+  it names that is not installed is answered and worn as the standard one.
+  `shell/desktop_export.py` reads a copy of a state directory as such an
+  import, by the same rules this shell would read it. A placements save carries a save id
   and the stamp it was based on; a save over a newer arrangement is refused
   with 409 and the browser refetches. `GET /api/inventory` is
   `{desktops, apps, clients}`, each `app` carrying its `launch_paths`,

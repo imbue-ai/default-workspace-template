@@ -706,13 +706,15 @@ visitor, still theirs. Where each person had their windows comes too: the
 browser the user is on now switches to it straight away, and every other
 browser of theirs, or of a visitor, starts from it the first time it opens this
 workspace, for the next 90 days. A chat's window shows the chat recreated from
-it, so this runs after the chats are recreated. A terminal's window opens a
-fresh terminal, since its session did not come over. `--dry-run` prints the
-plan without changing anything.
+it, so this runs after the chats are recreated: with chat windows to follow and
+no chat recreated yet, it stops with `chats_not_recreated` and changes nothing.
+A terminal's window opens a fresh terminal, since its session did not come
+over. `--dry-run` prints the plan without changing anything.
 
 What it reports in `left_behind` (a window of an app not installed here, or of
 a chat that was not brought over, an icon for something not here, a visitor
-whose desktop was gone) goes in the summary. `not_carried` means there was
+whose desktop was gone, a theme not installed here, worn as the standard one)
+goes in the summary. `not_carried` means there was
 nothing to bring: an old workspace with no desktops, or a `pre-declutter` one,
 whose windows were kept in a form this one cannot read. Then open the migrated
 **apps** as windows in default positions instead (`uv run --no-sync

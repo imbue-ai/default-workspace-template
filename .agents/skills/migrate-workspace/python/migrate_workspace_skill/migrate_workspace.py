@@ -111,6 +111,11 @@ from typing import Mapping, NamedTuple, Sequence
 
 from agents_shared import resolve_template_base
 from update_self_skill import user_package_migration, user_packages
+from workspace_layout.state_names import (
+    DESKTOP_STATE_DIRNAMES,
+    DESKTOP_STATE_FILE_GLOBS,
+    DESKTOP_STATE_FILENAMES,
+)
 
 # The old workspace could not be reached at all (host offline, or -- most often
 # in a long pass -- an expired SSH grant). Distinct from a generic failure so the
@@ -594,17 +599,6 @@ _RUN_STATE_EXCLUDED_BY_LAYOUT = {
 # copied files behind its back, and they name clients and chats that do not exist here, so ``restore-desktops``
 # imports it through the shell instead. The rest of the shell's state comes over.
 SHELL_STATE_DIR = ".state/system_interface"
-DESKTOP_STATE_FILENAMES = (
-    "desktops.json",
-    "desktop_themes.json",
-    "default_shortcuts_offered.json",
-    "users.json",
-    "clients.json",
-    "visitor_desktops_adopted",
-    "carried_arrangements.json",
-)
-DESKTOP_STATE_DIRNAMES = ("placements", "window_paths")
-_DESKTOP_STATE_GLOBS = ("placements/*/*.json", "window_paths/*.json")
 
 
 def desktop_state_listing_command(state_dir: str) -> str:
@@ -614,7 +608,7 @@ def desktop_state_listing_command(state_dir: str) -> str:
     with no state directory prints nothing.
     """
     names = " ".join(_shell_quote(name) for name in DESKTOP_STATE_FILENAMES)
-    globs = " ".join(_DESKTOP_STATE_GLOBS)
+    globs = " ".join(DESKTOP_STATE_FILE_GLOBS)
     return (
         f"cd {_shell_quote(state_dir)} 2>/dev/null || exit 0; "
         f'for path in {names} {globs}; do [ -f "$path" ] && printf \'%s\\n\' "$path"; done; exit 0'
@@ -2386,13 +2380,15 @@ def _created_agent_id_by_source_id(ledger_path: Path) -> dict[str, str]:
 
 
 def _cmd_restore_desktops(args: argparse.Namespace) -> int:
+    from imbue.system_interface.shell.desktop_export import export_desktops
     from workspace_layout.client import ShellLayoutClient
     from workspace_layout.errors import ShellRefusedOpError, ShellUnreachableError
     from workspace_layout.shell_url import shell_base_url
 
     from migrate_workspace_skill.desktop_restore import (
+        chat_ids_named_by,
         plan_desktop_import,
-        read_source_desktop_state,
+        themes_left_behind,
     )
 
     if args.layout != LAYOUT_CURRENT:
@@ -2409,8 +2405,8 @@ def _cmd_restore_desktops(args: argparse.Namespace) -> int:
         return 0
 
     staging_dir, staged = _staged_source_desktops(args)
-    source = read_source_desktop_state(staging_dir)
-    if not source.desktops:
+    export = export_desktops(staging_dir)
+    if export is None:
         print(
             json.dumps(
                 {
@@ -2421,6 +2417,18 @@ def _cmd_restore_desktops(args: argparse.Namespace) -> int:
             )
         )
         return 0
+    ledger_path = _checkpoint_path(args, "recreated-agents.jsonl")
+    if chat_ids_named_by(export) and not ledger_path.is_file():
+        print(
+            json.dumps(
+                {
+                    "status": "chats_not_recreated",
+                    "detail": f"the old desktops show chats, and no chat has been recreated yet ({ledger_path} "
+                    "is missing): run recreate-agents first, so each chat window can follow its chat",
+                }
+            )
+        )
+        return 1
 
     shell = ShellLayoutClient(
         shell_url=shell_base_url(), requester=None, timeout_seconds=30.0
@@ -2428,16 +2436,14 @@ def _cmd_restore_desktops(args: argparse.Namespace) -> int:
     try:
         inventory = shell.inventory()
         plan = plan_desktop_import(
-            source,
+            export,
             {
                 str(app.name): frozenset(
                     str(launch_path.id) for launch_path in app.launch_paths
                 )
                 for app in inventory.apps
             },
-            _created_agent_id_by_source_id(
-                _checkpoint_path(args, "recreated-agents.jsonl")
-            ),
+            _created_agent_id_by_source_id(ledger_path),
         )
         left_behind = [entry.model_dump(mode="json") for entry in plan.left_behind]
         if args.dry_run:
@@ -2475,7 +2481,13 @@ def _cmd_restore_desktops(args: argparse.Namespace) -> int:
                 str(client_id) for client_id in answer.rearranged_client_ids
             ],
             "carried_until": answer.carried_until.isoformat(),
-            "left_behind": left_behind,
+            "left_behind": [
+                *left_behind,
+                *(
+                    entry.model_dump(mode="json")
+                    for entry in themes_left_behind(answer, plan.body)
+                ),
+            ],
         },
     )
 
