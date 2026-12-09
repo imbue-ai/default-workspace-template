@@ -6,6 +6,7 @@ from typing import Any
 from loguru import logger as _loguru_logger
 from pydantic import PrivateAttr
 
+from imbue.chat.first_run_tree import FirstConversationState
 from imbue.chat.models import ChatSnapshot
 from imbue.chat.models import ProvisionalChatAsShown
 from imbue.chat.primitives import ChatId
@@ -36,10 +37,7 @@ def provisional_chat_created_message(provisional: ProvisionalChatAsShown) -> dic
 
 
 def chats_updated_message(
-    snapshots: list[ChatSnapshot],
-    main_chat_id: ChatId | None,
-    is_first_conversation_pending: bool,
-    is_tour_asked_by_first_conversation: bool,
+    snapshots: list[ChatSnapshot], main_chat_id: ChatId | None, first_conversation: FirstConversationState
 ) -> dict[str, Any]:
     """The ``chats_updated`` message: every chat's snapshot, the main chat's id (``main_chat.py``), whether a
     first-run chat among them is still following its tree, and whether one ended it asking to see what Studio can do
@@ -48,8 +46,8 @@ def chats_updated_message(
         "type": "chats_updated",
         "chats": [snapshot.model_dump(mode="json") for snapshot in snapshots],
         "main_chat_id": main_chat_id,
-        "is_first_conversation_pending": is_first_conversation_pending,
-        "is_tour_asked_by_first_conversation": is_tour_asked_by_first_conversation,
+        "is_first_conversation_pending": first_conversation.is_pending,
+        "is_tour_asked_by_first_conversation": first_conversation.is_tour_asked,
     }
 
 
@@ -146,19 +144,11 @@ class WebSocketBroadcaster(MutableModel):
         )
 
     def broadcast_chats_updated(
-        self,
-        snapshots: list[ChatSnapshot],
-        main_chat_id: ChatId | None,
-        is_first_conversation_pending: bool,
-        is_tour_asked_by_first_conversation: bool,
+        self, snapshots: list[ChatSnapshot], main_chat_id: ChatId | None, first_conversation: FirstConversationState
     ) -> None:
         """Broadcast a chats_updated event: every chat's snapshot, the main chat's id, whether a first-run chat's
         first conversation is still following its tree, and whether it ended asking to see what Studio can do."""
-        self.broadcast(
-            chats_updated_message(
-                snapshots, main_chat_id, is_first_conversation_pending, is_tour_asked_by_first_conversation
-            )
-        )
+        self.broadcast(chats_updated_message(snapshots, main_chat_id, first_conversation))
 
     def broadcast_provisional_chat_created(self, provisional: ProvisionalChatAsShown) -> None:
         """Broadcast a provisional_chat_created event: a provisional chat, minted or moved to a new phase."""

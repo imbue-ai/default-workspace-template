@@ -137,11 +137,11 @@ from imbue.chat.compaction_status import write_compaction_request
 from imbue.chat.first_run import finish_provider_step
 from imbue.chat.first_run import is_provider_step_pending
 from imbue.chat.first_run import mark_provider_step_pending
+from imbue.chat.first_run_tree import FirstConversationState
+from imbue.chat.first_run_tree import FirstRunTree
 from imbue.chat.first_run_tree import FirstRunTreeStep
-from imbue.chat.first_run_tree import is_first_run_tour_asked
-from imbue.chat.first_run_tree import is_tour_asked_at
-from imbue.chat.first_run_tree import next_first_run_tree_step
-from imbue.chat.first_run_tree import read_first_run_tree_step
+from imbue.chat.first_run_tree import next_first_run_tree
+from imbue.chat.first_run_tree import read_first_run_tree
 from imbue.chat.first_run_tree import write_first_run_tree_step
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.activity import HarnessActivityTracker
@@ -2089,10 +2089,7 @@ class AgentManager:
         stopped."""
         snapshots = self.get_chat_snapshots()
         self._broadcaster.broadcast_chats_updated(
-            snapshots,
-            self.get_main_chat_id(),
-            self.is_first_conversation_pending(),
-            is_tour_asked_by_first_conversation=self.is_tour_asked_by_first_conversation(),
+            snapshots, self.get_main_chat_id(), self.get_first_conversation_state()
         )
         if self._chats_updated_listener is not None:
             self._chats_updated_listener(snapshots)
@@ -5019,7 +5016,7 @@ class AgentManager:
                 mark_provider_step_pending(self._chat_files_root)
                 chat_dir = self._chat_files_root / provisional.chat_id
                 mark_first_run_seed(chat_dir)
-                write_first_run_tree_step(chat_dir, FirstRunTreeStep.START)
+                write_first_run_tree_step(chat_dir, FirstRunTreeStep.START, is_tour_asked=False)
                 self._suggestions.write(provisional.chat_id, first_run_start_suggestions(provisional.chat_id, turns))
         self._publish_seeded_chat(provisional)
         if is_first_run:
@@ -5194,69 +5191,58 @@ class AgentManager:
         """Where the chat's first conversation stands in its tree (``first_run_tree.py``); None for any chat but
         the one a first-run workspace opened on."""
         with self._lock:
-            return self._first_run_tree_step_locked(chat_id)
+            tree = self._first_run_tree_locked(chat_id)
+        return None if tree is None else tree.step
 
     def advance_first_run_tree(self, chat_id: ChatId, message: str) -> None:
         """Move a first-run chat's tree on by a message the chat took from its user, given as the user's own
         words; any other chat has no tree to move. A slash command is a word to the harness rather than a turn of
         the conversation, and moves nothing. A message that ends the tree is pushed to every page at once, with
-        the chat list (``is_first_conversation_pending``). The tree records whether the message that ended it asked to
-        see what Studio can do (``is_tour_asked_by_first_conversation``)."""
+        the chat list, which says so and whether the message asked to see what Studio can do
+        (``get_first_conversation_state``)."""
         if is_slash_command(message):
             return
         with self._lock:
-            step = self._first_run_tree_step_locked(chat_id)
-            if step is None:
+            tree = self._first_run_tree_locked(chat_id)
+            if tree is None:
                 return
-            next_step = next_first_run_tree_step(step, message)
-            if next_step is step:
+            next_tree = next_first_run_tree(tree, message)
+            if next_tree.step is tree.step:
                 return
             write_first_run_tree_step(
-                self._chat_files_root / chat_id, next_step, is_tour_asked=is_tour_asked_at(step, message)
+                self._chat_files_root / chat_id, next_tree.step, is_tour_asked=next_tree.is_tour_asked
             )
-        if next_step is FirstRunTreeStep.DONE:
+        if next_tree.step is FirstRunTreeStep.DONE:
             self._broadcast_chats_updated()
 
-    def is_first_conversation_pending(self) -> bool:
-        """Whether the workspace's first conversation is still following its tree: a chat this app lists is a
-        first-run chat whose step is not ``done`` (``first_run_tree.py``). Every chat-list push carries it, and the
-        chat root passes it to the shell, which holds its show-around tour meanwhile. A first-run chat that is gone
-        holds nothing, whatever its record still says."""
+    def get_first_conversation_state(self) -> FirstConversationState:
+        """Whether the workspace's first conversation is still following its tree, and whether it ended on the pick
+        that asks to see what Studio can do: what the trees of the first-run chats this app lists say
+        (``first_run_tree.py``). Every chat-list push carries both, and the chat root passes them to the shell, which
+        shows nothing of its own while the conversation is pending and runs its show-around tour with the reply to
+        that pick. A first-run chat that is gone says nothing, whatever its record still says."""
         with self._lock:
-            in_progress_ids = [
-                chat_id
-                for chat_id, record in self._chat_record_by_id.items()
-                if record.is_seeded and self._first_run_tree_step_locked(chat_id) not in (None, FirstRunTreeStep.DONE)
-            ]
-            if not in_progress_ids:
-                return False
+            tree_by_chat_id: dict[ChatId, FirstRunTree] = {}
+            for chat_id, record in self._chat_record_by_id.items():
+                tree = self._first_run_tree_locked(chat_id) if record.is_seeded else None
+                if tree is not None and (tree.step is not FirstRunTreeStep.DONE or tree.is_tour_asked):
+                    tree_by_chat_id[chat_id] = tree
+            if not tree_by_chat_id:
+                return FirstConversationState(is_pending=False, is_tour_asked=False)
             listed_ids = set(self._provisional_chats)
             listed_ids.update(chat.chat_id for _agent, chat in self._listed_chats_locked())
-            return any(chat_id in listed_ids for chat_id in in_progress_ids)
+            listed_trees = [tree for chat_id, tree in tree_by_chat_id.items() if chat_id in listed_ids]
+        return FirstConversationState(
+            is_pending=any(tree.step is not FirstRunTreeStep.DONE for tree in listed_trees),
+            is_tour_asked=any(tree.is_tour_asked for tree in listed_trees),
+        )
 
-    def is_tour_asked_by_first_conversation(self) -> bool:
-        """Whether the workspace's first conversation ended on the pick that asks to see what Studio can do: a chat
-        this app lists is a first-run chat whose tree says so. Every chat-list push carries it beside
-        ``is_first_conversation_pending``, and the chat root passes it to the shell, which runs its show-around tour
-        with the reply to that pick."""
-        with self._lock:
-            asked_ids = [
-                chat_id
-                for chat_id, record in self._chat_record_by_id.items()
-                if record.is_seeded and is_first_run_tour_asked(self._chat_files_root / chat_id)
-            ]
-            if not asked_ids:
-                return False
-            listed_ids = set(self._provisional_chats)
-            listed_ids.update(chat.chat_id for _agent, chat in self._listed_chats_locked())
-            return any(chat_id in listed_ids for chat_id in asked_ids)
-
-    def _first_run_tree_step_locked(self, chat_id: ChatId) -> FirstRunTreeStep | None:
+    def _first_run_tree_locked(self, chat_id: ChatId) -> FirstRunTree | None:
         chat_dir = self._chat_files_root / chat_id
         if not is_first_run_seed(chat_dir):
             return None
         record = self._chat_record_by_id.get(chat_id)
-        return read_first_run_tree_step(chat_dir, is_awaiting_first_agent=record is not None and record.is_seed_only)
+        return read_first_run_tree(chat_dir, is_awaiting_first_agent=record is not None and record.is_seed_only)
 
     def get_fast_mode_state(self, chat_id: ChatId) -> ChatFastModeState:
         """The chat's fast mode (``chat_fast_mode.py``): what it chose, else the workspace's default for a new chat."""

@@ -1565,7 +1565,7 @@ def _get_new_chat_suggestions_endpoint() -> Response:
     chat_id = ChatId(chat_ref) if AGENT_ID_PATTERN.fullmatch(chat_ref) else None
     withheld_reason = reason_no_new_chat_suggestions(
         is_owner=is_owner_participant(request_identity()),
-        is_first_conversation_pending=state.agent_manager.is_first_conversation_pending(),
+        is_first_conversation_pending=state.agent_manager.get_first_conversation_state().is_pending,
         tree_step=None if chat_id is None else state.agent_manager.get_first_run_tree_step(chat_id),
         is_switched_on=state.chat_settings.read().is_new_chat_suggestions_enabled,
     )
@@ -3377,8 +3377,7 @@ def _run_ws_broadcast_loop(websocket: Any, agent_manager: AgentManager) -> None:
                     chats_updated_message(
                         agent_manager.get_chat_snapshots(),
                         agent_manager.get_main_chat_id(),
-                        agent_manager.is_first_conversation_pending(),
-                        agent_manager.is_tour_asked_by_first_conversation(),
+                        agent_manager.get_first_conversation_state(),
                     )
                 )
             )

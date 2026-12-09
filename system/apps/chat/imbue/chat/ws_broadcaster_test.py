@@ -5,6 +5,7 @@ import queue
 
 from imbue.chat.agent_manager import _ResolvedChat
 from imbue.chat.agent_manager import chat_snapshot_for_active_agent
+from imbue.chat.first_run_tree import FirstConversationState
 from imbue.chat.models import AgentStateItem
 from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatAsShown
@@ -81,7 +82,7 @@ def test_broadcast_chats_updated() -> None:
         is_interrupted=False,
     )
     broadcaster.broadcast_chats_updated(
-        [snapshot], ChatId("a1"), is_first_conversation_pending=False, is_tour_asked_by_first_conversation=True
+        [snapshot], ChatId("a1"), FirstConversationState(is_pending=False, is_tour_asked=True)
     )
 
     msg = json.loads(_get_message(q))

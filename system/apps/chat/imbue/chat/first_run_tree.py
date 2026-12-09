@@ -77,56 +77,57 @@ class FirstRunTree(FrozenModel):
     )
 
 
+class FirstConversationState(FrozenModel):
+    """What the shell is told of the workspace's first conversation, read off the first-run chats this app lists."""
+
+    is_pending: bool = Field(description="Whether one is still following its tree")
+    is_tour_asked: bool = Field(description="Whether one ended on the first pick that asks to see what Studio can do")
+
+
 @pure
-def next_first_run_tree_step(step: FirstRunTreeStep, message: str) -> FirstRunTreeStep:
-    """Where the tree stands once the user has said ``message`` at ``step``.
+def next_first_run_tree(tree: FirstRunTree, message: str) -> FirstRunTree:
+    """The tree as it stands once the user has said ``message``.
 
     A suggestion's words count whether they were clicked or typed. A step that offers picks ends the tree on any
-    other message; the two questions take whatever is answered, since their answer is typed.
+    other message; the two questions take whatever is answered, since their answer is typed. Only the welcome's
+    pick that asks to see what Studio can do ends the tree asking for the tour, which the shell runs beside the
+    reply to it.
     """
     said = message.strip()
-    match step:
+    match tree.step:
         case FirstRunTreeStep.START:
-            return FirstRunTreeStep.CATEGORIES if said == START_IDEAS_LABEL else FirstRunTreeStep.DONE
+            if said == START_IDEAS_LABEL:
+                return FirstRunTree(step=FirstRunTreeStep.CATEGORIES, is_tour_asked=False)
+            return FirstRunTree(step=FirstRunTreeStep.DONE, is_tour_asked=said == START_FEATURES_LABEL)
         case FirstRunTreeStep.CATEGORIES:
-            return FirstRunTreeStep.CONNECTORS
+            return FirstRunTree(step=FirstRunTreeStep.CONNECTORS, is_tour_asked=False)
         case FirstRunTreeStep.CONNECTORS:
-            return FirstRunTreeStep.IDEAS
+            return FirstRunTree(step=FirstRunTreeStep.IDEAS, is_tour_asked=False)
         case FirstRunTreeStep.IDEAS:
-            return FirstRunTreeStep.IDEAS if said == MORE_IDEAS_LABEL else FirstRunTreeStep.DONE
+            if said == MORE_IDEAS_LABEL:
+                return tree
+            return FirstRunTree(step=FirstRunTreeStep.DONE, is_tour_asked=False)
         case FirstRunTreeStep.DONE:
-            return FirstRunTreeStep.DONE
+            return tree
         case _ as unreachable:
             assert_never(unreachable)
 
 
-@pure
-def is_tour_asked_at(step: FirstRunTreeStep, message: str) -> bool:
-    """Whether ``message`` said at ``step`` is the first pick that asks to see what Studio can do, clicked or typed,
-    which ends the tree with a reply the shell's show-around tour runs beside."""
-    return step is FirstRunTreeStep.START and message.strip() == START_FEATURES_LABEL
-
-
-def read_first_run_tree_step(chat_dir: Path, is_awaiting_first_agent: bool) -> FirstRunTreeStep:
-    """Where the first-run chat under ``chat_dir`` stands.
+def read_first_run_tree(chat_dir: Path, is_awaiting_first_agent: bool) -> FirstRunTree:
+    """The tree of the first-run chat under ``chat_dir``.
 
     A chat with no readable file had its welcome written before the tree was recorded: it is at the start while
     nobody has answered it, and done otherwise, so a conversation already under way is never put back into a tree.
+    It never asked for the tour.
     """
     tree = read_chat_setting_file(chat_dir, FIRST_RUN_TREE_FILENAME, FirstRunTree, "first-run tree")
     if tree is not None:
-        return tree.step
-    return FirstRunTreeStep.START if is_awaiting_first_agent else FirstRunTreeStep.DONE
+        return tree
+    step = FirstRunTreeStep.START if is_awaiting_first_agent else FirstRunTreeStep.DONE
+    return FirstRunTree(step=step, is_tour_asked=False)
 
 
-def is_first_run_tour_asked(chat_dir: Path) -> bool:
-    """Whether the first-run chat under ``chat_dir`` ended its tree asking to see what Studio can do; False for a
-    chat with no readable file."""
-    tree = read_chat_setting_file(chat_dir, FIRST_RUN_TREE_FILENAME, FirstRunTree, "first-run tree")
-    return tree is not None and tree.is_tour_asked
-
-
-def write_first_run_tree_step(chat_dir: Path, step: FirstRunTreeStep, is_tour_asked: bool = False) -> None:
+def write_first_run_tree_step(chat_dir: Path, step: FirstRunTreeStep, is_tour_asked: bool) -> None:
     write_chat_setting_file(chat_dir, FIRST_RUN_TREE_FILENAME, FirstRunTree(step=step, is_tour_asked=is_tour_asked))
 
 

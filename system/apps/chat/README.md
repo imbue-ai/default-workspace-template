@@ -1039,7 +1039,7 @@ suggestion that is offered, in the table's order, each as
 offered here at all, which is when any of these holds: the requester is not the workspace's
 owner (`X-Imbue-Identity`; a request with no header is the owner's); new-chat suggestions are
 switched off; the workspace's first conversation is still following its tree
-(`AgentManager.is_first_conversation_pending`, below); or `chat_id` names the first-run chat
+(`AgentManager.get_first_conversation_state`, below); or `chat_id` names the first-run chat
 while its tree's step is not `done`. The gate is the first conversation because that is when
 the shell puts the onboarding checklist up, which offers the same things to try. `chat_id` may
 be left out or name a chat the app does not know yet, and then no tree holds anything back.
@@ -1142,7 +1142,7 @@ avatar's status is prompt only for a harness that reports its activity to mngr.
 The shell shows nothing by itself on the agent's work (neither the onboarding checklist nor
 its tour) while a new workspace's first conversation is still following its tree
 (`first_run_tree.py`), so nothing comes up on top of the scripted first replies. The chat app
-holds the one fact (`AgentManager.is_first_conversation_pending`): true exactly while a chat it
+holds the fact (`AgentManager.get_first_conversation_state`): pending exactly while a chat it
 lists is a first-run chat whose step is not `done`, by the same reading of the step as
 everywhere else (a chat with no step file is at `start` until its first agent joins it). A
 workspace with no first-run chat, or one whose first-run chat was deleted, has none. Every
@@ -1152,9 +1152,8 @@ than leaving the news to the next change of a chat.
 
 The tree file also records whether the message that ended it was the first pick "See what
 Studio can do", clicked or typed (`FirstRunTree.is_tour_asked`), and every `chats_updated`
-push carries that as `is_tour_asked_by_first_conversation`
-(`AgentManager.is_tour_asked_by_first_conversation`): true while a chat the app lists is a
-first-run chat whose tree says so.
+push carries that as `is_tour_asked_by_first_conversation`, read with the same call: true
+while a chat the app lists is a first-run chat whose tree says so.
 
 The chat root passes both to the shell (`frontend/src/root/firstConversationReport.ts`) as
 `shell:first-conversation-step {isPending, isTourAsked}`: once its first chat list has

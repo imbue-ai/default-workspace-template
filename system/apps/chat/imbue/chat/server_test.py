@@ -98,6 +98,7 @@ from imbue.chat.config import Config
 from imbue.chat.errors import ChatAppError
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.first_run_tree import FirstRunTreeStep
+from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import write_first_run_tree_step
 from imbue.chat.harnesses.claude.tap import ClaudeInterruptToComposer
 from imbue.chat.harnesses.codex.ledger import CodexMessageLedger
@@ -4950,10 +4951,12 @@ def test_the_new_chat_route_offers_nothing_in_any_chat_while_the_first_conversat
     for chat_ref in (first_run_chat_id, f"agent-{uuid4().hex}", "", "../../etc", None):
         assert _offered_new_chat_ids(client, chat_ref) == []
 
-    write_first_run_tree_step(manager._chat_files_root / first_run_chat_id, FirstRunTreeStep.IDEAS)
+    write_first_run_tree_step(
+        manager._chat_files_root / first_run_chat_id, FirstRunTreeStep.IDEAS, is_tour_asked=False
+    )
     assert _offered_new_chat_ids(client, f"agent-{uuid4().hex}") == []
 
-    write_first_run_tree_step(manager._chat_files_root / first_run_chat_id, FirstRunTreeStep.DONE)
+    write_first_run_tree_step(manager._chat_files_root / first_run_chat_id, FirstRunTreeStep.DONE, is_tour_asked=False)
     for chat_ref in (first_run_chat_id, f"agent-{uuid4().hex}", "", "../../etc", None):
         assert len(_offered_new_chat_ids(client, chat_ref)) == 4
 
@@ -5285,7 +5288,7 @@ def test_a_first_run_chats_tree_moves_with_a_delivered_send_and_with_an_intakes(
     _track_claude_agent(app, chat_id, "only", tmp_path / "claude_config")
     manager: AgentManager = state_of(app).agent_manager
     mark_first_run_seed(manager.chat_files_root / chat_id)
-    write_first_run_tree_step(manager.chat_files_root / chat_id, FirstRunTreeStep.START)
+    write_first_run_tree_step(manager.chat_files_root / chat_id, FirstRunTreeStep.START, is_tour_asked=False)
 
     sent = client.post(f"/api/chats/{chat_id}/message", json={"message": "Get ideas for what to make"})
     step_after_the_send = manager.get_first_run_tree_step(chat_id)
@@ -6284,10 +6287,11 @@ def test_websocket_replays_the_provisional_chats_before_the_agent_list(
 
 
 @pytest.mark.timeout(15)
-def test_the_chat_list_a_page_connects_to_says_whether_a_first_conversation_is_still_following_its_tree(
+def test_the_chat_list_a_page_connects_to_says_where_the_first_conversation_stands_and_whether_it_asked_for_the_tour(
     app: Flask, client: FlaskClient
 ) -> None:
-    """The chat root tells the shell from this, so a page that connects mid-tree learns it without a push."""
+    """The chat root tells the shell from this, so a page that connects mid-tree, or after the tree ended asking
+    for the tour, learns it without a push."""
     chat_id = _first_run_chat_id(state_of(app).agent_manager)
 
     def replayed_chat_list() -> dict[str, Any]:
@@ -6301,11 +6305,14 @@ def test_the_chat_list_a_page_connects_to_says_whether_a_first_conversation_is_s
                 close_ws(ws)
         return message
 
-    replayed_at_the_start = replayed_chat_list()
-    write_first_run_tree_step(state_of(app).agent_manager.chat_files_root / chat_id, FirstRunTreeStep.DONE)
+    def pending_and_tour_asked(chat_list: dict[str, Any]) -> tuple[bool, bool]:
+        return chat_list["is_first_conversation_pending"], chat_list["is_tour_asked_by_first_conversation"]
 
-    assert replayed_at_the_start["is_first_conversation_pending"] is True
-    assert replayed_chat_list()["is_first_conversation_pending"] is False
+    replayed_at_the_start = replayed_chat_list()
+    state_of(app).agent_manager.advance_first_run_tree(ChatId(chat_id), START_FEATURES_LABEL)
+
+    assert pending_and_tour_asked(replayed_at_the_start) == (True, False)
+    assert pending_and_tour_asked(replayed_chat_list()) == (False, True)
 
 
 @pytest.mark.timeout(15)
