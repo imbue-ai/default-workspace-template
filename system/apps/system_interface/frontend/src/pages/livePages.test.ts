@@ -1668,6 +1668,21 @@ describe("the contract", () => {
     expect(after.y + after.height).toBeCloseTo(before.y + before.height);
   });
 
+  it("keeps a height said before the window's chrome is drawn, and fits the window once a redraw has drawn it", () => {
+    socket.deliver().onAppsUpdated([fittedDocs, notes]);
+    const before = firstWindowRect();
+
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250 });
+    expect(firstWindowRect()).toEqual(before);
+
+    drawChromeAt("win-1", { left: 100, top: 24, width: 500, height: 436 });
+    layer.reconcile();
+
+    const after = firstWindowRect();
+    expect(after.height).toBeCloseTo(286);
+    expect(after.y + after.height).toBeCloseTo(before.y + before.height);
+  });
+
   it("leaves the size of a window whose app does not ask alone, a compact one too, and drops a height that is not a positive number", () => {
     drawChromeAt("win-1", { left: 100, top: 24, width: 500, height: 436 });
     const before = firstWindowRect();

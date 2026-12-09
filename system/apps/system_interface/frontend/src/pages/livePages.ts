@@ -470,6 +470,12 @@ export class LivePagesLayer implements PageDriver {
     return this.pages.get(windowId)?.isCloseChordCapable === true;
   }
 
+  chromeHeightOf(windowId: string): number | null {
+    const windowBox = this.windowBox(windowId);
+    const contentBox = this.contentBox(windowId);
+    return windowBox === null || contentBox === null ? null : windowBox.height - contentBox.height;
+  }
+
   /** Put one shown page over its window's content box as it is now, leaving its stacking and
    *  interactivity alone: the per-move step of a drag or resize, which redraws nothing. While the
    *  overview is up the box is a tile's, and the page keeps the tile's scale. */
@@ -576,6 +582,8 @@ export class LivePagesLayer implements PageDriver {
     }
     this.followIfRevised(windowsById);
     this.focusIfChanged(focused);
+    // The chrome of every shown window is drawn now, a window just brought back included.
+    this.store.fitDueWindows();
   }
 
   /** The overview (the multiplayer spec, section 8.2): every window of the active desktop the overview has a tile
@@ -1297,17 +1305,13 @@ export class LivePagesLayer implements PageDriver {
   }
 
   /** ``shell:content-height {height}`` from a page: how tall its content is, in pixels. A window whose app
-   *  declares ``fits_content_height`` is fitted to it, its chrome added as drawn now (``DesktopStore.fitWindowHeight``);
-   *  any other window keeps its size. The
-   *  frame has to be one the shell created; a height that is not a positive number is dropped. */
+   *  declares ``fits_content_height`` is fitted to it (``DesktopStore.noteContentHeight``); any other window keeps
+   *  its size. The frame has to be one the shell created; a height that is not a positive number is dropped. */
   private takeContentHeight(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
     const page = this.pageOfFrame(frame);
     const height = payload.height;
     if (page === undefined || typeof height !== "number" || !Number.isFinite(height) || height <= 0) return;
-    const windowBox = this.windowBox(page.windowId);
-    const contentBox = this.contentBox(page.windowId);
-    if (windowBox === null || contentBox === null) return;
-    this.store.fitWindowHeight(page.windowId, Math.ceil(height) + windowBox.height - contentBox.height);
+    this.store.noteContentHeight(page.windowId, Math.ceil(height));
   }
 
   /** Drop what a page said that the shell keeps as its last word: the page that said it is gone, or is a fresh page

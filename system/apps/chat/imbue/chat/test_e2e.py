@@ -4614,6 +4614,43 @@ def test_the_launcher_opens_the_onboarding_checklist_at_the_bottom_left(tmp_path
 
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
+def test_the_checklist_dragged_narrower_until_a_label_wraps_shows_its_whole_list_as_the_drag_ends(
+    tmp_path: Path, page: Page
+) -> None:
+    """The checklist's page says its height once, and the desktop fits nothing during a drag. A height said while
+    the window's right edge is dragged in, as a label wraps onto a second line, is applied when the drag ends, so
+    the window still shows the whole list."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        _land_on_the_desktop(page, server)
+        page.locator("[data-launcher-field] textarea").click()
+        page.locator(f'[data-launcher-overlay] [data-launch="{_CHECKLIST_APP_NAME}:open"]').click()
+        checklist_id = _checklist_window_id(server)
+        listed = _page_of_window(page, checklist_id).locator("[data-checklist-content]")
+        expect(_page_of_window(page, checklist_id).locator("[data-checklist-item]")).to_have_text(
+            _CHECKLIST_LABELS, timeout=15000
+        )
+        _wait_for_checklist_fitted_to_its_list(page, checklist_id)
+        list_before = _box(listed)
+
+        edge = _box(page.locator(f'[data-window-id="{checklist_id}"] [data-resize-edge="e"]'))
+        across, down = (edge["left"] + edge["right"]) / 2, (edge["top"] + edge["bottom"]) / 2
+        page.mouse.move(across, down)
+        page.mouse.down()
+        for step in range(1, 13):
+            page.mouse.move(across - step * 10, down)
+        wait_until_true(
+            lambda: (_box(listed)["bottom"] - _box(listed)["top"]) > (list_before["bottom"] - list_before["top"]) + 1,
+            10.0,
+            "a label wrapping as the window narrows",
+        )
+        page.mouse.up()
+
+        _wait_for_checklist_fitted_to_its_list(page, checklist_id)
+        page.screenshot(path=str(tmp_path / "checklist-narrowed.png"))
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is_done(
     tmp_path: Path, page: Page
 ) -> None:
