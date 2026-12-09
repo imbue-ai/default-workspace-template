@@ -68,6 +68,7 @@ def _full_manifest_data() -> dict[str, object]:
         "window": {"title_bar": "compact", "can_maximize": False},
         "window_closed_path": "/api/window-closed",
         "suggestion_settings_path": "/api/settings/suggestions",
+        "cloud_connections_path": "/api/cloud-connections",
         "chat_message_path": "/api/chats/{chat_id}/message",
     }
 
@@ -96,6 +97,7 @@ def test_full_manifest_round_trips_every_field() -> None:
     assert manifest.pin.default_mode is EntryMode.FLOATING
     assert manifest.window_closed_path == "/api/window-closed"
     assert manifest.suggestion_settings_path == "/api/settings/suggestions"
+    assert manifest.cloud_connections_path == "/api/cloud-connections"
     assert manifest.chat_message_path == "/api/chats/{chat_id}/message"
     assert manifest.stop_when_no_windows is True
     assert manifest.uses_microphone is True
@@ -261,6 +263,13 @@ def test_suggestion_settings_path_follows_the_launch_path_rule() -> None:
     with pytest.raises(ValidationError, match="no query string"):
         AppManifest.model_validate(
             {**_full_manifest_data(), "suggestion_settings_path": "/settings?x=1"}
+        )
+
+
+def test_cloud_connections_path_follows_the_launch_path_rule() -> None:
+    with pytest.raises(ValidationError, match="no query string"):
+        AppManifest.model_validate(
+            {**_full_manifest_data(), "cloud_connections_path": "/connections?x=1"}
         )
 
 
@@ -959,6 +968,7 @@ def test_minimal_manifest_takes_the_documented_defaults() -> None:
     assert manifest.pin is None
     assert manifest.window_closed_path is None
     assert manifest.suggestion_settings_path is None
+    assert manifest.cloud_connections_path is None
     assert manifest.chat_message_path is None
 
 

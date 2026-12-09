@@ -335,7 +335,7 @@ _AGY_PTY_COLUMNS: Final = 1000
 
 LANE_GOOGLE = Lane(
     id="google",
-    provider_name="Google",
+    provider_name="Gemini",
     subtitle="Use your Google AI subscription. All Google accounts have some limited free usage.",
     harness=HarnessType.ANTIGRAVITY,
     methods=(
