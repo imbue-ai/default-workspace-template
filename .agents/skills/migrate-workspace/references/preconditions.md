@@ -1,8 +1,11 @@
 # Preconditions (SKILL.md Step 3)
 
 Four checks, in this order, once the single-flight check has passed and
-before anything reads the source's tree. `<port>`, `<user>` and `<host>` are
-Step 2's.
+before the baseline diff reads the source's tree. `<port>`, `<user>` and
+`<host>` are Step 2's. `<source-repo-root>` is the `repo_root` that Step 4's
+`detect-layout` reports: run that command first if you have not yet (it only
+reads, and Step 4 gets its cached answer), and if it reports `unknown`, go
+to Step 4 now.
 
 ## Back up both sides, in the background
 
