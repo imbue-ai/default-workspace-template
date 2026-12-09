@@ -536,16 +536,29 @@ class DesktopStore(MutableModel):
             )
         return desktop
 
+    def read_offered_targets(self) -> frozenset[ShortcutTarget] | None:
+        """The default shortcut targets recorded as offered; None when there is no record, or only one of apps."""
+        with STATE_FILES_LOCK:
+            return self._read_offered_unlocked(())
+
     def replace_desktops(
-        self, desktops: Sequence[Desktop], themes: ThemeChoices, rows: Sequence[RegistryRow]
+        self,
+        desktops: Sequence[Desktop],
+        themes: ThemeChoices,
+        offered_targets: AbstractSet[ShortcutTarget] | None,
+        rows: Sequence[RegistryRow],
     ) -> tuple[Desktop, ...]:
         """Put ``desktops`` in place of every desktop and ``themes`` in place of every theme choice, answering the
-        desktops replaced. The targets of their shortcuts join the offered record, which otherwise stays, so a
-        default shortcut taken off every one of them is not offered again."""
+        desktops replaced. The offered record becomes ``offered_targets`` (where the desktops came from, what had
+        been offered there) with the targets of their shortcuts; with none given, those targets join the record as
+        it stands."""
         with STATE_FILES_LOCK:
             document = self._read_unlocked()
             replaced = document.desktops if document is not None else ()
-            self._record_offered_unlocked(shortcut_targets_on(desktops), replaced, rows)
+            if offered_targets is not None:
+                self._write_offered_unlocked(offered_targets | shortcut_targets_on(desktops))
+            else:
+                self._record_offered_unlocked(shortcut_targets_on(desktops), replaced, rows)
             self._write_themes_unlocked(themes)
             self._write_unlocked(DesktopsDocument(version=DESKTOPS_FILE_VERSION, desktops=tuple(desktops)))
         return replaced

@@ -462,7 +462,8 @@ class ShellState(MutableModel):
                     desktop_id: ThemeId(theme) for desktop_id, theme in body.theme_by_desktop_id.items()
                 },
             )
-            replaced = self.desktops.replace_desktops(body.desktops, themes, rows)
+            offered = frozenset(body.offered_shortcut_targets) if body.offered_shortcut_targets is not None else None
+            replaced = self.desktops.replace_desktops(body.desktops, themes, offered, rows)
             name_by_desktop_id = {desktop.id: desktop.name for desktop in body.desktops}
             for visitor in body.visitors:
                 self.users.record_user(

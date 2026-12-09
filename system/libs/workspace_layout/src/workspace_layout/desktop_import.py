@@ -25,6 +25,7 @@ from workspace_layout.primitives import WindowId
 from workspace_layout.records import ClientRecord
 from workspace_layout.records import Desktop
 from workspace_layout.records import DesktopLayout
+from workspace_layout.records import ShortcutTarget
 from workspace_layout.records import StoredWindowPath
 
 _USER_PARTICIPANT_PREFIX: Final[str] = "user:"
@@ -62,6 +63,10 @@ class DesktopImportBody(FrozenModel):
     )
     default_theme: str | None = Field(description="The workspace's default theme; None wears the standard one")
     theme_by_desktop_id: dict[DesktopId, str] = Field(description="Each desktop that wears its own theme")
+    offered_shortcut_targets: tuple[ShortcutTarget, ...] | None = Field(
+        description="The default shortcuts the other workspace had offered, so one its user took off stays off and "
+        "only an app it never had gets its default shortcuts; None when it kept no readable record"
+    )
     visitors: tuple[ImportedVisitor, ...] = Field(description="The visitors the desktops were made for")
     arrangements: tuple[CarriedArrangement, ...] = Field(description="Each person's arrangement, at most one each")
 
