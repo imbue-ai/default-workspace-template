@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Synced data</title>
+    <link rel="stylesheet" href="/_static/workspace_theme.css" />
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <main id="synced-data">
+      <header class="top">
+        <div class="top-title">
+          <h1>Synced data</h1>
+        </div>
+        <button type="button" id="sync-all" data-variant="primary">Sync all</button>
+      </header>
+      <p id="action-error" class="action-error" role="alert" hidden></p>
+      <section id="view" aria-live="polite"></section>
+      <p id="load-error" class="load-error" role="alert" hidden></p>
+    </main>
+    <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+    <script src="/app.js"></script>
+    <!--SHELL_PAGE_SCRIPT-->
+  </body>
+</html>

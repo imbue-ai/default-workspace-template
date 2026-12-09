@@ -1,0 +1,346 @@
+// The Synced data page: reads /api/library every few seconds and draws it in one of several layouts, picked by tab.
+(() => {
+  "use strict";
+
+  const REFRESH_MS = 5000;
+  // Categorical slots, in fixed order: a source keeps its slot by its place in the config.
+  const SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"];
+  // How many of a source's most recent syncs its row shows.
+  const HISTORY_LENGTH = 10;
+  let library = null;
+  // Sources whose sync was just asked for, until the next read shows it running.
+  const starting = new Set();
+
+  const byId = (id) => document.getElementById(id);
+
+  // ---- small helpers ----------------------------------------------------------------------------------------
+
+  function h(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs || {})) {
+      if (value === null || value === undefined || value === false) continue;
+      if (key === "class") node.className = value;
+      else if (key === "style") node.style.cssText = value;
+      else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+      else if (key === "dataset") Object.assign(node.dataset, value);
+      else node.setAttribute(key, value === true ? "" : value);
+    }
+    for (const child of children.flat()) {
+      if (child === null || child === undefined || child === false) continue;
+      node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+    }
+    return node;
+  }
+
+  function svg(markup) {
+    const holder = document.createElement("span");
+    holder.className = "icon";
+    holder.setAttribute("aria-hidden", "true");
+    holder.innerHTML = markup;
+    return holder;
+  }
+
+  const ICONS = {
+    syncing:
+      '<svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M8 2a6 6 0 0 1 5.6 3.8l-1.5.6A4.4 4.4 0 0 0 3.7 7H5.5L3 10 .5 7h1.6A6 6 0 0 1 8 2Zm5 4 2.5 3h-1.6A6 6 0 0 1 2.4 10.2l1.5-.6A4.4 4.4 0 0 0 12.3 9H10.5L13 6Z"/></svg>',
+    ok: '<svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M6.4 11.6 2.8 8l1.1-1.1 2.5 2.5 5.7-5.7L13.2 4.8z"/></svg>',
+    failed:
+      '<svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M8 1.5 15 14H1L8 1.5Zm-.8 4.5v4h1.6V6H7.2Zm0 5.2v1.6h1.6v-1.6H7.2Z"/></svg>',
+    paused:
+      '<svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M4.5 3h2.5v10H4.5zM9 3h2.5v10H9z"/></svg>',
+    idle: '<svg viewBox="0 0 16 16" width="14" height="14"><circle cx="8" cy="8" r="3" fill="currentColor"/></svg>',
+    sync: '<svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M8 2a6 6 0 0 1 5.6 3.8l-1.5.6A4.4 4.4 0 0 0 3.7 7H5.5L3 10 .5 7h1.6A6 6 0 0 1 8 2Zm5 4 2.5 3h-1.6A6 6 0 0 1 2.4 10.2l1.5-.6A4.4 4.4 0 0 0 12.3 9H10.5L13 6Z"/></svg>',
+  };
+
+  function formatBytes(bytes) {
+    if (!bytes) return null;
+    const units = ["bytes", "KB", "MB", "GB", "TB"];
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1000 && unit < units.length - 1) {
+      value /= 1000;
+      unit += 1;
+    }
+    const digits = unit === 0 || value >= 100 ? 0 : 1;
+    return `${value.toFixed(digits)} ${units[unit]}`;
+  }
+
+  function splitBytes(bytes) {
+    const text = formatBytes(bytes);
+    if (!text) return null;
+    const [number, unit] = text.split(" ");
+    return { number, unit };
+  }
+
+  function parseTime(iso) {
+    if (!iso) return null;
+    const time = new Date(iso);
+    return Number.isNaN(time.getTime()) ? null : time;
+  }
+
+  function when(iso) {
+    const time = parseTime(iso);
+    if (!time) return "";
+    const seconds = Math.round((Date.now() - time.getTime()) / 1000);
+    if (seconds < 60) return "just now";
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 60) return `${minutes} min ago`;
+    const hours = Math.round(minutes / 60);
+    if (hours < 24) return `${hours} hr ago`;
+    const days = Math.round(hours / 24);
+    if (days < 14) return `${days} day${days === 1 ? "" : "s"} ago`;
+    const sameYear = time.getFullYear() === new Date().getFullYear();
+    return time.toLocaleDateString(undefined, { month: "short", day: "numeric", year: sameYear ? undefined : "numeric" });
+  }
+
+  function fullDate(iso) {
+    const time = parseTime(iso);
+    return time ? time.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+  }
+
+  function duration(fromIso, toIso) {
+    const from = parseTime(fromIso);
+    const to = parseTime(toIso) || new Date();
+    if (!from) return "";
+    const minutes = Math.max(1, Math.round((to - from) / 60000));
+    if (minutes < 60) return `${minutes} min`;
+    const hours = Math.floor(minutes / 60);
+    return `${hours} hr ${minutes % 60} min`;
+  }
+
+  function colorOf(source) {
+    const index = library.sources.indexOf(source);
+    return SERIES[index] || "var(--c-text-faint)";
+  }
+
+  // ---- state of a source ------------------------------------------------------------------------------------
+
+  function statusOf(source) {
+    if (source.is_syncing || starting.has(source.source_id)) {
+      const started = source.sync_started_at ? `started ${when(source.sync_started_at)}` : "starting";
+      return { kind: "syncing", label: "Syncing", detail: started };
+    }
+    const lastGood = source.last_synced_at ? `last full sync ${when(source.last_synced_at)}` : "never fully synced";
+    if (source.is_paused) return { kind: "paused", label: "Paused", detail: lastGood };
+    if (source.last_sync_outcome === "failed") {
+      return { kind: "failed", label: "Didn't finish", detail: `${when(source.last_sync_ended_at)} · ${lastGood}` };
+    }
+    if (source.last_sync_outcome === "stopped") {
+      return { kind: "paused", label: "Stopped", detail: `${when(source.last_sync_ended_at)} · ${lastGood}` };
+    }
+    if (source.last_synced_at) return { kind: "ok", label: "Up to date", detail: `as of ${when(source.last_synced_at)}` };
+    return { kind: "idle", label: "Not synced yet", detail: "" };
+  }
+
+  function statusPill(status) {
+    return h("span", { class: `pill pill-${status.kind}` }, svg(ICONS[status.kind]), status.label);
+  }
+
+  function isBusy(source) {
+    return source.is_syncing || starting.has(source.source_id);
+  }
+
+  function syncButton(source, compact) {
+    const busy = isBusy(source);
+    return h(
+      "button",
+      {
+        type: "button",
+        class: compact ? "sync-button compact" : "sync-button",
+        "data-variant": compact ? "ghost" : null,
+        id: `sync-${source.source_id}`,
+        disabled: busy,
+        title: busy ? "Syncing now" : `Sync ${source.name} now`,
+        "aria-label": `Sync ${source.name}`,
+        onclick: () => startSync(source.source_id),
+      },
+      svg(ICONS.sync),
+      compact ? null : busy ? "Syncing" : "Sync now",
+    );
+  }
+
+  function kindLabel(source) {
+    return source.kind.toLowerCase() === source.name.toLowerCase() ? null : source.kind;
+  }
+
+  function sizeOrNone(source) {
+    return formatBytes(source.bytes_on_disk) ?? "Nothing yet";
+  }
+
+  // ---- tooltip ----------------------------------------------------------------------------------------------
+
+  function withTooltip(node, lines) {
+    const tooltip = byId("tooltip");
+    const show = () => {
+      tooltip.replaceChildren(...lines.map((line, index) => h("div", { class: index === 0 ? "tooltip-title" : null }, line)));
+      tooltip.hidden = false;
+      const box = node.getBoundingClientRect();
+      const tipBox = tooltip.getBoundingClientRect();
+      const left = Math.min(Math.max(8, box.left + box.width / 2 - tipBox.width / 2), window.innerWidth - tipBox.width - 8);
+      const top = box.top - tipBox.height - 8 < 8 ? box.bottom + 8 : box.top - tipBox.height - 8;
+      tooltip.style.left = `${left}px`;
+      tooltip.style.top = `${top}px`;
+    };
+    const hide = () => (tooltip.hidden = true);
+    node.addEventListener("mouseenter", show);
+    node.addEventListener("mouseleave", hide);
+    node.addEventListener("focus", show);
+    node.addEventListener("blur", hide);
+    return node;
+  }
+
+  // ---- layouts ----------------------------------------------------------------------------------------------
+
+  function historyStrip(source) {
+    const syncs = source.recent_syncs.slice(0, HISTORY_LENGTH).reverse();
+    if (!syncs.length) return h("div", { class: "history history-empty muted small" }, "No syncs yet");
+    return h(
+      "div",
+      { class: "history", "aria-label": "Recent syncs, oldest first" },
+      syncs.map((sync) => {
+        const kind = sync.closed_at === null ? "syncing" : sync.outcome === "done" ? "ok" : sync.outcome === "failed" ? "failed" : "paused";
+        const outcome = { syncing: "Running now", ok: "Finished", failed: "Didn't finish", paused: "Stopped" }[kind];
+        return withTooltip(h("span", { class: `history-mark history-${kind}`, tabindex: "0", "aria-label": `${outcome}, ${fullDate(sync.opened_at)}` }), [
+          outcome,
+          `Started ${fullDate(sync.opened_at)}`,
+          sync.closed_at ? `Took ${duration(sync.opened_at, sync.closed_at)}` : `Running for ${duration(sync.opened_at, null)}`,
+        ]);
+      }),
+    );
+  }
+
+  function renderStorage() {
+    const total = library.total_bytes || 0;
+    const parts = library.sources
+      .filter((source) => source.bytes_on_disk)
+      .map((source) => ({ label: source.name, bytes: source.bytes_on_disk, color: colorOf(source) }));
+    if (library.search_index_bytes) parts.push({ label: library.search_index_name, bytes: library.search_index_bytes, color: "var(--c-border-strong)" });
+    const totalSplit = splitBytes(total);
+    const bar = h(
+      "div",
+      { class: "storage-bar", role: "img", "aria-label": parts.map((part) => `${part.label} ${formatBytes(part.bytes)}`).join(", ") },
+      parts.map((part) =>
+        withTooltip(
+          h("div", { class: "storage-segment", tabindex: "0", style: `flex:${part.bytes} 0 0;background:${part.color}` }),
+          [part.label, `${formatBytes(part.bytes)} · ${Math.round((part.bytes / total) * 100)}% of the total`],
+        ),
+      ),
+    );
+    const legend = h(
+      "div",
+      { class: "legend" },
+      parts.map((part) => h("span", { class: "legend-item" }, h("span", { class: "swatch", style: `background:${part.color}` }), part.label, h("span", { class: "muted" }, formatBytes(part.bytes)))),
+    );
+    const rows = library.sources.map((source) => {
+      const status = statusOf(source);
+      return h(
+        "article",
+        { class: "storage-row", id: `source-${source.source_id}`, dataset: { sourceId: source.source_id } },
+        h("span", { class: "swatch swatch-lg", style: `background:${colorOf(source)}` }),
+        h("div", { class: "storage-row-main" }, h("div", { class: "name" }, source.name), h("div", { class: "muted small" }, status.detail || kindLabel(source))),
+        historyStrip(source),
+        statusPill(status),
+        h("div", { class: "storage-row-size" }, sizeOrNone(source)),
+        syncButton(source, true)
+      );
+    });
+    return [
+      h(
+        "div",
+        { class: "hero" },
+        h("div", { class: "hero-label" }, "Space used"),
+        totalSplit ? h("div", null, h("span", { class: "hero-number" }, totalSplit.number), h("span", { class: "hero-unit" }, totalSplit.unit)) : h("div", { class: "muted" }, "Nothing downloaded yet"),
+      ),
+      parts.length ? bar : null,
+      parts.length ? legend : null,
+      h(
+        "div",
+        { class: "storage-rows" },
+        h("div", { class: "storage-head" }, h("span", null), h("span", null, "Source"), h("span", null, "Recent syncs"), h("span", null, "Status"), h("span", { class: "right" }, "Size"), h("span", null)),
+        rows,
+      ),
+    ];
+  }
+
+  function renderEmpty() {
+    return h(
+      "div",
+      { class: "empty" },
+      h("h2", null, "No synced data yet"),
+      h("p", null, "Ask in a chat to copy one of your accounts here, like Slack or email, and it will show up on this page."),
+    );
+  }
+
+  // ---- page -------------------------------------------------------------------------------------------------
+
+  function render() {
+    if (!library) return;
+    byId("tooltip").hidden = true;
+    const view = byId("view");
+    const syncAll = byId("sync-all");
+    const hasSources = library.is_set_up && library.sources.length > 0;
+    syncAll.hidden = !hasSources;
+    const allBusy = hasSources && library.sources.every(isBusy);
+    syncAll.disabled = allBusy;
+    syncAll.textContent = allBusy ? "Syncing all" : "Sync all";
+    if (!hasSources) {
+      view.replaceChildren(renderEmpty());
+      return;
+    }
+    view.replaceChildren(...renderStorage().flat().filter(Boolean));
+  }
+
+  async function startSync(sourceId) {
+    const errorLine = byId("action-error");
+    const targets = sourceId ? [sourceId] : library.sources.map((source) => source.source_id);
+    targets.forEach((id) => starting.add(id));
+    render();
+    try {
+      const response = await fetch("/api/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(sourceId ? { source_id: sourceId } : {}),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail || "The sync couldn't be started.");
+      }
+      errorLine.hidden = true;
+      setTimeout(refresh, 1000);
+      // A sync with nothing to do ends before a read can see it running; stop showing it as starting.
+      setTimeout(() => {
+        targets.forEach((id) => starting.delete(id));
+        render();
+      }, 15000);
+    } catch (error) {
+      targets.forEach((id) => starting.delete(id));
+      errorLine.textContent = error.message;
+      errorLine.hidden = false;
+      render();
+    }
+  }
+
+  async function refresh() {
+    const errorLine = byId("load-error");
+    try {
+      const response = await fetch("/api/library", { cache: "no-store" });
+      if (!response.ok) throw new Error(`status ${response.status}`);
+      library = await response.json();
+      for (const source of library.sources) if (source.is_syncing) starting.delete(source.source_id);
+      errorLine.hidden = true;
+      render();
+    } catch (error) {
+      errorLine.textContent = "Couldn't read your synced data just now. Trying again in a few seconds.";
+      errorLine.hidden = false;
+    }
+  }
+
+  byId("sync-all").addEventListener("click", () => startSync(null));
+  refresh();
+  setInterval(() => {
+    if (!document.hidden) refresh();
+  }, REFRESH_MS);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refresh();
+  });
+})();
