@@ -1,4 +1,4 @@
-"""The program file the github-sync skill copies into supervisord.conf.d/ holds to the rules every installed program does.
+"""The program file the github-sync skill copies into supervisord.conf.d/ declares one program named after it, launched under its OOM band.
 
 It lives outside ``system/supervisord.conf.d/`` until sync is enabled, so the tests that read every
 program there never see it.
