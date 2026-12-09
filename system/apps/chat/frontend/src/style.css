@@ -991,7 +991,7 @@
   outline-offset: 0;
 }
 
-/* Hidden while it waits its turn to rise, so nothing can press a pill that cannot be seen. */
+/* Hidden while it waits its turn to rise, so no click lands on a pill that cannot be seen. */
 @keyframes opening-pill-rise {
   from {
     visibility: hidden;
