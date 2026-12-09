@@ -186,11 +186,19 @@ describe("being told to move", () => {
     return mountView(() => m(ImbueCharacter, { size: 120, mood: "idle", ...counts }));
   }
 
-  it("does not jump or land for the counts it mounts with", async () => {
+  it("does not jump for the count it mounts with", async () => {
     const root = counted({ jumpCount: 3, landingCount: 2 });
     m.redraw.sync();
-    const resting = await flattestOver(root, 5);
     expect(await highestOver(root, 45)).toBeLessThan(5);
+  });
+
+  it("does not land for the count it mounts with", async () => {
+    // A landing squashes the body from its first frames, so the outline at rest is read off a character mounted
+    // with no counts, over the same frames.
+    const resting = await flattestOver(counted({ jumpCount: 0, landingCount: 0 }), 30);
+    unmountViews();
+    const root = counted({ jumpCount: 3, landingCount: 2 });
+    m.redraw.sync();
     expect(await flattestOver(root, 30)).toBeGreaterThan(resting * 0.95);
   });
 
