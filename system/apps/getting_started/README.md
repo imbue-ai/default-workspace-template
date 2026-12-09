@@ -3,8 +3,7 @@
 The Getting Started app, shown to people as "Showcase" (its `display_name`; the app's name and code keep
 `getting-started`): the ways into the workspace, on one page a window of the desktop
 frames at the app's own origin (`docs/system/blueprint/launcher-and-getting-started/`).
-Top to bottom: a heading ("What will you make?"); one composer to describe what to make, whose
-text starts a chat as its first message (Enter sends, Shift+Enter adds a line); and the template
+Top to bottom: a heading ("What will you make?") with its lead line, and the template
 showcase, two grids of cards -- "Featured", the first three entries of the catalog's first shelf,
 drawn as the brand's Inspirations page draws them (the picture alone, a serif title, a category tag
 naming the first other shelf that lists it, and the description), and "More to explore",
@@ -23,11 +22,11 @@ the page never shows a card it cannot act on. Every action starts a chat through
 message, `shell:start-with-text`, which the desktop runs as its launcher's primary text action;
 the page names no app, and the Getting Started window stays where it is while the chat comes up
 beside it. The page wears the workspace's theme: it is built only from the shared components and
-design tokens (`[theming] mode = "tokens"` in `app.toml`), and its composer and cards carry the
-shared `field` and `tile` parts.
+design tokens (`[theming] mode = "tokens"` in `app.toml`), and its cards carry the shared `tile`
+part.
 
 The page is set in the brand typefaces: Caslon Ionic for the heading and featured titles, ABC
-Diatype Semi-Mono for the subheading, overlines and tags, and ABC Diatype for the body. They are
+Diatype Semi-Mono for the overlines and tags, and ABC Diatype for the body (the lead line included). They are
 licensed and this repository is public, so their files are never committed: put
 `CaslonIonic-Regular-Web.woff2`, `ABCDiatype-Regular.woff2`, `ABCDiatype-Medium.woff2`,
 `ABCDiatype-Bold.woff2` and `ABCDiatypeSemi-MonoVariable.woff2` in `frontend/public/assets/fonts/`

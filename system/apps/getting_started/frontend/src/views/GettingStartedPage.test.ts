@@ -44,14 +44,6 @@ function render(catalog: TemplateCatalogState = LOADED): { root: HTMLElement; st
   return { root, started };
 }
 
-function type(root: HTMLElement, text: string): HTMLTextAreaElement {
-  const input = root.querySelector<HTMLTextAreaElement>("[data-getting-started-composer]")!;
-  input.value = text;
-  input.dispatchEvent(new InputEvent("input", { bubbles: true }));
-  m.redraw.sync();
-  return input;
-}
-
 function cardsIn(root: HTMLElement, section: string): string[] {
   return Array.from(
     root.querySelectorAll(`[data-showcase="${section}"] :is(.getting-started-card, .getting-started-featured-card)`),
@@ -59,30 +51,14 @@ function cardsIn(root: HTMLElement, section: string): string[] {
 }
 
 describe("the Getting Started page", () => {
-  it("asks what you will make, and the composer starts a chat with what was typed", () => {
-    const { root, started } = render();
+  it("leads with the heading and the line under it, and offers no composer", () => {
+    const { root } = render();
     expect(root.querySelector("h1")!.textContent).toBe("What will you make?");
-    const send = root.querySelector<HTMLButtonElement>("[data-getting-started-send]")!;
-    expect(send.disabled).toBe(true);
-
-    type(root, "   ");
-    expect(send.disabled).toBe(true);
-
-    type(root, "  A tracker for my plants  ");
-    expect(send.disabled).toBe(false);
-    send.click();
-    m.redraw.sync();
-    expect(started).toEqual(["A tracker for my plants"]);
-    expect(root.querySelector<HTMLTextAreaElement>("[data-getting-started-composer]")!.value).toBe("");
-  });
-
-  it("sends on Enter and keeps typing on Shift+Enter", () => {
-    const { root, started } = render();
-    const input = type(root, "First line");
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true }));
-    expect(started).toEqual([]);
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    expect(started).toEqual(["First line"]);
+    expect(root.querySelector(".getting-started-subtitle")!.textContent).toBe(
+      "See how people use Studio, then start from something someone already built.",
+    );
+    expect(root.querySelector(".getting-started-hero .getting-started-overline")).toBeNull();
+    expect(root.querySelector("textarea, form")).toBeNull();
   });
 
   it("features the first shelf's first three and lists everything else under More to explore", () => {
@@ -112,7 +88,7 @@ describe("the Getting Started page", () => {
     expect(popover.textContent).toContain("Triage your mail.");
     // The page stays underneath: it is not swapped for a detail page.
     expect(root.querySelector(".new-tab-template-detail")).toBeNull();
-    expect(root.querySelector("[data-getting-started-composer]")).not.toBeNull();
+    expect(root.querySelector("h1")).not.toBeNull();
     expect(root.querySelector(".getting-started-energy")).not.toBeNull();
 
     popover.querySelector<HTMLElement>(".new-tab-template-adopt")!.click();
@@ -173,7 +149,7 @@ describe("the Getting Started page", () => {
     const disabled = render({ kind: "disabled" });
     expect(disabled.root.querySelector('[data-section="templates"]')).toBeNull();
     expect(disabled.root.querySelector(".getting-started-templates-status")).toBeNull();
-    expect(disabled.root.querySelector("[data-getting-started-composer]")).not.toBeNull();
+    expect(disabled.root.querySelector("h1")).not.toBeNull();
   });
 
   it("shows a published app as a card, and its pop-over starts the install chat", () => {

@@ -112,14 +112,6 @@
   text-transform: uppercase;
 }
 
-/* The composer's text reads in the body face at the brand's body size, so the box looks like a place to write
-   rather than a form field. */
-.getting-started-composer-input {
-  font-family: var(--gs-font-body);
-  font-size: 16px;
-  line-height: 24px;
-}
-
 /* A featured card follows the Inspirations page: its title is a Heading 2 in Caslon Ionic, and its description
    takes the brand body size. */
 .getting-started-featured-title {
