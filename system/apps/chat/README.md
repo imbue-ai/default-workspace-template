@@ -61,8 +61,8 @@ observe`, its own supervised service) writes, and serves:
   a new chat starts on. A create the chat app refuses for any other reason shows
   its reason in a notice rather than opening a chat. Every page is told when the
   account list changes (`accounts_updated` on `/api/ws`, from a poll of the
-  account index) and reads it again, so a chat whose account was removed
-  elsewhere shows the signed-out notice at once; a send refused for it anyway
+  account index, and when an account starts or stops failing its sign-in) and
+  reads it again, so a chat whose account was removed elsewhere shows the signed-out notice at once; a send refused for it anyway
   offers "Choose a provider" in place of Retry. Each account carries when it
   last finished a sign-in (`signed_in_at`, kept in its own folder), so a turn
   that failed on the chat's sign-in before then reads "Signed in again." in
@@ -595,9 +595,11 @@ The create route is likewise how a chat is made from outside the chat page:
 and update chats go through it, run inside the workspace by `mngr exec`). Beside
 `name`, `account_id`, and `message`, the request takes `labels` for the chat's
 agent (`auto_open=true` has the shell surface its window; the labels the app sets
-itself are refused) and `should_wait`, which holds the answer until `mngr create`
+itself are refused), `should_wait`, which holds the answer until `mngr create`
 has finished: the chat's identity when it landed, a 500 carrying the create's own
-reason when it failed, a 504 if it is still running at the wait's ceiling. The
+reason when it failed, a 504 if it is still running at the wait's ceiling, and
+`is_unattended`, which the script always sends, so a create naming no account is
+refused while the default account's sign-in is failing (see "Provider accounts"). The
 script falls back to a plain `mngr create --template chat` on the send's terms
 plus one of its own: a chat app that cannot be reached, one with no create
 route, and one whose create route predates these fields, which it tells apart by
