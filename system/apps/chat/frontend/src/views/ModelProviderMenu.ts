@@ -958,7 +958,11 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         onOpen: () => {
           if (isDynamic) warmLaunchOptions(account.id);
         },
-        ...(isLoadingModels ? { content: () => loadingRow() } : {}),
+        ...(isLoadingModels
+          ? { content: () => loadingRow() }
+          : options.length === 0
+            ? { content: () => m("div", { class: css.SUBMENU_EMPTY }, "No models available.") }
+            : {}),
         rows: () =>
           options.map((option) => ({
             kind: "action" as const,

@@ -399,9 +399,8 @@ describe("the combo card", () => {
     click('[data-menu-row="model"]');
     await vi.waitFor(() => {
       render();
-      expect(screenText()).not.toContain("Loading models...");
+      expect(screenText()).toContain("No models available.");
     });
-    expect(screenText()).not.toContain("Gemini 4 Neon");
 
     click(".model-selector-trigger");
     click(".model-selector-trigger");
