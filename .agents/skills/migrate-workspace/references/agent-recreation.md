@@ -19,6 +19,7 @@ whether the source is pre-declutter or current-layout.
 - Accounts
 - 3. Stage the session files locally
 - 4. Recreate, dormant
+- Chat rooms
 - 5. Why the primary agent is excluded
 
 ## 1. Enumerate the agents
@@ -173,9 +174,12 @@ rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
 The tree is kept deliberately: `recreate-agents` finds each remote path's
 basename anywhere under the staging dir (session ids are UUIDs, so basenames
 cannot collide), and codex's adopt copies the `sessions/` tree above a rollout,
-which a flattened copy would not have. Repeat the first command for
-`<host_dir>/preserved/` if any destroyed agent is being brought over; a re-run
-re-syncs what is already there without harm.
+which a flattened copy would not have. A room's transcript is named
+`events.jsonl` like every other agent's event logs, so it is found at its place
+in the tree instead: `<host_dir>/agents/<id>/...` on the source is
+`sessions/agents/<id>/...` here. Repeat the first command for
+`<host_dir>/preserved/`, into `sessions/preserved/`, if any destroyed agent is
+being brought over; a re-run re-syncs what is already there without harm.
 
 ## 4. Recreate, dormant
 
@@ -189,10 +193,10 @@ uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill
 Per agent it runs, then immediately `mngr stop <name>`:
 
 ```bash
-mngr create <name> --type <harness> --template chat --no-connect \
+mngr create <name> --type <harness> --template chat --no-connect --format json \
     --from :<work_dir> \
     --adopt <session-1.jsonl> [--adopt <session-2.jsonl> ...] \
-    --label user_created=true [--label project=<project>] \
+    --label user_created=true [--label project=<project>] [--label display_name=<title>] \
     [<account binding> --label account=<account_id>]
 ```
 
@@ -216,11 +220,15 @@ Each flag is doing a specific job:
   the same path first (`recreate-agents` skips it and says so otherwise), and
   it stays the project-folder agent it was rather than becoming a chat in the
   workspace checkout.
+- **`--format json`** makes the create print the new agent's id, which the
+  chat records below are copied to.
 - **`--adopt`** is repeatable; see the ordering note above.
 - **`--label`** carries the source agent's own creation label (`user_created` or
   `agent_created`), because that distinction drives the OOM shedding bands -- a
   recreated worker chat should still be shed before a user chat. An agent that had
   neither label defaults to `user_created=true` rather than being left unbanded.
+  `display_name` is the title the chat app shows the chat under. A chat renamed
+  on a collision is titled to match its new name: `Main-2` is "Main 2".
 - **The account binding** is the one the chat app gives a chat it creates
   (`system/apps/chat/imbue/chat/harnesses/account_binding.py`), and it has to
   ride the create, since mngr starts the agent before returning. Claude is bound
@@ -247,12 +255,36 @@ Each flag is doing a specific job:
 renders from the adopted JSONL whether or not a process is running, so a stopped
 agent shows its full history and costs nothing; recreating a dozen old chats
 *running* would flood the workspace with live Claude processes and OOM pressure.
-The user revives any of them by sending a message.
+The user revives any of them by sending a message. A room is the exception (see
+"Chat rooms").
+
+**The chat's records come with it.** The chat app keeps each chat's records (who
+wrote each message, its naming, its autocompact and fast-mode settings) in
+`data/.apps/chat/chats/<chat id>/`, and a chat with no handoff has its agent's id
+as its chat id. The data step brought the old folders over under the old ids, so
+after each create `recreate-agents` copies the source agent's folder to the new
+agent's id. A folder holding a handoff's `record.json` belongs to a chat that ran
+on several agents, whose record names agents that are not here, so it is left
+in place and the ledger says so.
 
 Every create is recorded in `data/.tasks/migrate-workspace/recreated-agents.jsonl`,
 keyed by the **source** agent id, and a re-run skips what is already there. That is
 what makes an interrupted pass -- or a deliberate second incremental pass -- safe to
 repeat.
+
+### Chat rooms
+
+A room (harness `room`) has no session to adopt and runs on no account. Its whole
+history is one file, `events/room/common_transcript/events.jsonl` under its state
+dir, which `list-agents` reports as its one session file. `recreate-agents`
+creates it the way the chat app creates a room
+(`system/apps/chat/imbue/chat/agent_manager.py`): `--type room --transfer none
+--start-on-boot` with no role template, with the workspace's create defaults
+(the default account's label and environment) cleared, and the environment that
+lets a create run with no account. A provision command copies the staged
+transcript into the new room's state dir before its reader starts. The room is
+left running: a message does not revive a stopped room, and its process only
+reads its pane.
 
 ### Name collisions
 

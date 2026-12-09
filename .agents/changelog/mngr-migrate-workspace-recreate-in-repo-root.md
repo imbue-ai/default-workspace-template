@@ -1,1 +1,9 @@
-`migrate-workspace` now recreates chats from the old workspace's checkout in this workspace's checkout. Before this, they landed in the migrator's own worktree, and their transcripts were filed in the same folder as the migrator's own session, so cleaning up those chats could delete the migration chat's history. `recreate-agents` now always passes `--from`, using the new `--local-repo-root` (default `/home/user/workspace`) for chats from the checkout.
+`migrate-workspace` brings the old workspace's chats over more faithfully:
+
+- Chats from the old workspace's checkout are recreated in this workspace's checkout. Before this, they landed in the migrator's own worktree, and their transcripts were filed in the same folder as the migrator's own session, so cleaning up those chats could delete the migration chat's history. `recreate-agents` now always passes `--from`, using the new `--local-repo-root` (default `/home/user/workspace`) for chats from the checkout.
+
+- Chat rooms are recreated, where before the create failed. A room comes back with its transcript, on no account, and running, created the way the chat app creates one.
+
+- Recreated chats keep their titles, and their per-chat records (who wrote each message, naming, autocompact and fast-mode settings) are copied to their new ids.
+
+- The skill gives the command for copying app folders, leaving each `.venv` link behind, which arrived dangling and failed every app's first `app-install verify`.

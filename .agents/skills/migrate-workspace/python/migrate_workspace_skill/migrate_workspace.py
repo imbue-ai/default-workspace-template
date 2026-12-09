@@ -612,6 +612,9 @@ _CARRIED_LABELS = (_USER_CREATED_LABEL, _AGENT_CREATED_LABEL, "project")
 # agent is bound to the same account here.
 ACCOUNT_LABEL = "account"
 
+# The label the chat app titles a chat by.
+DISPLAY_NAME_LABEL = "display_name"
+
 # The harnesses whose sessions this flow can enumerate and adopt.
 HARNESS_CLAUDE = "claude"
 HARNESS_CODEX = "codex"
@@ -802,14 +805,17 @@ def plan_agent_names(
     return resolved
 
 
-def derive_recreate_labels(source_labels: Mapping[str, str]) -> list[str]:
+def derive_recreate_labels(
+    source_labels: Mapping[str, str], display_name: str = ""
+) -> list[str]:
     """Return the ``KEY=VALUE`` labels a recreated agent keeps.
 
     Carries the source's own creation label so the recreated agent lands in the
     same OOM shedding band, plus ``project``. When the source carried neither
     creation label (an early workspace, or a hand-made agent), defaults to
     ``user_created=true``: a migrated chat is the user's content, and an
-    unbanded agent would otherwise be shed ahead of workers.
+    unbanded agent would otherwise be shed ahead of workers. ``display_name``
+    (see :func:`recreated_display_name`) is the title the chat app shows.
     """
     labels = [
         f"{key}={source_labels[key]}" for key in _CARRIED_LABELS if key in source_labels
@@ -818,7 +824,25 @@ def derive_recreate_labels(source_labels: Mapping[str, str]) -> list[str]:
         key in source_labels for key in (_USER_CREATED_LABEL, _AGENT_CREATED_LABEL)
     ):
         labels.insert(0, f"{_USER_CREATED_LABEL}=true")
+    if display_name:
+        labels.append(f"{DISPLAY_NAME_LABEL}={display_name}")
     return labels
+
+
+def recreated_display_name(
+    source_labels: Mapping[str, str], source_name: str, created_name: str
+) -> str:
+    """The title a recreated chat is shown under: its source's, numbered like its name when that was taken here.
+
+    The chat app titles a chat by its ``display_name`` label and names the agent
+    after the title's canonical form ("Chat 2" -> "Chat-2"), so a chat renamed
+    from ``Main`` to ``Main-2`` on a collision is titled "Main 2". ``""`` for a
+    source with no title, which the chat app then shows by its agent name.
+    """
+    title = source_labels.get(DISPLAY_NAME_LABEL, "")
+    if not title or created_name == source_name:
+        return title
+    return f"{title} {created_name.removeprefix(source_name).lstrip('-')}"
 
 
 def account_binding_args(harness: str, account_dir: str) -> list[str]:
@@ -876,6 +900,7 @@ def build_recreate_argv(
     source_labels: Mapping[str, str],
     work_dir: str,
     account_dir: str = "",
+    display_name: str = "",
     mngr_binary: str = "mngr",
 ) -> list[str]:
     """Build the ``mngr create`` argv that recreates one agent here, dormant.
@@ -893,8 +918,9 @@ def build_recreate_argv(
     ``account_dir`` binds the agent to the account it ran on (see
     :func:`account_binding_args`) and stamps the chat app's account label, so
     the app shows which account the chat is on.
-    ``--no-connect`` keeps the create from attaching a terminal. A new agent id
-    is minted deliberately: the old one may still be live on the old host.
+    ``--no-connect`` keeps the create from attaching a terminal, and
+    ``--format json`` makes it print the new agent's id. A new agent id is
+    minted deliberately: the old one may still be live on the old host.
     """
     argv = [
         mngr_binary,
@@ -905,12 +931,14 @@ def build_recreate_argv(
         "--template",
         "chat",
         "--no-connect",
+        "--format",
+        "json",
         "--from",
         f":{work_dir}",
     ]
     for session_file in session_files:
         argv.extend(["--adopt", session_file])
-    for label in derive_recreate_labels(source_labels):
+    for label in derive_recreate_labels(source_labels, display_name):
         argv.extend(["--label", label])
     if account_dir:
         argv.extend(account_binding_args(harness, account_dir))
@@ -1525,13 +1553,19 @@ def _cmd_baseline_diff(args: argparse.Namespace) -> int:
 def _cmd_list_agents(args: argparse.Namespace) -> int:
     if _cached(args, "agents.json"):
         return 0
+    from migrate_workspace_skill.chat_app_contract import (
+        HARNESS_ROOM,
+        ROOM_TRANSCRIPT_RELATIVE_PATH,
+    )
+
     target = _ssh_target(args)
     host_dir = args.host_dir
     accounts_dir = args.accounts_dir
     # Claude files a chat's sessions under the config dir it runs with: the
     # account's folder on a current source, the primary agent's state dir on an
     # older one, so both trees are walked. Codex keeps each agent's rollouts
-    # under that agent's own codex home.
+    # under that agent's own codex home, and a room its one transcript under its
+    # state dir.
     listing = run_remote(
         target,
         f"ls -1 {_shell_quote(host_dir + '/agents')} 2>/dev/null; "
@@ -1539,10 +1573,12 @@ def _cmd_list_agents(args: argparse.Namespace) -> int:
         f"echo '---'; find {_shell_quote(host_dir)} {_shell_quote(accounts_dir)} "
         "-path '*/projects/*' -name '*.jsonl' 2>/dev/null; "
         f"echo '---'; find {_shell_quote(host_dir)} -path '*/plugin/codex/home/sessions/*' "
-        "-name 'rollout-*.jsonl' 2>/dev/null",
+        "-name 'rollout-*.jsonl' 2>/dev/null; "
+        f"echo '---'; find {_shell_quote(host_dir)} "
+        f"-path {_shell_quote('*/' + str(ROOM_TRANSCRIPT_RELATIVE_PATH))} 2>/dev/null",
     )
-    live_names, preserved_names, session_paths, rollout_paths = _split_sections(
-        listing, 4
+    live_names, preserved_names, session_paths, rollout_paths, room_paths = (
+        _split_sections(listing, 5)
     )
     read_targets: list[str] = []
     for parent, entries in (("agents", live_names), ("preserved", preserved_names)):
@@ -1576,7 +1612,13 @@ def _cmd_list_agents(args: argparse.Namespace) -> int:
             if record is None:
                 unreadable.append(record_path)
                 continue
-            if record.harness == HARNESS_CODEX:
+            if record.harness == HARNESS_ROOM:
+                room_transcript = f"{agent_dir}/{ROOM_TRANSCRIPT_RELATIVE_PATH}"
+                session_files = (
+                    (room_transcript,) if room_transcript in room_paths else ()
+                )
+                unresolved: tuple[str, ...] = ()
+            elif record.harness == HARNESS_CODEX:
                 session_files, unresolved = resolve_codex_session(
                     files.get(f"{agent_dir}/codex_root_session", "").strip(),
                     [
@@ -1624,9 +1666,8 @@ def _cmd_list_agents(args: argparse.Namespace) -> int:
                 "excluded_because to recreate it as a chat. "
                 "An agent with no session file has no transcript to adopt -- it can be "
                 "recreated empty or skipped, which is a question for the user. Sessions are "
-                "enumerated for claude and codex agents only; another harness's agent is "
-                "listed with none. An agent with no account label is recreated on this "
-                "workspace's default account."
+                "enumerated for claude and codex agents, and a room's one transcript file is "
+                "its session; another harness's agent is listed with none. An agent with no account label is recreated on this workspace's default account."
             ),
         },
     )
@@ -1906,7 +1947,26 @@ def _skipped_result(agent: Mapping[str, object], reason: str) -> dict[str, objec
     }
 
 
+def _created_agent_id(create_stdout: str) -> str:
+    """The new agent's id from ``mngr create --format json``'s result line, or ``""`` if it printed none."""
+    lines = [line for line in create_stdout.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    try:
+        result = json.loads(lines[-1])
+    except json.JSONDecodeError:
+        return ""
+    return str(result.get("agent_id", "")) if isinstance(result, dict) else ""
+
+
 def _cmd_recreate_agents(args: argparse.Namespace) -> int:
+    from migrate_workspace_skill.chat_app_contract import (
+        HARNESS_ROOM,
+        build_room_recreate_argv,
+        copy_chat_records,
+        room_process_env,
+    )
+
     inventory = json.loads(Path(args.agents_json).read_text(encoding="utf-8"))
     ledger_path = _checkpoint_path(args, "recreated-agents.jsonl")
     already: dict[str, str] = {}
@@ -1929,15 +1989,24 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
     # Staged sessions are looked up by file name anywhere under the staging
     # dir: session ids are UUIDs, so names cannot collide, and keeping the
     # source's tree is what lets codex's adopt find the ``sessions/`` root
-    # above a rollout.
-    staged_by_name = {
-        path.name: path for path in Path(args.sessions_dir).rglob("*.jsonl")
-    }
+    # above a rollout. Every room's transcript has the same name, so a room's
+    # is found at its place in that tree instead.
+    sessions_dir = Path(args.sessions_dir)
+    staged_by_name = {path.name: path for path in sessions_dir.rglob("*.jsonl")}
     results: list[dict[str, object]] = []
     for agent in pending:
         created_name = name_plan[agent["agent_id"]]
-        session_names = [Path(remote).name for remote in agent["session_files"]]
-        missing = [name for name in session_names if name not in staged_by_name]
+        is_room = agent["harness"] == HARNESS_ROOM
+        if is_room:
+            staged = [
+                sessions_dir / Path(remote).relative_to(inventory["host_dir"])
+                for remote in agent["session_files"]
+            ]
+            missing = [str(path) for path in staged if not path.is_file()]
+        else:
+            session_names = [Path(remote).name for remote in agent["session_files"]]
+            missing = [name for name in session_names if name not in staged_by_name]
+            staged = [staged_by_name[name] for name in session_names if not missing]
         if missing:
             results.append(
                 _skipped_result(agent, f"session files not staged locally: {missing}")
@@ -1956,9 +2025,10 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
                 )
             )
             continue
+        # A room runs on no account, whatever account label an older create stamped on it.
         account_dir = (
             str(Path(args.accounts_dir) / agent["account_id"])
-            if agent["account_id"]
+            if agent["account_id"] and not is_room
             else ""
         )
         if account_dir and not Path(account_dir).is_dir():
@@ -1969,22 +2039,40 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
                 )
             )
             continue
-        session_files = [str(staged_by_name[name]) for name in session_names]
-        argv = build_recreate_argv(
-            created_name,
-            agent["harness"],
-            session_files,
-            agent["labels"],
-            work_dir,
-            account_dir=account_dir,
-            mngr_binary=args.mngr_binary,
+        session_files = [str(path) for path in staged]
+        display_name = recreated_display_name(
+            agent["labels"], agent["name"], created_name
         )
+        if is_room:
+            argv = build_room_recreate_argv(
+                created_name,
+                work_dir,
+                session_files[0] if session_files else "",
+                derive_recreate_labels(agent["labels"], display_name),
+                mngr_binary=args.mngr_binary,
+            )
+            create_env = room_process_env(os.environ)
+        else:
+            argv = build_recreate_argv(
+                created_name,
+                agent["harness"],
+                session_files,
+                agent["labels"],
+                work_dir,
+                account_dir=account_dir,
+                display_name=display_name,
+                mngr_binary=args.mngr_binary,
+            )
+            create_env = {
+                **os.environ,
+                **account_process_env(agent["harness"], account_dir),
+            }
         create = subprocess.run(
             argv,
             capture_output=True,
             text=True,
             check=False,
-            env={**os.environ, **account_process_env(agent["harness"], account_dir)},
+            env=create_env,
         )
         if create.returncode != 0:
             results.append(
@@ -1997,22 +2085,37 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
                 }
             )
             continue
-        # Leave it dormant: the tab renders from the adopted JSONL regardless of
-        # process state, and a message revives the agent. Recreating every old
-        # agent *running* would flood the workspace with live processes.
-        stop = subprocess.run(
-            [args.mngr_binary, "stop", created_name],
-            capture_output=True,
-            text=True,
-            check=False,
+        # Leave a chat dormant: the tab renders from the adopted JSONL regardless
+        # of process state, and a message revives the agent. Recreating every old
+        # agent *running* would flood the workspace with live processes. A room
+        # stays up: a message does not revive a stopped one, and its process only
+        # reads its pane.
+        is_stopped = (
+            not is_room
+            and subprocess.run(
+                [args.mngr_binary, "stop", created_name],
+                capture_output=True,
+                text=True,
+                check=False,
+            ).returncode
+            == 0
         )
+        created_agent_id = _created_agent_id(create.stdout)
         record = {
             "source_agent_id": agent["agent_id"],
             "source_name": agent["name"],
             "created_name": created_name,
+            "created_agent_id": created_agent_id,
             "renamed": created_name != agent["name"],
             "adopted_sessions": session_files,
-            "stopped": stop.returncode == 0,
+            "stopped": is_stopped,
+            "chat_records": (
+                copy_chat_records(
+                    Path(args.local_repo_root), agent["agent_id"], created_agent_id
+                )
+                if created_agent_id
+                else "not copied: the create printed no agent id"
+            ),
         }
         with ledger_path.open("a", encoding="utf-8") as ledger:
             ledger.write(json.dumps(record) + "\n")

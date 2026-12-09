@@ -451,19 +451,18 @@ def test_build_recreate_argv_binds_a_codex_chat_by_relinking_auth_json_in_its_ow
     ]
 
 
-def test_recreate_agents_puts_a_checkout_chat_in_this_checkout_when_run_from_a_worktree(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
-) -> None:
-    # The migrator runs in its own worktree; a create that fell back to the git root
-    # of that cwd would file every recreated chat, and its adopted sessions, under
-    # the migrator's worktree instead of the workspace checkout.
-    checkout = tmp_path / "workspace"
-    worktree = tmp_path / "worktrees" / "migrate-workspace-1cd2"
-    checkout.mkdir()
-    worktree.mkdir(parents=True)
+def _run_recreate_agents(
+    tmp_path: Path,
+    checkout: Path,
+    agents: list[dict[str, object]],
+    existing_names: tuple[str, ...] = (),
+) -> tuple[int, list[list[str]]]:
+    """Run ``recreate-agents`` against a fake ``mngr`` that records each call and answers ``ls`` and ``create``."""
     sessions = tmp_path / "sessions"
-    sessions.mkdir()
-    (sessions / "297279d0.jsonl").write_text("{}\n")
+    sessions.mkdir(exist_ok=True)
+    for agent in agents:
+        for remote in agent["session_files"]:
+            (sessions / Path(str(remote)).name).write_text("{}\n")
     calls = tmp_path / "mngr-calls.jsonl"
     fake_mngr = tmp_path / "mngr"
     fake_mngr.write_text(
@@ -472,32 +471,13 @@ def test_recreate_agents_puts_a_checkout_chat_in_this_checkout_when_run_from_a_w
         f"with open({str(calls)!r}, 'a') as f:\n"
         "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
         "if sys.argv[1] == 'ls':\n"
-        "    print(json.dumps({'agents': []}))\n"
+        f"    print(json.dumps({{'agents': [{{'name': n}} for n in {list(existing_names)!r}]}}))\n"
+        "if sys.argv[1] == 'create':\n"
+        "    print(json.dumps({'agent_id': 'agent-created-' + sys.argv[2]}))\n"
     )
     fake_mngr.chmod(0o755)
     inventory = tmp_path / "agents.json"
-    inventory.write_text(
-        json.dumps(
-            {
-                "agents": [
-                    {
-                        "agent_id": "agent-297279d0",
-                        "name": "Action-item-cards",
-                        "harness": "claude",
-                        "session_files": [
-                            "/mngr-vol/home/.claude/projects/-mngr-vol-home-workspace/297279d0.jsonl"
-                        ],
-                        "work_dir": "/mngr-vol/home/workspace",
-                        "account_id": "",
-                        "labels": {"user_created": "true"},
-                        "excluded_because": "",
-                    }
-                ]
-            }
-        )
-    )
-    monkeypatch.chdir(worktree)
-
+    inventory.write_text(json.dumps({"host_dir": "/home/user/.mngr", "agents": agents}))
     code = migrate_workspace.main(
         [
             "recreate-agents",
@@ -515,14 +495,75 @@ def test_recreate_agents_puts_a_checkout_chat_in_this_checkout_when_run_from_a_w
             str(fake_mngr),
         ]
     )
+    return code, [json.loads(line) for line in calls.read_text().splitlines()]
+
+
+def _checkout_chat(agent_id: str, name: str, labels: dict[str, str]) -> dict[str, object]:
+    return {
+        "agent_id": agent_id,
+        "name": name,
+        "harness": "claude",
+        "session_files": [
+            f"/mngr-vol/home/.claude/projects/-mngr-vol-home-workspace/{agent_id}.jsonl"
+        ],
+        "work_dir": "/mngr-vol/home/workspace",
+        "account_id": "",
+        "labels": labels,
+        "excluded_because": "",
+    }
+
+
+def test_recreate_agents_puts_a_checkout_chat_in_this_checkout_when_run_from_a_worktree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # The migrator runs in its own worktree; a create that fell back to the git root
+    # of that cwd would file every recreated chat, and its adopted sessions, under
+    # the migrator's worktree instead of the workspace checkout.
+    checkout = tmp_path / "workspace"
+    worktree = tmp_path / "worktrees" / "migrate-workspace-1cd2"
+    checkout.mkdir()
+    worktree.mkdir(parents=True)
+    monkeypatch.chdir(worktree)
+
+    code, calls = _run_recreate_agents(
+        tmp_path,
+        checkout,
+        [_checkout_chat("agent-297279d0", "Action-item-cards", {"user_created": "true"})],
+    )
 
     assert code == 0, capfd.readouterr().out
-    (create,) = [
-        argv
-        for argv in map(json.loads, calls.read_text().splitlines())
-        if argv[0] == "create"
-    ]
+    (create,) = [argv for argv in calls if argv[0] == "create"]
     assert _flag_values(create, "--from") == [f":{checkout}"]
+
+
+def test_recreate_agents_keeps_a_chats_title_and_records_under_its_new_id(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # The chat app titles a chat by its display_name label and keeps its records in a
+    # folder named by its agent's id, which a recreated chat no longer shares.
+    checkout = tmp_path / "workspace"
+    source_records = checkout / "data/.apps/chat/chats/agent-d10a7b7a"
+    source_records.mkdir(parents=True)
+    (source_records / "authors.jsonl").write_text('{"message_id": "m-1"}\n')
+
+    code, calls = _run_recreate_agents(
+        tmp_path,
+        checkout,
+        [
+            _checkout_chat(
+                "agent-d10a7b7a", "Main", {"user_created": "true", "display_name": "Main"}
+            )
+        ],
+        existing_names=("Main",),
+    )
+
+    assert code == 0, capfd.readouterr().out
+    (create,) = [argv for argv in calls if argv[0] == "create"]
+    assert create[1] == "Main-2"
+    assert "display_name=Main 2" in _flag_values(create, "--label")
+    assert ["stop", "Main-2"] in calls
+    copied = checkout / "data/.apps/chat/chats/agent-created-Main-2/authors.jsonl"
+    assert copied.read_text() == (source_records / "authors.jsonl").read_text()
 
 
 def test_account_binding_args_leaves_another_harness_on_the_default_account() -> None:

@@ -476,7 +476,17 @@ never re-register an app by copying the old registry file, which is runtime
 state. Bring each app's directory over together with what it owned elsewhere
 in the old workspace, at the same paths: its program file under
 `system/supervisord.conf.d/`, the skills its `app.toml` names under
-`[[references]]`, and its routines. Once every app, service and library is in
+`[[references]]`, and its routines. Leave each project's `.venv` behind:
+
+```bash
+rsync -a --exclude=.venv -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
+    "<user>@<host>:<repo_root>/system/apps/<package>/" system/apps/<package>/
+```
+
+A project's `.venv` is a symlink to a directory outside the checkout, so it
+would arrive dangling, and `app-install verify` would then fail with "File
+exists". Write the pattern without a trailing slash: `.venv/` matches only a
+directory, and lets the symlink through. Once every app, service and library is in
 place, convert them with update-self's user-package migration, dry run first,
 seeding each lock from the source workspace's `uv.lock` (the versions they
 ran on):
@@ -567,8 +577,9 @@ exists and runs) before reporting it as scheduled. A rewritten path can still
 name a script that was never migrated.
 
 **Agents.** Stage the session files off the source, then recreate every agent
-except the source's primary -- dormant, under its old name, on its original
-harness and account, in its original folder, with its original creation label:
+except the source's primary -- dormant, under its old name and title, on its
+original harness and account, in its original folder, with its original creation
+label and its chat records. A chat room comes back running, with its transcript:
 
 ```bash
 uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py recreate-agents \
