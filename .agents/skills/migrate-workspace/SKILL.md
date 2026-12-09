@@ -112,9 +112,10 @@ Wait for the approval message. Then start the source if it is stopped (`POST
 
 ```bash
 ssh-keygen -t ed25519 -N '' -f /tmp/mind_key
+WORKSPACE_ID=$(mngr ls --include 'has(labels.is_primary)' --ids)
 CONN=$(latchkey curl -XPOST http://latchkey-self.invalid/minds-api-proxy/api/v1/workspaces/<OLD>/ssh \
   -H 'Content-Type: application/json' \
-  -d '{"public_key": "'"$(cat /tmp/mind_key.pub)"'", "requester_workspace_id": "'"$MNGR_AGENT_ID"'"}')
+  -d '{"public_key": "'"$(cat /tmp/mind_key.pub)"'", "requester_workspace_id": "'"${WORKSPACE_ID:-$MNGR_AGENT_ID}"'"}')
 echo "$CONN"
 ```
 
