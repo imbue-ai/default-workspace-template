@@ -243,12 +243,17 @@ def test_an_app_registered_without_a_manifest_converts_on_its_old_port_once_it_h
     assert check(tmp_path) == ()
 
 
-def test_replacing_a_program_file_keeps_the_port_line_the_generated_one_also_has(tmp_path: Path) -> None:
+@pytest.mark.parametrize("is_program_file_replaced", [False, True])
+def test_a_program_file_that_already_passes_the_port_converts_with_its_port_line_kept(
+    tmp_path: Path, is_program_file_replaced: bool
+) -> None:
     package = _write_old_layout_app(tmp_path)
     conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
     conf.write_text(conf.read_text().replace("directory=", 'environment=NOTES_PORT="8087"\ndirectory='))
 
-    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=True)
+    outcome = migrate_app(
+        tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=is_program_file_replaced
+    )
 
     assert (outcome.is_converted, outcome.problems) == (True, ())
     assert not any("NOTES_PORT" in note for note in outcome.plan.notes)

@@ -227,7 +227,7 @@ def _program_file_differences(
             if not (is_port_passed_by_convention and line == conventional_environment)
         ]
         existing_lines = _meaningful_lines(conf.read_text(encoding="utf-8"))
-        if existing_lines == generated_lines:
+        if existing_lines in (generated_lines, all_generated_lines):
             continue
         generated_variables = {
             name: value for line in all_generated_lines for name, value in (_environment_variables(line) or {}).items()
