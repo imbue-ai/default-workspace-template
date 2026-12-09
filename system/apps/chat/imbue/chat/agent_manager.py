@@ -3990,7 +3990,7 @@ class AgentManager:
         finally:
             if is_seed_carried:
                 self._end_seed_carry(chat_id, is_delivered=is_delivered)
-            elif is_command_ahead_of_seed and is_delivered:
+            if is_command_ahead_of_seed and is_delivered:
                 mark_command_ahead_of_seed(self._chat_files_root / chat_id)
         return outcome
 
