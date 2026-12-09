@@ -89,8 +89,7 @@ fills the placeholders in the commands below:
 | `branch_point` | `<branch_point>`: the commit this branch started from |
 
 `<home>` is the parent of the source's checkout (`/home/user` on a `current`
-source). `<data_root>` is `<repo_root>/data` on a `current` source and
-`<repo_root>/runtime` on a `pre-declutter` one. The brokered SSH key is at
+source). `<data_root>` is `<repo_root>/data`. The brokered SSH key is at
 `/tmp/mind_key`.
 
 Read `data/.tasks/migrate-workspace/decisions.md` first: it holds the source

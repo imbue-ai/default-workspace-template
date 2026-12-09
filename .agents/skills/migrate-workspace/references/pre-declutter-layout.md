@@ -67,6 +67,9 @@ it flags **ambiguous**.
 
 ### State and data
 
+The source's data tree is `<repo_root>/runtime`, not `<repo_root>/data`: that
+is the `<data_root>` the worker's data copy reads from.
+
 | Old | New |
 |---|---|
 | `runtime/memory/` | `data/memories/` |
