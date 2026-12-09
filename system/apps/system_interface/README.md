@@ -679,23 +679,26 @@ viewer's. The phone layout offers no overview.
 **App chat** (the multiplayer spec, section 9; `frontend/src/views/TitleBar.ts`,
 `store/DesktopStore.ts` `openAppChat`). Every window of an app that is not
 internal carries "Chat about this app" (a speech balloon) in its focused title
-bar, the chat app's windows included. It runs the first launch path of the
-machine that declares `app_params` (the chat app's `app-chat`, which names the
-window's app and its display name in the params the path declares) through the
-launch route's `show` target: the shell shows the answered page as the `show` op
-would (a window already at the path raised, else the pinned window pointed at
-it, else a window opened) and lays the two windows out for this client, the chat
-snapped to the half of the backdrop its frame's centre was already on (the right
-when it is minimized or was never placed) and the app's window to the other, the
-chat on top; the pinned window's own balloon, whose show navigates that very
-window, lays nothing out, and neither does a show whose window, or the window
-beside it, is pulled out into a window of the chrome's own. The chat app answers
-the chat about the app: the one labelled `app_chat` with the app's name (so a
-renamed app keeps its chat), else the one titled "<App display name> Chat", made
-with both on the default provider when there is none (so the chat app's own
-windows open "Chat Chat"), with a pending intake whose `hint` the chat root puts
-on the composer as its placeholder, "How do you want to change <App>?", and
-focuses. The shell names no app in any of this.
+bar, the chat app's windows included, except under the compact title bar, which
+draws none. It runs the first launch path of the machine that declares
+`app_params` (the chat app's `app-chat`, which names the window's app and its
+display name in the params the path declares) through the launch route's `show`
+target: the shell shows the answered page as the `show` op would (a window
+already at the path raised, else the pinned window pointed at it, else a window
+opened) and lays the two windows out for this client, the chat snapped to the
+half of the backdrop its frame's centre was already on (the right when it is
+minimized or was never placed) and the app's window to the other, the chat on
+top (a window whose app declares `can_maximize = false` keeps its frame and
+state, and the other still takes its half); the pinned window's own balloon,
+whose show navigates that very window, lays nothing out, and neither does a show
+whose window, or the window beside it, is pulled out into a window of the
+chrome's own. The chat app answers the chat about the app: the one labelled
+`app_chat` with the app's name (so a renamed app keeps its chat), else the one
+titled "<App display name> Chat", made with both on the default provider when
+there is none (so the chat app's own windows open "Chat Chat"), with a pending
+intake whose `hint` the chat root puts on the composer as its placeholder, "How
+do you want to change <App>?", and focuses. The shell names no app in any of
+this.
 
 **The tray** (the multiplayer spec, section 6; `frontend/src/views/SystemTray.ts`
 and `views/tray/`) is where the people and the agent live: the share button (a
