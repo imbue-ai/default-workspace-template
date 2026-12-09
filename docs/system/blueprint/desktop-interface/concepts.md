@@ -70,7 +70,7 @@ The frame is kept through every state, so restore always has somewhere to go, an
 A layout is one client's placements for one desktop, in stacking order, last on top.
 Raising, minimizing, maximizing, snapping, moving, and resizing are per client and never leave the client.
 
-A window that a client has no placement for is minimized with a default cascaded frame.
+A window that a client has no placement for is minimized with a default frame: the pinned frame for a pinned window, where its app says its windows first open (section 2.7) for one whose app says so, else a cascaded frame.
 That one rule makes a window opened from another client, or by an agent, appear in this client's taskbar without moving anything under its pointer, and it is why no seed files are needed.
 
 ### 2.4 Backdrop and wallpaper
