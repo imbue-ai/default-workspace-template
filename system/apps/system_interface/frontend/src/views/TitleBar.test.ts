@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
 import { appRecord } from "../testing/records";
 import { shareLookOf, TitleBar, type ShareFitting, type TitleBarAttrs } from "./TitleBar";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 
 afterEach(unmountViews);
 
@@ -269,8 +270,10 @@ describe("TitleBar", () => {
 });
 
 describe("TitleBar, compact", () => {
-  const COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: true } });
-  const FIXED_COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } });
+  const COMPACT_APP = appRecord("checklist", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } });
+  const FIXED_COMPACT_APP = appRecord("checklist", {
+    window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact", can_maximize: false },
+  });
 
   it("draws the icon and the title at the left, then the window controls, and nothing else", () => {
     const bar = render({ app: COMPACT_APP, hasAppChat: true, share: shareOn(600) });
@@ -358,7 +361,7 @@ describe("TitleBar, compact", () => {
 });
 
 describe("TitleBar for an app that cannot maximize", () => {
-  const FIXED_APP = appRecord("docs", { window: { title_bar: "standard", can_maximize: false } });
+  const FIXED_APP = appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, can_maximize: false } });
 
   it("keeps the standard bar's window menu, Refresh, title actions and centred title, and draws no maximize", () => {
     const bar = render({ app: FIXED_APP, hasAppChat: true, state: "MAXIMIZED" });
@@ -377,8 +380,10 @@ describe("TitleBar for an app that cannot maximize", () => {
   });
 
   it("does nothing on a double click, under either bar; a bar whose app can maximize toggles it", () => {
-    const COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: true } });
-    const FIXED_COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } });
+    const COMPACT_APP = appRecord("checklist", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } });
+    const FIXED_COMPACT_APP = appRecord("checklist", {
+      window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact", can_maximize: false },
+    });
     for (const [app, calls] of [
       [FIXED_APP, 0],
       [FIXED_COMPACT_APP, 0],

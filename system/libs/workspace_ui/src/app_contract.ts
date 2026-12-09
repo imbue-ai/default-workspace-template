@@ -103,8 +103,8 @@ export const SHELL_FIRST_CONVERSATION_STEP = "shell:first-conversation-step";
 export const SHELL_START_TOUR = "shell:start-tour";
 
 /** App to shell: the height in CSS pixels the page's content needs (``{height}``), sent once greeted and when it
- *  changes. The shell fits a window in the minimal chrome to it, keeping the window's bottom edge where it is; it
- *  ignores the report for any other window. */
+ *  changes. The shell fits the window to it when the app's manifest declares ``fits_content_height``, keeping the
+ *  window's bottom edge where it is; it ignores the report for any other window. */
 export const SHELL_CONTENT_HEIGHT = "shell:content-height";
 
 /** App to shell: show a one-button card with the page's words in one place (``ShellCoachCardPlace``): under a
@@ -296,7 +296,7 @@ export interface ShellConnection {
   firstConversationStep(isPending: boolean, isTourAsked: boolean): void;
   /** Ask the shell to run its show-around tour from the first card. */
   startTour(): void;
-  /** Say how tall the page's content is, so a window in the minimal chrome fits it. */
+  /** Say how tall the page's content is, so a window whose app declares ``fits_content_height`` fits it. */
   contentHeight(height: number): void;
   /** Send the shell a message for the apps registered for ``type``, with ``fields`` as its own fields. */
   sendMessage(type: string, fields: Readonly<Record<string, unknown>>): void;

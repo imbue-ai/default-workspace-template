@@ -44,10 +44,16 @@ export interface WindowSettings {
   readonly title_bar: TitleBarStyle;
   /** Whether a person may maximize, snap, or make fullscreen the app's windows. */
   readonly can_maximize: boolean;
+  /** Whether the page sets its window's height, by saying how tall its content is (``shell:content-height``). */
+  readonly fits_content_height: boolean;
 }
 
 /** The standard window's settings: what an app that declares no ``[window]`` table gets. */
-export const STANDARD_WINDOW_SETTINGS: WindowSettings = { title_bar: "standard", can_maximize: true };
+export const STANDARD_WINDOW_SETTINGS: WindowSettings = {
+  title_bar: "standard",
+  can_maximize: true,
+  fits_content_height: false,
+};
 
 /** A window's rectangle in fractions of the backdrop, wholly inside the unit square. */
 export interface Frame {
@@ -656,6 +662,7 @@ function parseWindowSettings(raw: unknown): WindowSettings {
   return {
     title_bar: asOneOf(record.title_bar, ["standard", "compact"], "app.window.title_bar"),
     can_maximize: asBoolean(record.can_maximize, "app.window.can_maximize"),
+    fits_content_height: asBoolean(record.fits_content_height, "app.window.fits_content_height"),
   };
 }
 

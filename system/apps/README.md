@@ -79,7 +79,8 @@ desktop opens windows at, whether a desktop is given its shortcuts by itself
 (`seeds_shortcuts`), its memory-shedding `priority`, whether it is `critical`, whether it
 stops once no window shows it (`stop_when_no_windows`), whether its pages
 listen to the microphone (`uses_microphone`), how its windows are drawn and
-arranged (`[window]`: a compact title bar, and whether they can be maximized),
+arranged (`[window]`: a compact title bar, whether they can be maximized, and
+whether the page sets their height),
 and the supervisord `program` that runs it (the schema is the `app_manifest` library
 in `system/libs/`). An app runs as a supervised program (a `[program:*]` entry
 in its own `system/supervisord.conf.d/<name>.conf`) that registers the manifest

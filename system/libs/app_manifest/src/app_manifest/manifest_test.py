@@ -65,7 +65,7 @@ def _full_manifest_data() -> dict[str, object]:
             "scope": "independent",
             "default_mode": "floating",
         },
-        "window": {"title_bar": "compact", "can_maximize": False},
+        "window": {"title_bar": "compact", "can_maximize": False, "fits_content_height": True},
         "window_closed_path": "/api/window-closed",
         "suggestion_settings_path": "/api/settings/suggestions",
         "chat_message_path": "/api/chats/{chat_id}/message",
@@ -99,14 +99,20 @@ def test_full_manifest_round_trips_every_field() -> None:
     assert manifest.chat_message_path == "/api/chats/{chat_id}/message"
     assert manifest.stop_when_no_windows is True
     assert manifest.uses_microphone is True
-    assert manifest.window == WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False)
+    assert manifest.window == WindowSettings(
+        title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True
+    )
 
 
 def test_an_apps_windows_are_standard_unless_its_window_table_says_otherwise() -> None:
     bare = {"name": "news", "display_name": "News", "icon": "icon.svg"}
 
     standard = AppManifest.model_validate(bare).window
-    assert (standard.title_bar, standard.can_maximize) == (TitleBarStyle.STANDARD, True)
+    assert (standard.title_bar, standard.can_maximize, standard.fits_content_height) == (
+        TitleBarStyle.STANDARD,
+        True,
+        False,
+    )
     assert AppManifest.model_validate({**bare, "window": {}}).window == standard
 
 
@@ -114,9 +120,15 @@ def test_each_window_setting_is_declared_on_its_own() -> None:
     bare = {"name": "news", "display_name": "News", "icon": "icon.svg"}
 
     compact = AppManifest.model_validate({**bare, "window": {"title_bar": "compact"}}).window
-    assert (compact.title_bar, compact.can_maximize) == (TitleBarStyle.COMPACT, True)
+    assert (compact.title_bar, compact.can_maximize, compact.fits_content_height) == (
+        TitleBarStyle.COMPACT,
+        True,
+        False,
+    )
     fixed = AppManifest.model_validate({**bare, "window": {"can_maximize": False}}).window
-    assert (fixed.title_bar, fixed.can_maximize) == (TitleBarStyle.STANDARD, False)
+    assert (fixed.title_bar, fixed.can_maximize, fixed.fits_content_height) == (TitleBarStyle.STANDARD, False, False)
+    fitted = AppManifest.model_validate({**bare, "window": {"fits_content_height": True}}).window
+    assert (fitted.title_bar, fitted.can_maximize, fitted.fits_content_height) == (TitleBarStyle.STANDARD, True, True)
 
 
 @pytest.mark.parametrize(
@@ -128,6 +140,8 @@ def test_each_window_setting_is_declared_on_its_own() -> None:
         {"title_bar": True},
         {"can_maximize": "sometimes"},
         {"can_maximize": 0.5},
+        {"fits_content_height": "sometimes"},
+        {"fits_content_height": 2},
         {"chrome": "minimal"},
         "compact",
     ],
@@ -141,11 +155,11 @@ def test_a_user_apps_manifest_may_declare_window_settings_in_the_strict_mode(tmp
     manifest_path = _write_manifest_beside_its_icon(
         tmp_path,
         'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\n[window]\ntitle_bar = "compact"\n'
-        "can_maximize = false\n",
+        "can_maximize = false\nfits_content_height = true\n",
     )
 
     assert load_manifest(manifest_path, mode=ManifestReadMode.STRICT).window == WindowSettings(
-        title_bar=TitleBarStyle.COMPACT, can_maximize=False
+        title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True
     )
 
 

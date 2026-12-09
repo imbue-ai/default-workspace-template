@@ -551,7 +551,7 @@ export class DesktopStore {
   private metrics: ThemeMetrics;
   private backdrop: PixelSize = { width: 0, height: 0 };
   private gesture: ActiveGesture | null = null;
-  /** The height, in pixels, each minimal window's page last said its window needs (``fitWindowHeight``). */
+  /** The height, in pixels, each fitted window's page last said its window needs (``fitWindowHeight``). */
   private readonly fittedHeights = new Map<string, number>();
   private releasedWatchedDrag: ReleasedWatchedDrag | null = null;
   private isLauncherOpenNow = false;
@@ -2159,12 +2159,13 @@ export class DesktopStore {
     if (fittedHeight !== undefined) this.fitWindowHeight(windowId, fittedHeight);
   }
 
-  /** A minimal window's page said how tall its window needs to be, in pixels (``shell:content-height``): the
-   *  window takes that height, its bottom edge kept and its place in the stack too. Only a normal window on the
+  /** The page of a window whose app declares ``fits_content_height`` said how tall its window needs to be, in
+   *  pixels (``shell:content-height``): the window takes that height, at least the minimum its title bar allows, its
+   *  bottom edge kept and its place in the stack too. Only a normal window on the
    *  active desktop is fitted, in the desktop layout and not while viewing somebody else's desktop, from a solo
    *  shell, or during a gesture; the height is kept for a window placed later (``placeShownWindow``). */
   fitWindowHeight(windowId: string, height: number): void {
-    if (!isMinimalWindow(this.state, windowId)) return;
+    if (!windowSettingsOf(this.state, windowId).fits_content_height) return;
     this.fittedHeights.set(windowId, height);
     if (this.isPhoneLayout() || this.soloWindowId !== null || this.viewedDesktop() !== null) return;
     if (this.gesture !== null || this.backdrop.height <= 0) return;
@@ -2172,7 +2173,7 @@ export class DesktopStore {
     const placement = placementOf(this.state.layout, windowId);
     if (placement.state !== "NORMAL" || placement.is_minimized || placement.is_detached) return;
     const rect = this.renderedRect(placement);
-    const fitted = Math.min(Math.max(height, this.metrics.minimalWindowMinHeight), this.backdrop.height);
+    const fitted = Math.min(Math.max(height, this.fitMetricsOf(windowId).windowMinHeight), this.backdrop.height);
     if (Math.abs(fitted - rect.height) < 1) return;
     const top = Math.max(rect.y + rect.height - fitted, 0);
     const { x, width } = placement.frame;

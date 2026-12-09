@@ -239,7 +239,7 @@ describe("parseAppRecord", () => {
     expect(app.uses_microphone).toBe(false);
     expect(app.system).toBe(false);
     expect(app.pin).toBeNull();
-    expect(app.window).toEqual({ title_bar: "standard", can_maximize: true });
+    expect(app.window).toEqual({ title_bar: "standard", can_maximize: true, fits_content_height: false });
     const bare = parseAppRecord({ name: "docs", url: "http://127.0.0.1:1", stop_when_no_windows: true });
     expect(bare.stop_when_no_windows).toBe(true);
     expect(bare.default_shortcuts).toEqual([]);
@@ -282,21 +282,25 @@ describe("parseAppRecord", () => {
 
   it("reads an app's window settings, absent as the standard window's, and refuses one outside the vocabulary", () => {
     const wire = { name: "checklist", url: "http://127.0.0.1:1" };
-    expect(parseAppRecord(wire).window).toEqual({ title_bar: "standard", can_maximize: true });
-    expect(parseAppRecord({ ...wire, window: { title_bar: "compact", can_maximize: true } }).window).toEqual({
-      title_bar: "compact",
-      can_maximize: true,
-    });
-    expect(parseAppRecord({ ...wire, window: { title_bar: "standard", can_maximize: false } }).window).toEqual({
+    expect(parseAppRecord(wire).window).toEqual({
       title_bar: "standard",
-      can_maximize: false,
+      can_maximize: true,
+      fits_content_height: false,
     });
+    for (const window of [
+      { title_bar: "compact", can_maximize: true, fits_content_height: false },
+      { title_bar: "standard", can_maximize: false, fits_content_height: false },
+      { title_bar: "standard", can_maximize: true, fits_content_height: true },
+    ]) {
+      expect(parseAppRecord({ ...wire, window }).window).toEqual(window);
+    }
     for (const window of [
       null,
       "compact",
-      { title_bar: "minimal", can_maximize: true },
-      { title_bar: "compact", can_maximize: "no" },
-      { title_bar: "compact" },
+      { title_bar: "minimal", can_maximize: true, fits_content_height: false },
+      { title_bar: "compact", can_maximize: "no", fits_content_height: false },
+      { title_bar: "compact", can_maximize: true, fits_content_height: "yes" },
+      { title_bar: "compact", can_maximize: true },
     ]) {
       expect(() => parseAppRecord({ ...wire, window }), JSON.stringify(window)).toThrow(WireShapeError);
     }

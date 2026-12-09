@@ -40,6 +40,7 @@ import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { pendingInputReportsForTesting, resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
 import { resetThemeClientForTests, wearTheme } from "@imbue/workspace-ui/src/themes/themeClient";
 import type { Placement } from "../model/records";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { activeFocusedWindowId, activePlacements } from "../reducers/desktopState";
 import { DesktopStore } from "../store/DesktopStore";
 import { FakeDesktopApi, FakeDesktopSocket, offerApps, settle } from "../testing/fakeShell";
@@ -333,10 +334,10 @@ describe("creating and positioning", () => {
 
   it("lays the page colour under a page, and the title bar's under the page of an app with the compact bar", () => {
     const compact = (can_maximize: boolean) =>
-      appRecord("checklist", { window: { title_bar: "compact", can_maximize } });
+      appRecord("checklist", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact", can_maximize } });
     expect(pageSurfaceClass(compact(false))).toBe("bg-surface");
     expect(pageSurfaceClass(compact(true))).toBe("bg-surface");
-    expect(pageSurfaceClass(appRecord("docs", { window: { title_bar: "standard", can_maximize: false } }))).toBe(
+    expect(pageSurfaceClass(appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, can_maximize: false } }))).toBe(
       "bg-page",
     );
     expect(pageSurfaceClass(appRecord("docs"))).toBe("bg-page");
@@ -1631,26 +1632,36 @@ describe("the contract", () => {
     return store.renderedRect(placementOf(store.getState().layout, "win-1"));
   }
 
-  it("fits a minimal window to the height its page's content needs, its chrome added as drawn, its bottom kept", () => {
-    socket.deliver().onAppsUpdated([{ ...docs, window_chrome: "minimal" }, notes]);
+  /** The app of win-1 with ``fits_content_height`` alone: the standard title bar, and maximizable. */
+  const fittedDocs = { ...docs, window: { ...STANDARD_WINDOW_SETTINGS, fits_content_height: true } };
+
+  it("fits a window whose app asks to the height its page's content needs, its chrome added as drawn, its bottom kept", () => {
+    socket.deliver().onAppsUpdated([fittedDocs, notes]);
     const before = firstWindowRect();
     // The content box is 400 high; the chrome around it adds 36.
     drawChromeAt("win-1", { left: 100, top: 24, width: 500, height: 436 });
 
-    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 150.4 });
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250.4 });
 
     const after = firstWindowRect();
-    expect(after.height).toBeCloseTo(187);
+    expect(after.height).toBeCloseTo(287);
     expect(after.y + after.height).toBeCloseTo(before.y + before.height);
   });
 
-  it("leaves a standard window's size alone, and drops a height that is not a positive number", () => {
+  it("leaves the size of a window whose app does not ask alone, a compact one too, and drops a height that is not a positive number", () => {
     drawChromeAt("win-1", { left: 100, top: 24, width: 500, height: 436 });
     const before = firstWindowRect();
-    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 150 });
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250 });
+    expect(firstWindowRect()).toEqual(before);
+    const compactDocs = {
+      ...docs,
+      window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" as const, can_maximize: false },
+    };
+    socket.deliver().onAppsUpdated([compactDocs, notes]);
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250 });
     expect(firstWindowRect()).toEqual(before);
 
-    socket.deliver().onAppsUpdated([{ ...docs, window_chrome: "minimal" }, notes]);
+    socket.deliver().onAppsUpdated([fittedDocs, notes]);
     for (const height of [0, -5, "150", null, Number.NaN]) {
       messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height });
     }

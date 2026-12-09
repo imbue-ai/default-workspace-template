@@ -869,6 +869,7 @@ default_mode = "floating"
 [window]
 title_bar = "compact"
 can_maximize = false
+fits_content_height = true
 
 [[message_handlers]]
 type = "minds:focus-chat"
@@ -921,7 +922,11 @@ def test_manifest_registration_copies_every_field_onto_the_row(tmp_path: Path) -
     # Written in the order the contract spells the inline table (tomllib keeps file order).
     assert list(row["default_shortcuts"][0]) == ["launch", "mode"]
     assert row["launcher_rank"] == 20
-    assert row["window"] == {"title_bar": "compact", "can_maximize": False}
+    assert row["window"] == {
+        "title_bar": "compact",
+        "can_maximize": False,
+        "fits_content_height": True,
+    }
     assert row["window_closed_path"] == "/api/window-closed"
     assert row["suggestion_settings_path"] == "/api/settings/suggestions"
     assert row["chat_message_path"] == "/api/chats/{chat_id}/message"
@@ -1194,6 +1199,11 @@ def test_manifest_registration_copies_the_theming_mode_and_leaves_it_off_an_app_
             '[window]\ncan_maximize = "no"\n',
             "window.can_maximize must be a boolean",
             id="window-can-maximize-not-a-boolean",
+        ),
+        pytest.param(
+            "[window]\nfits_content_height = 1\n",
+            "window.fits_content_height must be a boolean",
+            id="window-fits-content-height-not-a-boolean",
         ),
     ],
 )

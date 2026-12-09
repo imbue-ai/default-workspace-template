@@ -8,7 +8,9 @@ and no progress bar. A click on an entry shows where that thing is (its
 pointer), or starts the tour, whether or not it is done. It is an app like any
 other: it is in the launcher, its window can be closed and opened again, and no
 desktop is given a shortcut of it (`seeds_shortcuts = false` in `app.toml`).
-Its window wears the minimal chrome (`window_chrome = "minimal"`).
+Its `[window]` table gives its window the compact title bar, keeps it from
+being maximized, and lets the page set its height (`title_bar = "compact"`,
+`can_maximize = false`, `fits_content_height = true`).
 
 The desktop opens it the first time the workspace's agent goes to work, once
 per workspace, and again as the tour ends, by sending the message

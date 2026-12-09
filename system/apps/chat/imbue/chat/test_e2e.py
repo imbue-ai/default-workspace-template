@@ -4181,7 +4181,7 @@ def _running_onboarding_workspace(tmp_path: Path) -> Generator[RunningWorkspace,
             display_name=str(checklist_manifest.display_name),
             seeds_shortcuts=checklist_manifest.seeds_shortcuts,
             default_shortcuts=[("open", "focus")],
-            window_chrome=checklist_manifest.window_chrome,
+            window=checklist_manifest.window,
             shown_message_handlers=[
                 (str(handler.type), str(handler.show), [str(page) for page in handler.showing])
                 for handler in checklist_manifest.message_handlers
@@ -4343,7 +4343,7 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_w
 def test_the_onboarding_checklist_lists_the_five_items_and_checks_and_crosses_off_one_once_it_is_done(
     tmp_path: Path, page: Page
 ) -> None:
-    """The checklist is an app in the launcher with no shortcut on the desktop, in a window with the minimal title
+    """The checklist is an app in the launcher with no shortcut on the desktop, in a window with the compact title
     bar fitted to its list. Its page lists the five onboarding items in order under no heading, none checked in a
     workspace where none is done; the two whose pointers need the Imbue Studio chrome are plain rows here, where no
     chrome frames the workspace. An item that becomes done is checked and crossed off the next time the page

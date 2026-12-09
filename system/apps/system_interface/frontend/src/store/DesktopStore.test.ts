@@ -25,7 +25,8 @@ import {
   themeRecord,
   windowRecord,
 } from "../testing/records";
-import type { BubbleWire, GridCell } from "../model/records";
+import type { BubbleWire, GridCell, WindowSettings } from "../model/records";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { LaunchNotTakenError } from "../model/api";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
 import { RECONNECT_BASE_MS } from "@imbue/workspace-ui/src/models/backoff";
@@ -49,6 +50,8 @@ import type { ClientStateReport } from "./socket";
 import { onboardingChecklistFrame } from "./tourActions";
 
 const METRICS = themeMetricsRecord();
+/** The window settings the onboarding checklist's manifest declares. */
+const CHECKLIST_WINDOW: WindowSettings = { title_bar: "compact", can_maximize: false, fits_content_height: true };
 const MODES = { isPhone: false, isTouch: false };
 const CLIENT = "client-1";
 /** The viewer's participant key, as the heartbeat's answer names it. */
@@ -1278,7 +1281,10 @@ describe("gestures", () => {
   });
 
   it("a window that cannot maximize moves, and is never snapped, maximized, or made fullscreen", async () => {
-    api.apps = [appRecord("docs", { window: { title_bar: "standard", can_maximize: false } }), appRecord("notes")];
+    api.apps = [
+      appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, can_maximize: false } }),
+      appRecord("notes"),
+    ];
     const store = await startedStore();
 
     store.beginWindowMove("win-1", { x: 200, y: 100 });
@@ -1305,7 +1311,10 @@ describe("gestures", () => {
   });
 
   it("a window under the compact title bar resizes below the standard minimum, and snaps and maximizes", async () => {
-    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: true } }), appRecord("notes")];
+    api.apps = [
+      appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } }),
+      appRecord("notes"),
+    ];
     const store = await startedStore();
 
     for (const [windowId, minimum] of [
@@ -1331,7 +1340,10 @@ describe("gestures", () => {
   });
 
   it("the entry's Restore size brings back a window that cannot maximize a layout op left fullscreen or maximized", async () => {
-    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: false } }), appRecord("notes")];
+    api.apps = [
+      appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact", can_maximize: false } }),
+      appRecord("notes"),
+    ];
     for (const state of ["FULLSCREEN", "MAXIMIZED"] as const) {
       api.writeLayout("home", CLIENT, { updated_at: null, placements: [placementRecord("win-1", { state })] });
       const store = await startedStore();
@@ -2158,10 +2170,10 @@ describe("a page the shell asks for by a message's type, and places", () => {
 });
 
 describe("the onboarding checklist opened from the launcher or a shortcut", () => {
-  /** The app registered for the checklist's message, a one-window app in the minimal chrome as the checklist's
-   *  manifest makes it. */
+  /** The app registered for the checklist's message, a one-window app with the window settings the checklist's
+   *  manifest declares. */
   const CHECKLIST = appRecord("checklist", {
-    window_chrome: "minimal",
+    window: CHECKLIST_WINDOW,
     default_shortcuts: [{ launch: "open", mode: "focus" }],
     launch_paths: [launchPathRecord({ id: "open", label: "Open Checklist", path: "/" })],
     message_handlers: [{ type: ONBOARDING_CHECKLIST_MESSAGE_TYPE, path: null, show: "/" }],
@@ -2235,9 +2247,9 @@ describe("the onboarding checklist opened from the launcher or a shortcut", () =
     expect(homeWindowOf("checklist")).toBe("win-5");
   });
 
-  it("opens any other app's window at the cascade frame, a minimal one with a message of its own included", async () => {
+  it("opens any other app's window at the cascade frame, one with the checklist's window settings and a message of its own included", async () => {
     const screen = appRecord("screen", {
-      window_chrome: "minimal",
+      window: CHECKLIST_WINDOW,
       default_shortcuts: [{ launch: "screen", mode: "focus" }],
       launch_paths: [launchPathRecord({ id: "screen", label: "Screen", path: "/" })],
       message_handlers: [{ type: "minds:show-routine", path: null, show: "/" }],
@@ -2255,14 +2267,20 @@ describe("the onboarding checklist opened from the launcher or a shortcut", () =
   });
 });
 
-describe("a minimal window fitted to its page's height", () => {
+describe("a window whose app fits it to its page's height", () => {
   /** The backdrop every store here is measured at (``makeStore``). */
   const BACKDROP = { width: 1000, height: 800 };
-  const MINIMAL_APP = appRecord("notes", { window_chrome: "minimal" });
+  /** The setting on its own: the standard title bar, and maximizable. */
+  const FITTED_WINDOW = { ...STANDARD_WINDOW_SETTINGS, fits_content_height: true };
 
-  /** A started store over the two-window home desktop, notes (win-2) in the minimal chrome at ``frame``. */
-  async function storeWithMinimalWindow(frame = { x: 0.1, y: 0.5, width: 0.3, height: 0.4 }): Promise<DesktopStore> {
-    api.apps = [appRecord("docs"), MINIMAL_APP];
+  /** A started store over the two-window home desktop, notes (win-2) at ``frame`` with ``notesWindow``'s settings
+   *  and docs (win-1) with ``docsWindow``'s. */
+  async function storeWithFittedWindow(
+    frame = { x: 0.1, y: 0.5, width: 0.3, height: 0.4 },
+    notesWindow: WindowSettings = FITTED_WINDOW,
+    docsWindow: WindowSettings = STANDARD_WINDOW_SETTINGS,
+  ): Promise<DesktopStore> {
+    api.apps = [appRecord("docs", { window: docsWindow }), appRecord("notes", { window: notesWindow })];
     api.writeLayout("home", CLIENT, {
       updated_at: null,
       placements: [placementRecord("win-2", { frame }), placementRecord("win-1")],
@@ -2271,36 +2289,46 @@ describe("a minimal window fitted to its page's height", () => {
   }
 
   /** Where win-2 renders now, in backdrop pixels. */
-  function minimalRect(store: DesktopStore): { x: number; y: number; width: number; height: number } {
+  function fittedRect(store: DesktopStore): { x: number; y: number; width: number; height: number } {
     return store.renderedRect(placementOf(store.getState().layout, "win-2"));
   }
 
   it("takes the height, keeps its bottom edge, its width and its place in the stack", async () => {
-    const store = await storeWithMinimalWindow();
-    const before = minimalRect(store);
+    const store = await storeWithFittedWindow();
+    const before = fittedRect(store);
     const stackBefore = store.getState().layout.placements.map((placement) => placement.window_id);
 
-    store.fitWindowHeight("win-2", 180);
+    store.fitWindowHeight("win-2", 280);
 
-    const after = minimalRect(store);
-    expect(after.height).toBeCloseTo(180);
+    const after = fittedRect(store);
+    expect(after.height).toBeCloseTo(280);
     expect(after.y + after.height).toBeCloseTo(before.y + before.height);
     expect([after.x, after.width]).toEqual([before.x, before.width]);
     expect(store.getState().layout.placements.map((placement) => placement.window_id)).toEqual(stackBefore);
   });
 
-  it("never goes below the minimal window's minimum height, nor above the backdrop's top", async () => {
-    const store = await storeWithMinimalWindow({ x: 0.1, y: 0.1, width: 0.3, height: 0.2 });
+  it("never goes below the minimum window height, nor above the backdrop's top", async () => {
+    const store = await storeWithFittedWindow({ x: 0.1, y: 0.1, width: 0.3, height: 0.4 });
 
     store.fitWindowHeight("win-2", 40);
-    expect(minimalRect(store).height).toBeCloseTo(METRICS.minimalWindowMinHeight);
+    expect(fittedRect(store).height).toBeCloseTo(METRICS.windowMinHeight);
 
     store.fitWindowHeight("win-2", 5000);
-    expect(minimalRect(store)).toMatchObject({ y: 0, height: BACKDROP.height });
+    expect(fittedRect(store)).toMatchObject({ y: 0, height: BACKDROP.height });
   });
 
-  it("leaves a standard window, and a minimal one that is minimized, as they are", async () => {
-    const store = await storeWithMinimalWindow();
+  it("goes down to the compact minimum height under the compact title bar", async () => {
+    const store = await storeWithFittedWindow({ x: 0.1, y: 0.1, width: 0.3, height: 0.4 }, CHECKLIST_WINDOW);
+
+    store.fitWindowHeight("win-2", 40);
+    expect(fittedRect(store).height).toBeCloseTo(METRICS.compactWindowMinHeight);
+  });
+
+  it("leaves a window whose app does not ask for it, the compact one too, and a minimized one, as they are", async () => {
+    const store = await storeWithFittedWindow(undefined, FITTED_WINDOW, {
+      ...CHECKLIST_WINDOW,
+      fits_content_height: false,
+    });
     const docsBefore = placementOf(store.getState().layout, "win-1");
     store.fitWindowHeight("win-1", 180);
     expect(placementOf(store.getState().layout, "win-1")).toEqual(docsBefore);
@@ -2312,22 +2340,22 @@ describe("a minimal window fitted to its page's height", () => {
   });
 
   it("fits a window the shell opens and places after its page said its height", async () => {
-    const store = await storeWithMinimalWindow();
+    const store = await storeWithFittedWindow();
     api.apps = [
       appRecord("docs"),
       appRecord("notes", {
-        window_chrome: "minimal",
+        window: FITTED_WINDOW,
         message_handlers: [{ type: "onboarding:show-checklist", path: null, show: "/" }],
       }),
     ];
     socket.deliver().onAppsUpdated(api.apps);
-    store.fitWindowHeight("win-2", 180);
+    store.fitWindowHeight("win-2", 280);
     api.relayDeliveries = [{ app: "notes", window_id: "win-2", shown: "opened", has_no_desktop_window: false }];
 
     await store.showRegisteredPageAt("onboarding:show-checklist", { x: 0, y: 0.5, width: 0.3, height: 0.5 });
 
-    const placed = minimalRect(store);
-    expect(placed.height).toBeCloseTo(180);
+    const placed = fittedRect(store);
+    expect(placed.height).toBeCloseTo(280);
     expect(placed.y + placed.height).toBeCloseTo(BACKDROP.height);
   });
 });

@@ -220,14 +220,14 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   shell holds the message's type, never an app's name, nothing happens when
   no app registered it, and a relay that fails is logged to the console with
   no notice.
-- A minimal window's height fitted to its page (`shell:content-height
-  {height}`, the page's content height in CSS pixels): the shell resizes a
-  minimal-chrome window that is normal and shown on the active desktop, in
-  the desktop layout, so its content area is that tall, keeping its bottom
-  edge and clamped between the minimal minimum height and the desktop's, and
-  remembers the height so a later placement of the window is fitted too. A
-  page in any other window, or a message whose height is not a positive
-  number, changes nothing.
+- A window's height fitted to its page (`shell:content-height {height}`, the
+  page's content height in CSS pixels): the shell resizes a window whose app
+  declares `fits_content_height = true` that is normal and shown on the active
+  desktop, in the desktop layout, so its content area is that tall, keeping
+  its bottom edge and clamped between the minimum height its title bar allows
+  and the desktop's, and remembers the height so a later placement of the
+  window is fitted too. A page in any other window, or a message whose height
+  is not a positive number, changes nothing.
 - A coach card for a page that asks (`shell:show-coach-card`, with exactly one
   place): the page's words (a paragraph per blank line, bold between a pair
   of `**`) and a Got it button, under the control of the Imbue
@@ -621,8 +621,9 @@ the window controls on the right. An app's manifest may change that with its
 panel's bar, its icon and title at the left, then the window controls, no window
 menu or Refresh, and no rule under the bar, and lets the window shrink below the
 usual minimum size; `can_maximize = false` leaves out the maximize control, and
-any way to maximize, snap, or go fullscreen. The onboarding checklist declares
-both. The taskbar shows the launcher field, the
+any way to maximize, snap, or go fullscreen; `fits_content_height = true` lets
+the page set the window's height. The onboarding checklist declares all three.
+The taskbar shows the launcher field, the
 overview button, one entry per window of the active desktop, and the tray. A
 pinned window's entry is a plain entry like any other window's, except that its
 Close closes the window for this client alone (minimized, and the entry out of

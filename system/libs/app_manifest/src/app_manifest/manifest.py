@@ -173,6 +173,11 @@ class WindowSettings(FrozenModel):
         description="Whether a person may maximize, snap, or make fullscreen the app's windows; they move and "
         "resize either way",
     )
+    fits_content_height: bool = Field(
+        default=False,
+        description="Whether the app's pages set the height of their windows: a page that says how tall its content "
+        "is (shell:content-height) has its window take that height, the window's bottom edge kept where it is",
+    )
 
 
 class Pin(FrozenModel):
