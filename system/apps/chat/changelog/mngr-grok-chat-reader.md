@@ -1,5 +1,0 @@
-The chat app can read a Grok Build agent's transcript: a new `harnesses/grok` package turns mngr's common transcript of a grok agent into chat events. It shows messages, tool calls with their output, a `Task` call as a sub-agent card, "Interrupted." for the calls a cancelled turn left open, and a failed turn as an error message (a usage limit as a rate-limit error, a rejected credential as a sign-in error). With an mngr that writes a grok tool call as its tool starts, a call shows as running until its result lands, the text grok writes with the call goes above it, a sub-agent card shows as running while its subagent runs and links to the subagent's conversation once the call's result names it, and a call grok did not run says why ("Denied by a workspace rule." or "Blocked by a workspace guard: <reason>"). No chat reads through it until grok is registered as a harness.
-
-A sub-agent card is drawn for any call whose parser stamped the sub-agent fields, rather than for a tool named `Agent`.
-
-The detail panel of a call that failed with no error text of its own, as a call a hook or guard refused does, shows the call's input without the verb that says it ran.
