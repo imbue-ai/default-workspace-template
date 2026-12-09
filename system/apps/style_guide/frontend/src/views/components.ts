@@ -30,7 +30,7 @@ import { createMenu, menuRowClass, type Menu, type MenuRow } from "@imbue/worksp
 import { meter } from "@imbue/workspace-ui/src/components/meter";
 import { MODAL_LABEL_CLASS, MODAL_MESSAGE_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
-import { bannerClass, toastClass, type NoticeTone } from "@imbue/workspace-ui/src/components/notice";
+import { bannerClass, type NoticeTone } from "@imbue/workspace-ui/src/components/notice";
 import {
   CRUMB_LINK_CLASS,
   EMPTY_NOTE_CLASS,
@@ -72,10 +72,11 @@ export const BUTTON_VARIANTS: readonly ButtonVariant[] = [
 
 export const BADGE_TONES: readonly BadgeTone[] = ["neutral", "success", "warning", "danger"];
 
-export const NOTICE_TONES: readonly NoticeTone[] = ["neutral", "success", "warning", "danger"];
+export const NOTICE_TONES: readonly NoticeTone[] = ["neutral", "neutral-bold", "success", "warning", "danger"];
 
 const BANNER_TEXT: Record<NoticeTone, string> = {
   neutral: "This chat is read-only.",
+  "neutral-bold": "You are viewing another desktop.",
   success: "Your workspace is backed up.",
   warning: "The workspace is running low on memory.",
   danger: "Couldn't hand the chat over. It stays here.",
@@ -764,12 +765,12 @@ function noticesSection(demos: ComponentDemos): CatalogSection {
     toc: "Banners & toasts",
     title: "Banners, toasts, activity dots and spinners",
     desc: [
-      "A banner and a toast are one component (",
+      "A toast is a banner that floats (",
       code("notice.ts"),
       "): body text, radius lg, 12 at the sides. ",
       code("bannerClass(marker, tone)"),
-      " sits in the page on its tone's subtle pair, with no edge and no shadow; ",
-      code("toastClass(marker)"),
+      " sits in the page on its tone's pair, with no edge and no shadow; ",
+      code('bannerClass(marker, "neutral-bold", { floating: true })'),
       " floats on the inverse surface (",
       code("Toasts"),
       " stacks them). ",
@@ -793,14 +794,21 @@ function noticesSection(demos: ComponentDemos): CatalogSection {
         ),
       ),
       demoRow("A toast", [
-        m("div", { id: "toast-static", class: `${toastClass("demo-toast")} max-w-[480px]` }, [
-          m("span", { class: "min-w-0 flex-1" }, "Couldn't save the file: the disk is full."),
-          m(
-            Button,
-            { variant: "ghost-inverse", icon: true, xs: true, "aria-label": "Dismiss" },
-            m.trust(icon("close", { size: 12 })),
-          ),
-        ]),
+        m(
+          "div",
+          {
+            id: "toast-static",
+            class: `${bannerClass("demo-toast", "neutral-bold", { floating: true })} max-w-[480px]`,
+          },
+          [
+            m("span", { class: "min-w-0 flex-1" }, "Couldn't save the file: the disk is full."),
+            m(
+              Button,
+              { variant: "ghost-inverse", icon: true, xs: true, "aria-label": "Dismiss" },
+              m.trust(icon("close", { size: 12 })),
+            ),
+          ],
+        ),
         m(
           Button,
           { id: "show-toast", onclick: () => demos.toasts.show("Couldn't save the file: the disk is full.") },

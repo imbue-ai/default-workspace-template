@@ -61,8 +61,9 @@ Before building a control, reach for the one in `system/libs/workspace_ui/src/co
   a row of your own like the menu's (`tall` for two lines beside a tick).
 - `badgeClass(tone)`, with tones `neutral`, `success`, `warning` and `danger`, each on its subtle pair;
   `countPillClass({ tone, size })` for a count on its own.
-- `bannerClass` and `toastClass` (`notice.ts`): one component. A banner sits in the page on its tone's subtle
-  pair (`block` for one of several lines); a toast floats on the inverse surface. `Toasts` stacks toasts.
+- `bannerClass` (`notice.ts`): a banner sits in the page on its tone's pair, the subtle one or, for
+  `neutral-bold`, the inverse surface (`block` for one of several lines). `floating` lifts it onto the overlay
+  shadow, and a toast is that: a floating `neutral-bold` banner. `Toasts` stacks toasts.
 - `page.ts`: the page column and `pageHeader`, `SECTION_HEADING_CLASS`, `listRowClass({ current })` (and
   `LIST_ROW_CLASS`), `LINK_CLASS`, `CRUMB_LINK_CLASS`, `TOOLBAR_CLASS`, `statTile`, `emptyState` and
   `EMPTY_NOTE_CLASS`.

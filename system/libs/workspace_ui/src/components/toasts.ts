@@ -12,7 +12,7 @@ import m from "mithril";
 import type { Toast } from "../models/toasts";
 import { Button } from "./Button";
 import { icon } from "./icons";
-import { toastClass } from "./notice";
+import { bannerClass } from "./notice";
 
 export interface ToastsAttrs {
   readonly toasts: readonly Toast[];
@@ -40,7 +40,7 @@ export const Toasts: m.Component<ToastsAttrs> = {
             key: toast.id,
             "data-toast": "",
             class:
-              `${toastClass("toast")} max-w-[min(480px,100%)] animate-[toast-rise_var(--duration-slow)_var(--ease-out)] ` +
+              `${bannerClass("toast", "neutral-bold", { floating: true })} max-w-[min(480px,100%)] animate-[toast-rise_var(--duration-slow)_var(--ease-out)] ` +
               `whitespace-pre-line ${onDismiss === undefined ? "" : "pointer-events-auto"}`,
           },
           [
