@@ -108,7 +108,11 @@ answer shapes live in one place the shell and its callers share.
   arrangement a client takes up (`arrangement_participant_of_client`, and
   `arrangement_participant_of_identity` for a requester's new client): `owner`
   for the workspace owner under either of their keys, `user:<user_id>` for a
-  visitor, none for a visiting agent.
+  visitor, none for a visiting agent. Its answer names each theme the import
+  named that is not installed (`UninstalledTheme`).
+- `workspace_layout.state_names`: the names of the shell's desktop state files
+  (contracts section 4), which the shell's stores read and a migration leaves
+  out of its data copy; dependency-free, like `shell_url`.
 - `workspace_layout.errors`: `WorkspaceLayoutError`; `InvalidLayoutValueError`;
   the app SDK's `InvalidIdentityValueError` and `InvalidIdentityHeaderError`,
   offered here too and no `WorkspaceLayoutError`;
