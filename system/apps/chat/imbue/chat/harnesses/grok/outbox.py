@@ -1,4 +1,5 @@
-"""The messages the chat holds for one grok agent, and the one routine that types them.
+"""The messages the chat holds for one grok agent, the model bar's held `/model` and `/effort`, and the one routine
+that types them.
 
 grok keeps a message sent during a turn in a queue that only its screen shows, and a Ctrl+C runs what is queued
 there at once, so the chat holds such a message itself.
@@ -11,10 +12,12 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import datetime
 from datetime import timezone
+from enum import auto
 from pathlib import Path
 from typing import Any
 from typing import ClassVar
 from typing import Final
+from typing import assert_never
 
 from loguru import logger
 
@@ -25,12 +28,18 @@ from imbue.chat.activity_state import is_lifecycle_dead
 from imbue.chat.activity_state import resolve_is_turn_in_flight
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.harnesses.antigravity.queue_tracker import AntigravityQueueTracker
+from imbue.chat.harnesses.antigravity.queue_tracker import MAX_DELIVERY_ATTEMPTS
 from imbue.chat.harnesses.grok.activity import GrokActivityTracker
+from imbue.chat.harnesses.model import ModelIdentity
+from imbue.chat.harnesses.model import read_model_identity
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session_watcher import FlushResentCallback
 from imbue.chat.harnesses.session_watcher import TRANSCRIPT_CLOCK_SLACK_SECONDS
+from imbue.imbue_common.enums import UpperCaseStrEnum
+from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.mngr.errors import MngrError
 from imbue.mngr.errors import SendFailureKind
+from imbue.mngr_grok.resources.grok_statusline import MODEL_STATE_FILENAME
 
 OUTBOX_FILENAME: Final[str] = "grok_outbox.jsonl"
 
@@ -59,6 +68,42 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+class GrokControlCommandKind(UpperCaseStrEnum):
+    """Which grok slash command a model-bar pick is held as; the typist types them in this order."""
+
+    MODEL = auto()
+    EFFORT = auto()
+
+
+class GrokControlCommand(FrozenModel):
+    """A `/model <id>` or `/effort <level>` the model bar holds for the typist."""
+
+    kind: GrokControlCommandKind
+    value: str
+
+    @property
+    def text(self) -> str:
+        match self.kind:
+            case GrokControlCommandKind.MODEL:
+                return f"/model {self.value}"
+            case GrokControlCommandKind.EFFORT:
+                return f"/effort {self.value}"
+            case _ as unreachable:
+                assert_never(unreachable)
+
+    def is_in_force(self, identity: ModelIdentity | None) -> bool:
+        """Whether grok already runs what this command asks for, by the identity its model_state.json records."""
+        if identity is None:
+            return False
+        match self.kind:
+            case GrokControlCommandKind.MODEL:
+                return identity.model_id == self.value
+            case GrokControlCommandKind.EFFORT:
+                return identity.effort == self.value
+            case _ as unreachable:
+                assert_never(unreachable)
+
+
 class GrokQueueTracker(AntigravityQueueTracker):
     """The held-message queue antigravity's chats use, holding a grok agent's messages."""
 
@@ -67,7 +112,7 @@ class GrokQueueTracker(AntigravityQueueTracker):
 
 
 class GrokOutbox:
-    """One grok agent's held messages, and the typing of them."""
+    """One grok agent's held messages and model-bar commands, and the typing of them."""
 
     queue: AntigravityQueueTracker
     _state_dir: Path
@@ -89,6 +134,10 @@ class GrokOutbox:
     _notify_changed: Callable[[], None] | None
     _note_resent: FlushResentCallback | None
     _emit_held_events: Callable[[], None] | None
+    _control_lock: threading.Lock
+    # The newest held value of each command kind, and the sends each has spent; kept across a grok relaunch and a stop.
+    _control_values: dict[GrokControlCommandKind, str]
+    _control_attempts: dict[GrokControlCommandKind, int]
 
     @classmethod
     def build(cls, state_dir: Path) -> "GrokOutbox":
@@ -111,6 +160,9 @@ class GrokOutbox:
         self._notify_changed = None
         self._note_resent = None
         self._emit_held_events = None
+        self._control_lock = threading.Lock()
+        self._control_values = {}
+        self._control_attempts = {}
         return self
 
     # Wiring
@@ -244,14 +296,15 @@ class GrokOutbox:
         return SendOutcome.OK
 
     def type_held(self, text: str = "", is_resent_when_unsure: bool = True) -> SendOutcome | None:
-        """Type the held block, then ``text``, as one message; None when there is nothing to type, or no session has
-        bound its send yet.
+        """Type the held model-bar commands, then the held block and ``text`` as one message; None when there is
+        nothing to type, a command stays held, grok is no longer free after a command, or no session has bound its
+        send yet.
 
         The caller is the typist (``exclusive_flush``) and has found grok free. Raises ``SendFailedError`` when mngr
-        did not deliver it: held messages stay held, and count a try only when grok may have taken the text.
+        did not deliver the message: held messages stay held, and count a try only when grok may have taken the text.
         """
         deliver = self._deliver
-        if deliver is None:
+        if deliver is None or not self.type_control_commands():
             return None
         block, claimed, generation = self.queue.begin_flush()
         message = "\n".join(part for part in (block, text) if part)
@@ -285,6 +338,82 @@ class GrokOutbox:
                         self.queue.release_claim(claimed, generation)
             finally:
                 self._release_held_events()
+
+    def hold_control_command(self, command: GrokControlCommand) -> None:
+        """Hold ``command`` for the typist, replacing a held one of its kind, and wake the worker."""
+        with self._control_lock:
+            self._control_values[command.kind] = command.value
+            self._control_attempts.pop(command.kind, None)
+        self._wake.set()
+
+    def has_control_commands(self) -> bool:
+        with self._control_lock:
+            return bool(self._control_values)
+
+    def type_control_commands(self) -> bool:
+        """Type each held model-bar command alone, `/model` first, and return whether the held messages may follow:
+        no command stays held and mngr still reports grok free.
+
+        A command grok's model_state.json already records is dropped untyped. One mngr did not deliver stays held
+        until it has spent ``MAX_DELIVERY_ATTEMPTS``. The caller is the typist and has found grok free; a turn can
+        start while a command is typed, so grok is checked again after each one.
+        """
+        deliver = self._deliver
+        if deliver is None:
+            return False
+        is_any_typed = False
+        while (command := self._next_control_command()) is not None:
+            if command.is_in_force(read_model_identity(self._state_dir / MODEL_STATE_FILENAME)):
+                self._settle_control_command(command, is_delivered=True)
+                continue
+            if is_any_typed and not self.is_free():
+                return False
+            is_any_typed = True
+            is_delivered = False
+            try:
+                deliver(command.text, False)
+                is_delivered = True
+            except SendFailedError as failure:
+                is_delivered = failure.is_delivered
+                logger.info(
+                    "grok: mngr did not deliver {!r} to {} ({}): {}",
+                    command.text,
+                    self._agent_id,
+                    failure.kind,
+                    failure.detail,
+                )
+            finally:
+                self._settle_control_command(command, is_delivered=is_delivered)
+            if not is_delivered:
+                return False
+        return not is_any_typed or self.is_free()
+
+    def _next_control_command(self) -> GrokControlCommand | None:
+        with self._control_lock:
+            return next(
+                (
+                    GrokControlCommand(kind=kind, value=self._control_values[kind])
+                    for kind in GrokControlCommandKind
+                    if kind in self._control_values
+                ),
+                None,
+            )
+
+    def _settle_control_command(self, command: GrokControlCommand, *, is_delivered: bool) -> None:
+        """Drop a delivered command, or one whose attempts are spent; a newer pick of its kind stays held."""
+        with self._control_lock:
+            if self._control_values.get(command.kind) != command.value:
+                return
+            if not is_delivered:
+                attempts = self._control_attempts.get(command.kind, 0) + 1
+                if attempts < MAX_DELIVERY_ATTEMPTS:
+                    self._control_attempts[command.kind] = attempts
+                    return
+                logger.warning(
+                    "grok: giving up on {!r} for {} after {} attempts", command.text, self._agent_id, attempts
+                )
+            del self._control_values[command.kind]
+            self._control_attempts.pop(command.kind, None)
 
     def _note_resent_block(self, message: str, first_typed_at: float) -> None:
         note_resent = self._note_resent
@@ -338,7 +467,7 @@ class GrokOutbox:
                 logger.opt(exception=error).warning("grok: a pass of the outbox worker failed for {}", self._agent_id)
 
     def flush_automatically(self) -> None:
-        """One pass of the worker: type the held block once mngr reports grok free.
+        """One pass of the worker: type the held model-bar commands and the held block once mngr reports grok free.
 
         Held messages a pass already failed to deliver are typed again only with a newer one, or when the user sends
         them now.
@@ -354,14 +483,18 @@ class GrokOutbox:
             if not self.queue.is_exhausted(str(entry["queued_id"]))
         }
         self._automatically_failed_ids &= held_ids
-        if not held_ids or held_ids <= self._automatically_failed_ids or self._hold_count > 0:
+        is_block_due = bool(held_ids) and not held_ids <= self._automatically_failed_ids
+        if not (is_block_due or self.has_control_commands()) or self._hold_count > 0:
             return
         is_typed = False
         with self.exclusive_flush() as is_typist:
             if is_typist and self._hold_count == 0 and self.is_free():
                 is_typed = True
                 try:
-                    self.type_held()
+                    if is_block_due:
+                        self.type_held()
+                    else:
+                        self.type_control_commands()
                 except SendFailedError as failure:
                     self._automatically_failed_ids |= held_ids
                     logger.info(
