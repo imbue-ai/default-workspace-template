@@ -1,0 +1,1 @@
+The Fix chat is created as one nobody is watching (`is_unattended`), so while the chat app's default account is failing its sign-in the chat app refuses it ("Connect an AI provider to start chatting: ...") instead of starting a Fix chat whose every reply would be refused.
