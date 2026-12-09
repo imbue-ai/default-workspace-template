@@ -273,8 +273,8 @@ const VERDICT_LABEL: Record<PermissionResolution, string> = {
   cloud_connections: "Cloud connections enabled instead",
 };
 
-/** The key that heads every card state's eyebrow. 14px is the size of the
- *  verdict glyphs it sits level with on the receipt row. */
+/** The key that heads every card state's eyebrow, at the size of the verdict
+ *  glyphs it sits level with on the receipt row. */
 function renderKeyIcon(): m.Vnode {
   return m.trust(icon("key", { size: 16, className: "permission-request-icon shrink-0" }));
 }

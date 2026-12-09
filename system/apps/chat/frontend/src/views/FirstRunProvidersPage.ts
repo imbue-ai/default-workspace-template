@@ -64,7 +64,7 @@ export const NEXT_HELD_CLASS = "first-run-next-slot--held";
 export const CONNECTED_CARD_CLASS = "max-w-[520px]";
 /** On a phone, a row that also holds the default's control keeps its status's check and leaves the word to a screen
  *  reader, so the provider's name has the room. */
-export const CROWDED_CONNECTED_WORD_CLASS = "max-[480px]:sr-only";
+export const CROWDED_CONNECTED_WORD_CLASS = "max-phone:sr-only";
 
 const ADD_ANOTHER_TIP_ID = "first-run-add-another-tip";
 

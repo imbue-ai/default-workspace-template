@@ -44,7 +44,7 @@ export const MODAL_TITLE_CLASS = "modal-title m-0 type-heading text-content";
 
 // Dialog body copy reads at full strength by default -- it is the point of the
 // dialog. A genuinely secondary line (a footnote, a hint) opts into
-// text-secondary / text-faint at its own call site.
+// text-content-subtle / text-content-subtlest at its own call site.
 export const MODAL_MESSAGE_CLASS = "modal-message type-body mb-4 text-content";
 
 export const MODAL_LABEL_CLASS = "modal-label mb-1 block type-label text-content";

@@ -83,7 +83,7 @@ Pick each token by what the value means, not by matching colors: the app's main 
 `--color-surface-primary-bold`, its page background `--color-surface`. Never copy the current theme's
 values into the app; the point is that the app changes when the theme does.
 
-Never define a workspace token yourself (no `--surface-*`, `--font-*`, or `--radius-*` declared
+Never define a workspace token yourself (no `--color-*`, `--font-*`, or `--radius-*` declared
 in the app's own CSS, on `:root` or anywhere else). The theme defines them, and a definition of
 the app's own would stand wherever the theme's does not reach, so the app would look the same
 under every theme it does not fully cover. The fallback inside `var()` is the only place today's

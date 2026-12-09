@@ -61,7 +61,8 @@ Before building a control, reach for the one in `system/libs/workspace_ui/src/co
   a row of your own like the menu's (`tall` for two lines beside a tick).
 - `badgeClass(tone)`, with tones `neutral`, `success`, `warning` and `danger`, each on its subtle pair;
   `countPillClass({ tone, size })` for a count on its own.
-- `bannerClass` (`notice.ts`): a banner sits in the page on its tone's pair, the subtle one or, for
+- `bannerClass(marker, tone, { compact, block, floating })` (`notice.ts`; `marker` is the element's own class
+  name): a banner sits in the page on its tone's pair, the subtle one or, for
   `neutral-bold`, the inverse surface (`block` for one of several lines). `floating` lifts it onto the overlay
   shadow, and a toast is that: a floating `neutral-bold` banner. `Toasts` stacks toasts.
 - `page.ts`: the page column and `pageHeader`, `SECTION_HEADING_CLASS`, `listRowClass({ current })` (and
@@ -79,8 +80,8 @@ Before building a control, reach for the one in `system/libs/workspace_ui/src/co
   `disclosureChevron("auto")` turns from an open `<details>` or an `aria-expanded` ancestor, with no redraw.
 - `ResizeHandle`: the dragged edge of a sidebar, with keyboard steps and a double-click reset.
 - `popoverCardClass({ radius, edge })`, `popoverArrowClass(side, { edge })`, `popoverArrowStyle(side, offset, edge)`
-  and `placePopover(...)`: a floating card that points at something (`edge: "selected"` is the 2px selected edge). `CoachMark` is built on them.
-- `Modal`, `NoticeDialog`, `CoachMark`, `hoverTooltipAttrs` (`{ wrap: "nowrap" }` keeps it on one line; `tooltipClass(wrap)` is its skin, for a still copy that places itself, and `TOOLTIP_CLASS` the wrapping one), and `icon(name, { size })`, whose size is typed to the
+  and `placePopover(...)`: a floating card that points at something (`edge: "selected"` is the 2px selected edge). The coach mark (`showCoachMark()`) is built on them.
+- `Modal`, `makeNoticeDialog()`, `showCoachMark()`, `hoverTooltipAttrs` (`{ wrap: "nowrap" }` keeps it on one line; `tooltipClass(wrap)` is its skin, for a still copy that places itself, and `TOOLTIP_CLASS` the wrapping one), and `icon(name, { size })`, whose size is typed to the
   icon scale.
 
 If something is repeated across apps and isn't here, add it to the library rather than to one app.

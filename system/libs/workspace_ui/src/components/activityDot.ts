@@ -2,7 +2,8 @@
  * drift between its call sites; size is per-site via `extra`. The
  * agent-activity-pulse keyframes live in base.css. */
 
-/** The dot's colour: the accent for work in progress, warning for waiting on something to come up. */
+/** The dot's colour: `accent` is work in progress, drawn in the primary; `warning` is waiting on something to
+ *  come up. */
 export type ActivityDotTone = "accent" | "warning";
 
 const TONE_CLASS: Record<ActivityDotTone, string> = {

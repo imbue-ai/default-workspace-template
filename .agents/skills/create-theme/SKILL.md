@@ -11,9 +11,12 @@ A theme is a folder of CSS and a `theme.toml`, with no script in it. It sets the
 design tokens (colors, type, radii, metrics), styles the interface's **parts** (buttons, fields,
 menus, title bars, windows, ...), arranges the title bar's controls, and says how its icons
 look. Every app built from the shared components wears it with no work of its own. The
-contract -- every token, part, and rule the validator holds a theme to -- is
-`docs/system/blueprint/workspace-themes/plan-workspace-themes.md`; read sections 3 and 4
-before writing any CSS.
+contract is theme contract 2. Its tokens are the design system's
+(`system/libs/workspace_ui/src/tokens.css`, explained in `docs/system/design-system.md`), and
+the validator's list of them is `system/libs/workspace_themes/src/workspace_themes/contract.py`.
+Its parts and rules are sections 3 and 4 of
+`docs/system/blueprint/workspace-themes/plan-workspace-themes.md`; read those before writing
+any CSS, but not that plan's token list (section 4.1), which is contract 1's old names.
 
 The built-in themes under `system/themes/` are the worked examples: `standard` (the default
 look, almost empty), `mac-classic`, and `windows-2000` (both built on a vendored CSS library).
@@ -28,7 +31,8 @@ From the user's description or picture, decide, before writing anything:
 - the palette: the page surface and the raised, sunken and overlay surfaces, text, borders, the
   primary, the accent, and success, warning and danger -- as the colour roles name them
   (`--color-surface*`, `--color-content*`, `--color-border*`; `docs/system/design-system.md`);
-- the type: body face, display face (titles, buttons, menus), mono face; only faces the user's
+- the type: body face (`--font-sans`), control face (buttons, menus, `--font-control`), mono
+  face (`--font-mono`); only faces the user's
   machine has, or a font file shipped in the theme's `fonts/` under a license that allows it;
 - the shape: corner radii, borders, bevels or shadows, how a pressed button looks;
 - the title bar: which controls sit left and right, and whether the title is centred;
@@ -49,7 +53,8 @@ style, chrome setting, and icon its base has, and sets only what differs.
 
 ## 3. Write it
 
-- **`tokens.css`**: the tokens under `:root`. Only contract tokens (section 4.1), plus private
+- **`tokens.css`**: the tokens under `:root`. Only contract tokens (the names in
+  `tokens.css` of the shared library, which `contract.py` lists), plus private
   ones named `--theme-*` for values the part styles share. Metric tokens stay inside their
   ranges. A part's rule in `parts.css` may set a token too, for what is drawn inside that part:
   a selection filled in the primary sets `--color-surface-primary-bold` to a colour that shows on it, as both
