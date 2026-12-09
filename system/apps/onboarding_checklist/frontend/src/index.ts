@@ -37,7 +37,8 @@ function bootstrap(): void {
   const reader = new ChecklistReader({ fetchItems: fetchChecklistItems, redraw: () => m.redraw() });
   const contentHeight = new ContentHeightReporter((height) => connection.contentHeight(height));
   const connection = connectToShell({
-    onTheme: (theme, revision, isPreview) => void wearThemeFromMessage({ theme, revision, isPreview }),
+    onTheme: (theme, revision, isPreview, workspaceColor) =>
+      void wearThemeFromMessage({ theme, revision, isPreview, workspaceColor }),
     onHandshake: (received) => {
       handshake = received;
       showsCoachMarks = received.showsCoachMarks;

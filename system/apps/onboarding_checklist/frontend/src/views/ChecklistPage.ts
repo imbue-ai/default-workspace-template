@@ -15,6 +15,7 @@ import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ChecklistItem } from "../models/ChecklistItems";
 import { CheckPops } from "../models/checkPops";
 import { isPointerAvailable } from "../models/pointers";
+import { LIST_ROW_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 /** What the page reports to the shell as its window's title. */
 export const PAGE_TITLE = "Onboarding checklist";
@@ -22,7 +23,7 @@ export const PAGE_TITLE = "Onboarding checklist";
 /** The attribute on the box that holds the list, whose height is what the page needs. */
 export const CONTENT_ATTRIBUTE = "data-checklist-content";
 
-const CHECK_GLYPH_SIZE = 11;
+const CHECK_GLYPH_SIZE = 12;
 const ROW_CLASS = "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left type-body";
 
 export interface ChecklistPageAttrs {
@@ -43,8 +44,8 @@ function checkMark(isDone: boolean, isPopping: boolean, onPopPlayed: () => void)
       "aria-hidden": "true",
       "data-checklist-check": "",
       class:
-        "flex size-4 shrink-0 items-center justify-center rounded-full border " +
-        (isDone ? "border-success bg-success text-on-accent" : "border-strong"),
+        "flex size-4 shrink-0 items-center justify-center rounded-full " +
+        (isDone ? "bg-surface-success-bold text-content-inverse" : "border border-border-strong"),
     },
     isDone
       ? m(
@@ -63,7 +64,7 @@ function itemRow(item: ChecklistItem, attrs: ChecklistPageAttrs, checkPops: Chec
       "span",
       {
         "data-checklist-label": "",
-        class: "min-w-0 flex-1 " + (item.isDone ? "text-secondary line-through" : "text-primary"),
+        class: "min-w-0 flex-1 " + (item.isDone ? "text-content-subtle line-through" : "text-content"),
       },
       item.label,
     ),
@@ -80,7 +81,7 @@ function itemRow(item: ChecklistItem, attrs: ChecklistPageAttrs, checkPops: Chec
       {
         ...marks,
         type: "button",
-        class: `${ROW_CLASS} cursor-pointer hover:bg-fill-hover`,
+        class: `${ROW_CLASS} ${LIST_ROW_CLASS}`,
         onclick: () => attrs.onPick(item.id),
       },
       content,

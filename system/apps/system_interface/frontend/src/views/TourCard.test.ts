@@ -205,7 +205,7 @@ describe("placeCard", () => {
     expect(placeCard(CARDS[1], size, root, viewport)).toEqual({
       left: 1200 - 360 - 12,
       top: 12,
-      arrow: { side: "top", offset: 320 },
+      arrow: { side: "below", offset: 320 },
     });
     expect(placeCard(CARDS[0], size, root, viewport)).toEqual({ left: 24 + 72 + 12, top: 680 - 120, arrow: null });
     // The badge stands where a card at the launcher does; the pause notice pops out of the avatar.
@@ -215,12 +215,12 @@ describe("placeCard", () => {
     expect(placeCard({ coachPlace: { chromeAnchor: "workspace-switcher" } }, size, root, viewport)).toEqual({
       left: 160,
       top: 12,
-      arrow: { side: "top", offset: 40 },
+      arrow: { side: "below", offset: 40 },
     });
     expect(placeCard({ coachPlace: { chromeAnchor: "permissions" } }, size, root, viewport)).toEqual({
       left: 1200 - 360 - 12,
       top: 12,
-      arrow: { side: "top", offset: 320 },
+      arrow: { side: "below", offset: 320 },
     });
     // A coach card at the avatar pops out of it as the tour's own avatar cards do, with no arrow.
     expect(placeCard({ coachPlace: { target: "avatar" } }, size, root, viewport)).toEqual(

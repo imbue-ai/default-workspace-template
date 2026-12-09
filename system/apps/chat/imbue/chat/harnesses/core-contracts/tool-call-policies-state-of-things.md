@@ -254,6 +254,9 @@ rewrite.
   `permissionDecisionReason`; the model reads it as `Rejected: <reason>` (shell) or
   `Error: <reason>`, clipped near 258 characters. An allowed shell call gets `updatedInput`: its
   input with the prefix in front of the command, needing no `permissionDecision`.
+* **The refusal's record.** grok hands no hook the reason, so the dispatcher appends each refusal,
+  whole, to `grok_policy_refusals.jsonl` in the agent's state dir (`{"session_id", "tool_use_id",
+  "reason"}`, grok's ids for the call), where the chat reads why the call did not run.
 * **Fail open.** Only a guard's exit 2 and a truncated shell call refuse. A guard that crashes or
   is missing is logged to `grok_policy_guards.log` in the agent's state dir and the call goes
   ahead; so is anything the dispatcher itself did not expect. Each handler runs the dispatcher

@@ -20,8 +20,8 @@
  *
  * An app whose manifest asks for the compact title bar (``[window] title_bar = "compact"``, for a small panel beside
  * the work) gets a quieter bar: the app icon and the title in the bar's own run, never centred, then the window
- * controls, in the order the theme sets those slots; no rule under the bar, and the bar's colour whether or not the
- * window is focused, so it runs on into the page (a theme that styles the title-bar part keeps its own rule and
+ * controls, in the order the theme sets those slots; no rule under the bar, and the page's surface whether or not the
+ * window is focused, so the bar runs on into the page (a theme that styles the title-bar part keeps its own rule and
  * colours). It has no window menu, Refresh, or title actions. An app whose manifest says its windows cannot maximize
  * (``can_maximize = false``) gets no maximize control under either bar, and a double click on its bar does nothing.
  * A window of such an app that is snapped, maximized, or fullscreen all the same (its placement was stored before
@@ -38,14 +38,12 @@ import type { AppRecord, WindowState } from "../model/records";
 import type { ChromeSlot, ThemeChrome } from "../model/themes";
 import { appGlyph, glyph } from "./glyphs";
 
-const CONTROL_GLYPH_SIZE = 14;
-/** The two actions that follow the title: a smaller glyph than the window's own controls wear,
- *  in a box the same size as theirs. */
-const TITLE_ACTION_GLYPH_SIZE = 12;
-/** Share's glyph, a little larger than the other title actions': it matches Imbue Studio's own Share. */
-const SHARE_GLYPH_SIZE = 14;
+const CONTROL_GLYPH_SIZE = 16;
+/** The bar's own actions (the window menu, Refresh, the balloon, Share): the window controls' glyph size, in a box
+ *  the same size as theirs. */
+const TITLE_ACTION_GLYPH_SIZE = 16;
 /** The app's own tile, taller than any glyph in the bar: it is a picture rather than a mark, and
- *  at a control's size it reads as mud. 20 in a 36 bar leaves 8 above and below. */
+ *  at a control's size it reads as mud. 20 in a 34 bar leaves 7 above and below. */
 const APP_GLYPH_SIZE = 20;
 /** The compact bar's smaller tile, which sits in its row of type rather than standing over the bar. */
 const COMPACT_APP_GLYPH_SIZE = 18;
@@ -62,8 +60,8 @@ const SHARE_LABEL = "Share";
 
 /** The most of the bar the centred icon and title take, the ``max-w-[60%]`` their element wears. */
 const CENTERED_TITLE_MAX_FRACTION = 0.6;
-/** What a character of the title is taken to be wide: the focused bar's bold row type, measured in Chromium over
- *  the workspace's own app names and a 42-character sentence, runs from 5.8 to 7.6 a character. */
+/** What a character of the title is taken to be wide: the bar's control type is a monospace face at 13px, whose
+ *  every character is a little under 8 wide. */
 const TITLE_CHARACTER_WIDTH = 8;
 /** The centred icon and the gap between it and the title (``ml-1.5``). */
 const CENTERED_ICON_WIDTH = APP_GLYPH_SIZE + 6;
@@ -159,7 +157,6 @@ function control(
       variant: "ghost",
       icon: options.text === undefined,
       sm: true,
-      quiet: options.text !== undefined,
       extra,
       "data-window-control": name,
       ...partAttrs("window-control"),
@@ -179,9 +176,8 @@ function control(
     },
     options.text === undefined
       ? m.trust(markup)
-      : // In the title's size and a lighter weight than its bold: the word belongs to the bar's type without
-        // competing with the window's name.
-        [m.trust(markup), m("span", { class: "text-(length:--font-size-row)" }, options.text)],
+      : // The button's own control type, which is the title's too: the word belongs to the bar's type.
+        [m.trust(markup), m("span", options.text)],
   );
 }
 
@@ -261,13 +257,12 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
           case "icon":
             // The app's icon paints itself (`docs/system/app-icons.md`), and so does the monogram an app with no
             // icon wears, so unlike every other glyph in the bar it cannot take the bar's colour: an unfocused
-            // window fades it by hand instead, and further than it fades the title, since a tile of colour pulls
-            // the eye harder than grey text does.
+            // window dims it by hand instead, as it dims the title.
             return m(
               "span",
               {
                 ...partAttrs("window-icon"),
-                class: `flex shrink-0 items-center ${margin} ${isFocused ? "" : "opacity-50"}`,
+                class: `flex shrink-0 items-center ${margin} ${isFocused ? "" : "opacity-dimmed"}`,
               },
               m.trust(appGlyph(app, isCompact ? COMPACT_APP_GLYPH_SIZE : APP_GLYPH_SIZE)),
             );
@@ -298,7 +293,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
                 : control(
                     "share",
                     app === undefined ? SHARE_LABEL : `${SHARE_LABEL} ${app.display_name}`,
-                    shareIcon(SHARE_GLYPH_SIZE),
+                    shareIcon(TITLE_ACTION_GLYPH_SIZE),
                     false,
                     onControl,
                     shareLook === "labelled"
@@ -342,18 +337,18 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
         }
       }
 
-      // Bold while the window is focused: the colour already says which window you are in, and the weight says
-      // it from across the screen, where a shade of grey does not read. Faded when it is not, so the name of a
-      // background window reads as a label rather than as something to act on. The compact bar's title is a panel's
-      // heading, one weight throughout, and the bar's own text colour says whether it is focused.
+      // The control type, in the bar's colour: the bar's surface says which window you are in. Dimmed while the
+      // window is not focused, so the name of a background window reads as a label rather than as something to act on.
+      // The compact bar's title is a panel's heading and is never dimmed: the bar's own text colour says whether the
+      // window is focused.
       function titleSpan(margin: string): m.Vnode {
         return m(
           "span",
           {
             ...partAttrs("window-title"),
             class:
-              `window-title ${margin} min-w-0 truncate text-(length:--font-size-row) ` +
-              (isCompact ? "leading-4 font-semibold" : isFocused ? "font-bold" : "font-medium opacity-70"),
+              `window-title ${margin} min-w-0 truncate type-control ` +
+              (isFocused || isCompact ? "" : "opacity-dimmed"),
           },
           title,
         );
@@ -371,8 +366,8 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
               ...partAttrs("window-title"),
               class:
                 "window-title pointer-events-none absolute left-1/2 max-w-[60%] min-w-0 -translate-x-1/2 truncate " +
-                "text-(length:--font-size-row) " +
-                (isFocused ? "font-bold" : "font-medium opacity-70"),
+                "type-control " +
+                (isFocused ? "" : "opacity-dimmed"),
             },
             title,
           );
@@ -385,7 +380,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
               "span",
               {
                 ...partAttrs("window-icon"),
-                class: `flex shrink-0 items-center ${isFocused ? "" : "opacity-50"}`,
+                class: `flex shrink-0 items-center ${isFocused ? "" : "opacity-dimmed"}`,
               },
               m.trust(appGlyph(app, APP_GLYPH_SIZE)),
             ),
@@ -393,9 +388,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
               "span",
               {
                 ...partAttrs("window-title"),
-                class:
-                  "window-title ml-1.5 min-w-0 truncate text-(length:--font-size-row) " +
-                  (isFocused ? "font-bold" : "font-medium opacity-70"),
+                class: "window-title ml-1.5 min-w-0 truncate type-control " + (isFocused ? "" : "opacity-dimmed"),
               },
               title,
             ),
@@ -415,10 +408,9 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
             // The open hand says the bar is the handle. The controls carry their own cursor.
             "cursor-grab " +
             (isCompact
-              ? `pr-1.5 pl-2.5 bg-surface ${isFocused ? "text-primary" : "text-secondary"}`
-              : `border-b border-default pr-1 pl-1.5 ${
-                  isFocused ? "bg-surface text-primary" : "bg-surface-secondary text-secondary"
-                }`),
+              ? `pr-1.5 pl-2.5 bg-surface ${isFocused ? "text-content" : "text-content-subtle"}`
+              : "border-b border-border px-(--desk-window-control-inset) " +
+                (isFocused ? "bg-(--desk-title-bar-surface) text-content" : "bg-surface-sunken text-content-subtle")),
           ondblclick: settings.can_maximize
             ? (event: MouseEvent) => {
                 if ((event.target as Element).closest("[data-window-control]") !== null) return;

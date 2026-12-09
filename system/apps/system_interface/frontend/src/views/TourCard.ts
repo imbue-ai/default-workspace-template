@@ -15,6 +15,7 @@
 
 import m from "mithril";
 import { Button, buttonClass } from "@imbue/workspace-ui/src/components/Button";
+import { popoverArrowClass, popoverArrowStyle, popoverCardClass } from "@imbue/workspace-ui/src/components/popover";
 import { avatarImageUrl } from "../model/api";
 import type { TourController, TourState } from "../model/tour";
 import type { ChromeAnchor, CoachPlace, TourCard as TourCardRecord, TourTarget } from "../model/tourCards";
@@ -31,9 +32,6 @@ import { placeBeside, placeByAvatar, placeUnderChrome, placeUpAndRightOf } from 
 
 const CARD_WIDTH_PX = 360;
 const IMAGE_CARD_WIDTH_PX = 440;
-/** The arrow is a rotated square of this size, sunk into the card's edge by half of it plus the border. */
-const ARROW_SIZE_PX = 12;
-const ARROW_INSET = `-${ARROW_SIZE_PX / 2 + 1}px`;
 /** How often the card re-measures what it points at while shown. */
 const FOLLOW_INTERVAL_MS = 400;
 
@@ -91,7 +89,7 @@ export function textParagraphs(text: string): m.Children[] {
   return text
     .split("\n\n")
     .map((paragraph, index) =>
-      m("p", { class: `${index === 0 ? "m-0" : "mt-2 mb-0"} type-body text-primary` }, boldRuns(paragraph)),
+      m("p", { class: `${index === 0 ? "m-0" : "mt-2 mb-0"} type-body text-content` }, boldRuns(paragraph)),
     );
 }
 
@@ -132,22 +130,6 @@ function placeAtTarget(
   const box = findTargetBox(root, tourTargetSelectors(target));
   if (box === null) return placeByAvatar(avatar, cardSize, viewport);
   return target === "launcher" ? placeUpAndRightOf(box, cardSize, viewport) : placeBeside(box, cardSize, viewport);
-}
-
-function arrowStyle(placement: TourPlacement): Record<string, string> | null {
-  const arrow = placement.arrow;
-  if (arrow === null) return null;
-  const offset = `${arrow.offset - ARROW_SIZE_PX / 2}px`;
-  switch (arrow.side) {
-    case "top":
-      return { left: offset, top: ARROW_INSET, borderBottom: "0", borderRight: "0" };
-    case "bottom":
-      return { left: offset, bottom: ARROW_INSET, borderTop: "0", borderLeft: "0" };
-    case "left":
-      return { top: offset, left: ARROW_INSET, borderTop: "0", borderRight: "0" };
-    case "right":
-      return { top: offset, right: ARROW_INSET, borderBottom: "0", borderLeft: "0" };
-  }
 }
 
 /** What the box shows in place of a card: where it goes, what it says, the label of its one button, and what the
@@ -227,7 +209,7 @@ export function TourCard(): m.Component<TourCardAttrs> {
       const width = card?.image !== null && card?.image !== undefined ? IMAGE_CARD_WIDTH_PX : CARD_WIDTH_PX;
       const cardSize = size ?? { width, height: 160 };
       const placement = placeCard(notice?.subject ?? card ?? "badge", { ...cardSize, width }, root, viewport);
-      const arrow = arrowStyle(placement);
+      const arrow = placement.arrow;
       const cards = tour.getCards();
       const isLast = state.phase === "card" && state.index === cards.length - 1;
       const text = notice?.text ?? card?.text ?? "";
@@ -248,9 +230,7 @@ export function TourCard(): m.Component<TourCardAttrs> {
                 ? state.place.chromeAnchor
                 : state.place.target
               : undefined,
-          class:
-            "tour-card fixed z-(--z-popover) rounded-lg border border-default bg-surface p-4 shadow-overlay " +
-            (size === null ? "invisible" : ""),
+          class: popoverCardClass(`tour-card fixed z-popover p-4${size === null ? " invisible" : ""}`),
           style: { left: `${placement.left}px`, top: `${placement.top}px`, width: `${width}px` },
         },
         [
@@ -258,8 +238,8 @@ export function TourCard(): m.Component<TourCardAttrs> {
             ? null
             : m("span", {
                 "aria-hidden": "true",
-                class: "tour-arrow absolute rotate-45 border border-default bg-surface",
-                style: { ...arrow, width: `${ARROW_SIZE_PX}px`, height: `${ARROW_SIZE_PX}px` },
+                class: popoverArrowClass(arrow.side, "tour-arrow"),
+                style: popoverArrowStyle(arrow.side, arrow.offset),
               }),
           m("div", { class: "flex items-start gap-3" }, [
             m("img", {
@@ -274,14 +254,14 @@ export function TourCard(): m.Component<TourCardAttrs> {
                 ? null
                 : m(
                     "ul",
-                    { class: "mt-2 mb-0 list-disc pl-5 type-body text-primary" },
+                    { class: "mt-2 mb-0 list-disc pl-5 type-body text-content" },
                     bullets.map((line) => m("li", line)),
                   ),
             ]),
           ]),
           image === null
             ? null
-            : m("img", { src: image.url, alt: image.alt, class: "mt-3 w-full rounded-md bg-fill-hover" }),
+            : m("img", { src: image.url, alt: image.alt, class: "mt-3 w-full rounded-md bg-surface-sunken" }),
           link === null
             ? null
             : m("div", { class: "mt-3 flex justify-end" }, [
