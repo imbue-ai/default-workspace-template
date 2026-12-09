@@ -4299,12 +4299,13 @@ def _tap(page: Page, locator: Locator) -> None:
 
 def _move_soft_keyboard(page: Page, frame: Frame, is_up: bool) -> None:
     """Open or close the stand-in keyboard, and wait for the transcript's redraw at its new height."""
-    transcript_height_js = "() => document.querySelector('.transcript-scroll').clientHeight"
-    height_before_px = frame.evaluate(transcript_height_js)
+    height_before_px = frame.evaluate("() => document.querySelector('.transcript-scroll').clientHeight")
     window_height_px = _PHONE_VIEWPORT["height"] - (_SOFT_KEYBOARD_PX if is_up else 0)
     page.set_viewport_size({"width": _PHONE_VIEWPORT["width"], "height": window_height_px})
     frame.wait_for_function(
-        f"() => document.querySelector('.transcript-scroll').clientHeight !== {height_before_px}", timeout=5000
+        "(heightPx) => document.querySelector('.transcript-scroll').clientHeight !== heightPx",
+        arg=height_before_px,
+        timeout=5000,
     )
     frame.evaluate(_AFTER_TWO_FRAMES_JS)
 
