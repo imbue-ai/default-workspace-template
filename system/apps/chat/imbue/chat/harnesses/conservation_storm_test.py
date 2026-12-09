@@ -46,6 +46,8 @@ import pytest
 
 from imbue.chat.activity_state import ACTIVE_MARKER_FILENAME
 from imbue.chat.agent_discovery import AgentInfo
+from imbue.chat.agent_discovery import SendFailedError
+from imbue.chat.agent_discovery import SendFailure
 from imbue.chat.harnesses.antigravity.queue_tracker import AntigravityQueueTracker
 from imbue.chat.harnesses.antigravity.tap import AntigravityAtomicShoulderTap
 from imbue.chat.harnesses.antigravity.tap import AntigravityInterruptToComposer
@@ -56,6 +58,9 @@ from imbue.chat.harnesses.claude.tap import ClaudeTapStatus
 from imbue.chat.harnesses.claude.tap import execute_claude_shoulder_tap
 from imbue.chat.harnesses.claude.tap import execute_claude_stop_to_composer
 from imbue.chat.harnesses.claude.watcher import ClaudeSessionWatcher
+from imbue.chat.harnesses.grok.session import GrokHarnessSession
+from imbue.chat.harnesses.grok.testing import ScriptedGrokAgent
+from imbue.chat.harnesses.grok.testing import build_agent_info as build_grok_agent_info
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.interrupt import MESSAGE_LOCK_FILENAME
 from imbue.chat.harnesses.interrupt import restart_drain
@@ -68,7 +73,9 @@ from imbue.chat.harnesses.pi_coding.model import PiInterruptToComposer
 from imbue.chat.harnesses.pi_coding.model import flush_pi_queue_atomic
 from imbue.chat.harnesses.session_watcher import AgentSessionWatcher
 from imbue.chat.harnesses.session_watcher import OnEventsCallback
+from imbue.chat.models import AgentInterruptError
 from imbue.chat.testing import agent_message_lock
+from imbue.mngr.errors import SendFailureKind
 
 # One seed drives every storm; a failure report carries it plus the op log for replay.
 _BASE_SEED = 20260810
@@ -1283,3 +1290,163 @@ def test_antigravity_tap_delivers_once_and_returns_nothing(tmp_path: Path) -> No
     assert len(ledger.delivered) == 2
     ledger.verify()
     assert not world.queue.has_entries()
+
+
+class _GrokWorld:
+    """A scripted grok for the storm: what its session types is delivered and opens a turn, unless mngr refuses it.
+
+    The ``active`` marker and the reported state move separately, as mngr's do: ``end_turn_unreported`` removes the
+    marker while the state still reads RUNNING, and ``report_state`` catches the state up.
+    """
+
+    def __init__(self, agent_state_dir: Path, ledger: _Ledger) -> None:
+        self.ledger = ledger
+        self.agent = ScriptedGrokAgent.build(agent_state_dir)
+        self.session: GrokHarnessSession = self.agent.session()
+        self.agent_info = build_grok_agent_info(agent_state_dir)
+        self.agent.on_typed = self.take_typed
+        self.agent.on_pressed = self._take_key
+        self.is_key_refused = False
+        self._serial = 0
+
+    def new_text(self) -> str:
+        self._serial += 1
+        return f"grok-msg-{self._serial}"
+
+    def take_typed(self, block: str) -> None:
+        if self.agent.send_failures:
+            return
+        self.ledger.delivered.extend(_block_texts(block))
+        self.agent.start_turn()
+
+    def _take_key(self, _key: str) -> None:
+        if self.is_key_refused:
+            self.agent.press_failures.append(
+                SendFailure(reason="grok's composer holds text", kind=str(SendFailureKind.INPUT_BLOCKED))
+            )
+        else:
+            self.end_turn_unreported()
+
+    def end_turn_unreported(self) -> None:
+        (self.agent.state_dir / ACTIVE_MARKER_FILENAME).unlink(missing_ok=True)
+
+    def report_state(self) -> None:
+        is_marker_present = (self.agent.state_dir / ACTIVE_MARKER_FILENAME).exists()
+        self.agent.lifecycle_state = "RUNNING" if is_marker_present else "WAITING"
+
+    def send(self, text: str) -> None:
+        self.ledger.accepted.append(text)
+        try:
+            self.session.send(text, text)
+        except SendFailedError:
+            # The failed request is what puts the text back in the composer.
+            self.ledger.returned.append(text)
+
+    def stop(self) -> None:
+        try:
+            block = self.session.interrupt_to_composer(
+                self.agent_info,
+                _StormWatcherBase(),
+                lambda: pytest.fail("a grok stop never restarts the agent"),
+                lambda: None,
+                lambda: pytest.fail("a grok stop presses through mngr's reporting press"),
+                lambda: False,
+            )
+        except AgentInterruptError:
+            return
+        self.ledger.returned.extend(_block_texts(block))
+
+    def send_now(self) -> None:
+        self.session.shoulder_tap(
+            self.agent_info,
+            _StormWatcherBase(),
+            lambda: pytest.fail("a grok send-now presses through mngr's reporting press"),
+            lambda _block: pytest.fail("a grok send-now types through the outbox"),
+        )
+
+
+def test_grok_conservation_storm_send_stop_and_send_now(tmp_path: Path) -> None:
+    """Seeded rounds of interleaved grok sends, turn ends, worker passes, stops and send-nows, with refusals.
+
+    grok's own risks: a held block typed twice (by the worker and by a send that found grok free), a block mngr
+    refused being dropped, and a stop taking back what a typist is mid-send with.
+    """
+    ledger = _Ledger("grok")
+    world = _GrokWorld(tmp_path / "grok-agent", ledger)
+    agent = world.agent
+    for round_index in range(_ROUND_COUNT):
+        rng = random.Random(_BASE_SEED + round_index)
+        ledger.log(f"round {round_index}:")
+        for _op_index in range(rng.randint(3, 7)):
+            op = rng.choice(
+                (
+                    "send",
+                    "send",
+                    "busy_send",
+                    "busy_send",
+                    "turn_end",
+                    "turn_end_unreported",
+                    "report_state",
+                    "worker",
+                    "worker",
+                    "refuse_typing",
+                    "unconfirmed_typing",
+                    "refuse_key",
+                    "send_now",
+                    "stop",
+                    "stop_during_typing",
+                )
+            )
+            ledger.log(f"  {op}")
+            if op == "send":
+                world.send(world.new_text())
+            elif op == "busy_send":
+                agent.start_turn()
+                world.send(world.new_text())
+            elif op == "turn_end":
+                agent.end_turn(rng.choice(("WAITING", "RUNNING_BACKGROUND")))
+            elif op == "turn_end_unreported":
+                world.end_turn_unreported()
+            elif op == "report_state":
+                world.report_state()
+            elif op == "worker":
+                agent.outbox().flush_automatically()
+            elif op == "refuse_typing":
+                agent.send_failures.append(SendFailedError("a card is open", str(SendFailureKind.INPUT_BLOCKED)))
+            elif op == "unconfirmed_typing":
+                agent.send_failures.append(
+                    SendFailedError("nothing confirmed it", str(SendFailureKind.SUBMISSION_UNCONFIRMED))
+                )
+            elif op == "refuse_key":
+                world.is_key_refused = True
+            elif op == "send_now":
+                world.send_now()
+            elif op == "stop":
+                world.stop()
+            elif op == "stop_during_typing":
+                # A stop lands while a typist has the held block claimed.
+                def take_typed_then_stop(block: str) -> None:
+                    agent.on_typed = world.take_typed
+                    world.take_typed(block)
+                    world.stop()
+
+                agent.on_typed = take_typed_then_stop
+                agent.outbox().flush_automatically()
+                agent.on_typed = world.take_typed
+            else:
+                pytest.fail(f"unknown grok op {op}")
+        # Settle: mngr stops refusing, the turn ends, and the worker types whatever is still held. A block it
+        # already failed once waits for the user, so the round ends with the stop that hands such a block back.
+        agent.send_failures.clear()
+        agent.press_failures.clear()
+        world.is_key_refused = False
+        for _ in range(_SETTLE_TICKS):
+            agent.end_turn()
+            agent.outbox().flush_automatically()
+        agent.end_turn()
+        world.stop()
+        assert agent.queued() == [], f"every held message is typed or handed back\n{ledger.replay_note()}"
+        assert not agent.outbox().is_flushing
+        ledger.verify()
+    assert len(ledger.delivered) > _ROUND_COUNT, ledger.replay_note()
+    assert len(ledger.returned) > 0, ledger.replay_note()
