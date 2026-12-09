@@ -44,13 +44,18 @@ import {
   resetFirstRunWelcomeForTests,
   welcomePhase,
   welcomeStage,
-  welcomeTimeline,
 } from "../models/FirstRunWelcome";
+import type { WelcomeCue } from "../models/FirstRunWelcome";
 import { assistantMessageFixture } from "../models/transcriptEventFixture";
-import { followFirstRunWelcome, welcomeStaging } from "./first-run-welcome";
+import { welcomeCueAtMs } from "../models/welcomeTimelineFixture";
+import { followFirstRunWelcome, watchMotionPreference, welcomeStaging } from "./first-run-welcome";
 
 const CHAT = "agent-first-run";
 const WELCOME = [`${CHAT}:seed:0`, `${CHAT}:seed:1`, `${CHAT}:seed:2`];
+
+function cueAt(kind: WelcomeCue["kind"], nth = 0): number {
+  return welcomeCueAtMs(WELCOME.length, kind, nth);
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -70,6 +75,7 @@ beforeEach(() => {
     events: WELCOME.map((eventId, index) => assistantMessageFixture(eventId, `message ${index}`)),
   });
   mocks.motion.matches = false;
+  mocks.motion.listeners = [];
 });
 
 afterEach(() => {
@@ -110,14 +116,13 @@ describe("following the first-run welcome", () => {
   it("starts its clock only once the provider page is off the chat", () => {
     mocks.isProviderPageUp = true;
     followFirstRunWelcome(CHAT, true);
-    vi.advanceTimersByTime(60_000);
+    vi.advanceTimersByTime(cueAt("end"));
     expect(welcomePhase(CHAT)).toBe("held");
     expect(hasWelcomePlayed(CHAT)).toBe(false);
 
     mocks.isProviderPageUp = false;
     followFirstRunWelcome(CHAT, true);
-    const appearAtMs = welcomeTimeline(WELCOME.length)[0].atMs;
-    vi.advanceTimersByTime(appearAtMs - 1);
+    vi.advanceTimersByTime(cueAt("move") - 1);
     expect(welcomeStage(CHAT)?.move).toBeNull();
     vi.advanceTimersByTime(1);
     expect(welcomeStage(CHAT)?.move?.spot).toEqual({ kind: "middle" });
@@ -163,21 +168,22 @@ describe("following the first-run welcome", () => {
 
   it("ends at once when the user sends a message while it plays", () => {
     followFirstRunWelcome(CHAT, true);
-    vi.advanceTimersByTime(3000);
+    vi.advanceTimersByTime(cueAt("show"));
     mocks.hasSpoken = true;
     followFirstRunWelcome(CHAT, true);
     expect(welcomeStage(CHAT)).toBeNull();
     expect(isWelcomeComingIn(CHAT)).toBe(false);
   });
 
-  it("ends at once when reduced motion is turned on while it plays, and draws again when it is", () => {
+  it("ends at once when reduced motion is turned on while it plays, on the draw a watched preference asks for", () => {
     followFirstRunWelcome(CHAT, true);
-    vi.advanceTimersByTime(3000);
-    expect(mocks.motion.listeners.length).toBeGreaterThan(0);
+    vi.advanceTimersByTime(cueAt("show"));
+    expect(mocks.motion.listeners).toEqual([]);
+    watchMotionPreference();
     vi.mocked(m.redraw).mockClear();
     mocks.motion.matches = true;
     for (const listener of mocks.motion.listeners) listener();
-    expect(m.redraw).toHaveBeenCalled();
+    expect(m.redraw).toHaveBeenCalledTimes(1);
 
     followFirstRunWelcome(CHAT, true);
     expect(welcomeStage(CHAT)).toBeNull();
@@ -231,13 +237,13 @@ describe("staging the welcome's stretch", () => {
     followFirstRunWelcome(CHAT, true);
     expect(welcomeStaging(CHAT, "some-other-event", true)).toBeNull();
     expect(welcomeStaging(CHAT, WELCOME[0], true)).not.toBeNull();
-    vi.advanceTimersByTime(20000);
+    vi.advanceTimersByTime(cueAt("end"));
     expect(welcomeStaging(CHAT, WELCOME[0], true)).toBeNull();
   });
 
   it("keeps the messages not yet in unseen in their places, fades in those that are, and leaves anything else", () => {
     followFirstRunWelcome(CHAT, true);
-    vi.advanceTimersByTime(4330);
+    vi.advanceTimersByTime(cueAt("show", 1));
     const staging = welcomeStaging(CHAT, WELCOME[0], true);
     expect(WELCOME.map((eventId) => staging?.partClass(eventId))).toEqual([
       "welcome-message--arriving",
@@ -250,11 +256,11 @@ describe("staging the welcome's stretch", () => {
 
   it("holds the name back until the character first lands, and the face until it hands over", () => {
     followFirstRunWelcome(CHAT, true);
-    vi.advanceTimersByTime(2149);
+    vi.advanceTimersByTime(cueAt("land") - 1);
     expect(welcomeStaging(CHAT, WELCOME[0], true)).toMatchObject({ isNameShown: false, isFaceShown: false });
     vi.advanceTimersByTime(1);
     expect(welcomeStaging(CHAT, WELCOME[0], true)).toMatchObject({ isNameShown: true, isFaceShown: false });
-    vi.advanceTimersByTime(7810 - 2150);
+    vi.advanceTimersByTime(cueAt("hand-over") - cueAt("land"));
     expect(welcomeStaging(CHAT, WELCOME[0], true)).toMatchObject({ isNameShown: true, isFaceShown: true });
   });
 });

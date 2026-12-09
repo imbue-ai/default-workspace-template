@@ -31,16 +31,14 @@ const UNSEEN_CLASS = "invisible";
 /** One that has fades in (style.css). */
 const ARRIVING_CLASS = "welcome-message--arriving";
 
-let isWatchingMotionPreference = false;
-
 function prefersReducedMotion(): boolean {
-  const query = window.matchMedia(REDUCED_MOTION_QUERY);
-  // Turning reduced motion on while the welcome plays ends it, so the panel draws again when it changes.
-  if (!isWatchingMotionPreference) {
-    isWatchingMotionPreference = true;
-    query.addEventListener("change", () => m.redraw());
-  }
-  return query.matches;
+  return window.matchMedia(REDUCED_MOTION_QUERY).matches;
+}
+
+/** Draw the page again whenever the motion preference changes, so that reduced motion turned on while the welcome
+ *  plays ends it. For the page to call once, as it starts. */
+export function watchMotionPreference(): void {
+  window.matchMedia(REDUCED_MOTION_QUERY).addEventListener("change", () => m.redraw());
 }
 
 function isReadyToPlay(chatId: string, isOnScreen: boolean): boolean {
@@ -82,8 +80,9 @@ const UNSEEN_STAGING: StretchStaging = {
  *  the welcome is held on a page that is off screen or has yet to read its accounts, as usual otherwise.
  *
  *  A welcome drawn whole on such a page would be seen whole and then taken away as it starts to play. On screen
- *  with the accounts read, a welcome still held waits on the provider page, which does not cover every viewer (a
- *  guest, a preview, a visit to the chat's own address), so it is drawn whole for whoever reads it meanwhile. */
+ *  with the accounts read, a welcome still held waits on the provider page, which does not cover every viewer (one
+ *  who is not the owner, a preview, a visit to the chat's own address), so it is drawn whole for whoever reads it
+ *  meanwhile. */
 export function welcomeStaging(
   chatId: string,
   anchorEventId: string | null,

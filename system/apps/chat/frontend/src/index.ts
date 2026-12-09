@@ -18,6 +18,7 @@ import { runHook } from "./hooks";
 import { trackBackendArrivals } from "./models/OutgoingMessages";
 import { countSentTurnsSince, isMessageCarriedBySwitch } from "./models/Response";
 import { ChatPanel } from "./views/ChatPanel";
+import { watchMotionPreference } from "./views/first-run-welcome";
 import { SubagentView } from "./views/SubagentView";
 import { initShellPermissionResolutions } from "./views/permission-card";
 import { connectChatToShell, getShellHandshake, isFrameRendered } from "./shell";
@@ -92,6 +93,8 @@ async function bootstrap(): Promise<void> {
   addMentionsUpdatedListener(() => void ensureParticipants());
   // A page visited directly follows its own width into and out of the phone layout; a framed one is told.
   window.matchMedia(COMPACT_MEDIA_QUERY).addEventListener("change", () => m.redraw());
+  // The first-run chat's welcome ends when reduced motion is turned on while it plays.
+  watchMotionPreference();
   const rootElement = document.getElementById("app");
   if (rootElement) {
     m.mount(rootElement, ChatDocument(chatId, agentId, sessionId));
