@@ -57,6 +57,11 @@ declare module "@minds/embed-contract" {
   export const OPEN_LOCAL_FILES: "minds:open-local-files";
   // Opening the chrome's workspace settings at a group (contract v18). Probed like the ones above.
   export const OPEN_WORKSPACE_SETTINGS: "minds:open-workspace-settings";
+  // Exporting a workspace app as a Mac app (contract v21). Probed like the ones above.
+  export const APP_DRAG_STARTED: "minds:app-drag-started";
+  export const EXPORT_APP_ACTION: "minds:export-app-action";
+  export const EXPORTABLE_APPS: "minds:exportable-apps";
+  export const APP_DRAG_HANDED_OFF: "minds:app-drag-handed-off";
 
   export const REQUEST_ID_PATTERN: RegExp;
   export const AGENT_ID_PATTERN: RegExp;
