@@ -151,8 +151,9 @@ uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill
 
 It keeps each account's provider and the name the user gave it, and moves
 neither this workspace's default nor the account new chats start on. Its
-`source_default` is the old workspace's default: tell the user, who picks the
-default from the app's own account list.
+`source_default` is the old workspace's default: name it in your report, so
+the lead can tell the user, who picks the default from the app's own account
+list.
 
 ## 3. Stage the session files locally
 
