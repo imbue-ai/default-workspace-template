@@ -957,7 +957,7 @@ def test_side_by_side_snaps_the_shown_window_to_the_half_its_centre_is_on_and_pu
     it is laid out beside takes the other, and the shown one ends on top; a minimized or never-placed shown window
     counts as being on the right."""
     centred_left = _layout(_placed(_WIN_1, 0.1, 0.3), _placed(_WIN_2, 0.5, 0.4))
-    laid = with_windows_side_by_side(centred_left, _WIN_1, _WIN_2)
+    laid = with_windows_side_by_side(centred_left, _WIN_1, _WIN_2, frozenset())
     assert [(placement.window_id, placement.state, placement.is_minimized) for placement in laid.placements] == [
         (_WIN_2, WindowState.SNAPPED_RIGHT, False),
         (_WIN_1, WindowState.SNAPPED_LEFT, False),
@@ -965,22 +965,50 @@ def test_side_by_side_snaps_the_shown_window_to_the_half_its_centre_is_on_and_pu
     assert laid.placements[-1].frame == centred_left.placements[0].frame
 
     centred_right = _layout(_placed(_WIN_2, 0.0, 0.2), _placed(_WIN_1, 0.4, 0.5))
-    laid = with_windows_side_by_side(centred_right, _WIN_1, _WIN_2)
+    laid = with_windows_side_by_side(centred_right, _WIN_1, _WIN_2, frozenset())
     assert [(placement.window_id, placement.state) for placement in laid.placements] == [
         (_WIN_2, WindowState.SNAPPED_LEFT),
         (_WIN_1, WindowState.SNAPPED_RIGHT),
     ]
 
     minimized_on_the_left = _layout(_placed(_WIN_1, 0.0, 0.3, is_minimized=True), _placed(_WIN_2, 0.0, 0.3))
-    laid = with_windows_side_by_side(minimized_on_the_left, _WIN_1, _WIN_2)
+    laid = with_windows_side_by_side(minimized_on_the_left, _WIN_1, _WIN_2, frozenset())
     assert [(placement.window_id, placement.state, placement.is_minimized) for placement in laid.placements] == [
         (_WIN_2, WindowState.SNAPPED_LEFT, False),
         (_WIN_1, WindowState.SNAPPED_RIGHT, False),
     ]
 
     never_placed = _layout(_placed(_WIN_2, 0.6, 0.3))
-    laid = with_windows_side_by_side(never_placed, _WIN_1, _WIN_2)
+    laid = with_windows_side_by_side(never_placed, _WIN_1, _WIN_2, frozenset())
     assert [(placement.window_id, placement.state) for placement in laid.placements] == [
         (_WIN_2, WindowState.SNAPPED_LEFT),
         (_WIN_1, WindowState.SNAPPED_RIGHT),
+    ]
+
+
+def test_side_by_side_leaves_a_window_that_cannot_be_snapped_at_its_own_frame_and_state() -> None:
+    """A window whose app declares ``can_maximize = false`` is left where it is, and the other still takes its half:
+    the half the shown window's centre is on when it is the one snapped, the other half when it is the one left."""
+    shown, beside = _placed(_WIN_1, 0.1, 0.3), _placed(_WIN_2, 0.5, 0.4)
+    layout = _layout(shown, beside)
+
+    beside_left = with_windows_side_by_side(layout, _WIN_1, _WIN_2, frozenset({_WIN_2}))
+    assert [(placement.window_id, placement.state, placement.frame) for placement in beside_left.placements] == [
+        (_WIN_2, WindowState.NORMAL, beside.frame),
+        (_WIN_1, WindowState.SNAPPED_LEFT, shown.frame),
+    ]
+
+    shown_left = with_windows_side_by_side(layout, _WIN_1, _WIN_2, frozenset({_WIN_1}))
+    assert [(placement.window_id, placement.state, placement.frame) for placement in shown_left.placements] == [
+        (_WIN_2, WindowState.SNAPPED_RIGHT, beside.frame),
+        (_WIN_1, WindowState.NORMAL, shown.frame),
+    ]
+
+    minimized = _layout(_placed(_WIN_1, 0.1, 0.3, is_minimized=True), beside)
+    both_left = with_windows_side_by_side(minimized, _WIN_1, _WIN_2, frozenset({_WIN_1, _WIN_2}))
+    assert [
+        (placement.window_id, placement.state, placement.is_minimized) for placement in both_left.placements
+    ] == [
+        (_WIN_2, WindowState.NORMAL, False),
+        (_WIN_1, WindowState.NORMAL, False),
     ]
