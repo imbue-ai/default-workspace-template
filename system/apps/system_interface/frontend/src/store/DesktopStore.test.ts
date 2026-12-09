@@ -2303,6 +2303,13 @@ describe("a window whose app declares where its windows first show", () => {
     deliverChecklistOpenedElsewhere();
     expect(store.getState().layout.placements.map((placement) => placement.window_id)).toEqual(["win-1"]);
   });
+
+  it("is left to the desktop by a pulled-out window's shell, whose measured host is no desktop's backdrop", async () => {
+    const solo = makeStore(() => undefined, { soloWindowId: "win-1" });
+    await solo.start(NO_LINK);
+    deliverChecklistOpenedElsewhere();
+    expect(solo.getState().layout.placements.map((placement) => placement.window_id)).toEqual(["win-1"]);
+  });
 });
 
 describe("a window whose app fits it to its page's height", () => {
@@ -4785,6 +4792,23 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
 
     expect(store.renderedRect(placement)).toMatchObject({ width: 200, height: 120 });
     expect(store.windowRect("win-a")).toMatchObject({ width: 200, height: 120 });
+  });
+
+  it("places none of a viewed desktop's windows whose app declares where they first show", async () => {
+    api.apps = [
+      ...api.apps,
+      appRecord("checklist", { window: { ...STANDARD_WINDOW_SETTINGS, opens_at: "bottom_left" } }),
+    ];
+    const store = await viewerStore();
+    await store.switchDesktop("alice");
+
+    api.desktops = api.desktops.map((desktop) =>
+      desktop.id === "alice" ? { ...desktop, windows: [windowRecord("win-c", "checklist", "/")] } : desktop,
+    );
+    socket.deliver().onDesktopsUpdated(api.desktops);
+
+    expect(store.viewedDesktop()?.id).toBe("alice");
+    expect(store.getState().layout.placements).toEqual([]);
   });
 
   it("never views on the phone: a window shrunk to phone width while viewing lands on the way back", async () => {
