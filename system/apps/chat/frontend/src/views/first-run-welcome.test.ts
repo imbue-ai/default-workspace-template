@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   hasSpoken: false as boolean | null,
   isTranscriptLoaded: true,
   areAccountsLoaded: true,
-  isProviderStepPending: false,
+  isProviderPageUp: false,
   events: [] as unknown[],
   motion: {
     matches: false,
@@ -31,7 +31,7 @@ vi.mock("../models/Response", async (importOriginal) => ({
 vi.mock("../models/Providers", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Providers")>()),
   areAccountsLoaded: () => mocks.areAccountsLoaded,
-  isFirstRunProviderStepPending: () => mocks.isProviderStepPending,
+  isFirstRunProviderPageUp: () => mocks.isProviderPageUp,
 }));
 vi.mock("./last-reply", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./last-reply")>()),
@@ -44,6 +44,7 @@ import {
   resetFirstRunWelcomeForTests,
   welcomePhase,
   welcomeStage,
+  welcomeTimeline,
 } from "../models/FirstRunWelcome";
 import { assistantMessageFixture } from "../models/transcriptEventFixture";
 import { followFirstRunWelcome, welcomeStaging } from "./first-run-welcome";
@@ -65,7 +66,7 @@ beforeEach(() => {
     hasSpoken: false,
     isTranscriptLoaded: true,
     areAccountsLoaded: true,
-    isProviderStepPending: false,
+    isProviderPageUp: false,
     events: WELCOME.map((eventId, index) => assistantMessageFixture(eventId, `message ${index}`)),
   });
   mocks.motion.matches = false;
@@ -80,7 +81,7 @@ afterEach(() => {
 
 describe("following the first-run welcome", () => {
   it("keeps the opening waiting from the first draw that finds the first-run chat unspoken in", () => {
-    mocks.isProviderStepPending = true;
+    mocks.isProviderPageUp = true;
     followFirstRunWelcome(CHAT, true);
     expect(isWelcomeComingIn(CHAT)).toBe(true);
     expect(welcomePhase(CHAT)).toBe("held");
@@ -88,11 +89,11 @@ describe("following the first-run welcome", () => {
   });
 
   it("plays the agent's messages once the user can see them", () => {
-    mocks.isProviderStepPending = true;
+    mocks.isProviderPageUp = true;
     mocks.areAccountsLoaded = false;
     mocks.isTranscriptLoaded = false;
     followFirstRunWelcome(CHAT, false);
-    mocks.isProviderStepPending = false;
+    mocks.isProviderPageUp = false;
     followFirstRunWelcome(CHAT, false);
     mocks.areAccountsLoaded = true;
     followFirstRunWelcome(CHAT, false);
@@ -104,6 +105,22 @@ describe("following the first-run welcome", () => {
     expect(welcomePhase(CHAT)).toBe("playing");
     expect(welcomeStage(CHAT)?.eventIds).toEqual(WELCOME);
     expect(isWelcomeComingIn(CHAT)).toBe(true);
+  });
+
+  it("starts its clock only once the provider page is off the chat", () => {
+    mocks.isProviderPageUp = true;
+    followFirstRunWelcome(CHAT, true);
+    vi.advanceTimersByTime(60_000);
+    expect(welcomePhase(CHAT)).toBe("held");
+    expect(hasWelcomePlayed(CHAT)).toBe(false);
+
+    mocks.isProviderPageUp = false;
+    followFirstRunWelcome(CHAT, true);
+    const appearAtMs = welcomeTimeline(WELCOME.length)[0].atMs;
+    vi.advanceTimersByTime(appearAtMs - 1);
+    expect(welcomeStage(CHAT)?.move).toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(welcomeStage(CHAT)?.move?.spot).toEqual({ kind: "middle" });
   });
 
   it("leaves alone a chat that is not the first-run chat, one not yet loaded, and one spoken in", () => {
@@ -196,7 +213,7 @@ describe("staging the welcome's stretch", () => {
     mocks.areAccountsLoaded = false;
     followFirstRunWelcome(CHAT, true);
     mocks.areAccountsLoaded = true;
-    mocks.isProviderStepPending = true;
+    mocks.isProviderPageUp = true;
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("held");
     expect(welcomeStaging(CHAT, WELCOME[0])).toBeNull();

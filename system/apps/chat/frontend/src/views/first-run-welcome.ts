@@ -3,8 +3,9 @@
  *
  * ``followFirstRunWelcome`` runs on every draw of the chat panel, before anything in the panel is drawn, so the
  * welcome is held in the draw that would first show the opening's suggestions, which wait behind it
- * (``isWelcomeComingIn``): they never show ahead of it. It plays once the user can see it: the transcript loaded, the provider page gone, the panel on
- * screen. Reduced motion, or anybody speaking, ends it at once.
+ * (``isWelcomeComingIn``): they never show ahead of it. It plays once the user can see it: the transcript loaded,
+ * the provider page off the chat by the opening's own measure (``isFirstRunProviderPageUp``), the panel on screen.
+ * Reduced motion, or anybody speaking, ends it at once.
  */
 
 import m from "mithril";
@@ -17,7 +18,7 @@ import {
   welcomePhase,
   welcomeStage,
 } from "../models/FirstRunWelcome";
-import { areAccountsLoaded, isFirstRunProviderStepPending } from "../models/Providers";
+import { areAccountsLoaded, isFirstRunProviderPageUp } from "../models/Providers";
 import { getEventsForChat, isTranscriptLoaded } from "../models/Response";
 import { hasUserMessage } from "./last-reply";
 import type { StretchStaging } from "./machine-bubbles";
@@ -43,7 +44,7 @@ function prefersReducedMotion(): boolean {
 }
 
 function isReadyToPlay(chatId: string, isOnScreen: boolean): boolean {
-  return isOnScreen && isTranscriptLoaded(chatId) && areAccountsLoaded() && !isFirstRunProviderStepPending();
+  return isOnScreen && isTranscriptLoaded(chatId) && areAccountsLoaded() && !isFirstRunProviderPageUp();
 }
 
 /** Hold, play or end the chat's welcome, as this draw of the chat panel finds it. */
