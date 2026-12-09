@@ -192,6 +192,20 @@ def test_assistant_message_id_dedups_reserialised_copies() -> None:
     assert first[0]["text"] == "hi"
 
 
+def test_an_assistant_text_block_that_is_not_a_string_is_left_out() -> None:
+    line = {
+        "timestamp": "2026-07-19T10:00:02Z",
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "role": "assistant",
+            "id": "msg_abc",
+            "content": [{"type": "output_text", "text": {"a": 1}}, {"type": "output_text", "text": "hi"}],
+        },
+    }
+    assert [event["text"] for event in parse_lines(line, {})] == ["hi"]
+
+
 def test_response_item_user_role_is_dropped() -> None:
     """The model-facing role=user item carries injected AGENTS.md / environment
     context; user bubbles come from event_msg, so this is skipped."""

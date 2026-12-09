@@ -124,9 +124,9 @@ def _join_output_text(content: Any) -> str:
     if not isinstance(content, list):
         return ""
     return "".join(
-        block.get("text", "")
+        block["text"]
         for block in content
-        if isinstance(block, dict) and block.get("type") == "output_text" and block.get("text")
+        if isinstance(block, dict) and block.get("type") == "output_text" and isinstance(block.get("text"), str)
     )
 
 

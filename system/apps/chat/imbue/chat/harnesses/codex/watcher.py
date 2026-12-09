@@ -300,10 +300,11 @@ class CodexTranscriptLoader(StoreBackedTranscriptLoader):
     def _adapt_line(self, line: str) -> list[dict[str, Any]]:
         try:
             record = json.loads(line)
-        except json.JSONDecodeError as exc:
+        except (json.JSONDecodeError, RecursionError) as exc:
             # The rollout is codex-owned state, so a line we cannot parse is real
             # corruption rather than a shape to tolerate quietly: warn so it is visible,
-            # and skip the line so the rest of the transcript still renders.
+            # and skip the line so the rest of the transcript still renders. A line nested
+            # deeper than the decoder recurses raises RecursionError rather than a decode error.
             logger.warning("codex watcher: skipping malformed rollout line: {}", exc)
             return []
         if not isinstance(record, dict):

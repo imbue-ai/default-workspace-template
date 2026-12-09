@@ -1,0 +1,1 @@
+A Codex chat's transcript still renders when its rollout holds a line nested deeper than the JSON decoder recurses or an assistant message whose text is not a string: the line or the block is skipped instead of failing the whole read. A chat whose transcript watcher fails while it is built is no longer left with a watcher that never started; the next read builds it again.

@@ -282,6 +282,7 @@ class ChatAppState(MutableModel):
         # Seeding also keeps the indicator from lagging a turn behind on first
         # connect. Done outside the watchers lock to avoid holding it across the
         # agent manager's own lock.
+        is_started = False
         try:
             backlog = watcher.get_all_events()
             # A compaction that finished while no watcher ran (a chat nobody had open) ends here.
@@ -295,11 +296,16 @@ class ChatAppState(MutableModel):
                 self.agent_manager.clear_chat_awaiting(backlog_chat_id)
             self.agent_manager.update_session_events(agent_info.id, backlog)
             watcher.start()
+            is_started = True
         finally:
             with self._watchers_lock:
                 del self._starting_watchers[id(watcher)]
                 is_evicted = self.watchers.get(agent_info.id) is not watcher
-            if is_evicted:
+                # A watcher whose build raised is dropped, so the next call builds it again rather than getting back
+                # one that never started.
+                if not is_started and not is_evicted:
+                    del self.watchers[agent_info.id]
+            if is_evicted or not is_started:
                 watcher.stop()
         return watcher
 
