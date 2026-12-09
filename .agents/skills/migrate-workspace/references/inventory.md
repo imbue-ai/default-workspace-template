@@ -9,7 +9,9 @@ The diff is **authoritative but verifiable**. Check it against the source
 tree: walk the source's own directories for anything the diff would not see,
 and resolve every entry the script flagged `is_ambiguous`. Those are places
 the old tree collapsed a distinction this one makes, and only reading the
-file settles it.
+file settles it. For a `pre-declutter` source,
+`references/pre-declutter-layout.md` has the alternatives each one chooses
+between.
 
 Two kinds of content are never in it, and a migration regularly needs both:
 

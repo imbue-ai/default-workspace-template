@@ -21,6 +21,8 @@ four things:
   and its grantees (this workspace is shared, and admits people, from its own
   Share panel), the old workspace's services agent, and the template
   machinery. Never let an exclusion read as an oversight.
+  `references/data-left-behind.md` has the reason for each file the data
+  copy left behind.
 
 ## Record it in the ledger
 

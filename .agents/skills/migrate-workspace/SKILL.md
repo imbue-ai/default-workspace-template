@@ -154,9 +154,10 @@ uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill
 ```
 
 - **`current`**: go on with no further reading.
-- **`pre-declutter`**: read `references/pre-declutter-layout.md` now. It
-  carries the old-to-new path map, the substrate deltas and the table of
-  renamed skills, and you resolve this pass's ambiguous paths from it.
+- **`pre-declutter`**: read `references/pre-declutter-layout.md` now, and go
+  back to it for the rest of the pass wherever a step meets one of the
+  source's paths or names. It carries the old-to-new path map, the substrate
+  deltas and the table of renamed skills.
 - **`unknown`**: stop and show the user the reported `reason`. Do not migrate
   from a tree you cannot describe.
 
@@ -173,8 +174,8 @@ uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill
 derived automatically. Do not improvise a substitute. Explain plainly why:
 that repo was not created by the workspace bootstrap, so there is no "what
 shipped" line to measure the user's own work against. Then **offer to migrate
-everything by hand**, deciding each file with the user from your own reading
-of the source tree.
+everything by hand**, using the reference map and your own reading of the
+source tree, deciding each file with the user.
 
 ## 5. Inventory and audit: ask everything now
 

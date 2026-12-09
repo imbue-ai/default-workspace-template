@@ -1,8 +1,8 @@
 # What the data copy leaves behind, and why
 
 `migrate_workspace.py data-excludes` owns the list. Everything on it is
-per-workspace identity or the old workspace's own run state. None of it is
-user content, and none of it is copied by hand.
+per-workspace identity or the old workspace's own run state, and none of it
+is user content.
 
 **Backups.** `restic.env` is a backup repository keyed by the old workspace's
 own random password. With it stay the copies the old workspace kept aside

@@ -17,8 +17,10 @@ Note the id it prints, then `tk start <ticket-id>` as its own tool call.
 Write every answer from Step 5 to `data/.tasks/migrate-workspace/decisions.md`
 before you launch: each collision, each unmerged branch and its agent, each
 directory outside the checkout and each gitignored file that comes over, and
-each chat the user wants or does not want. The worker reads nothing else of
-what the user said.
+each deleted chat the user named. Open it with the source workspace's name,
+and, for a shared source, say that it is shared and list what the user
+confirmed may be carried across. The worker reads nothing else of what the
+user said.
 
 ## Write the task file
 

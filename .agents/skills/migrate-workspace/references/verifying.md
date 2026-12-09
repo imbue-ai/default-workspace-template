@@ -18,8 +18,8 @@ Each item is a check, not an assumption:
   Commit the result, and never restructure a migrated skill to pass. Then
   `uv run --no-sync .agents/shared/scripts/agents_shared/validate_skill.py .agents/skills/<name>`
   prints `ok` for each.
-- **The data is present** at its new locations, including the secrets file
-  that was supposed to come over.
+- **The data is present** at its new locations, including
+  `data/.secrets/anthropic.env`.
 - **Every user-created dependent of a global-dependency bump works live.**
   The worker's impact analysis names each one it could not exercise in its
   worktree (a toolchain the move to this release upgraded). Run it here, and
@@ -29,7 +29,8 @@ Each item is a check, not an assumption:
   its account folder arrived.
 - **Nothing shifted on the source** during the copy, if the user declined
   quiescence: re-run the baseline diff with `--refresh` and re-sync anything
-  it adds.
+  it adds, the data with the copy command of `references/worker.md` ("2.
+  Data").
 - **This workspace is backed up.** `uv run --no-sync host-backup-now
   --timeout 600` here must report `restic_backup_succeeded`. A tick skipped
   for missing secrets means this workspace has no backups configured, which
