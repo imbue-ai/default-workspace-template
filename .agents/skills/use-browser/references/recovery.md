@@ -1,8 +1,7 @@
 # When the browser or your session is gone
 
-Each case below is named for what `uv run --no-sync browser ls` shows after a
-`playwright-cli` command failed or hung. Your slug is the `-s=` name you
-attached under.
+Each case below says what `uv run --no-sync browser ls` shows for it. Your
+slug is the `-s=` name you attached under.
 
 ## Contents
 
