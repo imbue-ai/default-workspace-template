@@ -1,6 +1,7 @@
 """Unit tests for grok's model bar: its catalog, its reconcile from mngr's model_state.json, and its switch."""
 
 import json
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +49,16 @@ def test_the_catalog_is_the_built_in_model_set_of_the_pinned_grok() -> None:
         ]
         assert option.supports_fast is False
         assert option.in_picker is True
+
+
+def test_the_catalog_document_is_the_one_of_the_grok_version_the_workspace_pins() -> None:
+    settings = tomllib.loads((Path(__file__).parents[7] / ".mngr" / "settings.toml").read_text())
+    pinned_version = settings["agent_types"]["grok"]["version"]
+
+    documents = sorted(path.name for path in BINARY_DEFAULT_MODELS_PATH.parent.glob("binary_default_models_v*.json"))
+
+    assert documents == [BINARY_DEFAULT_MODELS_PATH.name]
+    assert BINARY_DEFAULT_MODELS_PATH.name == f"binary_default_models_v{pinned_version.replace('.', '_')}.json"
 
 
 def test_the_catalog_offers_each_models_efforts_lowest_first() -> None:
