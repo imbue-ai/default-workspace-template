@@ -41,7 +41,7 @@ import { resetThemeClientForTests, wearTheme } from "@imbue/workspace-ui/src/the
 import type { Placement } from "../model/records";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { activeFocusedWindowId, activePlacements } from "../reducers/desktopState";
-import { DesktopStore } from "../store/DesktopStore";
+import { DesktopStore, FIT_MIN_INTERVAL_MS } from "../store/DesktopStore";
 import { FakeDesktopApi, FakeDesktopSocket, offerApps, settle } from "../testing/fakeShell";
 import {
   appRecord,
@@ -1621,7 +1621,7 @@ describe("the contract", () => {
     // The content box is 400 high; the chrome around it adds 36.
     drawChromeAt("win-1", { left: 100, top: 24, width: 500, height: 436 });
 
-    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250.4 });
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250.4, width: 480 });
 
     const after = firstWindowRect();
     expect(after.height).toBeCloseTo(287);
@@ -1632,7 +1632,7 @@ describe("the contract", () => {
     socket.deliver().onAppsUpdated([fittedDocs, notes]);
     const before = firstWindowRect();
 
-    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250 });
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
     expect(firstWindowRect()).toEqual(before);
 
     drawChromeAt("win-1", { left: 100, top: 24, width: 500, height: 436 });
@@ -1643,24 +1643,47 @@ describe("the contract", () => {
     expect(after.y + after.height).toBeCloseTo(before.y + before.height);
   });
 
-  it("leaves the size of a window whose app does not ask alone, a compact one too, and drops a height that is not a positive number", () => {
+  it("leaves the size of a window whose app does not ask alone, a compact one too, and drops a report whose height or width is not a positive number", () => {
     drawChromeAt("win-1", { left: 100, top: 24, width: 500, height: 436 });
     const before = firstWindowRect();
-    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250 });
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
     expect(firstWindowRect()).toEqual(before);
     const compactDocs = {
       ...docs,
       window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" as const, can_maximize: false },
     };
     socket.deliver().onAppsUpdated([compactDocs, notes]);
-    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250 });
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
     expect(firstWindowRect()).toEqual(before);
 
     socket.deliver().onAppsUpdated([fittedDocs, notes]);
     for (const height of [0, -5, "150", null, Number.NaN]) {
-      messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height });
+      messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height, width: 480 });
+    }
+    for (const width of [0, -5, "480", null, Number.NaN, undefined]) {
+      messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width });
     }
     expect(firstWindowRect()).toEqual(before);
+  });
+
+  it("hands the store the width the page measured at, so a height a person set holds until the content changes", () => {
+    socket.deliver().onAppsUpdated([fittedDocs, notes]);
+    drawChromeAt("win-1", { left: 100, top: 24, width: 500, height: 436 });
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
+    store.beginWindowResize("win-1", "s");
+    store.endWindowResize({ x: 0, y: 60 });
+    const setByHand = firstWindowRect();
+    expect(setByHand.height).toBeCloseTo(346);
+
+    // The content rewrapped at a narrower width: the person's height holds.
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 270, width: 420 });
+    vi.advanceTimersByTime(FIT_MIN_INTERVAL_MS);
+    expect(firstWindowRect()).toEqual(setByHand);
+
+    // A new height at that same width is the content changing: the window fits it again.
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 300, width: 420 });
+    vi.advanceTimersByTime(FIT_MIN_INTERVAL_MS);
+    expect(firstWindowRect().height).toBeCloseTo(336);
   });
 
   it("reloads pages for the agent's refresh op at their windows' stored paths", async () => {

@@ -255,7 +255,7 @@ describe("connectToShell", () => {
     connection.agentWorking(false);
     connection.firstConversationStep(true);
     connection.firstConversationStep(false);
-    connection.contentHeight(164);
+    connection.contentHeight(164, 280);
     connection.sendMessage("open:file", { path: "/home/user/plan.md", type: "ignored" });
     connection.openLink("http://files-ab12cd34.host-0123.localhost:8421/");
 
@@ -271,7 +271,7 @@ describe("connectToShell", () => {
       [{ type: SHELL_AGENT_WORKING, isWorking: false }, "*"],
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: true }, "*"],
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: false }, "*"],
-      [{ type: SHELL_CONTENT_HEIGHT, height: 164 }, "*"],
+      [{ type: SHELL_CONTENT_HEIGHT, height: 164, width: 280 }, "*"],
       [{ type: SHELL_MESSAGE, message: { type: "open:file", path: "/home/user/plan.md" } }, "*"],
       [{ type: SHELL_OPEN_LINK, url: "http://files-ab12cd34.host-0123.localhost:8421/" }, "*"],
     ]);

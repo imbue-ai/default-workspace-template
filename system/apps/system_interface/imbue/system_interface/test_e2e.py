@@ -146,6 +146,8 @@ _COMPACT_BAR_INSET_MAX_PX = 16
 # The heights in CSS pixels a fitted window's page says its content needs: first, then after its content grows.
 _FIRST_CONTENT_HEIGHT = 180
 _GROWN_CONTENT_HEIGHT = 260
+# How much taller than its page's content a person drags a fitted window.
+_DRAGGED_EXTRA_HEIGHT = 60
 # imbue/system_interface/test_e2e.py -> the template's root, whose built-in theme folders a themed shell copies.
 _TEMPLATE_ROOT = Path(__file__).resolve().parents[5]
 _BUILTIN_THEMES = ("standard", "mac-classic", "windows-2000")
@@ -421,7 +423,7 @@ window.__navigateTo = (path) => {
   connection.location(path, titleOf(path));
 };
 window.__openPath = (path, ifPresent) => connection.openPath(path, ifPresent);
-window.__contentHeight = (height) => connection.contentHeight(height);
+window.__contentHeight = (height) => connection.contentHeight(height, document.documentElement.clientWidth);
 </script></body></html>"""
 
 # How long a terminal-like page's pty keeps the thread busy after it takes the focus, as a terminal client starting does.
@@ -1630,6 +1632,35 @@ def test_a_window_whose_app_fits_its_height_takes_the_height_its_page_says_and_k
             ),
             "the fitted frame",
         )
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_a_fitted_window_keeps_the_height_a_person_drags_it_to_until_its_content_changes(
+    tmp_path: Path, page: Page
+) -> None:
+    """A person may drag a fitted window taller than its page's content: the window keeps that height once the drag
+    ends, and fits its page again when the page says a new height at the width it measured the last one at, which
+    is its content changing."""
+    fitted = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
+    with _running_e2e_server(tmp_path, stub_window=fitted) as server:
+        _land(page, server)
+        window_id = _open_via_shortcut(page, server)
+        window = _window(page, window_id)
+        content = page.locator(f'iframe[data-live-page="{window_id}"]')
+        frame = _page_frame(page, window_id)
+        frame.evaluate("(height) => window.__contentHeight(height)", _FIRST_CONTENT_HEIGHT)
+        _wait_for_box_height(content, _FIRST_CONTENT_HEIGHT, "the fitted page")
+        fitted_box = _box(window)
+
+        top = _edge_rim(_box(window.locator('[data-resize-edge="n"]')), "n")
+        _drag(page, top, (top[0], top[1] - _DRAGGED_EXTRA_HEIGHT))
+
+        dragged = _box(window)
+        _assert_close(dragged["height"], fitted_box["height"] + _DRAGGED_EXTRA_HEIGHT, "the dragged height")
+        frame.evaluate("(height) => window.__contentHeight(height)", _GROWN_CONTENT_HEIGHT)
+        _wait_for_box_height(content, _GROWN_CONTENT_HEIGHT, "the page fitted again once its content grew")
+        refitted = _box(window)
+        _assert_close(refitted["y"] + refitted["height"], dragged["y"] + dragged["height"], "the bottom edge")
 
 
 # Each resize edge, and which sides of the window it moves: (left, top, right, bottom) as -1, 0, or +1 of the drag.

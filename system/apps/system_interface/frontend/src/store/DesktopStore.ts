@@ -555,9 +555,13 @@ export class DesktopStore {
   private metrics: ThemeMetrics;
   private backdrop: PixelSize = { width: 0, height: 0 };
   private gesture: ActiveGesture | null = null;
-  /** The height, in pixels, each fitted window's page last said its content has (``noteContentHeight``). A page
-   *  says a height once, so it is kept to fit the window again when the fit no longer holds. */
-  private readonly contentHeights = new Map<string, number>();
+  /** The height, in pixels, each fitted window's page last said its content has, with the width it measured that
+   *  height at (``noteContentHeight``). A page says a height once, so it is kept to fit the window again when the
+   *  fit no longer holds. */
+  private readonly contentSizes = new Map<string, PixelSize>();
+  /** The fitted windows whose height a person set by resizing them. The fit leaves each as it is until its page's
+   *  content changes or the shell places it afresh. */
+  private readonly heightsSetByHand = new Set<string>();
   /** The windows whose kept height has yet to be applied (``fitDueWindows``). */
   private readonly fitsDue = new Set<string>();
   /** When each window was last fitted, and the timer that fits the ones whose turn came sooner than
@@ -1257,7 +1261,7 @@ export class DesktopStore {
     this.backdrop = size;
     this.scheduleViewportReport();
     // A frame is a fraction of the backdrop, so a fitted window's height in pixels moved with it.
-    this.fitAgain(this.contentHeights.keys());
+    this.fitAgain(this.contentSizes.keys());
     this.notifyListeners();
   }
 
@@ -2169,23 +2173,32 @@ export class DesktopStore {
     if (!(await this.readLayoutUntilHeld())) return;
     if (findWindow(this.state, windowId)?.desktop.id !== this.state.activeDesktopId) return;
     this.setWindowFrame(windowId, frame);
+    this.heightsSetByHand.delete(windowId);
     this.fitAgain([windowId]);
   }
 
-  /** The page of a window whose app declares ``fits_content_height`` said how tall its content is, in pixels
-   *  (``shell:content-height``): the window takes that height and its chrome's, at least the minimum its title bar
-   *  allows and at most the backdrop's, its bottom edge kept and its place in the stack too. The height is kept,
-   *  and the window fitted to it again whenever the fit stopped holding (``fitAgain``), until the window closes. */
-  noteContentHeight(windowId: string, height: number): void {
+  /** The page of a window whose app declares ``fits_content_height`` said how tall its content is, in pixels, at
+   *  ``width``, the width it measured it at (``shell:content-height``): the window takes that height and its
+   *  chrome's, at least the minimum its title bar allows and at most the backdrop's, its bottom edge kept and its
+   *  place in the stack too. The height is kept, and the window fitted to it again whenever the fit stopped holding
+   *  (``fitAgain``), until the window closes.
+   *
+   *  A window whose height a person set by resizing it keeps that height until the page's content changes: the page
+   *  says a new height at the width it last measured. A new height at a new width is the same content rewrapped, as
+   *  the window's width changed or a scrollbar came or went, and leaves the person's height in place. */
+  noteContentHeight(windowId: string, height: number, width: number): void {
     if (!windowSettingsOf(this.state, windowId).fits_content_height) return;
-    this.contentHeights.set(windowId, height);
+    const said = this.contentSizes.get(windowId);
+    if (said !== undefined && said.width === width && said.height !== height) this.heightsSetByHand.delete(windowId);
+    this.contentSizes.set(windowId, { width, height });
     this.fitAgain([windowId]);
   }
 
-  /** Fit each of ``windowIds`` whose page said a height to that height again, now or as soon as it can be. */
+  /** Fit each of ``windowIds`` whose page said a height to that height again, now or as soon as it can be, but for
+   *  a window whose height a person set. */
   private fitAgain(windowIds: Iterable<string>): void {
     for (const windowId of windowIds) {
-      if (this.contentHeights.has(windowId)) this.fitsDue.add(windowId);
+      if (this.contentSizes.has(windowId) && !this.heightsSetByHand.has(windowId)) this.fitsDue.add(windowId);
     }
     this.fitDueWindows();
   }
@@ -2200,7 +2213,7 @@ export class DesktopStore {
   }
 
   private fitDueWindow(windowId: string): void {
-    const contentHeight = this.contentHeights.get(windowId);
+    const contentHeight = this.contentSizes.get(windowId)?.height;
     if (contentHeight === undefined || !windowSettingsOf(this.state, windowId).fits_content_height) {
       this.fitsDue.delete(windowId);
       return;
@@ -2232,9 +2245,10 @@ export class DesktopStore {
   }
 
   private forgetClosedWindowHeights(): void {
-    for (const windowId of [...this.contentHeights.keys()]) {
+    for (const windowId of new Set([...this.contentSizes.keys(), ...this.heightsSetByHand])) {
       if (findWindow(this.state, windowId) !== null) continue;
-      this.contentHeights.delete(windowId);
+      this.contentSizes.delete(windowId);
+      this.heightsSetByHand.delete(windowId);
       this.fitsDue.delete(windowId);
       this.lastFitAt.delete(windowId);
     }
@@ -3508,6 +3522,11 @@ export class DesktopStore {
       windowId: settled.windowId,
       frame: frameFromPixels(settled.currentRect, this.backdrop),
     });
+    const isHeightChanged = Math.abs(settled.currentRect.height - settled.startRect.height) >= 1;
+    if (isHeightChanged && windowSettingsOf(this.state, settled.windowId).fits_content_height) {
+      this.heightsSetByHand.add(settled.windowId);
+      this.fitsDue.delete(settled.windowId);
+    }
     this.fitAgain([settled.windowId]);
     this.notifyListeners();
   }

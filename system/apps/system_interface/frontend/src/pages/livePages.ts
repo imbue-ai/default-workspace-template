@@ -143,6 +143,11 @@ export const WATCHER_RAISE_HOLD_TICKS = 3;
 // it keeps the page's size, layout and scroll.
 const PARKED_TRANSFORM = "translateX(-100000px)";
 
+/** Whether a field of a page's message is a finite number above zero, as a size the page reports has to be. */
+function isPositiveNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
 /** The `shell:theme` payload (workspace-themes plan section 5.3): a theme the shell wears without remembering it
  *  is a preview, which the page wears without remembering either. `workspaceColor` is the revision of the workspace
  *  colour's keys the theme wears, "" when it takes none, null before the catalog has named one. */
@@ -1306,14 +1311,15 @@ export class LivePagesLayer implements PageDriver {
     );
   }
 
-  /** ``shell:content-height {height}`` from a page: how tall its content is, in pixels. A window whose app
-   *  declares ``fits_content_height`` is fitted to it (``DesktopStore.noteContentHeight``); any other window keeps
-   *  its size. The frame has to be one the shell created; a height that is not a positive number is dropped. */
+  /** ``shell:content-height {height, width}`` from a page: how tall its content is, in pixels, at the width it
+   *  measured it at. A window whose app declares ``fits_content_height`` is fitted to it
+   *  (``DesktopStore.noteContentHeight``); any other window keeps its size. The frame has to be one the shell
+   *  created; a report whose height or width is not a positive number is dropped. */
   private takeContentHeight(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
     const page = this.pageOfFrame(frame);
-    const height = payload.height;
-    if (page === undefined || typeof height !== "number" || !Number.isFinite(height) || height <= 0) return;
-    this.store.noteContentHeight(page.windowId, Math.ceil(height));
+    const { height, width } = payload;
+    if (page === undefined || !isPositiveNumber(height) || !isPositiveNumber(width)) return;
+    this.store.noteContentHeight(page.windowId, Math.ceil(height), width);
   }
 
   /** Drop what a page said that the shell keeps as its last word: the page that said it is gone, or is a fresh page

@@ -1,1 +1,1 @@
-The apps manifest reference describes the `fits_content_height` window setting: the page sets its window's height by saying how tall its content is (`contentHeight(height)`), the window's bottom edge kept.
+The apps manifest reference describes the `fits_content_height` window setting: the page sets its window's height by saying how tall its content is and the width it measured that at (`contentHeight(height, width)`), the window's bottom edge kept, and a height the user sets by resizing the window is kept until the page's content changes.

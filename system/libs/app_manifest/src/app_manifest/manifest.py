@@ -176,7 +176,8 @@ class WindowSettings(FrozenModel):
     fits_content_height: bool = Field(
         default=False,
         description="Whether the app's pages set the height of their windows: a page that says how tall its content "
-        "is (shell:content-height) has its window take that height, the window's bottom edge kept where it is",
+        "is (shell:content-height) has its window take that height, the window's bottom edge kept where it is, until "
+        "a person resizes the window's height, which is kept until the page's content changes",
     )
 
 

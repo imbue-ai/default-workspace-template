@@ -198,9 +198,12 @@ do with them. Each key is optional and stands on its own:
   maximize` and `place --state` are refused for such a window (`place --frame`
   still applies).
 - `fits_content_height = true` (default `false`): the page sets its window's
-  height. Once the page says how tall its content is (`contentHeight(height)`
-  from the app contract, sent again whenever it changes), the shell gives the
-  window that height, keeping its bottom edge where it is.
+  height. Once the page says how tall its content is and the width it measured
+  that at (`contentHeight(height, width)` from the app contract, sent again
+  whenever either changes), the shell gives the window that height, keeping its
+  bottom edge where it is. The user may still resize the window: a height they
+  set is kept until the page says a new height at the same width, so pass the
+  width the content was actually measured at.
 
 The three together suit a compact companion that sits beside the user's work (a
 checklist, a status panel); declare them only when the user asked for one, and
