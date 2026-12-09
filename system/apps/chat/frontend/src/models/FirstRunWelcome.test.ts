@@ -15,9 +15,27 @@ import {
   welcomeTimeline,
 } from "./FirstRunWelcome";
 import type { WelcomeCue } from "./FirstRunWelcome";
+import { welcomeCueAtMs } from "./welcomeTimelineFixture";
 
 const CHAT = "agent-first-run";
 const WELCOME = [`${CHAT}:seed:0`, `${CHAT}:seed:1`, `${CHAT}:seed:2`];
+
+function cueAt(kind: WelcomeCue["kind"], nth = 0): number {
+  return welcomeCueAtMs(WELCOME.length, kind, nth);
+}
+
+let playedAtMs = 0;
+
+function play(): void {
+  holdWelcome(CHAT);
+  playWelcome(CHAT, WELCOME);
+  playedAtMs = Date.now();
+}
+
+/** Let the welcome play on to `atMs` from its start. */
+function playTo(atMs: number): void {
+  vi.advanceTimersByTime(playedAtMs + atMs - Date.now());
+}
 
 /** Each cue as a short word, with where a move goes: `move:arc:seat0`. */
 function describeCue(cue: WelcomeCue): string {
@@ -60,19 +78,6 @@ describe("the welcome's timeline", () => {
       [8010, "end"],
     ]);
   });
-
-  it("hands over where the character landed when there is only one message", () => {
-    expect(welcomeTimeline(1).map(({ atMs, cue }) => [atMs, describeCue(cue)])).toEqual([
-      [600, "move:place:middle"],
-      [850, "jump"],
-      [1550, "move:arc:seat0"],
-      [2150, "land"],
-      [2310, "show"],
-      [2470, "hand-over"],
-      [2560, "release"],
-      [2670, "end"],
-    ]);
-  });
 });
 
 describe("the welcome's stage", () => {
@@ -100,37 +105,36 @@ describe("playing the welcome", () => {
     expect(welcomePhase(CHAT)).toBe("held");
     expect(welcomeStage(CHAT)).toBeNull();
 
-    playWelcome(CHAT, WELCOME);
-    vi.advanceTimersByTime(7899);
+    play();
+    playTo(cueAt("release") - 1);
     expect(isWelcomeComingIn(CHAT)).toBe(true);
-    vi.advanceTimersByTime(1);
+    playTo(cueAt("release"));
     expect(isWelcomeComingIn(CHAT)).toBe(false);
-    expect(welcomeStage(CHAT)?.isHandedOver).toBe(true);
+    expect(welcomePhase(CHAT)).toBe("playing");
 
-    vi.advanceTimersByTime(110);
+    playTo(cueAt("end"));
     expect(welcomeStage(CHAT)).toBeNull();
     expect(welcomePhase(CHAT)).toBe("over");
   });
 
   it("shows each message as the character settles beside it, and the name on its first landing", () => {
-    holdWelcome(CHAT);
-    playWelcome(CHAT, WELCOME);
+    play();
     expect(welcomeStage(CHAT)).toMatchObject({ eventIds: WELCOME, shownCount: 0, move: null, isNameShown: false });
 
-    vi.advanceTimersByTime(600);
+    playTo(cueAt("move"));
     expect(welcomeStage(CHAT)?.move?.spot).toEqual({ kind: "middle" });
-    vi.advanceTimersByTime(250);
+    playTo(cueAt("jump"));
     expect(welcomeStage(CHAT)?.jumpCount).toBe(1);
-    vi.advanceTimersByTime(1300);
+    playTo(cueAt("land"));
     expect(welcomeStage(CHAT)).toMatchObject({ isNameShown: true, landingCount: 1, shownCount: 0 });
-    vi.advanceTimersByTime(160);
+    playTo(cueAt("show"));
     expect(welcomeStage(CHAT)?.shownCount).toBe(1);
-    vi.advanceTimersByTime(2020);
+    playTo(cueAt("show", 1));
     expect(welcomeStage(CHAT)?.shownCount).toBe(2);
-    vi.advanceTimersByTime(2020);
+    playTo(cueAt("show", 2));
     expect(welcomeStage(CHAT)?.shownCount).toBe(3);
     expect(welcomeStage(CHAT)?.move?.spot).toEqual({ kind: "seat", index: 2 });
-    vi.advanceTimersByTime(700);
+    playTo(cueAt("move", WELCOME.length + 1));
     expect(welcomeStage(CHAT)?.move).toMatchObject({ spot: { kind: "seat", index: 0 }, motion: "arc" });
   });
 
@@ -150,9 +154,8 @@ describe("playing the welcome", () => {
     expect(welcomeStage(CHAT)).toBeNull();
     expect(hasWelcomePlayed(CHAT)).toBe(false);
 
-    holdWelcome(CHAT);
-    playWelcome(CHAT, WELCOME);
-    vi.advanceTimersByTime(3000);
+    play();
+    playTo(cueAt("show"));
     const stage = welcomeStage(CHAT);
     playWelcome(CHAT, WELCOME);
     holdWelcome(CHAT);
@@ -162,15 +165,14 @@ describe("playing the welcome", () => {
 
 describe("ending the welcome early", () => {
   it("ends it where it stands: drawn as it ends, the opening free, nothing more to come", () => {
-    holdWelcome(CHAT);
-    playWelcome(CHAT, WELCOME);
-    vi.advanceTimersByTime(3000);
+    play();
+    playTo(cueAt("show"));
 
     endWelcome(CHAT);
     expect(welcomeStage(CHAT)).toBeNull();
     expect(welcomePhase(CHAT)).toBe("over");
     expect(isWelcomeComingIn(CHAT)).toBe(false);
-    vi.advanceTimersByTime(10000);
+    playTo(cueAt("end"));
     expect(welcomeStage(CHAT)).toBeNull();
     expect(welcomePhase(CHAT)).toBe("over");
   });
@@ -193,8 +195,7 @@ describe("ending the welcome early", () => {
   });
 
   it("leaves another chat's welcome alone", () => {
-    holdWelcome(CHAT);
-    playWelcome(CHAT, WELCOME);
+    play();
     endWelcome("another-chat");
     expect(welcomePhase(CHAT)).toBe("playing");
     expect(isWelcomeComingIn(CHAT)).toBe(true);

@@ -101,13 +101,10 @@ export function welcomeTimeline(messageCount: number): TimedWelcomeCue[] {
     shownAt = landedAt + SETTLE_MS;
     at(shownAt, { kind: "show" });
   }
-  let restAt = shownAt;
-  if (messageCount > 1) {
-    const homeAt = shownAt + HOLD_MS;
-    at(homeAt, { kind: "move", move: { spot: seat(0), motion: "arc", durationMs: TRAVEL_MS } });
-    restAt = homeAt + TRAVEL_MS;
-    at(restAt, { kind: "land" });
-  }
+  const homeAt = shownAt + HOLD_MS;
+  at(homeAt, { kind: "move", move: { spot: seat(0), motion: "arc", durationMs: TRAVEL_MS } });
+  const restAt = homeAt + TRAVEL_MS;
+  at(restAt, { kind: "land" });
   const handOverAt = restAt + SETTLE_MS;
   at(handOverAt, { kind: "hand-over" });
   at(restAt + RELEASE_AFTER_REST_MS, { kind: "release" });
