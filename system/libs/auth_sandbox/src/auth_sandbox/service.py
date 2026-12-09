@@ -1,6 +1,6 @@
 """The sandbox's service: the fixed set of routes the web client drives one sign-in through.
 
-    GET  /health            to anyone: 200 once the Screen answers too, 503 until then
+    GET  /health            to anyone: 200 and what the sandbox can do once the Screen answers too, 503 until then
     PUT  /session           install the session (the key, the browser state, the fingerprint settings)
     POST /sign-in           start a sign-in
     GET  /sign-in           how the sign-in stands
@@ -59,6 +59,11 @@ BROWSER_STATE_ROUTE: Final[str] = "/browser-state"
 SESSION_BODY_LIMIT_BYTES: Final[int] = 6 * 1024 * 1024
 # Every other body is a few fields and, at most, one service's registration.
 DEFAULT_BODY_LIMIT_BYTES: Final[int] = 64 * 1024
+# What a healthy sandbox says it can do beyond the routes every sandbox has had. A sign-in request ignores a field
+# it does not know, so a web client asks for one of these only of a sandbox that names it: a sandbox from before
+# the GitHub app would take a request for it and create a personal access token in its place.
+GITHUB_APP_SIGN_IN_CAPABILITY: Final[str] = "GITHUB_APP_SIGN_IN"
+CAPABILITIES: Final[tuple[str, ...]] = (GITHUB_APP_SIGN_IN_CAPABILITY,)
 
 ALLOWED_METHODS: Final[str] = "GET, POST, PUT"
 ALLOWED_HEADERS: Final[str] = "Authorization, Content-Type"
@@ -272,7 +277,7 @@ def build_app(
         # gate, so this answers for both.
         if not screen_probe.is_healthy():
             return jsonify({}), HTTPStatus.SERVICE_UNAVAILABLE.value
-        return jsonify({})
+        return jsonify({"capabilities": list(CAPABILITIES)})
 
     @app.put(SESSION_ROUTE)
     def put_session() -> ResponseReturnValue:

@@ -78,6 +78,9 @@ class FakeLatchkey(SignInLatchkeyInterface):
     browser_calls: list[tuple[str, str | None]] = Field(
         default_factory=list, description="(service, account) per call"
     )
+    github_app_call_count: int = Field(
+        default=0, description="How many times auth_browser_github_app ran"
+    )
 
     def initialize(self) -> None:
         self.initialized_count += 1
@@ -91,6 +94,12 @@ class FakeLatchkey(SignInLatchkeyInterface):
 
     def auth_browser(self, service_name: str, account: str | None) -> tuple[bool, str]:
         self.browser_calls.append((service_name, account))
+        if self.on_auth_browser is not None:
+            self.on_auth_browser()
+        return self.is_sign_in_stored, self.sign_in_detail
+
+    def auth_browser_github_app(self) -> tuple[bool, str]:
+        self.github_app_call_count += 1
         if self.on_auth_browser is not None:
             self.on_auth_browser()
         return self.is_sign_in_stored, self.sign_in_detail

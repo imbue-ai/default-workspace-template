@@ -20,6 +20,7 @@ from auth_sandbox.sign_in import (
 from auth_sandbox.testing import SLACK_LISTING, SLACK_SERVICE_INFO
 
 _REGISTRATION = {"origin": "https://api.example.com", "login": None}
+_GITHUB_LISTING = json.dumps({"github": {"octocat": {"credentialType": "oauth"}}})
 
 
 def _request(**overrides: object) -> SignInRequest:
@@ -28,6 +29,7 @@ def _request(**overrides: object) -> SignInRequest:
         "account": None,
         "is_new_account": False,
         "registration": None,
+        "is_github_app": False,
     }
     fields.update(overrides)
     return SignInRequest.model_validate(fields)
@@ -88,6 +90,35 @@ def test_a_sign_in_describes_the_service_signs_in_and_names_the_one_account_stor
         run.environment == {"LATCHKEY_DIRECTORY": str(tmp_path)} for run in runner.runs
     )
     assert (tmp_path / "browser_state.json.enc").read_bytes() == b"machine session"
+
+
+def test_a_sign_in_through_the_github_app_authorizes_the_app_and_names_the_account_stored(
+    tmp_path: Path,
+) -> None:
+    latchkey = FakeLatchkey()
+    runner = _runner(listing=_GITHUB_LISTING)
+
+    outcome = _run(
+        _request(service="github", is_github_app=True), latchkey, runner, tmp_path
+    )
+
+    assert outcome == SignInOutcome(is_signed_in=True, account="octocat", detail=None)
+    assert latchkey.github_app_call_count == 1
+    # Never the sign-in that creates a token.
+    assert latchkey.browser_calls == []
+
+
+def test_a_github_sign_in_creates_a_token_unless_the_app_is_asked_for(
+    tmp_path: Path,
+) -> None:
+    latchkey = FakeLatchkey()
+
+    _run(
+        _request(service="github"), latchkey, _runner(listing=_GITHUB_LISTING), tmp_path
+    )
+
+    assert latchkey.github_app_call_count == 0
+    assert latchkey.browser_calls == [("github", None)]
 
 
 def test_a_new_accounts_sign_in_removes_the_browser_state_before_the_browser_starts(
@@ -265,7 +296,11 @@ def test_parse_sign_in_request_reads_every_field_and_ignores_unknown_ones() -> N
         account="work",
         is_new_account=True,
         registration=_REGISTRATION,
+        is_github_app=False,
     )
+    assert parse_sign_in_request(
+        {"service": "github", "is_new_account": False, "is_github_app": True}
+    ) == _request(service="github", is_github_app=True)
     assert (
         parse_sign_in_request({"service": "slack", "is_new_account": False})
         == _request()
@@ -298,6 +333,14 @@ def test_parse_sign_in_request_reads_every_field_and_ignores_unknown_ones() -> N
         (
             {"service": "slack", "is_new_account": False, "registration": "x"},
             "'registration' must be an object or null",
+        ),
+        (
+            {"service": "github", "is_new_account": False, "is_github_app": 1},
+            "'is_github_app' must be true or false",
+        ),
+        (
+            {"service": "slack", "is_new_account": False, "is_github_app": True},
+            "'is_github_app' is for the service github alone",
         ),
     ],
 )

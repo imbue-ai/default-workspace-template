@@ -118,6 +118,13 @@ class LatchkeyAdapter(SignInLatchkeyInterface):
     def auth_browser(self, service_name: str, account: str | None) -> tuple[bool, str]:
         return self.latchkey.auth_browser(service_name, account=account)
 
+    def auth_browser_github_app(self) -> tuple[bool, str]:
+        # The browser latchkey controls is the one the Screen streams. A new account's sign-in has had the
+        # session's browser state removed already, so it is not asked to start empty a second way.
+        return self.latchkey.auth_browser_github_app(
+            is_ephemeral=False, is_system_browser=False
+        )
+
 
 def _run_to_completion(
     argv: Sequence[str], environment: Mapping[str, str], timeout_seconds: float

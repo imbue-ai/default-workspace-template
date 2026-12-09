@@ -13,7 +13,7 @@ from typing import Final
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
-from imbue.mngr_latchkey.core import LATCHKEY_AUTH_OPTION_BROWSER
+from imbue.mngr_latchkey.core import GITHUB_SERVICE_NAME, LATCHKEY_AUTH_OPTION_BROWSER
 from loguru import logger
 from pydantic import Field, JsonValue, ValidationError
 
@@ -47,6 +47,9 @@ class SignInRequest(FrozenModel):
     registration: dict[str, JsonValue] | None = Field(
         description="How the machine's catalog describes the service, for one the machine registered itself"
     )
+    is_github_app: bool = Field(
+        description="Whether GitHub is signed in to by authorizing the GitHub app in place of a token latchkey creates"
+    )
 
 
 class SignInOutcome(FrozenModel):
@@ -64,6 +67,8 @@ class SignInOutcome(FrozenModel):
 @pure
 def parse_sign_in_request(document: Mapping[str, object]) -> SignInRequest:
     """Parse the body that starts a sign-in; a field it does not know is ignored.
+
+    ``is_github_app`` may be left out, by a web client from before the sandbox took it, and is then false.
 
     Raises:
         SignInRequestError: when the object is not that shape, naming the field and never its value.
@@ -90,11 +95,19 @@ def parse_sign_in_request(document: Mapping[str, object]) -> SignInRequest:
     registration = document.get("registration")
     if registration is not None and not isinstance(registration, dict):
         raise SignInRequestError("'registration' must be an object or null")
+    is_github_app = document.get("is_github_app", False)
+    if not isinstance(is_github_app, bool):
+        raise SignInRequestError("'is_github_app' must be true or false")
+    if is_github_app and service != GITHUB_SERVICE_NAME:
+        raise SignInRequestError(
+            f"'is_github_app' is for the service {GITHUB_SERVICE_NAME} alone"
+        )
     return SignInRequest(
         service=service,
         account=account,
         is_new_account=is_new_account,
         registration=registration,
+        is_github_app=is_github_app,
     )
 
 
@@ -202,9 +215,13 @@ def run_sign_in(
         )
     if request.is_new_account:
         browser_state_path.unlink(missing_ok=True)
-    is_stored, detail = latchkey.auth_browser(
-        request.service, account_for_browser_sign_in(services_info, request.account)
-    )
+    if request.is_github_app:
+        is_stored, detail = latchkey.auth_browser_github_app()
+    else:
+        is_stored, detail = latchkey.auth_browser(
+            request.service,
+            account_for_browser_sign_in(services_info, request.account),
+        )
     if not is_stored:
         return _failed(detail or _NO_CREDENTIAL_STORED)
     try:

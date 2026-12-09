@@ -93,6 +93,9 @@ class FakeSignInRecord(FrozenModel):
     browser_calls: list[tuple[str, str | None]] = Field(
         description="(service, account) per browser sign-in"
     )
+    github_app_call_count: int = Field(
+        description="How many sign-ins through the GitHub app were asked for"
+    )
     launcher_seed: str = Field(description="TILION_SEED of the sign-in's environment")
     launcher_timezone: str = Field(description="TILION_TZ of the sign-in's environment")
     launcher_country: str = Field(
@@ -135,6 +138,7 @@ def _build_fake_dependencies(
             initialized_count=latchkey.initialized_count,
             registrations=latchkey.registrations,
             browser_calls=latchkey.browser_calls,
+            github_app_call_count=latchkey.github_app_call_count,
             launcher_seed=environment[TILION_SEED_ENV_VAR],
             launcher_timezone=environment[TILION_TZ_ENV_VAR],
             launcher_country=environment[TILION_COUNTRY_ENV_VAR],

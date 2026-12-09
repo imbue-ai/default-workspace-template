@@ -30,6 +30,11 @@ class SignInLatchkeyInterface(MutableModel, ABC):
     def auth_browser(self, service_name: str, account: str | None) -> tuple[bool, str]:
         """Run the browser sign-in with the desktop's preparation sequence; ``(is_stored, detail)``."""
 
+    @abstractmethod
+    def auth_browser_github_app(self) -> tuple[bool, str]:
+        """Sign in to GitHub by authorizing the GitHub app the desktop authorizes, in the sandbox's browser;
+        ``(is_stored, detail)``."""
+
 
 class FinishedCommand(FrozenModel):
     """What a finished ``latchkey`` invocation left behind."""
