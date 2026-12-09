@@ -1,6 +1,6 @@
 ---
 name: do-something-new
-description: Use immediately when the user asks you to do something net-new -- a task you haven't done before, no existing skill or app applies, and getting it right will require nontrivial research, exploration, or experimentation. Routes the request to the right interactive flow. When doing this, give a very short confirmation message to the user's request, then load this immediately before responding further. Your confirmation message shouldn't mention loading the skill. Skip when an applicable skill or app already exists or for pure dev/code-writing work.
+description: Use immediately when the user asks for something net-new -- a task not done before, where no existing skill or app applies and getting it right will require nontrivial research, exploration, or experimentation. Routes the request to the right interactive flow. Skip when an applicable skill or app already exists or for pure dev/code-writing work.
 metadata:
   author: imbue
 ---
@@ -56,9 +56,11 @@ Pick the flow that fits the ask:
      (an external API, an auth flow).
   5. Put the smallest real, throwaway version in front of the user and loop on
      it, each round visibly applying their feedback, until they **explicitly
-     confirm** the shape. Build nothing production-grade before that. Your
-     own check ends at "it came up", before they see it: once it is in front
-     of them, do not drive it yourself.
+     confirm** the shape. Build nothing production-grade before that. A
+     hand-built page goes up as a window, as
+     `.agents/shared/references/apps/mock-frame.md` ("A hand-built page")
+     gives. Your own check ends at "it came up", before they see it: once it
+     is in front of them, do not drive it yourself.
   6. Only then harden it (tests, review gates), in a background worker through
      the `crystallize-creation` skill, never in this chat.
   7. Each further capability is its own delivery with its own confirmation:

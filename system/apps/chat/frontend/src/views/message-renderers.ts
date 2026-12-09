@@ -25,7 +25,7 @@ import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverToolt
 import { activityDotClass } from "@imbue/workspace-ui/src/components/activityDot";
 import { getExpansionVersion, isBlockExpanded, setBlockExpanded } from "./expansion-state";
 import type { PermissionResolution, RequestResolution, SecretResolution } from "./message-classification";
-import { isSkillExpansionUserMessage } from "./message-classification";
+import { asPermissionResolution, isSkillExpansionUserMessage } from "./message-classification";
 import { PermissionCard, isFiledPermissionRequest, parsePermissionRequest } from "./permission-card";
 import { SecretCard, isFiledSecretRequest, parseSecretRequest } from "./secret-card";
 import { ToolChipGroup, type ChipEntry } from "./ToolChipGroup";
@@ -47,8 +47,7 @@ function resolutionForCall(
   resolutionsByRequestId: ReadonlyMap<string, RequestResolution>,
 ): PermissionResolution | null {
   const details = parsePermissionRequest(toolCall, toolResult);
-  const resolution = details ? resolutionsByRequestId.get(details.requestId) : undefined;
-  return resolution === "granted" || resolution === "denied" || resolution === "error" ? resolution : null;
+  return asPermissionResolution(details ? resolutionsByRequestId.get(details.requestId) : undefined);
 }
 
 /** A secret request's own verdict, by its request id, or null while it awaits an answer. */
@@ -283,12 +282,13 @@ export function renderAssistantMessage(
 }
 
 /** Whether this call renders as a sub-agent card. Gated on the description,
- *  which rides the tool input, so the card stands as soon as the Agent call is
- *  issued -- before its subagent session is linked -- showing a non-clickable
- *  "Running…" until `subagent_metadata.session_id` arrives. A sub-agent is a
- *  whole conversation, not an action, so it never joins the chips. */
+ *  which a harness's parser stamps on its delegating call alone, so the card
+ *  stands as soon as that call is issued -- before its subagent session is
+ *  linked -- showing a non-clickable "Running…" until
+ *  `subagent_metadata.session_id` arrives. A sub-agent is a whole conversation,
+ *  not an action, so it never joins the chips. */
 function isSubagentCardCall(toolCall: ToolCall): boolean {
-  return toolCall.tool_name === "Agent" && Boolean(toolCall.subagent_metadata || toolCall.description);
+  return Boolean(toolCall.subagent_metadata || toolCall.description);
 }
 
 /** Whether a call renders as a card of its own instead of joining the chip row.

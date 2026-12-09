@@ -6,6 +6,54 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+## [minds-v0.11.3] - 2026-12-09
+
+The workspace side of Imbue Studio 0.11.3. An update now converts every app the workspace built to an app record, and replaces an old program file only when asked. Migrating a workspace onto a fresh one keeps its signed-in accounts, copies its deleted chats, leaves the old workspace's run state behind and runs an update's checks over what it moved. Grok Build joins the agents a chat can run on, and every running chat can be restarted from its menu. The chat app and the desktop keep running on a full disk, an idle workspace uses less CPU, pages fit a phone's screen, and the first run's provider page follows the new onboarding design.
+
+### Added
+
+- Added: Apps scaffolded by build-app install to a phone's home screen: the runner serves `/manifest.webmanifest` and 192/512 PNG icons (plain and maskable) rendered from `icon.svg`; the app opens standalone, or fullscreen with `DISPLAY_MODE = "fullscreen"`, with `THEME_COLOR` setting the system bars' colour.
+- Added: grok 2.x agents follow the workspace's tool-call policies: `.grok/hooks/policy.json` runs `system/scripts/agent_grok_policy_guards.py` before each tool call, which runs claude's guards on it, and grok runs the stop nudge on `Stop`.
+- Added: `.agents/shared/references/phone-layout.md` describes what a phone page needs (a `100svh` root, viewport tag, long-press handling, installed-app insets), and the harden pass's phone checks now test for these.
+- Added: Permission cards can offer the account's own cloud connectors (claude.ai connectors, ChatGPT apps) in place of a request: "Use existing Claude connectors" turns them on workspace-wide and restarts the chat. The setting is readable and writable via the chat app's `GET`/`PUT /api/cloud-connections` (new manifest key `cloud_connections_path`) and the shell's owner-only `GET`/`PUT /api/workspace/cloud-connections`; codex follows it via `features.apps`.
+- Added: Every running chat's menu, the main chat's included, has "Restart chat".
+- Added: Grok Build: the image installs the `grok` 2.0.13 CLI (`system/scripts/install_grok.sh`, sha256-checked), `.mngr/settings.toml` registers a `grok` agent type, and the chat app has a `harnesses/grok` transcript reader; grok is not yet offered as a chat harness.
+- Added: Disk ballast: the new `disk_ballast` service keeps 256 MiB reserved on the data disk and deletes it when free space drops below 64 MiB; `disk_headroom.full` adds `is_disk_full_error` and `DISK_FULL_MESSAGE`.
+- Added: Files plays `.opus`, `.flac` and `.mkv` files in the browser's player.
+- Added: `system/test_agents_md_size.py` and `system/test_skill_listing_size.py` fail when `AGENTS.md` or the skill listing outgrow what each harness reads.
+
+### Changed
+
+- Changed: A message sent to a chat whose agent had stopped shows "Waking up <model>…" instead of "Connecting to…" until the agent starts; the chat snapshot gains `active_agent.is_waking_up`.
+- Changed: `AGENTS.md` is rewritten from 52,774 to 21,381 bytes so Antigravity (which truncates past 24,000) reads all of it; step-specific detail moves to shared references (`chat-rooms.md`, `playwright-fortress.md`, `runtime-failures.md`) and skill triggers move into the skills' descriptions, 22 of which are rewritten to the authoring guide's shape.
+- Changed: An update converts every app the workspace built onto an app record (writing `app.toml` for pre-manifest apps) and does not land while one is left; `app-install migrate --replace-program-files` drops what the generated program file would not keep and lists it, and the root suite fails on an unrecorded app.
+- Changed: The chat app works out the running tool call itself (`active_agent.running_tool_call`); a call left without a result when a new turn opens, or a background subagent, no longer makes the chat read as running a tool.
+- Changed: The chat app and shell keep running on a full disk instead of restart-looping: `register_app` retries the registry write in the background (`register_app_now` keeps the old behavior), and refused writes answer 507 with a disk-full message.
+- Changed: The bug-report collector fetches only the chats a report can keep, works to `--budget-seconds` and ships what it gathered, replaces inlined `data:` images with stubs, and withholds only the flagged records of a chat rather than the whole chat.
+- Changed: The first run's provider page follows the new onboarding design, and the Google provider is shown as Gemini.
+- Changed: "See what Studio can do" opens Getting Started as an ordinary window instead of splitting the desktop, and the unplaced pinned chat window is capped at 1400×1000 px.
+- Changed: Refused chat renames, deletes and creates explain why in a dialog instead of a browser alert; a duplicate name is flagged inline in the name field.
+- Changed: The `datalib` skill installs datalib v0.61.0, adds sources with `--ingest-only` (no render or index steps, which failed in the sandbox), and gives the setup, sync and query commands directly.
+- Changed: `migrate-workspace` copies deleted chats, registers brought-over accounts with the chat app (`accounts.adopt_account`), leaves the old workspace's run scratch behind, and finishes with an update's checks over the migrated creations.
+- Changed: `serve_isolated_instance.py down` refuses while a desktop window still shows the instance unless given `--close-windows` (also on `preview_app.py down`); hand-built mocks are shown through `serve_isolated_instance.py up --preview-kind mock`.
+- Changed: When `notify-user` cannot deliver, agents leave the failure out of their reply instead of reporting it.
+- Changed: `connect-external-service` first uses the harness's own connector tools for a service when the agent already has them.
+- Changed: mngr is pinned to a commit that logs `mngr observe`'s per-poll discovery at TRACE, and the stopped Screen no longer polls `supervisorctl` every ten seconds, cutting idle log and CPU.
+- Changed: mngr is pinned to its `minds-v0.11.3` release, the one the 0.11.3 desktop app ships.
+
+### Fixed
+
+- Fixed: On Android phones, full-height pages (the shared `base.css` body, chat, Files, Getting Started, onboarding checklist, Routines, Style Guide, the desktop and Terminal) ended 56 px below the screen's edge; they now use `100svh` in place of `100vh`/`100dvh`.
+- Fixed: Scaffolded apps' pages had no viewport tag; they now set one (`width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content`) so they lay out at phone width and stay above the soft keyboard.
+- Fixed: Claude chats no longer show a days-old tool call as still running when a tool result contained U+2028, U+2029 or U+0085; the chat app now reads each session record whole.
+- Fixed: Two Antigravity chats with queued messages no longer deadlock the chat app when both queues change at once.
+- Fixed: On a cloud machine, `read_disk_space` reads stale quota figures (older than 30 s) as full instead of as roomy.
+- Fixed: A new workspace's first chat no longer shows a desktop-sent permission notice as if the user had typed it.
+
+### Security
+
+- Security: The secret-scan gate runs kingfisher with `--no-dedup`, so a credential found in several files is flagged in each; before, the bug-report collector could ship the unflagged copies.
+
 ## [minds-v0.11.2] - 2026-12-07
 
 The workspace template released with Imbue Studio 0.11.2, the first 0.11 release: 0.11.0 and 0.11.1 were not released, and everything listed under 0.11.0 below ships here. This release names doorway 0.1.1, whose curl router reads the config file latchkey hands curl, so a request an agent marks for Chrome impersonation gets it on a machine that runs the doorway.

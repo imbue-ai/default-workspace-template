@@ -1,1 +1,0 @@
-The terminal page fills the screen's height with `100svh` in place of `100dvh`, which Android Chrome resolves 56 px taller than the screen in an app installed to the home screen, putting the terminal's last rows and the phone key strip below the screen's edge.

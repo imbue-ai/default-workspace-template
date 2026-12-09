@@ -14,7 +14,7 @@ uv run --no-sync app-install install <url> [--branch <ref>] [--hand-over-to-firs
 uv run --no-sync app-install update <name> [--branch <ref>] [--continue]
 uv run --no-sync app-install regenerate [<name>]
 uv run --no-sync app-install uninstall <name>
-uv run --no-sync app-install migrate <package> [--dry-run]
+uv run --no-sync app-install migrate <package> [--dry-run] [--replace-program-files]
 uv run --no-sync app-install link <name> [--refresh] [--create-dev-repo]
 uv run --no-sync app-install reference add <name> <path> [--note <text>]
 uv run --no-sync app-install reference remove <name> <path>
@@ -41,6 +41,7 @@ What else in the workspace uses the app is listed in its record too, under `[[re
 A change to the app then reaches them, since the footprint of the app includes them.
 `app-install reference add <name> <path> [--note <text>]` lists a path and `app-install reference remove <name> <path>` takes one out; each writes the record and commits that one file under the installer's own author (`reference_added`, `reference_removed`, with the record's `references` as they are now).
 A reference is a literal path that exists, outside every app's directory, reached through no symlink, and not under `system/vendor/` or `data/`; one that breaks a rule, and one the record already lists, is `refused` with the reason in `detail`.
+`app-install check` reports a reference a record lists that breaks one of those rules, such as a path that no longer exists.
 
 `app-install list` prints every record with two more facts about the app:
 
@@ -102,13 +103,14 @@ What it could not do outside the tree, such as reaching a supervisord that is no
 
 `app-install migrate <package>` turns an app that has a manifest and a hand-written program file, and keeps its routines elsewhere in the workspace, into a user app.
 
-- Every path the manifest's `[[references]]` names is listed in the record's `references`. A skill among them stays where it is: an app comes to carry a skill only when it is published.
 - A routine whose `app` is this app moves into the app's `routines/`.
+- Every other path the manifest's `[[references]]` names is listed in the record's `references`; one naming a routine that moves into the app is dropped, since the app's directory now holds it. A skill among them stays where it is: an app comes to carry a skill only when it is published.
 - The manifest loses `[[references]]` and `[wiring]`, and its `[scope] exclude` globs become relative to the app's directory.
 - The record keeps the port the app already runs on, and the program file is replaced by the generated one.
 
 A conversion either completes or changes nothing.
 An app whose existing program file is not what its manifest generates (it runs under a secret file the manifest does not declare, say, or with a command of its own) is left exactly as it was, and the result says where the two differ: declare how the app runs in `app.toml` (`[run]`, `[[services]]`, `[[secrets]]`) and convert it again.
+Once what still differs is only what the app should stop doing (`autostart=false`, a `startretries` of its own, the old `forward_port.py --name/--icon-file` registration of an app from before manifests), `--replace-program-files` converts it with the program file replaced, and lists each line of the old file the generated one drops under `notes`. It never drops an `environment=` line or a `[program:]` section: what those run goes in the manifest first.
 `--dry-run` prints what would happen.
 
 ## Installing an app from a repository
@@ -164,7 +166,7 @@ An app this workspace built has nothing to update from.
 
 `app-install verify <name>` runs the app's own checks (its environment syncs from its lock and its tests pass) and, when they pass, writes the template version they passed on to the record's `verified_template` and commits that one file (`verified`).
 The version is the nearest `minds-v` release tag in the checkout's history, or the one `--template` gives: the update pass names the version it is bringing in, which its worktree's history holds no tag for yet.
-Checks that fail write nothing (`tests_failed`).
+Checks that fail write nothing (`tests_failed`), and `detail` carries what the failing command printed on both of its streams, cut to its end when long, where a test run's summary is.
 An adopter's agent compares an app's `verified_template` with its own workspace's version when the app misbehaves there.
 
 ## Linking an app

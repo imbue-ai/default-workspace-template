@@ -183,6 +183,9 @@ CHAT_ENGAGEMENT: Final[ChatEngagement] = ChatEngagement(
 # more expendable (browsers, agent subprocesses, agents, user services) is gone.
 USER_SERVICE: Final[int] = 200
 SERVICE_BANDS: Final[dict[str, int]] = {
+    # The disk ballast: a loop that deletes a reserved file when the disk fills. It holds almost
+    # no memory and is what gives the chats room on a full disk, so it is the last service shed.
+    "disk_ballast": 5,
     "terminal": 10,
     # ttyd, on its own origin, framed by the terminal app's wrapper page: a shed pty drops
     # every terminal pane's connection (the tmux sessions survive), so it sits right beside

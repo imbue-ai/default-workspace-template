@@ -15,7 +15,9 @@ the agent manager.
 from __future__ import annotations
 
 import base64
+import errno
 import fcntl
+import io
 import json
 import os
 import queue
@@ -777,10 +779,11 @@ def drain_pushes(client_queue: queue.Queue[str | None]) -> list[dict[str, Any]]:
     return messages
 
 
-def drain_is_connecting_pushes(client_queue: queue.Queue[str | None], chat_id: str) -> list[bool]:
-    """Every ``is_connecting`` value the ``chats_updated`` pushes queued so far carried for ``chat_id``, in order."""
+def drain_connecting_pushes(client_queue: queue.Queue[str | None], chat_id: str) -> list[tuple[bool, bool]]:
+    """Every ``(is_connecting, is_waking_up)`` pair the ``chats_updated`` pushes queued so far carried for
+    ``chat_id``, in order."""
     return [
-        chat["active_agent"]["is_connecting"]
+        (chat["active_agent"]["is_connecting"], chat["active_agent"]["is_waking_up"])
         for message in drain_pushes(client_queue)
         if message["type"] == "chats_updated"
         for chat in message["chats"]
@@ -788,11 +791,23 @@ def drain_is_connecting_pushes(client_queue: queue.Queue[str | None], chat_id: s
     ]
 
 
+def drain_is_connecting_pushes(client_queue: queue.Queue[str | None], chat_id: str) -> list[bool]:
+    """Every ``is_connecting`` value the ``chats_updated`` pushes queued so far carried for ``chat_id``, in order."""
+    return [is_connecting for is_connecting, _is_waking_up in drain_connecting_pushes(client_queue, chat_id)]
+
+
 def is_chat_connecting(manager: AgentManager, chat_id: str) -> bool:
     """The ``is_connecting`` the chat's current snapshot reports; the chat must have one."""
     snapshot = manager.get_chat_snapshot(chat_id)
     assert snapshot is not None
     return snapshot.active_agent.is_connecting
+
+
+def is_chat_waking_up(manager: AgentManager, chat_id: str) -> bool:
+    """The ``is_waking_up`` the chat's current snapshot reports; the chat must have one."""
+    snapshot = manager.get_chat_snapshot(chat_id)
+    assert snapshot is not None
+    return snapshot.active_agent.is_waking_up
 
 
 def is_chat_resending_after_sign_in(manager: AgentManager, chat_id: str) -> bool:
@@ -1799,10 +1814,12 @@ def make_chat_snapshot(chat_id: str, last_messaged_at: float | None = None, name
             state="RUNNING",
             activity_state=ActivityState.IDLE,
             compaction_cause=None,
+            running_tool_call=None,
             model_choice=None,
             queued_messages=(),
             shoulder_tap_available=False,
             is_connecting=False,
+            is_waking_up=False,
             is_resending_after_sign_in=False,
             is_busy=False,
             background_tasks=(),
@@ -1981,6 +1998,7 @@ def running_workspace(
                 pin=("/", "avatar", "independent", "floating") if is_chat_pinned else None,
                 message_handlers=chat_message_handlers,
                 suggestion_settings_path="/api/settings/suggestions",
+                cloud_connections_path="/api/cloud-connections",
                 launch_presets={
                     "main": {"target": "main_chat"},
                     "new": {"target": "new_chat"},
@@ -2104,3 +2122,10 @@ def running_workspace(
                 chat_server.shutdown()
                 chat_thread.join(timeout=5.0)
                 chat_state.shutdown()
+
+
+class DiskFullStream(io.BytesIO):
+    """A stream whose every read fails as a write to a full disk does, for an upload's copy into storage."""
+
+    def read(self, size: int | None = -1) -> bytes:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
