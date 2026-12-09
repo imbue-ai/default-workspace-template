@@ -6,14 +6,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { TemplateCatalogState } from "../models/TemplateCatalog";
 import { catalogAppRecord, catalogTemplateRecord } from "../testing/records";
 import { GettingStartedPage } from "./GettingStartedPage";
-import { START_OPTIONS, START_PAGE_SIZE } from "./startSomething";
-
-// jsdom has no scrollIntoView; the scroll test stands one in and puts this back.
-const originalScrollIntoView = Element.prototype.scrollIntoView;
 
 afterEach(() => {
   unmountViews();
-  Element.prototype.scrollIntoView = originalScrollIntoView;
 });
 
 const LOADED: TemplateCatalogState = {
@@ -21,23 +16,22 @@ const LOADED: TemplateCatalogState = {
   isStale: false,
   catalog: {
     generated_at: "",
-    templates: [
-      catalogTemplateRecord("inbox", { title: "Inbox Digest", description: "Triage your mail.", author: "kanjun" }),
-      catalogTemplateRecord("orchard", { title: "Orchard", description: "A work tracker template.", author: "mango" }),
-    ],
+    templates: ["inbox", "orchard", "zenbox", "calm-waves", "topic-graph"].map((slug) =>
+      catalogTemplateRecord(slug, slug === "inbox" ? { description: "Triage your mail.", author: "kanjun" } : {}),
+    ),
     apps: [],
-    shelves: [{ key: "popular", title: "Most popular", slugs: ["inbox"] }],
+    shelves: [{ key: "popular", title: "Most popular", slugs: ["zenbox", "inbox", "calm-waves", "orchard"] }],
   },
 };
 
-// The same catalog once it lists a published app, named on the shelf beside the template.
+// The same catalog once it lists a published app, named on the shelf beside the templates.
 const LOADED_WITH_APPS: TemplateCatalogState = {
   kind: "loaded",
   isStale: false,
   catalog: {
     ...LOADED.catalog,
     apps: [catalogAppRecord("weather-desk", { title: "Weather Desk", description: "Forecasts.", author: "sky" })],
-    shelves: [{ key: "popular", title: "Most popular", slugs: ["app:weather-desk", "inbox", "app:not-listed"] }],
+    shelves: [{ key: "popular", title: "Most popular", slugs: ["app:weather-desk", "inbox"] }],
   },
 };
 
@@ -47,90 +41,72 @@ function render(catalog: TemplateCatalogState = LOADED): { root: HTMLElement; st
   return { root, started };
 }
 
-function typeQuery(root: HTMLElement, query: string): void {
-  const input = root.querySelector<HTMLInputElement>("[data-getting-started-search]")!;
-  input.value = query;
+function type(root: HTMLElement, text: string): HTMLTextAreaElement {
+  const input = root.querySelector<HTMLTextAreaElement>("[data-getting-started-composer]")!;
+  input.value = text;
   input.dispatchEvent(new InputEvent("input", { bubbles: true }));
   m.redraw.sync();
+  return input;
+}
+
+function cardsIn(root: HTMLElement, section: string): string[] {
+  return Array.from(root.querySelectorAll(`[data-showcase="${section}"] .getting-started-card`)).map(
+    (card) => card.getAttribute("data-template") ?? card.getAttribute("data-app") ?? "",
+  );
 }
 
 describe("the Getting Started page", () => {
-  it("shows the first page of tiles, See more reveals the rest, and a tile starts a chat with its prompt", () => {
+  it("asks what you will make, and the composer starts a chat with what was typed", () => {
     const { root, started } = render();
-    expect(root.querySelectorAll("[data-start]")).toHaveLength(START_PAGE_SIZE);
-    root.querySelector<HTMLElement>(".getting-started-more")!.click();
-    m.redraw.sync();
-    expect(root.querySelectorAll("[data-start]")).toHaveLength(START_OPTIONS.length);
-    expect(root.querySelector(".getting-started-more")).toBeNull();
+    expect(root.querySelector("h1")!.textContent).toBe("What will you make?");
+    const send = root.querySelector<HTMLButtonElement>("[data-getting-started-send]")!;
+    expect(send.disabled).toBe(true);
 
-    root.querySelector<HTMLElement>('[data-start="build-app"]')!.click();
-    expect(started).toEqual([START_OPTIONS.find((option) => option.key === "build-app")!.prompt]);
+    type(root, "   ");
+    expect(send.disabled).toBe(true);
+
+    type(root, "  A tracker for my plants  ");
+    expect(send.disabled).toBe(false);
+    send.click();
+    m.redraw.sync();
+    expect(started).toEqual(["A tracker for my plants"]);
+    expect(root.querySelector<HTMLTextAreaElement>("[data-getting-started-composer]")!.value).toBe("");
   });
 
-  it("shows the shelves, and a card opens the detail page whose back control returns", () => {
+  it("sends on Enter and keeps typing on Shift+Enter", () => {
     const { root, started } = render();
-    expect(root.querySelector('[data-shelf="popular"]')).not.toBeNull();
-    expect(root.querySelector('[data-shelf="all"]')).not.toBeNull();
-    root.querySelector<HTMLElement>('[data-shelf="popular"] [data-template="inbox"]')!.click();
+    const input = type(root, "First line");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true }));
+    expect(started).toEqual([]);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(started).toEqual(["First line"]);
+  });
+
+  it("features the first shelf's first three and lists everything else under More to explore", () => {
+    const { root } = render();
+    expect(cardsIn(root, "featured")).toEqual(["zenbox", "inbox", "calm-waves"]);
+    expect(cardsIn(root, "more")).toEqual(["orchard", "topic-graph"]);
+    const inbox = root.querySelector<HTMLElement>('[data-showcase="featured"] [data-template="inbox"]')!;
+    expect(inbox.textContent).toContain("Inbox");
+    expect(inbox.textContent).toContain("by kanjun");
+    expect(inbox.textContent).toContain("Triage your mail.");
+  });
+
+  it("a card opens the detail page, whose adopt action starts a chat and whose back control returns", () => {
+    const { root, started } = render();
+    root.querySelector<HTMLElement>('[data-showcase="featured"] [data-template="inbox"]')!.click();
     m.redraw.sync();
     expect(root.querySelector('.new-tab-template-detail[data-template="inbox"]')).not.toBeNull();
-    expect(root.querySelector("[data-getting-started-search]")).toBeNull();
+    expect(root.querySelector("[data-getting-started-composer]")).toBeNull();
     root.querySelector<HTMLElement>(".new-tab-template-adopt")!.click();
     expect(started).toEqual(["/use-template https://github.com/someone/inbox"]);
     root.querySelector<HTMLElement>(".new-tab-template-back")!.click();
     m.redraw.sync();
     expect(root.querySelector(".new-tab-template-detail")).toBeNull();
-    expect(root.querySelector("[data-getting-started-search]")).not.toBeNull();
+    expect(root.querySelector("[data-getting-started-composer]")).not.toBeNull();
   });
 
-  it("searching narrows the tiles and the templates, says when nothing matches, and Escape clears", () => {
-    const { root } = render();
-    typeQuery(root, "routine");
-    expect(Array.from(root.querySelectorAll("[data-start]")).map((tile) => tile.getAttribute("data-start"))).toEqual([
-      "routine",
-    ]);
-    expect(root.querySelector("[data-template]")).toBeNull();
-    typeQuery(root, "kanjun");
-    expect(root.querySelectorAll("[data-start]")).toHaveLength(0);
-    expect(root.querySelector('[data-template="inbox"]')).not.toBeNull();
-    expect(root.querySelector('[data-template="orchard"]')).toBeNull();
-    typeQuery(root, "zzzz");
-    expect(root.querySelector(".getting-started-no-matches")).not.toBeNull();
-    const input = root.querySelector<HTMLInputElement>("[data-getting-started-search]")!;
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    m.redraw.sync();
-    expect(root.querySelector(".getting-started-no-matches")).toBeNull();
-    expect(root.querySelectorAll("[data-start]")).toHaveLength(START_PAGE_SIZE);
-  });
-
-  it("the template tile scrolls to the templates on hand, resting or searched, and owes nothing when there are none", () => {
-    const scrolled: string[] = [];
-    Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this.getAttribute("data-section") ?? "");
-    };
-    const { root } = render();
-    root.querySelector<HTMLElement>('[data-start="template"]')!.click();
-    m.redraw.sync();
-    expect(scrolled).toEqual(["templates"]);
-
-    // These results hold the tile and no template: the pick has nowhere to scroll, now or later.
-    typeQuery(root, "start from a");
-    expect(root.querySelector('[data-section="templates"]')).toBeNull();
-    root.querySelector<HTMLElement>('[data-start="template"]')!.click();
-    m.redraw.sync();
-    typeQuery(root, "");
-    expect(root.querySelector('[data-section="templates"]')).not.toBeNull();
-    expect(scrolled).toEqual(["templates"]);
-
-    // These results hold both: the tile scrolls the results' own templates section.
-    typeQuery(root, "template");
-    expect(root.querySelector('[data-section="templates"] [data-template="orchard"]')).not.toBeNull();
-    root.querySelector<HTMLElement>('[data-start="template"]')!.click();
-    m.redraw.sync();
-    expect(scrolled).toEqual(["templates", "templates"]);
-  });
-
-  it("says when the templates are loading or failed, and omits the section (and stands the template tile down) with no catalog", () => {
+  it("says when the templates are loading or failed, and omits the showcase with no catalog", () => {
     const loading = render({ kind: "loading" });
     expect(loading.root.querySelector(".getting-started-templates-status")!.textContent).toContain("Loading");
     unmountViews();
@@ -139,52 +115,19 @@ describe("the Getting Started page", () => {
     unmountViews();
     const disabled = render({ kind: "disabled" });
     expect(disabled.root.querySelector('[data-section="templates"]')).toBeNull();
-    expect(disabled.root.querySelector('[data-start="template"]')!.getAttribute("aria-disabled")).toBe("true");
+    expect(disabled.root.querySelector(".getting-started-templates-status")).toBeNull();
+    expect(disabled.root.querySelector("[data-getting-started-composer]")).not.toBeNull();
   });
 
-  it("shows a published app on its shelf and in All apps, and its detail page starts the install chat", () => {
+  it("shows a published app as a card, and its detail page starts the install chat", () => {
     const { root, started } = render(LOADED_WITH_APPS);
-    expect(root.querySelector('[data-section="templates"] h2')!.textContent).toBe("Start from a template or an app");
-    const popular = root.querySelector<HTMLElement>('[data-shelf="popular"]')!;
-    expect(
-      Array.from(popular.querySelectorAll(".new-tab-template-card")).map(
-        (card) => card.getAttribute("data-app") ?? card.getAttribute("data-template"),
-      ),
-    ).toEqual(["weather-desk", "inbox"]);
-    expect(root.querySelector('[data-shelf="all-apps"] [data-app="weather-desk"]')).not.toBeNull();
-    expect(root.querySelector('[data-shelf="all"] [data-app]')).toBeNull();
+    expect(cardsIn(root, "featured")).toEqual(["weather-desk", "inbox"]);
+    expect(cardsIn(root, "more")).not.toContain("weather-desk");
 
-    popular.querySelector<HTMLElement>('[data-app="weather-desk"]')!.click();
+    root.querySelector<HTMLElement>('[data-app="weather-desk"]')!.click();
     m.redraw.sync();
     expect(root.querySelector('.new-tab-template-detail[data-app="weather-desk"]')).not.toBeNull();
     root.querySelector<HTMLElement>(".new-tab-app-install")!.click();
-    root.querySelector<HTMLElement>(".new-tab-app-create-workspace")!.click();
-    expect(started).toEqual([
-      "/install-app https://github.com/someone/weather-desk",
-      "Please create a new Imbue Studio workspace for me with the app at https://github.com/someone/weather-desk " +
-        "installed in it (the imbue-studio skill can create one). Walk me through anything it needs from me, like " +
-        "permissions or accounts, and tell me when it is ready.",
-    ]);
-    root.querySelector<HTMLElement>(".new-tab-template-back")!.click();
-    m.redraw.sync();
-    expect(root.querySelector(".new-tab-template-detail")).toBeNull();
-  });
-
-  it("a catalog with no apps shows no apps row and keeps the templates heading", () => {
-    const { root } = render();
-    expect(root.querySelector('[data-section="templates"] h2')!.textContent).toBe("Start from a template");
-    expect(root.querySelector('[data-shelf="all-apps"]')).toBeNull();
-    expect(root.querySelector("[data-app]")).toBeNull();
-  });
-
-  it("searching finds a published app beside the templates", () => {
-    const { root } = render(LOADED_WITH_APPS);
-    typeQuery(root, "forecasts");
-    expect(root.querySelector('[data-section="templates"] h2')!.textContent).toBe("Templates and apps");
-    expect(root.querySelector('[data-section="templates"] [data-app="weather-desk"]')).not.toBeNull();
-    expect(root.querySelector("[data-template]")).toBeNull();
-    typeQuery(root, "kanjun");
-    expect(root.querySelector('[data-section="templates"] h2')!.textContent).toBe("Templates");
-    expect(root.querySelector("[data-app]")).toBeNull();
+    expect(started).toEqual(["/install-app https://github.com/someone/weather-desk"]);
   });
 });

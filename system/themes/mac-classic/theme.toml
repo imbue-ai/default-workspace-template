@@ -6,7 +6,7 @@ base = "standard"
 
 [styles]
 files = ["vendor/system.css", "tokens.css", "parts.css"]
-apps = ["chat", "getting-started"]
+apps = ["chat"]
 
 [chrome]
 title_align = "center"
