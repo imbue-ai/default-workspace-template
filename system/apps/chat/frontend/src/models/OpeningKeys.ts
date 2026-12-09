@@ -37,18 +37,18 @@ const MODIFIER_KEYS: ReadonlySet<string> = new Set([
   "SymbolLock",
 ]);
 
-const reachedIndexes = new Map<string, number>();
+const reachedIndexByChat = new Map<string, number>();
 
 /** The place of the suggestion the keys have reached among the chat's ``count``, or null for none. */
 export function openingReachedIndex(chatId: string, count: number): number | null {
-  const reached = reachedIndexes.get(chatId);
+  const reached = reachedIndexByChat.get(chatId);
   return reached !== undefined && reached < count ? reached : null;
 }
 
 /** Let go of the suggestion the keys reached: the opening goes, a pill is clicked, or the composer loses focus or
  *  its draft changes. */
 export function releaseOpeningKeys(chatId: string): void {
-  reachedIndexes.delete(chatId);
+  reachedIndexByChat.delete(chatId);
 }
 
 /**
@@ -92,11 +92,11 @@ export function pressOpeningKey(
   count: number,
 ): { picked: number | null; isConsumed: boolean } {
   const step = openingKeyStep(press, openingReachedIndex(chatId, count), count);
-  if (step.reached === null) reachedIndexes.delete(chatId);
-  else reachedIndexes.set(chatId, step.reached);
+  if (step.reached === null) reachedIndexByChat.delete(chatId);
+  else reachedIndexByChat.set(chatId, step.reached);
   return { picked: step.picked, isConsumed: step.isConsumed };
 }
 
 export function resetOpeningKeysForTests(): void {
-  reachedIndexes.clear();
+  reachedIndexByChat.clear();
 }
