@@ -424,14 +424,7 @@ owner made come over: the update settings and the version they skipped, the
 timezone, the routines' on/off switches and history, and what they allowed the
 caretaker. The lead sorted the old workspace's entries (`state-entries.json`)
 and settled each unsorted one with the user (`decisions.md`): the copy leaves
-those behind too, so after it, copy over by hand each one the user chose to
-bring. Then drop what the old machine recorded of its routines' runs (a run in
-flight there names a process here) from the state that came over:
-
-```bash
-uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py \
-    scrub-carried-state
-```
+those behind too.
 
 Also left
 behind is what the old workspace's agents kept of their own runs: the scratch
@@ -455,6 +448,16 @@ rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
 
 (`<data_root>` is `<repo_root>/data` on a current source and `<repo_root>/runtime`
 on a pre-declutter one.)
+
+Once the copy is done, copy over by hand each unsorted `data/.state/` entry the
+user chose to bring (`decisions.md`). Then drop what the old machine recorded of
+its routines' runs (a run in flight there names a process here) from the state
+that came over:
+
+```bash
+uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py \
+    scrub-carried-state
+```
 
 A regular ticket still in progress may be a lease one of the old workspace's
 flows held (`updating workspace`, an `editing service ...`, a harden pass's
