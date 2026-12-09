@@ -49,7 +49,7 @@ Before building a control, reach for the one in `system/libs/workspace_ui/src/co
 - `Button`: variants `primary`, `secondary`, `ghost`, `destructive`,
   `ghost-destructive`, `inverse`, `ghost-inverse`, and `quiet` (words that act in a line of text: caption, no box
   or fill); options `sm`, `xs` (icon only), `touch` (44px; `"auto"` for 44px only inside a touch
-  layout), `icon`, `round`, `selected`, `pressed`, `readonly`, `block`, and `hoverTone: "danger"` for a ghost bin.
+  layout), `icon`, `iconStart` (a label led by an icon: a tighter left side), `round`, `selected`, `pressed`, `readonly`, `block`, and `hoverTone: "danger"` for a ghost bin.
 - `inputClass({ mono, multiline, withAction, inline })` for fields (`inline` is a name edited in its row, with
   `compact` for caption text and `fit` for a width of its own); `fieldShellClass({ invalid, touch, multiline, open })`
   with `BARE_INPUT_CLASS` for a field that holds a glyph or a button beside its input (`multiline` grows with its

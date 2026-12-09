@@ -153,7 +153,14 @@ export function TemplateDetail(): m.Component<TemplateDetailAttrs> {
       return m("section", { class: "new-tab-template-detail", ...listingMarker(listing) }, [
         m(
           Button,
-          { variant: "ghost", sm: true, extra: "new-tab-template-back", "aria-label": "Back", onclick: onBack },
+          {
+            variant: "ghost",
+            sm: true,
+            iconStart: true,
+            extra: "new-tab-template-back",
+            "aria-label": "Back",
+            onclick: onBack,
+          },
           [m.trust(icon("chevron-left", { size: BACK_GLYPH_SIZE })), m("span", "Back")],
         ),
         m("div", { class: "mt-4 flex items-start gap-6 max-md:flex-col" }, [

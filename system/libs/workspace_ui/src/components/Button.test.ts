@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import m from "mithril";
-import { Button } from "./Button";
+import { Button, buttonClass } from "./Button";
 
 /** Render a Button synchronously and return the real <button> element. */
 function renderButton(attrs: Record<string, unknown>, label = "Press"): HTMLButtonElement {
@@ -63,6 +63,15 @@ describe("Button lifecycle passthrough", () => {
     element.dispatchEvent(new MouseEvent("click"));
     expect(onclick).toHaveBeenCalledTimes(1);
     expect(element.getAttribute("data-kind")).toBe("probe");
+  });
+});
+
+describe("Button iconStart option", () => {
+  it("tightens the left side by size, and leaves an icon-only button alone", () => {
+    expect(buttonClass("secondary", { iconStart: true }).split(" ")).toContain("pl-2.5");
+    expect(buttonClass("secondary", { iconStart: true, sm: true }).split(" ")).toContain("pl-2");
+    expect(buttonClass("secondary", { iconStart: true, icon: true })).not.toMatch(/\bpl-/);
+    expect(buttonClass("secondary")).not.toMatch(/\bpl-/);
   });
 });
 

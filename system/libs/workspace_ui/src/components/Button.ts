@@ -30,6 +30,9 @@ export interface ButtonOptions {
   /** A ghost whose glyph turns danger under the pointer: a row's bin. Ghost only. */
   hoverTone?: "danger";
   icon?: boolean;
+  /** The label follows an icon: the left side tightens (10px, 8 when small) so the icon sits as far from the edge
+   *  as the words do from theirs. */
+  iconStart?: boolean;
   round?: boolean;
   /** Toggled on: the selected fill (the primary's lightest tint). An icon ghost with `selected` is the on/off
    *  toggle recipe. */
@@ -103,6 +106,7 @@ export function buttonClass(variant: ButtonVariant = "secondary", options: Butto
     xs = false,
     touch = false,
     icon = false,
+    iconStart = false,
     round = false,
     selected = false,
     pressed = false,
@@ -136,6 +140,7 @@ export function buttonClass(variant: ButtonVariant = "secondary", options: Butto
         ? "h-control-sm px-3"
         : "h-control-md px-3.5";
   const sized = [size];
+  if (iconStart && !icon) sized.push(sm && !isTouch ? "pl-2" : "pl-2.5");
   // The corner steps down with the height: 44 and 36 lg, 28 md, 20 sm.
   sized.push(round ? "rounded-full" : isTouch ? "rounded-lg" : xs ? "rounded-sm" : sm ? "rounded-md" : "rounded-lg");
   if (touch === "auto") {
@@ -171,6 +176,7 @@ const OWN_KEYS = [
   "xs",
   "touch",
   "icon",
+  "iconStart",
   "round",
   "selected",
   "pressed",
@@ -189,6 +195,7 @@ export function Button(): m.Component<ButtonAttrs> {
         xs,
         touch,
         icon,
+        iconStart,
         round,
         selected,
         pressed,
@@ -209,6 +216,7 @@ export function Button(): m.Component<ButtonAttrs> {
             xs,
             touch,
             icon,
+            iconStart,
             round,
             selected,
             pressed,

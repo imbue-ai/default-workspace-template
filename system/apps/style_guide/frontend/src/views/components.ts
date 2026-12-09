@@ -213,7 +213,7 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
     toc: "Buttons",
     title: "Buttons",
     desc: [
-      code("m(Button, { variant, sm, xs, touch, icon, round, selected, pressed, readonly, block })"),
+      code("m(Button, { variant, sm, xs, touch, icon, iconStart, round, selected, pressed, readonly, block })"),
       " renders a real button: 34 tall (small 28, the smallest icon-only 20, 44 with touch), control text, radius lg. A dialog's " +
         "confirming action is primary, a lone dismiss stays secondary, a destructive confirm is destructive. Hover and press any of them: each moves along its own color.",
     ],
@@ -287,9 +287,9 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
         ]),
       ),
       demoRow("With a glyph", [
-        m(Button, { variant: "primary" }, [m.trust(icon("plus", { size: 16 })), "New chat"]),
-        m(Button, {}, [m.trust(icon("download", { size: 16 })), "Download"]),
-        m(Button, { variant: "ghost" }, [m.trust(icon("external-link", { size: 16 })), "Open"]),
+        m(Button, { variant: "primary", iconStart: true }, [m.trust(icon("plus", { size: 16 })), "New chat"]),
+        m(Button, { iconStart: true }, [m.trust(icon("download", { size: 16 })), "Download"]),
+        m(Button, { variant: "ghost", iconStart: true }, [m.trust(icon("external-link", { size: 16 })), "Open"]),
       ]),
       demoRow("States", [
         m(
@@ -1006,8 +1006,14 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
     body: () =>
       m("div", { id: "page-pattern-frame", class: "overflow-hidden rounded-xl border border-border bg-surface" }, [
         m("div", { id: "pattern-toolbar", class: `${TOOLBAR_CLASS} border-b border-border-subtle` }, [
-          m(Button, { variant: "ghost", sm: true }, [m.trust(icon("plus", { size: 16 })), "New routine"]),
-          m(Button, { variant: "ghost", sm: true }, [m.trust(icon("refresh", { size: 16 })), "Refresh"]),
+          m(Button, { variant: "ghost", sm: true, iconStart: true }, [
+            m.trust(icon("plus", { size: 16 })),
+            "New routine",
+          ]),
+          m(Button, { variant: "ghost", sm: true, iconStart: true }, [
+            m.trust(icon("refresh", { size: 16 })),
+            "Refresh",
+          ]),
         ]),
         m("div", { class: `${PAGE_COLUMN_CLASS} gap-6` }, [
           m("nav", { id: "pattern-crumbs", class: "flex items-center gap-1.5 type-body text-content-subtlest" }, [
