@@ -61,6 +61,12 @@ def _listed_options() -> tuple[ModelOption, ...]:
     return build_listed_model_options(read_models_cache_fixture())
 
 
+def _listed_grok_options() -> tuple[ModelOption, ...]:
+    """The two Grok models among the fixture's seven."""
+    options_by_id = {option.id: option for option in _listed_options()}
+    return (options_by_id["grok-4.7"], options_by_id["grok-4.6"])
+
+
 def test_the_catalog_is_the_built_in_model_set_of_the_pinned_grok_behind_a_per_agent_picker() -> None:
     assert get_catalog(HarnessType.GROK) == GROK_CATALOG
     assert GROK_CATALOG.picker_mode == PickerMode.DYNAMIC
@@ -136,13 +142,6 @@ def test_the_cached_list_gives_each_model_its_label_the_efforts_effort_takes_and
     assert all(option.supports_fast is False for option in _listed_options())
 
 
-def test_a_listed_model_whose_id_is_its_name_shows_live_but_is_not_offered() -> None:
-    (option,) = [option for option in _listed_options() if option.id == "gpt-5.5"]
-
-    assert option.in_picker is False
-    assert match_option(ModelIdentity(model_id="gpt-5.5", effort="xhigh", fast=False), _listed_options()) == option
-
-
 @pytest.mark.parametrize(
     "models_cache",
     [
@@ -169,7 +168,9 @@ def test_an_entry_not_in_the_cursor_list_shape_is_skipped() -> None:
     ]
 
 
-def test_an_agent_is_offered_the_list_its_grok_cached_and_the_catalog_until_there_is_one(tmp_path: Path) -> None:
+def test_an_agent_is_offered_the_grok_models_its_grok_cached_and_the_catalog_until_there_are_some(
+    tmp_path: Path,
+) -> None:
     agent = _agent(tmp_path)
     resolver = GrokModelResolver.build(build_agent_info(agent.state_dir))
     session = agent.session()
@@ -179,8 +180,8 @@ def test_an_agent_is_offered_the_list_its_grok_cached_and_the_catalog_until_ther
     write_models_cache(agent.state_dir / GROK_HOME_RELATIVE_PATH, read_models_cache_fixture())
     record_model_state(agent.state_dir, "grok-4.7", "low")
 
-    assert resolver.list_offered_options() == _listed_options()
-    assert session.switch_options() == _listed_options()
+    assert resolver.list_offered_options() == _listed_grok_options()
+    assert session.switch_options() == _listed_grok_options()
     matched = resolve_model_choice(
         ModelIdentity(model_id="grok-4.7", effort="low", fast=False), session.switch_options()
     )
@@ -201,19 +202,21 @@ def _failing_probe(account_dir: Path) -> None:
     raise GrokAccountProbeError("grok models could not run: grok not found")
 
 
-def test_an_account_is_offered_the_list_grok_models_leaves_in_its_folder(tmp_path: Path) -> None:
+def test_an_account_is_offered_the_grok_models_of_the_list_grok_models_leaves_in_its_folder(tmp_path: Path) -> None:
     seen: list[Path] = []
 
     options = GrokModelResolver.list_account_options(tmp_path, probe=_probe_leaving(read_models_cache_fixture(), seen))
 
     assert seen == [tmp_path]
-    assert options == _listed_options()
+    assert options == _listed_grok_options()
 
 
-def test_an_account_whose_grok_models_fails_is_offered_the_list_it_last_left(tmp_path: Path) -> None:
+def test_an_account_whose_grok_models_fails_is_offered_the_grok_models_of_the_list_it_last_left(
+    tmp_path: Path,
+) -> None:
     write_models_cache(tmp_path, read_models_cache_fixture())
 
-    assert GrokModelResolver.list_account_options(tmp_path, probe=_failing_probe) == _listed_options()
+    assert GrokModelResolver.list_account_options(tmp_path, probe=_failing_probe) == _listed_grok_options()
 
 
 @pytest.mark.parametrize(
@@ -247,6 +250,20 @@ def test_a_live_model_the_agents_list_does_not_hold_is_shown_with_its_one_effort
         ).matched
         == derived
     )
+
+
+def test_a_live_model_the_list_holds_that_is_not_a_grok_model_is_shown_with_its_one_effort_and_not_offered(
+    tmp_path: Path,
+) -> None:
+    agent = _agent(tmp_path)
+    write_models_cache(agent.state_dir / GROK_HOME_RELATIVE_PATH, read_models_cache_fixture())
+    record_model_state(agent.state_dir, "claude-opus-5", "max")
+
+    *offered, derived = agent.session().switch_options()
+
+    assert tuple(offered) == _listed_grok_options()
+    assert (derived.id, derived.label, derived.in_picker) == ("claude-opus-5", "claude-opus-5", False)
+    assert [choice.level for choice in derived.efforts] == ["max"]
 
 
 def test_a_switch_is_typed_by_the_outbox_one_command_per_changed_axis_model_first(tmp_path: Path) -> None:

@@ -146,7 +146,7 @@ class GrokHarnessSession(FileHarnessSession):
         return block
 
     def switch_options(self) -> tuple[ModelOption, ...]:
-        """The models the agent's grok lists, plus a derived option when the live model is not among them."""
+        """The Grok models the agent's grok lists, plus a derived option when the live model is not among them."""
         options = agent_model_options(self._deps.state_dir)
         identity = read_model_identity(self._deps.model_state_path)
         if identity is None or match_option(identity, options) is not None:

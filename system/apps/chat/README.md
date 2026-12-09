@@ -487,20 +487,22 @@ created with a pick (`POST /api/chats/create` takes `model` too) is set up the
 same way. `GET /api/accounts/<account-id>/model-options` is where the dialog
 gets the target account's models, for a handoff's successor and a rebound agent
 alike: the catalog for a static harness, for codex the options an agent of
-the account was last offered, and for Grok Build the list `grok models` leaves
-in the account folder. An antigravity pick is typed into the agent as
+the account was last offered, and for Grok Build the Grok models of the list
+`grok models` leaves in the account folder. An antigravity pick is typed into the agent as
 `/model <slug>` by the same worker that delivers its held messages, once no turn
 is open, so a pick made mid-turn takes effect when that turn ends. A Grok Build
 pick works the same way as `/model <id>` and `/effort <level>`, each typed alone
 and ahead of the held messages; one the agent's `model_state.json` already
-records is not typed. A grok chat's picker offers the models grok lists for the
-agent's account, with the efforts `/effort` takes for each, from the model cache
-in the agent's grok home (`agent-host/models_cache.json`); until that cache
-exists it offers the built-in model list of the grok binary the workspace pins
-(`harnesses/grok/binary_default_models_v<version>.json`). A listed model whose
-id is also its name (GPT-5.5) is not offered, since grok's composer opens its
-own model picker for `/model <id>` there; a live model outside the list shows in
-the bar with its one effort but is not offered.
+records is not typed. A grok chat's picker offers the Grok models grok lists for
+the agent's account (the ids starting `grok-`), with the efforts `/effort` takes
+for each, from the model cache in the agent's grok home
+(`agent-host/models_cache.json`); until that cache lists one it offers the
+built-in model list of the grok binary the workspace pins
+(`harnesses/grok/binary_default_models_v<version>.json`). The other models a
+Cursor sign-in lists (Auto, Composer, Claude, GPT, Gemini and others) are not
+offered, and neither is a Grok model whose id is also its name, since grok's
+composer opens its own model picker for `/model <id>` there; a live model the
+picker does not list shows in the bar with its one effort but is not offered.
 
 The send route is also how anything inside the workspace messages a chat:
 `system/scripts/message_chat.py` posts to it by chat id (the browser app's

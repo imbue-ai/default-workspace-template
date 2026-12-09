@@ -1,8 +1,8 @@
 """grok's model catalog, the models grok lists for the account it signs in to, and its model resolver.
 
-The picker offers the list grok keeps in its home's model cache: an agent's own, refreshed by the grok it runs, and an
-account's, which `grok models` writes. Until a home holds one, the catalog stands in: the models built into the grok
-binary the workspace pins.
+The picker offers the Grok models of the list grok keeps in its home's model cache: an agent's own, refreshed by the
+grok it runs, and an account's, which `grok models` writes. Until a home lists one, the catalog stands in: the models
+built into the grok binary the workspace pins.
 """
 
 import json
@@ -157,13 +157,19 @@ def build_listed_model_options(models_cache: Mapping[str, Any]) -> tuple[ModelOp
     return tuple(options)
 
 
+def _is_grok_model(option: ModelOption) -> bool:
+    """Whether ``option`` is a Grok model, the only models a grok chat offers."""
+    return option.id.startswith("grok-")
+
+
 def read_listed_model_options(grok_home: Path) -> tuple[ModelOption, ...]:
-    """The options of the model list cached under ``grok_home``, or none when it holds no readable list."""
-    return build_listed_model_options(read_json_dict(grok_home / MODELS_CACHE_RELATIVE_PATH))
+    """The options of the Grok models in the list cached under ``grok_home``, or none when it lists none."""
+    listed = build_listed_model_options(read_json_dict(grok_home / MODELS_CACHE_RELATIVE_PATH))
+    return tuple(option for option in listed if _is_grok_model(option))
 
 
 def agent_model_options(agent_state_dir: Path) -> tuple[ModelOption, ...]:
-    """The models the agent's grok lists, or the catalog's while its home holds no list."""
+    """The Grok models the agent's grok lists, or the catalog's while its home lists none."""
     return read_listed_model_options(agent_state_dir / GROK_HOME_RELATIVE_PATH) or GROK_CATALOG.options
 
 
@@ -182,8 +188,8 @@ class GrokModelResolver(HarnessModelResolver):
     def list_account_options(
         cls, account_dir: Path, probe: Callable[[Path], None] = refresh_grok_account_models
     ) -> tuple[ModelOption, ...]:
-        """The models ``account_dir`` offers, as `grok models` lists them for it, else as it last listed them, else
-        the catalog's."""
+        """The Grok models ``account_dir`` offers, as `grok models` lists them for it, else as it last listed them,
+        else the catalog's."""
         try:
             probe(account_dir)
         except GrokAccountProbeError as e:
