@@ -71,7 +71,7 @@ class WorkspaceColorRefreshRequest(FrozenModel):
     """The body of the workspace colour reread: the colour Imbue Studio announced, if it named one."""
 
     hex: str | None = Field(
-        default=None, description="The colour to wait for the label to say, as a #rrggbb hex colour"
+        default=None, description="The colour to wait for the label to say, as a six-digit hex colour with its hash"
     )
 
 

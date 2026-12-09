@@ -11,8 +11,11 @@ _REPO_ROOT = _SKILL_DIRECTORY.parents[2]
 _RENAME_TABLE = _REPO_ROOT / "system/libs/workspace_themes/src/workspace_themes/token_renames.py"
 
 
-def _git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=False).stdout
+def _git(repo: Path, *args: str, is_failure_expected: bool = False) -> str:
+    result = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=False)
+    if not is_failure_expected:
+        assert result.returncode == 0, f"git {' '.join(args)} failed: {result.stderr}"
+    return result.stdout
 
 
 def _commit(repo: Path, path: str, text: str, message: str) -> None:
@@ -25,7 +28,8 @@ def _commit(repo: Path, path: str, text: str, message: str) -> None:
 def test_an_edit_on_a_renamed_line_merges_clean_once_both_sides_are_renamed(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
-    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "init", "-q")
+    _git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
     _commit(repo, "app/view.ts", 'const a = "text-primary p-2";\nconst keep = 1;\nconst b = "bg-surface";\n', "base")
     _git(repo, "checkout", "-qb", "release")
     table = repo / "system/libs/workspace_themes/src/workspace_themes/token_renames.py"
@@ -36,7 +40,7 @@ def test_an_edit_on_a_renamed_line_merges_clean_once_both_sides_are_renamed(tmp_
     )
     _git(repo, "checkout", "-q", "main")
     _commit(repo, "app/view.ts", 'const a = "text-primary p-3";\nconst keep = 1;\nconst b = "bg-surface";\n', "workspace edit")
-    _git(repo, "merge", "--no-commit", "--no-ff", "release")
+    _git(repo, "merge", "--no-commit", "--no-ff", "release", is_failure_expected=True)
     assert _git(repo, "diff", "--name-only", "--diff-filter=U").split() == ["app/view.ts"]
 
     subprocess.run([sys.executable, str(_SCRIPT), "--target", "release"], cwd=repo, check=True)

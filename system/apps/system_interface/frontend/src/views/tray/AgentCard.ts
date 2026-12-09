@@ -39,7 +39,7 @@ function chatRows(
     { kind: "section", label },
     ...chats.map((chat): MenuRow => ({
       kind: "action",
-      key: `chat:${chat.chat_id}`,
+      key: chat.chat_id,
       label: chat.title,
       icon: { markup: dot },
       onSelect: () => onOpenChat(chat.chat_id),

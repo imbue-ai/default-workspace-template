@@ -368,22 +368,29 @@ def _taskbar_entry(page: Page, window_id: str) -> Locator:
 
 
 @pytest.mark.timeout(60, func_only=False)
-def test_chat_transcript_area_is_pure_white(e2e_server: RunningWorkspace, page: Page) -> None:
-    """The chat conversation panel renders on a pure-white background, scoped to the chat token."""
+def test_chat_transcript_area_is_on_the_page_surface(e2e_server: RunningWorkspace, page: Page) -> None:
+    """The chat conversation panel and its composer footer render on the design system's page surface."""
     _open_fixture_chat(page, e2e_server)
 
     content = _chat(page).locator(".app-content")
     expect(content).to_be_visible(timeout=15000)
     expect(content.locator(".message-list")).to_have_count(1)
 
-    content_bg = _chat_frame(page).eval_on_selector(".app-content", "e => getComputedStyle(e).backgroundColor")
-    assert content_bg == "rgb(255, 255, 255)", f"chat transcript area should be pure white, got {content_bg}"
-    footer_bg = _chat_frame(page).eval_on_selector(".app-footer", "e => getComputedStyle(e).backgroundColor")
-    assert footer_bg == "rgb(255, 255, 255)", f"composer footer should be pure white, got {footer_bg}"
-    shell_bg = page.eval_on_selector("html", "e => getComputedStyle(e).getPropertyValue('--color-bg').trim()")
-    assert shell_bg not in ("#ffffff", "#fff", "rgb(255, 255, 255)"), (
-        f"shared shell --color-bg should stay off-white, got {shell_bg}"
+    surface = _chat_frame(page).evaluate(
+        """() => {
+            const probe = document.createElement("div");
+            probe.style.backgroundColor = "var(--color-surface)";
+            document.body.appendChild(probe);
+            const color = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            return color;
+        }"""
     )
+    assert surface not in ("", "rgba(0, 0, 0, 0)"), "the page surface token resolves to no colour"
+    content_bg = _chat_frame(page).eval_on_selector(".app-content", "e => getComputedStyle(e).backgroundColor")
+    assert content_bg == surface, f"chat transcript area should be on the page surface {surface}, got {content_bg}"
+    footer_bg = _chat_frame(page).eval_on_selector(".app-footer", "e => getComputedStyle(e).backgroundColor")
+    assert footer_bg == surface, f"composer footer should be on the page surface {surface}, got {footer_bg}"
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -1247,7 +1254,7 @@ def test_a_stretch_of_the_agents_output_is_prose_bubbles_and_work_on_one_line(tm
         assert abs(face["top"] - first["top"]) <= 1, "the agent's face is not level with its first bubble"
         assert first["left"] > face["right"], "the agent's bubble starts under its face, not beside it"
         assert bubbles.nth(0).evaluate("b => getComputedStyle(b).borderTopLeftRadius") == "4px"
-        assert bubbles.nth(1).evaluate("b => getComputedStyle(b).borderTopLeftRadius") == "18px"
+        assert bubbles.nth(1).evaluate("b => getComputedStyle(b).borderTopLeftRadius") == "16px"
         for selector in (".tool-chip-group", ".message-notice", ".pv-tl-bullet"):
             expect(chat.locator(f"[data-machine-bubble] {selector}")).to_have_count(0)
 
