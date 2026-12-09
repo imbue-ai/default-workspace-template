@@ -13,9 +13,9 @@ as internal and never stopped for want of a window. Internal keeps both off the
 launcher, the desktop (the shell draws no shortcut of an internal app) and every share
 surface, so a sketch is only ever seen in the window this script opens; and since only
 the frame has a window, the shell would otherwise stop the app a minute after its own
-window count reached zero. The app's two last until its next registration from its
-manifest alone, which its program makes on every start. ``status`` says whether a
-frame is up, since no app list shows a framed app.
+window count reached zero. Both overrides on the app's own row last until its next
+registration from its manifest alone, which its program makes on every start.
+``status`` says whether a frame is up, since no app list shows a framed app.
 
 The frame records its note and page, so ``refresh`` needs only the app's name: while a
 frame is up it boots the frame again as recorded, hides the app again, and reloads the
