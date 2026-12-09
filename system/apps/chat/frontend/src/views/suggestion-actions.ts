@@ -2,9 +2,9 @@
  * What a click on an action suggestion does (``models/NewChatSuggestions.ts``), and whether this page can do it.
  *
  * Most actions point the user at a control, and the layer that owns the control draws the bubble: the chat root for
- * its New chat button, this page for its own composer, and the chrome itself inside its share panel. Connect your
- * data instead sends the chat's agent a request for help, as a picked suggestion is sent. A suggestion whose click
- * needs a layer this page cannot reach is not offered.
+ * its New chat button, this page for its own composer, and the chrome itself inside its share panel. The one about
+ * connecting data instead sends the chat's agent a request for help, as a picked suggestion is sent. A suggestion
+ * whose click needs a layer this page cannot reach is not offered.
  */
 
 import { showCoachMark } from "@imbue/workspace-ui/src/components/CoachMark";

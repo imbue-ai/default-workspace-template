@@ -1,7 +1,7 @@
 /**
  * The new-chat strip ("Things to try"): things worth trying in Studio, on a chat nobody has spoken in. Each is a
- * suggestion whose click does something other than send its label: most point the user at a control, and Connect
- * your data sends the agent a request for help
+ * suggestion whose click does something other than send its label: most point the user at a control, and the one
+ * about connecting data sends the agent a request for help
  * (``models/NewChatSuggestions.ts`` decides what the strip holds, from what is read of the chat here on every draw;
  * ``views/suggestion-actions.ts`` does a click). ``views/ChatSuggestions.ts`` draws it.
  */

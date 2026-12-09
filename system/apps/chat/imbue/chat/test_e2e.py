@@ -139,7 +139,7 @@ _HOME_DESKTOP_ID = slugify_desktop_name(DEFAULT_DESKTOP_NAME)
 _FIXTURE_ROOT_PATH = chat_root_path(ChatId(FIXTURE_AGENT_ID))
 # A second agent beside the fixture's, for the flows that need a choice of chats.
 _SECOND_AGENT_ID = "agent-5e2e5e2e5e2e5e2e5e2e5e2e5e2e5e2e"
-# What every "Connect your data" sends the agent (``CONNECT_DATA_REQUEST_TEXT`` in workspace_ui's onboarding_pointers).
+# The request for help connecting data the chat sends its agent (``CONNECT_DATA_REQUEST_TEXT`` in onboarding_pointers).
 _CONNECT_DATA_REQUEST_TEXT = "Can you help me connect my data?"
 
 
