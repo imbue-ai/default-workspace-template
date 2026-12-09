@@ -32,6 +32,7 @@ import {
   focusedWindowId,
   withWindowDetached,
   withWindowFrame,
+  withWindowFrameInPlace,
   withWindowMinimized,
   withWindowPlacedOnOpen,
   withWindowRaised,
@@ -154,6 +155,8 @@ export type DesktopEvent =
   | { readonly type: "window_restored"; readonly windowId: string }
   | { readonly type: "window_state_set"; readonly windowId: string; readonly state: WindowState }
   | { readonly type: "window_frame_set"; readonly windowId: string; readonly frame: Frame }
+  /** The window's frame changed to fit its page, the window left where it stands in the stack. */
+  | { readonly type: "window_frame_fitted"; readonly windowId: string; readonly frame: Frame }
   /** The window was pulled out into a desktop window of the chrome's own (the pull-out-window spec). */
   | { readonly type: "window_detached"; readonly windowId: string }
   /** The window came back to the desktop, at ``frame`` when a drop back onto the desktop named one. */
@@ -337,6 +340,8 @@ export function reduceDesktopState(state: DesktopState, event: DesktopEvent): De
       return withLayoutEdited(state, withWindowState(state.layout, event.windowId, event.state));
     case "window_frame_set":
       return withLayoutEdited(state, withWindowFrame(state.layout, event.windowId, event.frame));
+    case "window_frame_fitted":
+      return withLayoutEdited(state, withWindowFrameInPlace(state.layout, event.windowId, event.frame));
     case "window_detached":
       return withLayoutEdited(state, withWindowDetached(state.layout, event.windowId));
     case "window_reattached":

@@ -1,0 +1,1 @@
+The apps manifest reference describes the `fits_content_height` window setting: the page sets its window's height by saying how tall its content is (`contentHeight(height)`), the window's bottom edge kept.

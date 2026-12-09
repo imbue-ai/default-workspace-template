@@ -207,6 +207,23 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `showRegisteredPageAt`); the shell holds the message's type, never an app's
   name, nothing happens when no app registered it, and a relay that fails is
   logged to the console with no notice.
+- A window's height fitted to its page (`shell:content-height {height}`, the
+  page's content height in CSS pixels): the shell resizes a window whose app
+  declares `fits_content_height = true` that is normal and shown on the active
+  desktop, in the desktop layout, so its content area is that tall, keeping
+  its bottom edge and clamped between the minimum height its title bar allows
+  and the desktop's. A page says a height once, so the store keeps the page's
+  own height until the window closes (`noteContentHeight`) and fits the
+  window to it again, with the chrome as drawn then, when the desktop changes
+  size, when a move or resize of that window ends, and when the shell places
+  the window. A height that cannot be applied at once (a gesture under way,
+  the overview up, the window minimized or not yet drawn) is applied when it
+  can be: the page layer asks after each redraw (`fitDueWindows`). One
+  window is fitted at most once in 200 ms (`FIT_MIN_INTERVAL_MS`), and a fit
+  never pushes back a layout save that is waiting, so a page that keeps
+  saying new heights neither shakes its window every frame nor holds the
+  save off. A page in any other window, or a message whose height is not a
+  positive number, changes nothing.
 - A coach card for a page that asks (`shell:show-coach-card`, with exactly one
   place): the page's words (a paragraph per blank line, bold between a pair
   of `**`) and a Got it button, under the control of the Imbue
@@ -600,9 +617,10 @@ the window controls on the right. An app's manifest may change that with its
 panel's bar, its icon and title at the left, then the window controls, no window
 menu or Refresh, and under the standard theme no rule under the bar, and lets
 the window shrink below the usual minimum size; `can_maximize = false` leaves
-out the maximize control, and any way to maximize, snap, or go fullscreen. The
-onboarding checklist declares both. The taskbar shows the launcher field, the
-overview button, one entry per window of the active desktop, and the tray. A
+out the maximize control, and any way to maximize, snap, or go fullscreen;
+`fits_content_height = true` lets the page set the window's height. The
+onboarding checklist declares the first two. The taskbar shows the launcher field,
+the overview button, one entry per window of the active desktop, and the tray. A
 pinned window's entry is a plain entry like any other window's, except that its
 Close closes the window for this client alone (minimized, and the entry out of
 this client's bar until something shows the window again); the entry's context

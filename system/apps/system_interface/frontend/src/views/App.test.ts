@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
 import { LaunchNotTakenError } from "../model/api";
 import type { Desktop, DesktopShortcut } from "../model/records";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
   SHELL_AGENT_WORKING,
   SHELL_FIRST_CONVERSATION_STEP,
@@ -679,7 +680,9 @@ describe("a window whose app cannot maximize", () => {
   }
 
   it("offers no Maximize from its taskbar entry, and no Move and resize or Fullscreen from its window menu", () => {
-    socket.deliver().onAppsUpdated([appRecord("docs", { window: { title_bar: "standard", can_maximize: false } })]);
+    socket
+      .deliver()
+      .onAppsUpdated([appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, can_maximize: false } })]);
     m.redraw.sync();
     expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-title-bar")).toBe("standard");
 
@@ -694,7 +697,9 @@ describe("a window whose app cannot maximize", () => {
   });
 
   it("offers them all under the compact title bar when the app can maximize, from a long press", () => {
-    socket.deliver().onAppsUpdated([appRecord("docs", { window: { title_bar: "compact", can_maximize: true } })]);
+    socket
+      .deliver()
+      .onAppsUpdated([appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } })]);
     m.redraw.sync();
     expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-title-bar")).toBe("compact");
 

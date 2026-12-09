@@ -83,7 +83,7 @@ def test_a_manifest_row_reads_every_copied_field(tmp_path: Path) -> None:
         'launch_paths = [{id = "new", label = "Files", path = "/", params = ["path"], text_param = "path"}, {id = "recent", label = "Recent", path = "/recent"}, {id = "draft", label = "Draft", path = "/api/intake", method = "POST", params = ["message"], presets = {target = "current_chat"}, draft_param = "message"}, {id = "app-chat", label = "Chat about this app", path = "/api/intake", method = "POST", params = ["app", "app_display_name"], presets = {target = "app_chat"}, app_params = {name = "app", display_name = "app_display_name"}}]\n'
         "launcher_rank = 20\n"
         'pin = {path = "/", style = "avatar", scope = "independent", default_mode = "floating"}\n'
-        'window = {title_bar = "compact", can_maximize = false}\n'
+        'window = {title_bar = "compact", can_maximize = false, fits_content_height = true}\n'
         'window_closed_path = "/api/window-closed"\n'
         'suggestion_settings_path = "/api/settings/suggestions"\n'
         'cloud_connections_path = "/api/cloud-connections"\n'
@@ -105,7 +105,7 @@ def test_a_manifest_row_reads_every_copied_field(tmp_path: Path) -> None:
     assert row.stop_when_no_windows is True
     assert row.uses_microphone is True
     assert row.seeds_shortcuts is False
-    assert row.window == WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False)
+    assert row.window == WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
     assert [(handler.type, handler.path, handler.show, handler.showing) for handler in row.message_handlers] == [
         ("minds:focus-chat", "/api/focus-chat", None, ()),
         ("open:file", None, "{path}?view", ("{path}", "{path}/")),
@@ -309,9 +309,10 @@ def test_register_app_carries_the_manifests_window_settings_onto_the_row(
     tmp_path: Path, registration_registry: Path
 ) -> None:
     manifests = {
-        "panel": '[window]\ntitle_bar = "compact"\ncan_maximize = false\n',
+        "panel": '[window]\ntitle_bar = "compact"\ncan_maximize = false\nfits_content_height = true\n',
         "wide": '[window]\ntitle_bar = "compact"\n',
         "no-maximize": "[window]\ncan_maximize = false\n",
+        "fitted": "[window]\nfits_content_height = true\n",
         "plain": "",
     }
     for port_offset, (name, window_table) in enumerate(manifests.items()):
@@ -324,12 +325,14 @@ def test_register_app_carries_the_manifests_window_settings_onto_the_row(
         register_app(directory / "app.toml", AppUrl(f"http://localhost:{8301 + port_offset}"))
 
     assert {
-        row.name: (row.window.title_bar, row.window.can_maximize) for row in read_registry(registration_registry)
+        row.name: (row.window.title_bar, row.window.can_maximize, row.window.fits_content_height)
+        for row in read_registry(registration_registry)
     } == {
-        "panel": (TitleBarStyle.COMPACT, False),
-        "wide": (TitleBarStyle.COMPACT, True),
-        "no-maximize": (TitleBarStyle.STANDARD, False),
-        "plain": (TitleBarStyle.STANDARD, True),
+        "panel": (TitleBarStyle.COMPACT, False, True),
+        "wide": (TitleBarStyle.COMPACT, True, False),
+        "no-maximize": (TitleBarStyle.STANDARD, False, False),
+        "fitted": (TitleBarStyle.STANDARD, True, True),
+        "plain": (TitleBarStyle.STANDARD, True, False),
     }
 
 

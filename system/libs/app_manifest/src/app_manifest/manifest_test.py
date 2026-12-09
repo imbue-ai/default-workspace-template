@@ -65,7 +65,7 @@ def _full_manifest_data() -> dict[str, object]:
             "scope": "independent",
             "default_mode": "floating",
         },
-        "window": {"title_bar": "compact", "can_maximize": False},
+        "window": {"title_bar": "compact", "can_maximize": False, "fits_content_height": True},
         "window_closed_path": "/api/window-closed",
         "suggestion_settings_path": "/api/settings/suggestions",
         "cloud_connections_path": "/api/cloud-connections",
@@ -101,14 +101,20 @@ def test_full_manifest_round_trips_every_field() -> None:
     assert manifest.chat_message_path == "/api/chats/{chat_id}/message"
     assert manifest.stop_when_no_windows is True
     assert manifest.uses_microphone is True
-    assert manifest.window == WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False)
+    assert manifest.window == WindowSettings(
+        title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True
+    )
 
 
 def test_an_apps_windows_are_standard_unless_its_window_table_says_otherwise() -> None:
     bare = {"name": "news", "display_name": "News", "icon": "icon.svg"}
 
     standard = AppManifest.model_validate(bare).window
-    assert (standard.title_bar, standard.can_maximize) == (TitleBarStyle.STANDARD, True)
+    assert (standard.title_bar, standard.can_maximize, standard.fits_content_height) == (
+        TitleBarStyle.STANDARD,
+        True,
+        False,
+    )
     assert AppManifest.model_validate({**bare, "window": {}}).window == standard
 
 
@@ -116,13 +122,24 @@ def test_each_window_setting_is_declared_on_its_own() -> None:
     bare = {"name": "news", "display_name": "News", "icon": "icon.svg"}
 
     compact = AppManifest.model_validate({**bare, "window": {"title_bar": "compact"}}).window
-    assert (compact.title_bar, compact.can_maximize) == (TitleBarStyle.COMPACT, True)
+    assert (compact.title_bar, compact.can_maximize, compact.fits_content_height) == (
+        TitleBarStyle.COMPACT,
+        True,
+        False,
+    )
     no_maximize = AppManifest.model_validate({**bare, "window": {"can_maximize": False}}).window
-    assert (no_maximize.title_bar, no_maximize.can_maximize) == (TitleBarStyle.STANDARD, False)
+    assert (no_maximize.title_bar, no_maximize.can_maximize, no_maximize.fits_content_height) == (
+        TitleBarStyle.STANDARD,
+        False,
+        False,
+    )
+    fitted = AppManifest.model_validate({**bare, "window": {"fits_content_height": True}}).window
+    assert (fitted.title_bar, fitted.can_maximize, fitted.fits_content_height) == (TitleBarStyle.STANDARD, True, True)
 
 
 _NOT_A_TITLE_BAR = r"window\.title_bar\n +Input should be 'standard' or 'compact'"
 _NOT_A_BOOLEAN = r"window\.can_maximize\n +Input should be a valid boolean"
+_FIT_NOT_A_BOOLEAN = r"window\.fits_content_height\n +Input should be a valid boolean"
 
 
 @pytest.mark.parametrize(
@@ -134,6 +151,8 @@ _NOT_A_BOOLEAN = r"window\.can_maximize\n +Input should be a valid boolean"
         ({"title_bar": True}, _NOT_A_TITLE_BAR),
         ({"can_maximize": "sometimes"}, _NOT_A_BOOLEAN),
         ({"can_maximize": 0.5}, _NOT_A_BOOLEAN),
+        ({"fits_content_height": "sometimes"}, _FIT_NOT_A_BOOLEAN),
+        ({"fits_content_height": 2}, _FIT_NOT_A_BOOLEAN),
         ({"shape": "round"}, r"window\.shape\n +Extra inputs are not permitted"),
         ("compact", r"window\n +Input should be a valid dictionary"),
     ],
@@ -147,11 +166,11 @@ def test_a_manifest_file_with_a_window_table_loads_in_the_strict_mode(tmp_path: 
     manifest_path = _write_manifest_beside_its_icon(
         tmp_path,
         'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\n[window]\ntitle_bar = "compact"\n'
-        "can_maximize = false\n",
+        "can_maximize = false\nfits_content_height = true\n",
     )
 
     assert load_manifest(manifest_path, mode=ManifestReadMode.STRICT).window == WindowSettings(
-        title_bar=TitleBarStyle.COMPACT, can_maximize=False
+        title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True
     )
 
 

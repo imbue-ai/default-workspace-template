@@ -7,6 +7,7 @@ import { appRecord, windowRecord } from "../testing/records";
 import { Window } from "./Window";
 import type { WindowAttrs } from "./Window";
 import { STANDARD_CHROME } from "../model/themes";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 
 afterEach(unmountViews);
 
@@ -69,7 +70,9 @@ describe("Window", () => {
 
     const onToggleMaximize = vi.fn();
     const element = render({
-      app: appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } }),
+      app: appRecord("checklist", {
+        window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact", can_maximize: false },
+      }),
       hasShare: true,
       onToggleMaximize,
     });

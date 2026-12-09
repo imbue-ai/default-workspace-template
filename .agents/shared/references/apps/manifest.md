@@ -197,8 +197,12 @@ do with them. Each key is optional and stands on its own:
   maximize, snap, or go fullscreen, for the user or for you: `workspace-layout
   maximize` and `place --state` are refused for such a window (`place --frame`
   still applies).
+- `fits_content_height = true` (default `false`): the page sets its window's
+  height. Once the page says how tall its content is (`contentHeight(height)`
+  from the app contract, sent again whenever it changes), the shell gives the
+  window that height, keeping its bottom edge where it is.
 
-Both together suit a compact companion that sits beside the user's work (a
+The three together suit a compact companion that sits beside the user's work (a
 checklist, a status panel); declare them only when the user asked for one, and
 leave the table out for an app the user works in. Nothing removes the title
 bar: it is how the user moves and closes a window and sees which app it is.

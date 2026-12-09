@@ -152,6 +152,11 @@ export function withWindowFrame(layout: Layout, windowId: string, frame: Frame):
   });
 }
 
+/** The frame set where the window stands in the stack, nothing else about it changed. */
+export function withWindowFrameInPlace(layout: Layout, windowId: string, frame: Frame): Layout {
+  return withPlacementInPlace(layout, { ...placementOf(layout, windowId), frame });
+}
+
 /** Pull out: the window shown in a desktop window of the chrome's own, where it stands in the stack, its frame
  *  kept so a later return lands where the drag began. */
 export function withWindowDetached(layout: Layout, windowId: string): Layout {

@@ -142,6 +142,9 @@ _SNAP_THRESHOLD = 16
 _GEOMETRY_TOLERANCE_PX = 4
 # The most the compact title bar's own padding sets its icon in from the bar's left edge.
 _COMPACT_BAR_INSET_MAX_PX = 16
+# The heights in CSS pixels a fitted window's page says its content needs: first, then after its content grows.
+_FIRST_CONTENT_HEIGHT = 180
+_GROWN_CONTENT_HEIGHT = 260
 # imbue/system_interface/test_e2e.py -> the template's root, whose built-in theme folders a themed shell copies.
 _TEMPLATE_ROOT = Path(__file__).resolve().parents[5]
 _BUILTIN_THEMES = ("standard", "mac-classic", "windows-2000")
@@ -416,6 +419,7 @@ window.__navigateTo = (path) => {
   connection.location(path, titleOf(path));
 };
 window.__openPath = (path, ifPresent) => connection.openPath(path, ifPresent);
+window.__contentHeight = (height) => connection.contentHeight(height);
 </script></body></html>"""
 
 # How long a terminal-like page's pty keeps the thread busy after it takes the focus, as a terminal client starting does.
@@ -791,6 +795,15 @@ def _open_a_terminal_like_window_under_a_plain_one(page: Page, server: E2EServer
 
 def _assert_close(actual: float, expected: float, what: str) -> None:
     assert abs(actual - expected) <= _GEOMETRY_TOLERANCE_PX, f"{what}: {actual} is not within tolerance of {expected}"
+
+
+def _wait_for_box_height(locator: Locator, height: float, what: str) -> None:
+    wait_for(
+        lambda: abs(_box(locator)["height"] - height) <= _GEOMETRY_TOLERANCE_PX,
+        timeout=15.0,
+        poll_interval=0.1,
+        error_message=f"{what} never became {height}px tall",
+    )
 
 
 def _assert_same_box(actual: FloatRect, expected: FloatRect, what: str) -> None:
@@ -1571,6 +1584,49 @@ def test_a_compact_window_that_cannot_maximize_moves_and_shrinks_but_is_never_ma
                 and abs(placement["frame"]["width"] * backdrop["width"] - 200) <= _GEOMETRY_TOLERANCE_PX
             ),
             "the shrunk frame",
+        )
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_a_window_whose_app_fits_its_height_takes_the_height_its_page_says_and_keeps_its_bottom_edge(
+    tmp_path: Path, page: Page
+) -> None:
+    """An app whose manifest declares ``fits_content_height`` has its window sized to the height its page says its
+    content needs (``shell:content-height``): the page gets exactly that height, the window's bottom edge stays
+    where it was, and the fitted frame is saved. When the page says a new height, the window follows it."""
+    fitted = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
+    with _running_e2e_server(tmp_path, stub_window=fitted) as server:
+        _land(page, server)
+        window_id = _open_via_shortcut(page, server)
+        client_id = _client_id(page)
+        window = _window(page, window_id)
+        content = page.locator(f'iframe[data-live-page="{window_id}"]')
+        frame = _page_frame(page, window_id)
+        opened = _box(window)
+        bottom = opened["y"] + opened["height"]
+        assert opened["height"] > _GROWN_CONTENT_HEIGHT * 1.2, "the window opened too short to show a fit"
+
+        for height in (_FIRST_CONTENT_HEIGHT, _GROWN_CONTENT_HEIGHT):
+            frame.evaluate("(height) => window.__contentHeight(height)", height)
+            _wait_for_box_height(content, height, "the fitted page")
+            fitted_box = _box(window)
+            _assert_close(fitted_box["y"] + fitted_box["height"], bottom, f"the bottom edge once fitted to {height}")
+
+        backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
+        grown = _box(window)
+        _wait_for_stored_placement(
+            server,
+            client_id,
+            window_id,
+            lambda placement: (
+                abs(placement["frame"]["height"] * backdrop["height"] - grown["height"]) <= _GEOMETRY_TOLERANCE_PX
+                and abs(
+                    (placement["frame"]["y"] + placement["frame"]["height"]) * backdrop["height"]
+                    - (bottom - backdrop["y"])
+                )
+                <= _GEOMETRY_TOLERANCE_PX
+            ),
+            "the fitted frame",
         )
 
 

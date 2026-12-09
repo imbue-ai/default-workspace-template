@@ -95,6 +95,11 @@ export const SHELL_FIRST_RUN_PROVIDER_STEP = "shell:first-run-provider-step";
  *  show-around tour neither begins nor resumes by itself. */
 export const SHELL_FIRST_CONVERSATION_STEP = "shell:first-conversation-step";
 
+/** App to shell: the height in CSS pixels the page's content needs (``{height}``), sent once greeted and when it
+ *  changes. The shell fits the window to it when the app's manifest declares ``fits_content_height``, keeping the
+ *  window's bottom edge where it is; it ignores the report for any other window. */
+export const SHELL_CONTENT_HEIGHT = "shell:content-height";
+
 /** App to shell: show a one-button card with the page's words in one place (``ShellCoachCardPlace``): under a
  *  control of the Imbue Studio chrome, which is ringed while the card is up, or popping out of the agent's avatar,
  *  whose window the shell brings forward. The shell shows it while its tour shows nothing, in place of a coach card
@@ -281,6 +286,8 @@ export interface ShellConnection {
   firstRunProviderStep(isPending: boolean): void;
   /** Say whether the workspace's first conversation is still following its script. */
   firstConversationStep(isPending: boolean): void;
+  /** Say how tall the page's content is, so a window whose app declares ``fits_content_height`` fits it. */
+  contentHeight(height: number): void;
   /** Send the shell a message for the apps registered for ``type``, with ``fields`` as its own fields. */
   sendMessage(type: string, fields: Readonly<Record<string, unknown>>): void;
   /** Ask the shell to open a local URL (as the window of the app on its ``<label>.localhost`` host or at its port, else
@@ -585,6 +592,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     agentWorking: (isWorking: boolean) => send(SHELL_AGENT_WORKING, { isWorking }),
     firstRunProviderStep: (isPending: boolean) => send(SHELL_FIRST_RUN_PROVIDER_STEP, { isPending }),
     firstConversationStep: (isPending: boolean) => send(SHELL_FIRST_CONVERSATION_STEP, { isPending }),
+    contentHeight: (height: number) => send(SHELL_CONTENT_HEIGHT, { height }),
     sendMessage: (type: string, fields: Readonly<Record<string, unknown>>) =>
       send(SHELL_MESSAGE, { message: { ...fields, type } }),
     openLink: (url: string) => send(SHELL_OPEN_LINK, { url }),
