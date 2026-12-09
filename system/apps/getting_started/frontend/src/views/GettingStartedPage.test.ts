@@ -103,21 +103,64 @@ describe("the Getting Started page", () => {
     expect(root.querySelector('[data-showcase="more"] .getting-started-tag')).toBeNull();
   });
 
-  it("a card opens the detail page, whose adopt action starts a chat and whose back control returns", () => {
+  it("a featured card pops its details over the page, whose actions start chats and which closes three ways", () => {
     const { root, started } = render();
-    // The Energy band hangs over the resting page only; the detail page has its own header.
-    expect(root.querySelector(".getting-started-energy")).not.toBeNull();
     root.querySelector<HTMLElement>('[data-showcase="featured"] [data-template="inbox"]')!.click();
     m.redraw.sync();
+    const popover = root.querySelector<HTMLElement>('.modal-card[data-template="inbox"]')!;
+    expect(popover.getAttribute("role")).toBe("dialog");
+    expect(popover.textContent).toContain("Triage your mail.");
+    // The page stays underneath: it is not swapped for a detail page.
+    expect(root.querySelector(".new-tab-template-detail")).toBeNull();
+    expect(root.querySelector("[data-getting-started-composer]")).not.toBeNull();
+    expect(root.querySelector(".getting-started-energy")).not.toBeNull();
+
+    popover.querySelector<HTMLElement>(".new-tab-template-adopt")!.click();
+    popover.querySelector<HTMLElement>(".new-tab-template-create-machine")!.click();
+    expect(started[0]).toBe("/use-template https://github.com/someone/inbox");
+    expect(started[1]).toContain("https://github.com/someone/inbox");
+    expect(popover.querySelector<HTMLAnchorElement>('a[href="https://github.com/someone/inbox"]')).not.toBeNull();
+
+    root.querySelector<HTMLElement>(".getting-started-popover-close")!.click();
+    m.redraw.sync();
+    expect(root.querySelector(".modal-card")).toBeNull();
+
+    root.querySelector<HTMLElement>('[data-showcase="featured"] [data-template="inbox"]')!.click();
+    m.redraw.sync();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    m.redraw.sync();
+    expect(root.querySelector(".modal-card")).toBeNull();
+
+    root.querySelector<HTMLElement>('[data-showcase="featured"] [data-template="inbox"]')!.click();
+    m.redraw.sync();
+    const overlay = root.querySelector<HTMLElement>(".modal-overlay")!;
+    overlay.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
+    m.redraw.sync();
+    expect(root.querySelector(".modal-card")).toBeNull();
+  });
+
+  it("a More to explore card still opens the detail page, whose back control returns", () => {
+    const { root, started } = render();
+    root.querySelector<HTMLElement>('[data-showcase="more"] [data-template="orchard"]')!.click();
+    m.redraw.sync();
+    expect(root.querySelector(".modal-card")).toBeNull();
+    expect(root.querySelector('.new-tab-template-detail[data-template="orchard"]')).not.toBeNull();
     expect(root.querySelector(".getting-started-energy")).toBeNull();
-    expect(root.querySelector('.new-tab-template-detail[data-template="inbox"]')).not.toBeNull();
-    expect(root.querySelector("[data-getting-started-composer]")).toBeNull();
     root.querySelector<HTMLElement>(".new-tab-template-adopt")!.click();
-    expect(started).toEqual(["/use-template https://github.com/someone/inbox"]);
+    expect(started).toEqual(["/use-template https://github.com/someone/orchard"]);
     root.querySelector<HTMLElement>(".new-tab-template-back")!.click();
     m.redraw.sync();
     expect(root.querySelector(".new-tab-template-detail")).toBeNull();
-    expect(root.querySelector("[data-getting-started-composer]")).not.toBeNull();
+  });
+
+  it("links See more under Featured to the Inspirations page, in a new tab", () => {
+    const { root } = render();
+    const links = root.querySelectorAll<HTMLAnchorElement>(".getting-started-see-more");
+    expect(links).toHaveLength(1);
+    expect(links[0].closest('[data-showcase="featured"]')).not.toBeNull();
+    expect(links[0].getAttribute("href")).toBe("https://imbue.com/inspirations");
+    expect(links[0].getAttribute("target")).toBe("_blank");
+    expect(links[0].textContent).toBe("See more");
   });
 
   it("says when the templates are loading or failed, and omits the showcase with no catalog", () => {
@@ -133,14 +176,14 @@ describe("the Getting Started page", () => {
     expect(disabled.root.querySelector("[data-getting-started-composer]")).not.toBeNull();
   });
 
-  it("shows a published app as a card, and its detail page starts the install chat", () => {
+  it("shows a published app as a card, and its pop-over starts the install chat", () => {
     const { root, started } = render(LOADED_WITH_APPS);
     expect(cardsIn(root, "featured")).toEqual(["weather-desk", "inbox"]);
     expect(cardsIn(root, "more")).not.toContain("weather-desk");
 
     root.querySelector<HTMLElement>('[data-app="weather-desk"]')!.click();
     m.redraw.sync();
-    expect(root.querySelector('.new-tab-template-detail[data-app="weather-desk"]')).not.toBeNull();
+    expect(root.querySelector('.modal-card[data-app="weather-desk"]')).not.toBeNull();
     root.querySelector<HTMLElement>(".new-tab-app-install")!.click();
     expect(started).toEqual(["/install-app https://github.com/someone/weather-desk"]);
   });

@@ -161,3 +161,24 @@
 .getting-started-card-frame {
   background-color: color-mix(in srgb, color-mix(in srgb, var(--c-border-strong) 60%, #a88f6c) 45%, var(--c-bg));
 }
+
+/* The pop-over's lead line: the listing's description at the brand body size, a step heavier than the write-up
+   under it. */
+.getting-started-popover-lead {
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 26px;
+}
+
+.getting-started-need,
+.getting-started-see-more {
+  font-family: var(--gs-font-semi-mono);
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+
+.getting-started-popover-primary {
+  font-family: var(--gs-font-body);
+  font-size: 16px;
+  font-weight: 500;
+}
