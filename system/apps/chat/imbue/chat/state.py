@@ -245,6 +245,7 @@ class ChatAppState(MutableModel):
             watcher.set_watch_observer(self.watch_observer)
             self.agent_manager.register_queue_idle_handler(agent_info.id, watcher.notify_idle)
             self.agent_manager.register_queue_busy_handler(agent_info.id, watcher.notify_busy)
+            self.agent_manager.register_main_session_filter(agent_info.id, watcher.is_main_session_event)
             # A harness that holds the queue on its agent's behalf (antigravity) also needs to
             # DELIVER it, which needs the manager's send path and a liveness check. No-op for
             # every other harness, whose queue its own harness consumes.
@@ -505,6 +506,9 @@ class ChatAppState(MutableModel):
             watcher = self.watchers.pop(agent_id, None)
             loader = self.loaders.pop(agent_id, None)
             is_watcher_starting = id(watcher) in self._starting_watchers
+            # Under the lock a watcher build registers under, so this drops the popped watcher's, never a new one's.
+            if watcher is not None:
+                self.agent_manager.unregister_main_session_filter(agent_id)
         if watcher is not None:
             logger.debug("Evicting the session watcher for agent {}", agent_id)
             if not is_watcher_starting:
