@@ -149,9 +149,10 @@ class PickerMode(StrEnum):
     # A search box filters the options by tag (pi -- huge, auth-gated sets).
     SEARCH = "search"
     # A LIST-rendered picker whose OPTIONS are per-agent, fetched live from the model-options
-    # endpoint (not the static catalog, which is empty). Codex uses it: its model set, each
-    # model's efforts, and fast support all come from the daemon's ``model/list``, so there is
-    # no static list to render -- the picker sources the full options per open (D2: always fresh).
+    # endpoint (not the static catalog, which is empty), so the picker sources the full options per
+    # open. Codex uses it -- its model set, each model's efforts, and fast support come from the
+    # daemon's ``model/list``, fetched fresh each open (D2) -- and so does antigravity, whose options
+    # are what the account's own agy lists (see ``antigravity/model_list.py``).
     DYNAMIC = "dynamic"
 
 
@@ -370,18 +371,19 @@ class HarnessModelResolver(ABC):
         account exists -- a classmethod for the same reason: there is no agent to build from. The
         default is None, the honest answer for a harness whose catalog is static and the same on
         every account of it (claude, pi): the catalog is the offer, and the account changes nothing
-        about it. A harness whose set is account-derived (codex) overrides this and asks the
-        account.
+        about it. A harness whose set is account-derived (codex, antigravity) overrides this and
+        asks the account.
         """
         return None
 
     def list_offered_options(self) -> tuple["ModelOption", ...] | None:
         """The FULL per-agent options to render in a DYNAMIC picker, or None for a static catalog.
 
-        A dynamic harness (codex) has no static catalog: its model set, each model's efforts, and
-        fast support are all account/daemon-derived, so ids alone (:meth:`list_offered_models`)
+        A dynamic harness (codex, antigravity) has no static catalog: its model set, each model's
+        efforts, and fast support are all account-derived, so ids alone (:meth:`list_offered_models`)
         cannot carry the per-model effort/fast the picker needs. Such a harness overrides this to
-        return the full :class:`ModelOption`s, fetched fresh per picker-open (D2). The default --
+        return the full :class:`ModelOption`s per picker-open: codex fetches them fresh (D2),
+        antigravity answers its account's last kept listing and refreshes it behind. The default --
         for a static, catalog-backed harness (claude, pi) -- returns None: the picker renders the
         catalog options (narrowed by :meth:`list_offered_models`)."""
         return None

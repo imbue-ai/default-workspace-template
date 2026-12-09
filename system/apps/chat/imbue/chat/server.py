@@ -1478,9 +1478,11 @@ def _get_model_options_endpoint(chat_id: str) -> Response:
 
     Recomputed per request (the frontend calls it each time the picker opens). Two shapes:
 
-    * a DYNAMIC harness (codex) has no static catalog, so it returns the FULL per-agent
-      :class:`ModelOption`s (``options``) -- id, label, per-model efforts, fast support -- fetched
-      fresh from ``model/list`` on this open (D2), so a subscription-tier change shows up live.
+    * a DYNAMIC harness (codex, antigravity) has no static catalog, so it returns the FULL per-agent
+      :class:`ModelOption`s (``options``) -- id, label, per-model efforts, fast support. Codex fetches
+      them fresh from ``model/list`` on this open (D2), so a subscription-tier change shows up live;
+      antigravity answers the last listing its agent's account kept and refreshes it behind, so the
+      next open shows the change.
     * a static/catalog-backed harness (claude, pi) returns ``models`` -- the ids to offer, matched
       back to the static catalog for labels/efforts (``null`` = offer the whole catalog). This
       reflects an account-gated set (pi's authenticated models) on a fresh login without a refetch.
