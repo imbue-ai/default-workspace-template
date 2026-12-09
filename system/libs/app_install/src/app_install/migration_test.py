@@ -261,6 +261,21 @@ def test_a_program_file_that_already_passes_the_port_converts_with_its_port_line
     assert check(tmp_path) == ()
 
 
+def test_a_program_file_that_passes_the_port_is_refused_at_what_else_differs(tmp_path: Path) -> None:
+    package = _write_old_layout_app(tmp_path)
+    conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
+    conf.write_text(
+        conf.read_text()
+        .replace("directory=", 'environment=NOTES_PORT="8087"\ndirectory=')
+        .replace("autostart=true", "autostart=false")
+    )
+
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=False)
+
+    assert outcome.is_converted is False
+    assert outcome.problems[0].endswith("It first differs at: autostart=false")
+
+
 @pytest.mark.parametrize(
     "environment_line",
     [

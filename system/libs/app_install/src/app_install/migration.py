@@ -221,13 +221,12 @@ def _program_file_differences(
         relative_conf = conf.relative_to(repo_root).as_posix()
         is_port_passed_by_convention = program == main_program and manifest.run is None
         all_generated_lines = _meaningful_lines(generated_by_path[relative_conf])
-        generated_lines = [
-            line
-            for line in all_generated_lines
-            if not (is_port_passed_by_convention and line == conventional_environment)
-        ]
         existing_lines = _meaningful_lines(conf.read_text(encoding="utf-8"))
-        if existing_lines in (generated_lines, all_generated_lines):
+        if is_port_passed_by_convention and conventional_environment not in existing_lines:
+            generated_lines = [line for line in all_generated_lines if line != conventional_environment]
+        else:
+            generated_lines = all_generated_lines
+        if existing_lines == generated_lines:
             continue
         generated_variables = {
             name: value for line in all_generated_lines for name, value in (_environment_variables(line) or {}).items()
