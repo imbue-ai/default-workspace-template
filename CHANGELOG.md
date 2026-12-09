@@ -6,6 +6,10 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+## [minds-v0.11.3] - 2026-12-09
+
+The workspace side of Imbue Studio 0.11.3. An update now converts every app the workspace built to an app record, and replaces an old program file only when asked. Migrating a workspace onto a fresh one keeps its signed-in accounts, copies its deleted chats, leaves the old workspace's run state behind and runs an update's checks over what it moved. Grok Build joins the agents a chat can run on, and every running chat can be restarted from its menu. The chat app and the desktop keep running on a full disk, an idle workspace uses less CPU, pages fit a phone's screen, and the first run's provider page follows the new onboarding design.
+
 ### Added
 
 - Added: Apps scaffolded by build-app install to a phone's home screen: the runner serves `/manifest.webmanifest` and 192/512 PNG icons (plain and maskable) rendered from `icon.svg`; the app opens standalone, or fullscreen with `DISPLAY_MODE = "fullscreen"`, with `THEME_COLOR` setting the system bars' colour.
@@ -35,6 +39,7 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: When `notify-user` cannot deliver, agents leave the failure out of their reply instead of reporting it.
 - Changed: `connect-external-service` first uses the harness's own connector tools for a service when the agent already has them.
 - Changed: mngr is pinned to a commit that logs `mngr observe`'s per-poll discovery at TRACE, and the stopped Screen no longer polls `supervisorctl` every ten seconds, cutting idle log and CPU.
+- Changed: mngr is pinned to its `minds-v0.11.3` release, the one the 0.11.3 desktop app ships.
 
 ### Fixed
 
