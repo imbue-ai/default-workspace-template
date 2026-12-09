@@ -3,7 +3,7 @@
  * desktop's name moved to the overview and its colour and glyph went away. Opened from "Change wallpaper..." on the
  * backdrop's context menu, it offers the bundled wallpapers and the files in the workspace's wallpapers directory,
  * and the theme's default. A wallpaper picked here is shown on the desktop behind the dialog at once, for this
- * viewer alone; Save keeps it and Cancel puts the desktop's own back.
+ * viewer alone; Save keeps it and Cancel puts the desktop's own back. It closes on Cancel, Escape or Save alone.
  */
 
 import m from "mithril";
@@ -27,9 +27,10 @@ export interface WallpaperChooserDialogAttrs {
 /**
  * The tiles: three across, filling the dialog, with three and a half rows on show so a longer list plainly scrolls.
  * With 8px gaps a 4:3 tile is a quarter of the width less 4px tall, so three and a half rows and the three gaps
- * between them come to 87.5% of the width plus 10px.
+ * between them come to 87.5% of the width plus 10px. The list clips what leaves it, so it is padded by 4px (and
+ * pulled back out by as much) to leave room for the chosen tile's ring.
  */
-const PICKER_GRID_CLASS = "grid max-h-[calc(87.5cqw+10px)] grid-cols-3 gap-2 overflow-y-auto";
+const PICKER_GRID_CLASS = "-m-1 grid max-h-[calc(87.5cqw+18px)] grid-cols-3 gap-2 overflow-y-auto p-1";
 
 export function isSameWallpaper(first: Wallpaper | null, second: Wallpaper | null): boolean {
   if (first === null || second === null) return first === second;
@@ -124,7 +125,9 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
       return m(
         Modal,
         {
-          onDismiss: attrs.onCancel,
+          // A press outside does not close it: the desktop behind is showing the pick, and only Cancel, Escape or
+          // Save says what becomes of that.
+          onDismiss: () => {},
           onEscape: attrs.onCancel,
           title: "Change wallpaper",
           card: { "data-wallpaper-chooser": attrs.desktop.id },
@@ -136,7 +139,8 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
                 variant: "primary",
                 extra: "wallpaper-chooser-save",
                 onclick: () => save(attrs),
-                disabled: isSaving,
+                // Nothing to save until the pick differs from the desktop's own wallpaper.
+                disabled: isSaving || isSameWallpaper(resolvedWallpaper(attrs.wallpapers), attrs.desktop.wallpaper),
               },
               isSaving ? "Saving..." : "Save",
             ),

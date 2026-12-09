@@ -93,15 +93,30 @@ describe("WallpaperChooserDialog", () => {
     expect(attrs.onSave).toHaveBeenCalledWith(null);
   });
 
-  it("leaves a wallpaper that is still on offer selected and saved as itself", async () => {
+  it("leaves a wallpaper that is still on offer selected, with nothing to save until another is picked", async () => {
     const attrs = render({
       desktop: desktopRecord("home", { name: "Home", wallpaper: { kind: "bundled", name: "harbour" } }),
-      wallpapers: [HARBOUR],
+      wallpapers: [HARBOUR, DAWN],
     });
+    const saveButton = card().querySelector(".wallpaper-chooser-save") as HTMLButtonElement;
     expect(pressed()).toEqual(["bundled:harbour"]);
-    save();
-    await settled();
-    expect(attrs.onSave).toHaveBeenCalledWith({ kind: "bundled", name: "harbour" });
+    expect(saveButton.disabled).toBe(true);
+    (card().querySelector('[data-wallpaper="bundled:dawn"]') as HTMLButtonElement).click();
+    m.redraw.sync();
+    expect(saveButton.disabled).toBe(false);
+    (card().querySelector('[data-wallpaper="bundled:harbour"]') as HTMLButtonElement).click();
+    m.redraw.sync();
+    expect(saveButton.disabled).toBe(true);
+    expect(attrs.onSave).not.toHaveBeenCalled();
+  });
+
+  it("stays open on a press outside the card", () => {
+    const attrs = render();
+    const overlay = card().parentElement as HTMLElement;
+    overlay.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
+    m.redraw.sync();
+    expect(attrs.onCancel).not.toHaveBeenCalled();
+    expect(card()).not.toBeNull();
   });
 });
 
