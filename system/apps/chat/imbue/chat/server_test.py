@@ -105,7 +105,7 @@ from imbue.chat.errors import ChatAppError
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
-from imbue.chat.first_run_tree import write_first_run_tree_step
+from imbue.chat.first_run_tree import write_first_run_tree
 from imbue.chat.harnesses.claude.tap import ClaudeInterruptToComposer
 from imbue.chat.harnesses.codex.ledger import CodexMessageLedger
 from imbue.chat.harnesses.codex.ledger import ShoulderTapResult
@@ -5075,12 +5075,10 @@ def test_the_new_chat_route_offers_nothing_in_any_chat_while_the_first_conversat
     for chat_ref in (first_run_chat_id, f"agent-{uuid4().hex}", "", "../../etc", None):
         assert _offered_new_chat_ids(client, chat_ref) == []
 
-    write_first_run_tree_step(
-        manager._chat_files_root / first_run_chat_id, FirstRunTreeStep.IDEAS, is_tour_asked=False
-    )
+    write_first_run_tree(manager._chat_files_root / first_run_chat_id, FirstRunTreeStep.IDEAS, is_tour_asked=False)
     assert _offered_new_chat_ids(client, f"agent-{uuid4().hex}") == []
 
-    write_first_run_tree_step(manager._chat_files_root / first_run_chat_id, FirstRunTreeStep.DONE, is_tour_asked=False)
+    write_first_run_tree(manager._chat_files_root / first_run_chat_id, FirstRunTreeStep.DONE, is_tour_asked=False)
     for chat_ref in (first_run_chat_id, f"agent-{uuid4().hex}", "", "../../etc", None):
         assert len(_offered_new_chat_ids(client, chat_ref)) == 4
 
@@ -5425,7 +5423,7 @@ def test_a_first_run_chats_tree_moves_with_a_delivered_send_and_with_an_intakes(
     _track_claude_agent(app, chat_id, "only", tmp_path / "claude_config")
     manager: AgentManager = state_of(app).agent_manager
     mark_first_run_seed(manager.chat_files_root / chat_id)
-    write_first_run_tree_step(manager.chat_files_root / chat_id, FirstRunTreeStep.START, is_tour_asked=False)
+    write_first_run_tree(manager.chat_files_root / chat_id, FirstRunTreeStep.START, is_tour_asked=False)
 
     sent = client.post(f"/api/chats/{chat_id}/message", json={"message": "Get ideas for what to make"})
     step_after_the_send = manager.get_first_run_tree_step(chat_id)

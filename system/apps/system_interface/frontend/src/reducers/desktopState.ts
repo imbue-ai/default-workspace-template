@@ -446,14 +446,9 @@ export function windowSettingsOf(state: DesktopState, windowId: string): WindowS
   return app?.window ?? STANDARD_WINDOW_SETTINGS;
 }
 
-/** Whether ``app``'s manifest registers it for messages of ``type``. */
-export function isAppRegisteredFor(app: AppRecord, type: string): boolean {
-  return app.message_handlers.some((handler) => handler.type === type);
-}
-
 /** Whether an app registered for the Imbue Studio chrome's messages of ``type``, so the shell relays them. */
 export function isEmbedderMessageHandled(state: DesktopState, type: string): boolean {
-  return state.apps.some((app) => isAppRegisteredFor(app, type));
+  return state.apps.some((app) => app.message_handlers.some((handler) => handler.type === type));
 }
 
 /** Every window of the active desktop placed, back to front. */

@@ -127,7 +127,7 @@ def read_first_run_tree(chat_dir: Path, is_awaiting_first_agent: bool) -> FirstR
     return FirstRunTree(step=step, is_tour_asked=False)
 
 
-def write_first_run_tree_step(chat_dir: Path, step: FirstRunTreeStep, is_tour_asked: bool) -> None:
+def write_first_run_tree(chat_dir: Path, step: FirstRunTreeStep, is_tour_asked: bool) -> None:
     write_chat_setting_file(chat_dir, FIRST_RUN_TREE_FILENAME, FirstRunTree(step=step, is_tour_asked=is_tour_asked))
 
 

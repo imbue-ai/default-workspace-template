@@ -142,7 +142,7 @@ from imbue.chat.first_run_tree import FirstRunTree
 from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import next_first_run_tree
 from imbue.chat.first_run_tree import read_first_run_tree
-from imbue.chat.first_run_tree import write_first_run_tree_step
+from imbue.chat.first_run_tree import write_first_run_tree
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.activity import HarnessActivityTracker
 from imbue.chat.harnesses.agent_file_poll import AgentFilePoller
@@ -5018,7 +5018,7 @@ class AgentManager:
                 mark_provider_step_pending(self._chat_files_root)
                 chat_dir = self._chat_files_root / provisional.chat_id
                 mark_first_run_seed(chat_dir)
-                write_first_run_tree_step(chat_dir, FirstRunTreeStep.START, is_tour_asked=False)
+                write_first_run_tree(chat_dir, FirstRunTreeStep.START, is_tour_asked=False)
                 self._suggestions.write(provisional.chat_id, first_run_start_suggestions(provisional.chat_id, turns))
         self._publish_seeded_chat(provisional)
         if is_first_run:
@@ -5211,7 +5211,7 @@ class AgentManager:
             next_tree = next_first_run_tree(tree, message)
             if next_tree.step is tree.step:
                 return
-            write_first_run_tree_step(
+            write_first_run_tree(
                 self._chat_files_root / chat_id, next_tree.step, is_tour_asked=next_tree.is_tour_asked
             )
         if next_tree.step is FirstRunTreeStep.DONE:

@@ -9,7 +9,7 @@ from imbue.chat.first_run_tree import fixed_suggestions
 from imbue.chat.first_run_tree import idea_names
 from imbue.chat.first_run_tree import next_first_run_tree
 from imbue.chat.first_run_tree import read_first_run_tree
-from imbue.chat.first_run_tree import write_first_run_tree_step
+from imbue.chat.first_run_tree import write_first_run_tree
 from imbue.chat.suggestions import Suggestion
 
 _IDEAS_REPLY = (
@@ -51,7 +51,7 @@ def test_a_message_moves_the_tree_by_the_step_it_is_said_at(
 
 @pytest.mark.parametrize("step", list(FirstRunTreeStep))
 def test_a_written_step_is_read_back_whatever_the_chat_awaits(tmp_path: Path, step: FirstRunTreeStep) -> None:
-    write_first_run_tree_step(tmp_path, step, is_tour_asked=False)
+    write_first_run_tree(tmp_path, step, is_tour_asked=False)
 
     written = FirstRunTree(step=step, is_tour_asked=False)
     assert read_first_run_tree(tmp_path, is_awaiting_first_agent=True) == written
@@ -87,7 +87,7 @@ def test_a_tree_that_ended_asking_for_the_tour_stays_so_whatever_is_said_next(me
 
 
 def test_a_tree_that_ended_asking_for_the_tour_reads_back_so(tmp_path: Path) -> None:
-    write_first_run_tree_step(tmp_path, FirstRunTreeStep.DONE, is_tour_asked=True)
+    write_first_run_tree(tmp_path, FirstRunTreeStep.DONE, is_tour_asked=True)
 
     assert read_first_run_tree(tmp_path, is_awaiting_first_agent=False) == FirstRunTree(
         step=FirstRunTreeStep.DONE, is_tour_asked=True

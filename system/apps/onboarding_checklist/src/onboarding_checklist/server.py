@@ -1,8 +1,9 @@
 """The Onboarding checklist app: one page at ``/`` listing the onboarding items, and the route it reads them from.
 
 The page is a build of ``frontend/`` (one of the npm workspace's frontends). It reads ``/api/items`` for the items
-and whether each is done, and a click on an entry shows that item's pointer through the shell that frames the
-page. The app stores nothing: what is done is the workspace's onboarding markers and its app registry.
+and whether each is done, and a click on an entry starts the tour, for the tour's item, or shows that item's
+pointer, through the shell that frames the page. The app stores nothing: what is done is the workspace's
+onboarding markers and its app registry.
 
 - Listen address: bind ``HOST`` and ``PORT``, which default to the loopback address and this app's assigned port
   but honor ``ONBOARDING_CHECKLIST_HOST`` and ``ONBOARDING_CHECKLIST_PORT``, so a preview can boot on a spare port
