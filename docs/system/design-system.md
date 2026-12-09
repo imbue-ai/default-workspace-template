@@ -87,8 +87,8 @@ Each role is three tokens in Tailwind's shape: `--text-<role>` (the size), `--te
 times 1.4 for reading or 1.2 for tight, rounded to whole pixels) and `--text-<role>--font-weight`; the face is
 `--font-sans`, or `--font-control` for the control role. Weights are regular 400, medium 500 and bold 700; there is no 600. There is no letter-spacing.
 The faces are ABC Diatype: Diatype for reading, Diatype Semi-Mono for controls and Diatype Mono for literal text.
-The files are Imbue's, on imbue.com; every app serves them from its own origin at `/_static/fonts/`
-(`workspace_themes.fonts`), fetching each from imbue.com the first time and keeping it under `data/.state/fonts/`.
+The files are Imbue's, on imbue.com; the shell fetches them into `data/.state/fonts/` when it starts, and every app
+serves them from there at its own origin, at `/_static/fonts/` (`workspace_themes.fonts`).
 A face that cannot be had falls back to the system's. imbue.com carries Diatype at regular and bold only, so the
 medium label role draws at regular.
 

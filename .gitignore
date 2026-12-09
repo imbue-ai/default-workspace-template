@@ -400,5 +400,5 @@ system/vendor/mngr-assets.tmp/
 # macOS Finder metadata -- never tracked
 **/.DS_Store
 
-# The Diatype files an app fetches and keeps (workspace_themes.fonts), wherever a test run starts one.
+# The Diatype files the shell fetches and keeps (workspace_themes.fonts), wherever one is started.
 **/data/.state/fonts/

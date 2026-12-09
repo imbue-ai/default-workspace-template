@@ -1,15 +1,15 @@
 """The workspace's type, ABC Diatype, served by every app from its own origin (docs/system/design-system.md).
 
 The files are Imbue's, hosted on imbue.com. A page cannot load them from there itself: imbue.com sends no
-``Access-Control-Allow-Origin``, which a font from another origin needs. So each app answers
-``/_static/fonts/<name>`` itself: the first time a file is asked for it is fetched from imbue.com and kept under
-``data/.state/fonts/`` (machine state, fetched again if lost), and from then on it is served from there. A file that
-cannot be fetched (the workspace is offline, imbue.com renamed it) answers 404, and the page falls back to the
-system's faces, which every font stack in ``tokens.css`` ends with. No font file is in the template.
+``Access-Control-Allow-Origin``, which a font from another origin needs. So the shell fetches them into
+``data/.state/fonts/`` (machine state, fetched again if lost) from the moment it starts, and each app answers
+``/_static/fonts/<name>`` from that directory. The shell alone fetches: its program runs whether or not anyone has
+its page open, so an app opened by itself through its sharing URL finds the files kept. A file not kept yet (the
+workspace is offline, imbue.com renamed it) answers 404, and the page falls back to the system's faces, which every
+font stack in ``tokens.css`` ends with. No font file is in the template.
 """
 
 import threading
-import time
 import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -26,7 +26,7 @@ _ENDPOINT: Final[str] = "workspace_design_font"
 # The route-table entry for ``register_design_fonts_route``'s route, which every app serving it merges into its own.
 FONT_ROUTE_TABLE: Final[RouteTable] = {
     ("GET", f"{FONT_ROUTE_PREFIX}{{name}}"): SchemalessRoute(
-        reason="one of the workspace's Diatype font files, fetched from imbue.com and kept"
+        reason="one of the workspace's Diatype font files, which the shell fetches from imbue.com and keeps"
     ),
 }
 
@@ -48,8 +48,7 @@ DIATYPE_FILES: Final[Mapping[str, str]] = {
 
 _WOFF2_SIGNATURE: Final[bytes] = b"wOF2"
 _FETCH_TIMEOUT_SECONDS: Final[float] = 10.0
-# A file that could not be fetched is not asked for again for this long, so an offline workspace does not wait on
-# imbue.com for every page it draws.
+# How long the fetcher waits before asking again for the files it could not fetch.
 _RETRY_AFTER_SECONDS: Final[float] = 300.0
 # A week: the files are named by content on imbue.com, and a page that has one never needs to ask again soon.
 _CACHE_CONTROL: Final[str] = "public, max-age=604800"
@@ -64,63 +63,83 @@ def fetch_url(url: str) -> bytes:
         return answer.read()
 
 
-class FontCache:
-    """The Diatype files kept under one directory, each fetched from imbue.com the first time it is asked for."""
+def kept_font(directory: Path, name: str) -> bytes | None:
+    """The named file's bytes as kept under ``directory``; None for a name that is not one of Diatype's, or a file
+    not kept yet."""
+    if name not in DIATYPE_FILES:
+        return None
+    try:
+        return (directory / name).read_bytes()
+    except OSError:
+        return None
+
+
+class DesignFontFetcher:
+    """Fetches the Diatype files from imbue.com into one directory, on a thread of its own, asking again every few
+    minutes for as long as any is missing."""
 
     def __init__(
         self,
         directory: Path,
         fetch: Callable[[str], bytes] = fetch_url,
-        clock: Callable[[], float] = time.monotonic,
+        retry_after_seconds: float = _RETRY_AFTER_SECONDS,
     ) -> None:
         self._directory = directory
         self._fetch = fetch
-        self._clock = clock
-        self._lock = threading.Lock()
-        self._failed_at: dict[str, float] = {}
+        self._retry_after_seconds = retry_after_seconds
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
 
-    def file(self, name: str) -> bytes | None:
-        """The named file's bytes, fetched and kept if this workspace does not have them yet; None for a name that is
-        not one of Diatype's, or a file that cannot be fetched now."""
-        url = DIATYPE_FILES.get(name)
-        if url is None:
-            return None
-        path = self._directory / name
-        if path.is_file():
-            return path.read_bytes()
-        with self._lock:
+    def fetch_missing(self) -> bool:
+        """Fetch each file not kept yet; True once every file is kept."""
+        is_complete = True
+        for name, url in DIATYPE_FILES.items():
+            path = self._directory / name
             if path.is_file():
-                return path.read_bytes()
-            failed_at = self._failed_at.get(name)
-            if (
-                failed_at is not None
-                and self._clock() - failed_at < _RETRY_AFTER_SECONDS
-            ):
-                return None
+                continue
             try:
                 body = self._fetch(url)
             except OSError:
                 body = b""
             if not body.startswith(_WOFF2_SIGNATURE):
-                self._failed_at[name] = self._clock()
-                return None
+                is_complete = False
+                continue
             self._directory.mkdir(parents=True, exist_ok=True)
+            # Written beside the file and renamed, so an app never reads half a font.
             partial = path.with_suffix(".partial")
             partial.write_bytes(body)
             partial.replace(path)
-            self._failed_at.pop(name, None)
-            return body
+        return is_complete
+
+    def start(self) -> None:
+        thread = threading.Thread(target=self._run, daemon=True, name="design-font-fetch")
+        self._thread = thread
+        thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+            self._thread = None
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            if self.fetch_missing():
+                return
+            if self._stop.wait(self._retry_after_seconds):
+                return
 
 
 def register_design_fonts_route(
     application: Flask | Blueprint, repo_root: Path
 ) -> None:
-    """Serve ``/_static/fonts/<name>`` from this app's own origin: the Diatype files, kept under the repo root."""
-    cache = FontCache(repo_root / FONT_CACHE_DIRECTORY)
+    """Serve ``/_static/fonts/<name>`` from this app's own origin: the Diatype files the shell keeps under the repo
+    root."""
+    directory = repo_root / FONT_CACHE_DIRECTORY
 
     def design_font(name: str) -> Response:
-        """One of the workspace's Diatype files, fetched from imbue.com the first time and kept."""
-        body = cache.file(name)
+        """One of the workspace's Diatype files, as the shell keeps it."""
+        body = kept_font(directory, name)
         if body is None:
             abort(404)
         response = Response(body, mimetype=FONT_MIMETYPE)

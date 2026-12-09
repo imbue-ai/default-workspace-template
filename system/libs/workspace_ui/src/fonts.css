@@ -1,7 +1,7 @@
 /* The workspace's type, ABC Diatype (docs/system/design-system.md): Diatype for everything you read, Diatype
  * Semi-Mono for the words on things you press, Diatype Mono for literal text. The files are Imbue's, on imbue.com;
- * every app serves them from its own origin at /_static/fonts/ (workspace_themes.fonts), fetching each from imbue.com
- * the first time. A face that cannot be had falls back to the system's, which ends every stack in tokens.css.
+ * the shell fetches them and every app serves them from its own origin at /_static/fonts/ (workspace_themes.fonts).
+ * A face that cannot be had falls back to the system's, which ends every stack in tokens.css.
  * imbue.com carries Diatype at 400 and 700 only, so the medium roles (label) are drawn at 400 in it. */
 @font-face {
   font-family: "ABC Diatype";
