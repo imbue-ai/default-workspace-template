@@ -1,5 +1,6 @@
 import m from "mithril";
 import { splitAttrs } from "./attrs";
+import { icon as drawIcon, type IconName } from "./icons";
 
 /* Button.
  * One button system: the class recipe (buttonClass) and the component that
@@ -30,9 +31,10 @@ export interface ButtonOptions {
   /** A ghost whose glyph turns danger under the pointer: a row's bin. Ghost only. */
   hoverTone?: "danger";
   icon?: boolean;
-  /** The label follows an icon: the left side tightens (10px, 8 when small) so the icon sits as far from the edge
-   *  as the words do from theirs. */
-  iconStart?: boolean;
+  /** The icon the label follows. The Button draws it (16px) and tightens its left side (10px, 8 when small), so
+   *  the icon sits as far from the edge as the words do from theirs. `true` is for buttonClass() on an element
+   *  that draws the icon itself. */
+  iconStart?: IconName | boolean;
   round?: boolean;
   /** Toggled on: the selected fill (the primary's lightest tint). An icon ghost with `selected` is the on/off
    *  toggle recipe. */
@@ -140,7 +142,7 @@ export function buttonClass(variant: ButtonVariant = "secondary", options: Butto
         ? "h-control-sm px-3"
         : "h-control-md px-3.5";
   const sized = [size];
-  if (iconStart && !icon) sized.push(sm && !isTouch ? "pl-2" : "pl-2.5");
+  if (iconStart !== false && !icon) sized.push(sm && !isTouch ? "pl-2" : "pl-2.5");
   // The corner steps down with the height: 44 and 36 lg, 28 md, 20 sm.
   sized.push(round ? "rounded-full" : isTouch ? "rounded-lg" : xs ? "rounded-sm" : sm ? "rounded-md" : "rounded-lg");
   if (touch === "auto") {
@@ -230,7 +232,7 @@ export function Button(): m.Component<ButtonAttrs> {
           ...(readonly === true ? { "aria-disabled": "true" } : null),
           ...splitAttrs(vnode.attrs, OWN_KEYS),
         },
-        vnode.children,
+        typeof iconStart === "string" ? [m.trust(drawIcon(iconStart, { size: 16 })), vnode.children] : vnode.children,
       );
     },
   };

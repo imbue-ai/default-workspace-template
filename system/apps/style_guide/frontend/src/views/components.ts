@@ -287,9 +287,9 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
         ]),
       ),
       demoRow("With a glyph", [
-        m(Button, { variant: "primary", iconStart: true }, [m.trust(icon("plus", { size: 16 })), "New chat"]),
-        m(Button, { iconStart: true }, [m.trust(icon("download", { size: 16 })), "Download"]),
-        m(Button, { variant: "ghost", iconStart: true }, [m.trust(icon("external-link", { size: 16 })), "Open"]),
+        m(Button, { variant: "primary", iconStart: "plus" }, "New chat"),
+        m(Button, { iconStart: "download" }, "Download"),
+        m(Button, { variant: "ghost", iconStart: "external-link" }, "Open"),
       ]),
       demoRow("States", [
         m(
@@ -1006,14 +1006,8 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
     body: () =>
       m("div", { id: "page-pattern-frame", class: "overflow-hidden rounded-xl border border-border bg-surface" }, [
         m("div", { id: "pattern-toolbar", class: `${TOOLBAR_CLASS} border-b border-border-subtle` }, [
-          m(Button, { variant: "ghost", sm: true, iconStart: true }, [
-            m.trust(icon("plus", { size: 16 })),
-            "New routine",
-          ]),
-          m(Button, { variant: "ghost", sm: true, iconStart: true }, [
-            m.trust(icon("refresh", { size: 16 })),
-            "Refresh",
-          ]),
+          m(Button, { variant: "ghost", sm: true, iconStart: "plus" }, "New routine"),
+          m(Button, { variant: "ghost", sm: true, iconStart: "refresh" }, "Refresh"),
         ]),
         m("div", { class: `${PAGE_COLUMN_CLASS} gap-6` }, [
           m("nav", { id: "pattern-crumbs", class: "flex items-center gap-1.5 type-body text-content-subtlest" }, [

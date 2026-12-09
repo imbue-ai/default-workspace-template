@@ -19,7 +19,6 @@ import { LINK_CLASS, SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/compo
 
 const ART_FALLBACK_GLYPH_SIZE = 20;
 const REQUIREMENT_GLYPH_SIZE = 16;
-const BACK_GLYPH_SIZE = 16;
 
 /** One line of the "Needs" list: what the adopter has to have in hand before the template or app runs. */
 export interface TemplateRequirement {
@@ -156,12 +155,12 @@ export function TemplateDetail(): m.Component<TemplateDetailAttrs> {
           {
             variant: "ghost",
             sm: true,
-            iconStart: true,
+            iconStart: "chevron-left",
             extra: "new-tab-template-back",
             "aria-label": "Back",
             onclick: onBack,
           },
-          [m.trust(icon("chevron-left", { size: BACK_GLYPH_SIZE })), m("span", "Back")],
+          m("span", "Back"),
         ),
         m("div", { class: "mt-4 flex items-start gap-6 max-md:flex-col" }, [
           m(

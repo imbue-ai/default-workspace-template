@@ -75,6 +75,18 @@ describe("Button iconStart option", () => {
   });
 });
 
+describe("Button iconStart as an icon name", () => {
+  it("draws the icon before the label and tightens the left side", () => {
+    const root = document.createElement("div");
+    m.render(root, m(Button, { iconStart: "plus" }, "New chat"));
+    const button = root.querySelector("button");
+    expect(button?.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+    expect(button?.textContent).toBe("New chat");
+    expect(button?.classList.contains("pl-2.5")).toBe(true);
+    expect(button?.hasAttribute("iconstart")).toBe(false);
+  });
+});
+
 describe("Button text", () => {
   it("is the control type role, with no weight of its own to fight it", () => {
     const element = renderButton({});
