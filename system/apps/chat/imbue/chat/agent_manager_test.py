@@ -11047,7 +11047,7 @@ def test_a_create_asking_to_be_refused_on_a_failing_default_is_refused_while_a_c
     agent_manager: AgentManager,
 ) -> None:
     """A refused reply marks the account its agent runs on, so a create that asks to stay off it does; a create that
-    names the account, and one a person asked for, are still made, and the account's next working reply lifts it.
+    names the account, and one that does not ask, are still made, and the account's next working reply lifts it.
     A reply from an agent on another account says nothing about the default."""
     default = choose_default_account(read_index())
     assert default is not None
@@ -11065,7 +11065,7 @@ def test_a_create_asking_to_be_refused_on_a_failing_default_is_refused_while_a_c
         with pytest.raises(NoProviderAccountError):
             agent_manager.create_chat("Update", should_refuse_failing_default=True)
         agent_manager.create_chat("Named", account_id=default.id, should_refuse_failing_default=True)
-        agent_manager.create_chat("Asked-for")
+        agent_manager.create_chat("New-chat")
 
         agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", working_reply)
         agent_manager.create_chat("Update-again", should_refuse_failing_default=True)
