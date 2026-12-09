@@ -4,9 +4,10 @@
  * (``views/suggestion-actions.ts``).
  *
  * The chat app decides which are offered (``GET /api/suggestions/new-chat``, the backend's
- * ``new_chat_suggestions.py``); it answers nothing to anyone but the workspace's owner, before the tour has
- * finished, or with new-chat suggestions switched off. This module reads the answer per chat, and keeps, per chat,
- * the strip the page draws: the first few suggestions the page can act on.
+ * ``new_chat_suggestions.py``); it answers nothing to anyone but the workspace's owner, to a chat still following the
+ * first conversation's scripted tree, to any chat while one is and no tour has finished, or with new-chat
+ * suggestions switched off. This module reads the answer per chat, and keeps, per chat, the strip the page draws:
+ * the first few suggestions the page can act on.
  *
  * The strip is there on a chat that had no user message when the page first looked, and goes for good on the
  * chat's first message.
