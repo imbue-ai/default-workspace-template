@@ -32,7 +32,7 @@ import { kebabGlyph, peopleGlyph, plusGlyph } from "../glyphs";
 import { isUnread } from "./chatUnread";
 import { dropPendingDelete, showPendingDelete } from "./pendingDeletes";
 import { acceptPendingRename, dropPendingRename, showPendingRename } from "./pendingRenames";
-import { destroyChat, makeMainChat, renameChat, startChat, stopChat } from "./verbs";
+import { destroyChat, makeMainChat, renameChat, restartChat, startChat, stopChat } from "./verbs";
 import { foldOwnerKey, getParticipant, participantName } from "../models/Participants";
 import { participantPicture } from "../views/participant-picture";
 import { isAgentStarted, isRoom, startsWithMainChat } from "./rows";
@@ -158,6 +158,19 @@ function setRunningFromMenu(row: ChatRow, isRunning: boolean): void {
   });
 }
 
+/** Restart a running chat's agent, asking first when that would cut short what it is doing. */
+function restartFromMenu(row: ChatRow): void {
+  if (
+    row.status === "working" &&
+    !confirm(`"${row.title}" is in the middle of something. Restarting it stops what it is doing.\n\nRestart anyway?`)
+  ) {
+    return;
+  }
+  restartChat(row.chatId).catch((error: unknown) => {
+    alert(`Could not restart "${row.title}".\n\n${error instanceof Error ? error.message : String(error)}`);
+  });
+}
+
 function makeMainFromMenu(row: ChatRow): void {
   makeMainChat(row.chatId).catch((error: unknown) => {
     alert(`Could not make "${row.title}" the main chat.\n\n${error instanceof Error ? error.message : String(error)}`);
@@ -218,6 +231,19 @@ export function rowMenuRows(attrs: RowMenuContext, row: ChatRow, referenceRows: 
             key: "make-main",
             label: "Make main chat",
             onSelect: () => makeMainFromMenu(row),
+          } as MenuRow,
+        ]),
+    // A chat whose agent is running can be restarted in place, the main chat included: that is how a chat picks
+    // up what agents read only as they start. A chat that is not an agent yet has nothing to restart, a stopped
+    // one is restarted by the row below, and a room has a reader, not an agent of its own.
+    ...(isStopped || row.kind !== "agent"
+      ? []
+      : [
+          {
+            kind: "action",
+            key: "restart",
+            label: "Restart chat",
+            onSelect: () => restartFromMenu(row),
           } as MenuRow,
         ]),
     // The main chat is kept running (the chat app wakes it whenever it is found stopped), and a chat that is not an

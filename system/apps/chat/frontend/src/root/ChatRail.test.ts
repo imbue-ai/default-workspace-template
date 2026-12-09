@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const verbs = vi.hoisted(() => ({
   stopChat: vi.fn(async (_chatId: string) => undefined),
   startChat: vi.fn(async (_chatId: string) => undefined),
+  restartChat: vi.fn(async (_chatId: string) => undefined),
   renameChat: vi.fn(async (_chatId: string, _title: string) => undefined),
   makeMainChat: vi.fn(async (_chatId: string) => undefined),
   destroyChat: vi.fn(async (_chatId: string) => undefined),
@@ -207,7 +208,45 @@ describe("ChatRail main chat", () => {
     expect(verbs.makeMainChat).toHaveBeenCalledWith("agent-other");
   });
 
-  it("offers no stop or restart on the main chat, which is kept running", () => {
+  it("offers a restart on every running chat, the main chat included, and asks first when it is working", () => {
+    const main = chatRowFixture("agent-main", { isMain: true });
+    const working = chatRowFixture("agent-working", { status: "working", title: "Busy" });
+    const stopped = chatRowFixture("agent-stopped", { status: "stopped" });
+    const context = chatRailAttrsFixture({ rows: [main, working, stopped] });
+    const keysOf = (row: ChatRow): string[] =>
+      rowMenuRows(context, row).flatMap((menuRow) =>
+        menuRow.kind === "action" && menuRow.key !== undefined ? [menuRow.key] : [],
+      );
+    const restartOf = (row: ChatRow): (() => void) => {
+      const restart = rowMenuRows(context, row).find(
+        (menuRow) => menuRow.kind === "action" && menuRow.key === "restart",
+      );
+      if (restart?.kind !== "action") throw new Error("no Restart chat row");
+      expect(restart.label).toBe("Restart chat");
+      return restart.onSelect;
+    };
+
+    // The main chat has the restart and still no stop; a running chat has both; a stopped one has its own.
+    expect(keysOf(main)).toEqual(["rename", "restart", "delete"]);
+    expect(keysOf(working)).toEqual(["rename", "make-main", "restart", "stop", "delete"]);
+    expect(keysOf(stopped)).toEqual(["rename", "make-main", "start", "delete"]);
+
+    restartOf(main)();
+    expect(verbs.restartChat).toHaveBeenCalledWith("agent-main");
+
+    // A chat in the middle of something is restarted only once the user says so.
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    restartOf(working)();
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(String(confirmSpy.mock.calls[0]?.[0])).toContain('"Busy" is in the middle of something');
+    expect(verbs.restartChat).not.toHaveBeenCalledWith("agent-working");
+    confirmSpy.mockReturnValue(true);
+    restartOf(working)();
+    expect(verbs.restartChat).toHaveBeenCalledWith("agent-working");
+    confirmSpy.mockRestore();
+  });
+
+  it("offers no stop on the main chat, which is kept running", () => {
     const main = chatRowFixture("agent-main", { isMain: true });
     const stoppedMain = chatRowFixture("agent-main", { isMain: true, status: "stopped" });
     const other = chatRowFixture("agent-other");
