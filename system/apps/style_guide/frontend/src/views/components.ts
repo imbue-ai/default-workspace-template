@@ -1280,7 +1280,7 @@ function structureSection(demos: ComponentDemos): CatalogSection {
               { label: "Routines", href: "#structure" },
               { label: "Morning summary", href: "#structure" },
             ],
-            { trail: true, navExtra: "-ml-3" },
+            { trail: true, navExtra: "-ml-1.5" },
           ),
           m("h3", { class: "type-heading text-content" }, "Run on Tuesday"),
         ]),

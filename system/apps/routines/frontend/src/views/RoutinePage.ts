@@ -73,7 +73,7 @@ export const RoutinePage: m.Component<RoutinePageAttrs> = {
     const needsFixing =
       row.health === "FAILING" || row.health === "OVERDUE" || row.health === "BROKEN" || row.health === "NEEDS_USER";
     return m("div", { class: `${PAGE_COLUMN_CLASS} gap-5` }, [
-      breadcrumb([{ label: "All routines", href: "/" }], { trail: true, extra: "-ml-3" }),
+      breadcrumb([{ label: "All routines", href: "/" }], { trail: true, extra: "-ml-1.5" }),
       m("header", { class: "flex flex-col gap-2" }, [
         m("div", { class: "flex flex-wrap items-center gap-3" }, [
           m("h1", { class: "type-display text-content" }, row.title),

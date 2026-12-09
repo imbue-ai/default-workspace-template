@@ -22,7 +22,7 @@ export const LogPage: m.Component<LogPageAttrs> = {
           { label: routineTitle, href: routinePathOf(run.routine_id) },
           { label: `${run.outcome_text}, ${run.when_text}`, href: runPathOf(run.routine_id, run.run_id) },
         ],
-        { trail: true, extra: "-ml-3" },
+        { trail: true, extra: "-ml-1.5" },
       ),
       pageHeader("Whole log"),
       m(

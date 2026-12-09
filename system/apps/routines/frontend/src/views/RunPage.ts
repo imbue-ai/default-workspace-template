@@ -36,7 +36,7 @@ export const RunPage: m.ClosureComponent<RunPageAttrs> = () => {
             { label: "All routines", href: "/" },
             { label: routineTitle, href: routinePathOf(run.routine_id) },
           ],
-          { trail: true, extra: "-ml-3" },
+          { trail: true, extra: "-ml-1.5" },
         ),
         m("div", { class: "flex flex-col gap-1" }, [
           pageHeader(`${run.outcome_text}, ${run.when_text}`, [

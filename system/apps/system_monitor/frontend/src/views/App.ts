@@ -33,7 +33,7 @@ function header(model: MonitorModel): m.Vnode {
         ? null
         : breadcrumb([{ label: APP_TITLE, href: "/", attrs: { "aria-label": "Back to the overview" } }], {
             trail: true,
-            extra: "-ml-3",
+            extra: "-ml-1.5",
           }),
       pageHeader(model.view === "overview" ? APP_TITLE : VIEW_TITLES[model.view]),
     ]),

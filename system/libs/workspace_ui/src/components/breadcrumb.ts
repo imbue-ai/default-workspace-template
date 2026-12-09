@@ -37,12 +37,13 @@ function withRecipe(recipe: string, attrs: m.Attributes | undefined): m.Attribut
   return { ...rest, class: more === "" ? recipe : `${recipe} ${more}` };
 }
 
-const LIST_CLASS = "breadcrumb flex min-w-0 items-center gap-0.5";
-const ITEM_CLASS = "flex min-w-0 items-center gap-0.5";
+const LIST_CLASS = "breadcrumb flex min-w-0 items-center";
+const ITEM_CLASS = "flex min-w-0 items-center";
 const SEPARATOR_CLASS = "inline-flex shrink-0 text-content-subtlest";
-const LINK_CLASS = buttonClass("ghost", { sm: true });
-const PLAIN_CLASS = "min-w-0 truncate px-3 type-control text-content-subtle";
-const CURRENT_CLASS = "min-w-0 truncate px-3 type-control font-bold text-content";
+// Tighter sides than a button standing alone: the chevrons already part the crumbs.
+const LINK_CLASS = buttonClass("ghost", { sm: true, extra: "px-1.5!" });
+const PLAIN_CLASS = "min-w-0 truncate px-1.5 type-control text-content-subtle";
+const CURRENT_CLASS = "min-w-0 truncate px-1.5 type-control font-bold text-content";
 
 export function breadcrumb(crumbs: readonly Crumb[], options: BreadcrumbOptions = {}): m.Vnode {
   const isTrail = options.trail === true;
