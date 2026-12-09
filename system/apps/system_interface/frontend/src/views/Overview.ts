@@ -23,6 +23,7 @@ import { popoverCardClass } from "@imbue/workspace-ui/src/components/popover";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { targetElementOf } from "@imbue/workspace-ui/src/context_menu_rows";
 import { backdropFrameOf, frameForState, frameToPixels } from "../geometry/frames";
 import type { PixelRect, PixelSize } from "../geometry/frames";
@@ -407,9 +408,7 @@ export function Overview(): m.Component<OverviewAttrs> {
               "aria-label": "Desktop name",
               type: "text",
               value: renameDraft?.text ?? desktop.name,
-              class:
-                "w-36 rounded-sm border-0 bg-surface-raised px-1.5 py-0.5 text-center type-caption " +
-                "text-content outline-none",
+              class: inputClass({ inline: true, compact: true, fit: true, extra: "w-36 text-center" }),
               oncreate: (created: m.VnodeDOM) => {
                 const input = created.dom as HTMLInputElement;
                 input.focus();

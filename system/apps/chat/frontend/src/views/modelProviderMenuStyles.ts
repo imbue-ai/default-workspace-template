@@ -19,7 +19,7 @@
 import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
 import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
-import { MENU_ROW_FOCUS, MENU_ROW_SLAB, menuRowClass } from "@imbue/workspace-ui/src/components/menu";
+import { menuRowClass } from "@imbue/workspace-ui/src/components/menu";
 
 // The menu
 /** The menu and its submenus are one width: a submenu narrower than the menu it slides out of
@@ -158,18 +158,12 @@ export const SUBMENU_ADD = menuRowClass({ extra: "text-content-subtle" });
 
 // The fast-mode submenu
 /** A fast-mode row runs to two lines: what separates the modes is not their names but what each
- *  one does, and that line cannot ride the row's own. Hence the shared slab and focus ring with
- *  padding in place of the fixed height. Keep each line short enough to hold at `MENU_WIDTH`, so
- *  the rows stay one height.
- *
- *  No width of its own: the slab carries one, and a second beside it would put this row's
- *  trailing tick in a different lane from every other row's. */
-const FAST_ROW_SHAPE = `flex items-center gap-1.5 py-1.5 ${MENU_ROW_SLAB} text-left ${MENU_ROW_FOCUS}`;
-export const FAST_ROW = `${FAST_ROW_SHAPE} text-content hover:bg-neutral-hover active:bg-neutral-pressed cursor-pointer`;
-export const FAST_ROW_SELECTED = `${FAST_ROW_SHAPE} bg-surface-selected text-content cursor-pointer`;
+ *  one does. Keep each line short enough to hold at `MENU_WIDTH`, so the rows stay one height. */
+export const FAST_ROW = menuRowClass({ tall: true, extra: "text-content" });
+export const FAST_ROW_SELECTED = menuRowClass({ tall: true, selected: true, extra: "text-content" });
 /** The mode and its sentence, stacked. `min-w-0` so the sentence wraps inside the row instead of
  *  widening it. */
-export const FAST_ROW_TEXT = "flex min-w-0 flex-col";
+export const FAST_ROW_TEXT = "flex min-w-0 flex-1 flex-col";
 export const FAST_ROW_DETAIL = "type-caption text-content-subtlest";
 /** The turn-limit field's row. `whitespace-nowrap` because the words either side of the field
  *  are one sentence, and a menu row is one line. */
@@ -194,15 +188,16 @@ export const DEFAULT_ROW = `${ROW_STATIC} whitespace-nowrap`;
 /** The row's controls: SIBLINGS of the row button (buttons cannot nest), floated over the row's reserved right
  *  padding, each in a lane of its own so none of them ever displaces another. They show while the row is under
  *  the pointer. */
-function rowControlClass(lane: string): string {
+function rowControlClass(lane: string, hoverTone?: "danger"): string {
   return buttonClass("ghost", {
     icon: true,
     xs: true,
+    hoverTone,
     extra: `absolute ${lane} top-1.5 invisible group-hover/conn:visible`,
   });
 }
 /** The sign-out control, in the row's LAST lane, the one the tick occupies at rest. */
-export const ROW_TRASH = rowControlClass("right-3");
+export const ROW_TRASH = rowControlClass("right-3", "danger");
 /** The rename control, one lane further in. */
 export const ROW_PENCIL = rowControlClass("right-9");
 /** The default toggle, in the outermost lane. */

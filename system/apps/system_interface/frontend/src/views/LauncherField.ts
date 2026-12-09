@@ -17,6 +17,7 @@ import m from "mithril";
 import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { fieldShellClass } from "@imbue/workspace-ui/src/components/Input";
 import { isMessageText } from "../reducers/launcherRows";
 import { glyph } from "./glyphs";
 
@@ -117,18 +118,18 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
           "data-sending": isSending ? "" : undefined,
           "aria-busy": isSending ? "true" : undefined,
           ...partAttrs("launcher-field"),
-          class:
-            // A field: the field's edge, corner and hover, with the plus 12px inside its left edge. Open is the focus
-            // ring on that edge, as a focused field's is.
-            "launcher-field absolute inset-x-0 bottom-0 flex min-h-control-md items-end gap-2 rounded-lg " +
-            "border border-border bg-surface-raised pr-2.5 pl-3 transition-[border-color] duration-base ease-out " +
-            (isOpen ? "outline-2 -outline-offset-1 outline-border-focused" : "hover:border-border-strong"),
+          // Open is the focus ring on the field's edge, as a focused field's is.
+          class: fieldShellClass({
+            multiline: true,
+            open: isOpen,
+            extra: "launcher-field absolute inset-x-0 bottom-0",
+          }),
         },
         [
-          // The field's one-row height inside its edge, so the mark stays on the first line as the field grows.
+          // One line tall, so the mark and what trails the text stay on the last line as the field grows.
           m(
             "span",
-            { class: "flex h-8 shrink-0 items-center text-content-subtlest" },
+            { class: "flex h-5.25 shrink-0 items-center text-content-subtlest" },
             m.trust(glyph("plus", FIELD_MARK_SIZE)),
           ),
           m("textarea", {
@@ -138,9 +139,8 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
             value: query,
             readonly: isSending,
             class:
-              // Body text: this is a line being written. Its one line centred in the field's one row: body's 20px
-              // line and 6px above and below fill the 32 inside the edge. Quieter while it is being sent.
-              "launcher-input min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1.5 " +
+              // Body text: this is a line being written. Quieter while it is being sent.
+              "launcher-input min-w-0 flex-1 resize-none overflow-y-auto bg-transparent " +
               "type-body outline-none placeholder:text-content-subtlest " +
               (isSending ? "text-content-subtle" : "text-content"),
             oncreate: (created: m.VnodeDOM) => fit(created.dom as HTMLTextAreaElement, vnode.attrs),
@@ -190,7 +190,7 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
               }
             },
           }),
-          trailing === null ? null : m("span", { class: "flex h-control-md shrink-0 items-center" }, trailing),
+          trailing === null ? null : m("span", { class: "flex h-5.25 shrink-0 items-center" }, trailing),
         ],
       );
       // The field keeps a one-row footprint and grows upward out of it, so the taskbar's height and its entries'

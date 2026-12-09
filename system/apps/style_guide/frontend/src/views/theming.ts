@@ -33,6 +33,7 @@ export const PART_SECTIONS: Partial<Record<Part, string>> = {
   badge: "badges",
   tile: "cards",
   "list-row": "page-patterns",
+  "person-avatar": "avatars",
 };
 
 /** Where a part the catalog does not show is drawn. */

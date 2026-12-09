@@ -6,7 +6,7 @@
  */
 
 import m from "mithril";
-import { BARE_INPUT_CLASS } from "@imbue/workspace-ui/src/components/Input";
+import { BARE_INPUT_CLASS, fieldShellClass } from "@imbue/workspace-ui/src/components/Input";
 import { MODAL_TITLE_CLASS } from "@imbue/workspace-ui/src/components/Modal";
 import type { LauncherMenuRows, LauncherRow } from "../../reducers/launcherRows";
 import { LAUNCHER_PLACEHOLDER, isLineBreakChord } from "../LauncherField";
@@ -39,12 +39,7 @@ export const StartSheet: m.Component<StartSheetAttrs> = {
       [
         m(
           "div",
-          {
-            class:
-              // A field at the finger's height: the default edge, darker under the pointer, the focus ring on it.
-              "mx-3 mb-1.5 flex min-h-control-touch shrink-0 items-center rounded-lg border border-border bg-surface-raised px-3 " +
-              "hover:border-border-strong focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-border-focused",
-          },
+          { class: fieldShellClass({ touch: true, multiline: true, extra: "mx-3 mb-1.5 shrink-0" }) },
           m("textarea", {
             "data-phone-start-field": "",
             rows: 1,
@@ -52,7 +47,7 @@ export const StartSheet: m.Component<StartSheetAttrs> = {
             "aria-label": LAUNCHER_PLACEHOLDER,
             placeholder: LAUNCHER_PLACEHOLDER,
             value: query,
-            class: `${BARE_INPUT_CLASS} max-h-30 resize-none py-2.5`,
+            class: `${BARE_INPUT_CLASS} max-h-30 resize-none py-1`,
             oninput: (event: InputEvent) => onQuery((event.target as HTMLTextAreaElement).value),
             onkeydown: (event: KeyboardEvent) => {
               if (event.key !== "Enter" || isLineBreakChord(event) || event.isComposing) return;

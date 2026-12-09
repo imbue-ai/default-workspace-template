@@ -82,7 +82,9 @@ export const Overview: m.Component<OverviewAttrs> = {
             meter({
               value: (diskPercent ?? 0) / 100,
               label: "Disk in use",
-              extra: `mt-6 max-phone:col-start-2 max-phone:row-span-2 max-phone:row-start-1 max-phone:mt-0 max-phone:self-center max-phone:h-1.5 ${METER_INKS.disk}`,
+              extra:
+                "mt-6 max-phone:col-start-2 max-phone:row-span-2 max-phone:row-start-1 max-phone:mt-0 max-phone:self-center max-phone:h-1.5",
+              fill: METER_INKS.disk,
             }),
           ),
         ]),

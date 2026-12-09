@@ -92,7 +92,7 @@ export const Avatar: m.ClosureComponent<AvatarAttrs> = () => {
         {
           class: parts.join(" "),
           style,
-          ...partAttrs("avatar"),
+          ...partAttrs("person-avatar"),
           "data-avatar": isInvited ? "invited" : hasPicture ? "picture" : glyph !== undefined ? "glyph" : "monogram",
           ...(vnode.attrs.tooltip === true ? hoverTooltipAttrs(name || email) : null),
           ...splitAttrs(vnode.attrs, OWN_KEYS),

@@ -7,6 +7,8 @@
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { popoverArrowClass, popoverArrowStyle, popoverCardClass } from "@imbue/workspace-ui/src/components/popover";
+import type { PopoverEdge } from "@imbue/workspace-ui/src/components/popover";
 import type { Bubble, BubbleStack } from "../../model/Bubbles";
 import { foldedLabel } from "../../model/Bubbles";
 import type { RosterParticipant } from "../../model/records";
@@ -24,6 +26,8 @@ const BUBBLE_GAP_PX = 10;
 /** How much higher each further bubble of the stack hangs; a further bubble is also drawn over an earlier one (the
  *  layer is a stacking context of its own, so the bubbles' z-indices only order the bubbles). */
 const BUBBLE_STACK_STEP_PX = 8;
+/** How far the arrow's box sits in from the bubble's right edge. */
+const BUBBLE_ARROW_INSET_PX = 17;
 
 export interface BubbleLayerAttrs {
   readonly bubbles: BubbleStack;
@@ -59,16 +63,20 @@ export const BubbleLayer: m.Component<BubbleLayerAttrs> = {
             ? `calc(var(--desk-taskbar-height) + ${rise}px)`
             : `${Math.max(0, window.innerHeight - anchor.top) + rise}px`;
         const entry = attrs.rosterEntry(bubble.speaker);
+        const edge: PopoverEdge = bubble.isMention ? "selected" : "default";
         return m(
           "div",
           {
             key: bubble.speaker,
             "data-bubble": bubble.speaker,
             "data-bubble-mention": bubble.isMention ? "true" : null,
-            class:
-              "bubble pointer-events-auto absolute flex max-w-(--desk-bubble-width) cursor-pointer items-start gap-1 rounded-(--desk-bubble-radius) " +
-              "border bg-surface-overlay px-3 py-2 type-caption text-content shadow-overlay " +
-              (bubble.isMention ? "border-border-selected border-2 " : "border-border "),
+            class: popoverCardClass({
+              radius: "rounded-(--desk-bubble-radius)",
+              edge,
+              extra:
+                "bubble pointer-events-auto absolute flex max-w-(--desk-bubble-width) cursor-pointer items-start gap-1 " +
+                "px-3 py-2 type-caption text-content",
+            }),
             style: { right: `${right}px`, bottom, zIndex: String(index + 1) },
             onclick: () => attrs.onOpen(bubble.speaker),
           },
@@ -103,9 +111,8 @@ export const BubbleLayer: m.Component<BubbleLayerAttrs> = {
               m.trust(icon("close", { size: DISMISS_GLYPH_SIZE })),
             ),
             m("span", {
-              class:
-                "bubble-arrow pointer-events-none absolute -bottom-1.5 right-4 size-3 rotate-45 border-r border-b bg-surface-overlay " +
-                (bubble.isMention ? "border-border-selected" : "border-border"),
+              class: popoverArrowClass("above", { edge, extra: "bubble-arrow pointer-events-none" }),
+              style: { bottom: popoverArrowStyle("above", 0, edge).bottom, right: `${BUBBLE_ARROW_INSET_PX}px` },
             }),
           ],
         );

@@ -90,19 +90,16 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
               (handoff.failed_step === "model" ? "The model could not be set." : "The agent could not be started."),
           ),
           m("div", { class: "flex flex-wrap items-center gap-2" }, [
-            m(
-              "div",
-              { class: "handoff-retry-account w-full" },
-              m(Dropdown<string>, {
-                "aria-label": "Account to try",
-                placeholder: "Account to try",
-                value: selectedId,
-                options: accounts.map((account) => ({ value: account.id, label: account.label })),
-                onSelect: (accountId) => {
-                  chosenAccountId = accountId;
-                },
-              }),
-            ),
+            m(Dropdown<string>, {
+              "aria-label": "Account to try",
+              placeholder: "Account to try",
+              extra: "handoff-retry-account",
+              value: selectedId,
+              options: accounts.map((account) => ({ value: account.id, label: account.label })),
+              onSelect: (accountId) => {
+                chosenAccountId = accountId;
+              },
+            }),
             m(
               Button,
               {

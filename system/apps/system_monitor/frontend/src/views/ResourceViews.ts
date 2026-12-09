@@ -51,7 +51,7 @@ export const CpuView: m.Component<ResourceViewAttrs> = {
           hasCpu ? `${percent}%` : "--",
           cpu === null ? "" : hasCpu ? `of ${plural(cpu.cores, "core")} busy` : "no reading yet",
         ),
-        meter({ value: percent / 100, size: "md", label: "CPU in use", extra: `mt-2.5 mb-1.5 ${METER_INKS.cpu}` }),
+        meter({ value: percent / 100, size: "md", label: "CPU in use", fill: METER_INKS.cpu, extra: "mt-2.5 mb-1.5" }),
         m("div", { class: ROW_CLASS }, [
           m(
             "span",
@@ -126,8 +126,10 @@ export const MemoryView: m.Component<ResourceViewAttrs> = {
           tone: isShort ? "warning" : "primary",
           size: "md",
           label: "Memory in use",
+          fill: isShort ? undefined : METER_INKS.memory,
           // The guard's mark stands taller than the bar.
-          extra: `guard-meter mt-2.5 mb-1.5 overflow-visible! ${isShort ? "" : METER_INKS.memory}`.trimEnd(),
+          overflowVisible: true,
+          extra: "guard-meter mt-2.5 mb-1.5",
           children: m("i", {
             class: "absolute -top-[3px] -bottom-[3px] w-px bg-surface-danger-bold opacity-dimmed",
             style: { left: `${GUARD_PERCENT}%` },

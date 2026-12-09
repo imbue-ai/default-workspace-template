@@ -23,9 +23,9 @@ export const INKS = {
 
 /** The same inks on the shared meter's bar, in place of its tone. */
 export const METER_INKS = {
-  cpu: "*:data-meter-fill:bg-(--color-accent-9)",
-  memory: "*:data-meter-fill:bg-(--color-primary-9)",
-  disk: "*:data-meter-fill:bg-(--color-neutral-9)",
+  cpu: "bg-(--color-accent-9)",
+  memory: "bg-(--color-primary-9)",
+  disk: "bg-(--color-neutral-9)",
 } as const;
 
 /** The swatch of each row of the disk breakdown: the disk's ink, lighter down the rows, and the lightest step for

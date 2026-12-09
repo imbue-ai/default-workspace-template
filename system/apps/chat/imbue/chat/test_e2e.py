@@ -3129,11 +3129,11 @@ def test_a_chat_changes_account_in_place_from_the_page(tmp_path: Path, page: Pag
         chat.locator(".message-input-switch-change").click()
         dialog = chat.locator(".modal-card")
         expect(dialog).to_contain_text("Switch to Anthropic 2 (Claude Code)?")
-        model = dialog.locator('.switch-dialog-model [data-dropdown-part="trigger"]')
+        model = dialog.locator('.switch-dialog-model[data-dropdown-part="trigger"]')
         expect(model).to_have_text("Keep the current model")
         model.click()
         chat.locator('[data-dropdown-option="haiku"]').click()
-        dialog.locator('.switch-dialog-effort [data-dropdown-part="trigger"]').click()
+        dialog.locator('.switch-dialog-effort[data-dropdown-part="trigger"]').click()
         chat.locator('[data-dropdown-option="high"]').click()
         dialog.get_by_role("button", name="Switch this chat").click()
         expect(chat.locator(".message-input-switch-strip")).to_contain_text(
@@ -3444,7 +3444,7 @@ def test_a_failed_switch_shows_its_reason_and_retries_on_a_third_account(
 
         # Retry on the third account, with the create working again.
         monkeypatch.delenv("FAKE_MNGR_CREATE_EXIT_CODE")
-        notice.locator('.handoff-retry-account [data-dropdown-part="trigger"]').click()
+        notice.locator('.handoff-retry-account[data-dropdown-part="trigger"]').click()
         chat.locator(f'[data-dropdown-option="{server.account_ids[2]}"]').click()
         notice.locator(".handoff-retry-button").click()
 

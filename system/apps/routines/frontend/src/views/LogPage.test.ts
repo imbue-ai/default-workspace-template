@@ -19,7 +19,8 @@ describe("LogPage", () => {
       ["News sync", "/news-sync"],
       ["Worked, 10 minutes ago", "/news-sync/runs/run-1"],
     ]);
-    expect(root.querySelector('nav [aria-current="page"]')?.textContent).toBe("Whole log");
+    expect(root.querySelector('nav [aria-current="page"]')).toBeNull();
+    expect(root.querySelector("h1")?.textContent).toBe("Whole log");
     const log = root.querySelector("[data-log]")!;
     expect(log.textContent).toBe("<b>not markup</b>\nline 2\n");
     expect(log.querySelector("b")).toBeNull();

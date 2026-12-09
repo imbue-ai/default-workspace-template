@@ -157,14 +157,14 @@ function click(element: Element | null): void {
 }
 
 function pickerTrigger(pickerClass: string): HTMLElement {
-  const trigger = ROOT().querySelector<HTMLElement>(`.${pickerClass} [${DROPDOWN_PART_ATTR}="trigger"]`);
+  const trigger = ROOT().querySelector<HTMLElement>(`.${pickerClass}[${DROPDOWN_PART_ATTR}="trigger"]`);
   if (trigger === null) throw new Error(`no ${pickerClass} picker`);
   return trigger;
 }
 
 /** What one of the dialog's pickers shows as picked. */
 function pickedLabel(pickerClass: string): string | undefined {
-  return ROOT().querySelector(`.${pickerClass} [${DROPDOWN_PART_ATTR}="trigger"]`)?.textContent ?? undefined;
+  return ROOT().querySelector(`.${pickerClass}[${DROPDOWN_PART_ATTR}="trigger"]`)?.textContent ?? undefined;
 }
 
 /** The labels one of the dialog's pickers offers, read from its open list. */

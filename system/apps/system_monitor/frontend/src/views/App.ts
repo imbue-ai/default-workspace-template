@@ -31,13 +31,10 @@ function header(model: MonitorModel): m.Vnode {
     m("div", { class: "flex flex-col gap-1" }, [
       model.view === "overview"
         ? null
-        : breadcrumb(
-            [
-              { label: APP_TITLE, href: "/", attrs: { "aria-label": "Back to the overview" } },
-              { label: VIEW_TITLES[model.view] },
-            ],
-            { extra: "-ml-3" },
-          ),
+        : breadcrumb([{ label: APP_TITLE, href: "/", attrs: { "aria-label": "Back to the overview" } }], {
+            trail: true,
+            extra: "-ml-3",
+          }),
       pageHeader(model.view === "overview" ? APP_TITLE : VIEW_TITLES[model.view]),
     ]),
     model.isOffline

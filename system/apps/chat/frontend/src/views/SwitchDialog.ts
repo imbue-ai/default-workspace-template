@@ -263,39 +263,33 @@ function renderPicker(dialog: OpenDialog): m.Children {
   const option = chosenOption(dialog);
   const shownEfforts = option === null ? [] : option.efforts.filter((effort) => effort.in_picker);
   return m("div", { class: "switch-dialog-picker mb-4 flex flex-wrap items-center gap-2" }, [
-    m(
-      "div",
-      { class: "switch-dialog-model w-full" },
-      m(Dropdown<string>, {
-        "aria-label": "Model",
-        placeholder: "Model",
-        value: dialog.modelId,
-        options: [
-          { value: DEFAULT_MODEL_VALUE, label: dialog.kind === "rebind" ? "Keep the current model" : "Default model" },
-          ...dialog.options.map((candidate) => ({ value: candidate.id, label: candidate.label })),
-        ],
-        onSelect: (modelId) => {
-          dialog.modelId = modelId;
-          const chosen = chosenOption(dialog);
-          dialog.effort = chosen === null ? null : startingEffort(chosen);
-          dialog.fast = false;
-        },
-      }),
-    ),
+    m(Dropdown<string>, {
+      "aria-label": "Model",
+      placeholder: "Model",
+      extra: "switch-dialog-model",
+      value: dialog.modelId,
+      options: [
+        { value: DEFAULT_MODEL_VALUE, label: dialog.kind === "rebind" ? "Keep the current model" : "Default model" },
+        ...dialog.options.map((candidate) => ({ value: candidate.id, label: candidate.label })),
+      ],
+      onSelect: (modelId) => {
+        dialog.modelId = modelId;
+        const chosen = chosenOption(dialog);
+        dialog.effort = chosen === null ? null : startingEffort(chosen);
+        dialog.fast = false;
+      },
+    }),
     shownEfforts.length > 1
-      ? m(
-          "div",
-          { class: "switch-dialog-effort w-full" },
-          m(Dropdown<string>, {
-            "aria-label": "Reasoning effort",
-            placeholder: "Reasoning effort",
-            value: dialog.effort,
-            options: shownEfforts.map((effort) => ({ value: effort.level, label: capitalizeEffort(effort.level) })),
-            onSelect: (level) => {
-              dialog.effort = level;
-            },
-          }),
-        )
+      ? m(Dropdown<string>, {
+          "aria-label": "Reasoning effort",
+          placeholder: "Reasoning effort",
+          extra: "switch-dialog-effort",
+          value: dialog.effort,
+          options: shownEfforts.map((effort) => ({ value: effort.level, label: capitalizeEffort(effort.level) })),
+          onSelect: (level) => {
+            dialog.effort = level;
+          },
+        })
       : null,
     option !== null && option.supports_fast
       ? m("label", { class: "switch-dialog-fast flex items-center gap-2 type-body" }, [

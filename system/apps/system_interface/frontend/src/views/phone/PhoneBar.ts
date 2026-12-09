@@ -7,6 +7,7 @@
  */
 
 import m from "mithril";
+import { countPillClass } from "@imbue/workspace-ui/src/components/Badge";
 import type { AvatarState } from "../../reducers/desktopState";
 import type { PhonePill } from "../../reducers/phone";
 import { glyph } from "../glyphs";
@@ -96,9 +97,7 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
                   "span",
                   {
                     "data-phone-count": String(count),
-                    class:
-                      "phone-pill-count ml-auto flex h-6 min-w-6 shrink-0 items-center justify-center " +
-                      "rounded-full bg-surface-neutral px-1.5 type-caption font-bold text-content-on-neutral",
+                    class: countPillClass({ size: "md", extra: "phone-pill-count ml-auto font-bold" }),
                   },
                   String(count),
                 ),

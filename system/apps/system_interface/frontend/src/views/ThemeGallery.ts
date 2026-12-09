@@ -9,12 +9,14 @@
 
 import m from "mithril";
 import { Button, type ButtonVariant } from "@imbue/workspace-ui/src/components/Button";
+import { Avatar } from "@imbue/workspace-ui/src/components/Avatar";
 import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
 import { tileClass } from "@imbue/workspace-ui/src/components/Card";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { Switch } from "@imbue/workspace-ui/src/components/Switch";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
+import { TOOLTIP_CLASS } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import {
   MODAL_ACTIONS_CLASS,
   MODAL_CARD_CLASS,
@@ -308,7 +310,7 @@ function tilesAndRows(): m.Children {
           "span",
           {
             ...partAttrs("tooltip"),
-            class: "rounded-md bg-surface-inverse px-2 py-1 type-caption text-content-inverse",
+            class: `inline-flex ${TOOLTIP_CLASS}`,
           },
           "A tooltip",
         ),
@@ -324,7 +326,7 @@ function tilesAndRows(): m.Children {
 }
 
 /** The avatar both ways the contract names: the workspace's own character, in the theme's avatar colours, and a
- *  design drawn as a picture (the character's still, which the image route always serves). */
+ *  design drawn as a picture (the character's still, which the image route always serves). Then a person's. */
 function avatars(): m.Children {
   return m("div", { class: "flex items-center gap-8" }, [
     m(ImbueCharacter, { mood: "idle", interactive: false, size: 56 }),
@@ -335,6 +337,7 @@ function avatars(): m.Children {
       alt: "",
       class: "size-14",
     }),
+    m(Avatar, { name: "Ada Lovelace", size: 32 }),
   ]);
 }
 

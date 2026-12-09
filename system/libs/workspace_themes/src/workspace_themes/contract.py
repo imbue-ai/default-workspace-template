@@ -106,6 +106,7 @@ CORE_PARTS: Final[tuple[str, ...]] = (
     "tile",
     "list-row",
     "avatar",
+    "person-avatar",
     "checkbox",
     "switch",
 )

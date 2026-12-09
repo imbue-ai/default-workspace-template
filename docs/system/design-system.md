@@ -70,7 +70,7 @@ Before building a control, reach for the one in `system/libs/workspace_ui/src/co
   alone, for a page whose title stands right under it.
 - `cardClass({ interactive })`, and `tileClass({ selected, dashed, disabled })` for a tile picked from a set.
 - `Avatar`: a person's picture, or their initials (`monogramOf`) on their own color; `shape`, `variant: "invited"`,
-  `glyph`, `tooltip`.
+  `glyph`, `tooltip`. Its theme part is `person-avatar`; `avatar` is the workspace's own character.
 - `statusDotClass(tone, { size, dashed })` for a still status dot; `activityDotClass` for the pulsing one, which
   holds still under reduced motion. A turning ring is the `spinner` class.
 - `meter({ value, tone, fill, size, label, overflowVisible })`: how full something is; a null value is unknown.

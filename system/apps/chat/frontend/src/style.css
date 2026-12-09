@@ -23,7 +23,7 @@
 
 /* A chat waiting on a background task (root/ChatRail.ts) wears a dashed ring that turns slowly: alive, but not
    working. The strip's wait line (views/BackgroundTasksLine.ts) wears the same ring. Reduced motion holds it
-   still, and the working dot's pulse with it. */
+   still. */
 @keyframes chat-rail-spin {
   to {
     transform: rotate(360deg);
@@ -35,7 +35,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-rail-dot--pulse,
   .chat-rail-dot--dashed {
     animation: none;
   }
@@ -564,10 +563,6 @@
    (views/message-renderers.ts renderThinkingDisclosure). */
 .thinking-disclosure {
   margin-bottom: --spacing(0.5);
-}
-
-.thinking-disclosure--expanded .tool-call-chevron {
-  transform: rotate(90deg);
 }
 
 /* Always in the DOM, revealed by the class the click handler toggles directly --

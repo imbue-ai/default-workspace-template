@@ -622,20 +622,29 @@ describe("thinking disclosure", () => {
         },
       },
     };
+    let ariaExpanded = (toggle?.attrs as { "aria-expanded": string })["aria-expanded"];
+    expect(ariaExpanded).toBe("true");
     const click = () =>
       (toggle?.attrs as { onclick: (e: unknown) => void }).onclick({
-        currentTarget: { parentElement: disclosureStub },
+        currentTarget: {
+          parentElement: disclosureStub,
+          setAttribute(name: string, value: string): void {
+            if (name === "aria-expanded") ariaExpanded = value;
+          },
+        },
       });
 
     mockRequestDetail.mockReset();
     click();
     expect(classes.has("thinking-disclosure--expanded")).toBe(false);
+    expect(ariaExpanded).toBe("false");
     // A collapse fetches nothing and needs no redraw -- the class flip IS the collapse.
     expect(mockRequestDetail).not.toHaveBeenCalled();
     expect(redraw).not.toHaveBeenCalled();
 
     click();
     expect(classes.has("thinking-disclosure--expanded")).toBe(true);
+    expect(ariaExpanded).toBe("true");
     expect(mockRequestDetail).toHaveBeenCalledWith("agent-1", "th-7");
 
     // The recorded state followed both flips, so a fresh mount agrees with the DOM.

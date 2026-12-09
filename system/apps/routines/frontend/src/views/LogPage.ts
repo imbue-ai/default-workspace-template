@@ -21,9 +21,8 @@ export const LogPage: m.Component<LogPageAttrs> = {
           { label: "All routines", href: "/" },
           { label: routineTitle, href: routinePathOf(run.routine_id) },
           { label: `${run.outcome_text}, ${run.when_text}`, href: runPathOf(run.routine_id, run.run_id) },
-          { label: "Whole log" },
         ],
-        { extra: "-ml-3" },
+        { trail: true, extra: "-ml-3" },
       ),
       pageHeader("Whole log"),
       m(

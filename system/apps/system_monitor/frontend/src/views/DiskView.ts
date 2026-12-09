@@ -121,7 +121,13 @@ export const DiskView: m.Component<DiskViewAttrs> = {
           m("span", figures === null ? "--" : size(figures.total)),
           " used",
         ]),
-        meter({ value: percent / 100, size: "md", label: "Disk in use", extra: `mt-2.5 mb-1.5 ${METER_INKS.disk}` }),
+        meter({
+          value: percent / 100,
+          size: "md",
+          label: "Disk in use",
+          fill: METER_INKS.disk,
+          extra: "mt-2.5 mb-1.5",
+        }),
         m("div", { class: ROW_CLASS }, [
           m("span", figures === null ? "" : `${percent}% used`),
           m("span", figures === null ? "" : `${size(figures.free)} free`),

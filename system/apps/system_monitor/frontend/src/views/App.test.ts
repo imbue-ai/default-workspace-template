@@ -280,7 +280,7 @@ describe("the CPU view", () => {
 
     expect(text(root, "h1")).toBe("CPU");
     expect(root.querySelector('a[aria-label="Back to the overview"]')?.getAttribute("href")).toBe("/");
-    expect(root.querySelector('nav [aria-current="page"]')?.textContent).toBe("CPU");
+    expect(root.querySelector("nav")?.textContent).toBe("System Monitor");
     expect(text(root, ".big-figure")).toBe("37% of 4 cores busy");
     expect(root.textContent).toContain("150 processes");
     expect(rowTexts(root)).toEqual(["Workspace20%", "Chat app20%", "Chats 2 running5.0%", "Report4.0%", "Inbox1.0%"]);

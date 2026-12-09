@@ -331,26 +331,23 @@ function Breadcrumb(): m.Component<{ app: FilesController }> {
       const model = app.model;
       const crumbs = crumbsOf(model.folder, model.connections);
       // The list is as wide as its crumbs, so the strip scrolls instead of cutting them short.
-      return m(
-        "div.files-breadcrumb",
-        { class: "min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]" },
-        breadcrumb(
-          crumbs.map((crumb) => ({
-            label: crumb.label,
-            onclick: () => {
-              if (crumb.path !== model.folder) model.navigate(crumb.path);
-            },
-            attrs: {
-              "data-crumb": crumb.path,
-              [DROP_FOLDER_ATTR]: crumb.path,
-              "data-drop-over": model.dropTarget === crumb.path ? "" : undefined,
-            },
-          })),
-          {
-            label: "Folder path",
-            extra: "w-max **:data-drop-over:bg-surface-selected **:data-drop-over:text-content",
+      return breadcrumb(
+        crumbs.map((crumb) => ({
+          label: crumb.label,
+          onclick: () => {
+            if (crumb.path !== model.folder) model.navigate(crumb.path);
           },
-        ),
+          attrs: {
+            "data-crumb": crumb.path,
+            [DROP_FOLDER_ATTR]: crumb.path,
+            class: model.dropTarget === crumb.path ? "bg-surface-selected text-content" : undefined,
+          },
+        })),
+        {
+          label: "Folder path",
+          extra: "w-max",
+          navExtra: "files-breadcrumb flex-1 overflow-x-auto [scrollbar-width:none]",
+        },
       );
     },
   };

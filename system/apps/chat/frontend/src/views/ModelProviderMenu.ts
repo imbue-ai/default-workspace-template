@@ -646,7 +646,6 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       m(SegmentedControl<string>, {
         label: opts.groupLabel,
         extra: "ml-auto",
-        segmentExtra: "w-10",
         value: opts.selected === null ? "" : String(opts.selected),
         segments: opts.choices.map((choice) => ({
           value: String(choice.value),

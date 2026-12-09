@@ -35,6 +35,7 @@ export const PARTS = [
   "tile",
   "list-row",
   "avatar",
+  "person-avatar",
   "checkbox",
   "switch",
 ] as const;

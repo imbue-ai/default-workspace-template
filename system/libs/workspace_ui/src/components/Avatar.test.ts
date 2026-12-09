@@ -32,7 +32,7 @@ describe("Avatar", () => {
     expect(avatar.classList.contains("bg-fill")).toBe(true);
     expect(avatar.classList.contains("rounded-full")).toBe(true);
     expect(avatar.classList.contains("type-caption")).toBe(true);
-    expect(avatar.getAttribute("data-part")).toBe("avatar");
+    expect(avatar.getAttribute("data-part")).toBe("person-avatar");
     expect(avatar.getAttribute("data-avatar")).toBe("monogram");
   });
 

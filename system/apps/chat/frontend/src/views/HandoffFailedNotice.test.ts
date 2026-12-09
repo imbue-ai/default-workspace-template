@@ -57,7 +57,7 @@ function click(element: Element | null): void {
   render();
 }
 
-const TRIGGER = () => ROOT().querySelector<HTMLElement>(`.handoff-retry-account [${DROPDOWN_PART_ATTR}="trigger"]`);
+const TRIGGER = () => ROOT().querySelector<HTMLElement>(`.handoff-retry-account[${DROPDOWN_PART_ATTR}="trigger"]`);
 
 /** The account ids the picker offers, read from its open list. */
 function offeredAccountIds(): (string | null)[] {

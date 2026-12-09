@@ -26,7 +26,7 @@ import {
 } from "./auth-recovery";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { activityDotClass } from "@imbue/workspace-ui/src/components/activityDot";
-import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { disclosureChevron } from "@imbue/workspace-ui/src/components/disclosure";
 import { getExpansionVersion, isBlockExpanded, setBlockExpanded } from "./expansion-state";
 import type { PermissionResolution, RequestResolution, SecretResolution } from "./message-classification";
 import { isSkillExpansionUserMessage } from "./message-classification";
@@ -596,12 +596,15 @@ function renderThinkingDisclosure(event: AssistantMessageEvent, chatId: string):
       {
         type: "button",
         class: buttonClass("quiet", { extra: "thinking-toggle" }),
+        "aria-expanded": isExpanded ? "true" : "false",
         onclick(e: Event) {
-          const disclosure = (e.currentTarget as HTMLElement).parentElement;
+          const toggle = e.currentTarget as HTMLElement;
+          const disclosure = toggle.parentElement;
           if (disclosure) {
             // Toggle the DOM directly (memoized wrappers skip re-patching)
             // AND record it so a fresh mount renders in the same state.
             const nowExpanded = disclosure.classList.toggle("thinking-disclosure--expanded");
+            toggle.setAttribute("aria-expanded", nowExpanded ? "true" : "false");
             setBlockExpanded(expansionKey, nowExpanded);
             if (nowExpanded) {
               // Kick off the fetch; the redraw renders the loading note (or the
@@ -612,10 +615,7 @@ function renderThinkingDisclosure(event: AssistantMessageEvent, chatId: string):
           }
         },
       },
-      [
-        m("span", { class: "tool-call-chevron inline-flex" }, m.trust(icon("chevron-right", { size: 12 }))),
-        "thinking",
-      ],
+      [disclosureChevron("auto", { size: 12 }), "thinking"],
     ),
     body,
   ]);

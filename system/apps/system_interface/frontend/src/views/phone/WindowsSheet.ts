@@ -9,7 +9,7 @@
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
-import { BARE_INPUT_CLASS } from "@imbue/workspace-ui/src/components/Input";
+import { BARE_INPUT_CLASS, fieldShellClass } from "@imbue/workspace-ui/src/components/Input";
 import { MODAL_TITLE_CLASS } from "@imbue/workspace-ui/src/components/Modal";
 import { listRowClass } from "@imbue/workspace-ui/src/components/page";
 import { matchesQuery } from "@imbue/workspace-ui/src/search";
@@ -68,26 +68,17 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
       },
       [
         isSearchOffered
-          ? m(
-              "label",
-              {
-                class:
-                  "mx-3 mb-1.5 flex h-control-touch shrink-0 items-center gap-2.5 rounded-lg border border-border bg-surface-raised px-3 " +
-                  "text-content-subtlest hover:border-border-strong focus-within:outline-2 focus-within:-outline-offset-1 " +
-                  "focus-within:outline-border-focused",
-              },
-              [
-                m.trust(icon("search", { size: 20 })),
-                m("input", {
-                  "data-phone-window-search": "",
-                  type: "search",
-                  placeholder: "Find a window",
-                  value: query,
-                  class: BARE_INPUT_CLASS,
-                  oninput: (event: InputEvent) => onQuery((event.target as HTMLInputElement).value),
-                }),
-              ],
-            )
+          ? m("label", { class: fieldShellClass({ touch: true, extra: "mx-3 mb-1.5 shrink-0" }) }, [
+              m("span", { class: "flex text-content-subtlest" }, m.trust(icon("search", { size: 20 }))),
+              m("input", {
+                "data-phone-window-search": "",
+                type: "search",
+                placeholder: "Find a window",
+                value: query,
+                class: BARE_INPUT_CLASS,
+                oninput: (event: InputEvent) => onQuery((event.target as HTMLInputElement).value),
+              }),
+            ])
           : null,
         m(
           "div",
