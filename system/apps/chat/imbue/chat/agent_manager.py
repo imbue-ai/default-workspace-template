@@ -5231,6 +5231,12 @@ class AgentManager:
             listed_ids.update(chat.chat_id for _agent, chat in self._listed_chats_locked())
             return any(chat_id in listed_ids for chat_id in in_progress_ids)
 
+    def is_first_run_chat(self, chat_id: ChatId) -> bool:
+        """Whether the chat is the one a first-run workspace opened on, as its snapshot and its provisional record
+        say it."""
+        with self._lock:
+            return self._is_first_run_chat_locked(chat_id)
+
     def _is_first_run_chat_locked(self, chat_id: ChatId) -> bool:
         """Whether the chat is the one a first-run workspace opened on, which only a seeded chat can be. Lock held."""
         record = self._chat_record_by_id.get(chat_id)

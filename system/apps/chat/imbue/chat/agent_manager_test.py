@@ -1146,7 +1146,8 @@ def test_the_pages_are_told_which_chat_is_the_first_run_one_while_it_is_provisio
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The page docks the first conversation's start suggestions above the composer, so the flag is there from the
-    seed's first push to the chat's listing on its agent; a chat seeded on another conversation never carries it."""
+    seed's first push to the chat's listing on its agent, and the chat's own document, which asks the manager, is
+    told the same; a chat seeded on another conversation never carries it."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
     mngr_binary, go_path, _argv_log = _write_gated_mngr_binary(tmp_path)
@@ -1164,6 +1165,9 @@ def test_the_pages_are_told_which_chat_is_the_first_run_one_while_it_is_provisio
                 pushed_by_chat[message["chat_id"]] = message["is_first_run"]
         replayed_by_chat = {
             shown.chat.chat_id: shown.is_first_run for shown in manager.get_provisional_chats_as_shown()
+        }
+        asked_by_chat = {
+            seeded.chat_id: manager.is_first_run_chat(ChatId(seeded.chat_id)) for seeded in (first_run, ordinary)
         }
 
         chat_id = ChatId(first_run.chat_id)
@@ -1185,6 +1189,8 @@ def test_the_pages_are_told_which_chat_is_the_first_run_one_while_it_is_provisio
         ]
         first_run_snapshot = manager.get_chat_snapshot(first_run.chat_id)
         assert first_run_snapshot is not None and first_run_snapshot.is_first_run is True
+        assert asked_by_chat == {first_run.chat_id: True, ordinary.chat_id: False}
+        assert manager.is_first_run_chat(chat_id) is True
     finally:
         go_path.touch()
         manager.stop()
