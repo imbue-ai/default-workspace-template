@@ -76,9 +76,9 @@ still there. `lead-proxy.md` below is
      conflicts" in `harden-contention.md`), which catch the pass up when your
      commits moved its base, and the check for records the user already has
      (`harden-lead.md`, "Before a merge: records the user already has"), then
-     the merge, the go-live,
-     closing the ticket, and the one line to the user. `update-self` and
-     `migrate-workspace` each end a pass in steps of their own.
+     the merge, the go-live, closing the ticket, and the one line to the
+     user. `update-self` and `migrate-workspace` each end a pass in steps of
+     their own.
    - For a `no-update-needed` or `stuck`, read `lead-proxy.md` ("Terminal
      status: act and stop polling") and handle it as it says.
 
