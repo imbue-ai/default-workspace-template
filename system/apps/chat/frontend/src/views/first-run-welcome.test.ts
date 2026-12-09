@@ -125,6 +125,21 @@ describe("following the first-run welcome", () => {
     expect(isWelcomeComingIn(CHAT)).toBe(true);
   });
 
+  it("waits for a transcript that has not loaded, where a chat awaiting its first send already reads as unspoken in", () => {
+    const welcome = mocks.events;
+    mocks.isTranscriptLoaded = false;
+    mocks.events = [];
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("held");
+    expect(hasWelcomePlayed(CHAT)).toBe(false);
+
+    mocks.isTranscriptLoaded = true;
+    mocks.events = welcome;
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("playing");
+    expect(welcomeStage(CHAT)?.eventIds).toEqual(WELCOME);
+  });
+
   it("starts its clock only once the provider page is off the chat", () => {
     mocks.isProviderPageUp = true;
     followFirstRunWelcome(CHAT, true);
