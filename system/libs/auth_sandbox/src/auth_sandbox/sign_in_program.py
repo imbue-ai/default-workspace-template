@@ -1,7 +1,7 @@
 """The sign-in program: one browser sign-in, run as a process of its own that the sandbox's service starts and can
 end.
 
-``auth-sandbox-sign-in <service> [--account A] [--fresh] [--github-app] [--registration-file PATH] --outcome-file
+``auth-sandbox-sign-in <service> [--account A] [--fresh] [--method M] [--registration-file PATH] --outcome-file
 PATH`` reads the session the service installed (the key and the fingerprint settings under the runtime directory),
 signs in, and writes how it ended to the outcome file as its last act. The service decides from that file, not from
 what the program prints: a program that ends without one has failed.
@@ -54,7 +54,7 @@ EXIT_MISSING_MATERIAL: Final[int] = 3
 
 ACCOUNT_OPTION: Final[str] = "--account"
 FRESH_OPTION: Final[str] = "--fresh"
-GITHUB_APP_OPTION: Final[str] = "--github-app"
+METHOD_OPTION: Final[str] = "--method"
 REGISTRATION_FILE_OPTION: Final[str] = "--registration-file"
 OUTCOME_FILE_OPTION: Final[str] = "--outcome-file"
 RUNTIME_DIR_OPTION: Final[str] = "--runtime-dir"
@@ -155,12 +155,11 @@ def build_sign_in_command(
         ),
     )
     @click.option(
-        GITHUB_APP_OPTION,
-        "is_github_app",
-        is_flag=True,
+        METHOD_OPTION,
+        default=None,
         help=(
-            "Sign in to GitHub by authorizing the GitHub app, in place of the personal access token latchkey "
-            "otherwise creates."
+            "A way to sign in to SERVICE that it has beside its own sign-in (APP authorizes the app Imbue provides "
+            "for it, which github has), run in place of the service's own."
         ),
     )
     @click.option(
@@ -193,7 +192,7 @@ def build_sign_in_command(
         service: str,
         account: str | None,
         is_fresh: bool,
-        is_github_app: bool,
+        method: str | None,
         registration_file: Path | None,
         outcome_file: Path,
         runtime_dir: Path,
@@ -211,7 +210,7 @@ def build_sign_in_command(
                     "account": account,
                     "is_new_account": is_fresh,
                     "registration": _read_registration(registration_file),
-                    "is_github_app": is_github_app,
+                    "method": method,
                 }
             )
             outcome = _sign_in(request, paths, latchkey_binary, build_dependencies)

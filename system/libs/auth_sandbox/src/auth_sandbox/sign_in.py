@@ -13,7 +13,11 @@ from typing import Final
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
-from imbue.mngr_latchkey.core import GITHUB_SERVICE_NAME, LATCHKEY_AUTH_OPTION_BROWSER
+from imbue.mngr_latchkey.core import (
+    LATCHKEY_AUTH_OPTION_BROWSER,
+    SIGN_IN_METHODS_BY_SERVICE,
+    SignInMethod,
+)
 from loguru import logger
 from pydantic import Field, JsonValue, ValidationError
 
@@ -47,8 +51,8 @@ class SignInRequest(FrozenModel):
     registration: dict[str, JsonValue] | None = Field(
         description="How the machine's catalog describes the service, for one the machine registered itself"
     )
-    is_github_app: bool = Field(
-        description="Whether GitHub is signed in to by authorizing the GitHub app in place of a token latchkey creates"
+    method: SignInMethod | None = Field(
+        description="The way to sign in to the service in place of its own sign-in, or None for its own"
     )
 
 
@@ -68,7 +72,7 @@ class SignInOutcome(FrozenModel):
 def parse_sign_in_request(document: Mapping[str, object]) -> SignInRequest:
     """Parse the body that starts a sign-in; a field it does not know is ignored.
 
-    ``is_github_app`` may be left out, by a web client from before the sandbox took it, and is then false.
+    ``method`` may be left out, by a web client from before the sandbox took one, and is then null.
 
     Raises:
         SignInRequestError: when the object is not that shape, naming the field and never its value.
@@ -95,20 +99,29 @@ def parse_sign_in_request(document: Mapping[str, object]) -> SignInRequest:
     registration = document.get("registration")
     if registration is not None and not isinstance(registration, dict):
         raise SignInRequestError("'registration' must be an object or null")
-    is_github_app = document.get("is_github_app", False)
-    if not isinstance(is_github_app, bool):
-        raise SignInRequestError("'is_github_app' must be true or false")
-    if is_github_app and service != GITHUB_SERVICE_NAME:
-        raise SignInRequestError(
-            f"'is_github_app' is for the service {GITHUB_SERVICE_NAME} alone"
-        )
+    method = _parse_method(document.get("method"), service)
     return SignInRequest(
         service=service,
         account=account,
         is_new_account=is_new_account,
         registration=registration,
-        is_github_app=is_github_app,
+        method=method,
     )
+
+
+@pure
+def _parse_method(named: object, service: str) -> SignInMethod | None:
+    """The sign-in method a request names, which has to be one the service has.
+
+    Raises:
+        SignInRequestError: when it is not, naming the field and never its value.
+    """
+    if named is None:
+        return None
+    methods = SIGN_IN_METHODS_BY_SERVICE.get(service, frozenset())
+    if isinstance(named, str) and named in {method.value for method in methods}:
+        return SignInMethod(named)
+    raise SignInRequestError("'method' must be a sign-in method of the service or null")
 
 
 @pure
@@ -215,8 +228,10 @@ def run_sign_in(
         )
     if request.is_new_account:
         browser_state_path.unlink(missing_ok=True)
-    if request.is_github_app:
-        is_stored, detail = latchkey.auth_browser_github_app()
+    if request.method is not None:
+        is_stored, detail = latchkey.auth_browser_by_method(
+            request.service, request.method
+        )
     else:
         is_stored, detail = latchkey.auth_browser(
             request.service,

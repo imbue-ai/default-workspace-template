@@ -189,7 +189,7 @@ def test_a_browser_sign_in_leaves_the_one_account_it_stored_as_its_outcome(
     )
 
 
-def test_a_sign_in_through_the_github_app_hands_latchkey_the_app_for_that_one_sign_in(
+def test_a_sign_in_by_githubs_app_method_hands_latchkey_the_app_for_that_one_sign_in(
     tmp_path: Path, sandbox_paths: SandboxPaths
 ) -> None:
     _installed_session(sandbox_paths)
@@ -199,7 +199,7 @@ def test_a_sign_in_through_the_github_app_hands_latchkey_the_app_for_that_one_si
         auth_list=json.dumps({"github": {"octocat": {"credentialType": "oauth"}}}),
     )
 
-    exit_code, outcome, _ = _sign_in(sandbox_paths, latchkey, "github", "--github-app")
+    exit_code, outcome, _ = _sign_in(sandbox_paths, latchkey, "github", "--method=APP")
 
     assert exit_code == 0
     assert outcome == SignInOutcome(is_signed_in=True, account="octocat", detail=None)
@@ -510,7 +510,7 @@ def test_the_service_answers_its_health_with_the_screens_and_stops_on_sigterm(
 
                 health = httpx2.get(f"{url}/health")
                 assert health.status_code == 200
-                assert health.json() == {"capabilities": ["GITHUB_APP_SIGN_IN"]}
+                assert health.json() == {"sign_in_methods": {"github": ["APP"]}}
                 unclaimed = httpx2.get(f"{url}/sign-in", headers=bearer(CONTROL_TOKEN))
                 assert unclaimed.status_code == 401
 

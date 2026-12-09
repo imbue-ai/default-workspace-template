@@ -32,7 +32,7 @@ from auth_sandbox.sign_in import SignInRequest, read_outcome
 from auth_sandbox.sign_in_program import (
     ACCOUNT_OPTION,
     FRESH_OPTION,
-    GITHUB_APP_OPTION,
+    METHOD_OPTION,
     OUTCOME_FILE_OPTION,
     REGISTRATION_FILE_OPTION,
     RUNTIME_DIR_OPTION,
@@ -281,8 +281,8 @@ class SandboxSession(MutableModel):
             argv.append(f"{ACCOUNT_OPTION}={request.account}")
         if request.is_new_account:
             argv.append(FRESH_OPTION)
-        if request.is_github_app:
-            argv.append(GITHUB_APP_OPTION)
+        if request.method is not None:
+            argv.append(f"{METHOD_OPTION}={request.method.value}")
         argv.extend(["--", request.service])
         return argv
 

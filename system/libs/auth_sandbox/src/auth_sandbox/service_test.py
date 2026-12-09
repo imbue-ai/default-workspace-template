@@ -9,6 +9,7 @@ import httpx2
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
+from imbue.mngr_latchkey.core import SignInMethod
 from werkzeug.test import TestResponse
 
 from auth_sandbox.errors import ServiceConfigurationError
@@ -115,8 +116,8 @@ def test_health_answers_anyone_even_in_a_sandbox_nobody_has_claimed(
 ) -> None:
     response = unclaimed_client.get("/health")
     assert response.status_code == 200
-    # What tells a web client that this sandbox takes a sign-in through the GitHub app.
-    assert response.get_json() == {"capabilities": ["GITHUB_APP_SIGN_IN"]}
+    # What tells a web client which methods this sandbox signs in to a service by.
+    assert response.get_json() == {"sign_in_methods": {"github": ["APP"]}}
 
 
 def test_health_is_unavailable_until_the_screen_answers_too(
@@ -132,7 +133,7 @@ def test_health_is_unavailable_until_the_screen_answers_too(
     screen_probe.is_up = True
     up = unclaimed_client.get("/health", headers={"Origin": CHROME_ORIGIN})
     assert up.status_code == 200
-    assert up.get_json() == {"capabilities": ["GITHUB_APP_SIGN_IN"]}
+    assert up.get_json() == {"sign_in_methods": {"github": ["APP"]}}
     assert up.headers["Access-Control-Allow-Origin"] == CHROME_ORIGIN
 
 
@@ -576,7 +577,7 @@ def test_a_registration_that_is_refused_fails_the_sign_in_with_the_reason_and_op
     assert read_record(fake_sign_in.record_path) is None
 
 
-def test_a_sign_in_asked_to_go_through_the_github_app_authorizes_the_app(
+def test_a_sign_in_that_names_a_method_is_run_by_it_in_place_of_the_services_own(
     client: FlaskClient,
     sandbox_session: SandboxSession,
     fake_sign_in: FakeSignInFiles,
@@ -589,10 +590,10 @@ def test_a_sign_in_asked_to_go_through_the_github_app_authorizes_the_app(
         )
     )
 
-    _start(client, service="github", is_github_app=True)
+    _start(client, service="github", method="APP")
     record = fake_sign_in.wait_for_the_browser()
 
-    assert record.github_app_call_count == 1
+    assert record.method_calls == [("github", SignInMethod.APP)]
     # Never the sign-in that creates a personal access token.
     assert record.browser_calls == []
     fake_sign_in.close_the_browser()
@@ -869,7 +870,7 @@ def test_a_sign_in_program_that_cannot_be_started_is_a_sign_in_that_failed(
             account=None,
             is_new_account=False,
             registration=None,
-            is_github_app=False,
+            method=None,
         )
     )
 
