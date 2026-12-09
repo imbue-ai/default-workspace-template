@@ -87,7 +87,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
               m("h2", { class: "getting-started-featured-title m-0 pr-10 text-content" }, caption.title),
               caption.author === ""
                 ? null
-                : m("p", { class: "m-0 mt-1 text-content-subtlest" }, `by ${caption.author}`),
+                : m("p", { class: "getting-started-meta m-0 mt-1 text-content-subtlest" }, `by ${caption.author}`),
               // Only the text scrolls, so the actions stay in reach however long the write-up runs.
               m("div", { class: "getting-started-popover-text -mr-3 mt-4 min-h-0 flex-1 overflow-y-auto pr-3" }, [
                 caption.description === ""
@@ -105,7 +105,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                           m(
                             "li",
                             {
-                              class: "getting-started-need rounded-md border border-border px-2.5 py-1 text-content",
+                              class: "getting-started-need border border-border text-content",
                               title: requirement.detail,
                             },
                             requirement.label,
@@ -120,8 +120,8 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                   {
                     type: "button",
                     class:
-                      `${primaryAction.marker} getting-started-popover-primary w-full cursor-pointer rounded-lg ` +
-                      "bg-surface-primary-bold px-4 py-3 text-content-on-primary transition-colors duration-base hover:bg-primary-hover " +
+                      `${primaryAction.marker} getting-started-popover-primary w-full cursor-pointer rounded-md ` +
+                      "bg-surface-primary-bold px-8 py-4 text-content-on-primary transition-colors duration-base hover:bg-primary-hover " +
                       "focus-ring-gap",
                     onclick: () => onStartWithText(primaryAction.message),
                   },
@@ -132,7 +132,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                     "button",
                     {
                       type: "button",
-                      class: `${secondaryAction.marker} cursor-pointer text-content underline underline-offset-4 hover:text-content-accent`,
+                      class: `${secondaryAction.marker} getting-started-meta cursor-pointer text-content underline underline-offset-4 hover:text-content-accent`,
                       onclick: () => onStartWithText(secondaryAction.message),
                     },
                     secondaryAction.label,
@@ -140,7 +140,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                   m(
                     "a",
                     {
-                      class: "inline-flex items-center gap-1.5 text-content-subtlest hover:text-content",
+                      class: "getting-started-meta inline-flex items-center gap-1.5 text-content-subtlest hover:text-content",
                       href: entry.repository_url,
                       target: "_blank",
                       rel: "noopener noreferrer",

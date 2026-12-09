@@ -131,7 +131,7 @@ export function ShowcaseCard(): m.Component<ShowcaseCardAttrs> {
               ? null
               : m(
                   "span",
-                  { class: "getting-started-body mt-0.5 block text-content-subtlest" },
+                  { class: "getting-started-meta mt-1 block text-content-subtlest" },
                   `by ${caption.author}`,
                 ),
             caption.description === ""
@@ -238,7 +238,7 @@ export function ShowcaseSection(): m.Component<ShowcaseSectionAttrs> {
                 "a",
                 {
                   class:
-                    "getting-started-see-more inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-content " +
+                    "getting-started-see-more inline-flex items-center gap-1.5 rounded-sm px-2 text-content " +
                     "underline underline-offset-4 hover:bg-neutral-hover focus-ring-gap",
                   href: seeMore.url,
                   target: "_blank",
