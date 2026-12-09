@@ -205,7 +205,7 @@ export function noteFirstRunExitWashed(isWashed: boolean): void {
 }
 
 /** Take the step as the accounts just read say it is. When it ends under a chrome that washes the exit, the shell
- *  keeps the provider page up for the chrome's cover time, which this page counts it up for too. */
+ *  keeps the provider page up for the chrome's cover time, and this page counts it up for as long. */
 function noteFirstRunProviderStep(isPending: boolean): void {
   const hasJustEnded = firstRunProviderStepPending && !isPending;
   firstRunProviderStepPending = isPending;

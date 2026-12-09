@@ -1111,8 +1111,8 @@ _RECORD_WHEN_THE_OPENING_PILLS_ARE_DRAWN_JS = """
 }
 """
 
-# A stand-in for the Imbue Studio chrome: it frames the shell named in its query, answers the shell's readiness with
-# what it can do, a wash over the provider page's exit among it, and records when the shell says the step ended.
+# A stand-in for the Imbue Studio chrome: it frames the shell named in its query, answers the shell's readiness by
+# saying it washes the provider page's exit, and records when the shell says the step ended.
 _WASHING_CHROME_PAGE = """<!doctype html>
 <body style="margin: 0">
 <iframe id="workspace" style="border: 0; width: 100vw; height: 100vh"></iframe>
@@ -1151,7 +1151,10 @@ def _leave_the_provider_page_over_the_first_run_chat(
 ) -> float:
     """With the first-run chat on screen under the provider page, press Next, and see the chat dock its pills,
     rising, with the keyboard in the composer, no sooner than the page leaves the shell's document. Returns when it
-    left, in epoch milliseconds."""
+    left, in epoch milliseconds.
+
+    The caller holds the create that Next starts (``FAKE_MNGR_CREATE_RELEASE_FILE``): the fake agent it makes reports
+    no activity, and a chat listed on one never reads as waiting on its user, which takes the pills away."""
     client_id = shell.evaluate("() => localStorage.getItem('si-client-id')")
     _post_chat_json(server, "/api/focus-chat", {"type": "minds:focus-chat", "client_id": client_id})
     cover = shell.locator("#first-run-cover")
