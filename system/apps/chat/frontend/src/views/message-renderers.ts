@@ -282,12 +282,13 @@ export function renderAssistantMessage(
 }
 
 /** Whether this call renders as a sub-agent card. Gated on the description,
- *  which rides the tool input, so the card stands as soon as the Agent call is
- *  issued -- before its subagent session is linked -- showing a non-clickable
- *  "Running…" until `subagent_metadata.session_id` arrives. A sub-agent is a
- *  whole conversation, not an action, so it never joins the chips. */
+ *  which a harness's parser stamps on its delegating call alone, so the card
+ *  stands as soon as that call is issued -- before its subagent session is
+ *  linked -- showing a non-clickable "Running…" until
+ *  `subagent_metadata.session_id` arrives. A sub-agent is a whole conversation,
+ *  not an action, so it never joins the chips. */
 function isSubagentCardCall(toolCall: ToolCall): boolean {
-  return toolCall.tool_name === "Agent" && Boolean(toolCall.subagent_metadata || toolCall.description);
+  return Boolean(toolCall.subagent_metadata || toolCall.description);
 }
 
 /** Whether a call renders as a card of its own instead of joining the chip row.
