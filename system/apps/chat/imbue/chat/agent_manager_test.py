@@ -1071,6 +1071,56 @@ def _delivering(delivered_out: list[str], outcome: SendOutcome) -> Callable[[str
     return deliver
 
 
+def test_a_first_run_chat_whose_user_began_with_a_command_gets_the_welcome_without_the_onboarding_instruction(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A first-run chat's owner sends a slash command before anything else (``/migrate-workspace``): it goes as
+    typed and the welcome waits for their next words, which by then answer the work the command began. Those
+    words still carry the welcome, across a restart of the app, but no longer the instruction to start onboarding."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        seeded = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        chat_id = ChatId(seeded.chat_id)
+        manager.finish_first_run_provider_step()
+        wait_until_true(
+            lambda: manager.get_provisional_chat(seeded.chat_id) is None, 10, "the provisional chat's completion"
+        )
+        delivered: list[str] = []
+        assert (
+            manager.carry_pending_seed(
+                chat_id,
+                HarnessType.CLAUDE,
+                "/migrate-workspace from geebspace",
+                _delivering(delivered, SendOutcome.OK),
+            )
+            is SendOutcome.OK
+        )
+        assert delivered == ["/migrate-workspace from geebspace"]
+        assert _is_seed_pending(store, chat_id) is True
+    finally:
+        manager.stop()
+
+    restarted, _store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary, store=store)
+    try:
+        assert (
+            restarted.carry_pending_seed(
+                chat_id, HarnessType.CLAUDE, "yes to all", _delivering(delivered, SendOutcome.OK)
+            )
+            is SendOutcome.OK
+        )
+        carried = delivered[-1]
+        assert carried.startswith(f"<{SEED_CONTEXT_TAG}>") and carried.endswith(f"</{SEED_CONTEXT_TAG}>\nyes to all")
+        for turn in FIRST_RUN_WELCOME:
+            assert turn.text in carried
+        assert FIRST_RUN_SKILL_PATH not in carried
+        assert _is_seed_pending(store, chat_id) is False
+    finally:
+        restarted.stop()
+
+
 def test_a_send_to_an_unseeded_or_unknown_chat_is_delivered_as_given(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:

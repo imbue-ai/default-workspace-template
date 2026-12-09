@@ -115,6 +115,7 @@ from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import first_run_start_suggestions
 from imbue.chat.chat_seed import is_first_run_seed
 from imbue.chat.chat_seed import is_slash_command
+from imbue.chat.chat_seed import mark_command_ahead_of_seed
 from imbue.chat.chat_seed import mark_first_run_seed
 from imbue.chat.chat_seed import read_seed_events
 from imbue.chat.chat_seed import read_seed_first_message
@@ -3960,7 +3961,8 @@ class AgentManager:
         a send the harness refused or could not take yet (its daemon still starting, as it may be right after
         the launch) leaves the conversation for the next send rather than losing it. A slash command is
         delivered as typed and leaves the seed pending, since a block ahead of it would turn the command into
-        prose. So is a message that is not someone's own words (``is_spoken_turn``: a request's verdict, a
+        prose; once it has gone through, a first-run chat's conversation is carried later without the instruction
+        to start onboarding (``mark_command_ahead_of_seed``). So is a message that is not someone's own words (``is_spoken_turn``: a request's verdict, a
         background command's report), which would otherwise carry the conversation in place of the next thing
         the user says. So is a room's send: a room has no agent to need the context, and its page shows the seeded
         conversation as the chat's earlier segments already. One send carries the seed at a time: a send that
@@ -3978,6 +3980,7 @@ class AgentManager:
             )
             if is_seed_carried:
                 self._seed_carries_in_flight.add(chat_id)
+            is_command_ahead_of_seed = record is not None and record.is_seed_pending and is_slash_command(message)
         text = seed_context_message(self._chat_files_root / chat_id, message) if is_seed_carried else message
         is_delivered = False
         try:
@@ -3986,6 +3989,8 @@ class AgentManager:
         finally:
             if is_seed_carried:
                 self._end_seed_carry(chat_id, is_delivered=is_delivered)
+            elif is_command_ahead_of_seed and is_delivered:
+                mark_command_ahead_of_seed(self._chat_files_root / chat_id)
         return outcome
 
     def _end_seed_carry(self, chat_id: ChatId, is_delivered: bool) -> None:
@@ -5518,6 +5523,8 @@ class AgentManager:
                     or (bool(seed_first_message) and is_slash_command(seed_first_message)),
                 )
             )
+            if record_entry is not None and seed_first_message and is_slash_command(seed_first_message):
+                mark_command_ahead_of_seed(self._chat_files_root / launched_chat_id)
             provisional = ProvisionalChat(
                 chat_id=launched_chat_id,
                 name=display_name,
