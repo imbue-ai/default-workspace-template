@@ -61,6 +61,15 @@ describe("the Getting Started page", () => {
     expect(root.querySelector("textarea, form")).toBeNull();
   });
 
+  it("puts the videos above Featured", () => {
+    const { root } = render();
+    const sections = Array.from(root.querySelectorAll("[data-showcase]")).map((section) =>
+      section.getAttribute("data-showcase"),
+    );
+    expect(sections.slice(0, 2)).toEqual(["videos", "featured"]);
+    expect(root.querySelector('[data-showcase="videos"] h2')!.textContent).toBe("See it in use");
+  });
+
   it("features the first shelf's first three and lists everything else under More to explore", () => {
     const { root } = render();
     expect(cardsIn(root, "featured")).toEqual(["zenbox", "inbox", "calm-waves"]);

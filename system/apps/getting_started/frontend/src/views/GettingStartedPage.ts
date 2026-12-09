@@ -10,15 +10,19 @@
 
 import m from "mithril";
 import type { CatalogListing, TemplateCatalogState } from "../models/TemplateCatalog";
+import { appListing, listingKey, templateListing } from "../models/TemplateCatalog";
 import { TemplateDetail } from "./TemplateDetail";
 import { TemplatePopover } from "./TemplatePopover";
 import { ShowcaseSection, listingCategory, showcaseSections } from "./TemplateShowcase";
+import { SHOWCASE_VIDEOS, VideoShowcase } from "./VideoShowcase";
 
 const TITLE = "What will you make?";
 const SUBTITLE = "See how people use Studio, then start from something someone already built.";
 const FEATURED_TITLE = "Featured";
 const FEATURED_CAPTION = "Hand-picked favorites from the Studio team and community.";
 const MORE_TITLE = "More to explore";
+const VIDEOS_TITLE = "See it in use";
+const VIDEOS_CAPTION = "Short videos of people using what they built.";
 const MORE_CAPTION = "Real apps people built for themselves. Use one as-is or as a starting point.";
 const SEE_MORE_LABEL = "See more";
 /** Where "See more" under Featured goes: the brand's full gallery of what people have built. */
@@ -119,6 +123,28 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
     }
   }
 
+  /** "See it in use": the videos, above Featured. A slide's button opens its listing's pop-over once the catalog
+   *  has loaded and carries it. */
+  function videos(catalog: TemplateCatalogState): m.Vnode {
+    const listings =
+      catalog.kind === "loaded"
+        ? [...catalog.catalog.apps.map(appListing), ...catalog.catalog.templates.map(templateListing)]
+        : [];
+    return m("section", { class: "getting-started-showcase mt-10", "data-showcase": "videos" }, [
+      m("div", { class: "mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1" }, [
+        m("h2", { class: "getting-started-overline text-content-subtle" }, VIDEOS_TITLE),
+        m("p", { class: "getting-started-body text-content-subtlest" }, VIDEOS_CAPTION),
+      ]),
+      m(VideoShowcase, {
+        videos: SHOWCASE_VIDEOS,
+        findListing: (key) => listings.find((listing) => listingKey(listing) === key) ?? null,
+        onPick: (listing) => {
+          popoverListing = listing;
+        },
+      }),
+    ]);
+  }
+
   return {
     view(vnode) {
       const attrs = vnode.attrs;
@@ -131,7 +157,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
               },
               onStartWithText: attrs.onStartWithText,
             })
-          : [hero(), showcase(attrs.catalog)];
+          : [hero(), videos(attrs.catalog), showcase(attrs.catalog)];
       return m(
         "main",
         {
