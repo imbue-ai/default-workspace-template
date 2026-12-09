@@ -6,6 +6,30 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+### Added
+
+- Added: Apps scaffolded by build-app install to a phone's home screen: the runner serves `/manifest.webmanifest` and 192/512 PNG icons (plain and maskable) rendered from `icon.svg`; the app opens standalone, or fullscreen with `DISPLAY_MODE = "fullscreen"`, with `THEME_COLOR` setting the system bars' colour.
+- Added: grok 2.x agents follow the workspace's tool-call policies: `.grok/hooks/policy.json` runs `system/scripts/agent_grok_policy_guards.py` before each tool call, which runs claude's guards on it, and grok runs the stop nudge on `Stop`.
+- Added: `.agents/shared/references/phone-layout.md` describes what a phone page needs (a `100svh` root, viewport tag, long-press handling, installed-app insets), and the harden pass's phone checks now test for these.
+
+### Changed
+
+- Changed: A message sent to a chat whose agent had stopped shows "Waking up <model>…" instead of "Connecting to…" until the agent starts; the chat snapshot gains `active_agent.is_waking_up`.
+
+### Fixed
+
+- Fixed: On Android phones, full-height pages (the shared `base.css` body, chat, Files, Getting Started, onboarding checklist, Routines, Style Guide, the desktop and Terminal) ended 56 px below the screen's edge; they now use `100svh` in place of `100vh`/`100dvh`.
+- Fixed: Scaffolded apps' pages had no viewport tag; they now set one (`width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content`) so they lay out at phone width and stay above the soft keyboard.
+
+## [minds-v0.11.2] - 2026-12-07
+
+The workspace template released with Imbue Studio 0.11.2, the first 0.11 release: 0.11.0 and 0.11.1 were not released, and everything listed under 0.11.0 below ships here. This release names doorway 0.1.1, whose curl router reads the config file latchkey hands curl, so a request an agent marks for Chrome impersonation gets it on a machine that runs the doorway.
+
+### Changed
+
+- Changed: This release names doorway 0.1.1 in `system/config/doorway.toml`. That version carries latchkey-curl-shims v0.8.1, whose curl router reads the config file latchkey hands curl, so a request an agent marks for Chrome impersonation gets it on a machine that runs the doorway. A workspace's update to this release asks its machine for 0.1.1 before it changes anything in the workspace, and a pool host baked from the release's tag has it installed.
+- Changed: mngr is pinned to its `minds-v0.11.2` release, the one the 0.11.2 desktop app ships.
+
 ### Fixed
 
 - Fixed: Codex chats explain a pause a skill causes in the user's terms instead of naming, linking or quoting the `SKILL.md` behind it, which showed the user a dead link.
