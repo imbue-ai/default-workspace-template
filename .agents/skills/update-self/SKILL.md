@@ -56,8 +56,6 @@ Read the one that applies instead of starting at Step 1:
 - The user says to stop or cancel: `references/stopping-when-asked.md`.
 - The user wants an update, or a piece of one, undone:
   `references/apply-outcomes.md` ("Rolling back on request").
-- A migration sent you to check its creations:
-  `references/checking-a-migration.md`, not the rest.
 
 ## Steps
 

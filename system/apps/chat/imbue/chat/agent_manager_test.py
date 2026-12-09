@@ -867,20 +867,13 @@ def test_a_seeded_chats_launch_carries_the_conversation_the_chat_opened_on(
     assert recorded.endswith(f"</{SEED_CONTEXT_TAG}> 1")
 
 
-# The notice the desktop sends a chat when the user grants a permission request it filed.
-_WORKSPACE_LIST_GRANTED = (
-    "Your cross-workspace permission request was granted (List and read workspaces) for all workspaces. "
-    "(resolution: granted, request_id: 03bf6adc890a41f88b57b8d65cbf89ae)"
-)
-
-
 def test_a_seeded_chat_launched_as_the_user_signs_in_starts_silent_and_its_first_send_carries_the_conversation(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The sign-in that makes the workspace's first account launches the welcome chat's agent before the user has
     typed: the create carries no message, the record marks the seed as pending, and the first send since carries
     the conversation ahead of the user's words, once it has gone through; a slash command goes as typed and leaves
-    the seed pending, and so do a request's verdict, a send to a room and one the harness could not take yet."""
+    the seed pending, and so do a send to a room and one the harness could not take yet."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
@@ -916,15 +909,6 @@ def test_a_seeded_chat_launched_as_the_user_signs_in_starts_silent_and_its_first
             is SendOutcome.OK
         )
         assert delivered[-1] == "just say hi"
-        assert _is_seed_pending(store, chat_id) is True
-        # A verdict on a request the agent filed is not the user's words: it goes as sent, and the seed waits.
-        assert (
-            manager.carry_pending_seed(
-                chat_id, HarnessType.CLAUDE, _WORKSPACE_LIST_GRANTED, _delivering(delivered, SendOutcome.OK)
-            )
-            is SendOutcome.OK
-        )
-        assert delivered[-1] == _WORKSPACE_LIST_GRANTED
         assert _is_seed_pending(store, chat_id) is True
         assert (
             manager.carry_pending_seed(chat_id, HarnessType.CLAUDE, "1", _delivering(delivered, SendOutcome.NOT_READY))

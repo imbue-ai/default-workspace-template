@@ -27,7 +27,6 @@ from imbue.chat.harnesses.message_display import WORKSPACE_UPDATE_OUTCOME_NOT_LA
 from imbue.chat.harnesses.message_display import classify_user_message
 from imbue.chat.harnesses.message_display import format_secret_resolution_notice
 from imbue.chat.harnesses.message_display import is_non_turn_tail
-from imbue.chat.harnesses.message_display import is_spoken_turn
 from imbue.chat.harnesses.message_display import split_background_task_reports
 from imbue.chat.harnesses.message_display import stamp_user_message_display
 
@@ -76,52 +75,6 @@ def test_a_seeded_chats_first_send_keeps_the_attachment_block_its_bubble_renders
     assert decision is not None
     assert decision.display is DisplayKind.PROMPT_WITH_CONTEXT
     assert decision.display_body == "here you go\n\nSee attachment here: ![a](/uploads/1/a.png)"
-
-
-def test_a_request_verdict_that_carried_a_seeds_context_is_still_a_verdict() -> None:
-    """A first send that was a slash command leaves the seed for the next delivery, which can be a notice the
-    desktop sent: the page writes it onto its request's card, never as the user's words."""
-    notice = (
-        "Your cross-workspace permission request was granted (List and read workspaces) for all workspaces. "
-        "(resolution: granted, request_id: 03bf6adc890a41f88b57b8d65cbf89ae)"
-    )
-    decision = classify_user_message(f"{_SEED_BLOCK}\n{notice}")
-    assert decision is not None
-    assert (decision.display, decision.resolution, decision.request_id) == (
-        DisplayKind.PERMISSION_RESOLUTION,
-        "granted",
-        "03bf6adc890a41f88b57b8d65cbf89ae",
-    )
-
-
-def test_a_chip_that_carried_a_seeds_context_shows_only_what_followed_the_context() -> None:
-    decision = classify_user_message(f"{_SEED_BLOCK}\nStop hook feedback:\nlint failed, fix it")
-    assert decision is not None
-    assert (decision.display, decision.display_label) == (DisplayKind.CHIP, "Stop hook feedback")
-    assert decision.display_body == "Stop hook feedback:\nlint failed, fix it"
-
-
-@pytest.mark.parametrize(
-    ("message", "is_spoken"),
-    [
-        ("please rebase onto main", True),
-        ("[from: Alex] can you look at this?", True),
-        (
-            "Your permission request for Linear was granted for account 'a@b.c' with the following permissions: any. "
-            "(resolution: granted, request_id: 9e01822c7a084f82bc6eced85fad4ce1)",
-            False,
-        ),
-        (
-            f"<{BACKGROUND_TASK_REPORT_TAG}>\n<summary>Back up this workspace (finished)</summary>\nExit code: 0\n"
-            f"</{BACKGROUND_TASK_REPORT_TAG}>",
-            False,
-        ),
-        ("<bash-input>ls</bash-input>", False),
-    ],
-    ids=["words", "another-persons-words", "verdict", "background-report", "bash-mode"],
-)
-def test_only_someones_own_words_are_a_spoken_turn(message: str, is_spoken: bool) -> None:
-    assert is_spoken_turn(message) is is_spoken
 
 
 def test_a_context_block_with_nothing_after_it_is_left_to_render_whole() -> None:
