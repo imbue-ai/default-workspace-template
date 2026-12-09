@@ -642,12 +642,12 @@ about this app" on the left while it is focused, the page's title centred, and
 the window controls on the right. An app's manifest may change that with its
 `[window]` table, each setting on its own: `title_bar = "compact"` gives a small
 panel's bar, its icon and title at the left, then the window controls, no window
-menu or Refresh, and no rule under the bar, and lets the window shrink below the
-usual minimum size; `can_maximize = false` leaves out the maximize control, and
-any way to maximize, snap, or go fullscreen; `fits_content_height = true` lets
-the page set the window's height. The onboarding checklist declares all three.
-The taskbar shows the launcher field, the
-overview button, one entry per window of the active desktop, and the tray. A
+menu or Refresh, and under the standard theme no rule under the bar, and lets
+the window shrink below the usual minimum size; `can_maximize = false` leaves
+out the maximize control, and any way to maximize, snap, or go fullscreen;
+`fits_content_height = true` lets the page set the window's height. The
+onboarding checklist declares all three. The taskbar shows the launcher field,
+the overview button, one entry per window of the active desktop, and the tray. A
 pinned window's entry is a plain entry like any other window's, except that its
 Close closes the window for this client alone (minimized, and the entry out of
 this client's bar until something shows the window again); the entry's context
