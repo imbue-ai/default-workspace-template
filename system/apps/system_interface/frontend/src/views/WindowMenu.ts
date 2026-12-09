@@ -99,11 +99,13 @@ function themeSubmenuRow(actions: WindowThemeActions): MenuRow {
 }
 
 export interface WindowMenuActions {
-  /** The zone grid's actions, or null where there is nothing to place (a window since closed). */
+  /** The zone grid's actions, or null where there is nothing to place (a window since closed) or the window's app
+   *  declares it cannot maximize. */
   readonly size: WindowSizeActions | null;
   /** Run after a size is picked, to take the menu down. */
   readonly onSized: () => void;
-  /** The fullscreen and immersive rows, or null where there is no window to fill the viewport with. */
+  /** The fullscreen and immersive rows, or null where there is no window to fill the viewport with, or the window's
+   *  app declares it cannot maximize. */
   readonly fullscreen: WindowFullscreenActions | null;
   /** Null when there is no share surface for the app (an internal app). */
   readonly share: (() => void) | null;

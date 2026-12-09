@@ -25,6 +25,7 @@ import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import type { PixelRect, ResizeEdge } from "../geometry/frames";
 import { RESIZE_EDGES } from "../geometry/frames";
 import { windowChromeZIndex } from "../geometry/stacking";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import type { AppRecord, WindowRecord, WindowState } from "../model/records";
 import { glyph } from "./glyphs";
 import { rectStyle } from "./pixelStyle";
@@ -194,7 +195,7 @@ export function Window(): m.Component<WindowAttrs> {
           "data-minimized": "false",
           "data-focused": isFocused ? "true" : "false",
           "data-pinned": window.is_pinned ? "true" : "false",
-          "data-title-bar": app?.window.title_bar ?? "standard",
+          "data-title-bar": (app?.window ?? STANDARD_WINDOW_SETTINGS).title_bar,
           ...partAttrs("window"),
           class: "window absolute",
           style: {

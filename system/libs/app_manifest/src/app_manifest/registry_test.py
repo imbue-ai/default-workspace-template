@@ -311,7 +311,7 @@ def test_register_app_carries_the_manifests_window_settings_onto_the_row(
     manifests = {
         "panel": '[window]\ntitle_bar = "compact"\ncan_maximize = false\n',
         "wide": '[window]\ntitle_bar = "compact"\n',
-        "fixed": "[window]\ncan_maximize = false\n",
+        "no-maximize": "[window]\ncan_maximize = false\n",
         "plain": "",
     }
     for port_offset, (name, window_table) in enumerate(manifests.items()):
@@ -328,7 +328,7 @@ def test_register_app_carries_the_manifests_window_settings_onto_the_row(
     } == {
         "panel": (TitleBarStyle.COMPACT, False),
         "wide": (TitleBarStyle.COMPACT, True),
-        "fixed": (TitleBarStyle.STANDARD, False),
+        "no-maximize": (TitleBarStyle.STANDARD, False),
         "plain": (TitleBarStyle.STANDARD, True),
     }
 

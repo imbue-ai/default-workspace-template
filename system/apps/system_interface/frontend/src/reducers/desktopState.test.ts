@@ -154,13 +154,13 @@ describe("the window verbs", () => {
   });
 
   it("never maximize, snap, or fill the viewport with a window that cannot maximize, which still moves", () => {
-    const fixed = { title_bar: "standard", can_maximize: false } as const;
+    const noMaximize = { title_bar: "standard", can_maximize: false } as const;
     const compact = { title_bar: "compact", can_maximize: true } as const;
     const settled = reduceDesktopState(loaded(), {
       type: "apps_updated",
-      apps: [appRecord("docs", { window: fixed }), appRecord("notes", { window: compact })],
+      apps: [appRecord("docs", { window: noMaximize }), appRecord("notes", { window: compact })],
     });
-    expect(windowSettingsOf(settled, "win-1")).toEqual(fixed);
+    expect(windowSettingsOf(settled, "win-1")).toEqual(noMaximize);
     expect(windowSettingsOf(settled, "win-2")).toEqual(compact);
     expect(windowSettingsOf(settled, "win-gone")).toEqual({ title_bar: "standard", can_maximize: true });
     for (const state of ["MAXIMIZED", "SNAPPED_LEFT", "SNAPPED_RIGHT", "FULLSCREEN"] as const) {

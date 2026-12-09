@@ -117,29 +117,33 @@ def test_each_window_setting_is_declared_on_its_own() -> None:
 
     compact = AppManifest.model_validate({**bare, "window": {"title_bar": "compact"}}).window
     assert (compact.title_bar, compact.can_maximize) == (TitleBarStyle.COMPACT, True)
-    fixed = AppManifest.model_validate({**bare, "window": {"can_maximize": False}}).window
-    assert (fixed.title_bar, fixed.can_maximize) == (TitleBarStyle.STANDARD, False)
+    no_maximize = AppManifest.model_validate({**bare, "window": {"can_maximize": False}}).window
+    assert (no_maximize.title_bar, no_maximize.can_maximize) == (TitleBarStyle.STANDARD, False)
+
+
+_NOT_A_TITLE_BAR = r"window\.title_bar\n +Input should be 'standard' or 'compact'"
+_NOT_A_BOOLEAN = r"window\.can_maximize\n +Input should be a valid boolean"
 
 
 @pytest.mark.parametrize(
-    "window",
+    ("window", "complaint"),
     [
-        {"title_bar": "minimal"},
-        {"title_bar": "COMPACT"},
-        {"title_bar": ""},
-        {"title_bar": True},
-        {"can_maximize": "sometimes"},
-        {"can_maximize": 0.5},
-        {"chrome": "minimal"},
-        "compact",
+        ({"title_bar": "tall"}, _NOT_A_TITLE_BAR),
+        ({"title_bar": "COMPACT"}, _NOT_A_TITLE_BAR),
+        ({"title_bar": ""}, _NOT_A_TITLE_BAR),
+        ({"title_bar": True}, _NOT_A_TITLE_BAR),
+        ({"can_maximize": "sometimes"}, _NOT_A_BOOLEAN),
+        ({"can_maximize": 0.5}, _NOT_A_BOOLEAN),
+        ({"shape": "round"}, r"window\.shape\n +Extra inputs are not permitted"),
+        ("compact", r"window\n +Input should be a valid dictionary"),
     ],
 )
-def test_a_window_table_outside_its_vocabulary_is_refused(window: object) -> None:
-    with pytest.raises(ValidationError, match="window"):
+def test_a_window_table_outside_its_vocabulary_is_refused(window: object, complaint: str) -> None:
+    with pytest.raises(ValidationError, match=complaint):
         AppManifest.model_validate({"name": "news", "display_name": "News", "icon": "icon.svg", "window": window})
 
 
-def test_a_user_apps_manifest_may_declare_window_settings_in_the_strict_mode(tmp_path: Path) -> None:
+def test_a_manifest_file_with_a_window_table_loads_in_the_strict_mode(tmp_path: Path) -> None:
     manifest_path = _write_manifest_beside_its_icon(
         tmp_path,
         'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\n[window]\ntitle_bar = "compact"\n'

@@ -291,7 +291,7 @@ describe("parseAppRecord", () => {
     for (const window of [
       null,
       "compact",
-      { title_bar: "minimal", can_maximize: true },
+      { title_bar: "tall", can_maximize: true },
       { title_bar: "compact", can_maximize: "no" },
       { title_bar: "compact" },
     ]) {
