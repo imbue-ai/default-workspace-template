@@ -6879,6 +6879,30 @@ def test_note_agent_alive_leaves_live_and_unknown_states_alone(agent_manager: Ag
     assert agent_manager.get_agent_by_id("never-tracked") is None
 
 
+def test_the_manager_reports_an_agents_lifecycle_state(agent_manager: AgentManager) -> None:
+    _seed_agent(agent_manager, "waiting-on-a-task", state="RUNNING_BACKGROUND")
+
+    assert agent_manager.lifecycle_state_of("waiting-on-a-task") == "RUNNING_BACKGROUND"
+    assert agent_manager.lifecycle_state_of("never-tracked") is None
+
+
+@pytest.mark.parametrize("is_pressed", [True, False])
+def test_the_manager_reports_why_a_key_was_not_pressed(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, is_pressed: bool
+) -> None:
+    messenger = RecordingMngrMessenger(
+        press_succeeds=is_pressed, failure_reason="refused to press C-c: grok is idle", failure_kind="input_blocked"
+    )
+    manager = AgentManager.build(broadcaster, messenger=messenger, chat_files_root=tmp_path / "chats")
+    agent_id = MngrAgentId("agent-00000000000000000000000000000001")
+
+    failure = manager.press_key_reporting_failure(agent_id, "C-c")
+
+    refusal = SendFailure(reason="refused to press C-c: grok is idle", kind="input_blocked")
+    assert failure == (None if is_pressed else refusal)
+    assert messenger.pressed == [(str(agent_id), "C-c")]
+
+
 def test_a_filed_permission_request_is_pending_until_its_verdict_lands(
     agent_manager: AgentManager, broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
