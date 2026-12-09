@@ -320,7 +320,7 @@ class CodexTranscriptLoader(StoreBackedTranscriptLoader):
             return None
         try:
             record = json.loads(source_line.strip())
-        except json.JSONDecodeError as e:
+        except (json.JSONDecodeError, RecursionError) as e:
             # A recorded byte range no longer decodes: a stale range or real corruption,
             # rare either way and worth surfacing (the fallback scan runs next).
             logger.warning("codex watcher: undecodable rollout line during a payload read: {}", e)
@@ -332,7 +332,7 @@ class CodexTranscriptLoader(StoreBackedTranscriptLoader):
         if thinking_line is not None:
             try:
                 thinking_record = json.loads(thinking_line.strip())
-            except json.JSONDecodeError as e:
+            except (json.JSONDecodeError, RecursionError) as e:
                 logger.warning("codex watcher: undecodable reasoning line during a payload read: {}", e)
                 thinking_record = None
             if isinstance(thinking_record, dict):
@@ -350,7 +350,7 @@ class CodexTranscriptLoader(StoreBackedTranscriptLoader):
     def _parse_image(self, event: dict[str, Any], source_line: str, index: int) -> EventImage | None:
         try:
             record = json.loads(source_line.strip())
-        except json.JSONDecodeError as e:
+        except (json.JSONDecodeError, RecursionError) as e:
             logger.warning("codex watcher: undecodable rollout line during an image read: {}", e)
             return None
         if not isinstance(record, dict):
@@ -371,7 +371,7 @@ class CodexTranscriptLoader(StoreBackedTranscriptLoader):
                         continue
                     try:
                         record = json.loads(stripped)
-                    except json.JSONDecodeError as e:
+                    except (json.JSONDecodeError, RecursionError) as e:
                         # A complete line failing to decode mid-scan is corruption; the
                         # trailing partial line (mid-write) is the routine near-miss.
                         logger.warning("codex watcher: undecodable line in a payload fallback scan: {}", e)

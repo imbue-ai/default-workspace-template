@@ -320,7 +320,10 @@ def test_a_line_nested_deeper_than_the_json_decoder_recurses_is_skipped(tmp_path
         rollout_file.write(json.dumps(_user_line("second", "2026-08-03T00:00:02Z")) + "\n")
     watcher, _ = _build_watcher(tmp_path)
 
-    assert [event["content"] for event in watcher.get_all_events()] == ["first", "second"]
+    events = watcher.get_all_events()
+    assert [event["content"] for event in events] == ["first", "second"]
+    # A user message carries no payload, so its detail read scans the whole rollout, past the deep line.
+    assert watcher.get_event_detail(events[0]["event_id"]) is None
 
 
 def test_missing_marker_reads_empty_rather_than_raising(tmp_path: Path) -> None:
