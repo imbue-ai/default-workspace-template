@@ -768,6 +768,31 @@ describe("the first-run chat's opening", () => {
     expect(announcement()?.textContent).toBe("Change the plan, suggestion 2 of 2, press Enter to send");
   });
 
+  it("lets go of the reached pill when the page stops drawing the opening, and when a pill is clicked", async () => {
+    opening();
+    await drawAndSettle();
+    const reachedMarks = (): (string | null)[] =>
+      [...docked()!.querySelectorAll<HTMLElement>(".suggestion-pill")].map((pill) =>
+        pill.getAttribute("data-reached"),
+      );
+    const reachNearest = (): void => {
+      pressOpeningKey(CHAT, { key: "ArrowUp", isPlain: true, isDraftEmpty: true }, 2);
+      draw();
+    };
+
+    reachNearest();
+    expect(reachedMarks()).toEqual([null, "true"]);
+    m.render(root, null);
+    draw();
+    expect(reachedMarks()).toEqual([null, null]);
+
+    reachNearest();
+    expect(reachedMarks()).toEqual([null, "true"]);
+    docked()!.querySelector<HTMLElement>(".suggestion-pill")!.click();
+    draw();
+    expect(reachedMarks()).toEqual([null, null]);
+  });
+
   it.each([
     ["the first run's provider page is up", (isWaiting: boolean) => (mocks.isProviderPageUp = isWaiting)],
     ["the page has not read whether it is", (isWaiting: boolean) => (mocks.areAccountsLoaded = !isWaiting)],
