@@ -582,24 +582,35 @@ def test_recreate_agents_keeps_its_ledger_in_this_checkout_when_run_from_a_workt
 # copy-data
 
 
+def _put_executable_on_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, script: str
+) -> None:
+    """Put an executable ``name`` running ``script`` first on PATH."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    executable = bin_dir / name
+    executable.write_text(script)
+    executable.chmod(0o755)
+    if not os.environ["PATH"].startswith(f"{bin_dir}{os.pathsep}"):
+        monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+
 def _put_a_local_ssh_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Put an ``ssh`` on PATH that runs the remote command on this machine.
 
     rsync then makes a real transfer between two local directories through the
     same remote-shell option the script builds for the source workspace.
     """
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    fake_ssh = bin_dir / "ssh"
-    fake_ssh.write_text(
+    _put_executable_on_path(
+        tmp_path,
+        monkeypatch,
+        "ssh",
         "#!/usr/bin/env python3\n"
         "import os, sys\n"
         "args = sys.argv[1:]\n"
         "host = next(i for i, arg in enumerate(args) if arg.endswith('source-host'))\n"
-        "os.execvp('sh', ['sh', '-c', ' '.join(args[host + 1:])])\n"
+        "os.execvp('sh', ['sh', '-c', ' '.join(args[host + 1:])])\n",
     )
-    fake_ssh.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
 
 
 def _copy_data(tmp_path: Path, source_repo_root: Path, checkout: Path) -> int:
@@ -680,14 +691,12 @@ def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
 def test_copy_data_reports_an_unreachable_source_as_a_lapsed_grant(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    refusing_ssh = bin_dir / "ssh"
-    refusing_ssh.write_text(
-        "#!/bin/sh\necho 'Permission denied (publickey).' >&2\nexit 255\n"
+    _put_executable_on_path(
+        tmp_path,
+        monkeypatch,
+        "ssh",
+        "#!/bin/sh\necho 'Permission denied (publickey).' >&2\nexit 255\n",
     )
-    refusing_ssh.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     checkout = tmp_path / "workspace"
     checkout.mkdir()
 
