@@ -57,16 +57,16 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
 
   function hero(attrs: GettingStartedPageAttrs): m.Vnode {
     const isEmpty = draft.trim() === "";
-    return m("header", { class: "getting-started-hero flex flex-col items-center pt-8 text-center" }, [
+    return m("header", { class: "getting-started-hero flex flex-col items-center pt-4 text-center" }, [
       m("p", { class: "getting-started-overline text-faint" }, EYEBROW),
-      m("h1", { class: "getting-started-title mt-4 text-primary" }, TITLE),
-      m("p", { class: "getting-started-subtitle mt-5 text-secondary" }, SUBTITLE),
+      m("h1", { class: "getting-started-title mt-3 text-primary" }, TITLE),
+      m("p", { class: "getting-started-subtitle mt-3 text-secondary" }, SUBTITLE),
       m(
         "form",
         {
           class:
-            "getting-started-composer mt-8 flex w-full max-w-2xl flex-col rounded-2xl border border-default " +
-            "bg-surface p-4 text-left shadow-raised transition-[border-color,box-shadow] duration-200 " +
+            "getting-started-composer mt-6 flex w-full max-w-2xl items-end gap-3 rounded-2xl border border-default " +
+            "bg-surface py-2.5 pr-2.5 pl-4 text-left shadow-raised transition-[border-color,box-shadow] duration-200 " +
             "focus-within:border-strong focus-within:shadow-overlay",
           ...FIELD_PART,
           onsubmit: (event: SubmitEvent) => {
@@ -79,10 +79,10 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
             "data-getting-started-composer": "",
             "aria-label": COMPOSER_PLACEHOLDER,
             placeholder: COMPOSER_PLACEHOLDER,
-            rows: 3,
+            rows: 2,
             value: draft,
             class:
-              "getting-started-composer-input w-full resize-none border-0 bg-transparent text-primary " +
+              "getting-started-composer-input min-w-0 flex-1 resize-none self-center py-1.5 border-0 bg-transparent text-primary " +
               "outline-none placeholder:text-faint",
             oninput: (event: InputEvent) => {
               draft = (event.target as HTMLTextAreaElement).value;
@@ -94,7 +94,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
               send(attrs);
             },
           }),
-          m("div", { class: "flex justify-end" }, [
+          m("div", { class: "flex shrink-0" }, [
             m(
               "button",
               {

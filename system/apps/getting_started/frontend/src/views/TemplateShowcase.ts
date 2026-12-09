@@ -204,7 +204,7 @@ export function ShowcaseSection(): m.Component<ShowcaseSectionAttrs> {
   return {
     view(vnode) {
       const { sectionKey, title, caption, entries, isFeatured, onPick } = vnode.attrs;
-      return m("section", { class: "getting-started-showcase mt-14", "data-showcase": sectionKey }, [
+      return m("section", { class: "getting-started-showcase mt-10", "data-showcase": sectionKey }, [
         m("div", { class: "mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1" }, [
           m("h2", { class: "getting-started-overline text-secondary" }, title),
           m("p", { class: "getting-started-body text-faint" }, caption),

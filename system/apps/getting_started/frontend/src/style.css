@@ -98,7 +98,7 @@
    fill only: the yellow-green is too light for text (about 1.7:1 on the page), so nothing is written in it.
    The height scales with the window so the drips keep their proportions, within limits. */
 .getting-started-energy {
-  height: clamp(110px, 14vw, 190px);
+  height: clamp(56px, 7vw, 104px);
   color: #cecd0c;
 }
 
