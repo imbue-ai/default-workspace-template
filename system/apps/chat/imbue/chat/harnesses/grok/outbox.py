@@ -298,7 +298,8 @@ class GrokOutbox:
 
     def type_held(self, text: str = "", is_resent_when_unsure: bool = True) -> SendOutcome | None:
         """Type the held model-bar commands, then the held block and ``text`` as one message; None when there is
-        nothing to type, a command stays held, or no session has bound its send yet.
+        nothing to type, a command stays held, grok is no longer free after a command, or no session has bound its
+        send yet.
 
         The caller is the typist (``exclusive_flush``) and has found grok free. Raises ``SendFailedError`` when mngr
         did not deliver the message: held messages stay held, and count a try only when grok may have taken the text.
@@ -351,18 +352,24 @@ class GrokOutbox:
             return bool(self._control_values)
 
     def type_control_commands(self) -> bool:
-        """Type each held model-bar command alone, `/model` first, and return whether none stays held.
+        """Type each held model-bar command alone, `/model` first, and return whether the held messages may follow:
+        no command stays held and mngr still reports grok free.
 
         A command grok's model_state.json already records is dropped untyped. One mngr did not deliver stays held
-        until it has spent ``MAX_DELIVERY_ATTEMPTS``. The caller is the typist and has found grok free.
+        until it has spent ``MAX_DELIVERY_ATTEMPTS``. The caller is the typist and has found grok free; a turn can
+        start while a command is typed, so grok is checked again after each one.
         """
         deliver = self._deliver
         if deliver is None:
             return False
+        is_any_typed = False
         while (command := self._next_control_command()) is not None:
             if command.is_in_force(read_model_identity(self._state_dir / MODEL_STATE_FILENAME)):
                 self._settle_control_command(command, is_delivered=True)
                 continue
+            if is_any_typed and not self.is_free():
+                return False
+            is_any_typed = True
             is_delivered = False
             try:
                 deliver(command.text, False)
@@ -380,7 +387,7 @@ class GrokOutbox:
                 self._settle_control_command(command, is_delivered=is_delivered)
             if not is_delivered:
                 return False
-        return True
+        return not is_any_typed or self.is_free()
 
     def _next_control_command(self) -> GrokControlCommand | None:
         with self._control_lock:

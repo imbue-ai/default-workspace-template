@@ -407,6 +407,29 @@ def test_a_pick_is_not_typed_while_mngrs_active_marker_shows_a_turn(tmp_path: Pa
     assert agent.typed == []
 
 
+@pytest.mark.parametrize("held_efforts", [(), ("low",)], ids=["model_only", "model_and_effort"])
+def test_a_turn_that_starts_while_a_pick_is_typed_keeps_what_follows_held(
+    tmp_path: Path, held_efforts: tuple[str, ...]
+) -> None:
+    agent = _agent_holding(tmp_path, "held")
+    outbox = agent.outbox()
+    outbox.hold_control_command(model_command("grok-4.5"))
+    for level in held_efforts:
+        outbox.hold_control_command(effort_command(level))
+    agent.end_turn()
+    agent.on_typed = lambda text: agent.start_turn() if text.startswith("/model") else None
+
+    outbox.flush_automatically()
+
+    assert agent.typed == ["/model grok-4.5"]
+    assert agent.queued() == ["held"]
+    agent.on_typed = None
+    agent.end_turn()
+    outbox.flush_automatically()
+    assert agent.typed == ["/model grok-4.5", *(f"/effort {level}" for level in held_efforts), "held"]
+    assert agent.queued() == []
+
+
 def test_a_pick_the_model_state_already_records_is_dropped_untyped(tmp_path: Path) -> None:
     agent = _agent_holding(tmp_path, "held")
     record_model_state(agent.state_dir, "grok-4.5", "medium")
