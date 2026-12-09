@@ -243,7 +243,7 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
         m(
           Button,
           { variant: "ghost", icon: true, xs: true, "aria-label": "Close" },
-          m.trust(icon("close", { size: 12 })),
+          m.trust(icon("close", { size: 16 })),
         ),
         m(Button, { round: true }, "Round"),
         m(
