@@ -63,7 +63,8 @@ export function nextDesktopName(desktops: readonly Pick<Desktop, "name" | "id">[
 }
 
 /** Where a shortcut added with no cell goes: the first cell in reading order over the current grid
- *  that no shortcut draws in. */
+ *  that no shortcut is placed in, counting an internal app's undrawn shortcut, which keeps its cell
+ *  for when it is drawn again. */
 export function cellForAddedShortcut(desktop: Desktop, dimensions: GridDimensions): GridCell {
   return firstFreeCellInReadingOrder(drawnCells(placeShortcuts(desktop.shortcuts, dimensions)), dimensions.columns);
 }
