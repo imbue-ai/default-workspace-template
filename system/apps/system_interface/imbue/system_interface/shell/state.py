@@ -464,18 +464,7 @@ class ShellState(MutableModel):
             )
             offered = frozenset(body.offered_shortcut_targets) if body.offered_shortcut_targets is not None else None
             replaced = self.desktops.replace_desktops(body.desktops, themes, offered, rows)
-            name_by_desktop_id = {desktop.id: desktop.name for desktop in body.desktops}
-            for visitor in body.visitors:
-                self.users.record_user(
-                    UserRecord(
-                        user_id=visitor.user_id,
-                        desktop_id=visitor.desktop_id,
-                        desktop_name=name_by_desktop_id[visitor.desktop_id],
-                        email=visitor.email,
-                        display_name=visitor.display_name,
-                        last_seen=visitor.last_seen,
-                    )
-                )
+            self._record_imported_visitors(body)
             self.carried_arrangements.replace(body.arrangements, carried_until)
             desktops = self._reconcile_desktops_with(rows)
             imported_ids = {desktop.id for desktop in desktops}
@@ -506,6 +495,22 @@ class ShellState(MutableModel):
             rearranged_client_ids=rearranged_ids,
             carried_until=carried_until,
         )
+
+    def _record_imported_visitors(self, body: DesktopImportBody) -> None:
+        """Record each visitor an import brought on the desktop made for them, under that desktop's imported name.
+        Runs under the state lock, after the import's desktops are written."""
+        name_by_desktop_id = {desktop.id: desktop.name for desktop in body.desktops}
+        for visitor in body.visitors:
+            self.users.record_user(
+                UserRecord(
+                    user_id=visitor.user_id,
+                    desktop_id=visitor.desktop_id,
+                    desktop_name=name_by_desktop_id[visitor.desktop_id],
+                    email=visitor.email,
+                    display_name=visitor.display_name,
+                    last_seen=visitor.last_seen,
+                )
+            )
 
     def _rearrange_known_client(
         self,
