@@ -2414,6 +2414,9 @@ def _run_create_chat() -> CreatedChat | Response:
     workspace (the Imbue Studio app's assist and update chats, through
     ``system/scripts/message_chat.py --create``) holds its "starting..." state until the
     chat exists, without polling.
+
+    ``is_unattended``, which that script always sends, refuses a create naming no account
+    with the no-provider kind while the default account's sign-in is failing.
     """
     state = get_state()
     agent_manager: AgentManager = state.agent_manager
