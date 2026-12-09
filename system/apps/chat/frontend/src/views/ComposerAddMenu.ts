@@ -22,10 +22,16 @@ import { connectDataOpener } from "../models/connectData";
 const MENU_CLASS = "composer-add-menu";
 const ROW_SELECTOR = `.${MENU_CLASS} [role="menuitem"]`;
 
-/** The card stands 7px left of the "+", so the rows' icons line up under its glyph: a row's 16px icon box centres
- *  21px in from the card's edge (the 1px border, the row's 4px inset and 8px padding, half the box), and the glyph
- *  14px in from the 28px button's. */
-const CARD_CLASS = `${MENU_CLASS} -ml-[7px]`;
+/** The card hangs from the composer's box rather than from the "+", which moves down a row once the message runs
+ *  to several lines or carries attachments: anchored to the "+", the card would cover them. Lined up with the box's
+ *  left edge, the rows' icons sit under the "+" glyph: a row's 16px icon box centres 21px in from the card's edge
+ *  (the 1px border, the row's 4px inset and 8px padding, half the box), and the glyph 21px in from the box's (its
+ *  1px border and 6px padding, half the 28px button). */
+const COMPOSER_BOX_SELECTOR = ".message-input-box";
+
+function menuAnchorOf(button: HTMLElement): HTMLElement {
+  return button.closest<HTMLElement>(COMPOSER_BOX_SELECTOR) ?? button;
+}
 
 const MENU_MIN_WIDTH_PX = 180;
 
@@ -91,7 +97,7 @@ export function ComposerAddMenu(): m.Component<ComposerAddMenuAttrs> {
   const menu = createMenu({
     placement: "above",
     minWidth: MENU_MIN_WIDTH_PX,
-    extraClass: CARD_CLASS,
+    extraClass: MENU_CLASS,
     onOpen: () => window.addEventListener("keydown", onKeydown, true),
     onClose: () => {
       window.removeEventListener("keydown", onKeydown, true);
@@ -150,6 +156,10 @@ export function ComposerAddMenu(): m.Component<ComposerAddMenuAttrs> {
             sm: true,
             extra: `message-input-add-button ${OPEN_CLASS} ${extra}`,
             ...menu.triggerAttrs(),
+            onclick: (event: MouseEvent) => {
+              event.stopPropagation();
+              menu.toggle(menuAnchorOf(event.currentTarget as HTMLElement));
+            },
             ...hoverTooltipAttrs("Add", "above"),
             "aria-label": "Add",
             disabled: isDisabled,
@@ -160,7 +170,7 @@ export function ComposerAddMenu(): m.Component<ComposerAddMenuAttrs> {
               else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
                 focusOnDraw = event.key === "ArrowDown" ? "first" : "last";
-                menu.open(event.currentTarget as HTMLElement);
+                menu.open(menuAnchorOf(event.currentTarget as HTMLElement));
               }
             },
             oncreate: keepTrigger,

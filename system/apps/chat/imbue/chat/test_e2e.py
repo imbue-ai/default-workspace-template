@@ -1113,7 +1113,8 @@ def test_composer_buttons_move_under_text_that_wraps(e2e_server: RunningWorkspac
 def test_composer_plus_opens_a_menu_whose_attach_files_opens_the_file_picker(
     e2e_server: RunningWorkspace, page: Page
 ) -> None:
-    """The composer's + opens a menu above it, its icons lined up under the + glyph. With no Imbue Studio around
+    """The composer's + opens a menu above the composer's box, its icons lined up under the + glyph, and still
+    clear of the box once the + has moved under text that runs to several lines. With no Imbue Studio around
     the workspace there is nowhere to connect the user's data, so it offers Attach files alone, which opens the
     file picker. A keyboard opens it on its first row, and Escape closes it with focus back on the +."""
     page.set_viewport_size({"width": 1200, "height": 900})
@@ -1130,9 +1131,21 @@ def test_composer_plus_opens_a_menu_whose_attach_files_opens_the_file_picker(
     expect(menu.locator("[data-menu-row]")).to_have_count(1)
     attach = menu.locator('[data-menu-row="attach-files"]')
     expect(attach).to_have_text("Attach files")
+    composer_box = chat.locator(".message-input-box")
     add_box, menu_box, icon_box = _box(add), _box(menu), _box(attach.locator("svg"))
-    assert menu_box["bottom"] <= add_box["top"]
+    assert menu_box["bottom"] <= _box(composer_box)["top"]
     assert abs((icon_box["left"] + icon_box["right"]) / 2 - (add_box["left"] + add_box["right"]) / 2) <= 1
+
+    page.keyboard.press("Escape")
+    chat.locator(".message-input-textbox").fill("one\ntwo\nthree")
+    expect(chat.locator(".message-input-row")).to_have_attribute("data-stacked", "")
+    add.click()
+    expect(menu).to_be_visible()
+    assert _box(menu)["bottom"] <= _box(composer_box)["top"]
+    page.keyboard.press("Escape")
+    chat.locator(".message-input-textbox").fill("")
+    add.click()
+    expect(menu).to_be_visible()
 
     with page.expect_file_chooser() as chooser:
         attach.click()
