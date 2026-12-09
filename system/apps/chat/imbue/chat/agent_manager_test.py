@@ -13441,7 +13441,7 @@ def test_a_recurrence_waits_for_a_send_on_its_way_to_the_previous_agent_before_i
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     try:
         with chat.manager.track_connecting_send(chat.chat_id, "m-1", "One more thing") as mark_connecting:
-            mark_connecting()
+            mark_connecting(False)
             pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
             with pytest.raises(TimeoutError):
                 answer.result(timeout=_TIME_AN_UNANSWERED_REPEAT_IS_GIVEN_SECONDS)
