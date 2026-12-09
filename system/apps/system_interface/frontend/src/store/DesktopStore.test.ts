@@ -2700,7 +2700,7 @@ describe("a window whose app fits it to its page's height", () => {
       }),
     ];
     socket.deliver().onAppsUpdated(api.apps);
-    api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
+    api.relayDeliveries = [{ app: "notes", window_id: "win-2", shown: "opened", has_no_desktop_window: false }];
 
     await store.showRegisteredPageAt("onboarding:show-checklist", { x: 0, y: 0.5, width: 0.3, height: 0.5 });
 

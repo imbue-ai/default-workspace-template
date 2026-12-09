@@ -35,7 +35,7 @@ function bootstrap(): void {
   // after the chrome spoke, and off the chrome's own word, which the shell passes on, by one already open.
   let showsCoachMarks = false;
   const reader = new ChecklistReader({ fetchItems: fetchChecklistItems, redraw: () => m.redraw() });
-  const contentHeight = new ContentHeightReporter((height) => connection.contentHeight(height));
+  const contentHeight = new ContentHeightReporter((height, width) => connection.contentHeight(height, width));
   const connection = connectToShell({
     onTheme: (theme, revision, isPreview, workspaceColor) =>
       void wearThemeFromMessage({ theme, revision, isPreview, workspaceColor }),
@@ -80,7 +80,9 @@ function bootstrap(): void {
   const content = rootElement.querySelector(`[${CONTENT_ATTRIBUTE}]`);
   if (content !== null) {
     new ResizeObserver(() => {
-      if (reader.getItems() !== null) contentHeight.noteHeight(content.getBoundingClientRect().height);
+      if (reader.getItems() === null) return;
+      const { height, width } = content.getBoundingClientRect();
+      contentHeight.noteSize(height, width);
     }).observe(content);
   }
   void reader.read();

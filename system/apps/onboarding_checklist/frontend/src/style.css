@@ -19,6 +19,6 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .checklist-check-pop {
-    animation: checklist-check-pop 360ms ease-out;
+    animation: checklist-check-pop var(--duration-gesture) var(--ease-out);
   }
 }
