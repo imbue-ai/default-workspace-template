@@ -507,6 +507,9 @@ def test_data_rsync_exclude_args_anchor_every_per_workspace_secret_at_the_data_r
     assert "--exclude=/.state/backup_setup/" in current
     # What the source's boot recorded of its own initial data, which this workspace's boot would read as its own.
     assert "--exclude=/.state/initial_data/" in current
+    # The domain the source was shared under, from which this workspace would build its apps' share
+    # addresses on the old workspace's domain.
+    assert "--exclude=/.state/share_domain" in current
     assert "--exclude=/.secrets/share.env" in current
     assert "--exclude=/.secrets/share_tls/" in current
     assert "--exclude=/.secrets/agent_access/" in current
@@ -528,7 +531,7 @@ def test_data_rsync_exclude_args_anchor_every_per_workspace_secret_at_the_data_r
     assert (
         len(current)
         == len(migrate_workspace.DATA_SECRETS_EXCLUDED_FROM_COPY)
-        + 2
+        + 3
         + len(update_records)
         + 4
     )
@@ -563,6 +566,7 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".tasks/migrate-workspace/recreated-agents.jsonl",
         ".tasks/run-in-background/backup-this/output.log",
         ".secrets/restic.env",
+        ".state/share_domain",
     ]
     for relative in [*kept, *left_behind]:
         (source / relative).parent.mkdir(parents=True, exist_ok=True)
@@ -975,6 +979,120 @@ def test_scan_audit_flags_an_account_scoped_latchkey_call() -> None:
         kinds=["latchkey"],
     )
     assert len(findings) == 1
+
+
+def test_scan_audit_flags_code_tied_to_the_address_it_is_served_from() -> None:
+    files = {
+        "system/apps/assistant/frontend/sw.js": (
+            "self.addEventListener('push', (event) => show(event));\n"
+            "self.addEventListener(\"notificationclick\", (event) => clients.openWindow('/'));\n"
+            "const ok = true;\n"
+        ),
+        "system/apps/assistant/frontend/main.js": (
+            "await registration.pushManager.subscribe({applicationServerKey: key});\n"
+        ),
+        "system/apps/assistant/src/assistant/push.py": (
+            "from pywebpush import webpush\nKEY = DATA_DIR / 'vapid_private_key.pem'\n"
+        ),
+        "system/apps/ci/src/ci/hooks.py": "requests.post(f'{api}/hooks', json={'redirect_uri': url})\n",
+        "system/apps/ci/src/ci/github.py": "# Registers the repository webhook.\n",
+        "system/apps/plain/main.js": "fetch('/api/push-list');\nconst pushed = items.push(x);\n",
+    }
+    findings = migrate_workspace.scan_audit(files, kinds=["origin-bound"])
+    assert sorted((finding.path, finding.line_number) for finding in findings) == [
+        ("system/apps/assistant/frontend/main.js", 1),
+        ("system/apps/assistant/frontend/sw.js", 1),
+        ("system/apps/assistant/frontend/sw.js", 2),
+        ("system/apps/assistant/src/assistant/push.py", 1),
+        ("system/apps/assistant/src/assistant/push.py", 2),
+        ("system/apps/ci/src/ci/github.py", 1),
+        ("system/apps/ci/src/ci/hooks.py", 1),
+    ]
+
+
+# data tied to the old workspace's address
+
+
+def _write_files(root: Path, files: dict[str, str]) -> None:
+    for relative, text in files.items():
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        (root / relative).write_text(text)
+
+
+def _run_origin_bound_scan(
+    data_root: Path, layout: str
+) -> tuple[str, list[migrate_workspace.OriginBoundFinding]]:
+    """The scan through a real shell instead of over SSH, from a directory that is not the data root."""
+    stream = subprocess.run(
+        [
+            "bash",
+            "-c",
+            migrate_workspace.origin_bound_scan_command(str(data_root), layout),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=Path(data_root.anchor),
+        timeout=60,
+    ).stdout
+    return migrate_workspace.parse_origin_bound_scan(stream, layout)
+
+
+@pytest.mark.parametrize("directory_name", ["data", "with space"])
+def test_origin_bound_scan_finds_push_sign_ups_keys_and_the_old_share_domain(
+    tmp_path: Path, directory_name: str
+) -> None:
+    data_root = tmp_path / directory_name
+    _write_files(
+        data_root,
+        {
+            ".state/share_domain": "ws-1234.imbue.example\n",
+            ".apps/assistant/push_subscriptions.json": (
+                '[{"endpoint": "https://web.push.apple.com/QK2x", "keys": {}}]'
+            ),
+            ".apps/assistant/vapid_private_key.pem": "-----BEGIN EC PRIVATE KEY-----\n",
+            ".apps/ci/settings.json": '{"callback": "https://ci.ws-1234.imbue.example/hook"}',
+            ".secrets/push.env": "VAPID_PRIVATE_KEY=abc\n",
+            ".apps/chat/chats/c1/events.jsonl": '{"text": "https://notes.ws-1234.imbue.example/"}',
+            ".apps/notes/notes.json": '{"text": "nothing here"}',
+            ".secrets/share.env": "SHARE_WORKSPACE_DOMAIN=ws-1234.imbue.example\n",
+            "Documents/address.md": "https://ws-1234.imbue.example/ and fcm.googleapis.com\n",
+        },
+    )
+
+    domain, findings = _run_origin_bound_scan(data_root, "current")
+
+    assert domain == "ws-1234.imbue.example"
+    assert sorted(
+        (finding.kind, finding.path, finding.app) for finding in findings
+    ) == [
+        ("push-endpoint", ".apps/assistant/push_subscriptions.json", "assistant"),
+        ("share-domain", ".apps/ci/settings.json", "ci"),
+        ("vapid-key", ".apps/assistant/vapid_private_key.pem", "assistant"),
+        ("vapid-key", ".secrets/push.env", ""),
+    ]
+
+
+def test_origin_bound_scan_of_a_source_never_shared_looks_only_for_push_state(
+    tmp_path: Path,
+) -> None:
+    _write_files(
+        tmp_path,
+        {
+            ".apps/assistant/subs.json": '{"endpoint": "https://fcm.googleapis.com/fcm/send/x"}'
+        },
+    )
+
+    domain, findings = _run_origin_bound_scan(tmp_path, "current")
+
+    assert domain == ""
+    assert [(finding.kind, finding.app) for finding in findings] == [
+        ("push-endpoint", "assistant")
+    ]
+
+
+def test_origin_bound_scan_of_a_missing_data_root_finds_nothing(tmp_path: Path) -> None:
+    assert _run_origin_bound_scan(tmp_path / "absent", "current") == ("", [])
 
 
 # ssh plumbing

@@ -45,7 +45,14 @@ so all of these take the ``--ssh-*`` options):
 
 ``audit-scan``
     Grep named source files for latchkey call sites, AI-integration call sites,
-    hard-coded legacy paths, and references to retired skills.
+    hard-coded legacy paths, references to retired skills, and code that ties an
+    app to the web address it is served from.
+
+``scan-origin-bound``
+    Find what the source's app, skill and secret data holds that is tied to the
+    old workspace's web address -- stored Web Push sign-ups, VAPID keys, and the
+    old share domain written into a file -- which the data copy carries across
+    unchanged and no check here can see.
 
 Local (no SSH):
 
@@ -82,6 +89,7 @@ below, which carry all the logic and are covered by ``migrate_workspace_test.py`
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -526,7 +534,10 @@ _SECRETS_DIR_BY_LAYOUT = {LAYOUT_CURRENT: ".secrets", LAYOUT_PRE_DECLUTTER: "sec
 # was created with, and what its update dispatcher and update
 # routes record of its own runs (the run and its verdict, the armed schedule,
 # the last dispatch and start, the version its checkout was read at, when it
-# last fetched its template's release tags, the last version a client named).
+# last fetched its template's release tags, the last version a client named),
+# and the domain it was shared under, from which this workspace would build
+# every app's share address on the old workspace's domain until its own first
+# share.
 # This workspace's dispatcher arms its own updates from those files, so a
 # copied one would hold an update back, arm one to the version already here,
 # or start one in this workspace's window. Its boot
@@ -539,6 +550,7 @@ _MACHINE_STATE_EXCLUDED_BY_LAYOUT = {
     LAYOUT_CURRENT: (
         ".state/backup_setup/",
         ".state/initial_data/",
+        ".state/share_domain",
         ".state/update-apply/run.json",
         ".state/update-apply/schedule.json",
         ".state/update-apply/schedule-origin.json",
@@ -592,6 +604,118 @@ def data_rsync_exclude_args(layout: str) -> list[str]:
             for path in _RUN_STATE_EXCLUDED_BY_LAYOUT.get(layout, ())
         ),
     ]
+
+
+# Data tied to the old workspace's web address
+
+# The hosts of the browsers' push services. A stored subscription's endpoint is
+# on one of them, and the subscription belongs to the install it was made from:
+# a push sent from this workspace with the copied VAPID key still reaches it.
+PUSH_SERVICE_HOSTS = (
+    "fcm.googleapis.com",
+    "web.push.apple.com",
+    "updates.push.services.mozilla.com",
+    "notify.windows.com",
+)
+
+ORIGIN_BOUND_PUSH_ENDPOINT = "push-endpoint"
+ORIGIN_BOUND_VAPID_KEY = "vapid-key"
+ORIGIN_BOUND_SHARE_DOMAIN = "share-domain"
+
+# Where under each layout's data root the scan looks: what apps and skills
+# store, and the secrets they run under. The user's visible folders hold
+# documents, where the old address is a mention rather than wiring.
+_ORIGIN_BOUND_DIRS_BY_LAYOUT = {
+    LAYOUT_CURRENT: (".apps", ".skills", ".secrets"),
+    LAYOUT_PRE_DECLUTTER: (".",),
+}
+
+# The share domain's own record, relative to the data root.
+_SHARE_DOMAIN_FILE_BY_LAYOUT = {LAYOUT_CURRENT: ".state/share_domain"}
+
+# Data where the old address is quoted rather than wired: the chat history holds
+# every app link an agent wrote there.
+_ADDRESS_MENTIONS_ONLY = (".apps/chat/",)
+
+
+class OriginBoundFinding(NamedTuple):
+    """A data file tied to the old workspace's address: its kind, its path under the data
+    root, and the app whose data it is (empty when it is not under ``.apps/``)."""
+
+    kind: str
+    path: str
+    app: str
+
+
+def origin_bound_scan_command(data_root: str, layout: str) -> str:
+    """Shell that prints the share domain on its first line, then one ``<kind>\\t<path>`` line
+    per finding, each path relative to ``data_root``.
+
+    Run from ``data_root`` so every path comes out relative; a source with no data root prints
+    an empty first line and nothing else. A builder rather than an inline argument so it can be
+    run against a real shell without an SSH target.
+    """
+    dirs = " ".join(_shell_quote(d) for d in _ORIGIN_BOUND_DIRS_BY_LAYOUT[layout])
+    domain_file = _SHARE_DOMAIN_FILE_BY_LAYOUT.get(layout)
+    read_domain = (
+        f"domain=$(tr -d '[:space:]' < {_shell_quote(domain_file)} 2>/dev/null)"
+        if domain_file
+        else "domain="
+    )
+    hosts = "|".join(re.escape(host) for host in PUSH_SERVICE_HOSTS)
+    tag = "while IFS= read -r p; do printf '%s\\t%s\\n' {kind} \"$p\"; done"
+    return (
+        f"cd {_shell_quote(data_root)} 2>/dev/null || {{ echo; exit 0; }}; "
+        f"{read_domain}; printf '%s\\n' \"$domain\"; "
+        f'set --; for d in {dirs}; do [ -d "$d" ] && set -- "$@" "$d"; done; '
+        '[ "$#" -gt 0 ] || exit 0; '
+        f'grep -rIlE -e {_shell_quote(hosts)} -- "$@" 2>/dev/null | '
+        f"{tag.format(kind=ORIGIN_BOUND_PUSH_ENDPOINT)}; "
+        f"{{ find \"$@\" -type f -iname '*vapid*' 2>/dev/null; "
+        f'grep -rIli -e vapid -- "$@" 2>/dev/null; }} | sort -u | '
+        f"{tag.format(kind=ORIGIN_BOUND_VAPID_KEY)}; "
+        f'if [ -n "$domain" ]; then grep -rIlF -e "$domain" -- "$@" 2>/dev/null | '
+        f"{tag.format(kind=ORIGIN_BOUND_SHARE_DOMAIN)}; fi"
+    )
+
+
+def _is_excluded_from_copy(path: str, layout: str) -> bool:
+    """Whether the data copy leaves ``path`` (relative to the data root) behind."""
+    for flag in data_rsync_exclude_args(layout):
+        pattern = flag.removeprefix("--exclude=/")
+        if pattern.endswith("/"):
+            if path.startswith(pattern):
+                return True
+        elif fnmatch.fnmatchcase(path, pattern):
+            return True
+    return False
+
+
+def parse_origin_bound_scan(
+    stream: str, layout: str
+) -> tuple[str, list[OriginBoundFinding]]:
+    """Read :func:`origin_bound_scan_command`'s output into the old share domain and its findings.
+
+    A file the data copy leaves behind (the old share's own records) is dropped: it never
+    arrives, so nothing here can send through it. So is the chat history, which quotes the
+    old address in every app link an agent wrote.
+    """
+    lines = stream.splitlines()
+    domain = lines[0].strip() if lines else ""
+    findings: dict[tuple[str, str], OriginBoundFinding] = {}
+    for line in lines[1:]:
+        kind, separator, raw_path = line.partition("\t")
+        if not separator or not raw_path:
+            continue
+        path = raw_path.removeprefix("./")
+        if _is_excluded_from_copy(path, layout) or path.startswith(
+            _ADDRESS_MENTIONS_ONLY
+        ):
+            continue
+        parts = path.split("/")
+        app = parts[1] if len(parts) > 2 and parts[0] == ".apps" else ""
+        findings[(kind, path)] = OriginBoundFinding(kind=kind, path=path, app=app)
+    return domain, [findings[key] for key in sorted(findings)]
 
 
 # Agent enumeration and session resolution
@@ -1119,6 +1243,12 @@ def parse_cron_entries(job_name: str, text: str) -> list[CronEntry]:
 #                   resolve to nothing here.
 # ``retired-skill`` -- references to skills that were renamed, which a migrated
 #                   skill or doc will otherwise send the agent looking for.
+# ``origin-bound`` -- code that ties an app to the web address it is served
+#                   from: phone notifications (a service worker's push and
+#                   notification-tap handlers, push sign-ups, VAPID keys), and
+#                   webhooks or sign-in callbacks registered with an outside
+#                   service. What such code set up keeps pointing at the old
+#                   workspace, so the user has to redo it from this one.
 AUDIT_PATTERNS: Mapping[str, tuple[re.Pattern[str], ...]] = {
     "latchkey": (
         # Any latchkey CLI invocation, allowing for interposed options such as
@@ -1156,6 +1286,15 @@ AUDIT_PATTERNS: Mapping[str, tuple[re.Pattern[str], ...]] = {
         # which every legitimate CLI call carries (those are the `latchkey` kind).
         re.compile(r"skills/latchkey\b"),
         re.compile(r"latchkey`? skill"),
+    ),
+    "origin-bound": (
+        re.compile(r"addEventListener\(\s*['\"](?:push|notificationclick)['\"]"),
+        re.compile(r"\bon(?:push|notificationclick)\s*="),
+        re.compile(r"\bpushManager\b"),
+        re.compile(r"\b(?:py)?webpush\b", re.IGNORECASE),
+        re.compile(r"\bvapid", re.IGNORECASE),
+        re.compile(r"\bredirect_uri\b"),
+        re.compile(r"\bwebhooks?\b", re.IGNORECASE),
     ),
 }
 
@@ -1888,6 +2027,37 @@ def _cmd_rewrite_refs(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_scan_origin_bound(args: argparse.Namespace) -> int:
+    if _cached(args, "origin-bound.json"):
+        return 0
+    stream = run_remote(
+        _ssh_target(args), origin_bound_scan_command(args.data_root, args.layout)
+    )
+    domain, findings = parse_origin_bound_scan(stream, args.layout)
+    by_app: dict[str, list[str]] = {}
+    for finding in findings:
+        if finding.app and finding.kind not in by_app.setdefault(finding.app, []):
+            by_app[finding.app].append(finding.kind)
+    return _emit(
+        args,
+        "origin-bound.json",
+        {
+            "old_share_domain": domain,
+            "findings": [finding._asdict() for finding in findings],
+            "apps": by_app,
+            "caveat": (
+                "The data copy carries every finding across unchanged, so what it set up keeps "
+                "pointing at the old workspace: a push sign-up reaches the phone install made "
+                "from the old address, and the old domain in a file is a webhook or callback an "
+                "outside service still calls there. A finding is something to tell the user, not "
+                "a file to edit. The scan cannot see what lives only on the user's devices "
+                "(home-screen installs, bookmarks) or only with an outside service: the close-out "
+                "names those every time."
+            ),
+        },
+    )
+
+
 def _cmd_data_excludes(args: argparse.Namespace) -> int:
     print(" ".join(data_rsync_exclude_args(args.layout)))
     return 0
@@ -2188,7 +2358,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     audit_parser = sub.add_parser(
         "audit-scan",
-        help="Scan files for latchkey, AI-integration, legacy-path, and retired-skill references.",
+        help="Scan files for latchkey, AI-integration, legacy-path, retired-skill and origin-bound references.",
         parents=[common],
     )
     _add_ssh_options(audit_parser, required=False)
@@ -2203,6 +2373,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     audit_parser.add_argument("paths", nargs="*", help="Paths to scan.")
     audit_parser.set_defaults(func=_cmd_audit_scan)
+
+    origin_parser = sub.add_parser(
+        "scan-origin-bound",
+        help="Find app, skill and secret data tied to the old workspace's web address.",
+        parents=[common],
+    )
+    _add_ssh_options(origin_parser, required=True)
+    origin_parser.add_argument(
+        "--data-root",
+        required=True,
+        help="The source's data root (<repo_root>/data, or <repo_root>/runtime pre-declutter).",
+    )
+    origin_parser.add_argument(
+        "--layout",
+        required=True,
+        choices=sorted(_ORIGIN_BOUND_DIRS_BY_LAYOUT),
+        help="The source layout detect-layout reported.",
+    )
+    origin_parser.set_defaults(func=_cmd_scan_origin_bound)
 
     map_parser = sub.add_parser(
         "map-paths",

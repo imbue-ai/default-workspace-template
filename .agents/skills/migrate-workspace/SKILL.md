@@ -268,6 +268,7 @@ uv run --no-sync $M classify-branches  $S --repo-root <repo_root>
 uv run --no-sync $M list-ports         $S --repo-root <repo_root>
 uv run --no-sync $M list-jobs          $S --repo-root <repo_root>
 uv run --no-sync $M audit-scan         $S --paths-from /tmp/baseline-paths.txt
+uv run --no-sync $M scan-origin-bound  $S --data-root <data_root> --layout <layout>
 ```
 
 (Write `/tmp/baseline-paths.txt` from the baseline diff's entries, prefixed with
@@ -295,6 +296,24 @@ Then bring the whole picture to the user in one message:
   empty. Say how many deleted chats there are (`deleted_count`): they come over
   as past conversations, not as chats, and any the user names comes back as a
   chat.
+- **What keeps pointing at the old workspace.** The data copy is verbatim, so
+  anything an app set up from the old workspace's web address still leads
+  there. `scan-origin-bound` names the apps whose data holds it (`apps` in
+  its result), and `audit-scan`'s `origin-bound` findings the code that sets
+  it up; read each before raising it, since a word like "webhook" can be an
+  outgoing call. Two cases come up:
+  - **Phone notifications.** Stored push sign-ups (`push-endpoint`) and the
+    key they were made with (`vapid-key`) belong to the install made from the
+    old address: a notification sent from here reaches that install, and
+    tapping it opens the old workspace. While both workspaces run, both can
+    send to it, so the user may get each one twice. The user reinstalls the
+    app from this workspace's address once it is shared and turns
+    notifications on there; ask now whether you should then remove the old
+    sign-ups from the app's data (Step 8).
+  - **Outside services** (`share-domain`: the old domain written into a
+    file). A webhook or sign-in callback registered with GitHub, Slack, Stripe
+    or the like still calls the old workspace. Say which, and that the user
+    re-registers it with this workspace's address once it is shared.
 - **Billing-relevant AI decisions** (Step 8's review) and any scheduled job whose
   purpose is unclear.
 
@@ -416,7 +435,10 @@ own update runs under `data/.state/update-apply/` (`run.json`, `schedule.json`,
 `installed-version.json`, `release-tags-fetch.json`, `client-ceiling.json`,
 `watchdog.json`, `dispatch-attempt.json`): this workspace arms its own updates
 from those files, so a copied one would hold an update back, or start one here
-that the old workspace had scheduled. The update settings (`settings.json`) and
+that the old workspace had scheduled. So is the domain the old workspace was
+shared under (`data/.state/share_domain`): this workspace builds every app's
+share address from it, so a copy would hand out links to the old workspace
+until this one is first shared. The update settings (`settings.json`) and
 the version the owner skipped (`skipped-target.json`) do come over. Also left
 behind is what the old workspace's agents kept of their own runs: the scratch
 of the update and migration flows (`data/.tasks/update-self/`,
@@ -656,6 +678,13 @@ a check, not an assumption:
 - **Every recreated tab renders its history**, on the account the chat ran on
   (the chat app shows it; a chat on the wrong account was recreated before its
   account folder arrived).
+- **Every app that points at the old workspace is accounted for.** Each app
+  Step 5 raised is a summary item naming what the user redoes from this
+  workspace's address. Once the user says an app is reinstalled here and
+  notifications work, remove the old sign-ups from its data if they agreed to
+  that in Step 5 (with the app's program stopped, editing its stored list, and
+  checking the app still opens); never before, since until then they are the
+  only way that app reaches the user's phone.
 - **Nothing shifted on the source** during the copy (if the user declined
   quiescence): re-run the baseline diff with `--refresh` and re-sync anything new.
 - **This workspace is backed up.** `uv run --no-sync host-backup-now --timeout 600`
@@ -695,17 +724,27 @@ the user the same thing in plain language:
 mkdir -p data/documents && $EDITOR data/documents/migration-summary.md   # or just write the file
 ```
 
-It names four things: **what came over**, **what's new** to the user's work in
+It names five things: **what came over**, **what's new** to the user's work in
 the release it moved to (the update checks' "what's new" digest, and each app
 setting a conversion dropped, such as an app that was switched off and now runs
 while its window is open), **what needs attention and why** (each app the checks
 left a follow-up, each rebuild-only setting, each unmerged branch, and whether
-this workspace's backups are on), and **what was deliberately excluded by
+this workspace's backups are on), **what still points at the old workspace**,
+and **what was deliberately excluded by
 design** --
 the backup and tunnel secrets, the old workspace's published share and its
 grantees (this workspace is shared, and admits people, from its own Share
 panel), the old workspace's services agent, and the template machinery, each
 with its one-line reason. Never let an exclusion read as an oversight.
+
+The item on what still points at the old workspace is there even when Step 5
+found nothing, since no scan sees the user's devices or outside services:
+anything installed on their phone or computer (an app added to the home
+screen, its notifications), their bookmarks, and anything registered with an
+outside service (a webhook, a sign-in callback) still leads to the old
+workspace's address. They reinstall or re-register each from this workspace's
+address, once it is shared, before stopping the old one. Name each app Step 5
+found, with what to redo for it.
 
 **Record it in the ledger.** Append one line under a `## Migrations` section of
 `docs/VERSION_HISTORY.md` (create the section after `## Workspace` if absent),
@@ -720,7 +759,11 @@ name** and commit it; never `git add -A`.
 ```
 
 **Then offer the old workspace's disposition** -- and recommend the user look
-things over themselves first rather than relying on the checklist alone:
+things over themselves first rather than relying on the checklist alone. Say
+that while the old workspace runs, it keeps serving whatever still points at
+it: its apps can still send notifications to the installs made from its
+address, and outside services still call it. Stopping it ends that, so it waits
+until the user has reinstalled and re-registered what they need here.
 
 - **Stop it** (`POST .../<OLD>/stop`) -- the safe default; everything stays
   recoverable. The lifecycle grant from Step 2 covers it.
