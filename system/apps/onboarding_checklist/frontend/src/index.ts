@@ -2,7 +2,8 @@
  * The Onboarding checklist page's root: it connects to the shell that frames it (reporting ``/`` and its title
  * once greeted; it has one page, so it declares no navigation), keeps the items current (``models/ChecklistItems``),
  * and mounts the page. A click on an entry asks, through the shell or the Imbue Studio chrome above it, for that
- * item's pointer (``models/pointers``); the page names no app.
+ * item's pointer, or for connecting data has the shell take a request for help to the main chat
+ * (``models/pointers``); the page names no app.
  */
 
 import m from "mithril";
