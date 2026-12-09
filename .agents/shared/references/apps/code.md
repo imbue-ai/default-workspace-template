@@ -18,9 +18,31 @@ What a scaffolded app's starter sets up, and the rules the app's code keeps.
 
 `system/apps/<package>/src/<package>/runner.py` builds a `Flask` app and serves
 it with `werkzeug.serving.run_simple(..., threaded=True)`. A freshly scaffolded
-one has `GET /` (a placeholder page, which the app's own routes replace) and
-`GET /health` (returns `{"status": "ok"}`).
+one has `GET /` (a placeholder page, which the app's own routes replace),
+`GET /health` (returns `{"status": "ok"}`), and the web app manifest
+(`GET /manifest.webmanifest`) with the PNG icons it names
+(`GET /icons/<name>`).
 
+- **Keep the starter's viewport tag** (`VIEWPORT_TAG`) in every page's
+  `<head>`, and size a full-height layout with `100svh`: what a phone needs
+  is in `.agents/shared/references/phone-layout.md`.
+- **Keep the manifest and its links.** The manifest makes the app
+  installable to a phone's home screen. Its icons are rendered from the
+  app's `icon.svg`, so a redrawn icon reaches them on the app's next start.
+  Keep `INSTALL_LINK_TAGS` in every page's `<head>`: the manifest link's
+  `crossorigin="use-credentials"` is what lets a shared workspace's gateway
+  answer the manifest fetch.
+- **Set how the installed app opens.** `DISPLAY_MODE` is `"standalone"`
+  (the phone's status bar and navigation bar stay visible), right for most
+  apps. Set `"fullscreen"` only for a reader, a game or a kiosk-style screen,
+  after reading "Installed apps" in `phone-layout.md`. `THEME_COLOR` is the
+  colour the phone paints its bars in: keep it the colour of the page's top
+  edge, and change it, and `PAGE_BACKGROUND_COLOR`, when those change.
+- **Pad by the safe-area insets.** With `viewport-fit=cover` the page can
+  draw under system UI (the status bar full screen, an iPhone's home
+  indicator), so the starter pads its body with `env(safe-area-inset-*)`
+  (`PAGE_STYLE`). Keep that padding, or move it to the element that frames
+  the page's content; do not lay out from the display mode.
 - **Use sync handlers** (`def`, not `async def`). The threaded Werkzeug server
   handles concurrent requests on separate threads, so no asyncio is needed.
 - **`HOST` and `PORT`** are read from the `<PACKAGE_UPPER>_HOST` env var
