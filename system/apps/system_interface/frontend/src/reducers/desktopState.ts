@@ -237,13 +237,14 @@ function withWindowOpenedHere(
     return { ...desktop, windows: [...desktop.windows, window] };
   });
   const withWindow: DesktopState = { ...state, desktops };
-  if (desktopId !== state.activeDesktopId) return withWindow;
+  const desktop = activeDesktop(withWindow);
+  if (desktopId !== state.activeDesktopId || desktop === null) return withWindow;
   // The shell already wrote this placement; the local copy is what the broadcast will confirm, so
   // it is not counted as a gesture to save. When the broadcast's refetch landed before the answer,
   // the layout already holds the stored placement, which is kept rather than placed again.
   const isPlaced = state.layout.placements.some((placement) => placement.window_id === window.id);
   const settings = appByName(state, window.app)?.window ?? STANDARD_WINDOW_SETTINGS;
-  const placedOnOpen = (): Layout => withWindowPlacedOnOpen(state.layout, window.id, settings, backdrop);
+  const placedOnOpen = (): Layout => withWindowPlacedOnOpen(state.layout, desktop, window.id, settings, backdrop);
   if (isMinimized) {
     if (!isNew || isPlaced) return withWindow;
     return { ...withWindow, layout: withWindowMinimized(placedOnOpen(), window.id) };

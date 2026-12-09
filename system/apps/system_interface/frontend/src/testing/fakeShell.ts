@@ -359,9 +359,11 @@ export class FakeDesktopApi implements DesktopApi {
       is_pinned: false,
       scope: "linked",
     };
-    this.replace({ ...desktop, windows: [...desktop.windows, window] });
+    const withWindow = { ...desktop, windows: [...desktop.windows, window] };
+    this.replace(withWindow);
     const placed = withWindowPlacedOnOpen(
       this.layoutOf(desktopId, request.clientId),
+      withWindow,
       window.id,
       this.appWindowSettings(request.app) ?? STANDARD_WINDOW_SETTINGS,
       this.viewports.get(request.clientId) ?? null,

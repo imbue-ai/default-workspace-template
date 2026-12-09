@@ -39,19 +39,27 @@ export function withDeclaredWindowsPlaced(
   settingsOf: (app: string) => WindowSettings | null,
 ): Layout {
   const placed = new Set(layout.placements.map((placement) => placement.window_id));
+  const placedCount = placedCountOf(layout, desktop.windows);
   const missing: Placement[] = [];
   for (const window of desktop.windows) {
     const settings = settingsOf(window.app);
     if (placed.has(window.id) || settings === null || !isOpenFrameDeclared(settings)) continue;
     missing.push({
       window_id: window.id,
-      frame: openFrame(settings, backdrop, layout.placements.length),
+      frame: openFrame(settings, backdrop, placedCount),
       state: "NORMAL",
       is_minimized: true,
       is_detached: false,
     });
   }
   return missing.length === 0 ? layout : { ...layout, placements: [...missing, ...layout.placements] };
+}
+
+/** How many of the layout's placements name one of ``windows``: what an open frame is worked out for, as the shell
+ *  counts its read of the layout, which holds no placement of a window the desktop no longer has. */
+function placedCountOf(layout: Layout, windows: readonly WindowRecord[]): number {
+  const ids = new Set(windows.map((window) => window.id));
+  return layout.placements.filter((placement) => ids.has(placement.window_id)).length;
 }
 
 /** The layout without every placement naming a window the desktop no longer holds. */
@@ -124,15 +132,19 @@ function withPlacementInPlace(layout: Layout, placement: Placement): Layout {
   };
 }
 
-/** The layout with a just-opened window on top of the stack, at its ``openFrame`` for the windows placed before it
- *  (a placement the layout read with for it does not count), shown. */
+/** The layout with a just-opened window on top of the stack, at its ``openFrame`` for the other windows of
+ *  ``desktop`` placed before it (a placement the layout read with for it does not count), shown. */
 export function withWindowPlacedOnOpen(
   layout: Layout,
+  desktop: Desktop,
   windowId: string,
   settings: WindowSettings,
   backdrop: PixelSize | null,
 ): Layout {
-  const placedBefore = layout.placements.filter((placement) => placement.window_id !== windowId).length;
+  const placedBefore = placedCountOf(
+    layout,
+    desktop.windows.filter((window) => window.id !== windowId),
+  );
   return withPlacementOnTop(layout, openedPlacement(windowId, openFrame(settings, backdrop, placedBefore)));
 }
 

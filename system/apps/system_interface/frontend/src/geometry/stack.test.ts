@@ -78,6 +78,14 @@ describe("withDeclaredWindowsPlaced", () => {
     expect(withDeclaredWindowsPlaced(placed, desktop, backdrop, settingsOf)).toBe(placed);
     expect(withDeclaredWindowsPlaced(layoutOf("win-1"), desktop, backdrop, () => null).placements).toHaveLength(1);
   });
+
+  it("counts the placements of the desktop's windows alone, as the shell's read of the layout holds no other", () => {
+    const narrow: WindowSettings = { ...STANDARD_WINDOW_SETTINGS, open_width: 260 };
+    const placed = withDeclaredWindowsPlaced(layoutOf("win-gone", "win-1"), desktop, backdrop, (app) =>
+      app === "notes" ? narrow : null,
+    );
+    expect(placed.placements[0]).toMatchObject({ window_id: "win-2", frame: openFrame(narrow, backdrop, 1) });
+  });
 });
 
 describe("focus", () => {
@@ -159,7 +167,7 @@ describe("the verbs", () => {
   });
 
   it("an open lands on top at the next cascade frame", () => {
-    const opened = withWindowPlacedOnOpen(layout, "win-3", STANDARD_WINDOW_SETTINGS, null);
+    const opened = withWindowPlacedOnOpen(layout, desktop, "win-3", STANDARD_WINDOW_SETTINGS, null);
     expect(opened.placements[2]).toEqual({
       window_id: "win-3",
       frame: cascadeFrame(2),
@@ -169,15 +177,26 @@ describe("the verbs", () => {
     });
   });
 
+  it("an open counts the placements of the desktop's other windows alone, as the shell's read holds no other", () => {
+    const opened = withWindowPlacedOnOpen(
+      layoutOf("win-gone", "win-1"),
+      desktop,
+      "win-3",
+      STANDARD_WINDOW_SETTINGS,
+      null,
+    );
+    expect(opened.placements[2]).toMatchObject({ window_id: "win-3", frame: cascadeFrame(1) });
+  });
+
   it("an open of an app that declares where its windows first show lands there, counting no placement of its own", () => {
     const backdrop = { width: 1280, height: 672 };
     const narrow: WindowSettings = { ...STANDARD_WINDOW_SETTINGS, open_width: 260 };
-    expect(withWindowPlacedOnOpen(layout, "win-3", narrow, backdrop).placements[2].frame).toEqual(
+    expect(withWindowPlacedOnOpen(layout, desktop, "win-3", narrow, backdrop).placements[2].frame).toEqual(
       openFrame(narrow, backdrop, 2),
     );
     // The placement the layout was read with for the new window does not count as one placed before it.
     const readWithIt = layoutOf("win-3", "win-1");
-    const opened = withWindowPlacedOnOpen(readWithIt, "win-3", narrow, backdrop);
+    const opened = withWindowPlacedOnOpen(readWithIt, desktop, "win-3", narrow, backdrop);
     expect(opened.placements.map((placement) => placement.window_id)).toEqual(["win-1", "win-3"]);
     expect(opened.placements[1].frame).toEqual(openFrame(narrow, backdrop, 1));
   });

@@ -2244,6 +2244,30 @@ describe("a window whose app declares where its windows first show", () => {
     });
   });
 
+  it("is no longer counted once closed elsewhere, so the next open cascades where the shell puts it", async () => {
+    const store = await startedStore();
+    deliverChecklistOpenedElsewhere();
+    // Closed by another client before this one saved: its layout file never held the window, so only the desktop
+    // moves.
+    const [home, ...rest] = api.desktops;
+    api.desktops = [{ ...home, windows: home.windows.filter((window) => window.id !== "win-3") }, ...rest];
+    socket.deliver().onDesktopsUpdated(api.desktops);
+    // The refetch after the open is held, so what the window draws at once is seen before the shell's answer.
+    let answerLayout: () => void = () => undefined;
+    api.layoutReadGate = new Promise((resolve) => {
+      answerLayout = resolve;
+    });
+
+    const windowId = await store.openWindowAt("docs", "/new", "new");
+    const atOnce = last(activePlacements(store.getState()));
+    answerLayout();
+    await settle();
+
+    const expected = { window_id: windowId, frame: cascadeFrame(1) };
+    expect(atOnce).toMatchObject(expected);
+    expect(last(activePlacements(store.getState()))).toMatchObject(expected);
+  });
+
   it("waits for the backdrop to be measured, since a size in pixels means nothing without it", async () => {
     const store = new DesktopStore({
       clientId: CLIENT,
