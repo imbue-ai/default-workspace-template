@@ -351,6 +351,39 @@ describe("the combo card", () => {
     expect(launchChoices).toEqual([["a1", "acct-1", { model_id: "sonnet", effort: "medium", fast: false }]]);
   });
 
+  it("asks the account for the models a chat with no agent yet can start on, when its harness has no catalog", async () => {
+    agentState.agent = null;
+    agentState.provisional = { account_id: "", phase: "creating", model_pick: null };
+    catalogState.catalog = catalogOf({ picker_mode: "dynamic", options: [] });
+    const neon = {
+      ...OPUS,
+      id: "gemini-4-neon",
+      label: "Gemini 4 Neon",
+      efforts: LOW_MEDIUM_HIGH,
+      default_effort: "high",
+    };
+    const request = vi.spyOn(m, "request").mockResolvedValue({ models: null, options: [neon] });
+    launchChoices.length = 0;
+    render();
+
+    click(".model-selector-trigger");
+    click('[data-menu-row="model"]');
+    expect(screenText()).toContain("Loading models...");
+    await vi.waitFor(() => {
+      render();
+      expect(screenText()).toContain("Gemini 4 Neon");
+    });
+    clickSubmenuRow("Gemini 4 Neon");
+
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: expect.stringContaining("/api/accounts/:accountId/model-options"),
+        params: { accountId: "acct-1" },
+      }),
+    );
+    expect(launchChoices).toEqual([["a1", "acct-1", { model_id: "gemini-4-neon", effort: "high", fast: false }]]);
+  });
+
   it("keeps the plain chip for a chat whose create failed", () => {
     agentState.agent = null;
     agentState.provisional = { account_id: "", phase: "failed", model_pick: null };

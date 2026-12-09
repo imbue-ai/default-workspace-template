@@ -38,6 +38,7 @@ import type { ProvisionalChat } from "../models/Chats";
 import type { ChatSnapshot } from "../models/Chats";
 import type { CatalogModelOption, HarnessCatalog } from "../models/HarnessCatalog";
 import { effortInEffect, ensureHarnessCatalogs, getHarnessCatalog, startingEffort } from "../models/HarnessCatalog";
+import { fetchAccountModelOptions } from "../models/AccountModelOptions";
 import type { ChatFastModeState } from "../models/FastMode";
 import {
   FAST_MODES,
@@ -221,6 +222,10 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
   // opens (D2 -- so a subscription-tier change shows up live). `null` until the first fetch (or when
   // the harness is not dynamic). Codex has no static catalog, so these ARE the picker's model rows.
   let dynamicOptions: CatalogModelOption[] | null = null;
+  // The models a not-yet-launched chat's account offers, for a DYNAMIC harness: it has no catalog, so
+  // the pre-launch Model submenu asks the account, as the switch dialog does. `options` is null while
+  // the fetch is out.
+  let launchOptions: { accountId: string; options: CatalogModelOption[] | null } | null = null;
   // Whether this open of the menu has already fetched its offerable models: with hover-opened
   // submenus a pointer crossing the Model row would otherwise re-run a `pi --list-models` that
   // takes up to 15s. Fresh per open is what matters -- a /login between two opens still shows
@@ -333,6 +338,21 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       offeredLoaded = true;
       m.redraw();
     }
+  }
+
+  /** Fetch the models ``accountId`` offers, for a chat that has not launched on it yet; once per account. */
+  function warmLaunchOptions(accountId: string): void {
+    if (launchOptions?.accountId === accountId) return;
+    launchOptions = { accountId, options: null };
+    fetchAccountModelOptions(accountId)
+      .then((options) => {
+        if (launchOptions?.accountId === accountId) launchOptions = { accountId, options };
+      })
+      .catch((error: unknown) => {
+        console.warn(`Failed to load the models of account ${accountId}`, error);
+        if (launchOptions?.accountId === accountId) launchOptions = { accountId, options: [] };
+      })
+      .finally(() => m.redraw());
   }
 
   /** Load the chat's offerable models once per open. See `offeredFetchedForOpen`. */
@@ -871,7 +891,11 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
   function provisionalMenu(chatId: string, provisional: ProvisionalChat): m.Children {
     const account = areAccountsLoaded() ? accountForFirstSend(provisional.account_id) : null;
     if (provisional.phase === "failed" || account === null) return provisionalChip(chatId);
-    const options = (getHarnessCatalog(account.harness)?.options ?? []).filter((option) => option.in_picker);
+    const catalog = getHarnessCatalog(account.harness);
+    const isDynamic = catalog?.picker_mode === "dynamic";
+    const launchModels = launchOptions?.accountId === account.id ? launchOptions.options : null;
+    const isLoadingModels = isDynamic && launchModels === null;
+    const options = ((isDynamic ? launchModels : catalog?.options) ?? []).filter((option) => option.in_picker);
     const picked = options.find((option) => option.id === provisional.model_pick?.model_id) ?? null;
     const choose = (accountId: string, pick: ModelIdentity | null): void => {
       menu.close();
@@ -921,6 +945,10 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         value: picked?.label ?? "Default",
         truncateValue: "start",
         maxHeight: css.MODEL_SUBMENU_MAX_HEIGHT,
+        onOpen: () => {
+          if (isDynamic) warmLaunchOptions(account.id);
+        },
+        ...(isLoadingModels ? { content: () => loadingRow() } : {}),
         rows: () =>
           options.map((option) => ({
             kind: "action" as const,
