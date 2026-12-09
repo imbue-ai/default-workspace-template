@@ -3964,11 +3964,11 @@ class AgentManager:
         prose (once it has gone through, a first-run chat's conversation is carried later without the instruction
         to start onboarding: ``mark_command_ahead_of_seed``). So is a message that is not someone's own words
         (``is_spoken_turn``: a request's verdict, a background command's report), which would otherwise carry the
-        conversation in place of the next thing
-        the user says. So is a room's send: a room has no agent to need the context, and its page shows the seeded
-        conversation as the chat's earlier segments already. One send carries the seed at a time: a send that
-        overlaps a carrying one (the route serializes nothing, and two clients can post at once) goes as typed,
-        and the seed stays pending for the next send if the carrying one was refused."""
+        conversation in place of the next thing the user says. So is a room's send: a room has no agent to need the
+        context, and its page shows the seeded conversation as the chat's earlier segments already. One send
+        carries the seed at a time: a send that overlaps a carrying one (the route serializes nothing, and two
+        clients can post at once) goes as typed, and the seed stays pending for the next send if the carrying one
+        was refused."""
         with self._lock:
             record = self._chat_record_by_id.get(chat_id)
             is_seed_carried = (
