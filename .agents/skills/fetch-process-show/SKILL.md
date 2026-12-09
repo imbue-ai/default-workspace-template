@@ -1,6 +1,6 @@
 ---
 name: fetch-process-show
-description: "Fetch data from somewhere (an external service, an API, a third-party source, uploaded data) validating auth, process it, and show it to the user -- the \"go get all this stuff, do something to it, and put it in front of me\" task. Use when the ask is to retrieve real data or process real data the user uploaded, transform/summarize/classify it, and surface the result. Start here even when the ask names the surface rather than the data (\"build me a dashboard over this dump\"): this skill hands build-app the confirmed sample."
+description: "Fetch data from somewhere (an external service, an API, a third-party source, uploaded data), process it, and show it to the user -- the \"go get all this stuff, do something to it, and put it in front of me\" task. Use when the ask is to retrieve real data or process real data the user uploaded, transform/summarize/classify it, and surface the result. Comes before build-app even when the ask names the surface rather than the data (\"build me a dashboard over this dump\")."
 metadata:
   author: imbue
 ---
@@ -40,12 +40,11 @@ Pick a short kebab-case slug `$SLUG` for the task (e.g. `fetch-emails`,
 
 ## Clarify and scope
 
-Read `.agents/shared/references/creation-principles.md` first. Ask only the
-questions whose answers change what you do next; zero is fine. For a choice
-the user has not constrained, pick the simplest conventional default, say it
-in one line and move on: build for the one person you are talking to and the
-data you have, unless the task clearly implies more. Then a small research
-pass and a proposed plan, with these data specifics:
+Ask only the questions whose answers change what you do next; zero is fine.
+For a choice the user has not constrained, pick the simplest conventional
+default, say it in one line and move on: build for the one person you are
+talking to and the data you have, unless the task clearly implies more. Then a small research pass and a proposed
+plan, with these data specifics:
 
 When the data comes from a service datalib supports (Slack, Linear, email,
 GitHub, Notion, chat history and more), first decide with the `datalib`

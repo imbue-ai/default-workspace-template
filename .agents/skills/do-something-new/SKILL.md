@@ -1,6 +1,6 @@
 ---
 name: do-something-new
-description: Use immediately when the user asks you to do something net-new -- a task you haven't done before, no existing skill or app applies, and getting it right will require nontrivial research, exploration, or experimentation. Routes the request to the right interactive flow. When doing this, give a very short confirmation message to the user's request, then load this immediately before responding further. Your confirmation message shouldn't mention loading the skill. Skip when an applicable skill or app already exists or for pure dev/code-writing work.
+description: Use immediately when the user asks for something net-new -- a task not done before, where no existing skill or app applies and getting it right will require nontrivial research, exploration, or experimentation. Routes the request to the right interactive flow. Skip when an applicable skill or app already exists or for pure dev/code-writing work.
 metadata:
   author: imbue
 ---
@@ -43,8 +43,7 @@ Pick the flow that fits the ask:
   with `fetch-process-show`.
 
 - **Neither cleanly applies** -- the task is genuinely net-new and not a data
-  fetch or a web view. Read `.agents/shared/references/creation-principles.md`
-  first, then run the same loop yourself, in this order:
+  fetch or a web view. Run the same loop yourself, in this order:
   1. Ask only the questions whose answers change what you do next, in the
      user's terms; zero is fine. Default everything else to the simplest
      choice, for one user and the data at hand unless the task clearly
