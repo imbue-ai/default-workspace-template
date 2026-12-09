@@ -610,21 +610,22 @@ def test_an_unreachable_chat_app_hands_the_create_to_mngr_with_the_same_terms(
     }
 
 
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        "2 validation errors for CreateChatRequest\nlabels\n  Extra inputs are not permitted\n"
+        "should_wait\n  Extra inputs are not permitted\n",
+        "1 validation error for CreateChatRequest\nis_unattended\n  Extra inputs are not permitted\n",
+    ],
+    ids=["before-should-wait", "before-is-unattended"],
+)
 def test_a_chat_app_from_before_the_create_fields_hands_the_create_to_mngr(
-    fake_chat_app: Any, fake_mngr: Path, monkeypatch: pytest.MonkeyPatch
+    fake_chat_app: Any, fake_mngr: Path, monkeypatch: pytest.MonkeyPatch, refusal: str
 ) -> None:
-    """The route existed before its `should_wait` and `labels` fields, and refuses unknown
-    fields by name: the chat app running through an update is one from before them, so its 400 is
-    the backoff's case rather than a final refusal."""
-    fake_chat_app.answers = [
-        (
-            400,
-            {
-                "detail": "2 validation errors for CreateChatRequest\nlabels\n  Extra inputs are not permitted\n"
-                "should_wait\n  Extra inputs are not permitted\n"
-            },
-        )
-    ]
+    """The route existed before its `should_wait`, `labels` and `is_unattended` fields, and
+    refuses unknown fields by name: the chat app running through an update is one from before
+    them, so its 400 is the backoff's case rather than a final refusal."""
+    fake_chat_app.answers = [(400, {"detail": refusal})]
     monkeypatch.setenv(
         "FAKE_MNGR_STDOUT",
         '{"event": "created", "agent_id": "%s", "host_id": "h", "host_name": "ws"}\n'
