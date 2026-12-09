@@ -190,7 +190,7 @@ Per agent it runs, then immediately `mngr stop <name>`:
 
 ```bash
 mngr create <name> --type <harness> --template chat --no-connect \
-    [--from :<work_dir>] \
+    --from :<work_dir> \
     --adopt <session-1.jsonl> [--adopt <session-2.jsonl> ...] \
     --label user_created=true [--label project=<project>] \
     [<account binding> --label account=<account_id>]
@@ -205,12 +205,17 @@ Each flag is doing a specific job:
   recreated agent gets a tab and the user-facing output style. The template
   also runs it in place (`transfer = none`) rather than cutting a worktree,
   which would isolate it from the migrated tree.
-- **`--from :<work_dir>`** appears only for an agent that worked outside the
-  checkout -- a project-folder agent, working in one of the user's own clones
-  or worktrees. It is recreated in that folder, which the data step has to have
-  brought over at the same path first (`recreate-agents` skips it and says so
-  otherwise), and stays the project-folder agent it was rather than becoming a
-  chat in the workspace checkout.
+- **`--from :<work_dir>`** names the folder the chat runs in, and is always
+  passed. An agent that worked in the source's checkout gets this workspace's
+  checkout (`--repo-root`, default `/home/user/workspace`). Without the flag,
+  mngr would run the chat in the git root of wherever `recreate-agents` was
+  run, and you run it from your own worktree, so every chat would land in
+  your worktree and file its transcripts in the same folder as your own
+  session's. A project-folder agent, one that worked in the user's own clones
+  or worktrees, gets that folder. The data step has to have brought it over at
+  the same path first (`recreate-agents` skips it and says so otherwise), and
+  it stays the project-folder agent it was rather than becoming a chat in the
+  workspace checkout.
 - **`--adopt`** is repeatable; see the ordering note above.
 - **`--label`** carries the source agent's own creation label (`user_created` or
   `agent_created`), because that distinction drives the OOM shedding bands -- a

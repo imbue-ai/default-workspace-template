@@ -874,8 +874,8 @@ def build_recreate_argv(
     harness: str,
     session_files: Sequence[str],
     source_labels: Mapping[str, str],
+    work_dir: str,
     account_dir: str = "",
-    work_dir: str = "",
     mngr_binary: str = "mngr",
 ) -> list[str]:
     """Build the ``mngr create`` argv that recreates one agent here, dormant.
@@ -883,10 +883,13 @@ def build_recreate_argv(
     ``--type`` selects the harness the way the chat app does (there is no
     per-harness create template); ``--template chat`` matches how the chat app
     creates a chat agent, so the recreated agent gets a tab, and that template
-    runs it in place (``transfer = none``) rather than cutting a worktree. An
-    agent that worked outside the checkout -- a project-folder agent -- is
-    recreated in that folder, by ``--from :<dir>``, which the data step brought
-    over at the same path. Each ``--adopt`` copies one session in, and the last
+    runs it in place (``transfer = none``) rather than cutting a worktree.
+    ``--from :<work_dir>`` names that place: this workspace's checkout for an
+    agent that worked in the source's, or the folder a project-folder agent
+    worked in, which the data step brought over at the same path. It is always
+    passed, because without it mngr runs the agent in the git root of the
+    create's cwd, and the migrator runs from its own worktree. Each ``--adopt``
+    copies one session in, and the last
     one listed is the session it resumes. ``account_dir`` binds the agent to
     the account it ran on (see :func:`account_binding_args`) and stamps the
     chat app's account label, so the app shows which account the chat is on.
@@ -902,9 +905,9 @@ def build_recreate_argv(
         "--template",
         "chat",
         "--no-connect",
+        "--from",
+        f":{work_dir}",
     ]
-    if work_dir:
-        argv.extend(["--from", f":{work_dir}"])
     for session_file in session_files:
         argv.extend(["--adopt", session_file])
     for label in derive_recreate_labels(source_labels):
@@ -1941,11 +1944,11 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
             )
             continue
         work_dir = (
-            ""
+            args.repo_root
             if agent["work_dir"] in ("", args.source_repo_root)
             else agent["work_dir"]
         )
-        if work_dir and not Path(work_dir).is_dir():
+        if not Path(work_dir).is_dir():
             results.append(
                 _skipped_result(
                     agent,
@@ -1972,8 +1975,8 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
             agent["harness"],
             session_files,
             agent["labels"],
+            work_dir,
             account_dir=account_dir,
-            work_dir=work_dir,
             mngr_binary=args.mngr_binary,
         )
         create = subprocess.run(
@@ -2249,6 +2252,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--source-repo-root",
         required=True,
         help="The source's repo root (from detect-layout); an agent that worked elsewhere is recreated in that folder.",
+    )
+    recreate_parser.add_argument(
+        "--repo-root",
+        default=CURRENT_REPO_ROOT,
+        help="This workspace's checkout, where an agent that worked in the source's checkout is recreated.",
     )
     recreate_parser.add_argument(
         "--accounts-dir",

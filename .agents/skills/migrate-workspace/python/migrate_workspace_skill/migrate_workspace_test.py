@@ -9,6 +9,7 @@ and its labels, port reconciliation, and the audit patterns.
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -378,7 +379,11 @@ def _flag_values(argv: list[str], flag: str) -> list[str]:
 
 def test_build_recreate_argv_adopts_every_session_and_stays_dormant_capable() -> None:
     argv = migrate_workspace.build_recreate_argv(
-        "dashboard", "claude", ["/s/a.jsonl", "/s/b.jsonl"], {"user_created": "true"}
+        "dashboard",
+        "claude",
+        ["/s/a.jsonl", "/s/b.jsonl"],
+        {"user_created": "true"},
+        "/home/user/workspace",
     )
     assert argv[:3] == ["mngr", "create", "dashboard"]
     # The harness is selected with --type, as the chat app does (there is no
@@ -391,9 +396,9 @@ def test_build_recreate_argv_adopts_every_session_and_stays_dormant_capable() ->
     assert argv[argv.index("--label") + 1] == "user_created=true"
     # A fresh id is minted deliberately: the source's id may still be live there.
     assert "--id" not in argv
-    # No account and no other work dir: the workspace's default account, in the checkout.
+    # No account: the workspace's default account.
     assert "--env" not in argv
-    assert "--from" not in argv
+    assert _flag_values(argv, "--from") == [":/home/user/workspace"]
     assert "account=" not in " ".join(argv)
 
 
@@ -405,6 +410,7 @@ def test_build_recreate_argv_binds_a_claude_chat_to_its_account_through_the_conf
         "claude",
         ["/s/a.jsonl"],
         {"user_created": "true"},
+        "/home/user/workspace",
         account_dir="/home/user/.minds/accounts/ff2ef7e5",
     )
     # The binding rides the create, as the chat app's does: claude reads the
@@ -424,8 +430,8 @@ def test_build_recreate_argv_binds_a_codex_chat_by_relinking_auth_json_in_its_ow
         "codex",
         ["/s/rollout-2026-11-01T10-00-00-abc.jsonl"],
         {"user_created": "true"},
+        "/home/user/project-worktrees/beautiful-pixels/codex-3",
         account_dir="/home/user/.minds/accounts/7d36a9d4",
-        work_dir="/home/user/project-worktrees/beautiful-pixels/codex-3",
     )
     assert _flag_values(argv, "--type") == ["codex"]
     # Codex is bound after provisioning, by repointing the auth.json link mngr
@@ -443,6 +449,80 @@ def test_build_recreate_argv_binds_a_codex_chat_by_relinking_auth_json_in_its_ow
     assert _flag_values(argv, "--from") == [
         ":/home/user/project-worktrees/beautiful-pixels/codex-3"
     ]
+
+
+def test_recreate_agents_puts_a_checkout_chat_in_this_checkout_when_run_from_a_worktree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # The migrator runs in its own worktree; a create that fell back to the git root
+    # of that cwd filed every recreated chat, and its adopted sessions, under the
+    # migrator's worktree instead of the workspace checkout.
+    checkout = tmp_path / "workspace"
+    worktree = tmp_path / "worktrees" / "migrate-workspace-1cd2"
+    checkout.mkdir()
+    worktree.mkdir(parents=True)
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    (sessions / "297279d0.jsonl").write_text("{}\n")
+    calls = tmp_path / "mngr-calls.jsonl"
+    fake_mngr = tmp_path / "mngr"
+    fake_mngr.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        f"with open({str(calls)!r}, 'a') as f:\n"
+        "    f.write(json.dumps({'argv': sys.argv[1:], 'cwd': os.getcwd()}) + '\\n')\n"
+        "if sys.argv[1] == 'ls':\n"
+        "    print(json.dumps({'agents': []}))\n"
+    )
+    fake_mngr.chmod(0o755)
+    inventory = tmp_path / "agents.json"
+    inventory.write_text(
+        json.dumps(
+            {
+                "agents": [
+                    {
+                        "agent_id": "agent-297279d0",
+                        "name": "Action-item-cards",
+                        "harness": "claude",
+                        "session_files": [
+                            "/mngr-vol/home/.claude/projects/-mngr-vol-home-workspace/297279d0.jsonl"
+                        ],
+                        "work_dir": "/mngr-vol/home/workspace",
+                        "account_id": "",
+                        "labels": {"user_created": "true"},
+                        "excluded_because": "",
+                    }
+                ]
+            }
+        )
+    )
+    monkeypatch.chdir(worktree)
+
+    code = migrate_workspace.main(
+        [
+            "recreate-agents",
+            "--checkpoint-dir",
+            str(tmp_path / "checkpoints"),
+            "--agents-json",
+            str(inventory),
+            "--sessions-dir",
+            str(sessions),
+            "--source-repo-root",
+            "/mngr-vol/home/workspace",
+            "--repo-root",
+            str(checkout),
+            "--mngr-binary",
+            str(fake_mngr),
+        ]
+    )
+
+    assert code == 0, capfd.readouterr().out
+    (create,) = [
+        json.loads(line)["argv"]
+        for line in calls.read_text().splitlines()
+        if json.loads(line)["argv"][0] == "create"
+    ]
+    assert _flag_values(create, "--from") == [f":{checkout}"]
 
 
 def test_account_binding_args_leaves_another_harness_on_the_default_account() -> None:
