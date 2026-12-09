@@ -54,10 +54,7 @@ those.
 ## When datalib fits
 
 Reach for datalib by default when the work reads the user's data from a source
-it supports (`datalib-step help` lists every type) and gains from any of these
-(for a source other than Slack, Linear, GitHub, Notion or email, read
-`references/sources.md` first: it says which work through this workspace's
-gateway):
+it supports (`datalib-step help` lists every type) and gains from any of these:
 
 - **A persistent local copy, kept current incrementally.** The data is wanted
   again later, refreshed on a schedule or on demand, or is too large to
@@ -68,6 +65,10 @@ gateway):
   messages, threads, mail or documents across months of a source: who said
   what, when, how often. The copy's raw store answers them with SQL ("Reading
   the copy" below).
+
+For a source other than Slack, Linear, GitHub, Notion or email, read
+`references/sources.md` before you decide: it says which work through this
+workspace's gateway.
 
 **For now, a source here gets its download alone.** datalib also renders each
 source into documents of one shape and indexes every source into one search,
