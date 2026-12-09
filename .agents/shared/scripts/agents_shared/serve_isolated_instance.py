@@ -40,7 +40,9 @@ The shapes:
   rather than two -- and the frame registers ``--preview-title`` as its display
   name, so it reads as the app it previews rather than as its service name.
   ``--preview-kind mock`` labels the frame a UI sketch rather than a proposed
-  change, and ``--preview-note`` adds a line under its banner.
+  change and registers the frame internal too, so a sketch adds no app to the
+  launcher or any share surface and is opened only by name; ``--preview-note``
+  adds a line under its banner.
   Registered names become hostname labels, so they must be DNS-safe: lowercase
   letters/digits with single hyphens (e.g. ``preview-1``, not ``preview_1``),
   not ``localhost``, and not starting with ``host-`` or ``agent-``. ``down``
@@ -50,7 +52,8 @@ The shapes:
 - **Frame only** (``frame``, called by ``build-app``'s ``mock_frame.py``). The
   same labeled frame around a service something else already runs -- a new app's
   live program while it is still a mock -- with a banner kind and note of its own,
-  and the chat a sketch's answer buttons act on.
+  and the chat a sketch's answer buttons act on; a sketch's frame is internal, as
+  ``--preview-kind mock``'s is.
   Nothing else is booted or registered, and ``down`` removes only the frame.
 
 The service must read its port (and, when relevant, its data dir) from the
@@ -2085,7 +2088,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=list(FrameKind),
         default=FrameKind.CHANGE,
         help="What the preview frame's banner calls the page: 'change' (a proposed "
-        "change to an app, the default) or 'mock' (a UI sketch, not a finished app).",
+        "change to an app, the default) or 'mock' (a UI sketch, not a finished app, "
+        "whose frame registers internal: on no launcher or share surface).",
     )
     up_parser.add_argument(
         "--preview-note",
