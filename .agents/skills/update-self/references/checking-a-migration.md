@@ -25,8 +25,10 @@ The migration gives you a scratch directory (`CHECKS_DIR`) holding
 
 - `TARGET_REF`: the release this workspace runs.
 - `SOURCE_REF`: the release the old workspace's template was at. Empty when
-  the old workspace predates release tags: run everything else, and report the
-  retired-names search of the impact analysis as not run, with that reason.
+  the old workspace predates release tags. Then nothing that compares the two
+  releases can run: the update range and what reads it (the creations' update
+  footprints, customization survival), the retired names and the "what's new"
+  digest. Report each as not run, with that reason, and run the rest.
 - `BRANCH_POINT`: this workspace before the migration's first commit.
 
 Each bash call is a fresh shell, so start every block that uses them with
