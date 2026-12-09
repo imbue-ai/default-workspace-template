@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -582,24 +583,35 @@ def test_recreate_agents_keeps_its_ledger_in_this_checkout_when_run_from_a_workt
 # copy-data
 
 
+def _put_executable_on_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, script: str
+) -> None:
+    """Put an executable ``name`` running ``script`` first on PATH."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    executable = bin_dir / name
+    executable.write_text(script)
+    executable.chmod(0o755)
+    if not os.environ["PATH"].startswith(f"{bin_dir}{os.pathsep}"):
+        monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+
 def _put_a_local_ssh_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Put an ``ssh`` on PATH that runs the remote command on this machine.
 
     rsync then makes a real transfer between two local directories through the
     same remote-shell option the script builds for the source workspace.
     """
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    fake_ssh = bin_dir / "ssh"
-    fake_ssh.write_text(
+    _put_executable_on_path(
+        tmp_path,
+        monkeypatch,
+        "ssh",
         "#!/usr/bin/env python3\n"
         "import os, sys\n"
         "args = sys.argv[1:]\n"
         "host = next(i for i, arg in enumerate(args) if arg.endswith('source-host'))\n"
-        "os.execvp('sh', ['sh', '-c', ' '.join(args[host + 1:])])\n"
+        "os.execvp('sh', ['sh', '-c', ' '.join(args[host + 1:])])\n",
     )
-    fake_ssh.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
 
 
 def _copy_data(tmp_path: Path, source_repo_root: Path, checkout: Path) -> int:
@@ -633,6 +645,7 @@ def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
         ("data/documents/notes.md", "written in the old workspace\n"),
         ("data/documents/README.md", "the same on both sides\n"),
         ("data/memories/MEMORY.md", "the old workspace's memory index\n"),
+        ("data/documents/résumé.md", "the old workspace's resume\n"),
         ("data/.secrets/anthropic.env", "ANTHROPIC_API_KEY=old\n"),
         ("data/.secrets/restic.env", "RESTIC_PASSWORD=old\n"),
     ):
@@ -642,6 +655,7 @@ def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
     for relative, text in (
         ("data/documents/README.md", "the same on both sides\n"),
         ("data/memories/MEMORY.md", "a memory made here\n"),
+        ("data/documents/résumé.md", "a resume written here\n"),
     ):
         (checkout / relative).parent.mkdir(parents=True, exist_ok=True)
         (checkout / relative).write_text(text)
@@ -652,6 +666,9 @@ def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
     worktree = tmp_path / "worktrees" / "migrate-workspace-1cd2"
     worktree.mkdir(parents=True)
     monkeypatch.chdir(worktree)
+    # A container may run with no locale set, where rsync escapes a non-ASCII
+    # file name in what it prints unless told not to.
+    monkeypatch.setenv("LC_ALL", "C")
 
     code = _copy_data(tmp_path, source, checkout)
 
@@ -665,21 +682,66 @@ def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
     )
     assert not (checkout / "data/.secrets/restic.env").exists()
     assert (checkout / "data/memories/MEMORY.md").read_text() == "a memory made here\n"
-    assert json.loads(captured.out)["kept_here"] == ["memories/MEMORY.md"]
+    assert json.loads(captured.out)["kept_here"] == [
+        "documents/résumé.md",
+        "memories/MEMORY.md",
+    ]
     assert not (worktree / "data").exists()
+
+
+def test_copy_data_carries_on_when_files_vanish_from_the_live_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "source" / "workspace"
+    checkout = tmp_path / "workspace"
+    for root, text in (
+        (source, "a draft there\n"),
+        (checkout, "a longer draft here\n"),
+    ):
+        (root / "data/documents").mkdir(parents=True)
+        (root / "data/documents/draft.md").write_text(text)
+    real_rsync = shutil.which("rsync")
+    assert real_rsync is not None
+    _put_a_local_ssh_on_path(tmp_path, monkeypatch)
+    # The copy run ends as rsync's does when a file vanishes mid-transfer, and
+    # the draft is deleted on the source between the quick check and the
+    # checksum run.
+    _put_executable_on_path(
+        tmp_path,
+        monkeypatch,
+        "rsync",
+        "#!/usr/bin/env python3\n"
+        "import os, subprocess, sys\n"
+        f"real = {real_rsync!r}\n"
+        "args = sys.argv[1:]\n"
+        "if '--server' in args:\n"
+        "    os.execv(real, [real, *args])\n"
+        "if '--checksum' in args:\n"
+        f"    os.remove({str(source / 'data/documents/draft.md')!r})\n"
+        "code = subprocess.call([real, *args])\n"
+        "if code == 0 and '--ignore-existing' in args:\n"
+        "    print('file has vanished: \"/source/data/scratch.tmp\"', file=sys.stderr)\n"
+        "    code = 24\n"
+        "sys.exit(code)\n",
+    )
+
+    code = _copy_data(tmp_path, source, checkout)
+
+    captured = capfd.readouterr()
+    assert code == 0, captured.err
+    assert json.loads(captured.out)["kept_here"] == []
+    assert "file has vanished" in captured.err
 
 
 def test_copy_data_reports_an_unreachable_source_as_a_lapsed_grant(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    refusing_ssh = bin_dir / "ssh"
-    refusing_ssh.write_text(
-        "#!/bin/sh\necho 'Permission denied (publickey).' >&2\nexit 255\n"
+    _put_executable_on_path(
+        tmp_path,
+        monkeypatch,
+        "ssh",
+        "#!/bin/sh\necho 'Permission denied (publickey).' >&2\nexit 255\n",
     )
-    refusing_ssh.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     checkout = tmp_path / "workspace"
     checkout.mkdir()
 
