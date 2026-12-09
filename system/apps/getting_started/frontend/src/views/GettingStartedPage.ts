@@ -12,7 +12,7 @@ import m from "mithril";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { CatalogListing, TemplateCatalogState } from "../models/TemplateCatalog";
 import { TemplateDetail } from "./TemplateDetail";
-import { ShowcaseSection, showcaseSections } from "./TemplateShowcase";
+import { ShowcaseSection, listingCategory, showcaseSections } from "./TemplateShowcase";
 import { FIELD_PART } from "@imbue/workspace-ui/src/themes/parts";
 
 const EYEBROW = "Getting started";
@@ -49,9 +49,9 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
   function hero(attrs: GettingStartedPageAttrs): m.Vnode {
     const isEmpty = draft.trim() === "";
     return m("header", { class: "getting-started-hero flex flex-col items-center pt-10 text-center" }, [
-      m("p", { class: "type-section text-faint" }, EYEBROW),
-      m("h1", { class: "getting-started-title type-heading-lg mt-3 text-primary" }, TITLE),
-      m("p", { class: "getting-started-subtitle mt-3 text-secondary" }, SUBTITLE),
+      m("p", { class: "getting-started-overline text-faint" }, EYEBROW),
+      m("h1", { class: "getting-started-title mt-4 text-primary" }, TITLE),
+      m("p", { class: "getting-started-subtitle mt-5 text-secondary" }, SUBTITLE),
       m(
         "form",
         {
@@ -110,7 +110,11 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
   }
 
   function templatesStatus(message: string): m.Vnode {
-    return m("p", { class: "getting-started-templates-status mt-12 text-center type-body text-faint" }, message);
+    return m(
+      "p",
+      { class: "getting-started-templates-status getting-started-body mt-12 text-center text-faint" },
+      message,
+    );
   }
 
   function showcase(catalog: TemplateCatalogState): m.Children {
@@ -122,7 +126,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
       case "failed":
         return templatesStatus(TEMPLATES_FAILED_MESSAGE);
       case "loaded": {
-        const { featured, more } = showcaseSections(catalog.catalog);
+        const { featured, more, featuredShelfKey } = showcaseSections(catalog.catalog);
         const onPick = (listing: CatalogListing): void => {
           detailListing = listing;
         };
@@ -133,7 +137,11 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
                 sectionKey: "featured",
                 title: FEATURED_TITLE,
                 caption: FEATURED_CAPTION,
-                listings: featured,
+                entries: featured.map((listing) => ({
+                  listing,
+                  category: listingCategory(catalog.catalog, listing, featuredShelfKey),
+                })),
+                isFeatured: true,
                 onPick,
               }),
           more.length === 0
@@ -142,7 +150,8 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
                 sectionKey: "more",
                 title: MORE_TITLE,
                 caption: MORE_CAPTION,
-                listings: more,
+                entries: more.map((listing) => ({ listing, category: "" })),
+                isFeatured: false,
                 onPick,
               }),
         ]);
@@ -165,7 +174,10 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
           : [hero(attrs), showcase(attrs.catalog)];
       return m(
         "main",
-        { class: "getting-started-page h-svh w-full overflow-y-auto bg-page px-6 pt-5 pb-16 text-primary" },
+        {
+          class:
+            "getting-started-page getting-started-body h-svh w-full overflow-y-auto bg-page px-6 pt-5 pb-16 text-primary",
+        },
         m("div", { class: "@container mx-auto w-full max-w-5xl" }, body),
       );
     },

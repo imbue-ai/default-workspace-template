@@ -20,7 +20,10 @@ const LOADED: TemplateCatalogState = {
       catalogTemplateRecord(slug, slug === "inbox" ? { description: "Triage your mail.", author: "kanjun" } : {}),
     ),
     apps: [],
-    shelves: [{ key: "popular", title: "Most popular", slugs: ["zenbox", "inbox", "calm-waves", "orchard"] }],
+    shelves: [
+      { key: "popular", title: "Most popular", slugs: ["zenbox", "inbox", "calm-waves", "orchard"] },
+      { key: "inbox", title: "Rethink your inbox", slugs: ["inbox", "orchard"] },
+    ],
   },
 };
 
@@ -50,9 +53,9 @@ function type(root: HTMLElement, text: string): HTMLTextAreaElement {
 }
 
 function cardsIn(root: HTMLElement, section: string): string[] {
-  return Array.from(root.querySelectorAll(`[data-showcase="${section}"] .getting-started-card`)).map(
-    (card) => card.getAttribute("data-template") ?? card.getAttribute("data-app") ?? "",
-  );
+  return Array.from(
+    root.querySelectorAll(`[data-showcase="${section}"] :is(.getting-started-card, .getting-started-featured-card)`),
+  ).map((card) => card.getAttribute("data-template") ?? card.getAttribute("data-app") ?? "");
 }
 
 describe("the Getting Started page", () => {
@@ -88,8 +91,16 @@ describe("the Getting Started page", () => {
     expect(cardsIn(root, "more")).toEqual(["orchard", "topic-graph"]);
     const inbox = root.querySelector<HTMLElement>('[data-showcase="featured"] [data-template="inbox"]')!;
     expect(inbox.textContent).toContain("Inbox");
-    expect(inbox.textContent).toContain("by kanjun");
+    // Featured cards carry no byline, as on the Inspirations page; a framed card under More to explore does.
+    expect(inbox.textContent).not.toContain("by kanjun");
+    expect(root.querySelector('[data-showcase="more"] [data-template="orchard"]')!.textContent).toContain(
+      "by someone",
+    );
     expect(inbox.textContent).toContain("Triage your mail.");
+    // A featured card wears its category as a tag (never the shelf Featured came from); a framed one wears none.
+    expect(inbox.querySelector(".getting-started-tag")!.textContent).toBe("Rethink your inbox");
+    expect(root.querySelector('[data-showcase="featured"] [data-template="zenbox"] .getting-started-tag')).toBeNull();
+    expect(root.querySelector('[data-showcase="more"] .getting-started-tag')).toBeNull();
   });
 
   it("a card opens the detail page, whose adopt action starts a chat and whose back control returns", () => {
