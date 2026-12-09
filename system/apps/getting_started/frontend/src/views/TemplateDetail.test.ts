@@ -1,14 +1,8 @@
-// @vitest-environment jsdom
-import "@imbue/workspace-ui/src/testing/dom";
-
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import m from "mithril";
+import { describe, expect, it } from "vitest";
 
 import { appListing, templateListing } from "../models/TemplateCatalog";
 import { catalogAppRecord, catalogTemplateRecord } from "../testing/records";
 import {
-  TemplateDetail,
   adoptTemplateMessage,
   createMachineFromTemplateMessage,
   createWorkspaceWithAppMessage,
@@ -16,7 +10,6 @@ import {
   listingActions,
   templateRequirements,
 } from "./TemplateDetail";
-import type { TemplateDetailAttrs } from "./TemplateDetail";
 
 describe("templateRequirements", () => {
   it("lists accounts by scope with their permissions joined, then the model, keys, and packages", () => {
@@ -101,125 +94,5 @@ describe("listingActions", () => {
         message: createWorkspaceWithAppMessage(app),
       },
     ]);
-  });
-});
-
-describe("TemplateDetail", () => {
-  let root: HTMLElement;
-
-  beforeEach(() => {
-    root = document.createElement("div");
-    document.body.appendChild(root);
-  });
-
-  afterEach(() => {
-    m.mount(root, null);
-    root.remove();
-  });
-
-  function mountDetail(overrides: Partial<TemplateDetailAttrs>): TemplateDetailAttrs {
-    const attrs: TemplateDetailAttrs = {
-      listing: templateListing(catalogTemplateRecord("plain")),
-      onBack: vi.fn(),
-      onStartWithText: vi.fn(),
-      ...overrides,
-    };
-    m.mount(root, { view: () => m(TemplateDetail, attrs) });
-    return attrs;
-  }
-
-  it("shows the write-up as paragraphs and the Needs list, and links the repository", () => {
-    mountDetail({
-      listing: templateListing(
-        catalogTemplateRecord("digest", {
-          what_it_is: "Reads your inbox\nevery morning.\n\nWrites a digest.",
-          required_accounts: [{ scope: "slack-api", permission: "slack-read-all" }],
-          needs_ai: true,
-        }),
-      ),
-    });
-    const detail = root.querySelector<HTMLElement>(".new-tab-template-detail")!;
-    expect(detail.getAttribute("data-template")).toBe("digest");
-    expect(Array.from(detail.querySelectorAll("p")).map((paragraph) => paragraph.textContent)).toEqual([
-      "by someone",
-      "Reads your inbox every morning.",
-      "Writes a digest.",
-    ]);
-    expect(Array.from(detail.querySelectorAll("li")).map((item) => item.textContent)).toEqual([
-      "Connect slack-apislack-read-all",
-      "An AI modelit reasons over what it reads",
-    ]);
-    expect(detail.querySelector("a")!.getAttribute("href")).toBe("https://github.com/someone/digest");
-  });
-
-  it("falls back to the description and omits Needs when the template has neither write-up nor requirements", () => {
-    mountDetail({
-      listing: templateListing(catalogTemplateRecord("plain", { description: "Just a thing.", author: "" })),
-    });
-    const detail = root.querySelector<HTMLElement>(".new-tab-template-detail")!;
-    expect(Array.from(detail.querySelectorAll("p")).map((paragraph) => paragraph.textContent)).toEqual([
-      "Just a thing.",
-    ]);
-    expect(detail.querySelector("h4")).toBeNull();
-  });
-
-  it("starts a chat with the adopt or the create-machine message, and goes back on the back control", () => {
-    const attrs = mountDetail({});
-    root.querySelector<HTMLElement>(".new-tab-template-adopt")!.click();
-    expect(attrs.onStartWithText).toHaveBeenLastCalledWith("/use-template https://github.com/someone/plain");
-    root.querySelector<HTMLElement>(".new-tab-template-create-machine")!.click();
-    expect(attrs.onStartWithText).toHaveBeenLastCalledWith(
-      createMachineFromTemplateMessage(catalogTemplateRecord("plain")),
-    );
-    root.querySelector<HTMLElement>(".new-tab-template-back")!.click();
-    expect(attrs.onBack).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows an app's icon, description, Needs list and repository, marked with the app's name", () => {
-    mountDetail({
-      listing: appListing(
-        catalogAppRecord("weather-desk", {
-          title: "Weather Desk",
-          description: "Forecasts at a glance.",
-          required_secrets: ["OPENWEATHER_API_KEY"],
-        }),
-      ),
-    });
-    const detail = root.querySelector<HTMLElement>(".new-tab-template-detail")!;
-    expect(detail.getAttribute("data-app")).toBe("weather-desk");
-    expect(detail.hasAttribute("data-template")).toBe(false);
-    expect(detail.querySelector("h2")!.textContent).toBe("Weather Desk");
-    expect(detail.querySelector("img")!.getAttribute("src")).toBe("https://example.test/app-icons/weather-desk.svg");
-    expect(Array.from(detail.querySelectorAll("p")).map((paragraph) => paragraph.textContent)).toEqual([
-      "by someone",
-      "Forecasts at a glance.",
-    ]);
-    expect(Array.from(detail.querySelectorAll("li")).map((item) => item.textContent)).toEqual([
-      "OPENWEATHER_API_KEYa key you supply",
-    ]);
-    expect(detail.querySelector("a")!.getAttribute("href")).toBe("https://github.com/someone/weather-desk");
-  });
-
-  it("an app's two actions start the install chat and the create-a-workspace chat, never a template's", () => {
-    const app = catalogAppRecord("weather-desk");
-    const attrs = mountDetail({ listing: appListing(app) });
-    expect(root.querySelector(".new-tab-template-adopt")).toBeNull();
-    expect(root.querySelector(".new-tab-template-create-machine")).toBeNull();
-
-    const install = root.querySelector<HTMLElement>(".new-tab-app-install")!;
-    expect(install.textContent).toBe("Add to this workspace");
-    install.click();
-    expect(attrs.onStartWithText).toHaveBeenLastCalledWith("/install-app https://github.com/someone/weather-desk");
-
-    const create = root.querySelector<HTMLElement>(".new-tab-app-create-workspace")!;
-    expect(create.textContent).toBe("Create a new workspace with this");
-    create.click();
-    expect(attrs.onStartWithText).toHaveBeenLastCalledWith(createWorkspaceWithAppMessage(app));
-    expect(attrs.onStartWithText).toHaveBeenCalledTimes(2);
-  });
-
-  it("shows no write-up for an app with no description", () => {
-    mountDetail({ listing: appListing(catalogAppRecord("bare", { description: "", author: "" })) });
-    expect(root.querySelector(".new-tab-template-detail")!.querySelectorAll("p")).toHaveLength(0);
   });
 });

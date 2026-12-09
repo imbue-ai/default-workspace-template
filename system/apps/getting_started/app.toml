@@ -23,8 +23,7 @@ system = true
 launch = "open"
 mode = "focus"
 
-# The page is built only from the shared components and the design tokens: every theme styles it, and its
-# cards wear the shared tile part.
+# The page is built only from the shared components and the design tokens: every theme styles it.
 [theming]
 mode = "tokens"
 

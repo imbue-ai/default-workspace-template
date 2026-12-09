@@ -1,24 +1,12 @@
 /**
- * The detail page behind a catalog card: the picture large, the full write-up (the card shows
- * none of it), what the listing needs connected before it runs, a link to the repository it is
- * published from, and the two ways to take it on. A template is adopted into this workspace, or a
- * new workspace is made from it; a published app is added to this workspace, or a new workspace
- * is made with it installed. All four start a chat; the page owns what the chat is told. A back
- * control returns to the tiles and shelves; there is no dialog, since the page has nothing under
- * it to dim.
+ * What a catalog listing's details say and do, for the pop-over a Showcase card opens: what the listing needs
+ * connected before it runs, its write-up as paragraphs, and the two ways to take it on. A template is adopted into
+ * this workspace, or a new workspace is made from it; a published app is added to this workspace, or a new
+ * workspace is made with it installed. All four start a chat; these helpers own what the chat is told.
  */
 
-import m from "mithril";
-import { Button } from "@imbue/workspace-ui/src/components/Button";
-import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { CatalogApp, CatalogListing, CatalogRequiredAccount, CatalogTemplate } from "../models/TemplateCatalog";
 import { writeUpParagraphs } from "../models/TemplateCatalog";
-import { TemplateArt } from "./TemplateArt";
-import { listingCaption, listingMarker } from "./TemplateShowcase";
-import { LINK_CLASS, SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
-
-const ART_FALLBACK_GLYPH_SIZE = 20;
-const REQUIREMENT_GLYPH_SIZE = 16;
 
 /** One line of the "Needs" list: what the adopter has to have in hand before the template or app runs. */
 export interface TemplateRequirement {
@@ -131,98 +119,4 @@ export function listingParagraphs(listing: CatalogListing): string[] {
   if (listing.kind === "app") return listing.app.description === "" ? [] : [listing.app.description];
   const paragraphs = writeUpParagraphs(listing.template.what_it_is);
   return paragraphs.length > 0 ? paragraphs : [listing.template.description];
-}
-
-export interface TemplateDetailAttrs {
-  listing: CatalogListing;
-  /** Back to the tiles and shelves. */
-  onBack: () => void;
-  /** Start a chat whose first message is ``text``. */
-  onStartWithText: (text: string) => void;
-}
-
-export function TemplateDetail(): m.Component<TemplateDetailAttrs> {
-  return {
-    view(vnode) {
-      const { listing, onBack, onStartWithText } = vnode.attrs;
-      const entry = listing.kind === "template" ? listing.template : listing.app;
-      const caption = listingCaption(listing);
-      const requirements = templateRequirements(entry);
-      const [primaryAction, secondaryAction] = listingActions(listing);
-      return m("section", { class: "new-tab-template-detail", ...listingMarker(listing) }, [
-        m(
-          Button,
-          {
-            variant: "ghost",
-            sm: true,
-            iconStart: "chevron-left",
-            extra: "new-tab-template-back",
-            "aria-label": "Back",
-            onclick: onBack,
-          },
-          m("span", "Back"),
-        ),
-        m("div", { class: "mt-4 flex items-start gap-6 max-md:flex-col" }, [
-          m(
-            "div",
-            { class: "w-full shrink-0 md:w-80" },
-            m(TemplateArt, { listing, frameClass: "w-full rounded-md", glyphSize: ART_FALLBACK_GLYPH_SIZE }),
-          ),
-          m("div", { class: "min-w-0 flex-1" }, [
-            m("h2", { class: "type-heading m-0 text-content" }, caption.title),
-            caption.author === ""
-              ? null
-              : m("p", { class: "type-caption m-0 mt-1 text-content-subtle" }, `by ${caption.author}`),
-            listingParagraphs(listing).map((paragraph) => m("p", { class: "type-body mt-4 text-content" }, paragraph)),
-            requirements.length === 0
-              ? null
-              : m("section", { class: "mt-5" }, [
-                  m("h4", { class: `m-0 ${SECTION_HEADING_CLASS}` }, "Needs"),
-                  m(
-                    "ul",
-                    { class: "m-0 mt-2 list-none p-0" },
-                    requirements.map((requirement) =>
-                      m("li", { class: "flex items-baseline gap-2 py-1 type-body text-content" }, [
-                        m(
-                          "span",
-                          { class: "flex shrink-0 items-center self-center text-content-subtlest" },
-                          m.trust(icon("key", { size: REQUIREMENT_GLYPH_SIZE })),
-                        ),
-                        m("span", requirement.label),
-                        m("span", { class: "type-caption text-content-subtle" }, requirement.detail),
-                      ]),
-                    ),
-                  ),
-                ]),
-            m(
-              "a",
-              {
-                class: `mt-5 inline-flex items-center gap-1.5 type-caption ${LINK_CLASS}`,
-                href: entry.repository_url,
-                target: "_blank",
-                rel: "noopener noreferrer",
-              },
-              [m("span", "View the repository"), m.trust(icon("external-link", { size: REQUIREMENT_GLYPH_SIZE }))],
-            ),
-            m("div", { class: "mt-6 flex flex-wrap gap-2" }, [
-              m(
-                Button,
-                {
-                  variant: "primary",
-                  extra: primaryAction.marker,
-                  onclick: () => onStartWithText(primaryAction.message),
-                },
-                primaryAction.label,
-              ),
-              m(
-                Button,
-                { extra: secondaryAction.marker, onclick: () => onStartWithText(secondaryAction.message) },
-                secondaryAction.label,
-              ),
-            ]),
-          ]),
-        ]),
-      ]);
-    },
-  };
 }

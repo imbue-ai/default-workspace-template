@@ -1,29 +1,26 @@
 /**
  * The Getting Started page, shown to people as "Showcase" (launcher-and-getting-started plan
- * section 3.6), top to bottom: a heading and its lead line, then the template showcase --
- * "Featured" and "More to explore", grids of cards for the catalog's templates and published apps.
- * The page is its own scroller, since the shared base styles pin the body to the viewport. A
- * featured card pops its details over the page; a More to explore card shows its detail as a page
- * inside this one, with a way back. Every action starts a chat with a seeded text through the one
- * callback the page is given (``shell:start-with-text``); the page names no app.
+ * section 3.6), top to bottom: a heading and its lead line, "See it in use" (a carousel of short
+ * videos), then "Featured", one grid of cards for every template and published app the catalog
+ * carries, with "See more" under it linking to the Inspirations page. The page is its own scroller,
+ * since the shared base styles pin the body to the viewport. A card pops its listing's details over
+ * the page. Every action starts a chat with a seeded text through the one callback the page is
+ * given (``shell:start-with-text``); the page names no app.
  */
 
 import m from "mithril";
 import type { CatalogListing, TemplateCatalogState } from "../models/TemplateCatalog";
 import { appListing, listingKey, templateListing } from "../models/TemplateCatalog";
-import { TemplateDetail } from "./TemplateDetail";
 import { TemplatePopover } from "./TemplatePopover";
-import { ShowcaseSection, listingCategory, showcaseSections } from "./TemplateShowcase";
+import { ShowcaseSection, listingCategory, showcaseOrder } from "./TemplateShowcase";
 import { SHOWCASE_VIDEOS, VideoShowcase } from "./VideoShowcase";
 
 const TITLE = "What will you make?";
 const SUBTITLE = "See how people use Studio, then start from something someone already built.";
 const FEATURED_TITLE = "Featured";
 const FEATURED_CAPTION = "Hand-picked favorites from the Studio team and community.";
-const MORE_TITLE = "More to explore";
 const VIDEOS_TITLE = "See it in use";
 const VIDEOS_CAPTION = "Short videos of people using what they built.";
-const MORE_CAPTION = "Real apps people built for themselves. Use one as-is or as a starting point.";
 const SEE_MORE_LABEL = "See more";
 /** Where "See more" under Featured goes: the brand's full gallery of what people have built. */
 export const INSPIRATIONS_URL = "https://imbue.com/inspirations";
@@ -46,7 +43,6 @@ export interface GettingStartedPageAttrs {
 }
 
 export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
-  let detailListing: CatalogListing | null = null;
   // A featured listing opens over the page instead of replacing it.
   let popoverListing: CatalogListing | null = null;
 
@@ -85,38 +81,22 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
       case "failed":
         return templatesStatus(TEMPLATES_FAILED_MESSAGE);
       case "loaded": {
-        const { featured, more, featuredShelfKey } = showcaseSections(catalog.catalog);
-        const onPick = (listing: CatalogListing): void => {
-          detailListing = listing;
-        };
-        const onPickFeatured = (listing: CatalogListing): void => {
-          popoverListing = listing;
-        };
+        const { listings, leadShelfKey } = showcaseOrder(catalog.catalog);
         return m("div", { "data-section": "templates" }, [
-          featured.length === 0
+          listings.length === 0
             ? null
             : m(ShowcaseSection, {
                 sectionKey: "featured",
                 title: FEATURED_TITLE,
                 caption: FEATURED_CAPTION,
-                entries: featured.map((listing) => ({
+                entries: listings.map((listing) => ({
                   listing,
-                  category: listingCategory(catalog.catalog, listing, featuredShelfKey),
+                  category: listingCategory(catalog.catalog, listing, leadShelfKey),
                 })),
-                isFeatured: true,
-                onPick: onPickFeatured,
+                onPick: (listing) => {
+                  popoverListing = listing;
+                },
                 seeMore: { label: SEE_MORE_LABEL, url: INSPIRATIONS_URL },
-              }),
-          more.length === 0
-            ? null
-            : m(ShowcaseSection, {
-                sectionKey: "more",
-                title: MORE_TITLE,
-                caption: MORE_CAPTION,
-                entries: more.map((listing) => ({ listing, category: "" })),
-                isFeatured: false,
-                onPick,
-                seeMore: null,
               }),
         ]);
       }
@@ -148,16 +128,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
   return {
     view(vnode) {
       const attrs = vnode.attrs;
-      const body: m.Children =
-        detailListing !== null
-          ? m(TemplateDetail, {
-              listing: detailListing,
-              onBack: () => {
-                detailListing = null;
-              },
-              onStartWithText: attrs.onStartWithText,
-            })
-          : [hero(), videos(attrs.catalog), showcase(attrs.catalog)];
+      const body: m.Children = [hero(), videos(attrs.catalog), showcase(attrs.catalog)];
       return m(
         "main",
         {
@@ -165,7 +136,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
             "getting-started-page getting-started-body h-svh w-full overflow-y-auto bg-surface px-6 pt-5 pb-16 text-content",
         },
         [
-          detailListing === null ? energyBand() : null,
+          energyBand(),
           m("div", { class: "@container mx-auto w-full max-w-5xl" }, body),
           popoverListing === null
             ? null
