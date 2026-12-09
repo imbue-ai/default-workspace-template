@@ -176,6 +176,32 @@ describe("following the first-run welcome", () => {
 });
 
 describe("staging the welcome's stretch", () => {
+  it("draws nothing of a held welcome before the page has read its accounts, nor as it then starts to play", () => {
+    mocks.areAccountsLoaded = false;
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("held");
+    const held = welcomeStaging(CHAT, WELCOME[0]);
+    expect(held).toMatchObject({ isNameShown: false, isFaceShown: false, overlay: null });
+    expect(WELCOME.map((eventId) => held?.partClass(eventId))).toEqual(["invisible", "invisible", "invisible"]);
+
+    mocks.areAccountsLoaded = true;
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("playing");
+    const playing = welcomeStaging(CHAT, WELCOME[0]);
+    expect(playing).toMatchObject({ isNameShown: false, isFaceShown: false });
+    expect(WELCOME.map((eventId) => playing?.partClass(eventId))).toEqual(["invisible", "invisible", "invisible"]);
+  });
+
+  it("draws a held welcome whole once the accounts are read, for a viewer the provider page does not cover", () => {
+    mocks.areAccountsLoaded = false;
+    followFirstRunWelcome(CHAT, true);
+    mocks.areAccountsLoaded = true;
+    mocks.isProviderStepPending = true;
+    followFirstRunWelcome(CHAT, true);
+    expect(welcomePhase(CHAT)).toBe("held");
+    expect(welcomeStaging(CHAT, WELCOME[0])).toBeNull();
+  });
+
   it("draws every other stretch, and every stretch once the welcome is over, as usual", () => {
     expect(welcomeStaging(CHAT, WELCOME[0])).toBeNull();
     followFirstRunWelcome(CHAT, true);

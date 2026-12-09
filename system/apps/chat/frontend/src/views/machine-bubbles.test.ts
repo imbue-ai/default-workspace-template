@@ -88,6 +88,15 @@ describe("a staged stretch", () => {
     expect(shown.querySelector(".machine-face")?.className).toContain("transition-opacity");
   });
 
+  it("takes what it holds back away at once: only a part being shown carries a transition", () => {
+    const held = staged(false, false);
+    const shown = staged(true, true);
+    for (const part of ["[data-machine-header]", ".machine-face", ".agent-rail"]) {
+      expect(held.querySelector(part)?.className).not.toContain("transition-opacity");
+      expect(shown.querySelector(part)?.className).toContain("transition-opacity");
+    }
+  });
+
   it("draws its overlay in the box the face sits in, after the column", () => {
     const root = staged(false, false);
     const overlay = root.querySelector("[data-overlay]");

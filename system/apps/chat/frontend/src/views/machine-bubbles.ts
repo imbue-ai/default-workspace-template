@@ -109,8 +109,10 @@ export interface StretchStaging {
 const STAGED_NAME_CLASS = "transition-opacity duration-150";
 const STAGED_FACE_CLASS = "transition-opacity duration-200 ease-out";
 
+/** The transition rides on the shown state alone: a browser reads it off the style being entered, so a part fades in
+ *  when it is shown and is gone at once when it is held back. */
 function stagedClass(isShown: boolean, transition: string): string {
-  return ` ${transition}${isShown ? "" : " opacity-0"}`;
+  return isShown ? ` ${transition}` : " opacity-0";
 }
 
 /** A stretch of the agent's output: the agent's name over it, its face beside the first piece, and `parts` down
