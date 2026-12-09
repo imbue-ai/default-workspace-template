@@ -13,10 +13,9 @@
   /* A taskbar entry's height. The launcher field's, so the field and the entries beside it read as
      one row of controls rather than two sizes of thing. */
   --desk-taskbar-entry-size: var(--control-md);
-  /* The app's icon inside an entry: the entry's own height less 3px clear on each side, so the icon fills the
-     chip top to bottom rather than floating in it. One value drives both, here and in touch mode, where the entry
-     grows to the finger's target. */
-  --desk-taskbar-entry-icon: calc(var(--desk-taskbar-entry-size) - 6px);
+  /* The app's icon inside an entry: the size it has in a window's title bar, since the entry names the same window
+     in the same type. An entry a theme makes shorter than that keeps 3px clear on each side. */
+  --desk-taskbar-entry-icon: min(20px, calc(var(--desk-taskbar-entry-size) - 6px));
   /* The cast an entry's icon makes: a thing you press, raised. A theme hook; a theme may cast its own. */
   --desk-taskbar-entry-shadow: var(--shadow-raised);
   /* The workspace character's body, in the workspace colour, and the ink of the pool it casts (the avatar part). */
@@ -143,4 +142,5 @@
   /* A finger needs the whole touch target, and the entry is the drawing as well as the target, so
      the tile grows to it rather than sitting in a box larger than itself. */
   --desk-taskbar-entry-size: var(--desk-touch-target);
+  --desk-taskbar-entry-icon: calc(var(--desk-taskbar-entry-size) - 6px);
 }
