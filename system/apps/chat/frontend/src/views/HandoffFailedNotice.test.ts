@@ -43,7 +43,7 @@ const ACCOUNTS = [
   { id: "acct-anthropic", label: "Anthropic (Claude Code)", harness: "claude", lane: "anthropic" },
   { id: "acct-anthropic-2", label: "Anthropic 2 (Claude Code)", harness: "claude", lane: "anthropic" },
   { id: "acct-openai", label: "OpenAI (Codex)", harness: "codex", lane: "openai" },
-  { id: "acct-google", label: "Google (Antigravity CLI)", harness: "antigravity", lane: "google" },
+  { id: "acct-google", label: "Gemini (Antigravity CLI)", harness: "antigravity", lane: "google" },
 ];
 
 function render(): void {

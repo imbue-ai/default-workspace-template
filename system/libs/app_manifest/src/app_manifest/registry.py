@@ -185,6 +185,11 @@ class RegistryRow(FrozenModel):
         description="Where the app reads and changes the workspace's suggestion switches; absent on every app "
         "but the one that holds them",
     )
+    cloud_connections_path: LaunchPathValue | None = Field(
+        default=None,
+        description="Where the app reads and changes whether the workspace's agents load their provider accounts' "
+        "cloud connections; absent on every app but the one that holds that setting",
+    )
     chat_message_path: ChatMessagePath | None = Field(
         default=None,
         description="Where the app takes a message for one of the workspace's chats, with {chat_id} for the chat; "
