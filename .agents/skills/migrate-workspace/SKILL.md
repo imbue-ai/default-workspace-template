@@ -55,15 +55,15 @@ questions, merge, verify, and write the summary.
 
 ## Steps
 
-1. Identify the source
+1. Identify the source. *Ends the turn until the user confirms it.*
 2. Get access, in one batched request. *Ends the turn until it is approved.*
 3. Preconditions. *A question to the user ends the turn.*
-4. Detect the layout, then resolve the baseline
+4. Detect the layout, then resolve the baseline. *A question to the user ends the turn.*
 5. Inventory and audit: ask everything now. *Ends the turn.*
 6. Dispatch the worker. *Ends the turn.*
 7. Proxy the worker's reports. *An answer ends the turn.*
-8. Merge, then verify
-9. Close out
+8. Merge, then verify. *A question to the user ends the turn.*
+9. Close out. *A question to the user ends the turn.*
 
 ## 1. Identify the source
 
