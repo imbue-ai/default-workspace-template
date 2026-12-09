@@ -27,9 +27,10 @@ export interface WallpaperChooserDialogAttrs {
  * The tiles: three across, filling the dialog, with three and a half rows on show so a longer list plainly scrolls.
  * With 8px gaps a 4:3 tile is a quarter of the width less 4px tall, so three and a half rows and the three gaps
  * between them come to 87.5% of the width plus 10px. The list clips what leaves it, so it is padded by 4px (and
- * pulled back out by as much) to leave room for the chosen tile's ring.
+ * pulled back out by as much) to leave room for the chosen tile's ring; with that padding the height is 87.5% of
+ * the width plus 18px, four and a half steps of the spacing scale.
  */
-const PICKER_GRID_CLASS = "-m-1 grid max-h-[calc(87.5cqw+18px)] grid-cols-3 gap-2 overflow-y-auto p-1";
+const PICKER_GRID_CLASS = "-m-1 grid max-h-[calc(87.5cqw+var(--spacing)*4.5)] grid-cols-3 gap-2 overflow-y-auto p-1";
 
 export function isSameWallpaper(first: Wallpaper | null, second: Wallpaper | null): boolean {
   if (first === null || second === null) return first === second;
