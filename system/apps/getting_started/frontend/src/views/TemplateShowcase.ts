@@ -129,11 +129,7 @@ export function ShowcaseCard(): m.Component<ShowcaseCardAttrs> {
             m("span", { class: "getting-started-card-title block text-content" }, caption.title),
             caption.author === ""
               ? null
-              : m(
-                  "span",
-                  { class: "getting-started-meta mt-1 block text-content-subtlest" },
-                  `by ${caption.author}`,
-                ),
+              : m("span", { class: "getting-started-meta mt-1 block text-content-subtlest" }, `by ${caption.author}`),
             caption.description === ""
               ? null
               : m(
