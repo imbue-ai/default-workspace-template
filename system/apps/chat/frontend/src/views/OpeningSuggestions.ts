@@ -72,6 +72,7 @@ export function OpeningSuggestions(): m.Component<OpeningSuggestionsAttrs> {
                   key: suggestion.suggestion_id,
                   type: "button",
                   class: "suggestion-pill suggestion-pill--opening",
+                  style: `--rise-order: ${strip.suggestions.length - 1 - index}`,
                   "data-reached": index === reached ? "true" : undefined,
                   onclick: () => {
                     releaseOpeningKeys(chatId);

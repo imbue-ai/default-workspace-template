@@ -726,10 +726,14 @@ describe("the first-run chat's opening", () => {
     expect(root.querySelector(".chat-suggestions")?.classList.contains("pl-(--width-face-gutter)")).toBe(true);
   });
 
-  it("rises in the first time it is drawn, and is drawn in place after", async () => {
+  it("rises in the first time it is drawn, the pill nearest the composer first, and is drawn in place after", async () => {
     opening();
     await drawAndSettle();
     expect(docked()?.classList.contains("opening-suggestions--rising")).toBe(true);
+    const riseOrders = [...docked()!.querySelectorAll<HTMLElement>(".suggestion-pill")].map((pill) =>
+      pill.style.getPropertyValue("--rise-order"),
+    );
+    expect(riseOrders).toEqual(["1", "0"]);
 
     m.render(root, null);
     draw();

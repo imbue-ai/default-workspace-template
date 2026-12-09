@@ -1000,24 +1000,10 @@
   }
 }
 
+/* A pill's turn to rise counts up from the bottom one's 0 (--rise-order, views/OpeningSuggestions.ts). */
 .opening-suggestions--rising .suggestion-pill--opening {
-  animation: opening-pill-rise 220ms ease-out 450ms backwards;
-}
-
-.opening-suggestions--rising .suggestion-pill--opening:nth-last-child(2) {
-  animation-delay: 560ms;
-}
-
-.opening-suggestions--rising .suggestion-pill--opening:nth-last-child(3) {
-  animation-delay: 670ms;
-}
-
-.opening-suggestions--rising .suggestion-pill--opening:nth-last-child(4) {
-  animation-delay: 780ms;
-}
-
-.opening-suggestions--rising .suggestion-pill--opening:nth-last-child(n + 5) {
-  animation-delay: 890ms;
+  animation: opening-pill-rise 220ms ease-out backwards;
+  animation-delay: calc(450ms + var(--rise-order) * 110ms);
 }
 
 @media (prefers-reduced-motion: reduce) {
