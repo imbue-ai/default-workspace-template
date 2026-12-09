@@ -121,11 +121,21 @@ function sidebarRow(app: FilesController, row: SidebarRow, isCurrent: boolean): 
     },
     [
       row.iconBadge === undefined
-        ? m.trust(icon(row.icon, { size: 20, className: "shrink-0" }))
+        ? sidebarGlyph(row.icon)
         : sharedItemIcon(row.label, row.icon === "folder", row.iconBadge, row.isFaint === true),
       m("span.files-sidebar-label", { class: "min-w-0 flex-1 truncate" }, row.label),
       row.badges ?? null,
     ],
+  );
+}
+
+/** A sidebar row's interface icon, centred in the width a shared item's picture takes, so every row's label starts
+ *  at the same place. */
+function sidebarGlyph(name: IconName): m.Vnode {
+  return m(
+    "span",
+    { class: "flex size-icon-lg shrink-0 items-center justify-center" },
+    m.trust(icon(name, { size: 16 })),
   );
 }
 
@@ -279,10 +289,7 @@ function Sidebar(): m.Component<{ app: FilesController; floating: boolean }> {
                         app.manageConnected();
                       },
                     },
-                    [
-                      m.trust(icon("plus", { size: 20, className: "shrink-0" })),
-                      m("span", { class: "truncate" }, "Manage connected files"),
-                    ],
+                    [sidebarGlyph("plus"), m("span", { class: "truncate" }, "Manage connected files")],
                   )
                 : null,
             ]),
