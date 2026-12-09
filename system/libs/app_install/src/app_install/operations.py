@@ -358,9 +358,9 @@ def check(repo_root: Path) -> tuple[str, ...]:
     A derived file that differs from what the generator writes, an app whose manifest cannot be read, a port
     recorded twice or recorded although something without a record holds it (an app that fixes it in its
     manifest, a program file that is no recorded app's and registers it), an app whose recorded ports are not
-    the ones its manifest declares, an app that collides with something else in the workspace, and a record the manifest library cannot load
-    (one listing a reference that breaks a rule a reference is held to, a path that no longer exists, say) are
-    each a problem.
+    the ones its manifest declares, an app that collides with something else in the workspace, and a record the
+    manifest library cannot load (one listing a reference that breaks a rule a reference is held to, a path that no
+    longer exists, say) are each a problem.
     """
     problems: list[str] = []
     records = load_all_records(repo_root)
