@@ -38,8 +38,13 @@ vi.mock("./last-reply", async (importOriginal) => ({
   hasUserMessage: () => mocks.hasSpoken,
 }));
 
-import { isOpeningHeld, resetFirstRunOpeningForTests } from "../models/FirstRunOpening";
-import { hasWelcomePlayed, resetFirstRunWelcomeForTests, welcomePhase, welcomeStage } from "../models/FirstRunWelcome";
+import {
+  hasWelcomePlayed,
+  isWelcomeComingIn,
+  resetFirstRunWelcomeForTests,
+  welcomePhase,
+  welcomeStage,
+} from "../models/FirstRunWelcome";
 import { assistantMessageFixture } from "../models/transcriptEventFixture";
 import { followFirstRunWelcome, welcomeStaging } from "./first-run-welcome";
 
@@ -53,7 +58,6 @@ beforeEach(() => {
     "matchMedia",
     vi.fn(() => mocks.motion),
   );
-  resetFirstRunOpeningForTests();
   resetFirstRunWelcomeForTests();
   localStorage.clear();
   Object.assign(mocks, {
@@ -75,10 +79,10 @@ afterEach(() => {
 });
 
 describe("following the first-run welcome", () => {
-  it("holds the opening on the first draw that finds the first-run chat unspoken in, before it can play", () => {
+  it("keeps the opening waiting from the first draw that finds the first-run chat unspoken in", () => {
     mocks.isProviderStepPending = true;
     followFirstRunWelcome(CHAT, true);
-    expect(isOpeningHeld(CHAT)).toBe(true);
+    expect(isWelcomeComingIn(CHAT)).toBe(true);
     expect(welcomePhase(CHAT)).toBe("held");
     expect(hasWelcomePlayed(CHAT)).toBe(false);
   });
@@ -99,7 +103,7 @@ describe("following the first-run welcome", () => {
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("playing");
     expect(welcomeStage(CHAT)?.eventIds).toEqual(WELCOME);
-    expect(isOpeningHeld(CHAT)).toBe(true);
+    expect(isWelcomeComingIn(CHAT)).toBe(true);
   });
 
   it("leaves alone a chat that is not the first-run chat, one not yet loaded, and one spoken in", () => {
@@ -115,25 +119,24 @@ describe("following the first-run welcome", () => {
     mocks.hasSpoken = true;
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("over");
-    expect(isOpeningHeld(CHAT)).toBe(false);
+    expect(isWelcomeComingIn(CHAT)).toBe(false);
   });
 
   it("does not play again on a page that finds it played", () => {
     followFirstRunWelcome(CHAT, true);
     resetFirstRunWelcomeForTests();
-    resetFirstRunOpeningForTests();
-
+  
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("over");
     expect(welcomeStage(CHAT)).toBeNull();
-    expect(isOpeningHeld(CHAT)).toBe(false);
+    expect(isWelcomeComingIn(CHAT)).toBe(false);
   });
 
-  it("does not play under reduced motion, never holds the opening, and is not owed later", () => {
+  it("does not play under reduced motion, never keeps the opening waiting, and is not owed later", () => {
     mocks.motion.matches = true;
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("over");
-    expect(isOpeningHeld(CHAT)).toBe(false);
+    expect(isWelcomeComingIn(CHAT)).toBe(false);
     expect(hasWelcomePlayed(CHAT)).toBe(true);
 
     mocks.motion.matches = false;
@@ -147,7 +150,7 @@ describe("following the first-run welcome", () => {
     mocks.hasSpoken = true;
     followFirstRunWelcome(CHAT, true);
     expect(welcomeStage(CHAT)).toBeNull();
-    expect(isOpeningHeld(CHAT)).toBe(false);
+    expect(isWelcomeComingIn(CHAT)).toBe(false);
   });
 
   it("ends at once when reduced motion is turned on while it plays, and draws again when it is", () => {
@@ -161,14 +164,14 @@ describe("following the first-run welcome", () => {
 
     followFirstRunWelcome(CHAT, true);
     expect(welcomeStage(CHAT)).toBeNull();
-    expect(isOpeningHeld(CHAT)).toBe(false);
+    expect(isWelcomeComingIn(CHAT)).toBe(false);
   });
 
-  it("ends a first-run chat with nothing of the agent's to bring in, without holding the opening", () => {
+  it("ends a first-run chat with nothing of the agent's to bring in, and lets the opening rise", () => {
     mocks.events = [];
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("over");
-    expect(isOpeningHeld(CHAT)).toBe(false);
+    expect(isWelcomeComingIn(CHAT)).toBe(false);
   });
 });
 

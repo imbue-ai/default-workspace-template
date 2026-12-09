@@ -56,6 +56,7 @@ vi.mock("./MessageInput", () => ({
 
 import type { ChatSettings } from "../models/ChatSettings";
 import { DEFAULT_CHAT_SETTINGS, resetChatSettingsForTests } from "../models/ChatSettings";
+import { endWelcome, holdWelcome, resetFirstRunWelcomeForTests } from "../models/FirstRunWelcome";
 import { pressOpeningKey, resetOpeningKeysForTests } from "../models/OpeningKeys";
 import { chatSnapshotFixture, provisionalChatFixture } from "../models/chatSnapshotFixture";
 import { resetNewChatSuggestionsForTests } from "../models/NewChatSuggestions";
@@ -238,6 +239,7 @@ beforeEach(() => {
   resetChatSettingsForTests();
   resetOpeningKeysForTests();
   resetOpeningEntranceForTests();
+  resetFirstRunWelcomeForTests();
   setParticipantsForTesting("owner", []);
   stored = { settings: { ...DEFAULT_CHAT_SETTINGS }, nextSteps: NO_NEXT_STEPS, offered: ALL_FOUR };
   requests = [];
@@ -771,6 +773,7 @@ describe("the first-run chat's opening", () => {
   it.each([
     ["the first run's provider page is up", (isWaiting: boolean) => (mocks.isProviderPageUp = isWaiting)],
     ["the page has not read whether it is", (isWaiting: boolean) => (mocks.areAccountsLoaded = !isWaiting)],
+    ["the chat's welcome has yet to come in", (isWaiting: boolean) => (isWaiting ? holdWelcome : endWelcome)(CHAT)],
   ])("waits while %s, and rises in once that is past", async (_reason, setWaiting) => {
     opening();
     setWaiting(true);

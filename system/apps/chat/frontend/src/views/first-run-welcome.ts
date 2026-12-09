@@ -1,9 +1,9 @@
 /**
  * When the first-run chat's welcome plays (``models/FirstRunWelcome.ts``), and how its stretch is drawn while it does.
  *
- * ``followFirstRunWelcome`` runs on every draw of the chat panel, before anything in the panel is drawn, so the hold
- * the welcome keeps on the opening is taken in the draw that would first show the opening's suggestions: they never
- * show ahead of it. It plays once the user can see it: the transcript loaded, the provider page gone, the panel on
+ * ``followFirstRunWelcome`` runs on every draw of the chat panel, before anything in the panel is drawn, so the
+ * welcome is held in the draw that would first show the opening's suggestions, which wait behind it
+ * (``isWelcomeComingIn``): they never show ahead of it. It plays once the user can see it: the transcript loaded, the provider page gone, the panel on
  * screen. Reduced motion, or anybody speaking, ends it at once.
  */
 

@@ -965,8 +965,8 @@ as it fades out, which leaves the welcome drawn exactly as a later page draws it
 is the shell's (`@imbue/workspace-ui/src/character/`), drawn in the box the stretch's picture sits
 in, so it scrolls with the transcript and moves nothing in it: the welcome's messages keep their
 places unseen until they come in, and its name, picture and line are held back the same way.
-The welcome holds the opening (`holdOpening`) from the draw that finds the first-run chat with
-nobody having spoken in it, and lets it go once the character has come to rest, about eight
+The opening waits behind the welcome too (`isWelcomeComingIn`), from the draw that finds the
+first-run chat with nobody having spoken in it until the character has come to rest, about eight
 seconds in. It is marked played in the page's `localStorage` as it starts, so a reload in the
 middle of it, or any later visit, shows it as it ends; reduced motion skips it, and a message
 sent while it plays ends it at once.

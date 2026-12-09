@@ -2,7 +2,7 @@
  * The first-run chat's welcome, played once: the agent's character appears in the middle of the chat, jumps, and is
  * carried into the face beside the welcome's first message; each message fades in as the character lands beside it,
  * and once the last has been read the character goes back to the face beside the first, where the chat's own picture
- * takes over from it. The opening's suggestions wait until it is done (``holdOpening``).
+ * takes over from it. The opening's suggestions wait until the character has come to rest (``isWelcomeComingIn``).
  *
  * It plays in the first-run chat only, before anybody has spoken there, and once: it is marked as played when it
  * starts, and a page that finds the mark draws the welcome as it ends. Reduced motion, or a message sent while it
@@ -11,7 +11,6 @@
  */
 
 import m from "mithril";
-import { holdOpening } from "./FirstRunOpening";
 
 /** Where the character is sent: the middle of what the chat shows, or the face beside the welcome's `index`th
  *  message. */
@@ -41,6 +40,8 @@ export interface WelcomeStage {
   readonly isNameShown: boolean;
   /** Whether the chat's own picture has taken over from the character, which fades out as the picture fades in. */
   readonly isHandedOver: boolean;
+  /** Whether the character has come to rest for good, which lets the opening rise. */
+  readonly isOpeningReleased: boolean;
 }
 
 /** One thing that happens in the welcome. `release` lets the opening rise; `end` hands the chat back. */
@@ -125,10 +126,11 @@ export function openingStage(eventIds: readonly string[]): WelcomeStage {
     landingCount: 0,
     isNameShown: false,
     isHandedOver: false,
+    isOpeningReleased: false,
   };
 }
 
-/** The stage after `cue`; `release` and `end` leave it as it is. */
+/** The stage after `cue`; `end` leaves it as it is. */
 export function stageAfter(stage: WelcomeStage, cue: WelcomeCue): WelcomeStage {
   switch (cue.kind) {
     case "move":
@@ -142,6 +144,7 @@ export function stageAfter(stage: WelcomeStage, cue: WelcomeCue): WelcomeStage {
     case "hand-over":
       return { ...stage, isHandedOver: true };
     case "release":
+      return { ...stage, isOpeningReleased: true };
     case "end":
       return stage;
   }
@@ -152,7 +155,6 @@ type WelcomePhase = "held" | "playing" | "over";
 interface WelcomeRun {
   phase: WelcomePhase;
   stage: WelcomeStage | null;
-  release: () => void;
   timers: ReturnType<typeof setTimeout>[];
 }
 
@@ -171,17 +173,23 @@ function markWelcomePlayed(chatId: string): void {
   localStorage.setItem(playedKey(chatId), "1");
 }
 
-/** Where the chat's welcome stands on this page: not begun, waiting to play with the opening held, playing, or done
- *  with (played, skipped, or ended early). */
+/** Where the chat's welcome stands on this page: not begun, held until it can play, playing, or done with (played,
+ *  skipped, or ended early). */
 export function welcomePhase(chatId: string): WelcomePhase | "none" {
   return runs.get(chatId)?.phase ?? "none";
 }
 
-/** Hold the chat's opening back for a welcome about to play. Taken before the opening is first drawn, so its
- *  suggestions never show ahead of the welcome; a welcome already held, playing or done is left as it is. */
+/** Whether the chat's welcome is still to come in or on its way: from its being held until the character has come to
+ *  rest. The opening waits behind it (``views/opening-placement.ts``). */
+export function isWelcomeComingIn(chatId: string): boolean {
+  const run = runs.get(chatId);
+  return run !== undefined && run.phase !== "over" && run.stage?.isOpeningReleased !== true;
+}
+
+/** Hold the chat's welcome until it can play; one already held, playing or done is left as it is. */
 export function holdWelcome(chatId: string): void {
   if (runs.has(chatId)) return;
-  runs.set(chatId, { phase: "held", stage: null, release: holdOpening(chatId), timers: [] });
+  runs.set(chatId, { phase: "held", stage: null, timers: [] });
 }
 
 /** Play the held welcome of `eventIds`, marking it played as it starts. */
@@ -193,8 +201,7 @@ export function playWelcome(chatId: string, eventIds: readonly string[]): void {
   run.stage = openingStage(eventIds);
   run.timers = welcomeTimeline(eventIds.length).map(({ atMs, cue }) =>
     setTimeout(() => {
-      if (cue.kind === "release") run.release();
-      else if (cue.kind === "end") endWelcome(chatId);
+      if (cue.kind === "end") endWelcome(chatId);
       else if (run.stage !== null) {
         run.stage = stageAfter(run.stage, cue);
         m.redraw();
@@ -209,7 +216,7 @@ export function endWelcome(chatId: string): void {
   markWelcomePlayed(chatId);
   const run = runs.get(chatId);
   if (run === undefined) {
-    runs.set(chatId, { phase: "over", stage: null, release: () => {}, timers: [] });
+    runs.set(chatId, { phase: "over", stage: null, timers: [] });
     return;
   }
   if (run.phase === "over") return;
@@ -217,7 +224,6 @@ export function endWelcome(chatId: string): void {
   run.timers = [];
   run.phase = "over";
   run.stage = null;
-  run.release();
   m.redraw();
 }
 

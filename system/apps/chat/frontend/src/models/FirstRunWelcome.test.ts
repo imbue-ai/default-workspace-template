@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isOpeningHeld, resetFirstRunOpeningForTests } from "./FirstRunOpening";
 import {
   endWelcome,
   hasWelcomePlayed,
   holdWelcome,
+  isWelcomeComingIn,
   openingStage,
   playWelcome,
   resetFirstRunWelcomeForTests,
@@ -29,7 +29,6 @@ function describeCue(cue: WelcomeCue): string {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(m, "redraw").mockImplementation(() => undefined);
-  resetFirstRunOpeningForTests();
   resetFirstRunWelcomeForTests();
   localStorage.clear();
 });
@@ -88,22 +87,24 @@ describe("the welcome's stage", () => {
     stage = stageAfter(stageAfter(stage, { kind: "show" }), { kind: "show" });
     expect(stage.shownCount).toBe(1);
     expect(stageAfter(stage, { kind: "hand-over" }).isHandedOver).toBe(true);
-    expect(stageAfter(stage, { kind: "release" })).toBe(stage);
+    expect(stage.isOpeningReleased).toBe(false);
+    expect(stageAfter(stage, { kind: "release" }).isOpeningReleased).toBe(true);
+    expect(stageAfter(stage, { kind: "end" })).toBe(stage);
   });
 });
 
 describe("playing the welcome", () => {
-  it("holds the opening from the moment it is held until the character has come to rest", () => {
+  it("keeps the opening waiting from the moment it is held until the character has come to rest", () => {
     holdWelcome(CHAT);
-    expect(isOpeningHeld(CHAT)).toBe(true);
+    expect(isWelcomeComingIn(CHAT)).toBe(true);
     expect(welcomePhase(CHAT)).toBe("held");
     expect(welcomeStage(CHAT)).toBeNull();
 
     playWelcome(CHAT, WELCOME);
     vi.advanceTimersByTime(7899);
-    expect(isOpeningHeld(CHAT)).toBe(true);
+    expect(isWelcomeComingIn(CHAT)).toBe(true);
     vi.advanceTimersByTime(1);
-    expect(isOpeningHeld(CHAT)).toBe(false);
+    expect(isWelcomeComingIn(CHAT)).toBe(false);
     expect(welcomeStage(CHAT)?.isHandedOver).toBe(true);
 
     vi.advanceTimersByTime(110);
@@ -144,7 +145,7 @@ describe("playing the welcome", () => {
     expect(hasWelcomePlayed(CHAT)).toBe(true);
   });
 
-  it("plays only a welcome that holds the opening, and only once", () => {
+  it("plays only a welcome that was held, and only once", () => {
     playWelcome(CHAT, WELCOME);
     expect(welcomeStage(CHAT)).toBeNull();
     expect(hasWelcomePlayed(CHAT)).toBe(false);
@@ -168,7 +169,7 @@ describe("ending the welcome early", () => {
     endWelcome(CHAT);
     expect(welcomeStage(CHAT)).toBeNull();
     expect(welcomePhase(CHAT)).toBe("over");
-    expect(isOpeningHeld(CHAT)).toBe(false);
+    expect(isWelcomeComingIn(CHAT)).toBe(false);
     vi.advanceTimersByTime(10000);
     expect(welcomeStage(CHAT)).toBeNull();
     expect(welcomePhase(CHAT)).toBe("over");
@@ -177,18 +178,18 @@ describe("ending the welcome early", () => {
   it("ends a held welcome that never played, and marks it played", () => {
     holdWelcome(CHAT);
     endWelcome(CHAT);
-    expect(isOpeningHeld(CHAT)).toBe(false);
+    expect(isWelcomeComingIn(CHAT)).toBe(false);
     expect(hasWelcomePlayed(CHAT)).toBe(true);
   });
 
-  it("ends one that was never held, without holding the opening", () => {
+  it("ends one that was never held, and does not hold it afterwards", () => {
     endWelcome(CHAT);
     expect(welcomePhase(CHAT)).toBe("over");
-    expect(isOpeningHeld(CHAT)).toBe(false);
+    expect(isWelcomeComingIn(CHAT)).toBe(false);
     expect(hasWelcomePlayed(CHAT)).toBe(true);
 
     holdWelcome(CHAT);
-    expect(isOpeningHeld(CHAT)).toBe(false);
+    expect(isWelcomeComingIn(CHAT)).toBe(false);
   });
 
   it("leaves another chat's welcome alone", () => {
@@ -196,6 +197,6 @@ describe("ending the welcome early", () => {
     playWelcome(CHAT, WELCOME);
     endWelcome("another-chat");
     expect(welcomePhase(CHAT)).toBe("playing");
-    expect(isOpeningHeld(CHAT)).toBe(true);
+    expect(isWelcomeComingIn(CHAT)).toBe(true);
   });
 });
