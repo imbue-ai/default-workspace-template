@@ -333,7 +333,7 @@ export function ThemeGallery(): m.Component<{ state: GalleryState }> {
     view(vnode) {
       const { state } = vnode.attrs;
       const { theme } = state;
-      return m("main", { "data-gallery-ready": theme.id, class: "h-dvh overflow-y-auto bg-page p-8 text-primary" }, [
+      return m("main", { "data-gallery-ready": theme.id, class: "h-svh overflow-y-auto bg-page p-8 text-primary" }, [
         m("header", { class: "mb-8" }, [
           m("h1", { class: "type-heading-lg" }, theme.name),
           m("p", { class: "type-body text-secondary" }, theme.description),
