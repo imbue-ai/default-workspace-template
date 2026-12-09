@@ -706,6 +706,8 @@ def test_data_rsync_exclude_args_anchor_every_per_workspace_secret_at_the_data_r
         + 2
         + len(update_records)
         + 4
+        + len(migrate_workspace.DESKTOP_STATE_FILENAMES)
+        + len(migrate_workspace.DESKTOP_STATE_DIRNAMES)
     )
     # The update settings and the version the owner skipped are the workspace's own, and come over.
     assert not any("settings.json" in flag for flag in current)
@@ -730,6 +732,8 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".tasks/holiday-flights/notes.md",
         ".apps/work-list/links.json",
         ".secrets/anthropic.env",
+        ".state/system_interface/avatar_selection.json",
+        ".state/system_interface/tour.json",
     ]
     left_behind = [
         ".tickets/wor-step-kr6n.md",
@@ -738,6 +742,11 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".tasks/migrate-workspace/recreated-agents.jsonl",
         ".tasks/run-in-background/backup-this/output.log",
         ".secrets/restic.env",
+        ".state/system_interface/desktops.json",
+        ".state/system_interface/clients.json",
+        ".state/system_interface/users.json",
+        ".state/system_interface/placements/work-prs/c-studio.json",
+        ".state/system_interface/window_paths/c-studio.json",
     ]
     for relative in [*kept, *left_behind]:
         (source / relative).parent.mkdir(parents=True, exist_ok=True)

@@ -69,6 +69,15 @@ Local (no SSH):
     a tab and a message revives it. Idempotent: already-recreated agents are
     skipped.
 
+``restore-desktops``
+    Read the source's desktops off it (the shell's own state files, staged under
+    the checkpoint dir) and import them into this workspace's shell: every
+    desktop with its shortcuts and windows, each visitor's own desktop, and each
+    person's arrangement, which every browser of theirs takes up on its first
+    arrival here. A chat's window follows the chat recreated from it (the
+    recreate-agents ledger); a window or shortcut of something not here is left
+    behind and named.
+
 Deliberately NOT scripted: deciding an ambiguous path mapping, judging whether a
 rewritten skill still means what it meant, semantic porting of template-file
 edits, and the verification checklist. Those need open-ended reading, and a
@@ -569,10 +578,44 @@ _RUN_STATE_EXCLUDED_BY_LAYOUT = {
 }
 
 
+# Where the source's shell keeps its state, relative to its data root, and which of it is the desktops: the desktops
+# themselves, who each visitor's is, every client and its layouts and window paths, and the arrangements an import
+# of its own carried. A copied file would be read by the live shell here behind its back, naming clients and chats
+# that do not exist here, so the copy leaves them behind and ``restore-desktops`` imports them through the shell.
+# The rest of the shell's state (the avatar chosen, the tour, the gauge's settings) comes over.
+SHELL_STATE_DIR = ".state/system_interface"
+DESKTOP_STATE_FILENAMES = (
+    "desktops.json",
+    "desktop_themes.json",
+    "default_shortcuts_offered.json",
+    "users.json",
+    "clients.json",
+    "visitor_desktops_adopted",
+    "carried_arrangements.json",
+)
+DESKTOP_STATE_DIRNAMES = ("placements", "window_paths")
+# The files under those directories: a layout per desktop per client, and a window paths file per client.
+_DESKTOP_STATE_GLOBS = ("placements/*/*.json", "window_paths/*.json")
+
+
+def desktop_state_listing_command(state_dir: str) -> str:
+    """Shell that prints, one per line and relative to ``state_dir``, every desktop-state file the source has.
+
+    A builder rather than an inline argument so it can be run against a real shell without an SSH target; a source
+    with no state directory prints nothing.
+    """
+    names = " ".join(_shell_quote(name) for name in DESKTOP_STATE_FILENAMES)
+    globs = " ".join(_DESKTOP_STATE_GLOBS)
+    return (
+        f"cd {_shell_quote(state_dir)} 2>/dev/null || exit 0; "
+        f'for path in {names} {globs}; do [ -f "$path" ] && printf \'%s\\n\' "$path"; done; exit 0'
+    )
+
+
 def data_rsync_exclude_args(layout: str) -> list[str]:
     """The ``--exclude`` flags an rsync of the source's data root takes: one per excluded secret, one
     per piece of the source's own machine state (its backup setup's, its initial data's, and its
-    update runs'), and one per piece of its agents' run state.
+    update runs'), one per piece of its agents' run state, and one per piece of its desktops.
 
     Anchored at the data root (the leading ``/``), so a user file that happens
     to share a name elsewhere in the tree still comes over.
@@ -590,6 +633,20 @@ def data_rsync_exclude_args(layout: str) -> list[str]:
         *(
             f"--exclude=/{path}"
             for path in _RUN_STATE_EXCLUDED_BY_LAYOUT.get(layout, ())
+        ),
+        *(
+            [
+                *(
+                    f"--exclude=/{SHELL_STATE_DIR}/{name}"
+                    for name in DESKTOP_STATE_FILENAMES
+                ),
+                *(
+                    f"--exclude=/{SHELL_STATE_DIR}/{dirname}/"
+                    for dirname in DESKTOP_STATE_DIRNAMES
+                ),
+            ]
+            if layout == LAYOUT_CURRENT
+            else []
         ),
     ]
 
@@ -2134,6 +2191,149 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
     return 0 if all(result["status"] != "failed" for result in results) else 1
 
 
+def _stage_source_desktop_state(
+    target: SshTarget, source_state_dir: str, staging_dir: Path
+) -> list[str]:
+    """Copy the source's desktop-state files under ``staging_dir`` at their places relative to its shell's state
+    directory, and answer them; the files a pass reads, and the raw record of what it read them from."""
+    relative_paths = [
+        line.strip()
+        for line in run_remote(
+            target, desktop_state_listing_command(source_state_dir)
+        ).splitlines()
+        if line.strip()
+    ]
+    contents = _read_remote_files(
+        target, [f"{source_state_dir}/{relative}" for relative in relative_paths]
+    )
+    for relative in relative_paths:
+        text = contents.get(f"{source_state_dir}/{relative}")
+        if text is None:
+            continue
+        destination = staging_dir / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(text, encoding="utf-8")
+    return relative_paths
+
+
+def _created_agent_id_by_source_id(ledger_path: Path) -> dict[str, str]:
+    """The recreated agents' ids by their source's, from the recreate-agents ledger; empty with no ledger."""
+    if not ledger_path.is_file():
+        return {}
+    created: dict[str, str] = {}
+    for line in ledger_path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            record = json.loads(line)
+            if record.get("created_agent_id"):
+                created[record["source_agent_id"]] = record["created_agent_id"]
+    return created
+
+
+def _cmd_restore_desktops(args: argparse.Namespace) -> int:
+    from workspace_layout.client import ShellLayoutClient
+    from workspace_layout.errors import ShellRefusedOpError, ShellUnreachableError
+    from workspace_layout.shell_url import shell_base_url
+
+    from migrate_workspace_skill.desktop_restore import (
+        plan_desktop_import,
+        read_source_desktop_state,
+    )
+
+    if args.layout != LAYOUT_CURRENT:
+        print(
+            json.dumps(
+                {
+                    "status": "not_carried",
+                    "reason": "a pre-declutter workspace kept its windows in a layout this one cannot read",
+                }
+            )
+        )
+        return 0
+    if _cached(args, "desktops-restored.json"):
+        return 0
+
+    staging_dir = _checkpoint_path(args, "source-desktops")
+    if getattr(args, "refresh", False) or not staging_dir.is_dir():
+        staged = _stage_source_desktop_state(
+            _ssh_target(args), f"{args.repo_root}/data/{SHELL_STATE_DIR}", staging_dir
+        )
+    else:
+        staged = sorted(
+            str(path.relative_to(staging_dir))
+            for path in staging_dir.rglob("*")
+            if path.is_file()
+        )
+    source = read_source_desktop_state(staging_dir)
+    if not source.desktops:
+        print(
+            json.dumps(
+                {
+                    "status": "not_carried",
+                    "reason": "the old workspace kept no desktops",
+                    "staged": staged,
+                }
+            )
+        )
+        return 0
+
+    shell = ShellLayoutClient(
+        shell_url=shell_base_url(), requester=None, timeout_seconds=30.0
+    )
+    try:
+        inventory = shell.inventory()
+        plan = plan_desktop_import(
+            source,
+            {
+                str(app.name): frozenset(
+                    str(launch_path.id) for launch_path in app.launch_paths
+                )
+                for app in inventory.apps
+            },
+            _created_agent_id_by_source_id(
+                _checkpoint_path(args, "recreated-agents.jsonl")
+            ),
+        )
+        left_behind = [entry._asdict() for entry in plan.left_behind]
+        if args.dry_run:
+            print(
+                json.dumps(
+                    {
+                        "status": "planned",
+                        "body": plan.body.model_dump(mode="json"),
+                        "left_behind": left_behind,
+                    },
+                    indent=2,
+                )
+            )
+            return 0
+        answer = shell.import_desktops(plan.body)
+    except (ShellUnreachableError, ShellRefusedOpError) as e:
+        print(json.dumps({"status": "failed", "detail": str(e)}))
+        return 1
+    name_by_desktop_id = {desktop.id: desktop.name for desktop in plan.body.desktops}
+    return _emit(
+        args,
+        "desktops-restored.json",
+        {
+            "status": "restored",
+            "desktops": [
+                name_by_desktop_id[desktop_id] for desktop_id in answer.desktop_ids
+            ],
+            "visitors": [
+                visitor.email or str(visitor.user_id) for visitor in plan.body.visitors
+            ],
+            "arrangements_for": [
+                str(arrangement.participant) for arrangement in plan.body.arrangements
+            ],
+            "rearranged_clients": [
+                str(client_id) for client_id in answer.rearranged_client_ids
+            ],
+            "carried_until": answer.carried_until.isoformat(),
+            "left_behind": left_behind,
+        },
+    )
+
+
 def _local_agent_names(mngr_binary: str) -> list[str]:
     """The agent names already in use on this host."""
     result = subprocess.run(
@@ -2365,6 +2565,30 @@ def build_parser() -> argparse.ArgumentParser:
         "--mngr-binary", default="mngr", help="The mngr binary to call."
     )
     recreate_parser.set_defaults(func=_cmd_recreate_agents)
+
+    desktops_parser = sub.add_parser(
+        "restore-desktops",
+        help="Bring the source's desktops, their visitors, and each person's arrangement of them into this workspace's shell.",
+        parents=[common],
+    )
+    _add_ssh_options(desktops_parser, required=True)
+    desktops_parser.add_argument(
+        "--repo-root",
+        required=True,
+        help="The source's repo checkout (from detect-layout).",
+    )
+    desktops_parser.add_argument(
+        "--layout",
+        required=True,
+        choices=[LAYOUT_PRE_DECLUTTER, LAYOUT_CURRENT],
+        help="The source's layout (from detect-layout); a pre-declutter source's windows are not carried.",
+    )
+    desktops_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print the import and what it leaves behind; change nothing.",
+    )
+    desktops_parser.set_defaults(func=_cmd_restore_desktops)
 
     convert_parser = sub.add_parser(
         "convert-packages",

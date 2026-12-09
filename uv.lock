@@ -2529,14 +2529,18 @@ source = { editable = ".agents/skills/migrate-workspace/python" }
 dependencies = [
     { name = "agents-shared" },
     { name = "chat" },
+    { name = "system-interface" },
     { name = "update-self-skill" },
+    { name = "workspace-layout" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "agents-shared", editable = ".agents/shared/scripts" },
     { name = "chat", editable = "system/apps/chat" },
+    { name = "system-interface", editable = "system/apps/system_interface" },
     { name = "update-self-skill", editable = ".agents/skills/update-self/python" },
+    { name = "workspace-layout", editable = "system/libs/workspace_layout" },
 ]
 
 [[package]]

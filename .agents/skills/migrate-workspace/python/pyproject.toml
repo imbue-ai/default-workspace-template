@@ -8,8 +8,11 @@ dependencies = [
     # register_accounts.py indexes the brought-over account folders through the chat app's account store, and
     # list-agents and recreate-agents follow its room and chat-record layout (chat_app_contract.py).
     "chat",
+    # restore-desktops reads the source's desktops through the shell's own stores and imports them through its route.
+    "system-interface",
     # convert-packages runs update-self's user-package migration.
     "update-self-skill",
+    "workspace-layout",
 ]
 
 [build-system]
