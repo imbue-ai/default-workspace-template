@@ -1028,12 +1028,15 @@ no way to switch the placement off. Every answered reply the page knows a set fo
 line: the page keeps each set it is sent by the reply it follows (`sets`, and the stored set it
 drew above the composer, so the line is there the moment the message is sent), and draws one
 under its reply unless that reply is the one the chat now waits on, whose set belongs above the
-composer. Whether a line's pills are shown is the page's own memory, gone with a reload. Since
-the chat app remembers the sets in memory alone, a restart of the app leaves a newly loaded
-page with the line of the last reply only. The line is a part of its own in the reply's stretch
-of the transcript, after the message (`views/conversation-rows.ts`), not inside the message,
-which is drawn once and kept. A room shows neither the line above the composer nor any in its
-transcript, and nor does a chat while next-step suggestions are switched off.
+composer. The first-run chat draws none while nobody has spoken in it (`isOpeningDocked`): no
+reply there has been answered, and a page the chat list has not reached cannot yet tell that
+the chat waits on its last one. Whether a line's pills are shown is the page's own memory, gone
+with a reload. Since the chat app remembers the sets in memory alone, a restart of the app
+leaves a newly loaded page with the line of the last reply only. The line is a part of its own
+in the reply's stretch of the transcript, after the message (`views/conversation-rows.ts`), not
+inside the message, which is drawn once and kept. A room shows neither the line above the
+composer nor any in its transcript, and nor does a chat while next-step suggestions are switched
+off.
 
 A first-run chat's first conversation is a small tree (`first_run_tree.py`), and the
 suggestions under its scripted replies are the chat app's own. The chat's folder holds the step

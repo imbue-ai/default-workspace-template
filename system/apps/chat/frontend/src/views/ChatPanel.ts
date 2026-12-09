@@ -95,6 +95,7 @@ import { AgentWorkingReport } from "./AgentWorkingReport";
 import { answeredReplySuggestions } from "./AnsweredReplySuggestions";
 import { ChatSuggestions } from "./ChatSuggestions";
 import { followFirstRunWelcome, welcomeStaging } from "./first-run-welcome";
+import { isOpeningDocked } from "./opening-placement";
 import { SuggestionLayer } from "./SuggestionLayer";
 import { InterruptedNotice } from "./InterruptedNotice";
 import { renderHandoffTailNode } from "./handoff-node";
@@ -898,7 +899,9 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 ...renderAgentLiveTail(chatId, false, isReplyDraftInStep),
                 ...stretchStatusNodes(chatId, getEventsForChat(chatId), isRunningCallInline(chatId, cachedRows)),
               ],
-        (eventIds) => answeredReplySuggestions(chatId, eventIds),
+        // While the opening is docked nobody has answered a reply, which a page the chat list has not reached
+        // cannot tell from the chat's turn.
+        (eventIds) => (isOpeningDocked(chatId) ? null : answeredReplySuggestions(chatId, eventIds)),
         (anchorEventId) => welcomeStaging(chatId, anchorEventId, isChatOnScreen()),
       );
       cachedRows = view.rows;

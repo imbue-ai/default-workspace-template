@@ -1297,8 +1297,8 @@ def test_the_first_run_welcome_is_carried_in_by_the_character_ahead_of_the_sugge
 
 
 # Installed before the chat page's scripts run: once the welcome's character first shows, records whether a message
-# of the welcome, the agent's name or its face was shown at any moment before that, into
-# ``window.__welcomeShownBeforeItsCharacter``.
+# of the welcome, the agent's name, its face or a line of suggestions under a message was shown at any moment before
+# that, into ``window.__welcomeShownBeforeItsCharacter``.
 _RECORD_WHETHER_THE_WELCOME_SHOWS_BEFORE_ITS_CHARACTER_SCRIPT = """
 (() => {
   const isShown = (element) => {
@@ -1313,7 +1313,9 @@ _RECORD_WHETHER_THE_WELCOME_SHOWS_BEFORE_ITS_CHARACTER_SCRIPT = """
       observer.disconnect();
       return;
     }
-    const parts = document.querySelectorAll('.message-assistant, [data-machine-header], .machine-face');
+    const parts = document.querySelectorAll(
+      '.message-assistant, [data-machine-header], .machine-face, .answered-reply-suggestions',
+    );
     if ([...parts].some(isShown)) wasShown = true;
   });
   observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
@@ -1325,7 +1327,8 @@ _RECORD_WHETHER_THE_WELCOME_SHOWS_BEFORE_ITS_CHARACTER_SCRIPT = """
 def test_the_first_run_welcome_is_held_on_a_page_the_chat_list_has_not_reached(tmp_path: Path, page: Page) -> None:
     """The chat list reaches a page over its socket, and can come after the transcript the page fetches. Here it
     never comes: the page's socket opens on nothing. The first-run chat's page still plays its welcome, knowing from
-    its own document which chat it shows, and draws nothing of the welcome before the character appears."""
+    its own document which chat it shows, and draws nothing of the welcome before the character appears. It draws no
+    line of suggestions under the welcome either, though it cannot tell that the chat's turn is done."""
     page.add_init_script(_RECORD_WHETHER_THE_WELCOME_SHOWS_BEFORE_ITS_CHARACTER_SCRIPT)
     page.route_web_socket("**/api/ws", lambda _socket: None)
     with running_workspace(tmp_path) as server:
@@ -1338,6 +1341,7 @@ def test_the_first_run_welcome_is_held_on_a_page_the_chat_list_has_not_reached(t
         expect(page.locator(".message-assistant")).to_have_count(len(_WELCOME_MESSAGE_STARTS), timeout=45000)
         expect(page.locator("[data-welcome-character]")).to_have_css("visibility", "visible", timeout=15000)
         assert page.evaluate("() => window.__welcomeShownBeforeItsCharacter") is False
+        expect(page.locator(".answered-reply-suggestions")).to_have_count(0)
 
 
 @pytest.mark.timeout(120, func_only=False)
