@@ -912,23 +912,23 @@ in place of the line, which they do without (no "Hide", no disable link): one pi
 as wide as the widest, each label starting where the composer's text does (30px in from the
 composer's box). They are white (`--c-surface`) with a dashed edge in `--c-text-faint`, the row
 text size, and the same light shadow, none of them recommended. The first time the page draws
-them the pills rise from the bottom one at a time, each over 220 ms and 110 ms apart, the first
-450 ms after they are drawn; under reduced motion they are drawn in place. The composer has the
-keyboard, as in any chat a page opens on: while the pills are offered its placeholder is "Or
-something else...", and its keys walk them while it keeps focus:
-ArrowUp from an empty draft reaches the pill nearest the composer and climbs, ArrowDown comes
-back and, past the nearest, returns to the text, Enter sends the one reached as a click would,
-and Escape or any other key lets it go, the key then going on to the draft, as does the composer
-losing focus or its draft changing without a key (a paste from the menu). The reached pill wears
-the composer's focus ring, and a polite live region reads its label, its place and that Enter
-sends it out to a screen reader, since the keyboard never leaves the composer. The opening waits while the first run's
-provider page is up (`isFirstRunProviderPageUp`, `models/Providers.ts`): while the step is owed
-and, under a chrome that washes the page's exit, for the cover time the shell keeps the page up
-after it (`FIRST_RUN_EXIT_COVER_MS`; the provider page's frame hears of the wash and leaves it
-in session storage for the chat pages under it). It waits too before the page's accounts have
-said whether the step is owed, so the pills rise once the welcome's question is on screen:
-the footer keeps its empty line and the keys and the placeholder are the composer's usual ones
-until then.
+them the pills rise from the bottom one at a time (`opening-pill-rise` in `style.css`, which
+holds the timings), each out of the pointer's and Tab's reach until it starts to show; under
+reduced motion they are drawn in place. The composer has the keyboard, as in any chat a page
+opens on: while the pills are offered its placeholder is "Or something else...", and its keys
+walk them while it keeps focus (the rules are `openingKeyStep`'s, `models/OpeningKeys.ts`): the
+arrows reach a pill from an empty draft, Enter sends the one reached as a click would, and
+Escape, any other key, the composer losing focus or its draft changing without a key (a paste
+from the menu) lets it go. The reached pill wears the composer's focus ring, and a polite live
+region reads its label, its place and that Enter sends it out to a screen reader, since the
+keyboard never leaves the composer, which a screen reader hears named "Message" whatever its
+placeholder says. The opening waits while the first run's provider page is up
+(`isFirstRunProviderPageUp`, `models/Providers.ts`): while the step is owed and, under a chrome
+that washes the page's exit, for the cover time the shell keeps the page up after it
+(`FIRST_RUN_EXIT_COVER_MS`; the provider page's frame hears of the wash and leaves it in session
+storage for the chat pages under it). It waits too until the page's accounts have said whether
+the step is owed, so the pills rise once the welcome's question is on screen: until then the
+footer keeps its empty line, and the keys and the placeholder are the composer's usual ones.
 Every later set of the first-run chat, and every set of any other chat, floats as above. Other
 chats keep the floating placement because the design docks only the first conversation's
 opening.

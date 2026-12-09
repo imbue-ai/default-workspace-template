@@ -36,8 +36,18 @@ export function releaseOpeningKeys(chatId: string): void {
   reachedIndexes.delete(chatId);
 }
 
-/** What ``press`` does to an opening of ``count`` suggestions with ``reached`` reached. Plain Enter picks the reached
- *  one whatever the send chord is set to, as it presses a focused button. */
+/**
+ * What ``press`` does to an opening of ``count`` suggestions with ``reached`` reached:
+ *
+ * - ArrowUp from an empty draft reaches the suggestion nearest the composer, then climbs and stops at the top.
+ * - ArrowDown comes back down and, past the nearest, returns to the text.
+ * - Enter picks the reached one: plain Enter whatever the send chord is set to, as it presses a focused button.
+ * - Escape lets the reached one go.
+ * - Any other key lets it go and goes on to the draft, as does a key pressed with a modifier. A modifier pressed
+ *   alone changes nothing.
+ *
+ * With none reached, every key but ArrowUp from an empty draft is the composer's.
+ */
 export function openingKeyStep(press: OpeningKeyPress, reached: number | null, count: number): OpeningKeyStep {
   const unchanged: OpeningKeyStep = { reached, picked: null, isConsumed: false };
   const released: OpeningKeyStep = { reached: null, picked: null, isConsumed: false };
