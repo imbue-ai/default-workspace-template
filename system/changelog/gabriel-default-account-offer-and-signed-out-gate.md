@@ -1,0 +1,1 @@
+`system/scripts/message_chat.py --create` marks its creates as unattended (`is_unattended`), so the chat app refuses one while the workspace's default account is failing its sign-in, and the Imbue Studio app's update reports that it needs a sign-in rather than starting a chat on a dead login. A chat app from before the field still gets the bare `mngr create` backoff.

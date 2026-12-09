@@ -23,10 +23,12 @@ from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import delete_account
 from imbue.chat.accounts import discard_account_dir
 from imbue.chat.accounts import index_path
+from imbue.chat.accounts import is_sign_in_failing
 from imbue.chat.accounts import mint_account_dir
 from imbue.chat.accounts import read_index
 from imbue.chat.accounts import read_signed_in_at
 from imbue.chat.accounts import reconcile
+from imbue.chat.accounts import record_sign_in_failure
 from imbue.chat.accounts import regenerate_create_defaults
 from imbue.chat.accounts import rename_account
 from imbue.chat.accounts import resolve_account
@@ -175,6 +177,30 @@ def test_every_commit_stamps_when_the_account_signed_in(tmp_path: Path) -> None:
     stamp = read_signed_in_at(account_id, tmp_path)
     assert stamp is not None
     assert datetime.fromisoformat(stamp) > datetime(2000, 1, 1, tzinfo=timezone.utc)
+
+
+def test_signing_an_account_in_again_clears_the_sign_in_failure_recorded_against_it(tmp_path: Path) -> None:
+    """A recorded failure lasts until the account signs in again, which is a commit of the same folder; another
+    account's failure is its own."""
+    failing = _add(tmp_path, "anthropic", "Anthropic")
+    other = _add(tmp_path, "anthropic", "Anthropic")
+    record_sign_in_failure(failing.id, tmp_path)
+    record_sign_in_failure(other.id, tmp_path)
+
+    commit_account(failing.id, "anthropic", "Anthropic", tmp_path)
+
+    assert is_sign_in_failing(failing.id, tmp_path) is False
+    assert is_sign_in_failing(other.id, tmp_path) is True
+
+
+def test_a_sign_in_failure_on_a_signed_out_account_records_nothing(tmp_path: Path) -> None:
+    """A refused reply can arrive after its account was removed; it must not bring the folder back."""
+    removed = _add(tmp_path, "anthropic", "Anthropic")
+    delete_account(removed.id, tmp_path)
+
+    record_sign_in_failure(removed.id, tmp_path)
+
+    assert not account_dir(removed.id, tmp_path).exists()
 
 
 def test_a_commit_refused_for_the_wrong_lane_leaves_the_sign_in_stamp_alone(tmp_path: Path) -> None:

@@ -137,6 +137,7 @@ function account(id: string, laneId: string, label: string): ProviderAccount {
     label,
     reauth_method: "subscription",
     signed_in_at: null,
+    is_sign_in_failing: false,
   };
 }
 
@@ -204,6 +205,7 @@ describe("the provider chooser", () => {
         label: "Anthropic (Claude Code)",
         reauth_method: "subscription",
         signed_in_at: null,
+        is_sign_in_failing: false,
       },
       {
         id: "a2",
@@ -218,6 +220,7 @@ describe("the provider chooser", () => {
         label: "Anthropic 2 (Claude Code)",
         reauth_method: "subscription",
         signed_in_at: null,
+        is_sign_in_failing: false,
       },
     ];
     const text = render();
@@ -249,6 +252,7 @@ describe("the provider chooser", () => {
         label: "Anthropic (Claude Code)",
         reauth_method: "subscription",
         signed_in_at: null,
+        is_sign_in_failing: false,
       },
     ];
     const root = document.createElement("div");

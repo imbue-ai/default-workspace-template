@@ -112,6 +112,11 @@ class AccountRow(FrozenModel):
     signed_in_at: str | None = Field(
         description="When the account last finished a sign-in (ISO 8601), or null for one signed in before this was kept"
     )
+    is_sign_in_failing: bool = Field(
+        default=False,
+        description="Whether a chat on the account had a reply refused for want of a sign-in, with no reply or "
+        "sign-in since",
+    )
 
 
 class AccountsResponse(FrozenModel):
@@ -232,6 +237,7 @@ def list_accounts() -> Response:
             label=numbered.label,
             reauth_method=_reauth_method_id(numbered.account, numbered.harness),
             signed_in_at=accounts.read_signed_in_at(numbered.account.id),
+            is_sign_in_failing=accounts.is_sign_in_failing(numbered.account.id),
         )
         for numbered in accounts.number_accounts(index.accounts)
     )

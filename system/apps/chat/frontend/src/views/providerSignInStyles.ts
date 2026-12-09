@@ -129,6 +129,8 @@ export const FIELD_ROW = "flex items-center gap-2";
 /** One right-aligned action under the body. */
 export const FOOTER = "px-4 pb-3 pt-3";
 export const FOOTER_ROW = "flex justify-end";
+/** The "Set as default for new chats" checkbox under a sign-in or the account list. */
+export const DEFAULT_CHOICE = "flex items-center gap-2 type-helper text-secondary cursor-pointer";
 /** The browser wait's two ways forward, side by side. */
 export const RELAY_ACTIONS = "mt-4 flex flex-wrap gap-2";
 

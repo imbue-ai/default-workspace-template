@@ -1470,9 +1470,22 @@ one (the account of the latest sign-in, chat create, or switch). The user pins o
 provider menu, and a sign-in pins its own account when it lands while the first run's provider
 page is still owed and nothing is pinned (`commit_account`'s `is_default_when_none_pinned`), so
 the provider connected first on that page stays the default whatever is connected after it;
-removing the pinned account clears the pin. Pressing
+removing the pinned account clears the pin. While an account is pinned, the provider chooser also
+offers "Set as default for new chats" for the account it signs in or the signed-in account picked
+from it (not for signing an account in again, which keeps the account it is); the box starts ticked
+when the pinned account's sign-in is failing (below). Pressing
 another account in a chat's provider menu switches the chat to it (through the dialog, or at
 once for a chat with nothing to hand over -- see the switch above).
+
+A reply refused for want of a sign-in (`is_auth_error`) marks the account its chat runs on as
+failing (`.sign_in_failed_at` in the account's folder), until a reply on that account goes through
+or the account signs in again; the account list carries it as `is_sign_in_failing`. It is what a
+chat saw, not a probe: `claude auth status` answers logged in for an expired login. While the
+default account is marked, a create that names no account and says nobody is watching it
+(`is_unattended`, which `system/scripts/message_chat.py --create` sends for the Imbue Studio app's
+update and help chats) is refused with the no-provider kind ("Connect an AI provider to start
+chatting: ..."), which the update dispatchers read as needing a sign-in. Creates a person asks for
+(New chat, the launcher) are made as before, and fail at their first reply with the sign-in action.
 
 Removing (signing out of) an account deletes its credential files and its index
 row; its chats keep running, since their harness already holds the credential,

@@ -2455,6 +2455,7 @@ def _run_create_chat() -> CreatedChat | Response:
             kind=create_request.kind,
             message_id=first_message_id,
             on_message_delivered=on_message_delivered,
+            is_unattended=create_request.is_unattended,
         )
     )
     if isinstance(created, Response):

@@ -984,6 +984,11 @@ class CreateChatRequest(FrozenModel):
         description="Per-browser client id of the page a person asked for the chat from; empty for a create no "
         "person asked for (a script's), which is never counted as a person starting a chat",
     )
+    is_unattended: bool = Field(
+        default=False,
+        description="Whether nobody is watching this create (the Imbue Studio app's update and help chats): one that "
+        "names no account is then refused while the default account's sign-in is failing",
+    )
 
 
 class ChatCreationOutcome(FrozenModel):

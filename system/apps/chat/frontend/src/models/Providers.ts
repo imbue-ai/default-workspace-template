@@ -78,6 +78,8 @@ export interface ProviderAccount {
   reauth_method: string;
   /** When the account last finished a sign-in (ISO 8601), or null for one signed in before this was kept. */
   signed_in_at: string | null;
+  /** Whether a chat on the account had a reply refused for want of a sign-in, with no reply or sign-in since. */
+  is_sign_in_failing: boolean;
 }
 
 interface FlowStart {
@@ -298,6 +300,8 @@ export async function deleteAccount(accountId: string): Promise<void> {
  */
 let flow: (FlowStart & { status: FlowStatus }) | null = null;
 let pollTimer: number | null = null;
+// The account the live flow signs in again, or null when it signs in a new one.
+let flowReauthAccountId: string | null = null;
 
 export function getFlow(): (FlowStart & { status: FlowStatus }) | null {
   return flow;
@@ -328,6 +332,7 @@ export async function startFlow(laneId: string, methodId: string, accountId?: st
   });
   if (attempt !== startGeneration) return false;
   flow = { ...started, status: { state: "pending", detail: null, account_id: null } };
+  flowReauthAccountId = accountId ?? null;
   // Stopped HERE rather than before the await: two overlapping sign-ins both reached the await
   // with nothing yet to stop, and both then started a poller. The first interval was left with
   // no reference to it, GETting a flow id the server had already forgotten every two seconds
@@ -378,6 +383,7 @@ async function settle(status: FlowStatus, flowId: string): Promise<void> {
     // this, someone who picked an account earlier and then added a provider gets the old
     // one, silently.
     if (status.account_id !== null) selectedAccountId = status.account_id;
+    if (status.account_id !== null && flowReauthAccountId === null) await applyDefaultChoice(status.account_id);
     await loadAccounts();
     // After `loadAccounts`, so a callback that opens a chat sees the account it will bind to.
     if (status.account_id !== null && chooserOnSignedIn !== null) {
@@ -446,6 +452,7 @@ export function clearFlow(): void {
 function releaseFlow(): void {
   if (flow !== null) releaseRelay(flow);
   flow = null;
+  flowReauthAccountId = null;
 }
 
 function releaseRelay(ended: FlowStart): void {
@@ -502,6 +509,9 @@ let chooserOnSignedIn: ((accountId: string) => void) | null = null;
 let chooserOnDismissed: (() => void) | null = null;
 let chooserUnpickable: UnpickableAccount | null = null;
 let chooserOnRoomChosen: (() => void) | null = null;
+// Whether the account the chooser signs in or picks becomes the default for new chats. It starts ticked when the
+// pinned default's sign-in is failing: moving off a dead login is the moment a new default is wanted.
+let isDefaultChoiceTicked = false;
 
 export function isProviderChooserOpen(): boolean {
   return chooserOpen;
@@ -552,6 +562,7 @@ export function openProviderChooser(intent: ProviderChooserIntent = {}): void {
   chooserOnDismissed = intent.onDismissed ?? null;
   chooserUnpickable = intent.unpickable ?? null;
   chooserOnRoomChosen = intent.onRoomChosen ?? null;
+  isDefaultChoiceTicked = accounts.find((account) => account.id === defaultAccountId)?.is_sign_in_failing ?? false;
   m.redraw();
 }
 
@@ -585,8 +596,34 @@ export function pickAccount(accountId: string): void {
   // Both hooks stand down before the close, as after a sign-in: a pick is not a dismissal.
   chooserOnSignedIn = null;
   chooserOnDismissed = null;
+  void applyDefaultChoice(accountId);
   closeProviderChooser();
   run?.(accountId);
+}
+
+/** Whether the chooser offers "Set as default for new chats" for the account it signs in or picks: only while
+ *  another account is pinned, since with no pin a new chat already starts on the account last signed in to. */
+export function isDefaultChoiceOffered(): boolean {
+  return accounts.some((account) => account.id === defaultAccountId);
+}
+
+export function getDefaultChoice(): boolean {
+  return isDefaultChoiceTicked;
+}
+
+export function setDefaultChoice(isTicked: boolean): void {
+  isDefaultChoiceTicked = isTicked;
+}
+
+/** Pin ``accountId`` when the chooser's "Set as default for new chats" was ticked for it. A pin that fails is
+ *  logged and left: the sign-in or pick it rides on has happened either way, and the account menu can pin it. */
+async function applyDefaultChoice(accountId: string): Promise<void> {
+  if (!isDefaultChoiceTicked || !isDefaultChoiceOffered() || accountId === defaultAccountId) return;
+  try {
+    await setDefaultAccount(accountId, true);
+  } catch (error) {
+    console.warn(`Failed to pin account ${accountId} as the default`, error);
+  }
 }
 
 /** The account the chooser was opened on, or null when it was opened to add a provider.

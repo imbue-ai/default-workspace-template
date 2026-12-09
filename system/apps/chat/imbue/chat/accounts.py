@@ -63,6 +63,10 @@ _INDEX_FILENAME: Final = "index.json"
 # When the account last finished a sign-in, kept in the account's folder rather than the index so
 # the index's shape (and an older build's reading of it) is unchanged.
 SIGNED_IN_AT_FILENAME: Final = ".signed_in_at"
+# When a chat on the account last had a reply refused for want of a working sign-in, kept beside
+# `.signed_in_at` for the same reason. It is what a chat saw, not a probe: nothing asks a provider
+# whether a credential still works (`claude auth status` answers yes for an expired login).
+SIGN_IN_FAILED_AT_FILENAME: Final = ".sign_in_failed_at"
 _ACCOUNTS_RELATIVE_PATH: Final = (".minds", "accounts")
 
 _ACCOUNTS_ROOT_ENV_VAR: Final = "MINDS_ACCOUNTS_ROOT"
@@ -170,8 +174,30 @@ def read_signed_in_at(account_id: str, home: Path | None = None) -> str | None:
 
 
 def stamp_signed_in(account_id: str, home: Path | None = None) -> None:
-    """Record that the account finished a sign-in now."""
+    """Record that the account finished a sign-in now, which also clears a sign-in failure recorded against it."""
     atomic_write(account_dir(account_id, home) / SIGNED_IN_AT_FILENAME, datetime.now(timezone.utc).isoformat())
+    clear_sign_in_failure(account_id, home)
+
+
+def record_sign_in_failure(account_id: str, home: Path | None = None) -> None:
+    """Record that a chat on the account just had a reply refused for want of a working sign-in.
+
+    An account whose folder is gone (signed out meanwhile) records nothing.
+    """
+    folder = account_dir(account_id, home)
+    if not folder.is_dir():
+        return
+    atomic_write(folder / SIGN_IN_FAILED_AT_FILENAME, datetime.now(timezone.utc).isoformat())
+
+
+def clear_sign_in_failure(account_id: str, home: Path | None = None) -> None:
+    """Forget a recorded sign-in failure: the account signed in again, or a chat on it replied."""
+    (account_dir(account_id, home) / SIGN_IN_FAILED_AT_FILENAME).unlink(missing_ok=True)
+
+
+def is_sign_in_failing(account_id: str, home: Path | None = None) -> bool:
+    """Whether a chat on the account had a reply refused for want of a sign-in, with no reply or sign-in since."""
+    return (account_dir(account_id, home) / SIGN_IN_FAILED_AT_FILENAME).is_file()
 
 
 def index_path(home: Path | None = None) -> Path:

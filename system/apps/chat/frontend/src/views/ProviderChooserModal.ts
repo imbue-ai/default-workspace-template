@@ -58,15 +58,18 @@ import {
   clearFlow,
   deleteAccount,
   getAccounts,
+  getDefaultChoice,
   getFlow,
   getLanes,
   getUnpickableAccount,
+  isDefaultChoiceOffered,
   isPickingAccount,
   isRoomChoiceOffered,
   pickRoom,
   loadLanesAndAccountsWithRetry,
   pickAccount,
   requestLanes,
+  setDefaultChoice,
   takeChooserAccountId,
   takeChooserLaneId,
   takeChooserSignInTab,
@@ -664,6 +667,25 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     ]);
   }
 
+  /** "Set as default for new chats", for the account this chooser signs in or picks. Not for signing an account in
+   *  again, which keeps the account it already is. */
+  function defaultChoiceRow(): m.Children {
+    if (!isDefaultChoiceOffered() || reauthAccountId !== null) return null;
+    return m(
+      "div",
+      { class: css.FOOTER },
+      m("label", { class: css.DEFAULT_CHOICE }, [
+        m("input", {
+          type: "checkbox",
+          "data-e2e": "set-default-for-new-chats",
+          checked: getDefaultChoice(),
+          onchange: (event: Event) => setDefaultChoice((event.target as HTMLInputElement).checked),
+        }),
+        "Set as default for new chats",
+      ]),
+    );
+  }
+
   /** "Sign in again" and remove, for someone who may change accounts. */
   function accountActions(account: ReturnType<typeof getAccounts>[number]): m.Children {
     return [
@@ -1248,6 +1270,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
                 },
                 body,
               ),
+              isSuccess || isFailed || error !== null ? null : defaultChoiceRow(),
               isSuccess
                 ? m(
                     "div",
