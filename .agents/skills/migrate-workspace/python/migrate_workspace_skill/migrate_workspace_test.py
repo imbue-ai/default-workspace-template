@@ -685,17 +685,14 @@ def test_an_archive_with_no_record_of_its_own_is_read_from_its_folder_name() -> 
         labels={},
         work_dir="",
     )
-    assert (
-        migrate_workspace.agent_record_from_archive_name(
-            "A--b--agent-ab12", is_codex=True
-        ).name
-        == "A--b"
-    )
-    assert (
-        migrate_workspace.agent_record_from_archive_name(
-            "A--b--agent-ab12", is_codex=True
-        ).harness
-        == migrate_workspace.HARNESS_CODEX
+    assert migrate_workspace.agent_record_from_archive_name(
+        "A--b--agent-ab12", is_codex=True
+    ) == migrate_workspace.AgentRecord(
+        name="A--b",
+        agent_id="agent-ab12",
+        harness=migrate_workspace.HARNESS_CODEX,
+        labels={},
+        work_dir="",
     )
     assert (
         migrate_workspace.agent_record_from_archive_name("notes.txt", is_codex=False)
