@@ -955,21 +955,27 @@ footer keeps its empty line, and the keys and the placeholder are the composer's
 
 The first-run chat's welcome is carried in by the agent's character, once
 (`models/FirstRunWelcome.ts`, `views/first-run-welcome.ts`, `views/WelcomeCharacter.ts`), the
-onboarding prototype's workspace entrance played inside the chat. Once the provider page is gone
-and the chat is on screen, the character appears 160px across in the middle of what the chat
-shows, jumps, and is carried over an arc into the face beside the welcome's first message; each
-message then fades in whole as the character lands beside it, the next one gliding it down a
-beat after the last could be read, and the agent's name comes in on its first landing. After the
-last message it goes back to the face beside the first, where the chat's own picture fades in
-as it fades out, which leaves the welcome drawn exactly as a later page draws it. The character
-is the shell's (`@imbue/workspace-ui/src/character/`), drawn in the box the stretch's picture sits
-in, so it scrolls with the transcript and moves nothing in it: the welcome's messages keep their
-places unseen until they come in, and its name, picture and line are held back the same way.
-The opening waits behind the welcome too (`isWelcomeComingIn`), from the draw that finds the
-first-run chat with nobody having spoken in it until the character has come to rest, about eight
-seconds in. It is marked played in the page's `localStorage` as it starts, so a reload in the
-middle of it, or any later visit, shows it as it ends; reduced motion skips it, and a message
-sent while it plays ends it at once.
+onboarding prototype's workspace entrance played inside the chat. It plays once the provider page
+is off the chat, by the opening's measure (`isFirstRunProviderPageUp`), and somebody can be
+looking at the chat (`isChatOnScreen`, `shell.ts`: shown by the shell and laid out, and for a page
+visited directly in a visible document). The character appears 160px across in the middle of what
+the chat shows, jumps, and is carried over an arc into the face beside the welcome's first
+message; each message then fades in whole as the character lands beside it, the next one gliding
+it down a beat after the last could be read, and the agent's name comes in on its first landing.
+After the last message it goes back to the face beside the first, where the chat's own picture
+fades in as it fades out, which leaves the welcome drawn exactly as a later page draws it. The
+character is the shared library's (`@imbue/workspace-ui/src/character/`), drawn in the box the
+stretch's picture sits in, so it scrolls with the transcript and moves nothing in it: the
+welcome's messages keep their places unseen until they come in, and its name, picture and line
+are held back the same way. A welcome still waiting to play is drawn unseen as well until the
+page has read its accounts and while the chat is off screen. Past that it is drawn whole while it
+waits on the provider page, which covers the owner's chat and nobody else's (a viewer who is not
+the owner, a preview and a visit to the chat's own address read the welcome meanwhile), and what
+it holds back goes at once, without a fade, as it starts to play. The opening waits behind the
+welcome too (`isWelcomeComingIn`), from the draw that finds the first-run chat with nobody having
+spoken in it until the character has come to rest, about eight seconds in. It is marked played in
+the page's `localStorage` as it starts, so a reload in the middle of it, or any later visit, shows
+it as it ends; reduced motion skips it, and a message sent while it plays ends it at once.
 
 Every later set of the first-run chat, and every set of any other chat, floats as above.
 
