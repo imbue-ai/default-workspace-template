@@ -986,8 +986,9 @@ class CreateChatRequest(FrozenModel):
     )
     is_unattended: bool = Field(
         default=False,
-        description="Whether nobody is watching this create (the Imbue Studio app's update and help chats): one that "
-        "names no account is then refused while the default account's sign-in is failing",
+        description="Whether nobody is watching this create (the Imbue Studio app's update and help chats and the "
+        "Routines app's Fix chat): one that names no account is then refused while the default account's sign-in is "
+        "failing",
     )
 
 

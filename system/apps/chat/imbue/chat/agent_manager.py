@@ -5439,9 +5439,9 @@ class AgentManager:
         reader on the ``room`` harness, bound to no account, so ``account_id`` and ``model_pick`` are refused
         beside it, and its first message is appended to the room once the agent is up.
 
-        ``is_unattended`` marks a create nobody is watching (the Imbue Studio app's update and help chats). One that
-        names no account is refused with ``NoProviderAccountError`` while the default account's sign-in is failing,
-        rather than made into a chat whose every reply would be refused.
+        ``is_unattended`` marks a create nobody is watching (the Imbue Studio app's update and help chats and the
+        Routines app's Fix chat). One that names no account is refused with ``NoProviderAccountError`` while the
+        default account's sign-in is failing, rather than made into a chat whose every reply would be refused.
         """
         extra_labels = dict(labels or {})
         account, harness = self._creation_target(kind, account_id, model_pick, is_unattended)
