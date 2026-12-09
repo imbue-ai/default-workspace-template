@@ -243,16 +243,19 @@ def test_an_app_registered_without_a_manifest_converts_on_its_old_port_once_it_h
     assert check(tmp_path) == ()
 
 
-def test_replacing_a_program_file_never_drops_its_environment(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "environment_line", ['environment=NOTES_ACCOUNTS="a@b.c"', 'environment = NOTES_ACCOUNTS="a@b.c"']
+)
+def test_replacing_a_program_file_never_drops_its_environment(tmp_path: Path, environment_line: str) -> None:
     package = _write_old_layout_app(tmp_path)
     conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
-    conf.write_text(conf.read_text().replace("directory=", 'environment=NOTES_ACCOUNTS="a@b.c"\ndirectory='))
+    conf.write_text(conf.read_text().replace("directory=", f"{environment_line}\ndirectory="))
     before = _tree(tmp_path)
 
     outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=True)
 
     assert outcome.is_converted is False
-    assert 'environment=NOTES_ACCOUNTS="a@b.c"' in outcome.problems[0]
+    assert environment_line in outcome.problems[0]
     assert _tree(tmp_path) == before
 
 

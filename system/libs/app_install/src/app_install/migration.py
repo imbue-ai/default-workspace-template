@@ -61,8 +61,8 @@ from app_manifest.records import write_record
 _REGISTERED_URL_PATTERN: Final[re.Pattern[str]] = re.compile(r"--url\s+http://(?:localhost|127\.0\.0\.1):(\d+)")
 _COMMENT_PREFIXES: Final[tuple[str, ...]] = ("#", ";")
 # Lines of an old program file whose loss changes what runs, so replacing the file never drops one: the app's
-# manifest has to say it first.
-_NEVER_DROPPED_PREFIXES: Final[tuple[str, ...]] = ("[program:", "environment=")
+# manifest has to say it first. supervisord reads an option's name in any case and before `=` or `:`, spaced or not.
+_NEVER_DROPPED_PATTERN: Final[re.Pattern[str]] = re.compile(r"\[program:|(?i:environment)\s*[=:]")
 
 
 class _UndoKind(UpperCaseStrEnum):
@@ -249,7 +249,7 @@ def plan_migration(
             "app with a record, so take each number out and convert it again"
         )
     for difference in _program_file_differences(repo_root, record, manifest):
-        kept_lines = [line for line in difference.dropped_lines if line.startswith(_NEVER_DROPPED_PREFIXES)]
+        kept_lines = [line for line in difference.dropped_lines if _NEVER_DROPPED_PATTERN.match(line)]
         if is_program_file_replaced and kept_lines:
             problems.append(
                 f"{difference.path} has lines the generated file would drop and replacing it never does: "
