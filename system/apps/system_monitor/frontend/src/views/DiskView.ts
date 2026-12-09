@@ -35,7 +35,7 @@ export interface DiskViewAttrs {
 
 const TABLE_CLASS = "w-full border-collapse type-body tabular-nums";
 const CELL_CLASS = "border-b border-border-subtle py-1.5 text-left align-top";
-const NUM_CLASS = "w-[72px] text-right whitespace-nowrap max-[480px]:w-14";
+const NUM_CLASS = "w-[72px] text-right whitespace-nowrap max-phone:w-14";
 const ITEM_CLASS = "pl-4 text-content-subtle";
 
 const SCAN_BUTTON_LABELS: Partial<Record<DiskScan["state"], string>> = {
@@ -58,7 +58,7 @@ function hasResult(scan: DiskScan): boolean {
 }
 
 function tagged(text: string, tag: string | undefined): m.Children {
-  return [text, tag ? [" ", m("span", { class: `${TAG_CLASS} max-[480px]:hidden` }, tag)] : null];
+  return [text, tag ? [" ", m("span", { class: `${TAG_CLASS} max-phone:hidden` }, tag)] : null];
 }
 
 function scanTable(scan: DiskScan): m.Vnode {

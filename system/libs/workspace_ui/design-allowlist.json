@@ -4,7 +4,7 @@
     {
       "path": "system/libs/workspace_ui/src/components/Checkbox.ts",
       "match": "rounded-[4px]",
-      "reason": "The checkbox's corner is its own size, not a step of the radius scale (spec, Radius)."
+      "reason": "The checkbox's corner is 4px by decision: its own size, outside the radius scale."
     },
     {
       "path": "system/apps/chat/frontend/src/views/user-message-display.ts",

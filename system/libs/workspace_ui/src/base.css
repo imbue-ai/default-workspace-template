@@ -36,6 +36,8 @@
   --ease-*: initial;
   --animate-*: initial;
   --spacing: var(--space-unit);
+  /* A window or screen as narrow as a phone: `max-phone:` restyles for it (the stock sm/md/lg stay for wider). */
+  --breakpoint-phone: 480px;
 }
 
 /* Names that are both a token and a Tailwind variable: the utilities read the token (tokens.css) directly, and

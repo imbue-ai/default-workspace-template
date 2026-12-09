@@ -28,12 +28,12 @@ const TILE_CLASS = cardClass({
   interactive: true,
   extra:
     "tile block px-3 pt-3 pb-2.5 text-content no-underline " +
-    "max-[480px]:grid max-[480px]:grid-cols-[1fr_120px] max-[480px]:items-center max-[480px]:gap-x-3 max-[480px]:py-2.5",
+    "max-phone:grid max-phone:grid-cols-[1fr_120px] max-phone:items-center max-phone:gap-x-3 max-phone:py-2.5",
 });
 
 function tile(href: string, label: string, value: string, unit: string, graph: m.Vnode): m.Vnode {
   return m("a", { ...TILE_PART, class: TILE_CLASS, href, "aria-label": `Open the ${label} view` }, [
-    m("div", { class: "mb-1 flex items-center justify-between type-title text-content max-[480px]:mb-0.5" }, [
+    m("div", { class: "mb-1 flex items-center justify-between type-title text-content max-phone:mb-0.5" }, [
       m("span", label),
       m(
         "span",
@@ -58,7 +58,7 @@ export const Overview: m.Component<OverviewAttrs> = {
     const diskPercent = stats === null ? null : pct(stats.disk.used, stats.disk.total);
     return m("div", { class: "view", "data-view": "overview" }, [
       section({}, [
-        m("div", { class: "grid grid-cols-3 gap-2.5 max-[480px]:grid-cols-1 max-[480px]:gap-2" }, [
+        m("div", { class: "grid grid-cols-3 gap-2.5 max-phone:grid-cols-1 max-phone:gap-2" }, [
           tile(
             "/cpu",
             "CPU",
@@ -81,7 +81,7 @@ export const Overview: m.Component<OverviewAttrs> = {
             meter(
               diskPercent ?? 0,
               INKS.disk.bar,
-              "mt-6 h-1 max-[480px]:col-start-2 max-[480px]:row-span-2 max-[480px]:row-start-1 max-[480px]:mt-0 max-[480px]:self-center max-[480px]:h-1.5",
+              "mt-6 h-1 max-phone:col-start-2 max-phone:row-span-2 max-phone:row-start-1 max-phone:mt-0 max-phone:self-center max-phone:h-1.5",
             ),
           ),
         ]),

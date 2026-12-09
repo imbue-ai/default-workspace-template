@@ -36,11 +36,11 @@ export const SCRATCH_EXPLANATION =
 
 const TABLE_CLASS = "w-full border-collapse type-body tabular-nums";
 const CELL_CLASS = "border-b border-border-subtle py-1.5 text-left align-top";
-const NUM_CLASS = "w-[72px] text-right whitespace-nowrap max-[480px]:w-14";
+const NUM_CLASS = "w-[72px] text-right whitespace-nowrap max-phone:w-14";
 const ITEM_CLASS = "pl-4 text-content-subtle";
 const ACT_CLASS = "w-7 pl-2 text-right whitespace-nowrap";
 const STOP_BUTTON_EXTRA =
-  "stop-button opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 max-[480px]:opacity-100";
+  "stop-button opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 max-phone:opacity-100";
 const INFO_CLASS =
   "ml-1 inline-flex cursor-help rounded-sm align-middle text-content-subtlest transition-colors duration-base ease-out " +
   "hover:text-content-subtle active:text-content focus-visible:text-content-subtle focus-ring-gap";
@@ -99,7 +99,7 @@ function rowHeading(row: UsageRow): m.Children {
           m.trust(icon("info", { size: 16 })),
         )
       : null,
-    tag ? [" ", m("span", { class: `${TAG_CLASS} max-[480px]:hidden` }, tag)] : null,
+    tag ? [" ", m("span", { class: `${TAG_CLASS} max-phone:hidden` }, tag)] : null,
   ];
 }
 

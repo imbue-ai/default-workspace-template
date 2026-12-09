@@ -31,12 +31,13 @@ off, so a class that is off the system (`text-sm`, `bg-gray-100`, `rounded-2xl`,
 | Text | a type role: `type-display`, `type-heading`, `type-title`, `type-label`, `type-body`, `type-control`, `type-caption`, `type-caption-tight` (badges), `type-micro`, plus `type-literal` for keys, paths, URLs, IDs and code |
 | Size | `h-control-md` (36), `h-control-sm` (28), `size-control-xs` (20), `h-control-row` (32), `min-h-control-touch` (44), `size-icon` (16, every interface icon), `size-icon-lg` (20) |
 | Spacing | any step on the 4px grid (`p-3`, `gap-4`), or a half-step where alignment needs one (`p-1.5`, `px-2.5`) |
-| Shape | `rounded-sm` 6 (badges, 20px controls), `-md` 8 (rows, thumbnails, tooltips, segments, 28px controls), `-lg` 12 (36px controls, windows, toasts), `-xl` 16 (cards, menus, dialogs), `-full`, `-squircle` (32%, app icons). A control's corner steps down with its height. |
+| Shape | `rounded-sm` 6 (badges, 20px controls), `-md` 8 (rows, thumbnails, tooltips, segments, 28px controls), `-lg` 12 (36px controls, windows, toasts), `-xl` 16 (cards, menus, dialogs), `-full`, `-squircle` (32%, app icons). A control's corner steps down with its height. The checkbox's 4px corner is its own, outside the scale. |
 | Depth | `shadow-raised` (things you press, cards), `shadow-overlay` (menus, dialogs, popovers, windows), `drop-shadow-legible` (content over imagery) |
 | Motion | `duration-fast` 80 (a press), `-base` 120 (hover, colour), `-slow` 200 (appearing, leaving, moving), `-gesture` 300 (a deliberate gesture); `ease-out`, and `ease-emphasized` for things that travel across the screen |
 | Layers | `z-content`, `z-floating` (above windows), `z-overlay` (modals, toasts), `z-popover` (menus), `z-tooltip`; small local numbers (1, 2, 3) inside a component |
 | Focus | `focus-ring-edge` (anything with its own border: secondary buttons, fields), `focus-ring-gap` (anything filled or bare), `focus-ring-inside` (rows, segments) |
 | Disabled, dimmed | `opacity-disabled` (40%); `opacity-dimmed` (70%) for something that works but isn't the active one |
+| Narrow layouts | `max-phone:` for a window or screen under 480 wide (`max-phone:hidden`); never a hand-written `max-[480px]:` |
 
 Hand-written CSS is only for what utilities can't reach (vendor DOM, rendered markdown, keyframes). It reads tokens
 with `var(--...)`, never a literal.

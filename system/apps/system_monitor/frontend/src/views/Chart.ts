@@ -203,7 +203,7 @@ export function miniSpark(samples: readonly HistorySample[], sampleKey: SampleKe
     "svg",
     {
       class:
-        "mini-spark mt-2.5 block h-9 w-full max-[480px]:col-start-2 max-[480px]:row-span-2 max-[480px]:row-start-1 max-[480px]:mt-0 max-[480px]:h-8",
+        "mini-spark mt-2.5 block h-9 w-full max-phone:col-start-2 max-phone:row-span-2 max-phone:row-start-1 max-phone:mt-0 max-phone:h-8",
       viewBox: `0 0 ${BOX_WIDTH} ${MINI_BOX_HEIGHT}`,
       preserveAspectRatio: "none",
       "aria-label": label,
