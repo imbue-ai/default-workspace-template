@@ -907,6 +907,9 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
     const isLoadingModels = isDynamic && launchModels === null;
     const options = ((isDynamic ? launchModels : catalog?.options) ?? []).filter((option) => option.in_picker);
     const picked = options.find((option) => option.id === provisional.model_pick?.model_id) ?? null;
+    // A dynamic harness's pick is named by its raw id until the account's list names it, as
+    // `convergingPickLabel` does: the pick comes with the chat, the list only once the submenu asks.
+    const pickLabel = picked?.label ?? (isDynamic ? provisional.model_pick?.model_id : undefined) ?? null;
     const choose = (accountId: string, pick: ModelIdentity | null): void => {
       menu.close();
       setLaunchChoice(chatId, accountId, pick).catch((err: unknown) =>
@@ -921,7 +924,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         ...menu.triggerAttrs(),
         ...hoverTooltipAttrs(`This chat starts on ${account.label}. Change model or provider`, "above"),
       },
-      m("span", picked?.label ?? account.provider),
+      m("span", pickLabel ?? account.provider),
     );
     if (!menu.isOpen()) return trigger;
     const rows: MenuRow[] = [
@@ -952,7 +955,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         kind: "submenu",
         key: "model",
         label: "Model",
-        value: picked?.label ?? "Default",
+        value: pickLabel ?? "Default",
         truncateValue: "start",
         maxHeight: css.MODEL_SUBMENU_MAX_HEIGHT,
         onOpen: () => {

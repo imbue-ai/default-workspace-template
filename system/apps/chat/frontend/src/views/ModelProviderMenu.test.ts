@@ -411,6 +411,18 @@ describe("the combo card", () => {
     });
   });
 
+  it("names a new chat's picked model by its id before its account's models have loaded, when its harness has no catalog", () => {
+    agentState.agent = null;
+    agentState.provisional = {
+      account_id: "",
+      phase: "creating",
+      model_pick: { model_id: "gemini-4-neon", effort: "high", fast: false },
+    };
+    catalogState.catalog = catalogOf({ picker_mode: "dynamic", options: [] });
+    render();
+    expect(ROOT().querySelector(".model-selector-provisional")?.textContent).toBe("gemini-4-neon");
+  });
+
   it("keeps the plain chip for a chat whose create failed", () => {
     agentState.agent = null;
     agentState.provisional = { account_id: "", phase: "failed", model_pick: null };
