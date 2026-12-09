@@ -128,44 +128,65 @@ def test_an_app_build_started_within_the_hour_holds_the_suggestion_back_until_th
     assert _offered_ids(started(timedelta(minutes=5))) == ["connect_data", "phone_access", "new_chat"]
 
 
-def test_the_gate_is_open_for_the_owner_once_the_first_conversation_is_over_with_the_switch_on() -> None:
-    for tree_step in (None, FirstRunTreeStep.DONE):
-        assert (
-            reason_no_new_chat_suggestions(
-                is_owner=True, is_first_conversation_pending=False, tree_step=tree_step, is_switched_on=True
-            )
-            is None
-        )
+_FINISHED_TOUR = MarkerReading(is_readable=True, marked_at=_NOW - timedelta(days=1))
 
 
-def test_each_part_of_the_gate_closes_it_by_itself() -> None:
-    def reason(
-        is_owner: bool = True,
-        is_first_conversation_pending: bool = False,
-        tree_step: FirstRunTreeStep | None = None,
-        is_switched_on: bool = True,
-    ) -> str | None:
-        return reason_no_new_chat_suggestions(
-            is_owner=is_owner,
-            is_first_conversation_pending=is_first_conversation_pending,
-            tree_step=tree_step,
-            is_switched_on=is_switched_on,
-        )
-
-    assert reason() is None
-    assert reason(is_owner=False) == "the viewer is not the workspace's owner"
-    assert reason(is_switched_on=False) == "the placement is switched off"
-    # Every chat waits while the workspace's first conversation follows its tree, the chats it is not had in too.
-    assert (
-        reason(is_first_conversation_pending=True) == "the workspace's first conversation is still following its tree"
+def _reason_nothing_is_offered(
+    is_owner: bool = True,
+    tour_finished: MarkerReading = UNSET_MARKER,
+    is_first_conversation_pending: bool = False,
+    tree_step: FirstRunTreeStep | None = None,
+    is_switched_on: bool = True,
+) -> str | None:
+    return reason_no_new_chat_suggestions(
+        is_owner=is_owner,
+        tour_finished=tour_finished,
+        is_first_conversation_pending=is_first_conversation_pending,
+        tree_step=tree_step,
+        is_switched_on=is_switched_on,
     )
-    for in_progress in (
-        FirstRunTreeStep.START,
-        FirstRunTreeStep.CATEGORIES,
-        FirstRunTreeStep.CONNECTORS,
-        FirstRunTreeStep.IDEAS,
-    ):
-        assert reason(tree_step=in_progress) == "the chat's first conversation is still following its tree"
+
+
+@pytest.mark.parametrize("tour_finished", [UNSET_MARKER, UNREADABLE_MARKER, _FINISHED_TOUR])
+@pytest.mark.parametrize("tree_step", [None, FirstRunTreeStep.DONE])
+def test_the_gate_is_open_for_the_owner_once_the_first_conversation_is_over_whatever_the_tour(
+    tour_finished: MarkerReading, tree_step: FirstRunTreeStep | None
+) -> None:
+    assert _reason_nothing_is_offered(tour_finished=tour_finished, tree_step=tree_step) is None
+
+
+def test_the_gate_is_open_during_the_first_conversation_only_once_the_tour_has_finished() -> None:
+    """Every chat waits while the workspace's first conversation follows its tree, the chats it is not had in too,
+    unless the tour is out of the way; a tour marker that cannot be read counts as none finished."""
+    pending = "the workspace's first conversation is still following its tree, and no tour is known to have finished"
+
+    assert _reason_nothing_is_offered(is_first_conversation_pending=True, tour_finished=UNSET_MARKER) == pending
+    assert _reason_nothing_is_offered(is_first_conversation_pending=True, tour_finished=UNREADABLE_MARKER) == pending
+    assert _reason_nothing_is_offered(is_first_conversation_pending=True, tour_finished=_FINISHED_TOUR) is None
+
+
+def test_the_viewer_the_switch_and_the_chats_own_tree_each_close_the_gate_whatever_the_tour() -> None:
+    for tour_finished in (UNSET_MARKER, _FINISHED_TOUR):
+        assert (
+            _reason_nothing_is_offered(is_owner=False, tour_finished=tour_finished)
+            == "the viewer is not the workspace's owner"
+        )
+        assert (
+            _reason_nothing_is_offered(is_switched_on=False, tour_finished=tour_finished)
+            == "the placement is switched off"
+        )
+        for in_progress in (
+            FirstRunTreeStep.START,
+            FirstRunTreeStep.CATEGORIES,
+            FirstRunTreeStep.CONNECTORS,
+            FirstRunTreeStep.IDEAS,
+        ):
+            assert (
+                _reason_nothing_is_offered(
+                    tree_step=in_progress, is_first_conversation_pending=True, tour_finished=tour_finished
+                )
+                == "the chat's first conversation is still following its tree"
+            )
 
 
 def test_a_marker_is_read_as_unset_set_with_its_time_or_unreadable(

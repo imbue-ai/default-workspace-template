@@ -4874,7 +4874,7 @@ def test_the_new_chat_route_offers_everything_not_yet_done_but_the_tour_whether_
 ) -> None:
     """A workspace with no first conversation under way whose owner has done none of it is offered four of the five
     items, in their fixed order: the tour is the checklist's and the launcher's to offer, and whether it ran holds
-    nothing back."""
+    nothing back there."""
     before_the_tour = _get_new_chat_suggestions(client)
 
     mark(Marker.TOUR_FINISHED)
@@ -4938,12 +4938,12 @@ def test_new_chat_suggestions_are_switched_off_by_their_own_switch_alone(client:
     assert len(_offered_new_chat_ids(client)) == 4
 
 
-def test_the_new_chat_route_offers_nothing_in_any_chat_while_the_first_conversation_follows_its_tree(
+def test_the_new_chat_route_offers_nothing_in_any_chat_while_the_first_conversation_follows_its_tree_before_any_tour(
     app: Flask, client: FlaskClient
 ) -> None:
-    """While the workspace's first conversation follows its tree, the scripted start is the onboarding under way:
-    no chat, a chat the app does not know yet included, is offered things to try. Once the tree is done, every chat
-    is, the first-run chat too."""
+    """While the workspace's first conversation follows its tree and no tour has finished, the scripted start is the
+    onboarding under way: no chat, a chat the app does not know yet included, is offered things to try. Once the
+    tree is done, every chat is, the first-run chat too."""
     manager = state_of(app).agent_manager
     first_run_chat_id = _first_run_chat_id(manager)
     assert manager.get_first_run_tree_step(ChatId(first_run_chat_id)) is FirstRunTreeStep.START
@@ -4958,6 +4958,19 @@ def test_the_new_chat_route_offers_nothing_in_any_chat_while_the_first_conversat
 
     write_first_run_tree_step(manager._chat_files_root / first_run_chat_id, FirstRunTreeStep.DONE, is_tour_asked=False)
     for chat_ref in (first_run_chat_id, f"agent-{uuid4().hex}", "", "../../etc", None):
+        assert len(_offered_new_chat_ids(client, chat_ref)) == 4
+
+
+def test_the_new_chat_route_offers_every_chat_but_the_first_run_chat_once_the_tour_has_finished_mid_tree(
+    app: Flask, client: FlaskClient
+) -> None:
+    """An owner whose tour has finished is offered things to try in their other chats although the first-run chat
+    was never answered; that chat's own strip stays the tree's."""
+    first_run_chat_id = _first_run_chat_id(state_of(app).agent_manager)
+    mark(Marker.TOUR_FINISHED)
+
+    assert _offered_new_chat_ids(client, first_run_chat_id) == []
+    for chat_ref in (f"agent-{uuid4().hex}", "", "../../etc", None):
         assert len(_offered_new_chat_ids(client, chat_ref)) == 4
 
 

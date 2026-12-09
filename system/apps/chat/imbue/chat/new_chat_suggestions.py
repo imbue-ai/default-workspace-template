@@ -128,24 +128,25 @@ def offered_new_chat_suggestions(facts: NewChatFacts, now: datetime) -> tuple[Su
 @pure
 def reason_no_new_chat_suggestions(
     is_owner: bool,
+    tour_finished: MarkerReading,
     is_first_conversation_pending: bool,
     tree_step: FirstRunTreeStep | None,
     is_switched_on: bool,
 ) -> str | None:
     """Why nobody is offered a new-chat suggestion here, whatever the items say; None when the gate is open.
 
-    ``is_first_conversation_pending`` is whether the workspace's first conversation is still following its tree, so
-    no chat offers the owner things to try while that scripted start is under way. ``tree_step`` is where the first
-    conversation of the chat being shown stands: None for any chat but the first-run chat, and for a page showing no
-    chat the app knows."""
+    The owner is offered things to try once the tour has finished or the workspace's first conversation has left
+    its tree (``is_first_conversation_pending`` is whether it is still following it), whichever comes first: until
+    then the scripted start is the onboarding under way. ``tree_step`` is where the first conversation of the chat
+    being shown stands: None for any chat but the first-run chat, and for a page showing no chat the app knows."""
     if not is_owner:
         return "the viewer is not the workspace's owner"
     if not is_switched_on:
         return "the placement is switched off"
     if tree_step is not None and tree_step is not FirstRunTreeStep.DONE:
         return "the chat's first conversation is still following its tree"
-    if is_first_conversation_pending:
-        return "the workspace's first conversation is still following its tree"
+    if is_first_conversation_pending and tour_finished.marked_at is None:
+        return "the workspace's first conversation is still following its tree, and no tour is known to have finished"
     return None
 
 

@@ -1039,12 +1039,16 @@ suggestion that is offered, in the table's order, each as
 offered here at all, which is when any of these holds: the requester is not the workspace's
 owner (`X-Imbue-Identity`; a request with no header is the owner's); new-chat suggestions are
 switched off; the workspace's first conversation is still following its tree
-(`AgentManager.get_first_conversation_state`, below); or `chat_id` names the first-run chat
-while its tree's step is not `done`. The gate is the first conversation because that is when
-the shell puts the onboarding checklist up, which offers the same things to try. `chat_id` may
-be left out or name a chat the app does not know yet, and then no tree holds anything back.
-The route answers every suggestion that is offered and leaves it to the page to drop the ones
-it cannot carry out and to decide how many to draw.
+(`AgentManager.get_first_conversation_state`, below) and the tour has not finished
+(`tour_finished` is not set, or cannot be read); or `chat_id` names the first-run chat while
+its tree's step is not `done`. So the owner is offered them once the tour has finished or the
+first conversation has left its tree, whichever comes first. The first conversation's end is
+when the shell puts the onboarding checklist up, which offers the same things to try; an owner
+whose tour finished while the first-run chat sat unanswered is offered them in every other
+chat. `chat_id` may be left out or name a chat the app does not know yet: such a chat has no
+tree of its own, and is held back only as every chat is. The route answers every suggestion
+that is offered and leaves it to the page to drop the ones it cannot carry out and to decide
+how many to draw.
 
 The page draws them as one strip (`frontend/src/models/NewChatSuggestions.ts`,
 `views/NewChatStrip.ts`), named "Things to try" to a screen reader. It is there on a chat
