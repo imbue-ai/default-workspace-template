@@ -268,13 +268,14 @@ describe("TitleBar", () => {
   });
 });
 
-describe("TitleBar in the minimal chrome", () => {
-  const MINIMAL_APP = appRecord("checklist", { window_chrome: "minimal" });
+describe("TitleBar, compact", () => {
+  const COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: true } });
+  const FIXED_COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } });
 
-  it("draws the icon and the title at the left, then minimize and close, and nothing else", () => {
-    const bar = render({ app: MINIMAL_APP, hasAppChat: true, share: shareOn(600) });
+  it("draws the icon and the title at the left, then the window controls, and nothing else", () => {
+    const bar = render({ app: COMPACT_APP, hasAppChat: true, share: shareOn(600) });
 
-    expect(slotOrder(bar)).toEqual(["window-icon", "window-title", "minimize", "close"]);
+    expect(slotOrder(bar)).toEqual(["window-icon", "window-title", "minimize", "maximize", "close"]);
     const title = bar.querySelector('[data-part="window-title"]') as HTMLElement;
     expect(title.textContent).toBe("Plan");
     expect(title.className).not.toContain("absolute");
@@ -282,8 +283,19 @@ describe("TitleBar in the minimal chrome", () => {
     expect(bar.querySelector('[data-part="window-icon"] svg')?.getAttribute("width")).toBe("18");
   });
 
-  it("offers no way to maximize, even on a window some other client left maximized", () => {
-    const bar = render({ app: MINIMAL_APP, state: "MAXIMIZED" });
+  it("cycles the maximize slot on a maximized window, as the standard bar does", () => {
+    expect(slotOrder(render({ app: COMPACT_APP, state: "MAXIMIZED" }))).toEqual([
+      "window-icon",
+      "window-title",
+      "minimize",
+      "fullscreen",
+      "restore",
+      "close",
+    ]);
+  });
+
+  it("draws no maximize control for an app that cannot maximize, even on a window a layout op maximized", () => {
+    const bar = render({ app: FIXED_COMPACT_APP, state: "MAXIMIZED" });
 
     expect(slotOrder(bar)).toEqual(["window-icon", "window-title", "minimize", "close"]);
     for (const control of ["maximize", "restore", "fullscreen", "menu", "refresh"]) {
@@ -292,8 +304,8 @@ describe("TitleBar in the minimal chrome", () => {
   });
 
   it("draws no rule under the bar and keeps the bar's colour when the window is not focused", () => {
-    const focused = render({ app: MINIMAL_APP });
-    const background = render({ app: MINIMAL_APP, isFocused: false });
+    const focused = render({ app: COMPACT_APP });
+    const background = render({ app: COMPACT_APP, isFocused: false });
 
     for (const bar of [focused, background]) {
       expect(bar.className).not.toContain("border-b");
@@ -309,37 +321,74 @@ describe("TitleBar in the minimal chrome", () => {
     expect(render({ isFocused: false }).className).toContain("bg-surface-secondary");
   });
 
-  it("does nothing on a double click, which still toggles maximize on a standard bar", () => {
-    const onDoubleClick = vi.fn();
-    render({ app: MINIMAL_APP, onDoubleClick }).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    expect(onDoubleClick).not.toHaveBeenCalled();
-
-    render({ onDoubleClick }).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    expect(onDoubleClick).toHaveBeenCalledTimes(1);
-  });
-
-  it("reports minimize and close as the standard bar does", () => {
+  it("reports its controls as the standard bar does", () => {
     const onControl = vi.fn();
-    const bar = render({ app: MINIMAL_APP, onControl });
+    const bar = render({ app: COMPACT_APP, onControl });
 
-    (bar.querySelector('[data-control="minimize"]') as HTMLElement).click();
-    (bar.querySelector('[data-control="close"]') as HTMLElement).click();
+    for (const control of ["minimize", "maximize", "close"]) {
+      (bar.querySelector(`[data-control="${control}"]`) as HTMLElement).click();
+    }
 
-    expect(onControl.mock.calls.map(([control]) => control)).toEqual(["minimize", "close"]);
+    expect(onControl.mock.calls.map(([control]) => control)).toEqual(["minimize", "maximize", "close"]);
   });
 
   it("keeps the theme's arrangement of the slots it draws, with the title in the run", () => {
-    expect(slotOrder(render({ app: MINIMAL_APP, chrome: MAC_CHROME }))).toEqual(["close", "window-title", "minimize"]);
-    expect(slotOrder(render({ app: MINIMAL_APP, chrome: START_CHROME }))).toEqual([
+    expect(slotOrder(render({ app: COMPACT_APP, chrome: MAC_CHROME }))).toEqual([
+      "close",
+      "window-title",
+      "minimize",
+      "maximize",
+    ]);
+    expect(slotOrder(render({ app: FIXED_COMPACT_APP, chrome: MAC_CHROME }))).toEqual([
+      "close",
+      "window-title",
+      "minimize",
+    ]);
+    expect(slotOrder(render({ app: FIXED_COMPACT_APP, chrome: START_CHROME }))).toEqual([
       "window-icon",
       "window-title",
       "minimize",
       "close",
     ]);
     // A theme that sets close first leaves the title's margin to the title, and the close control none.
-    const bar = render({ app: MINIMAL_APP, chrome: MAC_CHROME });
+    const bar = render({ app: COMPACT_APP, chrome: MAC_CHROME });
     expect(bar.querySelector('[data-control="close"]')?.className).not.toContain("ml-1");
     expect(bar.querySelector('[data-part="window-title"]')?.className).toContain("ml-1.5");
+  });
+});
+
+describe("TitleBar for an app that cannot maximize", () => {
+  const FIXED_APP = appRecord("docs", { window: { title_bar: "standard", can_maximize: false } });
+
+  it("keeps the standard bar's window menu, Refresh, title actions and centred title, and draws no maximize", () => {
+    const bar = render({ app: FIXED_APP, hasAppChat: true, state: "MAXIMIZED" });
+
+    expect(slotOrder(bar)).toEqual(["menu", "refresh", "app-chat", "minimize", "close"]);
+    expect(bar.querySelector('[data-part="window-title"]')?.closest(".absolute")).not.toBeNull();
+    expect(bar.className).toContain("border-b");
+    // The theme's centred title, with no icon slot, is laid over the bar after its runs.
+    expect(slotOrder(render({ app: FIXED_APP, chrome: MAC_CHROME }))).toEqual([
+      "close",
+      "refresh",
+      "menu",
+      "minimize",
+      "window-title",
+    ]);
+  });
+
+  it("does nothing on a double click, under either bar; a bar whose app can maximize toggles it", () => {
+    const COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: true } });
+    const FIXED_COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } });
+    for (const [app, calls] of [
+      [FIXED_APP, 0],
+      [FIXED_COMPACT_APP, 0],
+      [COMPACT_APP, 1],
+      [appRecord("docs"), 1],
+    ] as const) {
+      const onDoubleClick = vi.fn();
+      render({ app, onDoubleClick }).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      expect(onDoubleClick, app.window.title_bar).toHaveBeenCalledTimes(calls);
+    }
   });
 });
 

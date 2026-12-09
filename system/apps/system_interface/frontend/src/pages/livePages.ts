@@ -122,9 +122,9 @@ export function pageFrameAllow(app: AppRecord): string {
   return app.uses_microphone ? `${PAGE_FRAME_ALLOW}; microphone; screen-wake-lock` : PAGE_FRAME_ALLOW;
 }
 /** The colour under ``app``'s pages, which shows while one loads and wherever one paints nothing: the page colour,
- *  or for an app in the minimal chrome its title bar's, which runs on into the window's body. */
+ *  or under the compact title bar the bar's own, which runs on into the window's body. */
 export function pageSurfaceClass(app: AppRecord): string {
-  return app.window_chrome === "minimal" ? "bg-surface" : "bg-page";
+  return app.window.title_bar === "compact" ? "bg-surface" : "bg-page";
 }
 // The page's bottom corners follow the chrome's rounding, which a fullscreen window has none of.
 const PAGE_CORNERS_CLASS = "rounded-b-(--desk-window-radius)";

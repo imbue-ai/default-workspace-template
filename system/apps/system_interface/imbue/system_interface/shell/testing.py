@@ -20,6 +20,7 @@ from typing import Final
 
 from app_manifest.manifest import LocationScope
 from app_manifest.manifest import ShortcutMode
+from app_manifest.manifest import WindowSettings
 from app_manifest.manifest import load_manifest
 from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
@@ -106,7 +107,7 @@ def registry_row_toml(
     launch_presets: Mapping[str, Mapping[str, str]] | None = None,
     # The ``[pin]`` table as ``(path, style, scope, default_mode)``.
     pin: tuple[str, str, str, str] | None = None,
-    window_chrome: str | None = None,
+    window: WindowSettings | None = None,
     window_closed_path: str | None = None,
     suggestion_settings_path: str | None = None,
     chat_message_path: str | None = None,
@@ -150,8 +151,9 @@ def registry_row_toml(
         lines.append(
             f'pin = {{ path = "{path}", style = "{style}", scope = "{scope}", default_mode = "{default_mode}" }}'
         )
-    if window_chrome is not None:
-        lines.append(f'window_chrome = "{window_chrome}"')
+    if window is not None:
+        settings = ", ".join(f"{key} = {json.dumps(value)}" for key, value in window.model_dump(mode="json").items())
+        lines.append(f"window = {{ {settings} }}")
     if window_closed_path is not None:
         lines.append(f'window_closed_path = "{window_closed_path}"')
     if suggestion_settings_path is not None:

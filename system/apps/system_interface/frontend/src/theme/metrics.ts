@@ -23,9 +23,9 @@ export interface ThemeMetrics {
   readonly gridInset: number;
   readonly windowMinWidth: number;
   readonly windowMinHeight: number;
-  /** The smaller minimum size of a window in the minimal chrome. */
-  readonly minimalWindowMinWidth: number;
-  readonly minimalWindowMinHeight: number;
+  /** The smaller minimum size of a window under the compact title bar. */
+  readonly compactWindowMinWidth: number;
+  readonly compactWindowMinHeight: number;
   readonly titleMinVisible: number;
   readonly snapThreshold: number;
   readonly unsnapDistance: number;
@@ -50,8 +50,8 @@ const TOKEN_BY_METRIC: Readonly<Record<keyof ThemeMetrics, string>> = {
   gridInset: "--desk-grid-inset",
   windowMinWidth: "--desk-window-min-width",
   windowMinHeight: "--desk-window-min-height",
-  minimalWindowMinWidth: "--desk-minimal-window-min-width",
-  minimalWindowMinHeight: "--desk-minimal-window-min-height",
+  compactWindowMinWidth: "--desk-compact-window-min-width",
+  compactWindowMinHeight: "--desk-compact-window-min-height",
   titleMinVisible: "--desk-title-min-visible",
   snapThreshold: "--desk-snap-threshold",
   unsnapDistance: "--desk-unsnap-distance",

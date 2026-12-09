@@ -1,1 +1,1 @@
-`InventoryApp` (the shell's `app` object) carries `window_chrome`, `"standard"` or `"minimal"`: how the shell draws the frame around the app's windows. It defaults to `"standard"`, so an answer from an older shell still parses.
+`InventoryApp` (the shell's `app` object) carries `window`, the app's window settings (`title_bar`, `"standard"` or `"compact"`, and `can_maximize`). It defaults to the standard window's, so an answer from an older shell still parses.

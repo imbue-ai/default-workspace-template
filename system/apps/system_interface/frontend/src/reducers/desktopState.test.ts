@@ -23,10 +23,10 @@ import {
   isAppStoppable,
   isChatOnScreen,
   isLayoutDirty,
-  isMinimalWindow,
   pinnedWindowOf,
   reduceDesktopState,
   taskbarEntries,
+  windowSettingsOf,
   windowTitle,
 } from "./desktopState";
 import type { DesktopEvent, DesktopState } from "./desktopState";
@@ -153,20 +153,22 @@ describe("the window verbs", () => {
     expect(placements[1].state).toBe("NORMAL");
   });
 
-  it("never maximize, snap, or fill the viewport with a window in the minimal chrome, which still moves", () => {
-    const minimal = reduceDesktopState(loaded(), {
+  it("never maximize, snap, or fill the viewport with a window that cannot maximize, which still moves", () => {
+    const fixed = { title_bar: "standard", can_maximize: false } as const;
+    const compact = { title_bar: "compact", can_maximize: true } as const;
+    const settled = reduceDesktopState(loaded(), {
       type: "apps_updated",
-      apps: [appRecord("docs", { window_chrome: "minimal" }), appRecord("notes")],
+      apps: [appRecord("docs", { window: fixed }), appRecord("notes", { window: compact })],
     });
-    expect(isMinimalWindow(minimal, "win-1")).toBe(true);
-    expect(isMinimalWindow(minimal, "win-2")).toBe(false);
-    expect(isMinimalWindow(minimal, "win-gone")).toBe(false);
+    expect(windowSettingsOf(settled, "win-1")).toEqual(fixed);
+    expect(windowSettingsOf(settled, "win-2")).toEqual(compact);
+    expect(windowSettingsOf(settled, "win-gone")).toEqual({ title_bar: "standard", can_maximize: true });
     for (const state of ["MAXIMIZED", "SNAPPED_LEFT", "SNAPPED_RIGHT", "FULLSCREEN"] as const) {
-      expect(reduceDesktopState(minimal, { type: "window_state_set", windowId: "win-1", state })).toBe(minimal);
+      expect(reduceDesktopState(settled, { type: "window_state_set", windowId: "win-1", state })).toBe(settled);
     }
     const frame = { x: 0.02, y: 0.6, width: 0.22, height: 0.38 };
     const moved = reduceAll(
-      minimal,
+      settled,
       { type: "window_frame_set", windowId: "win-1", frame },
       { type: "window_state_set", windowId: "win-2", state: "SNAPPED_RIGHT" },
     );

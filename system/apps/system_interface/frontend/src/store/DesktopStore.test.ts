@@ -1277,8 +1277,8 @@ describe("gestures", () => {
     expect(last(activePlacements(store.getState()))).toMatchObject({ state: "NORMAL", frame: { x: 0.5, width: 0.5 } });
   });
 
-  it("a window in the minimal chrome moves and resizes below the standard minimum, and is never snapped", async () => {
-    api.apps = [appRecord("docs", { window_chrome: "minimal" }), appRecord("notes")];
+  it("a window that cannot maximize moves, and is never snapped, maximized, or made fullscreen", async () => {
+    api.apps = [appRecord("docs", { window: { title_bar: "standard", can_maximize: false } }), appRecord("notes")];
     const store = await startedStore();
 
     store.beginWindowMove("win-1", { x: 200, y: 100 });
@@ -1297,6 +1297,17 @@ describe("gestures", () => {
     store.toggleFullscreen("win-1");
     expect(placementOf(store.getState().layout, "win-1").state).toBe("NORMAL");
 
+    // Its title bar is the standard one, and so is its minimum size.
+    store.beginWindowResize("win-1", "se");
+    store.updateWindowResize({ x: -900, y: -900 });
+    store.endWindowResize({ x: -900, y: -900 });
+    expect(store.windowRect("win-1")).toMatchObject({ width: 320, height: 240 });
+  });
+
+  it("a window under the compact title bar resizes below the standard minimum, and snaps and maximizes", async () => {
+    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: true } }), appRecord("notes")];
+    const store = await startedStore();
+
     for (const [windowId, minimum] of [
       ["win-1", { width: 200, height: 120 }],
       ["win-2", { width: 320, height: 240 }],
@@ -1307,10 +1318,20 @@ describe("gestures", () => {
       store.endWindowResize({ x: -900, y: -900 });
       expect(store.windowRect(windowId)).toMatchObject(minimum);
     }
+
+    store.beginWindowMove("win-1", { x: 100, y: 10 });
+    store.updateWindowMove({ x: 5, y: 400 });
+    expect(store.getGesture()).toMatchObject({ zone: "SNAPPED_LEFT" });
+    store.endWindowMove({ x: 5, y: 400 });
+    expect(placementOf(store.getState().layout, "win-1").state).toBe("SNAPPED_LEFT");
+    store.toggleMaximized("win-1");
+    expect(placementOf(store.getState().layout, "win-1").state).toBe("MAXIMIZED");
+    store.toggleFullscreen("win-1");
+    expect(placementOf(store.getState().layout, "win-1").state).toBe("FULLSCREEN");
   });
 
-  it("the entry's Restore size brings back a minimal window a layout op left fullscreen or maximized", async () => {
-    api.apps = [appRecord("docs", { window_chrome: "minimal" }), appRecord("notes")];
+  it("the entry's Restore size brings back a window that cannot maximize a layout op left fullscreen or maximized", async () => {
+    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: false } }), appRecord("notes")];
     for (const state of ["FULLSCREEN", "MAXIMIZED"] as const) {
       api.writeLayout("home", CLIENT, { updated_at: null, placements: [placementRecord("win-1", { state })] });
       const store = await startedStore();

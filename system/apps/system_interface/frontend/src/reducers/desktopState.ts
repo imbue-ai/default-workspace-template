@@ -22,9 +22,10 @@ import type {
   Placement,
   StoredWindowPath,
   WindowRecord,
+  WindowSettings,
   WindowState,
 } from "../model/records";
-import { EMPTY_LAYOUT, SHOWN_HOME } from "../model/records";
+import { EMPTY_LAYOUT, SHOWN_HOME, STANDARD_WINDOW_SETTINGS } from "../model/records";
 import type { UpdateNotice } from "../model/UpdateNotice";
 import {
   effectivePlacements,
@@ -333,8 +334,9 @@ export function reduceDesktopState(state: DesktopState, event: DesktopEvent): De
     case "window_restored":
       return withLayoutEdited(state, withWindowRestored(state.layout, event.windowId));
     case "window_state_set":
-      // A window in the minimal chrome is never snapped, maximized, or made fullscreen from this client.
-      if (event.state !== "NORMAL" && isMinimalWindow(state, event.windowId)) return state;
+      // A window whose app declares it cannot maximize is never snapped, maximized, or made fullscreen from this
+      // client.
+      if (event.state !== "NORMAL" && !windowSettingsOf(state, event.windowId).can_maximize) return state;
       return withLayoutEdited(state, withWindowState(state.layout, event.windowId, event.state));
     case "window_frame_set":
       return withLayoutEdited(state, withWindowFrame(state.layout, event.windowId, event.frame));
@@ -436,11 +438,12 @@ export function findWindow(state: DesktopState, windowId: string): { desktop: De
   return null;
 }
 
-/** Whether the window wears the minimal chrome, as its app's manifest asks: never maximized, snapped, or made
- *  fullscreen, and allowed below the standard minimum size. */
-export function isMinimalWindow(state: DesktopState, windowId: string): boolean {
+/** The window settings of the app a window shows, as its manifest declares them; the standard window's for a
+ *  window, or an app, this client does not know. */
+export function windowSettingsOf(state: DesktopState, windowId: string): WindowSettings {
   const found = findWindow(state, windowId);
-  return found !== null && appByName(state, found.window.app)?.window_chrome === "minimal";
+  const app = found === null ? undefined : appByName(state, found.window.app);
+  return app?.window ?? STANDARD_WINDOW_SETTINGS;
 }
 
 /** Whether ``app``'s manifest registers it for messages of ``type``. */

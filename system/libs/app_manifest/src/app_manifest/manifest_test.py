@@ -16,7 +16,8 @@ from app_manifest.manifest import PreviewSpec
 from app_manifest.manifest import RESERVED_LAUNCH_PARAM_NAMES
 from app_manifest.manifest import ShortcutMode
 from app_manifest.manifest import ThemingMode
-from app_manifest.manifest import WindowChrome
+from app_manifest.manifest import TitleBarStyle
+from app_manifest.manifest import WindowSettings
 from app_manifest.manifest import load_manifest
 from app_manifest.manifest import manifest_icon_path
 from app_manifest.manifest import scaffold_preview_spec
@@ -64,7 +65,7 @@ def _full_manifest_data() -> dict[str, object]:
             "scope": "independent",
             "default_mode": "floating",
         },
-        "window_chrome": "minimal",
+        "window": {"title_bar": "compact", "can_maximize": False},
         "window_closed_path": "/api/window-closed",
         "suggestion_settings_path": "/api/settings/suggestions",
         "chat_message_path": "/api/chats/{chat_id}/message",
@@ -98,31 +99,54 @@ def test_full_manifest_round_trips_every_field() -> None:
     assert manifest.chat_message_path == "/api/chats/{chat_id}/message"
     assert manifest.stop_when_no_windows is True
     assert manifest.uses_microphone is True
-    assert manifest.window_chrome is WindowChrome.MINIMAL
+    assert manifest.window == WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False)
 
 
-def test_an_apps_windows_wear_the_standard_chrome_unless_its_manifest_names_another() -> None:
+def test_an_apps_windows_are_standard_unless_its_window_table_says_otherwise() -> None:
     bare = {"name": "news", "display_name": "News", "icon": "icon.svg"}
 
-    assert AppManifest.model_validate(bare).window_chrome is WindowChrome.STANDARD
-    assert AppManifest.model_validate({**bare, "window_chrome": "standard"}).window_chrome is WindowChrome.STANDARD
-    assert AppManifest.model_validate({**bare, "window_chrome": "minimal"}).window_chrome is WindowChrome.MINIMAL
+    standard = AppManifest.model_validate(bare).window
+    assert (standard.title_bar, standard.can_maximize) == (TitleBarStyle.STANDARD, True)
+    assert AppManifest.model_validate({**bare, "window": {}}).window == standard
 
 
-@pytest.mark.parametrize("window_chrome", ["compact", "MINIMAL", "", True])
-def test_a_window_chrome_outside_the_vocabulary_is_refused(window_chrome: object) -> None:
-    with pytest.raises(ValidationError, match="window_chrome"):
-        AppManifest.model_validate(
-            {"name": "news", "display_name": "News", "icon": "icon.svg", "window_chrome": window_chrome}
-        )
+def test_each_window_setting_is_declared_on_its_own() -> None:
+    bare = {"name": "news", "display_name": "News", "icon": "icon.svg"}
+
+    compact = AppManifest.model_validate({**bare, "window": {"title_bar": "compact"}}).window
+    assert (compact.title_bar, compact.can_maximize) == (TitleBarStyle.COMPACT, True)
+    fixed = AppManifest.model_validate({**bare, "window": {"can_maximize": False}}).window
+    assert (fixed.title_bar, fixed.can_maximize) == (TitleBarStyle.STANDARD, False)
 
 
-def test_a_user_apps_manifest_may_ask_for_the_minimal_chrome_in_the_strict_mode(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "window",
+    [
+        {"title_bar": "minimal"},
+        {"title_bar": "COMPACT"},
+        {"title_bar": ""},
+        {"title_bar": True},
+        {"can_maximize": "sometimes"},
+        {"can_maximize": 0.5},
+        {"chrome": "minimal"},
+        "compact",
+    ],
+)
+def test_a_window_table_outside_its_vocabulary_is_refused(window: object) -> None:
+    with pytest.raises(ValidationError, match="window"):
+        AppManifest.model_validate({"name": "news", "display_name": "News", "icon": "icon.svg", "window": window})
+
+
+def test_a_user_apps_manifest_may_declare_window_settings_in_the_strict_mode(tmp_path: Path) -> None:
     manifest_path = _write_manifest_beside_its_icon(
-        tmp_path, 'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\nwindow_chrome = "minimal"\n'
+        tmp_path,
+        'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\n[window]\ntitle_bar = "compact"\n'
+        "can_maximize = false\n",
     )
 
-    assert load_manifest(manifest_path, mode=ManifestReadMode.STRICT).window_chrome is WindowChrome.MINIMAL
+    assert load_manifest(manifest_path, mode=ManifestReadMode.STRICT).window == WindowSettings(
+        title_bar=TitleBarStyle.COMPACT, can_maximize=False
+    )
 
 
 def test_an_app_seeds_its_shortcuts_unless_its_manifest_says_otherwise() -> None:
@@ -1047,6 +1071,12 @@ _UNKNOWN_KEY_MANIFESTS = (
         "future_rule = true\n",
         "scope.future_rule",
         id="table",
+    ),
+    pytest.param(
+        _NEWS_MANIFEST_HEAD + '[window]\ntitle_bar = "compact"\nfuture_setting = true\n',
+        "future_setting = true\n",
+        "window.future_setting",
+        id="window-table",
     ),
     pytest.param(
         _NEWS_MANIFEST_HEAD + '[default_shortcut]\nlaunch = "open"\nmode = "focus"\nfuture_flag = true\n',

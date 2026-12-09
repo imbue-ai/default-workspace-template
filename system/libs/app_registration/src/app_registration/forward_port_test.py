@@ -813,7 +813,6 @@ seeds_shortcuts = false
 system = true
 priority = "files"
 launcher_rank = 20
-window_chrome = "minimal"
 window_closed_path = "/api/window-closed"
 suggestion_settings_path = "/api/settings/suggestions"
 chat_message_path = "/api/chats/{chat_id}/message"
@@ -867,6 +866,10 @@ style = "avatar"
 scope = "independent"
 default_mode = "floating"
 
+[window]
+title_bar = "compact"
+can_maximize = false
+
 [[message_handlers]]
 type = "minds:focus-chat"
 path = "/api/focus-chat"
@@ -918,7 +921,7 @@ def test_manifest_registration_copies_every_field_onto_the_row(tmp_path: Path) -
     # Written in the order the contract spells the inline table (tomllib keeps file order).
     assert list(row["default_shortcuts"][0]) == ["launch", "mode"]
     assert row["launcher_rank"] == 20
-    assert row["window_chrome"] == "minimal"
+    assert row["window"] == {"title_bar": "compact", "can_maximize": False}
     assert row["window_closed_path"] == "/api/window-closed"
     assert row["suggestion_settings_path"] == "/api/settings/suggestions"
     assert row["chat_message_path"] == "/api/chats/{chat_id}/message"
@@ -1033,6 +1036,23 @@ def test_manifest_registration_copies_only_the_pin_keys_the_manifest_wrote(
 
     assert result.returncode == 0, result.stderr
     assert _read_apps(apps_file)[0]["pin"] == {"path": "/inbox"}
+
+
+def test_manifest_registration_copies_only_the_window_keys_the_manifest_wrote(
+    tmp_path: Path,
+) -> None:
+    apps_file = tmp_path / "apps.toml"
+    manifest = _write_manifest(
+        tmp_path,
+        'name = "files"\ndisplay_name = "Files"\nicon = "icon.svg"\n\n[window]\ncan_maximize = false\n',
+    )
+
+    result = _run(
+        ["--manifest", str(manifest), "--url", "http://localhost:8300"], apps_file
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert _read_apps(apps_file)[0]["window"] == {"can_maximize": False}
 
 
 def test_manifest_registration_copies_the_theming_mode_and_leaves_it_off_an_app_without_one(
@@ -1161,9 +1181,19 @@ def test_manifest_registration_copies_the_theming_mode_and_leaves_it_off_an_app_
             id="pin-scope-not-a-string",
         ),
         pytest.param(
-            "window_chrome = true\n",
-            "window_chrome must be a string",
-            id="window-chrome-not-a-string",
+            'window = "compact"\n',
+            "window must be a table",
+            id="window-not-a-table",
+        ),
+        pytest.param(
+            "[window]\ntitle_bar = true\n",
+            "window.title_bar must be a string",
+            id="window-title-bar-not-a-string",
+        ),
+        pytest.param(
+            '[window]\ncan_maximize = "no"\n',
+            "window.can_maximize must be a boolean",
+            id="window-can-maximize-not-a-boolean",
         ),
     ],
 )
@@ -1226,7 +1256,7 @@ def test_manifest_registration_is_authoritative_on_every_call(tmp_path: Path) ->
         "launch_paths",
         "launcher_rank",
         "pin",
-        "window_chrome",
+        "window",
         "window_closed_path",
         "suggestion_settings_path",
         "chat_message_path",

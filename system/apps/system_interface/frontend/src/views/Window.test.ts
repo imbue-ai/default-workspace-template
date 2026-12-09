@@ -62,18 +62,18 @@ describe("Window", () => {
     expect(element.querySelector('[data-window-control="close"]')).not.toBeNull();
   });
 
-  it("says which chrome it wears, and in the minimal one offers minimize and close and still resizes", () => {
-    expect(render().getAttribute("data-window-chrome")).toBe("standard");
-    expect(render({ app: undefined }).getAttribute("data-window-chrome")).toBe("standard");
+  it("says which title bar it wears, and under the compact one that cannot maximize still resizes", () => {
+    expect(render().getAttribute("data-title-bar")).toBe("standard");
+    expect(render({ app: undefined }).getAttribute("data-title-bar")).toBe("standard");
     unmountViews();
 
     const onToggleMaximize = vi.fn();
     const element = render({
-      app: appRecord("checklist", { window_chrome: "minimal" }),
+      app: appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } }),
       hasShare: true,
       onToggleMaximize,
     });
-    expect(element.getAttribute("data-window-chrome")).toBe("minimal");
+    expect(element.getAttribute("data-title-bar")).toBe("compact");
     expect(controlNamesOf(element)).toEqual(["minimize", "close"]);
     expect(element.querySelector("[data-drag-handle]")).not.toBeNull();
     expect(element.querySelectorAll("[data-resize-edge]")).toHaveLength(8);

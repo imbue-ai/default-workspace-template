@@ -1,1 +1,1 @@
-The apps manifest reference describes `window_chrome = "minimal"`, for an app meant as a small panel beside the user's work: when to use it, and to paint the page's body in the surface colour so the title bar runs on into it.
+The apps manifest reference describes the `[window]` table: `title_bar = "compact"` for a small panel's quieter title bar, and `can_maximize = false` for windows never maximized, snapped, or made fullscreen, each on its own; when to use them, and to paint the page's body in the surface colour under the compact bar.
