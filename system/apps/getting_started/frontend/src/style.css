@@ -114,21 +114,12 @@
   text-transform: uppercase;
 }
 
-/* A featured card's title, and the pop-over's: Caslon Ionic Regular 32/38, as on the Inspirations page. */
+/* A card's title, the pop-over's and a video's: Caslon Ionic Regular 32/38, as on the Inspirations page. */
 .getting-started-featured-title {
   font-family: var(--gs-font-display);
   font-size: var(--gs-heading-32);
   font-weight: var(--font-weight-regular);
   line-height: var(--gs-heading-32-leading);
-  letter-spacing: 0;
-}
-
-/* A More to explore card's title: the brand's smallest heading step, Caslon Ionic Regular 24/30. */
-.getting-started-card-title {
-  font-family: var(--gs-font-display);
-  font-size: var(--gs-heading-24);
-  font-weight: var(--font-weight-regular);
-  line-height: var(--gs-heading-24-leading);
   letter-spacing: 0;
 }
 
@@ -152,7 +143,7 @@
   color: var(--color-content);
 }
 
-/* A More to explore card's picture is set in a warm sand tint. The theme's strong border and page colours carry
+/* The pop-over's picture panel and the video panel are set in a warm sand tint. The theme's strong border and page colours carry
    it, so its lightness follows the theme (a dark theme gets a dark frame); the one literal only warms the hue. */
 .getting-started-card-frame {
   background-color: color-mix(

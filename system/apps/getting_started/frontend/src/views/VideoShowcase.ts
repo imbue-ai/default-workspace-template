@@ -41,7 +41,7 @@ export const SHOWCASE_VIDEOS: readonly ShowcaseVideo[] = [
     listingKey: "talk-to-write",
   },
   {
-    key: "placeholder-2",
+    key: "second-video",
     title: "Another way people use Studio",
     person: "Coming soon",
     description: "A short video of someone using an app they built in Studio will go here.",
@@ -50,7 +50,7 @@ export const SHOWCASE_VIDEOS: readonly ShowcaseVideo[] = [
     listingKey: "",
   },
   {
-    key: "placeholder-3",
+    key: "third-video",
     title: "One more way people use Studio",
     person: "Coming soon",
     description: "A short video of someone using an app they built in Studio will go here.",
@@ -66,7 +66,8 @@ export function stepSlide(index: number, direction: -1 | 1, count: number): numb
 }
 
 const ARROW_GLYPH_SIZE = 20;
-const PLAY_GLYPH = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+const PLAY_GLYPH =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
 
 export interface VideoShowcaseAttrs {
   videos: readonly ShowcaseVideo[];
@@ -103,7 +104,7 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
       "div",
       {
         class:
-          "getting-started-video-frame relative aspect-9/16 w-full max-w-[300px] shrink-0 overflow-hidden rounded-xl " +
+          "getting-started-video-frame relative aspect-9/16 w-full max-w-[220px] shrink-0 overflow-hidden rounded-xl " +
           "bg-surface-inverse shadow-overlay",
       },
       video.videoUrl === ""
@@ -118,7 +119,9 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
             [
               m(
                 "span",
-                { class: "flex size-14 items-center justify-center rounded-full border border-content-inverse-subtle" },
+                {
+                  class: "flex size-14 items-center justify-center rounded-full border border-content-inverse-subtle",
+                },
                 m.trust(PLAY_GLYPH),
               ),
               m("span", { class: "getting-started-meta" }, "Video coming soon"),
@@ -149,7 +152,7 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
           "div",
           {
             class:
-              "getting-started-card-frame relative flex items-center gap-10 rounded-xl px-24 py-10 " +
+              "getting-started-card-frame relative flex items-center gap-10 rounded-xl px-24 py-8 " +
               "max-md:flex-col max-md:items-start max-md:px-6 max-md:py-6",
             "data-video": video.key,
           },
@@ -157,7 +160,11 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
             arrow(-1, videos.length),
             videoFrame(video),
             m("div", { class: "min-w-0 flex-1" }, [
-              m("p", { class: "getting-started-overline m-0 text-content-subtle" }, `${index + 1} of ${videos.length}`),
+              m(
+                "p",
+                { class: "getting-started-overline m-0 text-content-subtle" },
+                `${index + 1} of ${videos.length}`,
+              ),
               m("h3", { class: "getting-started-featured-title m-0 mt-3 text-content" }, video.title),
               m("p", { class: "getting-started-meta m-0 mt-2 text-content-subtle" }, video.person),
               m("p", { class: "getting-started-body m-0 mt-4 max-w-xl text-content" }, video.description),

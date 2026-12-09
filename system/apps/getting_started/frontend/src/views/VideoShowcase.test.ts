@@ -77,7 +77,10 @@ describe("the video carousel", () => {
   });
 
   it("shows the placeholder until a slide has a video, then the video with its poster", () => {
-    const { root } = render([video("a"), video("b", { videoUrl: "https://example.test/b.mp4", posterUrl: "https://example.test/b.jpg" })]);
+    const { root } = render([
+      video("a"),
+      video("b", { videoUrl: "https://example.test/b.mp4", posterUrl: "https://example.test/b.jpg" }),
+    ]);
     expect(root.querySelector("[data-video-placeholder]")!.textContent).toContain("Video coming soon");
     expect(root.querySelector("video")).toBeNull();
     root.querySelector<HTMLElement>('[data-video-step="next"]')!.click();

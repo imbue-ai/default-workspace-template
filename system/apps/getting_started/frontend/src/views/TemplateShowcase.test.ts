@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TemplateCatalog } from "../models/TemplateCatalog";
 import { listingKey } from "../models/TemplateCatalog";
 import { catalogAppRecord, catalogTemplateRecord } from "../testing/records";
-import { FEATURED_COUNT, listingCaption, listingCategory, showcaseSections } from "./TemplateShowcase";
+import { listingCaption, listingCategory, showcaseOrder } from "./TemplateShowcase";
 
 function catalog(overrides: Partial<TemplateCatalog>): TemplateCatalog {
   return {
@@ -14,27 +14,26 @@ function catalog(overrides: Partial<TemplateCatalog>): TemplateCatalog {
   };
 }
 
-function keys(sections: ReturnType<typeof showcaseSections>): { featured: string[]; more: string[] } {
-  return { featured: sections.featured.map(listingKey), more: sections.more.map(listingKey) };
+function keys(order: ReturnType<typeof showcaseOrder>): string[] {
+  return order.listings.map(listingKey);
 }
 
-describe("showcaseSections", () => {
-  it("features the first shelf in its own order and puts every other listing under More, each once", () => {
-    const sections = showcaseSections(
+describe("showcaseOrder", () => {
+  it("leads with the first shelf in its own order, then every other listing, each once", () => {
+    const order = showcaseOrder(
       catalog({
         shelves: [
-          { key: "popular", title: "Most popular", slugs: ["d", "b", "d", "a", "c"] },
+          { key: "popular", title: "Most popular", slugs: ["d", "b", "d", "a"] },
           { key: "later", title: "Later", slugs: ["e"] },
         ],
       }),
     );
-    expect(keys(sections)).toEqual({ featured: ["d", "b", "a"], more: ["c", "e"] });
-    expect(sections.featured).toHaveLength(FEATURED_COUNT);
-    expect(sections.featuredShelfKey).toBe("popular");
+    expect(keys(order)).toEqual(["d", "b", "a", "c", "e"]);
+    expect(order.leadShelfKey).toBe("popular");
   });
 
   it("skips a shelf that names nothing the catalog carries", () => {
-    const sections = showcaseSections(
+    const order = showcaseOrder(
       catalog({
         shelves: [
           { key: "gone", title: "Gone", slugs: ["missing", "app:missing"] },
@@ -42,17 +41,18 @@ describe("showcaseSections", () => {
         ],
       }),
     );
-    expect(keys(sections)).toEqual({ featured: ["e"], more: ["a", "b", "c", "d"] });
+    expect(keys(order)).toEqual(["e", "a", "b", "c", "d"]);
+    expect(order.leadShelfKey).toBe("real");
   });
 
-  it("with no usable shelf, features the first listings, apps before templates", () => {
-    const sections = showcaseSections(catalog({ apps: [catalogAppRecord("weather")] }));
-    expect(keys(sections)).toEqual({ featured: ["app:weather", "a", "b"], more: ["c", "d", "e"] });
-    expect(sections.featuredShelfKey).toBeNull();
+  it("with no usable shelf, lists everything, apps before templates", () => {
+    const order = showcaseOrder(catalog({ apps: [catalogAppRecord("weather")] }));
+    expect(keys(order)).toEqual(["app:weather", "a", "b", "c", "d", "e"]);
+    expect(order.leadShelfKey).toBeNull();
   });
 
-  it("an empty catalog has nothing in either section", () => {
-    expect(keys(showcaseSections(catalog({ templates: [] })))).toEqual({ featured: [], more: [] });
+  it("an empty catalog has nothing to show", () => {
+    expect(keys(showcaseOrder(catalog({ templates: [] })))).toEqual([]);
   });
 });
 

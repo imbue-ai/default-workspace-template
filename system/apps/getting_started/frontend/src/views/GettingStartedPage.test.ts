@@ -45,9 +45,9 @@ function render(catalog: TemplateCatalogState = LOADED): { root: HTMLElement; st
 }
 
 function cardsIn(root: HTMLElement, section: string): string[] {
-  return Array.from(
-    root.querySelectorAll(`[data-showcase="${section}"] :is(.getting-started-card, .getting-started-featured-card)`),
-  ).map((card) => card.getAttribute("data-template") ?? card.getAttribute("data-app") ?? "");
+  return Array.from(root.querySelectorAll(`[data-showcase="${section}"] .getting-started-featured-card`)).map(
+    (card) => card.getAttribute("data-template") ?? card.getAttribute("data-app") ?? "",
+  );
 }
 
 describe("the Getting Started page", () => {
@@ -70,22 +70,21 @@ describe("the Getting Started page", () => {
     expect(root.querySelector('[data-showcase="videos"] h2')!.textContent).toBe("See it in use");
   });
 
-  it("features the first shelf's first three and lists everything else under More to explore", () => {
+  it("shows every listing under Featured, the first shelf leading in its order, Inspirations-style", () => {
     const { root } = render();
-    expect(cardsIn(root, "featured")).toEqual(["zenbox", "inbox", "calm-waves"]);
-    expect(cardsIn(root, "more")).toEqual(["orchard", "topic-graph"]);
+    expect(cardsIn(root, "featured")).toEqual(["zenbox", "inbox", "calm-waves", "orchard", "topic-graph"]);
+    expect(root.querySelector('[data-showcase="more"]')).toBeNull();
+    expect(root.querySelectorAll('[data-showcase="featured"] .getting-started-featured-card')).toHaveLength(5);
     const inbox = root.querySelector<HTMLElement>('[data-showcase="featured"] [data-template="inbox"]')!;
     expect(inbox.textContent).toContain("Inbox");
-    // Featured cards carry no byline, as on the Inspirations page; a framed card under More to explore does.
-    expect(inbox.textContent).not.toContain("by kanjun");
-    expect(root.querySelector('[data-showcase="more"] [data-template="orchard"]')!.textContent).toContain(
-      "by someone",
-    );
     expect(inbox.textContent).toContain("Triage your mail.");
-    // A featured card wears its category as a tag (never the shelf Featured came from); a framed one wears none.
+    // No byline, as on the Inspirations page; the category is the first shelf naming it other than the lead one.
+    expect(inbox.textContent).not.toContain("by kanjun");
     expect(inbox.querySelector(".getting-started-tag")!.textContent).toBe("Rethink your inbox");
-    expect(root.querySelector('[data-showcase="featured"] [data-template="zenbox"] .getting-started-tag')).toBeNull();
-    expect(root.querySelector('[data-showcase="more"] .getting-started-tag')).toBeNull();
+    expect(root.querySelector('[data-template="orchard"] .getting-started-tag')!.textContent).toBe(
+      "Rethink your inbox",
+    );
+    expect(root.querySelector('[data-template="zenbox"] .getting-started-tag')).toBeNull();
   });
 
   it("a featured card pops its details over the page, whose actions start chats and which closes three ways", () => {
@@ -95,8 +94,7 @@ describe("the Getting Started page", () => {
     const popover = root.querySelector<HTMLElement>('.modal-card[data-template="inbox"]')!;
     expect(popover.getAttribute("role")).toBe("dialog");
     expect(popover.textContent).toContain("Triage your mail.");
-    // The page stays underneath: it is not swapped for a detail page.
-    expect(root.querySelector(".new-tab-template-detail")).toBeNull();
+    // The page stays underneath.
     expect(root.querySelector("h1")).not.toBeNull();
     expect(root.querySelector(".getting-started-energy")).not.toBeNull();
 
@@ -124,17 +122,11 @@ describe("the Getting Started page", () => {
     expect(root.querySelector(".modal-card")).toBeNull();
   });
 
-  it("a More to explore card still opens the detail page, whose back control returns", () => {
-    const { root, started } = render();
-    root.querySelector<HTMLElement>('[data-showcase="more"] [data-template="orchard"]')!.click();
+  it("every card opens the pop-over, including one past the first shelf", () => {
+    const { root } = render();
+    root.querySelector<HTMLElement>('[data-showcase="featured"] [data-template="orchard"]')!.click();
     m.redraw.sync();
-    expect(root.querySelector(".modal-card")).toBeNull();
-    expect(root.querySelector('.new-tab-template-detail[data-template="orchard"]')).not.toBeNull();
-    expect(root.querySelector(".getting-started-energy")).toBeNull();
-    root.querySelector<HTMLElement>(".new-tab-template-adopt")!.click();
-    expect(started).toEqual(["/use-template https://github.com/someone/orchard"]);
-    root.querySelector<HTMLElement>(".new-tab-template-back")!.click();
-    m.redraw.sync();
+    expect(root.querySelector('.modal-card[data-template="orchard"]')).not.toBeNull();
     expect(root.querySelector(".new-tab-template-detail")).toBeNull();
   });
 
@@ -163,8 +155,8 @@ describe("the Getting Started page", () => {
 
   it("shows a published app as a card, and its pop-over starts the install chat", () => {
     const { root, started } = render(LOADED_WITH_APPS);
-    expect(cardsIn(root, "featured")).toEqual(["weather-desk", "inbox"]);
-    expect(cardsIn(root, "more")).not.toContain("weather-desk");
+    expect(cardsIn(root, "featured").slice(0, 2)).toEqual(["weather-desk", "inbox"]);
+    expect(cardsIn(root, "featured").filter((key) => key === "weather-desk")).toHaveLength(1);
 
     root.querySelector<HTMLElement>('[data-app="weather-desk"]')!.click();
     m.redraw.sync();
