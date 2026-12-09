@@ -1,7 +1,7 @@
 /**
  * The show-around tour's test doubles: a fake of its two routes (``GET`` and ``POST /api/tour``), whose record is set
- * by hand, whose read can be made to fail, and whose every write is recorded; and a short list of cards, one of
- * each kind the tour draws.
+ * by hand, whose read and writes can be made to fail, and whose every write is recorded; and a short list of cards,
+ * one of each kind the tour draws.
  */
 
 import type { TourApi, TourRecord } from "../model/tour";
@@ -49,6 +49,8 @@ export class FakeTourApi implements TourApi {
   isFetchDeferred = false;
   /** When set, a write settles only once ``resolveWrites`` is called. */
   isWriteDeferred = false;
+  /** While set, a write is refused: it is listed as asked for, and the record keeps what it held. */
+  isWriteFailing = false;
   readonly writes: TourRecord[] = [];
   private deferredFetch: (() => void) | null = null;
   private deferredWrites: (() => void)[] = [];
@@ -85,6 +87,7 @@ export class FakeTourApi implements TourApi {
 
   async write(record: TourRecord): Promise<void> {
     this.writes.push(record);
+    if (this.isWriteFailing) throw new Error("down");
     this.record = record;
     if (!this.isWriteDeferred) return;
     await new Promise<void>((resolve) => this.deferredWrites.push(resolve));

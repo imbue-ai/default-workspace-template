@@ -208,7 +208,9 @@ export class TourController {
   private lastAnchor: ChromeAnchor | null = null;
   /** The workspace's record once read; null until then, so nothing starts by itself before it is known. */
   private record: TourRecord | null = null;
-  /** The write of the record as it stands, settled once that write has. */
+  /** The write of the record as it stands, settled once that write has. Each write posts the whole record, so one
+   *  goes out only once the one before it has settled: two in flight could reach the shell's server out of order,
+   *  and the older record would be the one kept. */
   private lastWrite: Promise<void> = Promise.resolve();
   private isAgentWorking = false;
   /** Whether a page has said anything of the workspace's first conversation since this shell loaded, or the wait
@@ -418,8 +420,9 @@ export class TourController {
     if (this.isAgentWorking) this.considerStart();
   }
 
-  /** Write the record with ``change`` over what it holds, unless that changes nothing; settles once the write of
-   *  the record that results has (a write still under way when nothing changed), whether or not it went through. */
+  /** Write the record with ``change`` over what it holds, unless that changes nothing, once the writes before it
+   *  have settled; settles once the write of the record that results has (a write still under way when nothing
+   *  changed), whether or not it went through. */
   private persist(change: Partial<TourRecord>): Promise<void> {
     const record: TourRecord = { ...(this.record ?? UNSEEN_TOUR), ...change };
     if (
@@ -432,9 +435,11 @@ export class TourController {
       return this.lastWrite;
     }
     this.record = record;
-    this.lastWrite = this.deps.api.write(record).catch((error: unknown) => {
-      console.warn("[si-tour] could not record the tour's progress", error);
-    });
+    this.lastWrite = this.lastWrite
+      .then(() => this.deps.api.write(record))
+      .catch((error: unknown) => {
+        console.warn("[si-tour] could not record the tour's progress", error);
+      });
     return this.lastWrite;
   }
 

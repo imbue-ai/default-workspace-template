@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   FIRST_CONVERSATION_WORD_WAIT_MS,
   IDLE_TOUR,
@@ -192,6 +192,7 @@ describe("TourController", () => {
     tour.noteAgentWorking(false);
     tour.noteAgentWorking(true);
     expect(scheduled).toEqual([]);
+    await settle();
 
     // A later visit reads the record that says so.
     const { tour: laterVisit, scheduled: laterScheduled } = controller(api);
@@ -304,7 +305,7 @@ describe("TourController", () => {
     tour.next();
     expect(tour.getState()).toEqual({ phase: "paused", resumeIndex: 2 });
     expect(highlights).toEqual(["share", null]);
-    await Promise.resolve();
+    await settle();
     expect(api.writes).toEqual([seenRecord(null, false), seenRecord(2, false)]);
     tour.dismissPause();
     expect(tour.getState()).toEqual(IDLE_TOUR);
@@ -361,6 +362,7 @@ describe("TourController", () => {
     // The read's unseen record is stale: the tour has run and put the checklist up, so the agent's work starts
     // nothing.
     tour.noteAgentWorking(true);
+    await settle();
     expect(scheduled).toEqual([]);
     expect(api.writes).toEqual([seenRecord(null, false), seenRecord(null, true, true)]);
   });
@@ -396,7 +398,7 @@ describe("TourController", () => {
     tour.dismissBadge();
     expect(tour.getState()).toEqual(IDLE_TOUR);
     expect(redraws()).toBe(6);
-    await Promise.resolve();
+    await settle();
     // The launcher's start clears the card that waited to resume, and reaching the last card finishes it.
     expect(api.writes).toEqual([seenRecord(null, false), seenRecord(null, true, true)]);
   });
@@ -495,6 +497,7 @@ describe("the checklist and the tour while the workspace's first conversation is
     tour.noteFirstConversationPending(true, true, false);
     tour.noteAgentWorking(true);
     fire(scheduled);
+    await settle();
     expect(tour.getState()).toEqual(IDLE_TOUR);
     expect(api.writes).toEqual([]);
 
@@ -575,6 +578,7 @@ describe("the checklist and the tour while the workspace's first conversation is
     await fresh.load();
     fresh.noteViewerChanged();
     fresh.noteFirstConversationPending(false, true, false);
+    await settle();
     expect(unseen.writes).toEqual([]);
 
     const cutOff = new FakeTourApi({ isSeen: true });
@@ -705,6 +709,47 @@ describe("the checklist and the tour before any page has spoken of the workspace
   });
 });
 
+describe("the record's writes", () => {
+  it("go out one at a time, in the order they were made, each a whole record", async () => {
+    const api = new FakeTourApi();
+    api.isWriteDeferred = true;
+    const { tour, actions } = controller(api);
+    await tour.load();
+    tour.start();
+    tour.exit();
+    await settle();
+    // Two posts in flight could land out of order, and the shell would keep the unfinished record.
+    expect(api.writes).toEqual([seenRecord(null, false)]);
+
+    api.resolveWrites();
+    await settle();
+    expect(api.writes).toEqual([seenRecord(null, false), seenRecord(null, true, true)]);
+    expect(actions).toEqual([]);
+
+    api.resolveWrites();
+    await settle();
+    expect(actions).toEqual(["show-onboarding-checklist"]);
+  });
+
+  it("are not held back by one before them that failed", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const api = new FakeTourApi();
+    const { tour } = controller(api);
+    await tour.load();
+    api.isWriteFailing = true;
+    tour.start();
+    await settle();
+    api.isWriteFailing = false;
+    tour.exit();
+    await settle();
+
+    expect(api.writes).toEqual([seenRecord(null, false), seenRecord(null, true, true)]);
+    expect(api.record).toEqual(seenRecord(null, true, true));
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+});
+
 describe("whether the tour is finished", () => {
   it("is recorded as the last card shows, with the checklist put up", async () => {
     const api = new FakeTourApi();
@@ -712,12 +757,15 @@ describe("whether the tour is finished", () => {
     await tour.load();
     tour.start();
     tour.next();
+    await settle();
     expect(api.writes).toEqual([seenRecord(null, false)]);
     tour.next();
     expect(tour.shownCard()?.id).toBe("c");
+    await settle();
     expect(api.writes).toEqual([seenRecord(null, false), seenRecord(null, true, true)]);
     // Done changes nothing the record holds.
     tour.next();
+    await settle();
     expect(tour.getState()).toEqual(IDLE_TOUR);
     expect(api.writes).toHaveLength(2);
   });
@@ -728,9 +776,11 @@ describe("whether the tour is finished", () => {
     await tour.load();
     tour.start();
     tour.exit();
+    await settle();
     expect(api.writes).toEqual([seenRecord(null, false), seenRecord(null, true, true)]);
     // The badge's button changes nothing the record holds.
     tour.dismissBadge();
+    await settle();
     expect(api.writes).toHaveLength(2);
   });
 
@@ -744,11 +794,13 @@ describe("whether the tour is finished", () => {
     tour.next();
     expect(tour.getState()).toEqual({ phase: "paused", resumeIndex: 1 });
     tour.dismissPause();
+    await settle();
     expect(api.writes).toEqual([seenRecord(null, false), seenRecord(1, false)]);
 
     const { tour: laterVisit } = controller(api);
     await laterVisit.load();
     laterVisit.noteViewerChanged();
+    await settle();
     expect(api.writes).toHaveLength(2);
     expect(api.record).toEqual(seenRecord(1, false));
   });
@@ -771,10 +823,12 @@ describe("whether the tour is finished", () => {
     const { tour } = controller(api, { isViewerOwner: () => isOwner });
     await tour.load();
     tour.noteViewerChanged();
+    await settle();
     expect(api.writes).toEqual([]);
 
     isOwner = true;
     tour.noteViewerChanged();
+    await settle();
     expect(api.writes).toEqual([seenRecord(null, true)]);
   });
 
@@ -783,6 +837,7 @@ describe("whether the tour is finished", () => {
     const { tour } = controller(api, { isAllowed: false });
     await tour.load();
     tour.noteViewerChanged();
+    await settle();
     expect(api.writes).toEqual([]);
   });
 
@@ -794,6 +849,7 @@ describe("whether the tour is finished", () => {
 
     fresh.start();
     fresh.noteViewerChanged();
+    await settle();
     expect(unseen.writes).toEqual([seenRecord(null, false)]);
   });
 
@@ -802,17 +858,20 @@ describe("whether the tour is finished", () => {
     const { tour, scheduled } = controller(api);
     await tour.load();
     tour.start();
+    await settle();
     // The launcher's start changes nothing a finished record holds, so nothing is written for it.
     expect(api.writes).toEqual([]);
     tour.noteAgentWorking(true);
     tour.noteAgentWorking(false);
     tour.next();
+    await settle();
     expect(tour.getState()).toEqual({ phase: "paused", resumeIndex: 1 });
     expect(api.writes).toEqual([seenRecord(1, true)]);
     tour.dismissPause();
     tour.noteAgentWorking(true);
     fire(scheduled);
     expect(tour.shownCard()?.id).toBe("b");
+    await settle();
     expect(api.writes).toEqual([seenRecord(1, true), seenRecord(null, true)]);
   });
 });
@@ -906,7 +965,11 @@ describe("the onboarding checklist at the tour's end", () => {
     tour.back();
     tour.next();
     await settle();
-    expect(api.writes[api.writes.length - 1]).toEqual(seenRecord(null, true, true));
+    // The record that says finished goes out once the write before it has settled.
+    expect(api.writes).toEqual([seenRecord(null, false)]);
+    api.resolveWrites();
+    await settle();
+    expect(api.writes).toEqual([seenRecord(null, false), seenRecord(null, true, true)]);
     expect(checklistAsks(actions)).toBe(0);
 
     api.resolveWrites();
@@ -995,6 +1058,7 @@ describe("a coach card", () => {
     expect(tour.shownCard()).toBeNull();
     expect(highlights).toEqual(["permissions"]);
     tour.dismissCoach();
+    await settle();
     expect(tour.getState()).toEqual(IDLE_TOUR);
     expect(highlights).toEqual(["permissions", null]);
     expect(api.writes).toEqual([]);
@@ -1051,6 +1115,7 @@ describe("a coach card", () => {
     tour.next();
     tour.next();
     expect(tour.shownCard()?.id).toBe("c");
+    await settle();
     expect(api.writes).toEqual([seenRecord(null, false), seenRecord(null, true, true)]);
 
     tour.showCoachCard("Your connections live here.", { chromeAnchor: "permissions" });
@@ -1060,6 +1125,7 @@ describe("a coach card", () => {
       text: "Your connections live here.",
       place: { chromeAnchor: "permissions" },
     });
+    await settle();
     expect(api.writes).toEqual([seenRecord(null, false), seenRecord(null, true, true)]);
     expect(highlights).toEqual(["share", null, "permissions"]);
   });
@@ -1075,6 +1141,7 @@ describe("a coach card", () => {
 
     tour.showCoachCard("Tell me what to build.", { target: "avatar" });
 
+    await settle();
     expect(tour.getState()).toEqual({ phase: "coach", text: "Tell me what to build.", place: { target: "avatar" } });
     expect(api.writes).toEqual([seenRecord(null, false), seenRecord(null, true, true)]);
     expect(actions).toEqual(["show-onboarding-checklist", "show-avatar-window"]);
