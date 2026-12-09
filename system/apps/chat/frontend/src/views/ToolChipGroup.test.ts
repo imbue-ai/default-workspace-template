@@ -7,19 +7,24 @@ const { mockDetailState, mockRequestDetail, agent } = vi.hoisted(() => ({
   mockDetailState: vi.fn(),
   mockRequestDetail: vi.fn(),
   // What the chats model and the transcript store report for the chat: the agent's activity and its events.
-  agent: { activityState: "IDLE", events: [] as unknown[], hasMoreAfter: false },
+  agent: { activityState: "IDLE", runningCallId: null as string | null, events: [] as unknown[] },
 }));
 vi.mock("../models/Response", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Response")>()),
   getEventDetailState: mockDetailState,
   getEventDetailVersion: () => 0,
   getEventsForChat: () => agent.events,
-  hasMoreAfter: () => agent.hasMoreAfter,
   requestEventDetail: mockRequestDetail,
 }));
 vi.mock("../models/Chats", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Chats")>()),
-  getChatById: () => ({ active_agent: { activity_state: agent.activityState } }),
+  getChatById: () => ({
+    active_agent: {
+      activity_state: agent.activityState,
+      running_tool_call:
+        agent.runningCallId === null ? null : { tool_call_id: agent.runningCallId, caption_label: null },
+    },
+  }),
 }));
 
 import m from "mithril";
@@ -73,8 +78,8 @@ beforeEach(() => {
   mockDetailState.mockReset();
   mockRequestDetail.mockReset();
   agent.activityState = "IDLE";
+  agent.runningCallId = null;
   agent.events = [];
-  agent.hasMoreAfter = false;
   root = document.createElement("div");
   document.body.appendChild(root);
 });
@@ -262,6 +267,7 @@ describe("the call the agent is running", () => {
   it("shows the call running in its chip on the stretch's line, with how long the turn has run, then settles", () => {
     vi.spyOn(Date, "now").mockReturnValue(NOW);
     agent.activityState = "TOOL_RUNNING";
+    agent.runningCallId = "c2";
     agent.events = [
       {
         timestamp: new Date(NOW - 75_000).toISOString(),
@@ -307,16 +313,15 @@ describe("the call the agent is running", () => {
     expect(offLine.querySelector(".tool-chip-icon")).not.toBeNull();
     expect(offLine.querySelector(".tool-chip-label")?.textContent).toBe("Run the tests");
 
-    // The reader paged back and the window stops short of the live end: the call running now is past the held
-    // events, so the last unanswered one held is not it.
-    agent.hasMoreAfter = true;
+    // The call running now is one past the held events (the reader paged back), so no held chip is it.
+    agent.runningCallId = "c3";
     mount(chips, [result({ tool_call_id: "c1" })], true);
-    const shortOfLiveEnd = chipButtons()[1];
-    expect(shortOfLiveEnd.classList.contains("tool-chip--running")).toBe(false);
-    expect(shortOfLiveEnd.querySelector(".tool-chip-label")?.textContent).toBe("Run the tests");
-    agent.hasMoreAfter = false;
+    const pastTheWindow = chipButtons()[1];
+    expect(pastTheWindow.classList.contains("tool-chip--running")).toBe(false);
+    expect(pastTheWindow.querySelector(".tool-chip-label")?.textContent).toBe("Run the tests");
 
     agent.activityState = "THINKING";
+    agent.runningCallId = null;
     mount(chips, [result({ tool_call_id: "c1" }), result({ tool_call_id: "c2" })], true);
     const settled = chipButtons()[1];
     expect(settled.classList.contains("tool-chip--running")).toBe(false);

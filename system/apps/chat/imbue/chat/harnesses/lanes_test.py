@@ -92,6 +92,12 @@ def test_chatgpt_signs_in_through_codexs_app_server_in_a_browser_first() -> None
     assert api_key.sink is PasteSink.CODEX_AUTH_JSON
 
 
+def test_the_google_lane_reads_as_gemini_but_signs_in_with_a_google_account() -> None:
+    """The user picks the lane by its Gemini name, while stored accounts and the frontend's marks key on its id."""
+    assert (LANE_GOOGLE.id, LANE_GOOGLE.provider_name) == ("google", "Gemini")
+    assert [method.label for method in LANE_GOOGLE.methods] == ["Continue with Google", "Use a Google Cloud project"]
+
+
 def test_agy_methods_assert_the_menu_before_typing() -> None:
     """agy's keystrokes are a blind script: without a screen assertion, a reordered menu
     silently selects a different login method and nothing fails."""

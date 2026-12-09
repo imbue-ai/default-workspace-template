@@ -114,8 +114,8 @@ const OTHER_CLAUDE = {
   lane: "anthropic",
   label: "Anthropic 2 (Claude Code)",
 };
-const GOOGLE = { id: "acct-google", harness: "antigravity", lane: "google", label: "Google (Antigravity CLI)" };
-const OTHER_GOOGLE = { ...GOOGLE, id: "acct-google-2", label: "Google 2 (Antigravity CLI)" };
+const GOOGLE = { id: "acct-google", harness: "antigravity", lane: "google", label: "Gemini (Antigravity CLI)" };
+const OTHER_GOOGLE = { ...GOOGLE, id: "acct-google-2", label: "Gemini 2 (Antigravity CLI)" };
 const ASTRA = {
   id: "gpt-6-astra",
   label: "GPT-6 Astra",
@@ -609,7 +609,7 @@ describe("the switch dialog", () => {
     render();
     await flush();
     render();
-    expect(ROOT().textContent).toContain("Switch to Google 2 (Antigravity CLI)?");
+    expect(ROOT().textContent).toContain("Switch to Gemini 2 (Antigravity CLI)?");
     pressButton("Start a new chat");
     await flush();
     expect(state.started).toEqual([
