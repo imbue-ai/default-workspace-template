@@ -13,6 +13,7 @@ from app_install.runtime import CHAT_APP_FALLBACK_URL
 from app_install.runtime import FIRST_CHAT_HANDOVER_PATH
 from app_install.runtime import WorkspaceRuntime
 from app_install.runtime import chat_app_url
+from app_install.runtime import command_failure_line
 from app_install.runtime import command_failure_text
 from app_install.runtime import has_test_files
 from app_install.testing import register_chat_app
@@ -304,3 +305,13 @@ def test_a_failed_command_is_reported_by_what_it_printed_on_both_streams_ending_
     assert said.endswith("1 failed, 400 passed in 3.21s")
     assert len(said) < len(pytest_output)
     assert command_failure_text(["uv", "sync"], 2, "", "") == "`uv sync` exited 2"
+
+
+def test_a_package_that_did_not_install_is_reported_by_the_last_error_line_not_the_last_progress_line() -> None:
+    apt_progress = "Reading package lists...\nBuilding dependency tree...\nReading state information...\n"
+    apt_error = "E: Unable to locate package notes-cli\n"
+
+    reason = command_failure_line(["apt-get", "install", "-y", "notes-cli"], 100, apt_progress, apt_error)
+
+    assert reason == "E: Unable to locate package notes-cli"
+    assert command_failure_line(["npm", "install"], 1, "npm warn old\nnpm error 404\n", "") == "npm error 404"
