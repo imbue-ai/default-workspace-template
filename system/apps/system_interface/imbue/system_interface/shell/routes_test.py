@@ -2496,6 +2496,23 @@ def test_a_window_that_cannot_maximize_is_still_placed_at_a_frame_beside_windows
     assert _placement_of(client, terminal_id)["state"] == "MAXIMIZED"
 
 
+def test_a_window_whose_app_left_the_registry_is_maximized_like_a_standard_window(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    app = _shell_with_a_panel_that_cannot_maximize(tmp_path, broadcaster)
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    window_id = _open_window(client, "panel", "/").get_json()["window"]["id"]
+    refused = _op(client, "maximize", {"window": window_id, "client": "c1"}, None)
+
+    write_two_app_registry(tmp_path)
+    _shell(app).inventory.reload_registry()
+    maximized = _op(client, "maximize", {"window": window_id, "client": "c1"}, None)
+
+    assert (refused.status_code, maximized.status_code) == (400, 200)
+    assert _placement_of(client, window_id)["state"] == "MAXIMIZED"
+
+
 @pytest.mark.parametrize(
     ("op", "args", "status"),
     [
