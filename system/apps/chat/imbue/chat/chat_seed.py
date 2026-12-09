@@ -66,7 +66,8 @@ INLINE_SEED_MAX_BYTES: Final[int] = 64 * 1024
 # The file that marks a chat as the one a first-run workspace opened on. Only its presence is read.
 FIRST_RUN_MARK_FILENAME: Final[str] = "first_run_context.txt"
 # Left beside the seed when a slash command the user sent reached the chat's first agent while the seed was still
-# pending (not the seed's own first message, such as the installer's ``/install-app``). A file rather than a field of the chat's record, which an earlier chat app reads strictly.
+# pending (not the seed's own first message, such as the installer's ``/install-app``). A file rather than a field
+# of the chat's record, which an earlier chat app reads strictly.
 COMMAND_AHEAD_MARK_FILENAME: Final[str] = "command_ahead_of_seed"
 # The skill a first-run chat's first agent is told to follow: it holds the reply to each suggestion of the tree.
 FIRST_RUN_SKILL_PATH: Final[str] = ".agents/skills/first-run-onboarding/SKILL.md"
