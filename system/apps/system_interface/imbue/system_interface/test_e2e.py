@@ -31,6 +31,7 @@ from typing import Generator
 import pytest
 from app_manifest.manifest import RESERVED_LAUNCH_PARAM_NAMES
 from app_manifest.manifest import TitleBarStyle
+from app_manifest.manifest import WindowOpensAt
 from app_manifest.manifest import WindowSettings
 from flask import Flask
 from flask import Response
@@ -56,6 +57,7 @@ from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.config import Config
 from imbue.system_interface.profiles import DEFAULT_SHARE_ENV_PATH
 from imbue.system_interface.server import create_application
+from imbue.system_interface.shell.desktop_document import OPEN_CORNER_INSET_PIXELS
 from imbue.system_interface.shell.share_grants import DEFAULT_SHARE_GRANTS_PATH
 from imbue.system_interface.shell.testing import files_registry_row
 from imbue.system_interface.shell.testing import identity_headers
@@ -145,6 +147,9 @@ _COMPACT_BAR_INSET_MAX_PX = 16
 # The heights in CSS pixels a fitted window's page says its content needs: first, then after its content grows.
 _FIRST_CONTENT_HEIGHT = 180
 _GROWN_CONTENT_HEIGHT = 260
+# The size, in pixels, of the window the corner-panel test's stub app declares it first opens at.
+_OPEN_WIDTH = 260
+_OPEN_HEIGHT = 220
 # imbue/system_interface/test_e2e.py -> the template's root, whose built-in theme folders a themed shell copies.
 _TEMPLATE_ROOT = Path(__file__).resolve().parents[5]
 _BUILTIN_THEMES = ("standard", "mac-classic", "windows-2000")
@@ -557,6 +562,20 @@ def _wait_for_stored_placement(
 
     wait_for(_saved, timeout=15.0, poll_interval=0.1, error_message=f"autosave never wrote {what} for {window_id}")
     return _stored_placements(server.state_dir, client_id, desktop_id)[window_id]
+
+
+def _wait_for_reported_backdrop(server: E2EServer, client_id: str) -> None:
+    """Wait until the shell knows the backdrop size the client's page reports once it has arrived, which the shell
+    sizes a window's first frame by."""
+    wait_for(
+        lambda: any(
+            client["id"] == client_id and client["viewport"] is not None
+            for client in _get_json(f"{server.base_url}/api/clients")["clients"]
+        ),
+        timeout=15.0,
+        poll_interval=0.1,
+        error_message=f"the page of {client_id} never reported its backdrop size",
+    )
 
 
 def _assert_no_further_window(page: Page, server: E2EServer, expected_ids: list[str]) -> None:
@@ -1628,6 +1647,82 @@ def test_a_window_whose_app_fits_its_height_takes_the_height_its_page_says_and_k
             ),
             "the fitted frame",
         )
+
+
+def _is_corner_panel_frame(frame: dict[str, float], backdrop: FloatRect) -> bool:
+    """Whether a stored frame is the corner panel's: ``_OPEN_WIDTH`` by ``_OPEN_HEIGHT`` pixels of ``backdrop``, in its
+    bottom-left corner, ``OPEN_CORNER_INSET_PIXELS`` in from its edges."""
+    pixels = (
+        frame["x"] * backdrop["width"],
+        (1 - frame["y"] - frame["height"]) * backdrop["height"],
+        frame["width"] * backdrop["width"],
+        frame["height"] * backdrop["height"],
+    )
+    expected = (OPEN_CORNER_INSET_PIXELS, OPEN_CORNER_INSET_PIXELS, _OPEN_WIDTH, _OPEN_HEIGHT)
+    return all(abs(actual - wanted) <= _GEOMETRY_TOLERANCE_PX for actual, wanted in zip(pixels, expected, strict=True))
+
+
+def _assert_shows_as_the_corner_panel(page: Page, window_id: str, what: str) -> FloatRect:
+    """The window is drawn as the corner panel on the page's backdrop; answers the backdrop's box."""
+    backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
+    shown = _box(_window(page, window_id))
+    _assert_close(shown["x"] - backdrop["x"], OPEN_CORNER_INSET_PIXELS, f"{what}: left inset")
+    _assert_close(
+        backdrop["y"] + backdrop["height"] - (shown["y"] + shown["height"]),
+        OPEN_CORNER_INSET_PIXELS,
+        f"{what}: bottom inset",
+    )
+    _assert_close(shown["width"], _OPEN_WIDTH, f"{what}: width")
+    _assert_close(shown["height"], _OPEN_HEIGHT, f"{what}: height")
+    return backdrop
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_window_whose_app_declares_its_open_frame_opens_there_and_restores_there_for_another_client(
+    tmp_path: Path, page: Page
+) -> None:
+    """An app whose manifest declares where and at what size its windows first open (``opens_at``, ``open_width``,
+    ``open_height``: the onboarding checklist's corner panel) opens in the backdrop's bottom-left corner at that
+    size, inset from its edges, and the shell stores it there. Another client, which never placed the window,
+    restores it from its taskbar to the same corner of its own backdrop."""
+    corner_panel = WindowSettings(
+        title_bar=TitleBarStyle.COMPACT,
+        can_maximize=False,
+        opens_at=WindowOpensAt.BOTTOM_LEFT,
+        open_width=_OPEN_WIDTH,
+        open_height=_OPEN_HEIGHT,
+    )
+    with _running_e2e_server(tmp_path, stub_window=corner_panel) as server:
+        _land(page, server)
+        client_id = _client_id(page)
+        _wait_for_reported_backdrop(server, client_id)
+        window_id = _open_via_shortcut(page, server)
+        backdrop = _assert_shows_as_the_corner_panel(page, window_id, "the opening client's window")
+        # The frame the page drew at once is the one the shell stored, so reading the layout back moves nothing.
+        _wait_for_stored_placement(
+            server,
+            client_id,
+            window_id,
+            lambda placement: not placement["is_minimized"] and _is_corner_panel_frame(placement["frame"], backdrop),
+            "the corner panel's frame",
+        )
+        _assert_shows_as_the_corner_panel(page, window_id, "the opening client's window once stored")
+
+        with _second_client(page, server) as other_page:
+            other_client_id = _client_id(other_page)
+            _wait_for_reported_backdrop(server, other_client_id)
+            _taskbar_entry(other_page, window_id).click()
+            expect(_window(other_page, window_id)).to_be_visible(timeout=15000)
+            other_backdrop = _assert_shows_as_the_corner_panel(other_page, window_id, "the other client's window")
+            _wait_for_stored_placement(
+                server,
+                other_client_id,
+                window_id,
+                lambda placement: (
+                    not placement["is_minimized"] and _is_corner_panel_frame(placement["frame"], other_backdrop)
+                ),
+                "the other client's restored corner panel",
+            )
 
 
 # Each resize edge, and which sides of the window it moves: (left, top, right, bottom) as -1, 0, or +1 of the drag.
@@ -2929,16 +3024,7 @@ def test_a_pinned_window_first_shows_centred_at_its_largest_size_on_a_large_scre
         pinned = _pinned_window(server.base_url)
         client_id = _client_id(page)
         backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
-        # The shell sizes the window by the backdrop the page reports once it has arrived.
-        wait_for(
-            lambda: any(
-                client["id"] == client_id and client["viewport"] is not None
-                for client in _get_json(f"{server.base_url}/api/clients")["clients"]
-            ),
-            timeout=15.0,
-            poll_interval=0.1,
-            error_message="the page never reported its backdrop size",
-        )
+        _wait_for_reported_backdrop(server, client_id)
 
         _broadcast_op(
             server.base_url, "show", {"app": _PINNED_APP_NAME, "path": "/?chat=welcome", "client": client_id}
