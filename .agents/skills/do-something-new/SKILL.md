@@ -56,9 +56,11 @@ Pick the flow that fits the ask:
      (an external API, an auth flow).
   5. Put the smallest real, throwaway version in front of the user and loop on
      it, each round visibly applying their feedback, until they **explicitly
-     confirm** the shape. Build nothing production-grade before that. Your
-     own check ends at "it came up", before they see it: once it is in front
-     of them, do not drive it yourself.
+     confirm** the shape. Build nothing production-grade before that. A
+     hand-built page goes up as a window, as
+     `.agents/shared/references/apps/mock-frame.md` ("A hand-built page")
+     gives. Your own check ends at "it came up", before they see it: once it
+     is in front of them, do not drive it yourself.
   6. Only then harden it (tests, review gates), in a background worker through
      the `crystallize-creation` skill, never in this chat.
   7. Each further capability is its own delivery with its own confirmation:

@@ -117,9 +117,10 @@ When in doubt, a change that alters what the user *sees or perceives* is larger
 scope, and one that only alters behaviour behind an unchanged surface is
 contained.
 
-The preview takes whichever form is cheaper and still convincing:
+The preview is the cheapest convincing form:
 
-- a throwaway mock page, the fastest for a look-and-feel loop;
+- a throwaway mock page, the fastest for a look-and-feel loop, shown as
+  `.agents/shared/references/apps/mock-frame.md` ("A hand-built page") gives;
 - the changed app itself, booted beside the live one as the labeled
   `<name>-preview` app, when a mock page will not convince (a redesign, a
   change that touches data). Read `references/verify-against-a-copy.md` ("A
