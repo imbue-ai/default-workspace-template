@@ -288,7 +288,10 @@ def test_an_environment_the_manifest_declares_is_kept_when_the_program_file_is_r
     outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=True)
 
     assert (outcome.is_converted, outcome.problems) == (True, ())
-    assert not any("NOTES_ACCOUNTS" in note for note in outcome.plan.notes)
+    assert (
+        "system/supervisord.conf.d/notes.conf is replaced by the generated file, which drops none of its lines"
+        in outcome.plan.notes
+    )
     assert 'environment=NOTES_ACCOUNTS="a@b.c",NOTES_PORT="8087"' in conf.read_text()
     assert check(tmp_path) == ()
 

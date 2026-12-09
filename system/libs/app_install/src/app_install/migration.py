@@ -301,10 +301,12 @@ def plan_migration(
                 f"{difference.path} has lines the generated file would drop and replacing it never does: "
                 f"{kept_lines}; declare what they run in app.toml ([run] env, [[services]]) and convert it again"
             )
-        elif is_program_file_replaced:
+        elif is_program_file_replaced and difference.dropped_lines:
             notes.append(
                 f"{difference.path} is replaced by the generated file, which drops: {list(difference.dropped_lines)}"
             )
+        elif is_program_file_replaced:
+            notes.append(f"{difference.path} is replaced by the generated file, which drops none of its lines")
         else:
             problems.append(
                 f"{difference.path} is not what the app's manifest generates, so it is kept as it is; say how the "
