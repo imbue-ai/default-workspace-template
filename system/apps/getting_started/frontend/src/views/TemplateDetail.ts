@@ -14,7 +14,7 @@ import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { CatalogApp, CatalogListing, CatalogRequiredAccount, CatalogTemplate } from "../models/TemplateCatalog";
 import { writeUpParagraphs } from "../models/TemplateCatalog";
 import { TemplateArt } from "./TemplateArt";
-import { listingCaption, listingMarker } from "./TemplateShelves";
+import { listingCaption, listingMarker } from "./TemplateShowcase";
 
 const ART_FALLBACK_GLYPH_SIZE = 32;
 const REQUIREMENT_GLYPH_SIZE = 14;

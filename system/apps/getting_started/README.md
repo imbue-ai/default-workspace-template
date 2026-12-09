@@ -2,22 +2,23 @@
 
 The Getting Started app: the ways into the workspace, on one page a window of the desktop
 frames at the app's own origin (`docs/system/blueprint/launcher-and-getting-started/`).
-Top to bottom: a search field over its own content; "Start something", eight intents two to
-a row (four at first, the rest behind "See more"), each with a seeded first message; "Start
-from a template", the published template catalog by shelf, with a detail page (the drawing,
-the write-up, what the template needs, its repository) whose two actions adopt the template
-into this workspace or have a new workspace made from it. The catalog also lists published
-apps, on the shelves that name them and in an "All apps" row: an app's card shows its icon,
-and its detail page offers "Add to this workspace", which starts a chat on
-`/install-app <repository_url>`, and "Create a new workspace with this", which asks the agent
-to create a workspace with the app installed (through the `imbue-studio` skill, as the
-template action does). A shelf entry that names no template and no app the catalog carries is
-dropped, so the page never shows a card it cannot act on. Every tile and every action starts a
-chat through one contract message, `shell:start-with-text`, which the desktop runs as its
-launcher's primary text action; the page names no app, and the Getting Started window stays
-where it is while the chat comes up beside it. The page wears the workspace's theme: it is built
-from the shared components and design tokens, and declares one part of its own, `start-glyph`
-(a Start tile's two-tone glyph), which a theme may recolor (`[theming]` in `app.toml`).
+Top to bottom: a heading ("What will you make?"); one composer to describe what to make, whose
+text starts a chat as its first message (Enter sends, Shift+Enter adds a line); and the template
+showcase, two grids of framed cards -- "Featured", the first three entries of the catalog's first
+shelf, and "More to explore", everything else the catalog carries, published apps before
+templates. A card is the listing's picture set in a warm tinted frame over its title, byline and
+description; it opens a detail page (the drawing, the write-up, what the template needs, its
+repository) whose two actions adopt the template into this workspace or have a new workspace made
+from it. A published app's detail page offers "Add to this workspace", which starts a chat on
+`/install-app <repository_url>`, and "Create a new workspace with this", which asks the agent to
+create a workspace with the app installed (through the `imbue-studio` skill, as the template
+action does). A shelf entry that names no template and no app the catalog carries is dropped, so
+the page never shows a card it cannot act on. Every action starts a chat through one contract
+message, `shell:start-with-text`, which the desktop runs as its launcher's primary text action;
+the page names no app, and the Getting Started window stays where it is while the chat comes up
+beside it. The page wears the workspace's theme: it is built only from the shared components and
+design tokens (`[theming] mode = "tokens"` in `app.toml`), and its composer and cards carry the
+shared `field` and `tile` parts.
 
 It runs as the `getting-started` supervisord program (`system/supervisord.conf.d/getting-started.conf`)
 from the workspace venv (`.venv/bin/getting-started`), serving on

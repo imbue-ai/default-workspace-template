@@ -1,8 +1,8 @@
 @import "tailwindcss" source(none);
 /* The design system: colour and type tokens, the typography roles, the base layer and the
    component keyframes, shared with every other frontend of the workspace (see
-   system/libs/workspace_ui). What follows is this page's own: the template rails' scrollbar
-   and edge fades, which no utility expresses. */
+   system/libs/workspace_ui). What follows is this page's own: the hero's display size and the
+   showcase cards' frame tint, which no utility or token expresses. */
 @import "@imbue/workspace-ui/src/base.css";
 
 /* Why explicit sources (`source(none)` + `@source`): the utility classes live in the TS views'
@@ -11,64 +11,26 @@
    with `@source inline("...")`. */
 @source "./**/*.ts";
 
-/* The template rails scroll sideways beside their paging arrows; the scrollbar itself
-   is hidden (no utility reaches the pseudo-element), and the cut-off card at the rail's edge is
-   what says there is more.
-
-   Each end that still has rail past it fades out. The fade is an overlay rather than a mask on the
-   scroller, so showing and hiding it is opacity -- which is why it has to be painted in the
-   surface colour and kept in step with it, hence color-mix off --c-surface and not a literal
-   white.
-
-   The twelve stops are an eased ramp, (1-x)^2.2, and they do not simplify to a two-stop gradient:
-   the eye reads lightness, not alpha, so over a near-black card two plain stops band at ~12 L* per
-   pixel where this holds ~2.9. 30px cannot do much better than that whatever the stops, so if this
-   still looks banded the lever is more width, not a different curve.
-
-   Only an end the rail can scroll towards is faded (the view sets the opacity), so a card at rest
-   against an edge is never dimmed and the hover lift stays whole there. */
-.new-tab-template-rail {
-  scrollbar-width: none;
+/* The hero's title sits a step above the largest heading role, as the page's one display line. */
+.getting-started-title {
+  font-size: calc(var(--font-size-heading-lg) * 1.5);
+  letter-spacing: -0.015em;
 }
 
-.new-tab-template-rail::-webkit-scrollbar {
-  display: none;
+.getting-started-subtitle {
+  font-size: calc(var(--font-size-body) * 1.15);
+  line-height: 1.5;
 }
 
-.new-tab-template-rail-fade-start {
-  background-image: linear-gradient(
-    to right,
-    color-mix(in srgb, var(--c-surface) 100%, transparent) 0%,
-    color-mix(in srgb, var(--c-surface) 82.58%, transparent) 8.33%,
-    color-mix(in srgb, var(--c-surface) 66.96%, transparent) 16.67%,
-    color-mix(in srgb, var(--c-surface) 53.1%, transparent) 25%,
-    color-mix(in srgb, var(--c-surface) 40.98%, transparent) 33.33%,
-    color-mix(in srgb, var(--c-surface) 30.55%, transparent) 41.67%,
-    color-mix(in srgb, var(--c-surface) 21.76%, transparent) 50%,
-    color-mix(in srgb, var(--c-surface) 14.57%, transparent) 58.33%,
-    color-mix(in srgb, var(--c-surface) 8.92%, transparent) 66.67%,
-    color-mix(in srgb, var(--c-surface) 4.74%, transparent) 75%,
-    color-mix(in srgb, var(--c-surface) 1.94%, transparent) 83.33%,
-    color-mix(in srgb, var(--c-surface) 0.42%, transparent) 91.67%,
-    color-mix(in srgb, var(--c-surface) 0%, transparent) 100%
-  );
+/* The composer's text reads at the subtitle's size, so the box looks like a place to write rather than a form
+   field. */
+.getting-started-composer-input {
+  font-size: calc(var(--font-size-body) * 1.15);
+  line-height: 1.5;
 }
 
-.new-tab-template-rail-fade-end {
-  background-image: linear-gradient(
-    to left,
-    color-mix(in srgb, var(--c-surface) 100%, transparent) 0%,
-    color-mix(in srgb, var(--c-surface) 82.58%, transparent) 8.33%,
-    color-mix(in srgb, var(--c-surface) 66.96%, transparent) 16.67%,
-    color-mix(in srgb, var(--c-surface) 53.1%, transparent) 25%,
-    color-mix(in srgb, var(--c-surface) 40.98%, transparent) 33.33%,
-    color-mix(in srgb, var(--c-surface) 30.55%, transparent) 41.67%,
-    color-mix(in srgb, var(--c-surface) 21.76%, transparent) 50%,
-    color-mix(in srgb, var(--c-surface) 14.57%, transparent) 58.33%,
-    color-mix(in srgb, var(--c-surface) 8.92%, transparent) 66.67%,
-    color-mix(in srgb, var(--c-surface) 4.74%, transparent) 75%,
-    color-mix(in srgb, var(--c-surface) 1.94%, transparent) 83.33%,
-    color-mix(in srgb, var(--c-surface) 0.42%, transparent) 91.67%,
-    color-mix(in srgb, var(--c-surface) 0%, transparent) 100%
-  );
+/* A showcase card's picture is set in a warm sand tint. The theme's strong border and page colours carry it, so
+   its lightness follows the theme (a dark theme gets a dark frame); the one literal only warms the hue. */
+.getting-started-card-frame {
+  background-color: color-mix(in srgb, color-mix(in srgb, var(--c-border-strong) 60%, #a88f6c) 45%, var(--c-bg));
 }
