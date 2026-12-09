@@ -4263,6 +4263,32 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     expect(store.renderedRect(placement)).toEqual({ x: 0, y: 0, width: 1000, height: 800 + METRICS.taskbarHeight });
   });
 
+  it("draws a viewed desktop's compact window at the size its owner has it, below the standard minimum", async () => {
+    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: true } }), appRecord("notes")];
+    const withWindow = desktopRecord("alice", {
+      owner: "user:user-alice-0001",
+      windows: [windowRecord("win-a", "docs", "/a")],
+    });
+    api.desktops = [...api.desktops, withWindow];
+    setOwnIdentityForTesting({
+      owner: true,
+      user_id: "user-josh-0001",
+      email: "josh@example.com",
+      participant: VIEWER,
+    });
+    api.ownerLayoutClientId = "alice-laptop";
+    api.ownerViewport = { width: 2000, height: 1600 };
+    const placement = placementRecord("win-a", { frame: { x: 0.1, y: 0.1, width: 0.1, height: 0.075 } });
+    api.writeLayout("alice", "alice-laptop", { updated_at: "2026-10-29T00:00:00Z", placements: [placement] });
+    const store = await startedStore();
+    socket.deliver().onRosterUpdated([josh, alice]);
+
+    await store.switchDesktop("alice");
+
+    expect(store.renderedRect(placement)).toMatchObject({ width: 200, height: 120 });
+    expect(store.windowRect("win-a")).toMatchObject({ width: 200, height: 120 });
+  });
+
   it("never views on the phone: a window shrunk to phone width while viewing lands on the way back", async () => {
     api.ownerLayoutClientId = "alice-laptop";
     api.ownerViewport = { width: 2000, height: 1600 };
