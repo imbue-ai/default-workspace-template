@@ -485,6 +485,7 @@ def test_a_create_asks_the_chat_app_to_wait_and_prints_the_chat_it_made(
         "message": "/assist it broke",
         "labels": {"auto_open": "true", "assist": "true"},
         "should_wait": True,
+        "is_unattended": True,
     }
     # The one stdout line is the chat's identity, for a caller that stamps it somewhere.
     assert json.loads(capsys.readouterr().out) == _CREATED_ANSWER[1]
