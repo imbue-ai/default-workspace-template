@@ -25,12 +25,12 @@ import { renderHandoffNode } from "./handoff-node";
 import { renderGeneratedImagesItem } from "./tool-result-images";
 import {
   TIMELINE_BODY_CLASS,
-  TIMELINE_CHEVRON_CLASS,
   TIMELINE_NODE_CLASS,
   TIMELINE_STEPS_CLASS,
   renderTimelineBullet,
   renderTimelineTitleText,
-  timelineChevronStateClass,
+  renderTimelineChevron,
+  TIMELINE_NODE_SPACING_CLASS,
   timelineSpinnerBullet,
   timelineTitleClass,
   type TimelineTone,
@@ -100,7 +100,7 @@ function renderStepCaption(step: StepNode, isExpanded: boolean, draft: Assistant
       ? m(
           "div",
           // Faint, matching the greyed-out title of the closed step it belongs to.
-          { class: "pv-tl-summary mt-[3px] pl-0.5 text-(length:--font-size-helper) leading-normal text-faint" },
+          { class: "pv-tl-summary mt-0.5 pl-0.5 type-caption text-content-subtlest" },
           step.summary,
         )
       : null;
@@ -128,7 +128,7 @@ function renderExpandedStepBody(
   // The stretch's line already runs down the left of every node, so a second
   // vertical line inside an opened step would read as a nested timeline that is
   // not one. Its p and tool-block child rules stay in style.css.
-  return m("div", { class: "pv-expanded markdown-content mt-2.5 text-(length:--font-size-body)" }, children);
+  return m("div", { class: "pv-expanded markdown-content mt-2.5 type-body" }, children);
 }
 
 export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
@@ -159,7 +159,7 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
       "pv-tl-node",
       `pv-tl-node--${step.status}`,
       "pv-tl-node--step",
-      is_last ? "pv-tl-node--last pb-0" : "pb-[18px]",
+      is_last ? "pv-tl-node--last pb-0" : TIMELINE_NODE_SPACING_CLASS,
       TIMELINE_NODE_CLASS,
     ].join(" ");
 
@@ -174,16 +174,7 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
             disabled: !canExpand,
             onclick: canExpand ? () => toggleBlockExpanded(stepKey(step.ticket_id)) : undefined,
           },
-          [
-            renderTimelineTitleText(step.title),
-            canExpand
-              ? m(
-                  "span",
-                  { class: `${TIMELINE_CHEVRON_CLASS} ${timelineChevronStateClass(isExpanded)}` },
-                  m.trust("&rsaquo;"),
-                )
-              : null,
-          ],
+          [renderTimelineTitleText(step.title), canExpand ? renderTimelineChevron(isExpanded) : null],
         ),
         renderStepCaption(step, isExpanded, draft),
         isExpanded
@@ -286,7 +277,7 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
       return m(
         "div",
         {
-          class: `progress-block ${STRETCH_PIECES_CLASS} text-(length:--font-size-body) leading-normal text-primary`,
+          class: `progress-block ${STRETCH_PIECES_CLASS} type-body text-content`,
           id,
         },
         [
