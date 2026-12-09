@@ -267,7 +267,9 @@
       "div",
       { class: "empty" },
       h("h2", null, "No synced data yet"),
-      h("p", null, "Ask in a chat to copy one of your accounts here, like Slack or email, and it will show up on this page."),
+      h("p", null, "Copy an account like Slack, email or GitHub into this workspace so your agents can search it. To start, ask in a chat:"),
+      h("p", { class: "empty-example" }, "\u201cSync my Slack\u201d"),
+      h("p", { class: "muted small" }, "Each account you sync shows up here, with how much space it takes and when it last synced."),
     );
   }
 

@@ -1,0 +1,1 @@
+- Adds the Synced data app's supervisord program (`system/supervisord.conf.d/synced-data.conf`).

@@ -297,6 +297,19 @@
   color: var(--c-text-primary, #1f1f1f);
 }
 
+.empty p {
+  margin: 0 0 10px;
+}
+
+.empty .empty-example {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: var(--radius-md, 6px);
+  background: var(--c-fill-faint, rgba(0, 0, 0, 0.05));
+  color: var(--c-text-primary, #1f1f1f);
+  font-weight: var(--weight-semibold, 600);
+}
+
 .load-error,
 .action-error {
   margin: 0 0 14px;

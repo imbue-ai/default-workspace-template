@@ -44,21 +44,21 @@ from app_schema.api_schema import (
     SchemalessRoute,
     register_api_schema_route,
 )
-from app_schema.routes import error_response
-from app_schema.routes import model_response
-from app_schema.routes import parse_request_body
+from app_schema.routes import error_response, model_response, parse_request_body
 from flask import Flask, Response, abort, request, send_file
-
-from synced_data.library import LibraryResponse
-from synced_data.library import SyncStartError
-from synced_data.library import UnknownSourceError
-from synced_data.library import read_library
-from synced_data.library import start_sync
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.logging import setup_logging
 from loguru import logger
 from pydantic import Field
 from werkzeug.serving import run_simple
+
+from synced_data.library import (
+    LibraryResponse,
+    SyncStartError,
+    UnknownSourceError,
+    read_library,
+    start_sync,
+)
 
 # Persistent state for this app lives under DATA_DIR. It defaults to
 # ``data/.apps/synced-data/`` but is overridable via the ``SYNCED_DATA_DATA_DIR`` env var
@@ -81,7 +81,9 @@ PORT = int(os.environ.get("SYNCED_DATA_PORT", "8081"))
 # clicked element to a chat). A module import is a fetch without cookies, which
 # the forwarder refuses across origins, so they are served here rather than from
 # the shell. Relative to the repo root the service runs from, like DATA_DIR.
-SHELL_STATIC_MODULES_DIR = Path("system/apps/system_interface/imbue/system_interface/static/_static")
+SHELL_STATIC_MODULES_DIR = Path(
+    "system/apps/system_interface/imbue/system_interface/static/_static"
+)
 # The page kit's stylesheet rides the same route: it gives the plain page the workspace's standard look. The page
 # deliberately does not load the kit's script, so it keeps that look whatever theme the workspace wears.
 SHELL_STATIC_MODULE_TYPES = {
@@ -116,7 +118,11 @@ SHELL_PAGE_SCRIPT = f'<script type="module">{SHELL_PAGE_SCRIPT_BODY}</script>'
 
 def inline_script_source(body: str) -> str:
     """The Content-Security-Policy source admitting one inline <script> whose body is exactly ``body``."""
-    return "'sha256-" + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode() + "'"
+    return (
+        "'sha256-"
+        + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode()
+        + "'"
+    )
 
 
 # Every HTML page is served under this policy (the app is reachable from the
@@ -138,19 +144,27 @@ CONTENT_SECURITY_POLICY = (
     "object-src 'none'; base-uri 'self'; form-action 'self'; "
     "report-uri /_csp-report"
 )
-BROWSER_EXTENSION_SCHEMES = ("chrome-extension:", "moz-extension:", "safari-web-extension:")
+BROWSER_EXTENSION_SCHEMES = (
+    "chrome-extension:",
+    "moz-extension:",
+    "safari-web-extension:",
+)
 
 
 class SyncRequest(FrozenModel):
     """Which source to sync."""
 
-    source_id: str | None = Field(default=None, description="The source to sync, or null to sync every source")
+    source_id: str | None = Field(
+        default=None, description="The source to sync, or null to sync every source"
+    )
 
 
 class SyncResponse(FrozenModel):
     """The syncs that were started."""
 
-    request_ids: list[str] = Field(description="One sync request id per source being synced")
+    request_ids: list[str] = Field(
+        description="One sync request id per source being synced"
+    )
 
 
 class HealthResponse(FrozenModel):
@@ -165,20 +179,30 @@ class HealthResponse(FrozenModel):
 # ``model_response``; a page, a file or a stream is declared schemaless with the reason.
 ROUTE_TABLE: RouteTable = {
     ("GET", "/"): SchemalessRoute(reason="the app's page"),
-    ("GET", "/_static/{basename}"): SchemalessRoute(reason="a browser-side module the shell builds"),
+    ("GET", "/_static/{basename}"): SchemalessRoute(
+        reason="a browser-side module the shell builds"
+    ),
     ("GET", "/health"): RouteModels(response_model=HealthResponse),
     ("GET", "/api/library"): RouteModels(response_model=LibraryResponse),
-    ("POST", "/api/sync"): RouteModels(request_model=SyncRequest, response_model=SyncResponse, success_status=202),
+    ("POST", "/api/sync"): RouteModels(
+        request_model=SyncRequest, response_model=SyncResponse, success_status=202
+    ),
     ("GET", "/app.js"): SchemalessRoute(reason="the page's own script"),
     ("GET", "/app.css"): SchemalessRoute(reason="the page's own stylesheet"),
-    ("POST", "/_csp-report"): SchemalessRoute(reason="the browser's report of what the page's policy blocked"),
+    ("POST", "/_csp-report"): SchemalessRoute(
+        reason="the browser's report of what the page's policy blocked"
+    ),
 }
 
 app = Flask("synced_data", static_folder=None)
 # The app describes its own API: an OpenAPI document of every route below, served at the
 # manifest's api_schema_path.
 register_api_schema_route(
-    app, DEFAULT_API_SCHEMA_PATH, title='Synced data', description="The person's accounts copied into the workspace: each source, how much space it takes, and whether a sync is running now.", route_table=ROUTE_TABLE
+    app,
+    DEFAULT_API_SCHEMA_PATH,
+    title="Synced data",
+    description="The person's accounts copied into the workspace: each source, how much space it takes, and whether a sync is running now.",
+    route_table=ROUTE_TABLE,
 )
 
 
@@ -205,7 +229,9 @@ def index() -> Response:
 def page_asset() -> Response:
     """The page's own script or stylesheet."""
     basename = request.path.lstrip("/")
-    response = send_file((ASSETS_DIR / basename).absolute(), mimetype=PAGE_ASSET_TYPES[basename])
+    response = send_file(
+        (ASSETS_DIR / basename).absolute(), mimetype=PAGE_ASSET_TYPES[basename]
+    )
     response.headers["Cache-Control"] = "no-cache"
     return response
 
@@ -239,10 +265,19 @@ def content_security_policy_report() -> Response:
         return Response(status=204)
     blocked, page, source, directive, line, sample = (
         str(report.get(key, ""))[:500]
-        for key in ("blocked-uri", "document-uri", "source-file", "effective-directive", "line-number", "script-sample")
+        for key in (
+            "blocked-uri",
+            "document-uri",
+            "source-file",
+            "effective-directive",
+            "line-number",
+            "script-sample",
+        )
     )
     # A block caused by a browser extension is the policy doing its job and is not logged.
-    if blocked.startswith(BROWSER_EXTENSION_SCHEMES) or source.startswith(BROWSER_EXTENSION_SCHEMES):
+    if blocked.startswith(BROWSER_EXTENSION_SCHEMES) or source.startswith(
+        BROWSER_EXTENSION_SCHEMES
+    ):
         return Response(status=204)
     # An inline script or style is reported as "inline": say where it is and how it starts instead.
     where = f" at {source}:{line}" if source and line else ""
@@ -253,7 +288,13 @@ def content_security_policy_report() -> Response:
         else "add its origin to CONTENT_SECURITY_POLICY if the page needs it"
     )
     logger.error(
-        "Content-Security-Policy blocked {!r} on {!r} ({}){}{}; {}", blocked, page, directive, where, starting, remedy
+        "Content-Security-Policy blocked {!r} on {!r} ({}){}{}; {}",
+        blocked,
+        page,
+        directive,
+        where,
+        starting,
+        remedy,
     )
     return Response(status=204)
 

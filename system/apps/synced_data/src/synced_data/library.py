@@ -18,15 +18,16 @@ import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
-from typing import Final
+from typing import Any, Final
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from pydantic import Field
 
 # The library the workspace's datalib app serves (the datalib skill's data root). Overridable so a throwaway instance
 # can read a copy of the store.
-LIBRARY_ROOT: Final[Path] = Path(os.environ.get("SYNCED_DATA_LIBRARY_ROOT", "data/.skills/datalib/Default"))
+LIBRARY_ROOT: Final[Path] = Path(
+    os.environ.get("SYNCED_DATA_LIBRARY_ROOT", "data/.skills/datalib/Default")
+)
 
 # The shared search index every source feeds: shown as one line under the sources, not as a source.
 SEARCH_INDEX_GROUP_ID: Final[str] = "unified_document_index"
@@ -46,22 +47,34 @@ class StepRecord(FrozenModel):
     """One sync step of a source, as the sync loop records it."""
 
     step: str = Field(description="The step's id, '<source>/<function>'")
-    state: str | None = Field(description="What the step is doing: running, waiting, off, blocked, failed, idle, stale or fresh")
+    state: str | None = Field(
+        description="What the step is doing: running, waiting, off, blocked, failed, idle, stale or fresh"
+    )
     state_detail: str | None = Field(description="What a waiting step waits on")
-    turned_off_by: str | None = Field(description="Who turned the step off, when it is off")
-    last_success_at: str | None = Field(description="When the step last finished successfully (ISO 8601, UTC)")
-    last_error: str | None = Field(description="The error of the step's last run, when it failed")
+    turned_off_by: str | None = Field(
+        description="Who turned the step off, when it is off"
+    )
+    last_success_at: str | None = Field(
+        description="When the step last finished successfully (ISO 8601, UTC)"
+    )
+    last_error: str | None = Field(
+        description="The error of the step's last run, when it failed"
+    )
 
 
 class SyncRecord(FrozenModel):
     """One sync someone asked for, as the sync loop records it."""
 
     request_id: str = Field(description="The sync request's id")
-    roots: list[str] = Field(description="The steps the sync was asked to bring up to date")
+    roots: list[str] = Field(
+        description="The steps the sync was asked to bring up to date"
+    )
     opened_by: str = Field(description="Who asked for the sync")
     opened_at: str = Field(description="When it was asked for (ISO 8601, UTC)")
     closed_at: str | None = Field(description="When it ended, or null while it runs")
-    outcome: str | None = Field(description="How it ended: done, failed or stopped; null while it runs")
+    outcome: str | None = Field(
+        description="How it ended: done, failed or stopped; null while it runs"
+    )
     failed_step: str | None = Field(description="The step it failed at, when it failed")
 
 
@@ -70,29 +83,61 @@ class SourceSummary(FrozenModel):
 
     source_id: str = Field(description="The source's id in the store")
     name: str = Field(description="The source's name as the person gave it")
-    kind: str = Field(description="What service the source copies (slack, email, github, ...)")
-    bytes_on_disk: int | None = Field(description="Space the source's copy takes, or null when nothing is downloaded yet")
+    kind: str = Field(
+        description="What service the source copies (slack, email, github, ...)"
+    )
+    bytes_on_disk: int | None = Field(
+        description="Space the source's copy takes, or null when nothing is downloaded yet"
+    )
     is_syncing: bool = Field(description="Whether a sync of this source is running now")
-    sync_started_at: str | None = Field(description="When the running sync started (ISO 8601, UTC)")
-    is_paused: bool = Field(description="Whether the source's download step is turned off")
-    last_synced_at: str | None = Field(description="When a sync of this source last finished successfully")
-    last_sync_outcome: str | None = Field(description="How the most recent finished sync ended: done, failed or stopped")
-    last_sync_ended_at: str | None = Field(description="When the most recent finished sync ended")
-    config_entry: dict[str, Any] = Field(description="The source's entry in the store's config, as written")
-    steps: list[StepRecord] = Field(description="The source's sync steps as the sync loop records them")
-    recent_syncs: list[SyncRecord] = Field(description="The source's most recent syncs, newest first")
+    sync_started_at: str | None = Field(
+        description="When the running sync started (ISO 8601, UTC)"
+    )
+    is_paused: bool = Field(
+        description="Whether the source's download step is turned off"
+    )
+    last_synced_at: str | None = Field(
+        description="When a sync of this source last finished successfully"
+    )
+    last_sync_outcome: str | None = Field(
+        description="How the most recent finished sync ended: done, failed or stopped"
+    )
+    last_sync_ended_at: str | None = Field(
+        description="When the most recent finished sync ended"
+    )
+    config_entry: dict[str, Any] = Field(
+        description="The source's entry in the store's config, as written"
+    )
+    steps: list[StepRecord] = Field(
+        description="The source's sync steps as the sync loop records them"
+    )
+    recent_syncs: list[SyncRecord] = Field(
+        description="The source's most recent syncs, newest first"
+    )
 
 
 class LibraryResponse(FrozenModel):
     """Everything the page shows."""
 
-    is_set_up: bool = Field(description="Whether any synced data has been set up in this workspace")
-    sources: list[SourceSummary] = Field(description="Each source, in the order the config lists them")
-    search_index_name: str = Field(description="The shared search index's name, as the store's config gives it")
-    search_index_bytes: int | None = Field(description="Space the search index across every source takes")
-    total_bytes: int | None = Field(description="Space all synced data takes, search index included")
+    is_set_up: bool = Field(
+        description="Whether any synced data has been set up in this workspace"
+    )
+    sources: list[SourceSummary] = Field(
+        description="Each source, in the order the config lists them"
+    )
+    search_index_name: str = Field(
+        description="The shared search index's name, as the store's config gives it"
+    )
+    search_index_bytes: int | None = Field(
+        description="Space the search index across every source takes"
+    )
+    total_bytes: int | None = Field(
+        description="Space all synced data takes, search index included"
+    )
     is_any_syncing: bool = Field(description="Whether any sync is running now")
-    sizes_measured_at: float | None = Field(description="When the sizes were measured (Unix seconds)")
+    sizes_measured_at: float | None = Field(
+        description="When the sizes were measured (Unix seconds)"
+    )
 
 
 def _folder_bytes(folder: Path) -> int:
@@ -127,7 +172,9 @@ def find_data_folder(root: Path, group_ids: list[str]) -> Path | None:
             if any((folder / group_id).is_dir() for group_id in group_ids):
                 return folder
             try:
-                next_frontier.extend(sorted(child for child in folder.iterdir() if child.is_dir()))
+                next_frontier.extend(
+                    sorted(child for child in folder.iterdir() if child.is_dir())
+                )
             except OSError:
                 continue
         frontier = next_frontier
@@ -162,13 +209,22 @@ def _read_loop_record(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, 
     if not database.is_file():
         return [], []
     try:
-        connection = sqlite3.connect(f"file:{database.absolute()}?mode=ro", uri=True, timeout=2.0)
+        connection = sqlite3.connect(
+            f"file:{database.absolute()}?mode=ro", uri=True, timeout=2.0
+        )
     except sqlite3.Error:
         return [], []
     try:
         connection.row_factory = sqlite3.Row
-        steps: list[dict[str, Any]] = [dict(row) for row in connection.execute("SELECT * FROM steps")]
-        requests: list[dict[str, Any]] = [dict(row) for row in connection.execute("SELECT * FROM requests ORDER BY opened_at_utc DESC")]
+        steps: list[dict[str, Any]] = [
+            dict(row) for row in connection.execute("SELECT * FROM steps")
+        ]
+        requests: list[dict[str, Any]] = [
+            dict(row)
+            for row in connection.execute(
+                "SELECT * FROM requests ORDER BY opened_at_utc DESC"
+            )
+        ]
     except sqlite3.Error:
         return [], []
     finally:
@@ -218,15 +274,23 @@ def _summarize_source(
     request_rows: list[dict[str, Any]],
 ) -> tuple[SourceSummary, float | None]:
     group_id = str(group["id"])
-    steps = [_step_record(row) for row in step_rows if _belongs_to(str(row.get("step")), group_id)]
+    steps = [
+        _step_record(row)
+        for row in step_rows
+        if _belongs_to(str(row.get("step")), group_id)
+    ]
     syncs = [
-        _sync_record(row) for row in request_rows if any(_belongs_to(root, group_id) for root in _roots_of(row))
+        _sync_record(row)
+        for row in request_rows
+        if any(_belongs_to(root, group_id) for root in _roots_of(row))
     ]
     open_syncs = [sync for sync in syncs if sync.closed_at is None]
     finished_syncs = [sync for sync in syncs if sync.closed_at is not None]
     successful_syncs = [sync for sync in finished_syncs if sync.outcome == "done"]
     is_running = any(step.state == "running" for step in steps)
-    is_paused = any(step.step == f"{group_id}/ingest" and step.state == "off" for step in steps)
+    is_paused = any(
+        step.step == f"{group_id}/ingest" and step.state == "off" for step in steps
+    )
     measured_at: float | None = None
     bytes_on_disk: int | None = None
     if data_folder is not None and (data_folder / group_id).is_dir():
@@ -237,9 +301,13 @@ def _summarize_source(
         kind=str(group.get("type")),
         bytes_on_disk=bytes_on_disk,
         is_syncing=bool(open_syncs) or is_running,
-        sync_started_at=min(sync.opened_at for sync in open_syncs) if open_syncs else None,
+        sync_started_at=min(sync.opened_at for sync in open_syncs)
+        if open_syncs
+        else None,
         is_paused=is_paused,
-        last_synced_at=max(str(sync.closed_at) for sync in successful_syncs) if successful_syncs else None,
+        last_synced_at=max(str(sync.closed_at) for sync in successful_syncs)
+        if successful_syncs
+        else None,
         last_sync_outcome=finished_syncs[0].outcome if finished_syncs else None,
         last_sync_ended_at=finished_syncs[0].closed_at if finished_syncs else None,
         config_entry=dict(group),
@@ -266,24 +334,36 @@ def read_library(root: Path = LIBRARY_ROOT) -> LibraryResponse:
         config = tomllib.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
         config = {}
-    groups = [group for group in config.get("groups", []) if isinstance(group, dict) and "id" in group]
+    groups = [
+        group
+        for group in config.get("groups", [])
+        if isinstance(group, dict) and "id" in group
+    ]
     source_groups = [group for group in groups if group.get("type")]
     data_folder = find_data_folder(root, [str(group["id"]) for group in groups])
     step_rows, request_rows = _read_loop_record(root)
     sources: list[SourceSummary] = []
     measured_times: list[float] = []
     for group in source_groups:
-        summary, measured_at = _summarize_source(group, data_folder, step_rows, request_rows)
+        summary, measured_at = _summarize_source(
+            group, data_folder, step_rows, request_rows
+        )
         sources.append(summary)
         if measured_at is not None:
             measured_times.append(measured_at)
     search_index_bytes: int | None = None
     if data_folder is not None and (data_folder / SEARCH_INDEX_GROUP_ID).is_dir():
-        search_index_bytes, measured_at = _SIZE_CACHE.bytes_of(data_folder / SEARCH_INDEX_GROUP_ID)
+        search_index_bytes, measured_at = _SIZE_CACHE.bytes_of(
+            data_folder / SEARCH_INDEX_GROUP_ID
+        )
         measured_times.append(measured_at)
-    search_index_group = next((group for group in groups if group.get("id") == SEARCH_INDEX_GROUP_ID), {})
+    search_index_group = next(
+        (group for group in groups if group.get("id") == SEARCH_INDEX_GROUP_ID), {}
+    )
     search_index_name = str(search_index_group.get("name") or DEFAULT_SEARCH_INDEX_NAME)
-    known_sizes = [source.bytes_on_disk for source in sources if source.bytes_on_disk is not None]
+    known_sizes = [
+        source.bytes_on_disk for source in sources if source.bytes_on_disk is not None
+    ]
     if search_index_bytes is not None:
         known_sizes.append(search_index_bytes)
     return LibraryResponse(
@@ -298,7 +378,9 @@ def read_library(root: Path = LIBRARY_ROOT) -> LibraryResponse:
 
 
 # The running datalib server, which runs every sync. Overridable so a throwaway instance can point at a fake one.
-DATALIB_ORIGIN: Final[str] = os.environ.get("SYNCED_DATA_DATALIB_ORIGIN", "http://127.0.0.1:8731")
+DATALIB_ORIGIN: Final[str] = os.environ.get(
+    "SYNCED_DATA_DATALIB_ORIGIN", "http://127.0.0.1:8731"
+)
 # Who the sync loop records as having asked, which datalib's own screens show.
 SYNC_REQUESTED_BY: Final[str] = "Synced data"
 _DATALIB_TIMEOUT_SECONDS: Final[float] = 30.0
@@ -314,11 +396,21 @@ class UnknownSourceError(SyncStartError):
 
 def _download_steps_of(config: Mapping[str, Any], source_id: str) -> list[str]:
     """A source's first steps: the ones that read nothing else, which a sync brings up to date (the rest follow)."""
-    steps = [step for step in config.get("steps", []) if isinstance(step, dict) and step.get("group") == source_id]
-    return [f"{source_id}/{step['function']}" for step in steps if "function" in step and not step.get("inputs")]
+    steps = [
+        step
+        for step in config.get("steps", [])
+        if isinstance(step, dict) and step.get("group") == source_id
+    ]
+    return [
+        f"{source_id}/{step['function']}"
+        for step in steps
+        if "function" in step and not step.get("inputs")
+    ]
 
 
-def start_sync(source_id: str | None, root: Path = LIBRARY_ROOT, origin: str = DATALIB_ORIGIN) -> list[str]:
+def start_sync(
+    source_id: str | None, root: Path = LIBRARY_ROOT, origin: str = DATALIB_ORIGIN
+) -> list[str]:
     """Ask the datalib server to sync one source (or every source, for None); return the sync request ids."""
     roots: list[str] = []
     if source_id is not None:
@@ -332,11 +424,16 @@ def start_sync(source_id: str | None, root: Path = LIBRARY_ROOT, origin: str = D
     try:
         token = (root / "system" / "api-token").read_text(encoding="utf-8").strip()
     except OSError as error:
-        raise SyncStartError("Syncing isn't running in this workspace right now.") from error
+        raise SyncStartError(
+            "Syncing isn't running in this workspace right now."
+        ) from error
     request = urllib.request.Request(
         f"{origin}/api/requests",
         data=json.dumps({"roots": roots, "by": SYNC_REQUESTED_BY}).encode(),
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
@@ -346,5 +443,7 @@ def start_sync(source_id: str | None, root: Path = LIBRARY_ROOT, origin: str = D
         detail = error.read().decode("utf-8", errors="replace").strip()[:300]
         raise SyncStartError(f"The sync was refused: {detail or error.code}") from error
     except (urllib.error.URLError, OSError, ValueError) as error:
-        raise SyncStartError("Syncing isn't responding right now. Try again in a minute.") from error
+        raise SyncStartError(
+            "Syncing isn't responding right now. Try again in a minute."
+        ) from error
     return [str(item.get("id")) for item in opened if isinstance(item, dict)]
