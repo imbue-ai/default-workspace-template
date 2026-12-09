@@ -48,7 +48,7 @@ import {
 import type { WelcomeCue } from "../models/FirstRunWelcome";
 import { assistantMessageFixture } from "../models/transcriptEventFixture";
 import { welcomeCueAtMs } from "../models/welcomeTimelineFixture";
-import { followFirstRunWelcome, watchMotionPreference, welcomeStaging } from "./first-run-welcome";
+import { followFirstRunWelcome, welcomeStaging } from "./first-run-welcome";
 
 const CHAT = "agent-first-run";
 const WELCOME = [`${CHAT}:seed:0`, `${CHAT}:seed:1`, `${CHAT}:seed:2`];
@@ -175,19 +175,26 @@ describe("following the first-run welcome", () => {
     expect(isWelcomeComingIn(CHAT)).toBe(false);
   });
 
-  it("ends at once when reduced motion is turned on while it plays, on the draw a watched preference asks for", () => {
+  it("ends at once when reduced motion is turned on while it plays", () => {
     followFirstRunWelcome(CHAT, true);
     vi.advanceTimersByTime(cueAt("show"));
-    expect(mocks.motion.listeners).toEqual([]);
-    watchMotionPreference();
-    vi.mocked(m.redraw).mockClear();
     mocks.motion.matches = true;
-    for (const listener of mocks.motion.listeners) listener();
-    expect(m.redraw).toHaveBeenCalledTimes(1);
-
     followFirstRunWelcome(CHAT, true);
     expect(welcomeStage(CHAT)).toBeNull();
     expect(isWelcomeComingIn(CHAT)).toBe(false);
+  });
+
+  it("only reads the motion preference as it follows a welcome: the page watches it, and is drawn again when it changes", async () => {
+    // A copy of the module that has followed nothing yet, so a listener it registered on its first read would show.
+    vi.resetModules();
+    const fresh = await import("./first-run-welcome");
+    fresh.followFirstRunWelcome(CHAT, true);
+    expect(mocks.motion.listeners).toEqual([]);
+
+    fresh.watchMotionPreference();
+    vi.mocked(m.redraw).mockClear();
+    for (const listener of mocks.motion.listeners) listener();
+    expect(m.redraw).toHaveBeenCalledTimes(1);
   });
 
   it("ends a first-run chat with nothing of the agent's to bring in, and lets the opening rise", () => {
