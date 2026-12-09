@@ -65,7 +65,9 @@ Then, before you write the one profile script this step allows, read
 
 ## Step 2: Test-first parsing (~3 minutes)
 
-Before writing any tool code, write `test_parse.py` against a not-yet-implemented pure
+Before writing any tool code, read `references/ingestion-errors.md`: `parse` reports every
+problem through its sink, and one of these tests is the one it requires. Then write
+`test_parse.py` against a not-yet-implemented pure
 function per source, `parse(record) -> row` (no I/O, no store). Make it **table-driven**: one
 list of `(name, record, expected_row_fields)` tuples and a single parametrized test, so a case
 is one line to add or edit. At most eight rows, one per oddity class step 1 showed (a list
@@ -170,9 +172,9 @@ a one-line comment.
 
 ## Step 8: Ingestion errors: drop, count, log; never abort, never hide (~50 lines)
 
-A bad record must never stop a load, and must never vanish silently. Before you write the
-error path, read `references/ingestion-errors.md`: it is the contract for what is dropped or
-nulled, the ingestion log, the per-batch summary, and when `load` exits non-zero.
+A bad record must never stop a load, and must never vanish silently. Write the rest of the
+contract you read at step 2, `references/ingestion-errors.md`: what is dropped or nulled, the
+ingestion log, the per-batch summary, and when `load` exits non-zero.
 
 ## Step 9: Retention: bound what the tool grows (~2 minutes)
 

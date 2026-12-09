@@ -9,7 +9,8 @@
   dataset, and one parametrized test asserting the export equals the full-load
   export: reverse order; one incremental step then one backfill step; reload of
   a loaded batch. The step-4 fixture is a second table, one row per batch
-  ordering. Adding a scenario is one line.
+  ordering, and the test `retention.md` asks for goes in this file too. Adding a
+  scenario is one line.
 - **A spot check**, one more test sharing no code with `parse`: for 20 random
   records of the small dataset, the exported row equals the raw record for
   every pass-through and simple scalar field (identity, ids, titles, statuses,
@@ -19,5 +20,6 @@
   incremental, backfill, status, export, one line each), tables and columns
   with two queries, the step-1 output as Data notes, the judgment-call table
   (rule, contract line, count from the ingestion log), and the ingestion log
-  format. No design rationale, no timings.
+  format (the problem line `ingestion-errors.md` gives). No design rationale, no
+  timings.
 - **Say what you skipped** because a step's time was up.
