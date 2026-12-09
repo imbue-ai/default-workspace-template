@@ -6,7 +6,7 @@
 
 - **The task file names the source workspace** (`source_workspace_id`), so a worker whose SSH grant lapses can broker the session again itself.
 
-- **The lead and the worker broker the SSH session as this workspace**: the request names this workspace's primary agent (`mngr ls --include 'has(labels.is_primary)' --ids`), not the agent making it, as the `imbue-studio` skill says.
+- **The preconditions run `detect-layout` before the source's backup**, whose command needs the repo root it reports. Step 4 reads the cached answer.
 
 - **The worker guide carries the rules the worker used to get from the lead's file**: an empty or partial scan result is a question, of the source's tracked files only what the baseline diff lists comes over, and a shared source is read as data. The lead's `decisions.md` names the source and says when it is shared.
 
