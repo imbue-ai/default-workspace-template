@@ -9,7 +9,8 @@
 ## Sources that work through the gateway
 
 A source is a `[[groups]]` entry with a `type`, and its ingest step names the
-method as a params table: `[steps.params.api]` for a service, or
+method as a params table: `[steps.params.api]` for most services
+(`[steps.params.gmail]` or `[steps.params.jmap]` for email), or
 `[steps.params.export]` / `[steps.params.mbox]` for files on disk. Reliable
 through the Imbue Studio latchkey gateway: **Slack** (`type = "slack"`),
 **Linear** (`linear`), **GitHub** (`github`), **Notion** (`notion`), and

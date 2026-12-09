@@ -154,9 +154,9 @@ Below is everything copying a supported source takes.
    the default is narrower or wider than that (Slack: only the channels the
    account is in; Gmail: the whole mailbox unless `since` is set), set the
    option under the source's `[steps.params.<method>]` in `$DATALIB_CONFIG`
-   (`api` for a service, `export` or `mbox` for files on disk), then run
-   `check` again. `datalib-step help <type> <method>` lists every
-   option with its default. A copy the user will ask you to bring up to date on
+   (named for the method: `api` for most services, `gmail` or `jmap` for
+   email, `export` or `mbox` for files on disk), then run `check` again.
+   `datalib-step help <type> <method>` lists every option with its default. A copy the user will ask you to bring up to date on
    demand should turn off the source's wait between re-reads of recent
    messages, where its limitations name one. If the probe reports missing
    credentials or "not permitted", read `references/sources.md` ("Authorizing
