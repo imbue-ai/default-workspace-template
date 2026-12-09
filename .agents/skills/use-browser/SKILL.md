@@ -21,6 +21,7 @@ uv run --no-sync browser new
 ```
 
 Run that `attach` line once. After that it is plain `playwright-cli -s=browser-1 <command>`.
+The `-s=` name is your session's **slug**.
 
 **`playwright-cli --help` is the command reference.** It ships with the pinned
 version, so it is always correct, and this skill does not restate it. This
@@ -36,8 +37,9 @@ Everything here is deterministic and needs no API key.
   refused command may report `Execution context was destroyed` or time out
   after 30s. Only `ls` tells them apart.
 - **The human always wins.** When they take control, or you hand it to them,
-  stop, tell the user, and end your turn. Never `--reclaim` a Screen a human is
-  holding unless they said so; a bare "keep going" from the user counts.
+  stop, tell the user, and end your turn; do not retry. Never `--reclaim` a
+  Screen a human is holding on your own initiative: end your turn and ask. A
+  bare "keep going" from the user counts as confirmation.
 - **Never try to solve a CAPTCHA, a "verify you're human", a 2FA code you do
   not have, or a login needing the user's own credentials.** You will fail and
   may get the account flagged. Hand it off ("Handing off to a human").
@@ -48,11 +50,16 @@ Everything here is deterministic and needs no API key.
   came up empty.
 - **The fleet owns the browser's lifecycle.** Do not run `playwright-cli close`,
   `attach` a second time, `close-all`, `kill-all` or `delete-data`, and do not
-  `detach` a session another agent may be driving (`browser-1`, the name the
-  attach line gives every agent). `browser close <name>` deletes the profile,
-  every login with it: use it only when the user asks for a fresh browser.
-- **Never re-attach a slug whose session died.** It hangs rather than erroring,
-  the one failure you cannot recover from; attach under a new slug.
+  `detach` a session another agent may be driving (`browser-1`, the slug the
+  attach line gives every agent). Detaching a session only you use (one a
+  script attached under its own slug, or yours after a recovery) is how it
+  ends; `driven_browser` does it for you. `browser close <name>` deletes the
+  profile, every login with it: use it only when the user asks for a fresh
+  browser.
+- **Never re-attach a slug whose session died.** Your session dies with the
+  browser: after a crash, a stop or the Screen ending, attach the line `new`
+  prints under a new slug (`-s=browser-1b`), never the old one, which hangs
+  rather than erroring, the one failure you cannot recover from.
 - **Drive the browser yourself, in this chat.** A `launch-task` sub-agent could
   reach it, but the browser and the Screen belong to this chat: the user
   watches and takes over here. A sub-agent that needs something from the web
@@ -93,6 +100,10 @@ everywhere, and cannot be renamed.
   until the user quits it from inside, something stops it (`POST
   /browsers/browser-1/stop` on the Screen service), or the Screen is quit.
   Never close the user's window yourself.
+- **The browser persists across a workspace restart**: tabs, their order, and
+  cookies and logins come back, so a site you logged into earlier is probably
+  still logged in. Right after a restart the Screen may still be starting:
+  `ls` works, and driving may need a few seconds.
 - `new my-browser` asks for a second, named browser. The fleet is capped at one
   Chromium (a second is more memory than a small workspace can afford) and
   answers `1/1 browsers open -- close one first`. Do not do this.
@@ -124,7 +135,8 @@ uv run --no-sync browser new                           # prints the attach line:
 playwright-cli -s=browser-1 goto https://example.com
 playwright-cli -s=browser-1 find "More information"    # cheaper than a full snapshot
 playwright-cli -s=browser-1 click e14
-playwright-cli -s=browser-1 fill e3 "browser automation" --submit
+playwright-cli -s=browser-1 goto https://news.ycombinator.com
+playwright-cli -s=browser-1 fill e3 "browser automation" --submit   # search and submit with the keyboard
 ```
 
 **Tabs**: `playwright-cli tab-list` / `tab-new` / `tab-select` / `tab-close`,
@@ -182,7 +194,8 @@ moment they do, your very next command is refused.
 ## When a command fails
 
 Run `uv run --no-sync browser ls`. If it says a human or another agent holds
-the Screen, follow "Ownership and the lease". If it says `crashed` or
+the Screen, follow "Ownership and the lease"; if it says `starting`, wait a few
+seconds and retry. If it says `crashed` or
 `stopped`, or shows nothing wrong while your commands still fail or hang, read
 `references/recovery.md` and follow the case that matches.
 

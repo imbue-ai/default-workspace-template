@@ -1,7 +1,8 @@
 # When the browser or your session is gone
 
-Each case below is what `uv run --no-sync browser ls` shows after a
-`playwright-cli` command failed or hung.
+Each case below is named for what `uv run --no-sync browser ls` shows after a
+`playwright-cli` command failed or hung. Your slug is the `-s=` name you
+attached under.
 
 ## Contents
 
@@ -9,7 +10,6 @@ Each case below is what `uv run --no-sync browser ls` shows after a
 - The browser was closed or stopped
 - The Screen ended
 - `ls` shows nothing wrong
-- After a workspace restart
 
 ## The browser crashed
 
@@ -43,10 +43,3 @@ about 60 seconds), or one whose token a later attach replaced (yours, or a
 script's run as you). Your next command on it fails while `ls` shows nothing
 wrong. Run `acquire <name>` and attach again under a new slug with the line it
 prints.
-
-## After a workspace restart
-
-The browser persists across a restart: tabs, their order, and cookies and
-logins all come back, so a site you logged into earlier is probably still
-logged in. Right after a restart the Screen may still be starting; `ls` works,
-and driving may need a few seconds.
