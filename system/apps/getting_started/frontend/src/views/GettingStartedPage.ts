@@ -12,6 +12,7 @@ import m from "mithril";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { CatalogListing, TemplateCatalogState } from "../models/TemplateCatalog";
 import { TemplateDetail } from "./TemplateDetail";
+import { TemplatePopover } from "./TemplatePopover";
 import { ShowcaseSection, listingCategory, showcaseSections } from "./TemplateShowcase";
 import { FIELD_PART } from "@imbue/workspace-ui/src/themes/parts";
 
@@ -24,6 +25,9 @@ const FEATURED_TITLE = "Featured";
 const FEATURED_CAPTION = "Hand-picked favorites from the Studio team and community.";
 const MORE_TITLE = "More to explore";
 const MORE_CAPTION = "Real apps people built for themselves. Use one as-is or as a starting point.";
+const SEE_MORE_LABEL = "See more";
+/** Where "See more" under Featured goes: the brand's full gallery of what people have built. */
+export const INSPIRATIONS_URL = "https://imbue.com/inspirations";
 const TEMPLATES_LOADING_MESSAGE = "Loading templates…";
 const TEMPLATES_FAILED_MESSAGE = "Failed to load templates.";
 
@@ -47,6 +51,8 @@ export interface GettingStartedPageAttrs {
 export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
   let draft = "";
   let detailListing: CatalogListing | null = null;
+  // A featured listing opens over the page instead of replacing it.
+  let popoverListing: CatalogListing | null = null;
 
   function send(attrs: GettingStartedPageAttrs): void {
     const text = draft.trim();
@@ -150,6 +156,9 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
         const onPick = (listing: CatalogListing): void => {
           detailListing = listing;
         };
+        const onPickFeatured = (listing: CatalogListing): void => {
+          popoverListing = listing;
+        };
         return m("div", { "data-section": "templates" }, [
           featured.length === 0
             ? null
@@ -162,7 +171,8 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
                   category: listingCategory(catalog.catalog, listing, featuredShelfKey),
                 })),
                 isFeatured: true,
-                onPick,
+                onPick: onPickFeatured,
+                seeMore: { label: SEE_MORE_LABEL, url: INSPIRATIONS_URL },
               }),
           more.length === 0
             ? null
@@ -173,6 +183,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
                 entries: more.map((listing) => ({ listing, category: "" })),
                 isFeatured: false,
                 onPick,
+                seeMore: null,
               }),
         ]);
       }
@@ -201,6 +212,15 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
         [
           detailListing === null ? energyBand() : null,
           m("div", { class: "@container mx-auto w-full max-w-5xl" }, body),
+          popoverListing === null
+            ? null
+            : m(TemplatePopover, {
+                listing: popoverListing,
+                onClose: () => {
+                  popoverListing = null;
+                },
+                onStartWithText: attrs.onStartWithText,
+              }),
         ],
       );
     },

@@ -19,6 +19,7 @@ import type { CatalogListing, TemplateCatalog } from "../models/TemplateCatalog"
 import { appListing, listingKey, templateListing } from "../models/TemplateCatalog";
 import { TemplateArt } from "./TemplateArt";
 import { TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 
 /** How many cards the Featured row holds: one full row of the grid. */
 export const FEATURED_COUNT = 3;
@@ -197,13 +198,15 @@ export interface ShowcaseSectionAttrs {
   entries: readonly { listing: CatalogListing; category: string }[];
   isFeatured: boolean;
   onPick: (listing: CatalogListing) => void;
+  /** A link under the grid to see more somewhere else, or null for none. */
+  seeMore: { label: string; url: string } | null;
 }
 
 /** A titled grid of cards: the overline on the left, its one-line caption on the right. */
 export function ShowcaseSection(): m.Component<ShowcaseSectionAttrs> {
   return {
     view(vnode) {
-      const { sectionKey, title, caption, entries, isFeatured, onPick } = vnode.attrs;
+      const { sectionKey, title, caption, entries, isFeatured, onPick, seeMore } = vnode.attrs;
       return m("section", { class: "getting-started-showcase mt-10", "data-showcase": sectionKey }, [
         m("div", { class: "mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1" }, [
           m("h2", { class: "getting-started-overline text-secondary" }, title),
@@ -222,6 +225,24 @@ export function ShowcaseSection(): m.Component<ShowcaseSectionAttrs> {
               : m(ShowcaseCard, { key: listingKey(listing), listing, onPick }),
           ),
         ),
+        seeMore === null
+          ? null
+          : m(
+              "div",
+              { class: "mt-8 flex justify-center" },
+              m(
+                "a",
+                {
+                  class:
+                    "getting-started-see-more inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-primary " +
+                    "underline underline-offset-4 hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-accent",
+                  href: seeMore.url,
+                  target: "_blank",
+                  rel: "noopener noreferrer",
+                },
+                [m("span", seeMore.label), m.trust(icon("arrow-up-right", { size: 14 }))],
+              ),
+            ),
       ]);
     },
   };

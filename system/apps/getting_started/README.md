@@ -9,7 +9,11 @@ showcase, two grids of cards -- "Featured", the first three entries of the catal
 drawn as the brand's Inspirations page draws them (the picture alone, a serif title, a category tag
 naming the first other shelf that lists it, and the description), and "More to explore",
 everything else the catalog carries, published apps before templates, each its picture set in a
-warm tinted frame over its title, byline and description. Any card opens a detail page (the drawing, the write-up, what the template needs, its
+warm tinted frame over its title, byline and description. A "See more" link under Featured
+opens https://imbue.com/inspirations in a new tab. A featured card pops its details over the page
+(`TemplatePopover`, on the shared modal: the picture on the left; the title, write-up, needs and the
+same two actions on the right; closed by its X, Escape or the backdrop); a More to explore card
+opens a detail page (the drawing, the write-up, what the template needs, its
 repository) whose two actions adopt the template into this workspace or have a new workspace made
 from it. A published app's detail page offers "Add to this workspace", which starts a chat on
 `/install-app <repository_url>`, and "Create a new workspace with this", which asks the agent to
