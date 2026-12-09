@@ -2,11 +2,13 @@
 reference inside it resolves, and every app and launch path it names is one this workspace registers."""
 
 from collections import Counter
+from collections.abc import Mapping
 from collections.abc import Sequence
 
 from app_manifest.manifest import LocationScope
 from app_manifest.registry import RegistryRow
 from workspace_layout.desktop_import import DesktopImportBody
+from workspace_layout.desktop_import import ImportedVisitor
 from workspace_layout.primitives import ParticipantKey
 from workspace_themes.errors import InvalidThemeValueError
 from workspace_themes.primitives import ThemeId
@@ -86,6 +88,16 @@ def _arrangement_problems(body: DesktopImportBody, desktop_ids: frozenset[str]) 
 
 
 @pure
+def _visitor_problem(visitor: ImportedVisitor, owner_by_desktop_id: Mapping[str, ParticipantKey | None]) -> str | None:
+    """What is wrong with a visitor's record: a desktop the import does not hold, or one it holds as someone else's."""
+    if str(visitor.desktop_id) not in owner_by_desktop_id:
+        return f"visitor {visitor.user_id}'s desktop {visitor.desktop_id!r} is not imported"
+    if owner_by_desktop_id[str(visitor.desktop_id)] != ParticipantKey(f"user:{visitor.user_id}"):
+        return f"visitor {visitor.user_id}'s desktop {visitor.desktop_id!r} is not owned by them"
+    return None
+
+
+@pure
 def desktop_import_problems(body: DesktopImportBody, rows: Sequence[RegistryRow]) -> list[str]:
     """Everything wrong with ``body`` against the registry's ``rows``; empty when it can be written as it is."""
     desktop_ids = frozenset(str(desktop.id) for desktop in body.desktops)
@@ -100,12 +112,11 @@ def desktop_import_problems(body: DesktopImportBody, rows: Sequence[RegistryRow]
         for window_id, count in Counter(window.id for desktop in body.desktops for window in desktop.windows).items()
         if count > 1
     )
-    for visitor in body.visitors:
-        visitor_key = ParticipantKey(f"user:{visitor.user_id}")
-        if visitor.desktop_id not in desktop_ids:
-            problems.append(f"visitor {visitor.user_id}'s desktop {visitor.desktop_id!r} is not imported")
-        elif owner_by_desktop_id[str(visitor.desktop_id)] != visitor_key:
-            problems.append(f"visitor {visitor.user_id}'s desktop {visitor.desktop_id!r} is not owned by them")
+    problems.extend(
+        problem
+        for problem in (_visitor_problem(visitor, owner_by_desktop_id) for visitor in body.visitors)
+        if problem is not None
+    )
     return [
         *problems,
         *_theme_problems(body, desktop_ids),
