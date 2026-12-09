@@ -158,6 +158,7 @@ from imbue.chat.harnesses.lanes import HARNESS_LABEL
 from imbue.chat.harnesses.message_display import MessageDisplay
 from imbue.chat.harnesses.message_display import classify_delivered_message
 from imbue.chat.harnesses.message_display import classify_user_message
+from imbue.chat.harnesses.message_display import is_spoken_turn
 from imbue.chat.harnesses.model import InvalidModelPickError
 from imbue.chat.harnesses.model import ModelAxis
 from imbue.chat.harnesses.model import ModelChoice
@@ -3959,7 +3960,9 @@ class AgentManager:
         a send the harness refused or could not take yet (its daemon still starting, as it may be right after
         the launch) leaves the conversation for the next send rather than losing it. A slash command is
         delivered as typed and leaves the seed pending, since a block ahead of it would turn the command into
-        prose. So is a room's send: a room has no agent to need the context, and its page shows the seeded
+        prose. So is a message that is not someone's own words (``is_spoken_turn``: a request's verdict, a
+        background command's report), which would otherwise carry the conversation in place of the next thing
+        the user says. So is a room's send: a room has no agent to need the context, and its page shows the seeded
         conversation as the chat's earlier segments already. One send carries the seed at a time: a send that
         overlaps a carrying one (the route serializes nothing, and two clients can post at once) goes as typed,
         and the seed stays pending for the next send if the carrying one was refused."""
@@ -3970,6 +3973,7 @@ class AgentManager:
                 and record.is_seed_pending
                 and chat_id not in self._seed_carries_in_flight
                 and not is_slash_command(message)
+                and is_spoken_turn(message)
                 and harness is not HarnessType.ROOM
             )
             if is_seed_carried:
