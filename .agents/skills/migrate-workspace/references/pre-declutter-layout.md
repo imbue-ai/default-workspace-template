@@ -17,7 +17,8 @@ first of a versioned series.
 
 CLEANUP: remove this file, the `pre-declutter` layout in `migrate_workspace.py`,
 and each pointer to this file in `SKILL.md`, `references/preconditions.md`,
-`references/closing-out.md` and `references/worker.md`, once no workspace
+`references/inventory.md`, `references/closing-out.md` and
+`references/worker.md`, once no workspace
 created from `minds-v0.3.9` or earlier is left to migrate.
 
 ## Contents
