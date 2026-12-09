@@ -22,7 +22,7 @@ import type { ChatSnapshot, ProvisionalChat } from "../models/Chats";
 import { chatSnapshotFixture, handoffStateFixture, provisionalChatFixture } from "../models/chatSnapshotFixture";
 import { addOutgoing } from "../models/OutgoingMessages";
 import { ActivityIndicator } from "./ActivityIndicator";
-import { connectingLabel, isChatConnecting } from "./ConnectingIndicator";
+import { connectingLabel, isChatConnecting, isChatWakingUp } from "./ConnectingIndicator";
 
 const chats = new Map<string, ChatSnapshot>();
 const accounts = new Map<string, { provider: string }>([["acct-1", { provider: "Anthropic" }]]);
@@ -116,6 +116,76 @@ describe("Connecting, on the status row at the end of the transcript", () => {
     const starting = uniqueChatId();
     provisionalChats.set(starting, provisionalChatFixture(starting, { phase: "creating", held_sends: [] }));
     expect(connectingLabel(starting)).toBe("Connecting to Anthropic…");
+  });
+
+  it("says 'Waking up' while the send is starting a stopped agent, naming what it knows", () => {
+    const chatId = uniqueChatId();
+    chats.set(
+      chatId,
+      chatSnapshotFixture(chatId, {
+        active_agent: {
+          is_connecting: true,
+          is_waking_up: true,
+          account_id: "acct-1",
+          model_choice: { matched: { label: "Opus 5.5" } } as never,
+        },
+      }),
+    );
+    expect(
+      renderStatusRow(chatId).querySelector(`${CONNECTING_ROW} .agent-activity-indicator__label`)?.textContent,
+    ).toBe("Waking up Opus 5.5 on Anthropic…");
+
+    const providerOnly = uniqueChatId();
+    chats.set(
+      providerOnly,
+      chatSnapshotFixture(providerOnly, {
+        active_agent: { is_connecting: true, is_waking_up: true, account_id: "acct-1" },
+      }),
+    );
+    expect(connectingLabel(providerOnly)).toBe("Waking up the agent on Anthropic…");
+
+    const unknown = uniqueChatId();
+    chats.set(unknown, chatSnapshotFixture(unknown, { active_agent: { is_connecting: true, is_waking_up: true } }));
+    expect(connectingLabel(unknown)).toBe("Waking up the agent…");
+  });
+
+  it("says 'Waking up' the moment a message is sent to a chat whose agent is stopped", () => {
+    const chatId = uniqueChatId();
+    chats.set(chatId, chatSnapshotFixture(chatId, { active_agent: { state: "STOPPED", account_id: "acct-1" } }));
+    addOutgoing(chatId, "hello");
+
+    expect(isChatWakingUp(chatId)).toBe(true);
+    expect(
+      renderStatusRow(chatId).querySelector(`${CONNECTING_ROW} .agent-activity-indicator__label`)?.textContent,
+    ).toBe("Waking up the agent on Anthropic…");
+  });
+
+  it("does not say 'Waking up' for a stopped chat with nothing sent, a running chat, or a stopped room", () => {
+    const idle = uniqueChatId();
+    chats.set(idle, chatSnapshotFixture(idle, { active_agent: { state: "STOPPED" } }));
+    const running = uniqueChatId();
+    chats.set(running, chatSnapshotFixture(running, { active_agent: { state: "RUNNING" } }));
+    addOutgoing(running, "hello");
+    const room = uniqueChatId();
+    chats.set(room, chatSnapshotFixture(room, { kind: "room", active_agent: { state: "STOPPED" } }));
+    addOutgoing(room, "hello");
+
+    expect(isChatWakingUp(idle)).toBe(false);
+    expect(isChatWakingUp(running)).toBe(false);
+    expect(isChatWakingUp(room)).toBe(false);
+    expect(renderStatusRow(running).querySelector(CONNECTING_ROW)).toBeNull();
+  });
+
+  it("goes by the backend once it reports the wait: a send waiting on a starting agent says 'Connecting'", () => {
+    const chatId = uniqueChatId();
+    chats.set(
+      chatId,
+      chatSnapshotFixture(chatId, { active_agent: { state: "STOPPED", is_connecting: true, is_waking_up: false } }),
+    );
+    addOutgoing(chatId, "hello");
+
+    expect(isChatWakingUp(chatId)).toBe(false);
+    expect(connectingLabel(chatId)).toBe("Connecting…");
   });
 
   it("reads a chat still being created that holds a message from another page as connecting", () => {

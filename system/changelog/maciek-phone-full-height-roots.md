@@ -1,1 +1,0 @@
-- The shared stylesheet (`system/libs/workspace_ui/src/base.css`) sizes the page body with `100svh` in place of `100vh`. On an Android phone Chrome resolves `100vh` 56 px taller than the screen, in a regular tab and in an app installed to the home screen, so every app built on it lost the bottom of its page below the screen edge; `100svh` is the screen's own height.
