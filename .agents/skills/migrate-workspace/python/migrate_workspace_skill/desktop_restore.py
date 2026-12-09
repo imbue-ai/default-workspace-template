@@ -2,8 +2,8 @@
 
 The source's desktop state is the shell's own files (``data/.state/system_interface/``), read here through the
 shell's own stores so every file version the shell still reads is read the same way. What comes out is the body of
-the shell's desktop import (``workspace_layout.desktop_import``), with every window, shortcut and arrangement that
-cannot come across named, with why, rather than silently left behind.
+the shell's desktop import (``workspace_layout.desktop_import``), with every window, shortcut and visitor that cannot
+come across named, with why, rather than silently left behind. Each person's arrangement keeps only what came across.
 
 It loads the shell, which an entry point may not pay for at import (``system/test_entry_point_import_cost.py``), so
 only ``restore-desktops`` imports it.
