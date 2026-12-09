@@ -420,9 +420,9 @@ about that machine: its app registry, its share gateway, its screen, terminal
 and client layouts, its update runs and backup setup. Copied here, each would
 read as this workspace's own (an old update run holds an update back, an old
 registry points apps at old ports). Only the entries that record a choice the
-owner made come over: the update settings and the version they skipped, the
-timezone, the routines' on/off switches and history, and what they allowed the
-caretaker. The lead sorted the old workspace's entries (`state-entries.json`)
+owner made come over: the update settings, the version they skipped and the
+update rows they dismissed, the timezone, the routines' on/off switches and
+history, the scheduled jobs' history, and what they allowed the caretaker. The lead sorted the old workspace's entries (`state-entries.json`)
 and settled each unsorted one with the user (`decisions.md`): the copy leaves
 those behind too.
 
