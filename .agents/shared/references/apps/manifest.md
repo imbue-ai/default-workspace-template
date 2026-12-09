@@ -194,7 +194,9 @@ do with them. Each key is optional and stands on its own:
   the page's body in the surface colour (`bg-surface`, or `var(--c-surface)`)
   so the bar runs on into it.
 - `can_maximize = false` (default `true`): no maximize control, and no way to
-  maximize, snap, or go fullscreen.
+  maximize, snap, or go fullscreen, for the user or for you: `workspace-layout
+  maximize` and `place --state` are refused for such a window (`place --frame`
+  still applies).
 
 Both together suit a compact companion that sits beside the user's work (a
 checklist, a status panel); declare them only when the user asked for one, and
