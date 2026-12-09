@@ -500,7 +500,9 @@ def _run_recreate_agents(
     return code, [json.loads(line) for line in calls.read_text().splitlines()]
 
 
-def _checkout_chat(agent_id: str, name: str, labels: dict[str, str]) -> dict[str, object]:
+def _checkout_chat(
+    agent_id: str, name: str, labels: dict[str, str]
+) -> dict[str, object]:
     return {
         "agent_id": agent_id,
         "name": name,
@@ -530,7 +532,11 @@ def test_recreate_agents_puts_a_checkout_chat_in_this_checkout_when_run_from_a_w
     code, calls = _run_recreate_agents(
         tmp_path,
         checkout,
-        [_checkout_chat("agent-297279d0", "Action-item-cards", {"user_created": "true"})],
+        [
+            _checkout_chat(
+                "agent-297279d0", "Action-item-cards", {"user_created": "true"}
+            )
+        ],
         ("agent-297279d0.jsonl",),
     )
 
@@ -554,7 +560,9 @@ def test_recreate_agents_keeps_a_chats_title_and_records_under_its_new_id(
         checkout,
         [
             _checkout_chat(
-                "agent-d10a7b7a", "Main", {"user_created": "true", "display_name": "Main"}
+                "agent-d10a7b7a",
+                "Main",
+                {"user_created": "true", "display_name": "Main"},
             )
         ],
         ("agent-d10a7b7a.jsonl",),

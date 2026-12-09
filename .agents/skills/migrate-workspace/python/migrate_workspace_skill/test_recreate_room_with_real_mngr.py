@@ -21,7 +21,7 @@ _TRANSCRIPT = "events/room/common_transcript/events.jsonl"
 # ``room_agent.py`` needs a workspace, so a sleep stands in; the number is unique so nothing else runs it. The
 # create defaults stamp an account the way the workspace's account store does, which a room's create must clear.
 _PROJECT_SETTINGS = (
-    'is_allowed_in_pytest = true\n\n[commands.create]\nensure_clean = false\n\n'
+    "is_allowed_in_pytest = true\n\n[commands.create]\nensure_clean = false\n\n"
     '[agent_types.room]\nparent_type = "command"\ncommand = "sleep 73917"\n'
 )
 _PROJECT_LOCAL_SETTINGS = (
@@ -49,7 +49,9 @@ def test_recreate_agents_brings_a_room_over_running_on_no_account_with_its_trans
     subprocess.run(["git", "init", "-q", str(checkout)], check=True, timeout=30)
     source_records = checkout / "data/.apps/chat/chats" / _ROOM_ID
     source_records.mkdir(parents=True)
-    (source_records / "authors.jsonl").write_text('{"message_id": "m-1", "author": "name:Bea"}\n')
+    (source_records / "authors.jsonl").write_text(
+        '{"message_id": "m-1", "author": "name:Bea"}\n'
+    )
     sessions = tmp_path / "sessions"
     staged_room = sessions / "agents" / _ROOM_ID / _TRANSCRIPT
     staged_room.parent.mkdir(parents=True)
@@ -68,7 +70,9 @@ def test_recreate_agents_brings_a_room_over_running_on_no_account_with_its_trans
                         "agent_id": _ROOM_ID,
                         "name": "Lounge",
                         "harness": "room",
-                        "session_files": [f"{_SOURCE_HOST_DIR}/agents/{_ROOM_ID}/{_TRANSCRIPT}"],
+                        "session_files": [
+                            f"{_SOURCE_HOST_DIR}/agents/{_ROOM_ID}/{_TRANSCRIPT}"
+                        ],
                         "work_dir": "/mngr-vol/home/workspace",
                         "account_id": "4a61187ada4a4009be59523c69e79189",
                         "labels": {"user_created": "true", "display_name": "Lounge"},
@@ -78,7 +82,12 @@ def test_recreate_agents_brings_a_room_over_running_on_no_account_with_its_trans
             }
         )
     )
-    for key in ("MNGR_AGENT_ID", "MNGR_AGENT_NAME", "MNGR_AGENT_STATE_DIR", "MNGR_AGENT_WORK_DIR"):
+    for key in (
+        "MNGR_AGENT_ID",
+        "MNGR_AGENT_NAME",
+        "MNGR_AGENT_STATE_DIR",
+        "MNGR_AGENT_WORK_DIR",
+    ):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("MNGR_HOST_DIR", str(host_dir))
     monkeypatch.setenv("MNGR_PREFIX", "rrm-")
@@ -113,11 +122,18 @@ def test_recreate_agents_brings_a_room_over_running_on_no_account_with_its_trans
                 timeout=60,
             )
         finally:
-            subprocess.run(["mngr", "destroy", "Lounge", "--force"], capture_output=True, timeout=60)
+            subprocess.run(
+                ["mngr", "destroy", "Lounge", "--force"],
+                capture_output=True,
+                timeout=60,
+            )
 
     assert code == 0, output
     (ledger,) = [
-        json.loads(line) for line in (tmp_path / "checkpoints" / "recreated-agents.jsonl").read_text().splitlines()
+        json.loads(line)
+        for line in (tmp_path / "checkpoints" / "recreated-agents.jsonl")
+        .read_text()
+        .splitlines()
     ]
     assert ledger["created_agent_id"] == agent_dir.name
     assert record["type"] == "room"
@@ -126,9 +142,9 @@ def test_recreate_agents_brings_a_room_over_running_on_no_account_with_its_trans
     assert "account" not in record["labels"]
     assert "CLAUDE_CONFIG_DIR" not in env_file
     assert transcript == _ROOM_LINES
-    assert (checkout / "data/.apps/chat/chats" / agent_dir.name / "authors.jsonl").read_text() == (
-        source_records / "authors.jsonl"
-    ).read_text()
+    assert (
+        checkout / "data/.apps/chat/chats" / agent_dir.name / "authors.jsonl"
+    ).read_text() == (source_records / "authors.jsonl").read_text()
     assert ledger["chat_records"] == "copied"
     (listed_room,) = json.loads(listed.stdout)["agents"]
     assert listed_room["state"] != "STOPPED"

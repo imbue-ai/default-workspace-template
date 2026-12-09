@@ -87,7 +87,9 @@ def _chats_root(repo_root: Path) -> Path:
     return repo_root / DEFAULT_CHAT_DATA_DIR / CHAT_RECORDS_DIRNAME
 
 
-def copy_chat_records(repo_root: Path, source_agent_id: str, created_agent_id: str) -> str:
+def copy_chat_records(
+    repo_root: Path, source_agent_id: str, created_agent_id: str
+) -> str:
     """Give a recreated chat the records its source chat kept, and say what was done.
 
     The chat app keeps each chat's records (who wrote each message, its naming, autocompact and fast-mode
