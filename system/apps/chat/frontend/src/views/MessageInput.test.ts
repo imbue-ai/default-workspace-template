@@ -367,7 +367,7 @@ import { handoffStateFixture } from "../models/chatSnapshotFixture";
 import { toggleComposerFragment } from "../models/ComposerDraft";
 import { DICTATION_NOTE, hasDictatedSpeech, withDictationNote } from "../models/dictationNote";
 import { setMentionsForTesting } from "../models/Mentions";
-import { openingReachedIndex, resetFirstRunOpeningForTests } from "../models/FirstRunOpening";
+import { openingReachedIndex, resetOpeningKeysForTests } from "../models/OpeningKeys";
 import { getOutgoingMessages } from "../models/OutgoingMessages";
 import { setSwitchSending } from "../models/PendingLane";
 import {
@@ -758,7 +758,7 @@ describe("MessageInput on the first-run chat's opening", () => {
     mocks.openingSet = LABELS.map((label) => ({ label }));
     mocks.hasUserMessage = false;
     mocks.accountsLoaded = true;
-    resetFirstRunOpeningForTests();
+    resetOpeningKeysForTests();
     localStorage.clear();
   });
 

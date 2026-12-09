@@ -1,14 +1,6 @@
 /**
- * The first conversation's opening: the start suggestions the first-run chat offers under its welcome's "How do you
- * want to start?", docked above the composer (``views/OpeningSuggestions.ts``) rather than floated over the end of
- * the transcript, with the composer keeping the keyboard (``views/first-run-opening.ts``).
- *
- * They rise in the first time they are drawn on the page, and are drawn in place after that.
- *
- * The keys walk the suggestions while the composer keeps focus (``openingKeyStep``): ArrowUp from an empty draft
- * reaches the one nearest the composer, then climbs; ArrowDown comes back, and past the nearest returns to the text;
- * Enter picks the one reached; Escape lets it go, and so does any other key, which then goes on to the draft, and so
- * does the composer losing focus or its draft changing.
+ * The keys that walk the first conversation's docked suggestions while the composer keeps focus: the suggestion they
+ * have reached in each chat, and what a key does to it (``openingKeyStep``, which holds the rules).
  */
 
 /** A key pressed in the composer, as the opening reads it. */
@@ -31,7 +23,6 @@ export interface OpeningKeyStep {
 const MODIFIER_KEYS: ReadonlySet<string> = new Set(["Alt", "AltGraph", "Control", "Meta", "Shift"]);
 
 const reachedIndexes = new Map<string, number>();
-const enteredChatIds = new Set<string>();
 
 /** The place of the suggestion the keys have reached among the chat's ``count``, or null for none. */
 export function openingReachedIndex(chatId: string, count: number): number | null {
@@ -43,13 +34,6 @@ export function openingReachedIndex(chatId: string, count: number): number | nul
  *  its draft changes. */
 export function releaseOpeningKeys(chatId: string): void {
   reachedIndexes.delete(chatId);
-}
-
-/** Whether the chat's opening is drawn for the first time on this page, and so rises in; true once per chat. */
-export function takeOpeningEntrance(chatId: string): boolean {
-  if (enteredChatIds.has(chatId)) return false;
-  enteredChatIds.add(chatId);
-  return true;
 }
 
 /** What ``press`` does to an opening of ``count`` suggestions with ``reached`` reached. Plain Enter picks the reached
@@ -88,7 +72,6 @@ export function pressOpeningKey(
   return { picked: step.picked, isConsumed: step.isConsumed };
 }
 
-export function resetFirstRunOpeningForTests(): void {
+export function resetOpeningKeysForTests(): void {
   reachedIndexes.clear();
-  enteredChatIds.clear();
 }

@@ -1,17 +1,17 @@
 /**
- * Whether the chat on the page opens on the first conversation's docked suggestions (``models/FirstRunOpening.ts``),
- * and what the composer lends them: its placeholder, and the keys that walk them while it keeps focus
- * (``views/MessageInput.ts``). ``views/OpeningSuggestions.ts`` draws them.
+ * Whether the chat on the page opens on the first conversation's docked suggestions, and what the composer lends them
+ * while they are offered: its placeholder, and its keys (``models/OpeningKeys.ts``). ``views/OpeningSuggestions.ts``
+ * draws them.
  *
  * Only the first-run chat's opening docks, while nobody has spoken in it: every other set of suggestions, the
  * first-run chat's later ones included, floats over the end of the transcript (``views/SuggestionLayer.ts``).
  *
- * The opening waits while the first run's provider page may still cover the chat (until the page's accounts say it
- * does not), so it rises once the welcome's question is on screen.
+ * The opening waits while the first run's provider page is up, and until the page's accounts say whether it is, so it
+ * rises once the welcome's question is on screen.
  */
 
 import { isFirstRunChat } from "../models/Chats";
-import { pressOpeningKey } from "../models/FirstRunOpening";
+import { pressOpeningKey } from "../models/OpeningKeys";
 import { areAccountsLoaded, isFirstRunProviderPageUp } from "../models/Providers";
 import { getNextStepSuggestions } from "../models/Suggestions";
 import type { Suggestion } from "../models/Suggestions";

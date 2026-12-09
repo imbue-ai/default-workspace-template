@@ -4,10 +4,9 @@ import {
   openingReachedIndex,
   pressOpeningKey,
   releaseOpeningKeys,
-  resetFirstRunOpeningForTests,
-  takeOpeningEntrance,
-} from "./FirstRunOpening";
-import type { OpeningKeyPress } from "./FirstRunOpening";
+  resetOpeningKeysForTests,
+} from "./OpeningKeys";
+import type { OpeningKeyPress } from "./OpeningKeys";
 
 const CHAT = "agent-first-run";
 
@@ -16,7 +15,7 @@ function plain(key: string, isDraftEmpty = true): OpeningKeyPress {
 }
 
 beforeEach(() => {
-  resetFirstRunOpeningForTests();
+  resetOpeningKeysForTests();
 });
 
 describe("the keys that walk the opening", () => {
@@ -81,13 +80,5 @@ describe("the keys that walk the opening", () => {
   it("reach nothing past the suggestions there are now", () => {
     pressOpeningKey(CHAT, plain("ArrowUp"), 3);
     expect(openingReachedIndex(CHAT, 2)).toBeNull();
-  });
-});
-
-describe("the opening's entrance", () => {
-  it("is taken once per chat", () => {
-    expect(takeOpeningEntrance(CHAT)).toBe(true);
-    expect(takeOpeningEntrance(CHAT)).toBe(false);
-    expect(takeOpeningEntrance("agent-other")).toBe(true);
   });
 });

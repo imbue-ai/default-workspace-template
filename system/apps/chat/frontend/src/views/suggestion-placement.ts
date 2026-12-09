@@ -22,7 +22,7 @@ export interface PlacementStrip {
    *  are. */
   isOpen: boolean;
   /** Its pills are docked above the composer rather than floated over the transcript's end: the first-run chat's
-   *  opening (``views/first-run-opening.ts``). */
+   *  opening (``views/opening-placement.ts``). */
   isDocked: boolean;
   onPick: (suggestion: Suggestion) => void;
   /** Shows the pills from the strip's line, or hides them behind it; null for a strip whose pills are always

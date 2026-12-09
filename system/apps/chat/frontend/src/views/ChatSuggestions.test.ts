@@ -56,7 +56,7 @@ vi.mock("./MessageInput", () => ({
 
 import type { ChatSettings } from "../models/ChatSettings";
 import { DEFAULT_CHAT_SETTINGS, resetChatSettingsForTests } from "../models/ChatSettings";
-import { pressOpeningKey, resetFirstRunOpeningForTests } from "../models/FirstRunOpening";
+import { pressOpeningKey, resetOpeningKeysForTests } from "../models/OpeningKeys";
 import { chatSnapshotFixture, provisionalChatFixture } from "../models/chatSnapshotFixture";
 import { resetNewChatSuggestionsForTests } from "../models/NewChatSuggestions";
 import type { NewChatAnswer } from "../models/NewChatSuggestions";
@@ -74,6 +74,7 @@ import { assistantMessageFixture, userMessageFixture } from "../models/transcrip
 import { ChatSuggestions } from "./ChatSuggestions";
 import { SuggestionLayer } from "./SuggestionLayer";
 import { hasUserMessage } from "./last-reply";
+import { resetOpeningEntranceForTests } from "./OpeningSuggestions";
 import { SUGGESTIONS_OFF_NOTICE_MS } from "./suggestion-placement";
 
 const CHAT = "agent-chat";
@@ -235,7 +236,8 @@ beforeEach(() => {
   resetSuggestionsForTests();
   resetNewChatSuggestionsForTests();
   resetChatSettingsForTests();
-  resetFirstRunOpeningForTests();
+  resetOpeningKeysForTests();
+  resetOpeningEntranceForTests();
   setParticipantsForTesting("owner", []);
   stored = { settings: { ...DEFAULT_CHAT_SETTINGS }, nextSteps: NO_NEXT_STEPS, offered: ALL_FOUR };
   requests = [];

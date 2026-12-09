@@ -905,7 +905,7 @@ A chat's transcript ends with no padding of its own. What it ends on (the last r
 mark, a person's bubble, the status row) brings a 20px margin, which is all that separates it
 from the footer's line, and the first pill of a shown strip sits 4px under that.
 
-The first-run chat's opening is the one set that does not float (`views/first-run-opening.ts`,
+The first-run chat's opening is the one set that does not float (`views/opening-placement.ts`,
 `views/OpeningSuggestions.ts`). While nobody has spoken in the chat a first-run workspace opened
 on (`is_first_run`), its start suggestions are docked in the footer directly above the composer,
 in place of the line, which they do without (no "Hide", no disable link): one pill to a row, all
