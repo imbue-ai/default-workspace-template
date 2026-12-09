@@ -15,6 +15,7 @@ import { getWorkspaceAgent } from "../models/Participants";
 import { AgentRail, railNodeAttrs } from "./agent-rail";
 import { FACE_COLUMN_CLASS, TURN_FACE_SIZE_PX, participantPicture } from "./participant-picture";
 import { StudioPicker } from "./StudioPickers";
+import { COPY_HOST_CLASS, copyMessageButton } from "./copy-message-button";
 
 /** The bubbles' text edge, for a line of the agent's that stands outside a stretch (the status row under a person's
  *  turn, a notice not yet on the transcript): the face column plus a bubble's left padding. */
@@ -83,13 +84,21 @@ export function renderAgentProse(attrs: AgentProseAttrs): m.Vnode | null {
   return m(
     "div",
     {
-      class: `agent-prose ${AGENT_BUBBLE_CLASS}${attrs.isStretchHead ? " rounded-tl-[4px]" : ""}`,
+      class: `agent-prose ${AGENT_BUBBLE_CLASS} ${COPY_HOST_CLASS}${attrs.isStretchHead ? " rounded-tl-[4px]" : ""}`,
       "data-agent-prose": "",
       "data-machine-bubble": "",
       ...railNodeAttrs("box"),
     },
-    content,
+    [content, copyMessageButton(copyableProse(trimmed), "right")],
   );
+}
+
+/** The words a bubble's copy button copies: its markdown as written, without any picker's tag. */
+function copyableProse(text: string): string {
+  return splitStudioWidgets(text)
+    .flatMap((segment) => (segment.kind === "markdown" ? [segment.text.trim()] : []))
+    .filter((part) => part.length > 0)
+    .join("\n\n");
 }
 
 /** A stretch of the agent's output: the agent's name over it, its face beside the first piece, and `parts` down

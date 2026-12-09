@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 import { buildMessageWithAttachments } from "../models/attachments";
 import { DICTATION_NOTE, withDictationNote } from "../models/dictationNote";
 import { setParticipantsForTesting, type Participant } from "../models/Participants";
 import { personFixture } from "../models/participantFixture";
 import type { UserMessageEvent } from "../models/Response";
-import { authorOfTurn, renderUserMessage, StableUserMessage } from "./user-message-display";
+import { authorOfTurn, copyableUserText, renderUserMessage, StableUserMessage } from "./user-message-display";
 
 function collectClasses(node: unknown): string[] {
   if (node == null) return [];
@@ -25,7 +25,9 @@ function allText(node: unknown): string {
   if (typeof node === "number") return String(node);
   if (Array.isArray(node)) return node.map(allText).join("");
   if (typeof node === "object") {
-    const v = node as { text?: unknown; children?: unknown };
+    const v = node as { tag?: unknown; text?: unknown; children?: unknown };
+    // A trusted-HTML vnode (an icon's svg) holds markup, not words the bubble shows.
+    if (v.tag === "<") return "";
     const own = typeof v.text === "string" ? v.text : "";
     return own + allText(v.children);
   }
@@ -419,5 +421,80 @@ describe("user-message-display sent-again line", () => {
 
     opened.querySelector<HTMLButtonElement>(".message-resent-note-help")!.click();
     expect(renderRow(true).querySelector(".message-resent-note-text")).toBeNull();
+  });
+});
+
+describe("user-message-display copy button", () => {
+  const IMAGE_PATH = "/code/uploads/aaa/diagram.png";
+  const ATTACHMENT_MARKDOWN = `![${IMAGE_PATH}](${IMAGE_PATH})`;
+
+  function sent(content: string, author: { author: string; author_name: string } | null = null): UserMessageEvent {
+    return {
+      timestamp: "2026-01-01T00:00:00Z",
+      type: "user_message",
+      event_id: "evt-copy",
+      source: "claude",
+      role: "user",
+      content,
+      ...(author ?? {}),
+    };
+  }
+
+  function mounted(event: UserMessageEvent): HTMLElement {
+    const root = document.createElement("div");
+    m.render(root, renderUserMessage(event));
+    return root;
+  }
+
+  afterEach(() => {
+    setParticipantsForTesting(null, []);
+    Reflect.deleteProperty(navigator, "clipboard");
+  });
+
+  it("copies what the bubble shows: the typed words, then any attachments", () => {
+    expect(copyableUserText("  just words \n")).toBe("just words");
+    expect(copyableUserText(buildMessageWithAttachments("here you go", [IMAGE_PATH]))).toBe(
+      `here you go\n\n${ATTACHMENT_MARKDOWN}`,
+    );
+    expect(copyableUserText(buildMessageWithAttachments("", [IMAGE_PATH]))).toBe(ATTACHMENT_MARKDOWN);
+  });
+
+  it("copies a dictated message without the note it carries for the model", () => {
+    expect(copyableUserText(withDictationNote("rename the parser module"))).toBe("rename the parser module");
+    expect(copyableUserText(buildMessageWithAttachments(withDictationNote("here you go"), [IMAGE_PATH]))).toBe(
+      `here you go\n\n${ATTACHMENT_MARKDOWN}`,
+    );
+    expect(copyableUserText(DICTATION_NOTE)).toBe("");
+  });
+
+  it("puts the viewer's own message on the clipboard from a button left of their bubble", async () => {
+    const writeText = vi.fn((_text: string) => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const root = mounted(sent(withDictationNote("Please copy\nthese two lines")));
+
+    const bubble = root.querySelector(".message-user-bubble");
+    expect(bubble?.className).toContain("group/copyhost");
+    const button = bubble?.querySelector<HTMLButtonElement>(":scope > button[data-copy-message]");
+    expect(button?.className).toContain("right-full");
+    button?.click();
+    await Promise.resolve();
+
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("Please copy\nthese two lines");
+  });
+
+  it("puts another person's button on the right of their bubble", () => {
+    setParticipantsForTesting("user:owner-1", [
+      personFixture("user:owner-1", "Josh", { is_owner: true }),
+      personFixture("user:bob-2", "Bob"),
+    ]);
+    const root = mounted(sent("from Bob", { author: "user:bob-2", author_name: "Bob" }));
+
+    expect(root.querySelector(".message-author")?.textContent).toBe("Bob");
+    const button = root.querySelector(".message-user-bubble > button[data-copy-message]");
+    expect(button?.className).toContain("left-full");
+  });
+
+  it("draws no copy button on a bubble with nothing to copy", () => {
+    expect(mounted(sent(DICTATION_NOTE)).querySelector("[data-copy-message]")).toBeNull();
   });
 });

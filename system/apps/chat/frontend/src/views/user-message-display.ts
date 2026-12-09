@@ -33,6 +33,7 @@ import { classifyUserMessage, isHiddenUserMessage, isPersonsChipMessage } from "
 import type { UserMessageClass } from "./message-classification";
 import { UserMessageKind } from "./message-kinds";
 import { renderToolBlock } from "./ToolCallBlock";
+import { COPY_HOST_CLASS, copyMessageButton } from "./copy-message-button";
 import { appPartAttrs } from "@imbue/workspace-ui/src/themes/parts";
 
 /** The user rail's shared recipes, owned here and composed by the queued and
@@ -219,6 +220,14 @@ export function renderUserBubbleContent(content: string, requestedAt?: string): 
   return children;
 }
 
+/** The words a user bubble's copy button copies: what the bubble shows, the typed words and then any attachments,
+ *  without the note a dictated message carries for the model. */
+export function copyableUserText(content: string): string {
+  const withoutNotes = withoutDictationNotes(content);
+  const { visibleText, attachmentBlock } = parseMessageAttachments(withoutNotes.text);
+  return [visibleText.trim(), attachmentBlock?.trim() ?? ""].filter((part) => part.length > 0).join("\n\n");
+}
+
 /** A notice that is not on the transcript yet, as a row of its own on the bubbles' text edge, where the notice it
  *  becomes sits in its stretch. */
 export function renderNoticeRow(key: string, rowClass: string, cls: UserMessageClass): m.Vnode {
@@ -270,7 +279,14 @@ export function StableUserMessage(): m.Component<{ event: UserMessageEvent; prev
         return renderNotice(cls.label ?? NOTICE_FALLBACK_LABEL, cls.body);
       }
 
-      return renderUserBubble(author, renderUserBubbleContent(cls.body, event.timestamp), { isContinued });
+      return renderUserBubble(
+        author,
+        [
+          ...renderUserBubbleContent(cls.body, event.timestamp),
+          copyMessageButton(copyableUserText(cls.body), author === null ? "left" : "right"),
+        ],
+        { isContinued, bubbleExtraClass: COPY_HOST_CLASS },
+      );
     },
   };
 }
