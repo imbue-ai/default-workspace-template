@@ -11073,6 +11073,40 @@ def test_an_unattended_create_naming_no_account_is_refused_while_a_chat_on_the_d
         agent_manager.stop()
 
 
+def test_an_account_starting_or_stopping_failing_its_sign_in_tells_every_page_to_read_the_account_list_again(
+    agent_manager: AgentManager, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The mark lives outside the index the accounts poller watches, so a page that read the list before a refused
+    reply would open the chooser with "Set as default for new chats" unticked. Only a change of the mark is pushed,
+    not every reply."""
+    default = choose_default_account(read_index())
+    assert default is not None
+    seed_agent_state(agent_manager, "agent-on-default", name="Chat-1", labels={"account": default.id})
+    refused_reply = [{"type": "assistant_message", "is_auth_error": True}]
+    working_reply = [{"type": "assistant_message", "content": "Done", "is_auth_error": False}]
+    q = broadcaster.register()
+
+    def accounts_updates_since_last_read() -> int:
+        count = 0
+        while not q.empty():
+            raw = q.get_nowait()
+            if raw is not None and json.loads(raw) == {"type": "accounts_updated"}:
+                count += 1
+        return count
+
+    try:
+        agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", refused_reply)
+        assert accounts_updates_since_last_read() == 1
+        agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", refused_reply)
+        assert accounts_updates_since_last_read() == 0
+        agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", working_reply)
+        assert accounts_updates_since_last_read() == 1
+        agent_manager.report_sign_in_failures(ChatId("agent-on-default"), "agent-on-default", working_reply)
+        assert accounts_updates_since_last_read() == 0
+    finally:
+        agent_manager.stop()
+
+
 def test_a_chat_refusing_turns_for_sign_in_notifies_the_app_once_per_run_naming_its_watchers() -> None:
     """The first refused reply posts one notification as the chat's own agent, carrying the pages watching the chat;
     the run's later refusals post nothing, and a refusal after a reply that went through posts again."""

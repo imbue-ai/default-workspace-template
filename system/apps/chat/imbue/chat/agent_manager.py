@@ -3055,10 +3055,15 @@ class AgentManager:
         account_id = account_id_of(agent.harness, agent.labels) if agent is not None else None
         if account_id is None:
             return
+        was_failing = is_sign_in_failing(account_id)
         if is_refused:
             record_sign_in_failure(account_id)
         else:
             clear_sign_in_failure(account_id)
+        # The mark sits outside the index the accounts poller watches, so pages hear of it only from here: the
+        # chooser starts "Set as default for new chats" ticked from the account list a page holds.
+        if is_refused != was_failing:
+            self._broadcaster.broadcast_accounts_updated()
 
     def read_streamed_reply(self, agent_id: str) -> StreamedReply | None:
         """The reply the agent's harness session is streaming over its live connection, or None.
