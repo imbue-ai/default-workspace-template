@@ -201,8 +201,13 @@ do with them. Each key is optional and stands on its own:
   height. Once the page says how tall its content is (`contentHeight(height)`
   from the app contract, sent again whenever it changes), the shell gives the
   window that height, keeping its bottom edge where it is.
+- `opens_at = "bottom_left"` (default `"cascade"`), `open_width` and
+  `open_height` (whole CSS pixels, default the cascade's size): where and at
+  what size a window of the app first opens for a client that has not placed
+  it. `bottom_left` is the backdrop's bottom-left corner, a small inset from
+  its edges; each key stands on its own, and a size is held to the screen's.
 
-The three together suit a compact companion that sits beside the user's work (a
+Together they suit a compact companion that sits beside the user's work (a
 checklist, a status panel); declare them only when the user asked for one, and
 leave the table out for an app the user works in. Nothing removes the title
 bar: it is how the user moves and closes a window and sees which app it is.
