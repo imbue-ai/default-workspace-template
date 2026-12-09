@@ -297,6 +297,19 @@ def test_replacing_a_program_file_never_drops_its_environment(tmp_path: Path, en
     assert _tree(tmp_path) == before
 
 
+def test_replacing_a_program_file_never_drops_a_program_it_runs(tmp_path: Path) -> None:
+    package = _write_old_layout_app(tmp_path)
+    conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
+    conf.write_text(conf.read_text() + "\n[program:notes-sync]\ncommand=system/apps/notes/.venv/bin/notes-sync\n")
+    before = _tree(tmp_path)
+
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False, is_program_file_replaced=True)
+
+    assert outcome.is_converted is False
+    assert "'[program:notes-sync]'" in outcome.problems[0]
+    assert _tree(tmp_path) == before
+
+
 def test_an_environment_the_manifest_declares_is_kept_when_the_program_file_is_replaced(tmp_path: Path) -> None:
     package = _write_old_layout_app(tmp_path)
     conf = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
