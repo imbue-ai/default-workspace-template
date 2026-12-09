@@ -852,7 +852,7 @@ function cardsSection(demos: ComponentDemos): CatalogSection {
       " and ",
       code("tileClass({ selected, dashed, disabled })"),
       ": a raised surface with the default edge and the xl radius, for a tile that opens something, a group of " +
-        "settings, a person. An interactive card takes the neutral hover and pressed fills and the raised shadow; " +
+        "settings, a person. An interactive card takes the neutral hover and pressed fills, and no shadow; " +
         "its title is the title role. A tile is one of a set to pick from: the chosen one wears the selected edge and a " +
         "ring of it, and a dashed one adds to the set.",
     ],
@@ -1097,7 +1097,7 @@ function surfacesSection(): CatalogSection {
           ],
         ),
         m("div", { id: "surface-page", class: "relative flex flex-1 flex-col gap-3 bg-surface p-4" }, [
-          m("div", { class: cardClass({ extra: "max-w-64 p-4 shadow-raised" }) }, [
+          m("div", { class: cardClass({ extra: "max-w-64 p-4" }) }, [
             m("p", { class: "type-title text-content" }, "A card"),
             m("p", { class: "type-caption text-content-subtle" }, "bg-surface-raised, border-border"),
           ]),

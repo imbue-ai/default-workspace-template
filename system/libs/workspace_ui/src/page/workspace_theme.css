@@ -414,7 +414,6 @@
     text-align: left;
   }
   :is(a, button)[data-part="tile"] {
-    box-shadow: var(--shadow-raised);
     cursor: pointer;
   }
   :is(a, button)[data-part="tile"]:hover {

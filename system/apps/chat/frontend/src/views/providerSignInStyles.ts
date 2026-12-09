@@ -173,7 +173,7 @@ export const ACCOUNT_ROW = cardClass({ extra: "flex w-full items-center gap-2 p-
  *  lane row walks into its lane, while its own actions stay on top and keep their clicks. The
  *  card's pressed states and its 2px-clear focus ring, worn for the pick target inside it. */
 export const ACCOUNT_ROW_PICKABLE =
-  `${ACCOUNT_ROW} relative shadow-raised transition-colors duration-base ease-out ` +
+  `${ACCOUNT_ROW} relative transition-colors duration-base ease-out ` +
   "has-[.account-pick:enabled]:hover:bg-neutral-hover has-[.account-pick:enabled]:active:bg-neutral-pressed " +
   "has-[.account-pick:focus-visible]:outline-2 has-[.account-pick:focus-visible]:outline-offset-2 " +
   "has-[.account-pick:focus-visible]:outline-border-focused";

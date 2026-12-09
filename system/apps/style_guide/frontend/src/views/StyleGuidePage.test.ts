@@ -306,7 +306,7 @@ describe("StyleGuidePage", () => {
   it("draws the cards and the page patterns from the shared library", () => {
     const root = mountPage();
     expect(root.querySelector("#card-static.card")).not.toBeNull();
-    expect(root.querySelector("#card-interactive.card")?.className).toContain("shadow-raised");
+    expect(root.querySelector("#card-interactive.card")?.className).not.toContain("shadow-raised");
     expect(root.querySelector("#pattern-header h1.type-display")?.textContent).toBe("Routines");
     expect(root.querySelector("#pattern-section-heading")?.className).toContain("type-label");
     expect(root.querySelectorAll(".pattern-list-row")).toHaveLength(3);

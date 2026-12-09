@@ -84,7 +84,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
             "getting-started-tile flex h-full flex-col p-4 text-left text-content " +
             (isDisabled
               ? "cursor-not-allowed opacity-disabled"
-              : `group cursor-pointer shadow-raised focus-ring-gap ${HOVER_SHADOW_SELF}`),
+              : `group cursor-pointer focus-ring-gap ${HOVER_SHADOW_SELF}`),
         }),
         onclick: isDisabled ? undefined : pick,
       },

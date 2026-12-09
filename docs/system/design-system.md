@@ -32,7 +32,7 @@ off, so a class that is off the system (`text-sm`, `bg-gray-100`, `rounded-2xl`,
 | Size | `h-control-md` (36), `h-control-sm` (28), `size-control-xs` (20), `h-control-row` (32), `min-h-control-touch` (44), `size-icon` (16, every interface icon), `size-icon-lg` (20) |
 | Spacing | any step on the 4px grid (`p-3`, `gap-4`), or a half-step where alignment needs one (`p-1.5`, `px-2.5`) |
 | Shape | `rounded-sm` 6 (badges, 20px controls), `-md` 8 (rows, thumbnails, tooltips, segments, 28px controls), `-lg` 12 (36px controls, windows, toasts), `-xl` 16 (cards, menus, dialogs), `-full`, `-squircle` (32%, app icons). A control's corner steps down with its height. The checkbox's 4px corner and a chat bubble's 4px tail corner are their own, outside the scale. |
-| Depth | `shadow-raised` (things you press, cards), `shadow-overlay` (menus, dialogs, popovers, windows), `drop-shadow-legible` (content over imagery) |
+| Depth | a shadow only where a thing is on a layer of its own: `shadow-raised` (a part above what is around it, such as a switch's knob; never a card or a tile, which sit on the page), `shadow-overlay` (menus, dialogs, popovers, windows), `drop-shadow-legible` (content over imagery) |
 | Motion | `duration-fast` 80 (a press), `-base` 120 (hover, colour), `-slow` 200 (appearing, leaving, moving), `-gesture` 300 (a deliberate gesture); `ease-out`, and `ease-emphasized` for things that travel across the screen |
 | Layers | `z-content`, `z-floating` (above windows), `z-overlay` (modals, toasts), `z-popover` (menus), `z-tooltip`; small local numbers (1, 2, 3) inside a component |
 | Focus | `focus-ring-edge` (anything with its own border: secondary buttons, fields), `focus-ring-gap` (anything filled or bare), `focus-ring-inside` (rows, segments) |

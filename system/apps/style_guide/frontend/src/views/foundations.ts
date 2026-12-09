@@ -715,7 +715,7 @@ function elevationSection(tokens: DesignTokens): CatalogSection {
     title: "Elevation",
     desc: [
       code("shadow-raised"),
-      " for things you press and cards; ",
+      " for a part on a layer of its own above what is around it, such as a switch's knob; ",
       code("shadow-overlay"),
       " for everything above the page: menus, dialogs, popovers, windows; ",
       code("drop-shadow-legible"),
