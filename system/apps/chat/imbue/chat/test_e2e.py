@@ -1227,47 +1227,96 @@ def test_the_first_run_chats_suggestions_wait_out_a_chrome_washing_the_provider_
             release_create.touch()
 
 
+# Run in a chat page that holds its welcome's messages: records whether the welcome is staged, now or at any later
+# moment. A welcome that plays keeps its character in the document, and a message it has not reached unseen, for
+# seconds, so one that started before this ran is recorded too.
+_RECORD_WHETHER_THE_WELCOME_IS_STAGED_JS = """
+() => {
+  const isStaged = () => document.querySelector('[data-welcome-character], .message-assistant.invisible') !== null;
+  window.__welcomeStaged = isStaged();
+  new MutationObserver(() => {
+    if (isStaged()) window.__welcomeStaged = true;
+  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+}
+"""
+
+_WELCOME_MESSAGE_STARTS = ("Hi, I'm your Studio agent.", "With Studio you can", "How do you want to start?")
+
+
+def _record_whether_the_welcome_is_staged(page: Page, chat_id: str) -> Frame:
+    """Once the first-run chat's page holds its welcome's messages, start recording whether it ever stages them
+    (``window.__welcomeStaged``). Returns the page's frame."""
+    expect(_chat(page, chat_id).locator(".message-assistant")).to_have_count(len(_WELCOME_MESSAGE_STARTS), timeout=45000)
+    frame = _chat_frame(page, chat_id)
+    frame.evaluate(_RECORD_WHETHER_THE_WELCOME_IS_STAGED_JS)
+    return frame
+
+
+def _assert_the_welcome_is_drawn_whole(chat: FrameLocator) -> None:
+    """The welcome as it ends: the start suggestions docked, every message, the agent's name and its face beside the
+    first message shown, and no character."""
+    pills = chat.locator(".app-footer .opening-suggestions .suggestion-pill")
+    expect(pills).to_have_text(_START_LABELS, timeout=20000)
+    messages = chat.locator(".message-assistant")
+    expect(messages).to_have_count(len(_WELCOME_MESSAGE_STARTS))
+    for index, text in enumerate(_WELCOME_MESSAGE_STARTS):
+        expect(messages.nth(index)).to_contain_text(text)
+        expect(messages.nth(index)).to_be_visible()
+        expect(messages.nth(index)).to_have_css("opacity", "1")
+    expect(chat.locator("[data-machine-header]")).to_have_css("opacity", "1")
+    face = chat.locator(".machine-face")
+    expect(face).to_be_visible()
+    expect(face).to_have_css("opacity", "1")
+    assert abs(_box(face)["top"] - _box(messages.first)["top"]) <= 1, "the face sits beside the first message"
+    expect(chat.locator("[data-welcome-character]")).to_have_count(0)
+
+
 @pytest.mark.timeout(120, func_only=False)
-def test_the_first_run_welcome_ends_with_its_messages_in_place_and_does_not_play_again(
+def test_the_first_run_welcome_is_carried_in_by_the_character_ahead_of_the_suggestions(
     tmp_path: Path, page: Page
 ) -> None:
-    """Under reduced motion the first-run chat's welcome does not play: its three messages, the agent's name and its
-    face beside the first are there at once, with no character carrying them in, and the start suggestions dock
-    above the composer. The welcome is then over for good, so a page opened again with motion allowed shows it the
-    same way."""
+    """With motion allowed the first-run chat's welcome is carried in. While it plays the character stands over the
+    transcript, a message it has not reached keeps its place unseen, and the start suggestions wait. Once it is done
+    the welcome is drawn whole, the character is gone, the suggestions dock, and the welcome is marked played."""
+    with running_workspace(tmp_path) as server:
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
+        chat = _chat(page, main_chat_id)
+        frame = _record_whether_the_welcome_is_staged(page, main_chat_id)
+
+        expect(chat.locator("[data-welcome-character]")).to_have_count(1, timeout=15000)
+        expect(chat.locator(".message-assistant").nth(2)).to_have_css("visibility", "hidden")
+        expect(chat.locator(".opening-suggestions .suggestion-pill")).to_have_count(0)
+        page.screenshot(path=str(tmp_path / "1-welcome-playing.png"))
+
+        _assert_the_welcome_is_drawn_whole(chat)
+        assert frame.evaluate("() => window.__welcomeStaged") is True, "the recorder sees a welcome that plays"
+        assert frame.evaluate(f"() => localStorage.getItem('first-run-welcome-played:{main_chat_id}')") is not None
+        page.screenshot(path=str(tmp_path / "2-welcome-played.png"))
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_is_never_staged_under_reduced_motion_or_on_a_page_that_finds_it_played(
+    tmp_path: Path, page: Page
+) -> None:
+    """Under reduced motion the first-run chat's welcome does not play: the page never stages it, drawing its three
+    messages, the agent's name and its face whole, with the start suggestions docked. The welcome is then over for
+    good, so a page opened again with motion allowed never stages it either."""
     page.emulate_media(reduced_motion="reduce")
     with running_workspace(tmp_path) as server:
-        manager = server.chat_state.agent_manager
-        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
-        finish_provider_step(manager.chat_files_root)
-        _land(page, server, "?" + urllib.parse.urlencode({"open": f"{CHAT_APP_NAME}:{chat_root_path(main_chat_id)}"}))
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
         chat = _chat(page, main_chat_id)
-        frame = _chat_frame(page, main_chat_id)
 
-        def assert_the_welcome_as_it_ends() -> None:
-            pills = chat.locator(".app-footer .opening-suggestions .suggestion-pill")
-            expect(pills).to_have_text(_START_LABELS, timeout=15000)
-            messages = chat.locator(".message-assistant")
-            expect(messages).to_have_count(3)
-            for index, text in enumerate(("Hi, I'm your Studio agent.", "With Studio you can", "How do you want to start?")):
-                expect(messages.nth(index)).to_contain_text(text)
-                expect(messages.nth(index)).to_be_visible()
-                expect(messages.nth(index)).to_have_css("opacity", "1")
-            expect(chat.locator("[data-machine-header]")).to_have_css("opacity", "1")
-            face = chat.locator(".machine-face")
-            expect(face).to_be_visible()
-            expect(face).to_have_css("opacity", "1")
-            assert abs(_box(face)["top"] - _box(messages.first)["top"]) <= 1, "the face sits beside the first message"
-            expect(chat.locator("[data-welcome-character]")).to_have_count(0)
-
-        assert_the_welcome_as_it_ends()
+        frame = _record_whether_the_welcome_is_staged(page, main_chat_id)
+        _assert_the_welcome_is_drawn_whole(chat)
+        assert frame.evaluate("() => window.__welcomeStaged") is False, "the welcome played under reduced motion"
         assert frame.evaluate(f"() => localStorage.getItem('first-run-welcome-played:{main_chat_id}')") is not None
         page.screenshot(path=str(tmp_path / "1-welcome-reduced-motion.png"))
 
         page.emulate_media(reduced_motion="no-preference")
         page.reload()
-        chat = _chat(page, main_chat_id)
-        assert_the_welcome_as_it_ends()
+        frame = _record_whether_the_welcome_is_staged(page, main_chat_id)
+        _assert_the_welcome_is_drawn_whole(chat)
+        assert frame.evaluate("() => window.__welcomeStaged") is False, "the welcome played again after a reload"
         page.screenshot(path=str(tmp_path / "2-welcome-revisited.png"))
 
 
