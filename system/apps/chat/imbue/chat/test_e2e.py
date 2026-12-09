@@ -33,6 +33,7 @@ import pytest
 from app_manifest.manifest import load_manifest
 from app_manifest.registry_location import registry_path
 from app_manifest.user_apps import has_user_built_app
+from flask import Flask
 from onboarding_activity.markers import Marker
 from onboarding_activity.markers import mark
 from onboarding_checklist.items import read_checklist_items
@@ -1064,6 +1065,136 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
         expect(textarea).to_have_value("")
         expect(textarea).not_to_have_attribute("placeholder", "Or something else...")
         page.screenshot(path=str(tmp_path / "3-opening-picked.png"))
+
+
+# Installed in every frame before its scripts run. The shell's document records when the first run's cover leaves
+# it, and a chat page when its docked pills are first drawn, each into ``window.__firstRunExit``.
+_RECORD_COVER_LEAVING_AND_PILLS_DRAWN_SCRIPT = """
+(() => {
+  const seen = {};
+  window.__firstRunExit = seen;
+  let hadCover = false;
+  new MutationObserver(() => {
+    const hasCover = document.getElementById('first-run-cover') !== null;
+    if (hadCover && !hasCover && seen.coverLeftAt === undefined) seen.coverLeftAt = Date.now();
+    hadCover = hadCover || hasCover;
+    const hasPills = document.querySelector('.opening-suggestions .suggestion-pill') !== null;
+    if (hasPills && seen.pillsDrawnAt === undefined) seen.pillsDrawnAt = Date.now();
+  }).observe(document, { childList: true, subtree: true });
+})();
+"""
+
+# A stand-in for the Imbue Studio chrome: it frames the shell named in its query, answers the shell's readiness with
+# what it can do, a wash over the provider page's exit among it, and records when the shell says the step ended.
+_WASHING_CHROME_PAGE = """<!doctype html>
+<body style="margin: 0">
+<iframe id="workspace" style="border: 0; width: 100vw; height: 100vh"></iframe>
+<script>
+  const frame = document.getElementById("workspace");
+  window.addEventListener("message", (event) => {
+    if (event.source !== frame.contentWindow) return;
+    if (event.data.type === "minds:workspace-ready") {
+      frame.contentWindow.postMessage(
+        { type: "minds:embedder-capabilities", canPopOut: false, washesFirstRunExit: true },
+        "*",
+      );
+    }
+    if (event.data.type === "minds:first-run-provider-step" && event.data.isPending === false) {
+      window.__providerStepEndedAt = Date.now();
+    }
+  });
+  frame.src = new URLSearchParams(window.location.search).get("workspace");
+</script>
+</body>
+"""
+
+# The shell and a chat page each hear of the provider step's end by themselves, a moment apart: far less than the
+# time a washing chrome has the shell keep the provider page up.
+_HEARD_APART_MS = 250
+
+
+def _washing_chrome_app() -> Flask:
+    app = Flask("washing-chrome")
+    app.add_url_rule("/", view_func=lambda: _WASHING_CHROME_PAGE)
+    return app
+
+
+def _leave_the_provider_page_over_the_first_run_chat(
+    page: Page, server: RunningWorkspace, shell: Frame, main_chat_id: str
+) -> float:
+    """With the first-run chat on screen under the provider page, press Next, and see the chat dock its pills,
+    rising, with the keyboard in the composer, no sooner than the page leaves the shell's document. Returns when it
+    left, in epoch milliseconds."""
+    client_id = shell.evaluate("() => localStorage.getItem('si-client-id')")
+    _post_chat_json(server, "/api/focus-chat", {"type": "minds:focus-chat", "client_id": client_id})
+    cover = shell.locator("#first-run-cover")
+    next_button = cover.content_frame.locator("#first-run-next")
+    expect(next_button).to_be_visible(timeout=30000)
+    chat = _chat_frame(page, main_chat_id)
+    expect(chat.locator(".message-assistant").last).to_contain_text("How do you want to start?", timeout=45000)
+    textarea = chat.locator(".message-input-textbox")
+    expect(textarea).not_to_have_attribute("placeholder", "Or something else...")
+    expect(chat.locator(".opening-suggestions")).to_have_count(0)
+
+    next_button.click()
+
+    expect(cover).to_have_count(0, timeout=15000)
+    expect(chat.locator(".app-footer .opening-suggestions .suggestion-pill")).to_have_text(
+        _START_LABELS, timeout=15000
+    )
+    expect(chat.locator(".opening-suggestions")).to_have_class(re.compile("opening-suggestions--rising"))
+    expect(textarea).to_have_attribute("placeholder", "Or something else...")
+    expect(textarea).to_be_focused()
+    cover_left_at = shell.evaluate("() => window.__firstRunExit.coverLeftAt")
+    pills_drawn_at = chat.evaluate("() => window.__firstRunExit.pillsDrawnAt")
+    assert pills_drawn_at >= cover_left_at - _HEARD_APART_MS, "the pills were drawn under the provider page"
+    return cover_left_at
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_chat_docks_its_suggestions_once_the_provider_page_over_it_is_left(
+    tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first-run chat is on screen under the first run's provider page: it draws no start suggestions while the
+    page is up, and docks them as the owner leaves the page and the shell takes it down."""
+    release_create = tmp_path / "release-create"
+    monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
+    page.add_init_script(_RECORD_COVER_LEAVING_AND_PILLS_DRAWN_SCRIPT)
+    with running_workspace(tmp_path, is_chat_pinned=True) as server:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        try:
+            _land(page, server)
+            _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
+        finally:
+            release_create.touch()
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_chats_suggestions_wait_out_a_chrome_washing_the_provider_pages_exit(
+    tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under a chrome that washes the provider page's exit, the shell keeps the page up after the owner leaves it,
+    for the chrome's colour to cover the window, and the first-run chat under it draws its start suggestions only
+    once the page is down."""
+    release_create = tmp_path / "release-create"
+    monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
+    page.add_init_script(_RECORD_COVER_LEAVING_AND_PILLS_DRAWN_SCRIPT)
+    with running_workspace(tmp_path, is_chat_pinned=True) as server, serve_app(_washing_chrome_app()) as chrome:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        try:
+            page.goto(f"{chrome.http_url}/?" + urllib.parse.urlencode({"workspace": f"{server.shell_url}/"}))
+            shell = page.frame_locator("#workspace")
+            expect(shell.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=15000)
+            shell_frame = next(frame for frame in page.frames if frame.url.startswith(f"{server.shell_url}/"))
+
+            cover_left_at = _leave_the_provider_page_over_the_first_run_chat(page, server, shell_frame, main_chat_id)
+
+            step_ended_at = page.evaluate("() => window.__providerStepEndedAt")
+            assert cover_left_at - step_ended_at > _HEARD_APART_MS, "the wash kept the page up"
+        finally:
+            release_create.touch()
 
 
 @pytest.mark.timeout(90, func_only=False)

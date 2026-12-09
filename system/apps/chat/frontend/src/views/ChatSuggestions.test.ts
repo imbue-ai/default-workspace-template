@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   isRoom: false,
   isFirstRun: false,
   areAccountsLoaded: true,
-  isProviderStepPending: false,
+  isProviderPageUp: false,
   events: [] as unknown[],
   isTranscriptLoaded: true,
   submitSuggestion: vi.fn(),
@@ -40,7 +40,7 @@ vi.mock("../models/Response", async (importOriginal) => ({
 vi.mock("../models/Providers", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Providers")>()),
   areAccountsLoaded: () => mocks.areAccountsLoaded,
-  isFirstRunProviderStepPending: () => mocks.isProviderStepPending,
+  isFirstRunProviderPageUp: () => mocks.isProviderPageUp,
 }));
 vi.mock("../shell", () => ({
   opensWorkspaceSettings: () => mocks.opensWorkspaceSettings,
@@ -244,7 +244,7 @@ beforeEach(() => {
   mocks.isRoom = false;
   mocks.isFirstRun = false;
   mocks.areAccountsLoaded = true;
-  mocks.isProviderStepPending = false;
+  mocks.isProviderPageUp = false;
   mocks.isTranscriptLoaded = true;
   mocks.opensWorkspaceSettings = false;
   mocks.showsCoachMarks = true;
@@ -796,7 +796,7 @@ describe("the first-run chat's opening", () => {
   });
 
   it.each([
-    ["the first run's provider page is up", (isWaiting: boolean) => (mocks.isProviderStepPending = isWaiting)],
+    ["the first run's provider page is up", (isWaiting: boolean) => (mocks.isProviderPageUp = isWaiting)],
     ["the page has not read whether it is", (isWaiting: boolean) => (mocks.areAccountsLoaded = !isWaiting)],
   ])("waits while %s, and rises in once that is past", async (_reason, setWaiting) => {
     opening();

@@ -13,7 +13,7 @@
 
 import { isFirstRunChat } from "../models/Chats";
 import { isOpeningHeld, pressOpeningKey } from "../models/FirstRunOpening";
-import { areAccountsLoaded, isFirstRunProviderStepPending } from "../models/Providers";
+import { areAccountsLoaded, isFirstRunProviderPageUp } from "../models/Providers";
 import { getNextStepSuggestions } from "../models/Suggestions";
 import type { Suggestion } from "../models/Suggestions";
 import { hasUserMessage } from "./last-reply";
@@ -28,7 +28,7 @@ export function isOpeningDocked(chatId: string): boolean {
 /** Whether the chat's opening waits to be offered: the provider page is still up, or the page has not yet read
  *  whether it is, or something holds it back. */
 export function isOpeningWaiting(chatId: string): boolean {
-  return !areAccountsLoaded() || isFirstRunProviderStepPending() || isOpeningHeld(chatId);
+  return !areAccountsLoaded() || isFirstRunProviderPageUp() || isOpeningHeld(chatId);
 }
 
 /** The opening's suggestions while they are offered, as the chat's next-step set adopted on this draw; null while

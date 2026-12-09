@@ -922,7 +922,11 @@ and Escape or any other key lets it go, the key then going on to the draft, as d
 losing focus or its draft changing without a key (a paste from the menu). The reached pill wears
 the composer's focus ring, and a polite live region reads its label and place out to a screen
 reader, since the keyboard never leaves the composer. The opening waits while the first run's
-provider page is still up, or before the page's accounts have said whether it is, so the pills
+provider page is up (`isFirstRunProviderPageUp`, `models/Providers.ts`): while the step is owed
+and, under a chrome that washes the page's exit, for the cover time the shell keeps the page up
+after it (`FIRST_RUN_EXIT_COVER_MS`; the provider page's frame hears of the wash and leaves it
+in session storage for the chat pages under it). It waits too before the page's accounts have
+said whether the step is owed, so the pills
 rise once the welcome's question is on screen, and while something still introduces the chat
 holds it back (`holdOpening`, `models/FirstRunOpening.ts`): the footer keeps its empty line, the
 keys and the placeholder are the composer's usual ones, and the pills rise once the page is left

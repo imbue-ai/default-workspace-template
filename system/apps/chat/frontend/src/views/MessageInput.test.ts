@@ -110,6 +110,7 @@ const mocks = vi.hoisted(() => {
     // Whether this page has read the account list; until it has, no account reads as missing.
     accountsLoaded: true,
     isFirstRunProviderStepPending: false,
+    isFirstRunProviderPageUp: false,
     listeners,
     agent,
     // Whether the page offers dictation, and the dictation the composer made: a stand-in whose state the test
@@ -317,6 +318,7 @@ vi.mock("../models/Providers", () => ({
   accountForFirstSend: () => mocks.selectedAccount,
   areAccountsLoaded: () => mocks.accountsLoaded,
   isFirstRunProviderStepPending: () => mocks.isFirstRunProviderStepPending,
+  isFirstRunProviderPageUp: () => mocks.isFirstRunProviderPageUp,
   isAccountSignedOut: (accountId: string | null | undefined) =>
     !!accountId && mocks.signedOutAccountIds.has(accountId),
   loadAccounts: () => mocks.loadAccounts(),
@@ -801,9 +803,9 @@ describe("MessageInput on the first-run chat's opening", () => {
     release();
     expect(placeholder()).toBe("Or something else...");
 
-    mocks.isFirstRunProviderStepPending = true;
+    mocks.isFirstRunProviderPageUp = true;
     expect(placeholder()).toBe("Type a message...");
-    mocks.isFirstRunProviderStepPending = false;
+    mocks.isFirstRunProviderPageUp = false;
 
     mocks.accountsLoaded = false;
     expect(placeholder()).toBe("Type a message...");
