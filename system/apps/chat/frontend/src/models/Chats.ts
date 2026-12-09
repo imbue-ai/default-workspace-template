@@ -17,6 +17,14 @@ import { parseJsonMessage } from "@imbue/workspace-ui/src/models/ws-json";
 import { loadAccounts } from "./Providers";
 import { rereadChatSettings } from "./ChatSettings";
 
+/** The tool call a chat's agent is running (the backend's ``RunningToolCall``): the latest call of its current turn
+ *  with no result yet, in its own conversation. */
+export interface RunningToolCall {
+  tool_call_id: string;
+  // The caption its harness's parser gave it, or null for none.
+  caption_label: string | null;
+}
+
 /** The agent-level facts about a chat's active agent that the pages render (the backend's
  *  ``ActiveAgentSnapshot``). */
 export interface ActiveAgent {
@@ -35,6 +43,8 @@ export interface ActiveAgent {
   // Who started the compaction while ``activity_state`` is COMPACTING; null otherwise, or when the
   // chat app cannot tell.
   compaction_cause: CompactionCause | null;
+  // The tool call the agent is running while ``activity_state`` is TOOL_RUNNING; null otherwise.
+  running_tool_call: RunningToolCall | null;
   // The live model/effort/fast selection plus the catalog option it matched. Null when no
   // model resolution is available.
   model_choice: ModelChoice | null;

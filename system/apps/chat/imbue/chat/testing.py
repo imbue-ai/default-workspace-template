@@ -1812,6 +1812,7 @@ def make_chat_snapshot(chat_id: str, last_messaged_at: float | None = None, name
             state="RUNNING",
             activity_state=ActivityState.IDLE,
             compaction_cause=None,
+            running_tool_call=None,
             model_choice=None,
             queued_messages=(),
             shoulder_tap_available=False,
@@ -1995,6 +1996,7 @@ def running_workspace(
                 pin=("/", "avatar", "independent", "floating") if is_chat_pinned else None,
                 message_handlers=chat_message_handlers,
                 suggestion_settings_path="/api/settings/suggestions",
+                cloud_connections_path="/api/cloud-connections",
                 launch_presets={
                     "main": {"target": "main_chat"},
                     "new": {"target": "new_chat"},

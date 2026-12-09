@@ -49,6 +49,12 @@ export async function startChat(chatId: string): Promise<void> {
   await postJson<unknown>(chatRoute(chatId, "start"), {});
 }
 
+/** Restart the agent of a chat that is running: whatever it is in the middle of stops, and the messages queued
+ *  for it are sent again once it is back. */
+export async function restartChat(chatId: string): Promise<void> {
+  await postJson<unknown>(chatRoute(chatId, "interrupt"), { keep_queue: true });
+}
+
 /** End the chat's agent and remove its conversation; it cannot be undone. */
 export async function destroyChat(chatId: string): Promise<void> {
   await postJson<unknown>(chatRoute(chatId, "destroy"), {});
