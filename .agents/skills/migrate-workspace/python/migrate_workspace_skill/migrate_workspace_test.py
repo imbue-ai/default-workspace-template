@@ -530,7 +530,7 @@ def test_data_rsync_exclude_args_anchor_every_per_workspace_secret_at_the_data_r
         == len(migrate_workspace.DATA_SECRETS_EXCLUDED_FROM_COPY)
         + 2
         + len(update_records)
-        + 4
+        + 7
     )
     # The update settings and the version the owner skipped are the workspace's own, and come over.
     assert not any("settings.json" in flag for flag in current)
@@ -553,6 +553,7 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".tickets/wor-22lw.md",
         ".tickets/wor-92bv.md",
         ".tasks/holiday-flights/notes.md",
+        ".tasks/fetch-process-show/flights/sample.json",
         ".apps/work-list/links.json",
         ".secrets/anthropic.env",
     ]
@@ -561,6 +562,9 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".tickets/cod-step-jivt.md",
         ".tasks/update-self/task.md",
         ".tasks/migrate-workspace/recreated-agents.jsonl",
+        ".tasks/launch-task/daily-digest/task.md",
+        ".tasks/harden/update-instagram-dms/reports/consumed/done.md",
+        ".tasks/critical-live/update-chat/.git",
         ".tasks/run-in-background/backup-this/output.log",
         ".secrets/restic.env",
     ]
@@ -610,6 +614,36 @@ def test_parse_agent_record_reads_a_deleted_agent_from_its_preservation_manifest
         harness="claude",
         labels={"account": "7d2cec44336e4fcd88b8865bfdff5a68", "user_created": "true"},
         work_dir="",
+    )
+
+
+def test_an_archive_with_no_record_of_its_own_is_read_from_its_folder_name() -> None:
+    """The oldest deleted chats' archives hold a transcript and no manifest or data.json: the folder's
+    ``<name>--<agent id>`` still says which agent it was, so it is counted with the other deleted chats."""
+    assert migrate_workspace.agent_record_from_archive_name(
+        "Chat-1--agent-22c2e7dcf5224a5182d6a5e16d9c71a1", is_codex=False
+    ) == migrate_workspace.AgentRecord(
+        name="Chat-1",
+        agent_id="agent-22c2e7dcf5224a5182d6a5e16d9c71a1",
+        harness=migrate_workspace.HARNESS_CLAUDE,
+        labels={},
+        work_dir="",
+    )
+    assert (
+        migrate_workspace.agent_record_from_archive_name(
+            "A--b--agent-ab12", is_codex=True
+        ).name
+        == "A--b"
+    )
+    assert (
+        migrate_workspace.agent_record_from_archive_name(
+            "A--b--agent-ab12", is_codex=True
+        ).harness
+        == migrate_workspace.HARNESS_CODEX
+    )
+    assert (
+        migrate_workspace.agent_record_from_archive_name("notes.txt", is_codex=False)
+        is None
     )
 
 

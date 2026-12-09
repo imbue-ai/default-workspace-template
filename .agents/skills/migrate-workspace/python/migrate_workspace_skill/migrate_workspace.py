@@ -29,9 +29,10 @@ so all of these take the ``--ssh-*`` options):
     and map each to the sessions it resumes: a claude agent's JSONLs via
     ``claude_session_id_history``, a codex agent's rollout via
     ``codex_root_session``. A deleted agent is read from its archive's
-    preservation manifest (an older archive's ``data.json``), counted in
-    ``deleted_count``, and listed with a reason it is not recreated. A manifest
-    names no folder, so such an agent's work dir is empty.
+    preservation manifest (an older archive's ``data.json``; the oldest carry
+    neither, and are read from the archive's ``<name>--<agent id>`` folder
+    name), counted in ``deleted_count``, and listed with a reason it is not
+    recreated. Neither names a folder, so such an agent's work dir is empty.
 
 ``classify-branches``
     Split the source's ``mngr/*`` branches into merged (tip already reachable
@@ -555,7 +556,10 @@ _MACHINE_STATE_EXCLUDED_BY_LAYOUT = {
 
 # What the source's agents kept of their own runs, relative to its data root: the scratch of
 # the flows whose single-flight checks would find it here and take it for a run in flight
-# (an update's, this migration's own), the background commands its chats started, and every
+# (an update's, this migration's own), the task files and reports of its background workers
+# and harden passes (each naming an agent and a branch of the old workspace), the worktrees
+# of its careful app edits (a git worktree is bound to the repository it was made in), the
+# background commands its chats started, and every
 # step record -- the progress markers private to the chat turn that made them, which a
 # recreated chat would be reminded of as its own open work. The owner's regular tickets come
 # over.
@@ -563,6 +567,9 @@ _RUN_STATE_EXCLUDED_BY_LAYOUT = {
     LAYOUT_CURRENT: (
         ".tasks/update-self/",
         ".tasks/migrate-workspace/",
+        ".tasks/launch-task/",
+        ".tasks/harden/",
+        ".tasks/critical-live/",
         ".tasks/run-in-background/",
         ".tickets/*-step-*",
     )
@@ -639,7 +646,8 @@ class SourceAgent(NamedTuple):
 
 # What a deleted agent's archive records it as, in ``<host_dir>/preserved/<name>--<id>/``: mngr writes a
 # preservation manifest there on destroy, whose ``identity`` names the agent. An archive from before the
-# manifest carries the agent's own ``data.json`` instead.
+# manifest carries the agent's own ``data.json`` instead, and the oldest carry neither: only the folder's name
+# says which agent it was.
 PRESERVATION_MANIFEST_NAME = "manifest.json"
 AGENT_RECORD_NAME = "data.json"
 
@@ -693,6 +701,30 @@ def parse_agent_record(
         harness=str(data.get("type") or HARNESS_CLAUDE),
         labels=labels,
         work_dir=str(data.get("work_dir") or ""),
+    )
+
+
+# What divides an archive folder's name into the agent's name and id: mngr names it ``<name>--<agent id>``.
+_ARCHIVE_NAME_SEPARATOR = "--agent-"
+
+
+def agent_record_from_archive_name(
+    archive_name: str, is_codex: bool
+) -> AgentRecord | None:
+    """What an archive with no record of its own says of its agent: the name and id in its folder's name.
+
+    ``None`` for a folder name that is not ``<name>--agent-<hex>``. Such an archive names no labels and no
+    folder.
+    """
+    name, separator, agent_hex = archive_name.rpartition(_ARCHIVE_NAME_SEPARATOR)
+    if not separator or not name or not agent_hex:
+        return None
+    return AgentRecord(
+        name=name,
+        agent_id=f"agent-{agent_hex}",
+        harness=HARNESS_CODEX if is_codex else HARNESS_CLAUDE,
+        labels={},
+        work_dir="",
     )
 
 
@@ -1565,11 +1597,14 @@ def _cmd_list_agents(args: argparse.Namespace) -> int:
             if is_preserved and f"{agent_dir}/{PRESERVATION_MANIFEST_NAME}" in files:
                 record_path = f"{agent_dir}/{PRESERVATION_MANIFEST_NAME}"
             raw = files.get(record_path)
-            record = (
-                parse_agent_record(raw, is_preserved, fallback_name=entry)
-                if raw is not None
-                else None
-            )
+            if raw is not None:
+                record = parse_agent_record(raw, is_preserved, fallback_name=entry)
+            elif is_preserved:
+                record = agent_record_from_archive_name(
+                    entry, is_codex=f"{agent_dir}/codex_root_session" in files
+                )
+            else:
+                record = None
             if record is None:
                 unreadable.append(record_path)
                 continue
