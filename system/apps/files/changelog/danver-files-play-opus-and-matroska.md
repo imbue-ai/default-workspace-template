@@ -1,1 +1,0 @@
-An Opus recording (`.opus`) or a FLAC recording (`.flac`) opened in Files plays in the browser's own audio player, and a Matroska video (`.mkv`) in its video player; all three showed "No preview available" before. The Kind column names an `.opus` file Opus audio.
