@@ -240,7 +240,7 @@ function withWindowOpenedHere(
   if (desktopId !== state.activeDesktopId) return withWindow;
   // The shell already wrote this placement; the local copy is what the broadcast will confirm, so
   // it is not counted as a gesture to save. When the broadcast's refetch landed before the answer,
-  // the layout already holds the stored placement, which is kept rather than cascaded again.
+  // the layout already holds the stored placement, which is kept rather than placed again.
   const isPlaced = state.layout.placements.some((placement) => placement.window_id === window.id);
   const settings = appByName(state, window.app)?.window ?? STANDARD_WINDOW_SETTINGS;
   const placedOnOpen = (): Layout => withWindowPlacedOnOpen(state.layout, window.id, settings, backdrop);

@@ -50,6 +50,7 @@ export interface WindowSettings {
   readonly can_maximize: boolean;
   /** Whether the page sets its window's height, by saying how tall its content is (``shell:content-height``). */
   readonly fits_content_height: boolean;
+  /** Where a window of the app first shows for a client that has not placed it. */
   readonly opens_at: WindowOpensAt;
   /** The width in CSS pixels a window of the app first shows at; null for the cascade's. */
   readonly open_width: number | null;

@@ -33,6 +33,7 @@ import type {
   Viewport,
   Wallpaper,
   WindowRecord,
+  WindowSettings,
 } from "../model/records";
 import {
   placementOf,
@@ -180,7 +181,7 @@ export class FakeDesktopApi implements DesktopApi {
     return withDeclaredWindowsPlaced(layout, desktop, backdrop, (app) => this.appWindowSettings(app));
   }
 
-  private appWindowSettings(app: string): AppRecord["window"] | null {
+  private appWindowSettings(app: string): WindowSettings | null {
     return this.apps.find((candidate) => candidate.name === app)?.window ?? null;
   }
 
