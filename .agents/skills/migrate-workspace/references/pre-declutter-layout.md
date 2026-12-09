@@ -9,12 +9,16 @@
 > and **customizations**; **service** means a background supervisord program with
 > no tab.
 
-Load this only when `detect-layout` reported `pre-declutter`. It covers the one
-historic discontinuity between `minds-v0.3.9` and now: three tree
+This covers the one historic discontinuity between `minds-v0.3.9` and now: three tree
 reorganizations (`mngr/fix-data-layout`, `mngr/declutter-template`,
 `mngr/creation-rename`, landing through merge `9a08e250d` on 2026-07-26) plus a
 container base-image change. This is a one-off for that discontinuity, not the
 first of a versioned series.
+
+CLEANUP: remove this file, the `pre-declutter` layout in `migrate_workspace.py`,
+and each pointer to this file in `SKILL.md`, `references/preconditions.md`,
+`references/closing-out.md` and `references/worker.md`, once no workspace
+created from `minds-v0.3.9` or earlier is left to migrate.
 
 ## Contents
 
@@ -92,11 +96,12 @@ convention now is "everything visible under `data/` is the user's to organize";
 | `parent.toml` | `system/config/parent.toml` |
 | `skills-lock.json` | `.agents/skills-lock.json` |
 | `VERSION_HISTORY.md` | `docs/VERSION_HISTORY.md` |
-| `style_guide.md` | `docs/system/style_guide.md` (a symlink into `system/vendor/mngr-assets/`, fetched at build time) |
+| `style_guide.md` | `docs/system/style_guide.md` (a symlink to a copy fetched from mngr at build time) |
 | `blueprint/`, `specs/` | `docs/system/blueprint/`, `docs/system/specs/` |
 | `changelog/`, `dev/changelog/` | `system/changelog/` |
 | `test_meta_ratchets.py`, `test_mngr_template_stacking.py` | `system/test_meta_ratchets.py`, `system/test_mngr_template_stacking.py` |
-| `vendor/mngr/`, `vendor/tk/` | `system/vendor/mngr/` (untracked here, and nothing installs from it -- edits to the old copy have no destination and are re-submitted as mngr changes), `system/vendor/tk/` |
+| `vendor/tk/` | `system/vendor/tk/` |
+| `vendor/mngr/` | gone: mngr is installed from the commit `pyproject.toml` pins, so edits to the old copy have no destination and are re-submitted as mngr changes (the `submit-upstream-changes` skill) |
 | `apps/system_interface/` | `system/apps/system_interface/` |
 
 The old flat `libs/` split three ways -- `system/apps/` for anything tab-openable,
@@ -106,8 +111,8 @@ libraries:
 | Old | New |
 |---|---|
 | `libs/browser/` | `system/apps/screen/` (the browser is a launch path of the Screen; the browser app is gone) |
-| `libs/app_watcher/` | `system/services/app_watcher/` |
-| `libs/cloudflare_tunnel/` | `system/services/cloudflare_tunnel/` |
+| `libs/app_watcher/` | gone: the shell announces app registrations itself |
+| `libs/cloudflare_tunnel/` | gone: sharing runs through `system/services/share_gateway/` |
 | `libs/host_backup/` | `system/services/host_backup/` |
 | `libs/oom_priority/` | `system/services/oom_priority/` |
 | `libs/bootstrap/` | `system/libs/bootstrap/` |
@@ -115,6 +120,10 @@ libraries:
 | `libs/mngr_cli_contract/` | `system/libs/mngr_cli_contract/` |
 | `libs/tk_command_parsing/` | `system/libs/tk_command_parsing/` |
 | `libs/<user-built>/` | **ambiguous**: `system/apps/<pkg>/` if it serves a tab, `system/services/<pkg>/` if it is a tab-less daemon, `system/libs/<pkg>/` if it is a library |
+
+`map-paths` still answers each row marked gone with the `system/` path it had
+straight after the reorganization. Nothing is there now, so decide what a
+reference to one should become by reading it.
 
 The `libs/<user-built>/` row is the one that matters most in practice, since it is
 where the user's own work lived. Decide it by what the package does: a
@@ -169,7 +178,7 @@ often assumes the old substrate.
   built-in packages. A migrated app, service or library is not added to it, nor
   to the root `[project].dependencies` or `[tool.uv.sources]`: it becomes its own uv
   project with its own lock and venv through `migrate_workspace.py
-  convert-packages` (see the skill's "Creations").
+  convert-packages` (the worker's creations step).
 - **The `runtime-sync` branch is retired.** GitHub sync used to ship the whole
   `runtime/` tree to an orphan `runtime-sync` branch on the workspace's private
   repo. Now only git commits are synced, and workspace data under `data/` is
@@ -183,9 +192,10 @@ often assumes the old substrate.
 
 A migrated skill or doc that names a left-hand entry will send an agent looking
 for something that does not exist. `migrate_workspace.py audit-scan
---kind retired-skill` finds these; this table is the replacement. The worker
-references on the right are files of the `harden-worker` skill, under
-`.agents/skills/harden-worker/references/`.
+--kind retired-skill` finds these; this table is the replacement. The four
+worker references on the left were files under
+`<source>/.agents/shared/worker/references/`; those on the right are files of
+the `harden-worker` skill, under `.agents/skills/harden-worker/references/`.
 
 | Old | New | Note |
 |---|---|---|
@@ -194,10 +204,10 @@ references on the right are files of the `harden-worker` skill, under
 | `crystallize-artifact` | `crystallize-creation` | The lifecycle hardens *creations*, parameterized by type |
 | `update-artifact` | `update-creation` | |
 | `heal-artifact` | `heal-creation` | |
-| `.agents/shared/worker/references/harden-artifact.md` | `harden-creation.md` | |
-| `.agents/shared/worker/references/artifact-skill.md` | `type-skill.md` | |
-| `.agents/shared/worker/references/artifact-service.md` | `type-service.md` (plus a new `type-app.md`) | The old single reference split |
-| `.agents/shared/worker/references/artifact-system-interface.md` | `type-app.md` (its "Critical apps" section) | The system interface is an app like any other now; its own reference is gone |
+| `harden-artifact.md` | `harden-creation.md` | |
+| `artifact-skill.md` | `type-skill.md` | |
+| `artifact-service.md` | `type-service.md` (plus `type-app.md`) | The old single reference split |
+| `artifact-system-interface.md` | `type-app.md` (its "Critical apps" section) | The system interface is an app like any other now; its own reference is gone |
 
 The `launch-task` file-staging frontmatter key `source_artifacts_dir` kept its
 name; it is not part of the rename.
@@ -233,9 +243,9 @@ built.
 
 ## The 30-minute `host-backup-now` hang
 
-Step 3 backs up the source over SSH. On a pre-declutter source that command can
-sit for half an hour and then fail, **even though the backup tick it triggered
-finished seconds in**.
+The preconditions back up the source over SSH. On a pre-declutter source that
+command can sit for half an hour and then fail, **even though the backup tick
+it triggered finished seconds in**.
 
 The command waits by tailing the service's events log, and the version shipped
 in `minds-v0.3.9` and earlier treats only `restic_backup_succeeded` /
@@ -244,7 +254,7 @@ running, and then neither event is ever written:
 
 - `tick_skipped_due_to_missing_secrets` -- no `restic.env`, i.e. backups were
   never configured. **This is the likely case here**, and it is exactly the
-  outcome Step 3 tells you to watch for. An old workspace that predates backup
+  outcome the preconditions tell you to watch for. An old workspace that predates backup
   provisioning has no `restic.env` at all.
 - `snapshot_failed` -- the snapshot step aborted the tick before restic.
 - `tick_error` -- the loop's outer handler caught something.
@@ -264,8 +274,8 @@ ssh ... 'tail -n 5 <that-dir>/events.jsonl'
 
 That pointer file exists only on a source running the `minds-v0.3.9` backup
 service or newer. Before that, the events sit under the *primary* agent's state
-dir (`<host_dir>/agents/<primary-agent-id>/events/backup/events.jsonl` -- Step
-5's `list-agents` names the primary), and `host-backup-now` over SSH fails
+dir (`<host_dir>/agents/<primary-agent-id>/events/backup/events.jsonl` --
+`list-agents` names the primary), and `host-backup-now` over SSH fails
 *immediately* rather than hanging, because it derives the events dir from
 `MNGR_AGENT_STATE_DIR`, which an SSH session does not have. An immediate exit 2
 saying it cannot locate the events log means an old backup service, not a broken

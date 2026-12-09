@@ -1,0 +1,13 @@
+`migrate-workspace` is restructured: SKILL.md is the lead's checklist, the worker has a guide of its own, and each step's detail is in a reference the step names. The skill passes every skill check, so its `awaiting-restructure` exemption is gone. No command of the migration changed.
+
+- **SKILL.md is 11.8 KB** (was 40.4 KB): standing instructions, the step list, then each step in a few lines. The preconditions, the inventory, the dispatch, the verification and the close-out each moved to a reference.
+
+- **The worker follows `references/worker.md`**, not a step of the lead's file. Its chat-recreation reference is `references/worker/agent-recreation.md`, and what the data copy leaves behind, with the reason for each, is `references/worker/data-left-behind.md`.
+
+- **The task file names the source workspace** (`source_workspace_id`), so a worker whose SSH grant lapses can broker the session again itself.
+
+- **The worker's data step says where the directories outside the checkout and the gitignored files come over**: there, before the chats that worked in them are recreated.
+
+- **The workspace permission request is the `imbue-studio` skill's**: the skill names the verbs and the target and no longer carries its own copy of the request body.
+
+- **Fixed in the pre-declutter map**: `libs/app_watcher/`, `libs/cloudflare_tunnel/` and `vendor/mngr/` have no counterpart in this tree and are listed as gone.

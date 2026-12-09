@@ -8,9 +8,9 @@ every old chat can be recreated faithfully and left **stopped** -- full history,
 running processes, no tab clutter.
 
 Bring **every** live agent over rather than curating a subset. Recreation is cheap and
-reversible; pruning is the user's call, and they make it *after* seeing the
-inventory (the skill's Step 8), not before. This is version-agnostic: it applies
-whether the source is pre-declutter or current-layout.
+reversible; pruning is the user's call, and they make it once the chats are
+here, not before. This is version-agnostic: it applies whether the source is
+pre-declutter or current-layout.
 
 ## Contents
 
@@ -34,9 +34,9 @@ does this in one batched remote read. What it reads, and why:
   destroyed. mngr preserves their session transcripts and history file on destroy
   precisely so they stay recoverable, and names the agent in the archive's
   `manifest.json` (an archive from before the manifest has a `data.json`). They
-  are listed with `is_preserved` and an `excluded_because`: the skill copies the
-  archives whole rather than recreating them, and recreates one only when the
-  user asks for it by name.
+  are listed with `is_preserved` and an `excluded_because`: the deleted-chats
+  step copies the archives whole rather than recreating them, and one is
+  recreated only when the user asks for it by name.
 - **`<host_dir>/{agents,preserved}/*/claude_session_id_history`** -- the
   append-only `"<session_id> <source>"` log a SessionStart hook writes, oldest
   first, for a claude agent.
@@ -233,7 +233,7 @@ Each flag is doing a specific job:
   account=<account_id>` is what the chat app reads to show which account the
   chat is on. An agent with no account label gets no binding and runs on this
   workspace's default account; the account folder has to be here first (the
-  skill's accounts step), or the agent is skipped with the reason.
+  accounts step), or the agent is skipped with the reason.
 - **No `--id`.** A fresh agent id is minted deliberately: the source's id may still
   be live on the old host, and two agents sharing an id is not a state mngr
   expects.
@@ -254,8 +254,8 @@ repeat.
 An agent-name collision is cosmetic: an agent carries no wiring another agent
 could conflict with. So `plan_agent_names` auto-suffixes (`<name>-2`, `<name>-3`)
 and the rename is **reported**, not asked about. Apps, skills, and ports are the
-opposite -- their wiring collides for real -- and the skill stops and asks for
-those. The plan is keyed by source agent id, so two source agents that legitimately
+opposite -- their wiring collides for real -- and the lead settled those with
+the user before it dispatched you. The plan is keyed by source agent id, so two source agents that legitimately
 share a name (a preserved agent whose name a later one reused) both get a distinct
 name here rather than collapsing into one.
 
