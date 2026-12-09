@@ -241,8 +241,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
   const engine = createTranscriptScrollEngine({
     isVisible: () => panelVisible,
     getEndOverlayEl: () => suggestionLayerElement,
-    // A soft keyboard opening over the composer must leave what sat just above the composer there, as a phone's
-    // chat apps do.
+    // A touchscreen is where a soft keyboard opens over the composer.
     isBottomKeptOnViewportResize: () => window.matchMedia(TOUCH_MEDIA_QUERY).matches,
     dataSource: {
       getRows: () => cachedRows,

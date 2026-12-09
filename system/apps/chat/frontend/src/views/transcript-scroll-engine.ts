@@ -138,8 +138,8 @@ export interface TranscriptScrollEngineConfig {
   getEndOverlayEl?: () => HTMLElement | null;
   /**
    * Whether a change in the viewport's height keeps a reader who is not following on the content at the viewport's
-   * bottom edge rather than at its top. ChatPanel turns it on for a touchscreen, where the soft keyboard opening and
-   * closing over the composer is that change. Off, the default: the anchored row at the top holds.
+   * bottom edge rather than at its top, as a soft keyboard opening over the composer needs. Off by default: the
+   * anchored row at the top holds.
    */
   isBottomKeptOnViewportResize?: () => boolean;
 }
@@ -615,10 +615,8 @@ export function createTranscriptScrollEngine(config: TranscriptScrollEngineConfi
 
   /**
    * Move an anchored view by however much the viewport's height changed, so its bottom edge stays on the same
-   * content (`isBottomKeptOnViewportResize`), and re-anchor there; the anchor hold alone would keep the top row and
-   * slide what was above the composer under it. Like the follow pin it runs before paint. It starts from the
-   * anchored position, not the live scrollTop, which the browser has already clamped when the viewport grew at the
-   * end.
+   * content, and re-anchor there. Like the follow pin it runs before paint. It starts from the anchored position
+   * rather than the live scrollTop, which the browser has already clamped when the viewport grew at the end.
    */
   function keepBottomEdgeAfterViewportResize(element: HTMLElement, previousHeightPx: number): void {
     if (
@@ -627,7 +625,7 @@ export function createTranscriptScrollEngine(config: TranscriptScrollEngineConfi
       isPointerDown ||
       pendingRestore !== null ||
       geometry === null ||
-      // A frame hidden with display: none, or shown again: no keyboard did that.
+      // Zero: a frame hidden with display: none, or being shown again.
       previousHeightPx <= 0 ||
       element.clientHeight <= 0
     ) {
