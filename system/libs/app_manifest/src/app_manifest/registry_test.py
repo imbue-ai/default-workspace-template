@@ -222,6 +222,18 @@ def test_unknown_keys_on_a_row_are_ignored(tmp_path: Path) -> None:
     assert [row.name for row in read_registry(registry)] == ["web"]
 
 
+def test_an_unknown_key_in_a_rows_window_table_is_ignored(tmp_path: Path) -> None:
+    registry = tmp_path / "apps.toml"
+    registry.write_text(
+        '[[apps]]\nname = "web"\nurl = "http://localhost:5000"\n'
+        'window = {title_bar = "compact", can_maximize = false, future_setting = true}\n'
+    )
+
+    (row,) = read_registry(registry)
+
+    assert row.window == WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False)
+
+
 def test_an_unparseable_registry_raises(tmp_path: Path) -> None:
     registry = tmp_path / "apps.toml"
     registry.write_text("[[apps]\nname = \n")

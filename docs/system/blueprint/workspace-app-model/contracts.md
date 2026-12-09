@@ -118,7 +118,7 @@ Each `[[apps]]` row:
 | `actions` | manifest | Array of inline tables `{id, label, params?}`; `params` is the array of the manifest's param names, present only when there are any. |
 | `launch_paths` | manifest | Array of inline tables `{id, label, path, params?}`; `params` as for `actions`. |
 | `launcher_rank` | manifest | Integer; absent reads as none. |
-| `window` | manifest | Inline table of the `[window]` keys the manifest gives (`title_bar`, `can_maximize`); an absent table or key reads as its default. |
+| `window` | manifest | Inline table of the `[window]` keys the manifest gives (`title_bar`, `can_maximize`); an absent table or key reads as its default, and a key in it the reader does not know is ignored. |
 | `keybindings` | manifest | Array of inline tables `{id, label, default_chords}`; absent reads as none. |
 
 `forward_port.py --manifest <path> --url <url>` reads the manifest with `tomllib`, validates `name` (must match the manifest), reads and validates the icon file, and upserts the row with every field above; `--name` may be given and must then equal the manifest's name.
