@@ -157,6 +157,15 @@ def test_the_example_file_of_the_spec_parses_and_serializes_back_to_the_same_jso
     assert json.loads(parsed.model_dump_json()) == json.loads(_EXAMPLE_FILE)
 
 
+def test_the_file_the_store_writes_is_the_example_file_of_the_spec_key_for_key(tmp_path: Path) -> None:
+    """A later build reads the file on disk, so the names are compared there, not in what this build reads back."""
+    path = tmp_path / RECURRING_CHATS_FILENAME
+
+    FileRecurringChatsStore(path=path).write(RecurringChatsFile.model_validate_json(_EXAMPLE_FILE))
+
+    assert json.loads(path.read_text(encoding="utf-8")) == json.loads(_EXAMPLE_FILE)
+
+
 def test_a_write_that_fails_part_way_leaves_the_earlier_file_and_no_temporary_file(tmp_path: Path) -> None:
     path = tmp_path / RECURRING_CHATS_FILENAME
     FileRecurringChatsStore(path=path).write(RecurringChatsFile(chats={_UPDATE_KEY: _replacement_in_flight_entry()}))
