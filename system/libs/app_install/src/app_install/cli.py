@@ -659,7 +659,8 @@ def publish_record_command(repo_root: Path, name: str) -> None:
 @main.command("check")
 @click.pass_obj
 def check_command(repo_root: Path) -> None:
-    """Fail when a derived file differs from what regenerate would write, or a uniqueness rule is broken."""
+    """Fail when a derived file differs from what regenerate would write, a uniqueness rule is broken, or a record
+    lists a reference it may not (one whose path no longer exists, say)."""
     try:
         problems = check(repo_root)
     except (AppInstallError, AppManifestError) as e:
