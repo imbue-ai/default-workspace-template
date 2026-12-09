@@ -13,7 +13,8 @@ _REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 _INSTALL_SCRIPT: Final[Path] = (
     _REPO_ROOT / ".agents/skills/datalib/scripts/install_datalib.sh"
 )
-_SKILL: Final[Path] = _REPO_ROOT / ".agents/skills/datalib/SKILL.md"
+_SKILL_DIR: Final[Path] = _REPO_ROOT / ".agents/skills/datalib"
+_SKILL: Final[Path] = _SKILL_DIR / "SKILL.md"
 _SYNC_REQUEST: Final[Path] = (
     _REPO_ROOT / ".agents/skills/datalib/python/datalib_skill/sync_request.py"
 )
@@ -33,11 +34,15 @@ _SYNC_REQUEST_DATA_ROOT: Final[re.Pattern[str]] = re.compile(
 )
 
 
+def _skill_markdown() -> str:
+    return "\n".join(path.read_text() for path in sorted(_SKILL_DIR.rglob("*.md")))
+
+
 def test_skill_names_only_the_version_the_install_script_installs() -> None:
-    """The skill links datalib's agent guide at a tag; a tag other than the installed one describes other binaries."""
+    """The skill names the version it installs; a tag other than the installed one describes other binaries."""
     pinned = _PINNED_VERSION.search(_INSTALL_SCRIPT.read_text())
     assert pinned is not None, f"{_INSTALL_SCRIPT} declares no PINNED_VERSION"
-    assert set(_ANY_VERSION.findall(_SKILL.read_text())) == {pinned.group(1)}
+    assert set(_ANY_VERSION.findall(_skill_markdown())) == {pinned.group(1)}
 
 
 def test_the_skill_and_its_script_name_the_data_root_the_app_serves() -> None:
@@ -52,7 +57,7 @@ def test_the_skill_and_its_script_name_the_data_root_the_app_serves() -> None:
 
 def test_the_skill_names_no_path_through_home() -> None:
     """An agent's shell has HOME=/root; a path the skill spells through $HOME lands outside the workspace's home, where the Datalib app does not look."""
-    skill = _SKILL.read_text()
+    skill = _skill_markdown()
     assert "$HOME/" not in skill
     assert "~/." not in skill
 
