@@ -697,11 +697,14 @@ describe("MessageInput Enter", () => {
       expect(preventDefault).not.toHaveBeenCalled();
     });
 
-    it("still sends on Cmd/Ctrl+Enter from an attached keyboard", async () => {
+    it.each([
+      ["Cmd", { metaKey: true }],
+      ["Ctrl", { ctrlKey: true }],
+    ])("still sends on %s+Enter from an attached keyboard", async (_chord, modifier) => {
       const component = MessageInput();
       typeDraft(component, "first line");
 
-      const preventDefault = pressEnter(component, { metaKey: true });
+      const preventDefault = pressEnter(component, modifier);
       await flushAsync();
 
       expect(preventDefault).toHaveBeenCalled();
