@@ -140,7 +140,8 @@ describe("Overview", () => {
     const frame = query<HTMLElement>('[data-window-id="win-1"]');
     expect(frame.querySelector("[data-window-content]")).not.toBeNull();
     expect(frame.style.width).toBe(`${600 * attrs.grid.scale}px`);
-    expect(query<HTMLElement>('[data-window-id="win-2"]').style.opacity).toBe("0.6");
+    expect(query<HTMLElement>('[data-window-id="win-2"]').classList.contains("opacity-dimmed")).toBe(true);
+    expect(query<HTMLElement>('[data-window-id="win-1"]').classList.contains("opacity-dimmed")).toBe(false);
     expect(tiles[1].textContent).toContain("minimized");
     tiles[0].click();
     expect(attrs.onRaiseWindow).toHaveBeenCalledWith("win-1");

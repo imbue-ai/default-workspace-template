@@ -65,6 +65,19 @@ describe("ScheduleDialog", () => {
     expect(onChange).toHaveBeenLastCalledWith(scheduleFormOf({ count: "2" }));
   });
 
+  it("picks the unit from the shared dropdown, named by the words before it", () => {
+    const onChange = vi.fn();
+    const root = mount({ onChange });
+    const trigger = root.querySelector<HTMLButtonElement>("[data-unit] [data-dropdown-part='trigger']")!;
+    expect(trigger.textContent).toBe("days");
+    expect(root.querySelector(`#${trigger.getAttribute("aria-labelledby")}`)?.textContent).toBe("Run every");
+    expect(root.querySelector("select")).toBeNull();
+    trigger.click();
+    m.redraw.sync();
+    document.querySelector<HTMLButtonElement>("[data-dropdown-option='h']")!.click();
+    expect(onChange).toHaveBeenLastCalledWith(scheduleFormOf({ unit: "h" }));
+  });
+
   it("asks for a moment alone when the routine runs once", () => {
     const root = mount({ form: scheduleFormOf({ mode: "once", once: "2026-11-03T15:00" }) });
     expect(root.querySelector("[data-once]")).not.toBeNull();
