@@ -482,11 +482,6 @@ Paths are in this repository. Every edited skill must pass
     go-live for the creation's type, say that stored data is not restored,
     and say so if later work built on the pass and it cannot be put back
     cleanly.
-- **`.agents/shared/references/harden-lead/final-creation-gate.md`** (new)
-  - A `final-creation` gate from a worker launched under the earlier guides
-    (a pass in flight when the workspace updates) is answered by the lead as
-    approved. Marked `CLEANUP:` for removal once no such pass can exist, and
-    reached by a one-line pointer in `harden-lead.md`.
 - **`.agents/shared/references/harden-contention/takeover.md`**
   - The line that sends a `final-creation` gate to the user.
   - The last report is acted on after reading what the dispatching skill's

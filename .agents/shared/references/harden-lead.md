@@ -155,10 +155,6 @@ to a harden lead:
 - **A worker stopped on `stuck` stays** until the user overrides the failure,
   which resumes it, or a later pass over the same creations supersedes this
   one (`.agents/shared/references/harden-contention/supersede.md`).
-- **A gate named `final-creation`, or a `done` whose body is only "Committed
-  on branch" or "Verified on branch" with no other line**: read
-  `.agents/shared/references/harden-lead/final-creation-gate.md` before you
-  handle it.
 
 ## Before a merge: records the user already has
 
