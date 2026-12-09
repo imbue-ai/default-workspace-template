@@ -43,7 +43,7 @@ import { cornerBadge, fileIconSvg } from "./FileIcon";
 import { ColumnView, IconView, ListView } from "./FolderViews";
 import { iconButton } from "./iconButton";
 import { handleKeydown } from "./keyboard";
-import { emptyState, SECTION_HEADING_CLASS, TOOLBAR_CLASS } from "@imbue/workspace-ui/src/components/page";
+import { emptyState, TOOLBAR_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 const SHORTCUT_ICONS: Record<string, IconName> = {
   workspace: "house",
@@ -185,7 +185,7 @@ function shareRow(app: FilesController, connections: Connections, share: Share):
 function sectionHeading(label: string, extra: m.Children = null): m.Vnode {
   return m(
     "div.files-sidebar-heading",
-    { class: `flex h-8 shrink-0 items-center gap-1 px-2 pt-3 pb-1 ${SECTION_HEADING_CLASS}` },
+    { class: "flex h-8 shrink-0 items-center gap-1 px-2 pt-3 pb-1 type-title text-content-subtlest" },
     [m("span", { class: "min-w-0 flex-1 truncate" }, label), extra],
   );
 }
