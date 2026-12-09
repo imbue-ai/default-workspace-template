@@ -1,16 +1,17 @@
 # onboarding_checklist (the app)
 
 The Onboarding checklist: one small page listing the five things worth trying
-in a new workspace, in order, as a plain compact list: a done item has a
-filled check and its words crossed off, and an item that turns done while the
-page is open pops its check in (not under reduced motion). There is no heading
-and no progress bar. A click on an entry shows where that thing is (its
-pointer), or starts the tour, whether or not it is done. It is an app like any
-other: it is in the launcher, its window can be closed and opened again, and no
-desktop is given a shortcut of it (`seeds_shortcuts = false` in `app.toml`).
-Its `[window]` table gives its window the compact title bar, keeps it from
-being maximized, and lets the page set its height (`title_bar = "compact"`,
-`can_maximize = false`, `fits_content_height = true`).
+in a new workspace, in order, as a plain compact list: a done item has a filled
+check and its words crossed off, and an item the page has shown not done pops
+its check in when the page next shows it done (not under reduced motion). There
+is no heading and no progress bar. A click on an entry shows where that thing
+is (its pointer), or starts the tour, whether or not it is done. It is an app
+like any other: it is in the launcher, its window can be closed and opened
+again, and no desktop is given a shortcut of it (`seeds_shortcuts = false` in
+`app.toml`). Its `[window]` table gives its window the compact title bar, keeps
+it from being maximized, and lets the page set its height
+(`title_bar = "compact"`, `can_maximize = false`,
+`fits_content_height = true`).
 
 The desktop opens it the first time the workspace's agent goes to work, once
 per workspace, and again as the tour ends, by sending the message
@@ -18,9 +19,12 @@ per workspace, and again as the tour ends, by sending the message
 (`[[message_handlers]]`), so the shell never names the app. A window that
 message opens goes at the desktop's bottom-left, 260 pixels wide; one already
 open is raised where it is and reloaded (`reload_when_raised`), so the tour's
-item shows done as the tour ends. Once the items are read, the page tells the
-shell how tall its list is (`shell:content-height`), and the shell fits the
-window's height to it, its bottom edge kept.
+item shows done as the tour ends. The page that loads then pops that item's
+check in: the page keeps the items it has shown not done for the tab's session
+(`sessionStorage`, `frontend/src/models/checkPops.ts`) until their pop has
+played to its end. Once the items are read, the page tells the shell how tall
+its list is (`shell:content-height`), and the shell fits the window's height to
+it, its bottom edge kept.
 
 The items, their order, their words and the rule for done come from the
 `onboarding_activity` library (`system/libs/onboarding_activity`), which the

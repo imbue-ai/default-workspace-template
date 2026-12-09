@@ -832,9 +832,9 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         for shortcut in by_name["onboarding-checklist"].default_shortcuts
     ] == [("open", "focus")]
     assert [
-        (handler.type, handler.show)
+        (handler.type, handler.show, handler.reload_when_raised)
         for handler in by_name["onboarding-checklist"].message_handlers
-    ] == [("onboarding:show-checklist", "/")]
+    ] == [("onboarding:show-checklist", "/", True)]
     # Every other built-in leaves its shortcuts to be seeded.
     assert {
         name for name, manifest in by_name.items() if not manifest.seeds_shortcuts
