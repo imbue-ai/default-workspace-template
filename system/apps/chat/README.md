@@ -1483,9 +1483,10 @@ or the account signs in again; the account list carries it as `is_sign_in_failin
 chat saw, not a probe: `claude auth status` answers logged in for an expired login. While the
 default account is marked, a create that names no account and says nobody is watching it
 (`is_unattended`, which `system/scripts/message_chat.py --create` sends for the Imbue Studio app's
-update and help chats, as does the Routines app's Fix chat through the same client) is refused with the no-provider kind ("Connect an AI provider to start
-chatting: ..."), which the update dispatchers read as needing a sign-in. Creates a person asks for
-(New chat, the launcher) are made as before, and fail at their first reply with the sign-in action.
+update and help chats, as does the Routines app's Fix chat through the same client) is refused
+with the no-provider kind ("Connect an AI provider to start chatting: ..."), which the update
+dispatchers read as needing a sign-in. Creates a person asks for (New chat, the launcher) are made
+as before, and fail at their first reply with the sign-in action.
 
 Removing (signing out of) an account deletes its credential files and its index
 row; its chats keep running, since their harness already holds the credential,
