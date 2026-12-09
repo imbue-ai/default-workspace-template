@@ -205,8 +205,7 @@ export interface ChatSnapshot {
    *  first message: the row shows their pictures when there are two or more (section 5.4). Absent from an older
    *  backend's snapshot. */
   participants?: string[];
-  /** Whether this is the chat a first-run workspace opened on, whose first conversation opens on the start
-   *  suggestions docked above the composer. */
+  /** Whether this is the chat a first-run workspace opened on. */
   is_first_run: boolean;
 }
 
@@ -582,9 +581,10 @@ export function getChatById(chatId: string): ChatSnapshot | undefined {
   return chats.find((c) => c.chat_id === chatId);
 }
 
-/** Whether ``chatId`` is the chat a first-run workspace opened on, listed or still provisional. */
+/** Whether ``chatId`` is the chat a first-run workspace opened on, listed or still provisional; false for a chat the
+ *  page has not heard of. */
 export function isFirstRunChat(chatId: string): boolean {
-  return (getChatById(chatId) ?? getProvisionalChat(chatId))?.is_first_run === true;
+  return (getChatById(chatId) ?? getProvisionalChat(chatId))?.is_first_run ?? false;
 }
 
 /** The full snapshot of the messages queued on the chat's active agent, in enqueue order. */

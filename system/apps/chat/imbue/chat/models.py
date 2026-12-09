@@ -918,8 +918,7 @@ class ChatSnapshot(FrozenModel):
     )
     is_first_run: bool = Field(
         default=False,
-        description="Whether the chat is the one a first-run workspace opened on (``chat_seed.py``), whose first "
-        "conversation opens on the start suggestions docked above the composer",
+        description="Whether the chat is the one a first-run workspace opened on (``chat_seed.py``)",
     )
 
 
