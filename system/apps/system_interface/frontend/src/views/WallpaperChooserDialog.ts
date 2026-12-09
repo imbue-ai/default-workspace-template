@@ -24,6 +24,13 @@ export interface WallpaperChooserDialogAttrs {
   readonly onCancel: () => void;
 }
 
+/**
+ * The tiles: three across, filling the dialog, with three and a half rows on show so a longer list plainly scrolls.
+ * With 8px gaps a 4:3 tile is a quarter of the width less 4px tall, so three and a half rows and the three gaps
+ * between them come to 87.5% of the width plus 10px.
+ */
+const PICKER_GRID_CLASS = "grid max-h-[calc(87.5cqw+10px)] grid-cols-3 gap-2 overflow-y-auto";
+
 export function isSameWallpaper(first: Wallpaper | null, second: Wallpaper | null): boolean {
   if (first === null || second === null) return first === second;
   return first.kind === second.kind && first.name === second.name;
@@ -78,7 +85,7 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
       "data-wallpaper": value === null ? "default" : `${value.kind}:${value.name}`,
       class: tileClass({
         selected: isSelected,
-        extra: "aspect-4/3 w-24 shrink-0 overflow-hidden bg-cover bg-center",
+        extra: "aspect-4/3 w-full overflow-hidden bg-cover bg-center",
       }),
       // The tile is the image alone; its name is said to a screen reader and shown on hover.
       "aria-label": label,
@@ -100,16 +107,12 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
     if (attrs.wallpapers === null)
       return m("p", { class: "type-caption text-content-subtlest" }, "Loading wallpapers…");
     const selected = resolvedWallpaper(attrs.wallpapers);
-    return m(
-      "div",
-      { class: "flex flex-wrap gap-2", role: "group", "aria-label": `Wallpaper of ${attrs.desktop.name}` },
-      [
-        wallpaperChoice(attrs, "Default", null, null, selected),
-        attrs.wallpapers.map((listing) =>
-          wallpaperChoice(attrs, listing.name, { kind: listing.kind, name: listing.name }, listing.url, selected),
-        ),
-      ],
-    );
+    return m("div", { class: PICKER_GRID_CLASS, role: "group", "aria-label": `Wallpaper of ${attrs.desktop.name}` }, [
+      wallpaperChoice(attrs, "Default", null, null, selected),
+      attrs.wallpapers.map((listing) =>
+        wallpaperChoice(attrs, listing.name, { kind: listing.kind, name: listing.name }, listing.url, selected),
+      ),
+    ]);
   }
 
   return {
@@ -140,7 +143,7 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
           ],
         },
         [
-          m("div", { class: "mb-3" }, wallpaperPicker(attrs)),
+          m("div", { class: "@container mb-3" }, wallpaperPicker(attrs)),
           error ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, error) : null,
         ],
       );

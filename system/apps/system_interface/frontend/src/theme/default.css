@@ -53,8 +53,8 @@
   --desk-icon-size: 48px;
   /* The icon tile's corner, a fraction of the tile: an icon shown larger or smaller keeps the same silhouette. */
   --desk-icon-radius: var(--radius-squircle);
-  /* The icon tile's own elevation: raised, like anything you press. A theme hook. */
-  --desk-icon-shadow: var(--shadow-raised);
+  /* The icon tile's own elevation: none, so a tile lies on the wallpaper as its name does. A theme hook. */
+  --desk-icon-shadow: none;
   /* A shortcut's name follows the wallpaper under it (theme/wallpaperReading.ts): one ink for every name, and a cast
      in the ink's opposite. Until the wallpaper is read, and on most wallpapers, light ink over a soft drop. Drop
      shadows rather than a text-shadow: the name is clamped to two lines, so its own box clips anything painted
@@ -146,15 +146,28 @@
   --desk-shortcut-label-cast: var(--color-content-inverse);
 }
 /* All but flat, and the ink already reads: no cast. */
-:root:where([data-wallpaper-texture="calm"]) {
+:root:where([data-wallpaper-cast="none"]) {
   --desk-shortcut-label-shadow: none;
 }
-/* Full of detail: an edge around the letters under a wider, fainter drop. */
-:root:where([data-wallpaper-texture="busy"]) {
+/* Busy, and the ink still reads fairly well: an edge around the letters under a wider, fainter drop. */
+:root:where([data-wallpaper-cast="edge"]) {
   --desk-shortcut-label-shadow: drop-shadow(
       0 0 1px color-mix(in srgb, var(--desk-shortcut-label-cast) 50%, transparent)
     )
     drop-shadow(0 1px 3px color-mix(in srgb, var(--desk-shortcut-label-cast) 30%, transparent));
+}
+/* Busy, and the ink is hard to read: a rim and a spread on every side, with no offset. */
+:root:where([data-wallpaper-cast="halo"]) {
+  --desk-shortcut-label-shadow: drop-shadow(
+      0 0 1px color-mix(in srgb, var(--desk-shortcut-label-cast) 62%, transparent)
+    )
+    drop-shadow(0 0 3.5px color-mix(in srgb, var(--desk-shortcut-label-cast) 62%, transparent));
+}
+:root:where([data-wallpaper-cast="strong"]) {
+  --desk-shortcut-label-shadow: drop-shadow(
+      0 0 1px color-mix(in srgb, var(--desk-shortcut-label-cast) 90%, transparent)
+    )
+    drop-shadow(0 0 5px color-mix(in srgb, var(--desk-shortcut-label-cast) 90%, transparent));
 }
 
 [data-touch] {

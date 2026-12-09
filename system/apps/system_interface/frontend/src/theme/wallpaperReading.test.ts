@@ -21,29 +21,41 @@ function read(greyAt: (x: number, y: number) => number) {
 
 describe("readingOf", () => {
   it("wears dark ink with no cast on a flat light wallpaper, and light ink with none on a flat dark one", () => {
-    expect(read(() => 240)).toEqual({ ink: "dark", texture: "calm" });
-    expect(read(() => 20)).toEqual({ ink: "light", texture: "calm" });
+    expect(read(() => 240)).toEqual({ ink: "dark", cast: "none" });
+    expect(read(() => 20)).toEqual({ ink: "light", cast: "none" });
   });
 
   it("wears dark ink on mid grey, where it out-reads light ink", () => {
-    expect(read(() => 128)).toEqual({ ink: "dark", texture: "calm" });
+    expect(read(() => 128)).toEqual({ ink: "dark", cast: "none" });
   });
 
   it("wears one ink everywhere, light, when part of the wallpaper is dark, and keeps the soft drop it then needs", () => {
     // A flat light wallpaper with its left third dark: dark ink would vanish there, and light ink over the light
     // two thirds is short of readable, so flat as it is the names keep their cast.
-    expect(read((x) => (x < READING_WIDTH / 3 ? 20 : 240))).toEqual({ ink: "light", texture: "plain" });
+    expect(read((x) => (x < READING_WIDTH / 3 ? 20 : 240))).toEqual({ ink: "light", cast: "drop" });
   });
 
-  it("calls a wallpaper full of fine detail busy, and a gentle gradient plain", () => {
-    expect(read((x, y) => ((x + y) % 2 === 0 ? 30 : 230)).texture).toBe("busy");
+  it("keeps a gentle gradient on the soft drop", () => {
     // Light enough for dark ink throughout, with a slope a name-sized patch can see.
-    expect(read((x) => 150 + (x / READING_WIDTH) * 100 + (x % 6) * 4)).toEqual({ ink: "dark", texture: "plain" });
+    expect(read((x) => 150 + (x / READING_WIDTH) * 100 + (x % 6) * 4)).toEqual({ ink: "dark", cast: "drop" });
+  });
+
+  it("climbs past the drop on a wallpaper full of fine detail, further as the ink gets harder to read", () => {
+    const checker = (dark: number, light: number) => (x: number, y: number) => ((x + y) % 2 === 0 ? dark : light);
+    // Light ink reads about 4.4:1 against the lighter squares, then about 1.9:1, then about 1.25:1.
+    expect(read(checker(20, 120))).toEqual({ ink: "light", cast: "edge" });
+    expect(read(checker(40, 190))).toEqual({ ink: "light", cast: "halo" });
+    expect(read(checker(30, 230)).cast).toBe("strong");
+  });
+
+  it("never climbs past the drop on a wallpaper that is not busy, however hard the ink is to read", () => {
+    // Light ink over a broad light area: a rim there would only look harsh.
+    expect(read((x) => (x < READING_WIDTH / 3 ? 20 : 250)).cast).toBe("drop");
   });
 
   it("reads the default for a wallpaper with no patches", () => {
     const none: WallpaperPatch[] = [];
-    expect(readingOf(none)).toEqual({ ink: "light", texture: "plain" });
+    expect(readingOf(none)).toEqual({ ink: "light", cast: "drop" });
   });
 });
 

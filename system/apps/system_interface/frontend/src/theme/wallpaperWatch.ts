@@ -1,6 +1,6 @@
 /**
  * Keeps the page's reading of its wallpaper (wallpaperReading.ts) current: the root element says which ink the names
- * over the wallpaper wear and how busy it is, and the desktop's tokens (theme/default.css) turn that into a colour
+ * over the wallpaper wear and which cast, and the desktop's tokens (theme/default.css) turn that into a colour
  * and a cast. A theme that sets those tokens itself keeps its own look.
  *
  * The reading is taken from what the wallpaper's element actually paints (its computed images over its colour), so a
@@ -13,13 +13,14 @@ import {
   DEFAULT_WALLPAPER_READING,
   READING_HEIGHT,
   READING_WIDTH,
+  WALLPAPER_CASTS,
   patchesOf,
   readingOf,
   type WallpaperReading,
 } from "./wallpaperReading";
 
 export const WALLPAPER_INK_ATTRIBUTE = "data-wallpaper-ink";
-export const WALLPAPER_TEXTURE_ATTRIBUTE = "data-wallpaper-texture";
+export const WALLPAPER_CAST_ATTRIBUTE = "data-wallpaper-cast";
 
 const REMEMBERED_KEY = "si.wallpaperReading";
 /** A computed colour with no opacity, however its channels are written. */
@@ -33,7 +34,7 @@ interface Remembered {
 
 function wear(root: HTMLElement, reading: WallpaperReading): void {
   root.setAttribute(WALLPAPER_INK_ATTRIBUTE, reading.ink);
-  root.setAttribute(WALLPAPER_TEXTURE_ATTRIBUTE, reading.texture);
+  root.setAttribute(WALLPAPER_CAST_ATTRIBUTE, reading.cast);
 }
 
 function remembered(): Remembered | null {
@@ -42,7 +43,7 @@ function remembered(): Remembered | null {
     const reading = parsed?.reading;
     if (typeof parsed?.painting !== "string" || reading === undefined) return null;
     if (reading.ink !== "dark" && reading.ink !== "light") return null;
-    if (reading.texture !== "calm" && reading.texture !== "plain" && reading.texture !== "busy") return null;
+    if (!WALLPAPER_CASTS.includes(reading.cast)) return null;
     return parsed;
   } catch {
     return null;
