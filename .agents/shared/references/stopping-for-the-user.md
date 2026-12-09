@@ -42,8 +42,10 @@ Say your assumptions twice:
 
   > Building this for just you, starting empty. Say if that's wrong.
 
-  Say it before your first step of visible progress, not partway through the
-  work, where the user is unlikely to read it.
+  Say it before your first step of visible progress. When a quick check has
+  to come first (whether the task can be done, how to reach the data), say it
+  as soon as that check ends, before the next step starts. Never say it
+  partway through a step, where the user is unlikely to read it.
 
 - **With the first result, again**: the ones that shaped what the user is
   looking at, three at most.
