@@ -357,7 +357,9 @@ describe("creating and positioning", () => {
       ["bg-page", "bg-surface"].filter((surface) => wrapperOf(windowId).classList.contains(surface));
     expect(surfacesOf("win-1")).toEqual(["bg-page"]);
 
-    socket.deliver().onAppsUpdated([{ ...docs, window: { title_bar: "compact", can_maximize: true } }, notes]);
+    socket
+      .deliver()
+      .onAppsUpdated([{ ...docs, window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } }, notes]);
     layer.reconcile();
     expect(surfacesOf("win-1")).toEqual(["bg-surface"]);
 
