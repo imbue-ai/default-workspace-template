@@ -172,9 +172,10 @@ def _program_file_differences(
             continue
         relative_conf = conf.relative_to(repo_root).as_posix()
         is_port_passed_by_convention = program == main_program and manifest.run is None
+        all_generated_lines = _meaningful_lines(generated_by_path[relative_conf])
         generated_lines = [
             line
-            for line in _meaningful_lines(generated_by_path[relative_conf])
+            for line in all_generated_lines
             if not (is_port_passed_by_convention and line == conventional_environment)
         ]
         existing_lines = _meaningful_lines(conf.read_text(encoding="utf-8"))
@@ -192,7 +193,7 @@ def _program_file_differences(
             _ProgramFileDifference(
                 path=relative_conf,
                 first_difference=first_difference,
-                dropped_lines=tuple(line for line in existing_lines if line not in generated_lines),
+                dropped_lines=tuple(line for line in existing_lines if line not in all_generated_lines),
             )
         )
     return differences
