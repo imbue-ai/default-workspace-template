@@ -5,6 +5,13 @@ import m from "mithril";
 import type { RunDetail } from "../models/api";
 import { chatUrlOf } from "../models/chatLink";
 import { logPathOf, routinePathOf } from "../models/routing";
+import { breadcrumb } from "@imbue/workspace-ui/src/components/breadcrumb";
+import {
+  LINK_CLASS,
+  PAGE_COLUMN_CLASS,
+  pageHeader,
+  SECTION_HEADING_CLASS,
+} from "@imbue/workspace-ui/src/components/page";
 
 export interface RunPageAttrs {
   detail: RunDetail;
@@ -23,56 +30,50 @@ export const RunPage: m.ClosureComponent<RunPageAttrs> = () => {
   return {
     view({ attrs: { detail, routineTitle } }) {
       const { run } = detail;
-      return m("div", { class: "mx-auto flex max-w-[1040px] flex-col gap-5 px-4 py-6 sm:px-7" }, [
-        m("nav", { class: "type-helper" }, [
-          m("a", { href: "/", class: "text-secondary hover:underline" }, "All routines"),
-          m("span", { class: "mx-2 text-faint" }, "/"),
-          m("a", { href: routinePathOf(run.routine_id), class: "text-secondary hover:underline" }, routineTitle),
-        ]),
-        m("header", { class: "flex flex-col gap-1" }, [
-          m("h1", { class: "type-heading-lg text-primary" }, `${run.outcome_text}, ${run.when_text}`),
-          m("p", { class: "type-body text-secondary" }, [
+      return m("div", { class: `${PAGE_COLUMN_CLASS} gap-5` }, [
+        breadcrumb(
+          [
+            { label: "All routines", href: "/" },
+            { label: routineTitle, href: routinePathOf(run.routine_id) },
+          ],
+          { trail: true, extra: "-ml-1.5" },
+        ),
+        m("div", { class: "flex flex-col gap-1" }, [
+          pageHeader(`${run.outcome_text}, ${run.when_text}`, [
             run.trigger === "MANUAL" ? "Started by you" : "Started on its schedule",
             run.duration_text === "" ? "" : `, took ${run.duration_text}`,
             run.exit_code === null ? "" : `, exit code ${run.exit_code}`,
           ]),
-          run.summary === "" ? null : m("p", { class: "type-body text-primary", "data-summary": "" }, run.summary),
+          run.summary === "" ? null : m("p", { class: "type-body text-content", "data-summary": "" }, run.summary),
           run.warnings.includes("RESTARTED_PREVIOUS_RUN")
             ? m(
                 "p",
-                { class: "type-helper text-warning" },
+                { class: "type-caption text-content-warning" },
                 "The previous run was still going and was cut off so this one could start.",
               )
             : null,
         ]),
         detail.links.length === 0 && run.chat_id === null
           ? null
-          : m("ul", { class: "flex flex-wrap gap-3 type-helper" }, [
+          : m("ul", { class: "flex flex-wrap gap-3 type-caption" }, [
               run.chat_id === null
                 ? null
-                : m(
-                    "li",
-                    m("a", { href: chatUrlOf(run.chat_id), class: "text-accent hover:underline" }, "Open its chat"),
-                  ),
-              detail.links.map((link) =>
-                m("li", m("a", { href: link.url, class: "text-accent hover:underline" }, link.label)),
-              ),
+                : m("li", m("a", { href: chatUrlOf(run.chat_id), class: LINK_CLASS }, "Open its chat")),
+              detail.links.map((link) => m("li", m("a", { href: link.url, class: LINK_CLASS }, link.label))),
             ]),
         m("section", [
           m("div", { class: "flex items-baseline justify-between" }, [
-            m("h2", { class: "type-section mb-1 text-faint" }, "Log"),
-            m(
-              "a",
-              { href: logPathOf(run.routine_id, run.run_id), class: "type-helper text-secondary hover:underline" },
-              "Whole log",
-            ),
+            m("h2", { class: `${SECTION_HEADING_CLASS} mb-1` }, "Log"),
+            m("a", { href: logPathOf(run.routine_id, run.run_id), class: `type-caption ${LINK_CLASS}` }, "Whole log"),
           ]),
-          detail.is_log_truncated ? m("p", { class: "type-helper text-faint" }, "Only the end is shown here.") : null,
+          detail.is_log_truncated
+            ? m("p", { class: "type-caption text-content-subtlest" }, "Only the end is shown here.")
+            : null,
           m(
             "pre",
             {
               class:
-                "max-h-[70vh] overflow-auto rounded-lg bg-inverse p-3 font-mono text-(length:--font-size-helper) whitespace-pre-wrap text-on-accent",
+                "max-h-[70vh] overflow-auto rounded-md bg-surface-inverse p-3 type-caption type-literal whitespace-pre-wrap text-content-inverse",
               "data-log": "",
               oncreate: ({ dom }) => {
                 dom.scrollTop = dom.scrollHeight;

@@ -75,12 +75,3 @@ export function statusLineOf(entry: RosterParticipant, now: Date): string {
       return "Invited";
   }
 }
-
-/** The letters an entry without a picture wears: the initials of its name, up to two. */
-export function monogramOf(entry: Pick<RosterParticipant, "display_name" | "email">): string {
-  const source = entry.display_name.trim() || entry.email || "";
-  const words = source.split(/\s+/).filter((word) => word !== "");
-  if (words.length === 0) return "?";
-  if (words.length === 1) return words[0].slice(0, 1).toUpperCase();
-  return (words[0].slice(0, 1) + words[words.length - 1].slice(0, 1)).toUpperCase();
-}

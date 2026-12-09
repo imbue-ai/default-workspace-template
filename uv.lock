@@ -3849,6 +3849,7 @@ dependencies = [
     { name = "routines" },
     { name = "werkzeug" },
     { name = "workspace-scripts" },
+    { name = "workspace-themes" },
 ]
 
 [package.dev-dependencies]
@@ -3872,6 +3873,7 @@ requires-dist = [
     { name = "routines", editable = "system/libs/routines" },
     { name = "werkzeug", specifier = ">=3.0" },
     { name = "workspace-scripts", editable = "system/scripts" },
+    { name = "workspace-themes", editable = "system/libs/workspace_themes" },
 ]
 
 [package.metadata.requires-dev]
@@ -4030,6 +4032,7 @@ dependencies = [
     { name = "werkzeug" },
     { name = "workspace-layout" },
     { name = "workspace-scripts" },
+    { name = "workspace-themes" },
 ]
 
 [package.dev-dependencies]
@@ -4066,6 +4069,7 @@ requires-dist = [
     { name = "werkzeug", specifier = ">=3.1" },
     { name = "workspace-layout", editable = "system/libs/workspace_layout" },
     { name = "workspace-scripts", editable = "system/scripts" },
+    { name = "workspace-themes", editable = "system/libs/workspace_themes" },
 ]
 
 [package.metadata.requires-dev]
@@ -4394,6 +4398,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "werkzeug" },
     { name = "workspace-backups" },
+    { name = "workspace-themes" },
 ]
 
 [package.dev-dependencies]
@@ -4415,6 +4420,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.0" },
     { name = "werkzeug", specifier = ">=3.0" },
     { name = "workspace-backups", editable = "system/libs/workspace_backups" },
+    { name = "workspace-themes", editable = "system/libs/workspace_themes" },
 ]
 
 [package.metadata.requires-dev]

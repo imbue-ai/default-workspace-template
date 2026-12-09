@@ -11,9 +11,12 @@ A theme is a folder of CSS and a `theme.toml`, with no script in it. It sets the
 design tokens (colors, type, radii, metrics), styles the interface's **parts** (buttons, fields,
 menus, title bars, windows, ...), arranges the title bar's controls, and says how its icons
 look. Every app built from the shared components wears it with no work of its own. The
-contract -- every token, part, and rule the validator holds a theme to -- is
-`docs/system/blueprint/workspace-themes/plan-workspace-themes.md`; read sections 3 and 4
-before writing any CSS.
+contract is theme contract 2. Its tokens are the design system's
+(`system/libs/workspace_ui/src/tokens.css`, explained in `docs/system/design-system.md`), and
+the validator's list of them is `system/libs/workspace_themes/src/workspace_themes/contract.py`.
+Its parts and rules are sections 3 and 4 of
+`docs/system/blueprint/workspace-themes/plan-workspace-themes.md`; read those before writing
+any CSS, but not that plan's token list (section 4.1), which is contract 1's old names.
 
 The built-in themes under `system/themes/` are the worked examples: `standard` (the default
 look, almost empty), `mac-classic`, and `windows-2000` (both built on a vendored CSS library).
@@ -25,8 +28,11 @@ Run every command from the repo root.
 
 From the user's description or picture, decide, before writing anything:
 
-- the palette: page, surfaces, text, borders, accent, danger -- as the `--c-*` tokens name them;
-- the type: body face, display face (titles, buttons, menus), mono face; only faces the user's
+- the palette: the page surface and the raised, sunken and overlay surfaces, text, borders, the
+  primary, the accent, and success, warning and danger -- as the colour roles name them
+  (`--color-surface*`, `--color-content*`, `--color-border*`; `docs/system/design-system.md`);
+- the type: body face (`--font-sans`), control face (buttons, menus, `--font-control`), mono
+  face (`--font-mono`); only faces the user's
   machine has, or a font file shipped in the theme's `fonts/` under a license that allows it;
 - the shape: corner radii, borders, bevels or shadows, how a pressed button looks;
 - the title bar: which controls sit left and right, and whether the title is centred;
@@ -47,11 +53,16 @@ style, chrome setting, and icon its base has, and sets only what differs.
 
 ## 3. Write it
 
-- **`tokens.css`**: the tokens under `:root`. Only contract tokens (section 4.1), plus private
+- **`tokens.css`**: the tokens under `:root`. Only contract tokens (the names in
+  `tokens.css` of the shared library, which `contract.py` lists), plus private
   ones named `--theme-*` for values the part styles share. Metric tokens stay inside their
   ranges. A part's rule in `parts.css` may set a token too, for what is drawn inside that part:
-  a selection filled in the accent sets `--c-accent` to a colour that shows on it, as both
-  retro themes do in a selected row.
+  a selection filled in the primary sets `--color-surface-primary-bold` to a colour that shows on it, as both
+  retro themes do in a selected row. The tokens are the design system's (theme contract 2,
+  `docs/system/design-system.md`): colour roles, the six colour keys, type families and
+  weights, radii and shadows. A theme with a palette of its own sets the keys too
+  (`--color-key-neutral`, `--color-key-primary`, ... with their `-c`, `-h` and `-l` numbers), so the
+  computed hover and pressed states take its hues; Classic Mac and Windows 2000 show how.
 - **`parts.css`**: the part styles, selected only as `[data-part="..."]`, combined with the
   parts' own attributes (`data-variant`, `data-focused`, `data-control`, ... as section 4.2
   lists them), `aria-*`, pseudo-classes, and `:root[data-ui-theme]`,
@@ -60,7 +71,10 @@ style, chrome setting, and icon its base has, and sets only what differs.
 - **Files the styles use** (a wallpaper, a font, a texture) go in `assets/` or `fonts/` and are
   named relative to the style file, in a token as anywhere else:
   `--desk-default-wallpaper: url("assets/bubbles.svg")`. No need for a `data:` URI.
-- **`theme.toml`**: add `[chrome]` (section 4.3) when the controls move. Leave `[icons]` out:
+- **`theme.toml`**: `workspace_color = true` to take the workspace colour (the colour picked for
+  the workspace in Imbue Studio) as the primary, `false` for a palette of its own; a theme
+  inherits its base's choice when it says nothing. Add `[chrome]` (section 4.3) when the
+  controls move. Leave `[icons]` out:
   the theme wears its base's icons until the user asks for its own (step 6).
 - **`apps/<app>.css`**, optional: styles for parts an app declares in its `app.toml`
   (`[theming] mode = "parts"`; chat declares `chat.user-message`, `chat.composer`,
@@ -83,7 +97,7 @@ uv run --no-sync workspace-themes validate <id>
 ```
 
 It prints `ok` or every problem with its file. Fix each, and run it again until it is clean. A
-theme with a problem is listed in Desktop settings as unavailable and cannot be chosen.
+theme with a problem is listed in the theme chooser as unavailable and cannot be chosen.
 
 ## 5. Judge it in the gallery
 
@@ -99,9 +113,11 @@ theme that paints a window's frame or content hides that page there, and would h
 
 ## 6. Show the user, and ask about icons
 
-Tell the user the theme is ready, and that they can try it in **Desktop settings > Theme**,
-which previews it live before they keep it, and can put it on one desktop or make it the
-workspace default, which every desktop without a theme of its own wears.
+Tell the user the theme is ready, and how to try it: right-click an empty spot on the desktop
+and choose **Change theme...** (on a computer; the phone layout has no theme chooser). The
+chooser previews a theme live before they keep it, and can put it on one desktop or, with
+**Make this the workspace default**, make it the default every desktop without a theme of its
+own wears.
 Do not switch their desktop to it yourself unless they asked you to.
 
 Tell them, in the same message, what the theme reaches on its own and what it does not:

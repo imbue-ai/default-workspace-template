@@ -24,6 +24,7 @@
 import m from "mithril";
 import { isRefusedResult, type ToolCall, type ToolResultEvent } from "../models/Response";
 import { activityDotClass } from "@imbue/workspace-ui/src/components/activityDot";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { icon, type IconName } from "@imbue/workspace-ui/src/components/icons";
 import { labelForToolCall, runningCallElapsed, runningToolCall } from "./ActivityIndicator";
 import { isBlockExpanded, setBlockExpanded } from "./expansion-state";
@@ -166,9 +167,9 @@ const ROW_CLASS = "tool-chip-row -ml-1 flex flex-wrap items-center gap-1";
  *  whole line of the row to itself. Past that width the target truncates and the
  *  hover title carries the rest. */
 const CHIP_BASE =
-  "tool-chip inline-flex max-w-[15rem] cursor-pointer appearance-none items-center gap-1 rounded-md border-0 " +
-  "px-1 py-[2px] text-(length:--font-size-helper) leading-normal transition-colors duration-(--dur-base) " +
-  "hover:bg-fill-hover";
+  "tool-chip inline-flex max-w-[15rem] cursor-pointer appearance-none items-center gap-1 rounded-sm border-0 " +
+  "px-1 py-0.5 type-caption transition-colors duration-base ease-out focus-ring-gap " +
+  "hover:bg-neutral-hover active:bg-neutral-pressed";
 
 /**
  * The two halves of a chip's phrase read as ONE sentence: same face, same size,
@@ -189,7 +190,7 @@ const CHIP_LABEL_CLASS = "tool-chip-label min-w-0 truncate";
  *  break, since an item that wants the whole width cannot share a line. `ml-1`
  *  and the matching narrower basis put it back in line with the prose, undoing
  *  the row's own `-ml-1` for this one child. */
-const DETAIL_CLASS = "tool-chip-detail mt-1 mb-0.5 ml-1 basis-[calc(100%-0.25rem)] rounded-md border px-3 py-1.5";
+const DETAIL_CLASS = "tool-chip-detail mt-1 mb-0.5 ml-1 basis-[calc(100%-0.25rem)] rounded-sm border px-3 py-1.5";
 
 /** The panel's header: which call this is, and the way out of it.
  *
@@ -203,15 +204,7 @@ const DETAIL_CLASS = "tool-chip-detail mt-1 mb-0.5 ml-1 basis-[calc(100%-0.25rem
  *  width and meets its rounded top corners. */
 const DETAIL_HEADER_CLASS =
   "tool-chip-detail-header -mx-3 -mt-1.5 mb-1.5 flex items-start gap-1.5 " +
-  "rounded-t-md border-b px-3 py-1.5 text-(length:--font-size-helper) leading-normal";
-
-/** The close control: the same ghost treatment as a chip, squared off for an icon.
- *  `-mr-2` sets it nearer the panel's edge than its own padding would -- the gap that
- *  reads as right is the one to the glyph, not to the invisible box around it. */
-const DETAIL_CLOSE_CLASS =
-  "tool-chip-detail-close -mr-2 ml-auto flex shrink-0 cursor-pointer appearance-none items-center rounded " +
-  "border-0 bg-transparent p-1 text-faint transition-colors duration-(--dur-base) hover:bg-fill-hover " +
-  "hover:text-primary";
+  "rounded-t-sm border-b px-3 py-1.5 type-caption";
 
 /** The code itself adds only how it wraps; the pane around it sets the face. */
 const PANE_CODE_CLASS = "break-all whitespace-pre-wrap";
@@ -220,14 +213,14 @@ const PANE_CODE_CLASS = "break-all whitespace-pre-wrap";
  *  the command, and the space BETWEEN them -- is set alike. The space is an
  *  ordinary text node, and a text node takes the face of whatever contains it,
  *  so on the pane's default face it would be a sans space beside monospace. */
-const PANE_CLASS = "py-0.5 font-mono text-(length:--font-size-helper) leading-normal";
+const PANE_CLASS = "py-0.5 type-caption type-literal";
 
 function renderPane(marker: string, text: string, extra = "", verb?: string): m.Vnode {
   return m("div", { class: `${marker} ${PANE_CLASS} ${extra}`.trim() }, [
     // Beside the command rather than above it, so a one-line input stays one
     // line, and in the command's own face so the two read as one line rather
     // than as a label stuck to a value.
-    verb ? m("span", { class: "tool-call-verb text-secondary" }, verb) : null,
+    verb ? m("span", { class: "tool-call-verb text-content-subtle" }, verb) : null,
     verb ? " " : null,
     m(
       "pre",
@@ -293,8 +286,7 @@ function renderPaneNote(marker: string, state: "loading" | "unavailable", extra 
   return m(
     "div",
     {
-      class:
-        `${marker} tool-call-payload-note py-0.5 text-(length:--font-size-helper) italic text-secondary ${extra}`.trim(),
+      class: `${marker} tool-call-payload-note py-0.5 type-caption italic text-content-subtle ${extra}`.trim(),
     },
     state === "loading" ? "Loading…" : "No longer available",
   );
@@ -327,14 +319,6 @@ export function closeChip(entry: ChipEntry): void {
   setBlockExpanded(outputKey(entry), false);
 }
 
-/** A text button under the clamped pane; sized and toned like a chip, since it is
- *  the same kind of thing (a small control the reader may ignore). `-ml-1` cancels
- *  its own padding so its ink starts on the pane's, as the chip row's does. */
-const OUTPUT_TOGGLE_CLASS =
-  "tool-call-output-toggle -ml-1 mt-1 cursor-pointer appearance-none rounded border-0 bg-transparent px-1 " +
-  "py-[2px] text-(length:--font-size-helper) leading-normal text-secondary transition-colors " +
-  "duration-(--dur-base) hover:bg-fill-hover hover:text-primary";
-
 /** The lines of an output, without the empty one a trailing newline leaves behind --
  *  otherwise a 20-line log that ends in a newline reports itself as 21. */
 function outputLines(text: string): string[] {
@@ -365,10 +349,10 @@ function renderOutput(entry: ChipEntry, marker: string, text: string): m.Vnode {
   return m("div", [
     renderPane(marker, showingAll ? text : clamped.shown),
     m(
-      "button",
+      Button,
       {
-        type: "button",
-        class: OUTPUT_TOGGLE_CLASS,
+        variant: "quiet",
+        extra: "tool-call-output-toggle mt-1",
         onclick: () => setBlockExpanded(outputKey(entry), !showingAll),
       },
       showingAll ? "Show less" : clamped.label,
@@ -384,12 +368,12 @@ function entryIcon(entry: ChipEntry): IconName {
 function renderDetailHeader(entry: ChipEntry): m.Vnode {
   return m("div", { class: DETAIL_HEADER_CLASS }, [
     m.trust(
-      // `mt-[3px]` centres a 13px glyph on the first line of a ~19px line box, which
+      // `mt-0.5` centres the 14px glyph on the first line of the caption's 17px line box, which
       // matters only once the title wraps and `items-start` stops doing it.
       icon(entryIcon(entry), {
-        size: 13,
+        size: 16,
         strokeWidth: 1.75,
-        className: "tool-chip-icon mt-[3px] shrink-0",
+        className: "tool-chip-icon mt-0.5 shrink-0",
       }),
     ),
     // The whole phrase, wrapping if it must -- the chip above truncated it, and this
@@ -397,21 +381,25 @@ function renderDetailHeader(entry: ChipEntry): m.Vnode {
     m(
       "span",
       {
-        class: "tool-chip-detail-title min-w-0 text-secondary",
+        class: "tool-chip-detail-title min-w-0 text-content-subtle",
         title: entry.kind === "tool" ? entry.call.tool_name : undefined,
       },
       entry.kind === "tool" ? chipTitle(chipText(entry.call)) : entry.label,
     ),
     m(
-      "button",
+      Button,
       {
-        type: "button",
-        class: DETAIL_CLOSE_CLASS,
+        variant: "ghost",
+        icon: true,
+        xs: true,
+        // `-mr-1.5` sets it nearer the panel's edge than its own box would: the gap that reads as right is the one
+        // to the glyph.
+        extra: "tool-chip-detail-close -mr-1.5 ml-auto",
         "aria-label": "Close",
         title: "Close",
         onclick: () => closeChip(entry),
       },
-      m.trust(icon("close", { size: 14, strokeWidth: 1.75 })),
+      m.trust(icon("close", { size: 16, strokeWidth: 1.75 })),
     ),
   ]);
 }
@@ -465,7 +453,7 @@ function toolDetailSections(chip: ChipCall, toolResult: ToolResultEvent | null, 
     sections.push(
       m(
         "div",
-        { class: "tool-call-payload-note py-0.5 text-(length:--font-size-helper) italic text-secondary" },
+        { class: "tool-call-payload-note py-0.5 type-caption italic text-content-subtle" },
         "Nothing was recorded for this call.",
       ),
     );
@@ -525,13 +513,13 @@ function renderRunningChipFace(call: ToolCall, chatId: string): m.Children[] {
   return [
     m(
       "span",
-      { class: "tool-chip-running-mark flex size-[13px] shrink-0 items-center justify-center", "data-rail-icon": "" },
+      { class: "tool-chip-running-mark flex size-icon shrink-0 items-center justify-center", "data-rail-icon": "" },
       m("span", { class: activityDotClass("h-1.5 w-1.5", "accent") }),
     ),
     m("span", { class: CHIP_LABEL_CLASS, "aria-live": "polite" }, labelForToolCall(call)),
     elapsed === null
       ? null
-      : m("span", { class: "tool-chip-elapsed shrink-0 tabular-nums text-faint" }, `\u00b7 ${elapsed}`),
+      : m("span", { class: "tool-chip-elapsed shrink-0 tabular-nums text-content-subtlest" }, `\u00b7 ${elapsed}`),
   ];
 }
 
@@ -568,8 +556,8 @@ export const ToolChipGroup: m.Component<ToolChipGroupAttrs> = {
           // is open.
           const isRunning =
             chip.kind === "tool" && running !== null && chip.call.tool_call_id === running.tool_call_id;
-          const tone = isOpen ? "text-primary" : isRunning ? "text-secondary" : "text-faint";
-          const fill = isOpen ? "tool-chip--selected bg-fill-active" : "bg-transparent";
+          const tone = isOpen ? "text-content" : isRunning ? "text-content-subtle" : "text-content-subtlest";
+          const fill = isOpen ? "tool-chip--selected bg-neutral-pressed" : "bg-transparent";
           const button = m(
             "button",
             {
@@ -594,7 +582,7 @@ export const ToolChipGroup: m.Component<ToolChipGroupAttrs> = {
               : [
                   m.trust(
                     icon(entryIcon(chip), {
-                      size: 13,
+                      size: 16,
                       strokeWidth: 1.75,
                       className: "tool-chip-icon shrink-0",
                     }),

@@ -146,9 +146,9 @@ describe("the next-step strip", () => {
 
     expect(toggle?.textContent).toBe("See 3 suggestions");
     expect(toggle?.getAttribute("aria-expanded")).toBe("false");
-    // The quiet look of a strip's disable link, at the line's right end.
+    // The quiet button a strip's disable link is, at the line's right end.
     expect([...toggle!.classList]).toEqual(
-      expect.arrayContaining(["text-(length:--font-size-helper)", "text-faint", "hover:underline"]),
+      expect.arrayContaining(["btn--quiet", "type-caption", "text-content-subtlest"]),
     );
     expect(toggle!.closest(".suggestion-line")?.classList.contains("justify-end")).toBe(true);
     expect([...toggle!.parentElement!.children]).toEqual([toggle]);

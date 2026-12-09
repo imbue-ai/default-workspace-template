@@ -4471,6 +4471,16 @@ class AgentManager:
         """
         return self._messenger.press_key_chord_to_agent(agent_id, key, self.get_agent_matches_by_id(str(agent_id)))
 
+    def press_key_reporting_failure(self, agent_id: AgentId, key: str) -> SendFailure | None:
+        """``press_key_chord_on_agent`` for a caller that reports why mngr did not press the key: None once pressed."""
+        return self._messenger.press_key_reporting_failure(agent_id, key, self.get_agent_matches_by_id(str(agent_id)))
+
+    def lifecycle_state_of(self, agent_id: str) -> str | None:
+        """The agent's lifecycle state as mngr last reported it, or None for an agent that is not tracked."""
+        with self._lock:
+            agent_state = self._agents.get(agent_id)
+        return None if agent_state is None else agent_state.state
+
     def request_agent_compaction(self, agent_id: AgentId, instructions: str | None) -> None:
         """Have mngr compact the agent now, as the idle sweep does. Raises ``SendFailedError`` when it cannot."""
         self._messenger.request_compaction(agent_id, instructions)
@@ -6663,6 +6673,8 @@ class AgentManager:
             build_interrupter=build_interrupt_to_composer,
             build_shoulder_tap=build_shoulder_tap,
             model_state_path=get_model_state_path(harness, state_dir),
+            read_lifecycle_state=lambda: self.lifecycle_state_of(agent_id),
+            press_key_reporting_failure=lambda key: self.press_key_reporting_failure(AgentId(agent_id), key),
         )
         return spec.session_class.build(deps)
 

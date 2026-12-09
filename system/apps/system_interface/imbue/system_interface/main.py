@@ -13,6 +13,8 @@ from app_manifest.registry_location import registry_path
 from flask import Flask
 from loguru import logger
 from share_grants.agent_grants import AGENT_LAST_SEEN_FILE
+from workspace_themes.fonts import DesignFontFetcher
+from workspace_themes.fonts import FONT_CACHE_DIRECTORY
 
 from imbue.system_interface.app_announcements import AppAnnouncementWriter
 from imbue.system_interface.app_announcements import announcements_path_from_environment
@@ -176,6 +178,11 @@ def main() -> None:
     state.shell.start()
     state.presence_announcer.start()
     state.roster_watch.start()
+    # The shell fetches the workspace's fonts for every app, which only serve what it keeps (workspace_themes.fonts).
+    # The directory is under the working directory, where the font route of each app reads it.
+    font_fetcher = DesignFontFetcher(Path.cwd() / FONT_CACHE_DIRECTORY)
+    font_fetcher.start()
+    atexit.register(font_fetcher.stop)
     # A shell that was restarted under a backup's download left the download's scratch space behind. A preview
     # runs beside the live shell, whose download it must not disturb.
     if not state.is_preview:

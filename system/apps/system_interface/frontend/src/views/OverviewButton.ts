@@ -9,7 +9,7 @@ import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 
-const GRID_GLYPH_SIZE = 18;
+const GRID_GLYPH_SIZE = 20;
 const OVERVIEW_BUTTON_LABEL = "Manage Desktops";
 
 export interface OverviewButtonAttrs {

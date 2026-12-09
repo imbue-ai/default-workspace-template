@@ -16,6 +16,8 @@
  * they do not in time; one that typed says so.
  */
 
+import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
+import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { PHONE_MEDIA_QUERY, TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { GestureClassifier, LONG_PRESS_MS } from "./gestures";
 import type { Gesture, PointerSample } from "./gestures";
@@ -79,6 +81,24 @@ const NAMED_KEYSYMS: Record<string, number> = {
   PageDown: 0xff56,
 };
 
+// The phone's modifier bar (spec section 14), below the stage: touch-sized keys, a latched modifier shown selected.
+// `screen-mobile-bar*` classes are bare markers.
+const BAR_CLASS =
+  "screen-mobile-bar flex shrink-0 flex-col gap-1.5 border-t border-border-subtle bg-surface px-2 py-1.5";
+const TEXT_ROW_CLASS = "screen-mobile-bar__row screen-mobile-bar__row--text m-0 flex items-center gap-2";
+const KEY_ROW_CLASS = "screen-mobile-bar__row screen-mobile-bar__row--keys flex items-center gap-2 overflow-x-auto";
+// 16px, a step over body text: a smaller field makes iOS zoom the page when it takes focus.
+const TEXT_INPUT_CLASS = inputClass({ extra: "screen-mobile-bar__text h-control-touch min-w-0 flex-1 text-[16px]" });
+
+function setKeyPressed(button: HTMLButtonElement, isPressed: boolean): void {
+  button.setAttribute("aria-pressed", String(isPressed));
+  button.className = buttonClass("secondary", {
+    selected: isPressed,
+    // A held key (Backspace) repeats: the press must not select the label or open the browser's menu for it.
+    extra: "screen-mobile-bar__key min-h-control-touch min-w-12 touch-manipulation select-none",
+  });
+}
+
 export class MobileControls {
   readonly bar = document.createElement("div");
   private readonly textRow = document.createElement("form");
@@ -113,10 +133,10 @@ export class MobileControls {
     private readonly scheduler: Scheduler,
   ) {
     this.latch = new ModifierLatch(keys);
-    this.bar.className = "screen-mobile-bar";
+    this.bar.className = BAR_CLASS;
     this.bar.dataset.screenMobileBar = "true";
     this.buildTextRow();
-    this.keyRow.className = "screen-mobile-bar__row screen-mobile-bar__row--keys";
+    this.keyRow.className = KEY_ROW_CLASS;
     this.bar.append(this.textRow, this.keyRow);
     // Emptying a field and backing over a character are what a sign-in needs most, so they come first.
     const clear = this.makeButton("Clear field");
@@ -134,7 +154,7 @@ export class MobileControls {
       button.dataset.screenModifier = modifier;
       button.addEventListener("click", () => {
         const isLatched = this.latch.toggle(modifier);
-        button.setAttribute("aria-pressed", String(isLatched));
+        setKeyPressed(button, isLatched);
       });
       this.modifierButtons.set(modifier, button);
     }
@@ -151,7 +171,7 @@ export class MobileControls {
     const keyboard = this.makeButton("Keyboard");
     keyboard.dataset.screenKeyboard = "true";
     keyboard.addEventListener("click", () => this.keyboardInput.focus());
-    this.keyboardInput.className = "screen-mobile-keyboard-input";
+    this.keyboardInput.className = "screen-mobile-keyboard-input pointer-events-none absolute size-px opacity-0";
     this.keyboardInput.setAttribute("aria-label", "Type on the Screen");
     this.keyboardInput.autocapitalize = "off";
     this.keyboardInput.autocomplete = "off";
@@ -167,7 +187,7 @@ export class MobileControls {
       // The input relay ends a held touch itself when it is disabled; the drag is over here too.
       this.isTouchDragging = false;
       this.latch.releaseAll();
-      for (const button of this.modifierButtons.values()) button.setAttribute("aria-pressed", "false");
+      for (const button of this.modifierButtons.values()) setKeyPressed(button, false);
     }
   }
 
@@ -183,19 +203,18 @@ export class MobileControls {
   private makeButton(label: string): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "screen-button screen-mobile-bar__key";
     button.textContent = label;
-    button.setAttribute("aria-pressed", "false");
+    setKeyPressed(button, false);
     this.keyRow.append(button);
     return button;
   }
 
   private buildTextRow(): void {
-    this.textRow.className = "screen-mobile-bar__row screen-mobile-bar__row--text";
+    this.textRow.className = TEXT_ROW_CLASS;
     this.textRow.dataset.screenTextEntry = "true";
     this.textRow.noValidate = true;
     this.textInput.type = "text";
-    this.textInput.className = "screen-mobile-bar__text";
+    this.textInput.className = TEXT_INPUT_CLASS;
     this.textInput.dataset.screenTextInput = "true";
     this.textInput.placeholder = "Type or paste, then Send";
     this.textInput.setAttribute("aria-label", "Text to type on the Screen");
@@ -206,10 +225,13 @@ export class MobileControls {
     this.textInput.setAttribute("autocorrect", "off");
     this.textInput.spellcheck = false;
     this.sendButton.type = "submit";
-    this.sendButton.className = "screen-button screen-button--primary screen-mobile-bar__action";
+    // Busy while the text is typed on the Screen: the spinner shows and the button rests at the progress cursor.
+    this.sendButton.className = buttonClass("primary", {
+      extra: "screen-mobile-bar__action min-h-control-touch aria-busy:cursor-progress",
+    });
     this.sendButton.dataset.screenTextSend = "true";
     const spinner = document.createElement("span");
-    spinner.className = "spinner spinner--sm spinner--current";
+    spinner.className = "spinner spinner--sm";
     spinner.hidden = true;
     this.sendButton.append(spinner, "Send");
     this.textRow.append(this.textInput, this.sendButton);
@@ -309,7 +331,7 @@ export class MobileControls {
 
   private syncModifierButtons(): void {
     for (const [modifier, button] of this.modifierButtons) {
-      button.setAttribute("aria-pressed", String(this.latch.isLatched(modifier)));
+      setKeyPressed(button, this.latch.isLatched(modifier));
     }
   }
 

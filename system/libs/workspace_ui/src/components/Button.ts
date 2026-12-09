@@ -1,6 +1,6 @@
 import m from "mithril";
 import { splitAttrs } from "./attrs";
-import { TEXT_BODY_SIZE } from "./typography";
+import { icon as drawIcon, type IconName } from "./icons";
 
 /* Button.
  * One button system: the class recipe (buttonClass) and the component that
@@ -17,131 +17,170 @@ import { TEXT_BODY_SIZE } from "./typography";
  * contiguous literal -- never build one by string interpolation. */
 
 export type ButtonVariant =
-  "primary" | "secondary" | "ghost" | "destructive" | "ghost-destructive" | "inverse" | "ghost-inverse" | "stop";
+  "primary" | "secondary" | "ghost" | "destructive" | "ghost-destructive" | "inverse" | "ghost-inverse" | "quiet";
 
 export interface ButtonOptions {
+  /** 28px tall, 12px sides. */
   sm?: boolean;
-  /** The smallest step, icon-only (20px box). Wins over `sm`; requires `icon`
-   *  (there is no xs text button -- the recipe explodes if asked for one). */
+  /** The smallest step, icon-only (20px box: a toast's close). Wins over `sm`; requires `icon`. */
   xs?: boolean;
+  /** The touch target: 44px tall (a 44px square with `icon`), radius lg. For a control of the phone layout or a
+   *  touch bar. Wins over `sm` and `xs`. `"auto"` keeps the button's own size and takes the touch target only
+   *  inside a touch layout (under an ancestor carrying `data-touch`). */
+  touch?: boolean | "auto";
+  /** A ghost whose glyph turns danger under the pointer: a row's bin. Ghost only. */
+  hoverTone?: "danger";
   icon?: boolean;
+  /** The icon the label follows. The Button draws it (16px) and tightens its left side (10px, 8 when small), so
+   *  the icon sits as far from the edge as the words do from theirs. `true` is for buttonClass() on an element
+   *  that draws the icon itself. */
+  iconStart?: IconName | boolean;
+  /** The icon that follows the label (a menu trigger's chevron, a link out): drawn after it, with the right
+   *  side tightened the same way. */
+  iconEnd?: IconName | boolean;
   round?: boolean;
-  /** Accent-tint pressed look; an icon ghost with `selected` is the on/off
+  /** Toggled on: the selected fill (the primary's lightest tint). An icon ghost with `selected` is the on/off
    *  toggle recipe. */
   selected?: boolean;
-  /** The neutral pressed look (the fill-active tint in the text colour), for
-   *  an on/off control whose "on" should not read as the accent: the
+  /** The neutral pressed fill, held, for an on/off control whose "on" should not read as the primary: the
    *  composer's mic while it listens. Wins over `selected`. */
   pressed?: boolean;
-  /** Non-interactive without `disabled`: resting look, default cursor, no
-   *  hover/press. The element stays enabled so a hover tooltip can explain
-   *  why; the component marks it aria-disabled for assistive tech. */
+  /** Non-interactive without `disabled`: resting look, default cursor, no hover/press. The element stays enabled so
+   *  a hover tooltip can explain why; the component marks it aria-disabled for assistive tech. */
   readonly?: boolean;
-  /** Regular text weight, for a button that should read as quiet inline text
-   *  among other text (the composer under-bar's actions, next to the model
-   *  bar's regular-weight triggers) rather than as a labeled control. */
-  quiet?: boolean;
   block?: boolean;
   extra?: string;
 }
 
-// No border-color, radius, or font weight here: two utilities on the same
-// property tie-break by their order in the COMPILED bundle, not by class
-// order, so a base border-transparent would defeat every variant's border
-// colour (a base rounded-md the round option, a base font-medium the quiet
-// option). Each property is emitted exactly once, resolved in the builder.
+// The spec's button (docs/system/design-system.md): 36 tall (small 28, icon-only 20, touch 44), sides 14 (small 12), radius
+// lg (md small, sm at 20), control text, centred on the line. Every property is emitted once, resolved in the builder: two utilities on one property
+// tie-break by their order in the compiled bundle, not by class order.
 const BTN_BASE =
-  "btn inline-flex items-center justify-center gap-1.5 " +
-  `${TEXT_BODY_SIZE} leading-none whitespace-nowrap border ` +
-  "transition-[color,background-color,border-color] duration-(--dur-base) ease-[ease] " +
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent " +
-  "disabled:opacity-40 disabled:cursor-not-allowed " +
-  "not-disabled:not-aria-disabled:active:translate-y-px";
+  "btn inline-flex shrink-0 items-center justify-center gap-1.5 align-middle whitespace-nowrap " +
+  "transition-[color,background-color,border-color] duration-base ease-out " +
+  "disabled:opacity-disabled disabled:cursor-not-allowed";
+// The box every variant but `quiet` has: control text, an edge, and the 1px press.
+const BTN_BOXED = "type-control border not-disabled:not-aria-disabled:active:translate-y-px";
+// The quiet variant: words that act, set in a line of text. No fill at any state, no box, and so no size: caption
+// text that darkens a step on hover and another on press.
+const BTN_QUIET =
+  "type-caption rounded-sm p-0 focus-ring-gap bg-transparent text-content-subtlest not-disabled:not-aria-disabled:hover:text-content-subtle not-disabled:not-aria-disabled:active:text-content";
 
-// Cursor and the aria-disabled treatment, resolved in the builder: an
-// interactive button dims when a caller marks it aria-disabled, but a readonly
-// one keeps its resting look -- readonly IS the aria-disabled state, worn
-// deliberately and explained by a tooltip, not a fault to grey out. The
-// variants' hover tints are guarded off aria-disabled below, so marking the
-// element silences them at runtime either way.
-const BTN_INTERACTIVE = "cursor-pointer aria-disabled:opacity-40 aria-disabled:cursor-not-allowed";
+// Cursor and the aria-disabled treatment: an interactive button dims when a caller marks it aria-disabled, but a
+// readonly one keeps its resting look -- readonly IS the aria-disabled state, worn deliberately and explained by a
+// tooltip. The variants' hover and pressed fills are guarded off aria-disabled, so marking the element silences
+// them; a readonly recipe also leaves them out, so an element that takes `buttonClass()` without the Button's
+// aria-disabled stays still too.
+const BTN_INTERACTIVE = "cursor-pointer aria-disabled:opacity-disabled aria-disabled:cursor-not-allowed";
 const BTN_READONLY = "cursor-default";
 
-const BTN_VARIANTS: Record<ButtonVariant, string> = {
+// Hover and pressed are the colour's own computed states. A bordered button's focus ring takes its edge; a filled
+// or bare one's stands 2px clear.
+const BTN_VARIANTS: Record<Exclude<ButtonVariant, "quiet">, string> = {
   primary:
-    "bg-accent text-on-accent border-accent not-disabled:not-aria-disabled:hover:bg-accent-hover not-disabled:not-aria-disabled:hover:border-accent-hover",
-  // The fill-tinted variants pair hover with the one-step-deeper pressed tint;
-  // the solid variants keep their own hover colours and the shared translate-y
-  // press cue instead.
+    "focus-ring-gap bg-surface-primary-bold text-content-on-primary border-transparent not-disabled:not-aria-disabled:hover:bg-primary-hover not-disabled:not-aria-disabled:active:bg-primary-pressed",
   secondary:
-    "bg-surface text-primary border-default not-disabled:not-aria-disabled:hover:bg-fill-hover not-disabled:not-aria-disabled:active:bg-fill-active",
+    "focus-ring-edge bg-surface-raised text-content border-border not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:active:bg-neutral-pressed",
   ghost:
-    "bg-transparent text-secondary border-transparent not-disabled:not-aria-disabled:hover:bg-fill-hover not-disabled:not-aria-disabled:hover:text-primary not-disabled:not-aria-disabled:active:bg-fill-active",
+    "focus-ring-gap bg-transparent text-content-subtle border-transparent not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:hover:text-content not-disabled:not-aria-disabled:active:bg-neutral-pressed",
   destructive:
-    "bg-danger text-on-accent border-danger not-disabled:not-aria-disabled:hover:bg-danger-hover not-disabled:not-aria-disabled:hover:border-danger-hover",
+    "focus-ring-gap bg-surface-danger-bold text-content-inverse border-transparent not-disabled:not-aria-disabled:hover:bg-danger-hover not-disabled:not-aria-disabled:active:bg-danger-pressed",
   "ghost-destructive":
-    "bg-transparent text-danger border-transparent not-disabled:not-aria-disabled:hover:bg-danger-surface",
+    "focus-ring-gap bg-transparent text-content-danger border-transparent not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:active:bg-neutral-pressed",
+  // A solid neutral: the composer's stop, a dark action on a light page.
   inverse:
-    "bg-inverse text-on-accent border-inverse not-disabled:not-aria-disabled:hover:bg-inverse-hover not-disabled:not-aria-disabled:hover:border-inverse-hover",
-  // For controls sitting on a dark overlay (the lightbox). The whites are raw
-  // (white/85, white/15) like the overlay's own black scrim -- there is no
-  // dark-surface tint token, and on-accent covers only the full-strength hover.
+    "focus-ring-gap bg-surface-inverse text-content-inverse border-transparent not-disabled:not-aria-disabled:hover:bg-inverse-hover not-disabled:not-aria-disabled:active:bg-inverse-pressed",
+  // Bare, for controls on a dark surface (the lightbox's scrim): the inverse family's text and states.
+  // On the dark toast the ring takes the toast's text colour, which reads there where the primary may not.
   "ghost-inverse":
-    "bg-transparent text-white/85 border-transparent not-disabled:not-aria-disabled:hover:bg-white/15 not-disabled:not-aria-disabled:hover:text-on-accent",
-  stop: "bg-stop text-on-accent border-stop not-disabled:not-aria-disabled:hover:bg-stop-hover not-disabled:not-aria-disabled:hover:border-stop-hover",
+    "focus-ring-gap [--focus-color:var(--color-content-inverse)] bg-transparent text-content-inverse-subtle border-transparent not-disabled:not-aria-disabled:hover:bg-inverse-hover not-disabled:not-aria-disabled:hover:text-content-inverse not-disabled:not-aria-disabled:active:bg-inverse-pressed",
 };
 
-// The selected (accent-tint) palette replaces the variant's colors outright --
-// the builder resolves the conflict in code instead of leaning on the cascade.
-// Exported for the one decorative copy of a selected control (the fast-mode
-// modal's inline illustration), so its tint cannot drift from the real thing.
-// border-transparent, not border-accent: the tint alone says "on" -- an
-// outline reads as a frame around the control (most visibly on the modal's
-// inline illustration), and ghost <-> selected keeps identical geometry.
-export const BTN_SELECTED = "bg-accent-light text-accent border-transparent";
-// The neutral counterpart: the ghost variant's own pressed tint, held.
-export const BTN_PRESSED = "bg-fill-active text-primary border-transparent";
+// The selected palette replaces the variant's colours outright -- the builder resolves the conflict in code instead
+// of leaning on the cascade. Exported for the one decorative copy of a selected control (the fast-mode modal's
+// inline illustration), so its tint cannot drift from the real thing. No edge: the fill alone says "on".
+export const BTN_SELECTED = "focus-ring-gap bg-surface-selected text-content border-transparent";
+// The neutral counterpart: the ghost variant's own pressed fill, held.
+export const BTN_PRESSED = "focus-ring-gap bg-neutral-pressed text-content border-transparent";
+// The ghost with `hoverTone: "danger"`: the same fills, the hover's text in the danger colour.
+const BTN_GHOST_DANGER_HOVER =
+  "focus-ring-gap bg-transparent text-content-subtle border-transparent not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:hover:text-content-danger not-disabled:not-aria-disabled:active:bg-neutral-pressed";
+
+const STATE_GUARD = "not-disabled:not-aria-disabled:";
+
+/** The recipe without its hover and pressed states. */
+function withoutStates(recipe: string): string {
+  return recipe
+    .split(" ")
+    .filter((utility) => !utility.startsWith(STATE_GUARD))
+    .join(" ");
+}
 
 export function buttonClass(variant: ButtonVariant = "secondary", options: ButtonOptions = {}): string {
   const {
     sm = false,
     xs = false,
+    touch = false,
     icon = false,
+    iconStart = false,
+    iconEnd = false,
     round = false,
     selected = false,
     pressed = false,
     readonly = false,
-    quiet = false,
     block = false,
+    hoverTone,
     extra = "",
   } = options;
+  const isTouch = touch === true;
   if (xs && !icon) {
     throw new Error("buttonClass: xs is an icon-only size (pass icon: true)");
   }
+  // `btn--<variant>` is a bare marker like `btn` (tests find "the primary button" by it) -- interpolating it is
+  // fine because it is not a utility the scanner needs to see.
+  const lead = [BTN_BASE, readonly ? BTN_READONLY : BTN_INTERACTIVE, `btn--${variant}`];
+  const tail: string[] = [];
+  if (block) tail.push("w-full");
+  if (extra !== "") tail.push(extra);
+  if (variant === "quiet") return [...lead, readonly ? withoutStates(BTN_QUIET) : BTN_QUIET, ...tail].join(" ");
   const size = icon
-    ? xs
-      ? "h-5 w-5 p-0"
+    ? isTouch
+      ? "size-control-touch p-0"
+      : xs
+        ? "size-control-xs p-0"
+        : sm
+          ? "size-control-sm p-0"
+          : "size-control-md p-0"
+    : isTouch
+      ? "h-control-touch px-3.5"
       : sm
-        ? "h-[28px] w-[28px] p-0"
-        : "h-[34px] w-[34px] p-0"
-    : sm
-      ? "h-[28px] px-3"
-      : "h-[34px] px-3.5";
-  // `btn--<variant>` is a bare marker like `btn` (tests find "the primary
-  // button" by it) -- interpolating it is fine because it is not a utility the
-  // scanner needs to see.
-  const parts = [
-    BTN_BASE,
-    readonly ? BTN_READONLY : BTN_INTERACTIVE,
-    `btn--${variant}`,
-    size,
-    quiet ? "font-normal" : "font-medium",
-    round ? "rounded-full" : "rounded-md",
-    pressed ? BTN_PRESSED : selected ? BTN_SELECTED : BTN_VARIANTS[variant],
-  ];
-  if (block) parts.push("w-full");
-  if (extra !== "") parts.push(extra);
-  return parts.join(" ");
+        ? "h-control-sm px-3"
+        : "h-control-md px-3.5";
+  const sized = [size];
+  if (iconStart !== false && !icon) sized.push(sm && !isTouch ? "pl-2" : "pl-2.5");
+  if (iconEnd !== false && !icon) sized.push(sm && !isTouch ? "pr-2" : "pr-2.5");
+  // The corner steps down with the height: 44 and 36 lg, 28 md, 20 sm.
+  sized.push(round ? "rounded-full" : isTouch ? "rounded-lg" : xs ? "rounded-sm" : sm ? "rounded-md" : "rounded-lg");
+  if (touch === "auto") {
+    if (icon) {
+      sized.push("in-data-touch:size-control-touch");
+    } else {
+      // Each side on its own, so a side tightened for its icon stays tightened at the touch size.
+      sized.push("in-data-touch:h-control-touch");
+      sized.push(iconStart !== false ? "in-data-touch:pl-2.5" : "in-data-touch:pl-3.5");
+      sized.push(iconEnd !== false ? "in-data-touch:pr-2.5" : "in-data-touch:pr-3.5");
+    }
+    if (!round) sized.push("in-data-touch:rounded-lg");
+  }
+  const colours = pressed
+    ? BTN_PRESSED
+    : selected
+      ? BTN_SELECTED
+      : variant === "ghost" && hoverTone === "danger"
+        ? BTN_GHOST_DANGER_HOVER
+        : BTN_VARIANTS[variant];
+  const boxed = [BTN_BOXED, ...sized, colours].join(" ");
+  return [...lead, readonly ? withoutStates(boxed) : boxed, ...tail].join(" ");
 }
 
 /** The contract part a button is (docs/system/blueprint/workspace-themes/, section 4.2), for an element that
@@ -161,13 +200,16 @@ const OWN_KEYS = [
   "variant",
   "sm",
   "xs",
+  "touch",
   "icon",
+  "iconStart",
+  "iconEnd",
   "round",
   "selected",
   "pressed",
   "readonly",
-  "quiet",
   "block",
+  "hoverTone",
   "extra",
 ] as const;
 
@@ -178,13 +220,16 @@ export function Button(): m.Component<ButtonAttrs> {
         variant = "secondary",
         sm,
         xs,
+        touch,
         icon,
+        iconStart,
+        iconEnd,
         round,
         selected,
         pressed,
         readonly,
-        quiet,
         block,
+        hoverTone,
         extra,
       } = vnode.attrs;
       // The passthrough spread comes after `type` (so a caller can still opt
@@ -194,12 +239,33 @@ export function Button(): m.Component<ButtonAttrs> {
         "button",
         {
           type: "button",
-          class: buttonClass(variant, { sm, xs, icon, round, selected, pressed, readonly, quiet, block, extra }),
-          ...buttonPartAttrs(variant, icon === true),
+          class: buttonClass(variant, {
+            sm,
+            xs,
+            touch,
+            icon,
+            iconStart,
+            iconEnd,
+            round,
+            selected,
+            pressed,
+            readonly,
+            block,
+            hoverTone,
+            extra,
+          }),
+          // A quiet button is words in a line, not the push button a theme dresses, so it carries no part.
+          ...(variant === "quiet" ? null : buttonPartAttrs(variant, icon === true)),
           ...(readonly === true ? { "aria-disabled": "true" } : null),
           ...splitAttrs(vnode.attrs, OWN_KEYS),
         },
-        vnode.children,
+        typeof iconStart === "string" || typeof iconEnd === "string"
+          ? [
+              typeof iconStart === "string" ? m.trust(drawIcon(iconStart, { size: 16 })) : null,
+              vnode.children,
+              typeof iconEnd === "string" ? m.trust(drawIcon(iconEnd, { size: 16 })) : null,
+            ]
+          : vnode.children,
       );
     },
   };

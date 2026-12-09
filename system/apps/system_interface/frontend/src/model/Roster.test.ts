@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   applyRoster,
   getRoster,
-  monogramOf,
   presenceStateOf,
   resetRosterForTesting,
   rosterEntry,
@@ -54,15 +53,11 @@ describe("presenceStateOf and statusLineOf", () => {
   });
 });
 
-describe("shortAge and monogramOf", () => {
-  it("says now, minutes, hours, or days, and takes up to two initials", () => {
+describe("shortAge", () => {
+  it("says now, minutes, hours, or days", () => {
     expect(shortAge("2026-10-25T11:59:40Z", NOW)).toBe("now");
     expect(shortAge("2026-10-25T11:30:00Z", NOW)).toBe("30m");
     expect(shortAge("2026-10-24T12:00:00Z", NOW)).toBe("1d");
     expect(shortAge("not a time", NOW)).toBe("");
-    expect(monogramOf({ display_name: "Josh Albrecht", email: null })).toBe("JA");
-    expect(monogramOf({ display_name: "Bob", email: null })).toBe("B");
-    expect(monogramOf({ display_name: "", email: "carol@example.com" })).toBe("C");
-    expect(monogramOf({ display_name: "", email: null })).toBe("?");
   });
 });

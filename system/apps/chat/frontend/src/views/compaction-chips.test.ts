@@ -187,6 +187,6 @@ describe("a compaction's chips", () => {
     const code = explanation?.querySelector("p > code");
     expect(code?.textContent).toBe("/compact");
     const textStyle = code?.closest("p")?.parentElement;
-    expect(textStyle?.classList.contains("text-(length:--font-size-helper)")).toBe(true);
+    expect(textStyle?.classList.contains("type-caption")).toBe(true);
   });
 });

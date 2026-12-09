@@ -287,11 +287,11 @@ describe("a submenu", () => {
       },
     ];
     menu.open(ANCHOR);
-    expect(row("colour").classList.contains("bg-fill-hover")).toBe(false);
+    expect(row("colour").classList.contains("bg-neutral-hover")).toBe(false);
     row("colour").click();
     expect(menu.isSubmenuOpen("colour")).toBe(true);
-    expect(row("colour").classList.contains("bg-fill-hover")).toBe(true);
-    expect(row("size").classList.contains("bg-fill-hover")).toBe(false);
+    expect(row("colour").classList.contains("bg-neutral-hover")).toBe(true);
+    expect(row("size").classList.contains("bg-neutral-hover")).toBe(false);
   });
 
   it("does not open for a hover the pointer did not stay for", () => {

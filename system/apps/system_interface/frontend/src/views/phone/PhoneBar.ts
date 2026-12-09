@@ -7,13 +7,14 @@
  */
 
 import m from "mithril";
+import { countPillClass } from "@imbue/workspace-ui/src/components/Badge";
 import type { AvatarState } from "../../reducers/desktopState";
 import type { PhonePill } from "../../reducers/phone";
 import { glyph } from "../glyphs";
 import { longPressAttrs } from "./longPress";
 import { windowIcon } from "./windowIcon";
 
-const CONTROL_GLYPH_SIZE = 26;
+const CONTROL_GLYPH_SIZE = 20;
 const PILL_GLYPH_SIZE = 32;
 
 export interface PhoneBarAttrs {
@@ -31,9 +32,9 @@ export interface PhoneBarAttrs {
 // Bare glyphs at rest; a circle comes up under a press.
 const CONTROL_CLASS =
   "phone-control relative flex h-(--desk-phone-control-height) w-(--desk-phone-control-width) shrink-0 " +
-  "items-center justify-center text-primary disabled:text-faint " +
+  "items-center justify-center text-content disabled:text-content-subtlest " +
   "before:absolute before:size-(--desk-phone-control-height) before:rounded-full before:content-[''] " +
-  "not-disabled:active:before:bg-fill-active [&>svg]:relative";
+  "not-disabled:active:before:bg-neutral-pressed [&>svg]:relative";
 
 function pillIcon(pill: PhonePill, avatar: AvatarState): m.Children {
   if (pill.kind !== "window") return null;
@@ -50,9 +51,9 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
       {
         "data-phone-bar": "",
         class:
-          "phone-bar relative z-(--z-content) flex shrink-0 items-center justify-center gap-2 border-t " +
-          "border-default bg-page/90 px-(--desk-phone-bar-padding) pt-(--desk-phone-bar-padding) " +
-          "pb-(--desk-phone-safe-bottom) backdrop-blur-xl",
+          "phone-bar relative z-content flex shrink-0 items-center justify-center gap-2 border-t " +
+          "border-border bg-surface px-(--desk-phone-bar-padding) pt-(--desk-phone-bar-padding) " +
+          "pb-(--desk-phone-safe-bottom)",
       },
       [
         m(
@@ -75,7 +76,7 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
             "aria-label": `${pill.title}: open windows`,
             class:
               "phone-pill flex h-(--desk-phone-pill-height) max-w-(--desk-phone-pill-max-width) min-w-0 flex-1 " +
-              "items-center gap-2 rounded-full bg-fill-hover pr-2 text-left select-none active:bg-fill-active " +
+              "items-center gap-2 rounded-full bg-neutral-hover pr-2 text-left select-none active:bg-neutral-pressed " +
               (isWindow ? "pl-2" : "pl-4"),
             ...longPressAttrs({ onTap: onPill, onLongPress: onPillLongPress, thresholdPx }),
           },
@@ -85,8 +86,8 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
               "span",
               {
                 class:
-                  "phone-pill-title min-w-0 flex-1 truncate text-sm font-semibold " +
-                  (pill.kind === "opening" ? "animate-pulse text-secondary" : ""),
+                  "phone-pill-title min-w-0 flex-1 truncate type-title " +
+                  (pill.kind === "opening" ? "animate-pulse text-content-subtle" : ""),
               },
               pill.title,
             ),
@@ -96,9 +97,7 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
                   "span",
                   {
                     "data-phone-count": String(count),
-                    class:
-                      "phone-pill-count ml-auto flex h-6.5 min-w-6.5 shrink-0 items-center justify-center " +
-                      "rounded-full bg-fill-hover px-1.5 text-xs font-bold text-secondary",
+                    class: countPillClass({ size: "md", extra: "phone-pill-count ml-auto font-bold" }),
                   },
                   String(count),
                 ),

@@ -39,12 +39,16 @@ export interface ThemeRecord {
   readonly revision: string;
   readonly chrome: ThemeChrome | null;
   readonly icons: ThemeIcons | null;
+  /** Whether a page wearing it wears the workspace colour's keys (docs/system/blueprint/design-system-rollout/). */
+  readonly workspaceColor: boolean;
 }
 
 export interface ThemeCatalog {
   /** The workspace's default theme; null wears the standard one. */
   readonly default: string | null;
   readonly themes: readonly ThemeRecord[];
+  /** The workspace colour's revision, which changes whenever its keys do; null until the shell names it. */
+  readonly workspaceColor: string | null;
 }
 
 export const STANDARD_CHROME: ThemeChrome = {
@@ -65,9 +69,10 @@ export const STANDARD_THEME_RECORD: ThemeRecord = {
   revision: "",
   chrome: STANDARD_CHROME,
   icons: null,
+  workspaceColor: true,
 };
 
-export const EMPTY_THEME_CATALOG: ThemeCatalog = { default: null, themes: [] };
+export const EMPTY_THEME_CATALOG: ThemeCatalog = { default: null, themes: [], workspaceColor: null };
 
 const CHROME_SLOTS: readonly ChromeSlot[] = ["icon", "title", "refresh", "menu", "minimize", "maximize", "close"];
 const DERIVATIONS: readonly IconDerivation[] = ["none", "pixelate", "quantize", "monochrome"];
@@ -132,6 +137,7 @@ function parseTheme(value: unknown): ThemeRecord | null {
     revision: stringOr(value.revision, ""),
     chrome: parseChrome(value.chrome),
     icons: parseIcons(value.icons),
+    workspaceColor: value.workspace_color === true,
   };
 }
 
@@ -141,7 +147,11 @@ export function parseThemeCatalog(value: unknown): ThemeCatalog {
   const themes = Array.isArray(value.themes)
     ? value.themes.map(parseTheme).filter((theme): theme is ThemeRecord => theme !== null)
     : [];
-  return { default: typeof value.default === "string" ? value.default : null, themes };
+  return {
+    default: typeof value.default === "string" ? value.default : null,
+    themes,
+    workspaceColor: typeof value.workspace_color === "string" ? value.workspace_color : null,
+  };
 }
 
 /** The catalog's theme with this id, when there is one and it is available. */
@@ -158,6 +168,23 @@ export function resolveDesktopTheme(catalog: ThemeCatalog, desktopTheme: string 
   const standard = availableTheme(catalog, STANDARD_THEME_ID) ?? STANDARD_THEME_RECORD;
   if (desktopTheme !== null) return availableTheme(catalog, desktopTheme) ?? standard;
   return availableTheme(catalog, catalog.default) ?? standard;
+}
+
+/**
+ * The workspace colour revision a page wearing `theme` wears: the catalog's, for a theme that takes the colour; "" for
+ * one that does not; null while the catalog has not named a revision, which leaves a page's colour as it is. A theme
+ * the catalog does not have is worn as the standard look, and takes the colour as the standard theme does.
+ */
+export function workspaceColorFor(catalog: ThemeCatalog, themeId: string): string | null {
+  const record =
+    availableTheme(catalog, themeId) ?? availableTheme(catalog, STANDARD_THEME_ID) ?? STANDARD_THEME_RECORD;
+  return workspaceColorOf(catalog, record);
+}
+
+/** `workspaceColorFor` a theme record in hand. */
+export function workspaceColorOf(catalog: ThemeCatalog, theme: ThemeRecord): string | null {
+  if (catalog.workspaceColor === null) return null;
+  return theme.workspaceColor ? catalog.workspaceColor : "";
 }
 
 export function themeRefOf(theme: ThemeRecord): ThemeRef {

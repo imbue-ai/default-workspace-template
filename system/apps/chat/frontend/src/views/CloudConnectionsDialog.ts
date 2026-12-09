@@ -142,13 +142,11 @@ function renderOption(
         },
       }),
       m("div", { class: "min-w-0" }, [
-        m("div", { class: "cloud-connections-option-title type-label text-primary" }, title),
+        m("div", { class: "cloud-connections-option-title type-label text-content" }, title),
         m(
           "div",
           {
-            class:
-              "cloud-connections-option-description mt-1 text-(length:--font-size-helper) leading-[1.45] " +
-              "text-secondary",
+            class: "cloud-connections-option-description mt-1 type-caption text-content-subtle",
           },
           description,
         ),
@@ -228,14 +226,10 @@ export function CloudConnectionsDialog(): m.Component<{ chatId: string }> {
           m("div", { class: "cloud-connections-footer flex items-center justify-between gap-3" }, [
             // Why the connectors could not be turned on takes the note's place while there is one to say.
             current.error !== null
-              ? m(
-                  "div",
-                  { class: "cloud-connections-error min-w-0 text-(length:--font-size-helper) text-warning" },
-                  current.error,
-                )
+              ? m("div", { class: "cloud-connections-error min-w-0 type-caption text-content-warning" }, current.error)
               : m(
                   "div",
-                  { class: "cloud-connections-note min-w-0 text-(length:--font-size-helper) text-secondary" },
+                  { class: "cloud-connections-note min-w-0 type-caption text-content-subtle" },
                   "You can change this later in Settings.",
                 ),
             m(

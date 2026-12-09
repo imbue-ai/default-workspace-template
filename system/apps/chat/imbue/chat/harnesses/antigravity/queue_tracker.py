@@ -26,6 +26,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from typing import ClassVar
 from typing import Final
 from uuid import uuid4
 
@@ -75,6 +76,10 @@ class AntigravityQueueTracker:
     degrades to an in-memory queue, which is worse than the contract wants but far better than
     failing the user's send.
     """
+
+    # The harness whose messages are held, as log lines name it and as queued ids are prefixed.
+    harness_label: ClassVar[str] = "antigravity"
+    queued_id_prefix: ClassVar[str] = "agy"
 
     _queued: QueuedSet
     _outbox_path: Path
@@ -162,7 +167,7 @@ class AntigravityQueueTracker:
                 # A torn last line is expected after a crash mid-append; anything else is
                 # corruption worth seeing. Either way the remaining lines still replay.
                 logger.opt(exception=error).warning(
-                    "antigravity: skipping unparsable outbox line in {}", self._outbox_path
+                    "{}: skipping unparsable outbox line in {}", self.harness_label, self._outbox_path
                 )
                 continue
             if not isinstance(entry, dict) or entry.get("session") != self._session_token:
@@ -190,7 +195,9 @@ class AntigravityQueueTracker:
             tmp_path.write_text(payload)
             tmp_path.replace(self._outbox_path)
         except OSError as error:
-            logger.opt(exception=error).warning("antigravity: could not journal the queue to {}", self._outbox_path)
+            logger.opt(exception=error).warning(
+                "{}: could not journal the queue to {}", self.harness_label, self._outbox_path
+            )
 
     def _settled(self) -> None:
         """Journal and publish, under the lock, so the announcement cannot lag the change."""
@@ -224,7 +231,12 @@ class AntigravityQueueTracker:
                 return False
             dropped = [str(entry["queued_id"]) for entry in self._queued.snapshot()]
             if dropped:
-                logger.info("antigravity: discarding {} queued message(s) -- the agy session changed", len(dropped))
+                logger.info(
+                    "{}: discarding {} queued message(s) -- the {} session changed",
+                    self.harness_label,
+                    len(dropped),
+                    self.queued_id_prefix,
+                )
             self._queued.clear()
             self._sending_ids.clear()
             self._pending_send.clear()
@@ -248,7 +260,7 @@ class AntigravityQueueTracker:
         is Sending -- the contract's "submitted, in flight, not yet confirmed". True means it
         really is parked behind a live turn, which is Queued.
         """
-        queued_id = f"agy-{uuid4().hex}"
+        queued_id = f"{self.queued_id_prefix}-{uuid4().hex}"
         with self._lock:
             self._queued.add(queued_id, content, timestamp, False)
             if not is_turn_open:
@@ -360,7 +372,7 @@ class AntigravityQueueTracker:
         """
         with self._lock:
             if generation != self._generation:
-                logger.info("antigravity: dropping a stale flush settle for {} message(s)", len(claimed))
+                logger.info("{}: dropping a stale flush settle for {} message(s)", self.harness_label, len(claimed))
                 return
             settled = set(delivered or ())
             for queued_id in claimed:

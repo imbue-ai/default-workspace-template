@@ -16,6 +16,8 @@ from loguru import logger
 from simple_websocket import ConnectionClosed
 from werkzeug.exceptions import NotFound
 from werkzeug.exceptions import RequestEntityTooLarge
+from workspace_themes.fonts import FONT_ROUTE_TABLE
+from workspace_themes.fonts import register_design_fonts_route
 
 from app_manifest.registry import APP_CONTRACT_ROUTE
 from app_manifest.registry import CONTEXT_MENU_ROUTE
@@ -150,6 +152,7 @@ _SESSION_VERB: Final[RouteModels] = RouteModels(
 ROUTE_TABLE: Final[RouteTable] = {
     ("GET", "/"): SchemalessRoute(reason="the viewer page"),
     ("GET", "/assets/{filename}"): SchemalessRoute(reason="a file of the viewer's built bundle"),
+    **FONT_ROUTE_TABLE,
     ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(reason="the shell's app contract module, a script"),
     ("GET", CONTEXT_MENU_ROUTE): SchemalessRoute(reason="the shell's context menu module, a script"),
     ("GET", "/health"): RouteModels(response_model=HealthAnswer),
@@ -217,6 +220,7 @@ def build_app(service: ScreenService, static_directory: Path, proxy: NekoProxy, 
     app = Flask(__name__, static_folder=None)
     app.config["SOCK_SERVER_OPTIONS"] = {"ping_interval": 25}
     sock = Sock(app)
+    register_design_fonts_route(app, Path.cwd())
 
     # No proxy stamps a gated Screen's requests, so the guard would refuse every one a tunnel brings, and would
     # read a header the client set itself: the gate decides in its place.

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ThemeRef } from "@imbue/workspace-ui/src/themes/themeClient";
+import type { ThemeCatalog } from "../model/themes";
 import type { ShownTheme } from "../store/DesktopStore";
-import { themeRecord } from "../testing/records";
+import { themeCatalog, themeRecord } from "../testing/records";
 import { type ShownThemeActions, followShownTheme } from "./shownTheme";
 
 afterEach(() => {
@@ -16,7 +17,10 @@ interface Wearing {
 }
 
 /** Follow a store that hands its listener to the test, with actions that record what they are asked, in order. */
-function follow(takeMetrics: () => void = () => undefined): {
+function follow(
+  takeMetrics: () => void = () => undefined,
+  catalog: ThemeCatalog = themeCatalog(),
+): {
   notify: (shown: ShownTheme) => void;
   worn: Wearing[];
   events: string[];
@@ -39,6 +43,8 @@ function follow(takeMetrics: () => void = () => undefined): {
       takeMetrics();
     },
     setIconTheme: (theme) => events.push(`icons ${theme.id}`),
+    wearWorkspaceColor: (revision, isRemembered) =>
+      events.push(`colour ${JSON.stringify(revision)}${isRemembered ? "" : " (preview)"}`),
   };
   followShownTheme(
     {
@@ -46,6 +52,7 @@ function follow(takeMetrics: () => void = () => undefined): {
         listener = heard;
         return () => undefined;
       },
+      getThemeCatalog: () => catalog,
     },
     actions,
   );
@@ -99,5 +106,30 @@ describe("followShownTheme", () => {
     await vi.waitFor(() =>
       expect(logged).toHaveBeenCalledWith("[theme] could not take the metrics of the theme paper", failure),
     );
+  });
+
+  it("wears the workspace colour's keys while the theme takes them, and none for a theme that does not", () => {
+    const catalog = { ...themeCatalog(themeRecord("mac-classic")), workspaceColor: "1-0b292b" };
+    const { notify, events } = follow(() => undefined, catalog);
+
+    notify({ record: themeRecord("standard"), isPreview: false });
+    notify({ record: themeRecord("mac-classic"), isPreview: true });
+
+    expect(events).toEqual([
+      "icons standard",
+      'colour "1-0b292b"',
+      "wear standard",
+      "icons mac-classic",
+      'colour "" (preview)',
+      "wear mac-classic",
+    ]);
+  });
+
+  it("leaves the workspace colour alone until the catalog names one", () => {
+    const { notify, events } = follow();
+
+    notify({ record: themeRecord("standard"), isPreview: false });
+
+    expect(events).toEqual(["icons standard", "wear standard"]);
   });
 });

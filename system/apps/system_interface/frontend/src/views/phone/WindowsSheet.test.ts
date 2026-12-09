@@ -24,11 +24,16 @@ function rows(count: number): PhoneWindowRow[] {
   });
 }
 
-function mountSheet(sheetRows: readonly PhoneWindowRow[], query: string, onShow: (windowId: string) => void): Element {
+function mountSheet(
+  sheetRows: readonly PhoneWindowRow[],
+  query: string,
+  onShow: (windowId: string) => void,
+  shownWindowId: string | null = null,
+): Element {
   return mountView(() =>
     m(WindowsSheet, {
       rows: sheetRows,
-      shownWindowId: null,
+      shownWindowId,
       avatar: INITIAL_AVATAR_STATE,
       query,
       onQuery: () => undefined,
@@ -71,5 +76,17 @@ describe("a windows-sheet row from the keyboard", () => {
     kebab.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 
     expect(onShow.mock.calls).toEqual([["win-1"], ["win-1"]]);
+  });
+});
+
+describe("the windows sheet's row for the window on screen", () => {
+  it("is the current row: marked for assistive tech and on the selected fill, and no other row is", () => {
+    const root = mountSheet(rows(2), "", () => undefined, "win-1");
+    const shown = root.querySelector<HTMLElement>('[data-phone-window-row="win-1"]');
+    const other = root.querySelector<HTMLElement>('[data-phone-window-row="win-0"]');
+    expect(shown?.getAttribute("aria-current")).toBe("true");
+    expect(shown?.classList.contains("bg-surface-selected")).toBe(true);
+    expect(other?.hasAttribute("aria-current")).toBe(false);
+    expect(other?.classList.contains("bg-surface-selected")).toBe(false);
   });
 });

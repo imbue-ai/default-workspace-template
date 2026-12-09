@@ -64,7 +64,7 @@ export function enableThemingPrompt(appName: string): string {
 
 function themeSubmenuRow(actions: WindowThemeActions): MenuRow {
   const check = (isChosen: boolean): m.Children =>
-    actions.isThemeable && isChosen ? m.trust(icon("check", { size: 13, strokeWidth: 2.5 })) : undefined;
+    actions.isThemeable && isChosen ? m.trust(icon("check", { size: 16, strokeWidth: 2.5 })) : undefined;
   const rows: SubmenuChildRow[] = [
     {
       kind: "action",
@@ -152,7 +152,7 @@ function shareAndQuitRows(
       key: "share",
       label: `Share ${app.display_name}`,
       // The named icons a menu draws are 14 across.
-      icon: { markup: shareIcon(14) },
+      icon: { markup: shareIcon(16) },
       onSelect: share,
     });
   }

@@ -4,7 +4,7 @@ import { MAX_PICTURE_BYTES } from "./pictures";
 import type { PageMessage } from "./protocol";
 import { MarkdownSession, type MarkdownSessionOptions } from "./session";
 
-const THEME = { "--c-text-primary": "#202020", "--c-accent": "#2f6b4f" };
+const THEME = { "--color-content": "#202020", "--color-surface-primary-bold": "#2f6b4f" };
 
 /** A Files server holding one picture, at /home/user/workspace/notes/charts/q4.png. */
 function serverFetch() {
@@ -58,11 +58,11 @@ describe("a markdown file's session with its frame", () => {
 
   it("sends a change of the page's look once the viewer is listening, and not before", async () => {
     const { session, sent } = sessionOver();
-    session.themeChanged({ "--c-text-primary": "#eeeeee" });
+    session.themeChanged({ "--color-content": "#eeeeee" });
     expect(sent).toEqual([]);
     await session.receive({ type: "ready" });
-    session.themeChanged({ "--c-text-primary": "#eeeeee" });
-    expect(sent[sent.length - 1]).toEqual({ type: "theme", values: { "--c-text-primary": "#eeeeee" } });
+    session.themeChanged({ "--color-content": "#eeeeee" });
+    expect(sent[sent.length - 1]).toEqual({ type: "theme", values: { "--color-content": "#eeeeee" } });
   });
 
   it("says why it cannot show the file: the viewer would not load, could not draw it, or its frame left", async () => {

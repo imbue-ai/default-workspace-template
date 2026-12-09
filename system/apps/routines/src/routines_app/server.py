@@ -28,6 +28,8 @@ from flask.typing import ResponseReturnValue
 from loguru import logger
 from pydantic import ValidationError
 from werkzeug.serving import run_simple
+from workspace_themes.fonts import FONT_ROUTE_TABLE
+from workspace_themes.fonts import register_design_fonts_route
 
 from app_manifest.built_assets import send_built_asset
 from app_manifest.content_security_policy import attach_document_policy
@@ -130,6 +132,7 @@ ROUTE_TABLE: RouteTable = {
     ("DELETE", "/api/routines/{routine_id}/schedule"): RouteModels(response_model=RoutineRow),
     ("POST", "/api/routines/{routine_id}/fix"): RouteModels(response_model=FixChatResponse),
     ("DELETE", "/api/routines/{routine_id}"): RouteModels(response_model=None, success_status=HTTP_NO_CONTENT),
+    **FONT_ROUTE_TABLE,
 }
 
 
@@ -156,6 +159,7 @@ def create_app(
         app, DEFAULT_API_SCHEMA_PATH, title=APP_DISPLAY_NAME, description=APP_DESCRIPTION, route_table=ROUTE_TABLE
     )
     attach_document_policy(app, None)
+    register_design_fonts_route(app, Path.cwd())
     static_directory = static_directory.resolve()
 
     def page() -> ResponseReturnValue:

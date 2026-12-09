@@ -17,6 +17,8 @@ from typing import Any
 from loguru import logger
 
 from imbue.chat.agent_discovery import AgentInfo
+from imbue.chat.harnesses.grok.outbox import GrokOutbox
+from imbue.chat.harnesses.grok.outbox import get_outbox
 from imbue.chat.harnesses.grok.transcript import GrokTranscriptParser
 from imbue.chat.harnesses.grok.transcript import MAIN_LANE_ID
 from imbue.chat.harnesses.grok.transcript import guard_refusals_path
@@ -24,6 +26,9 @@ from imbue.chat.harnesses.grok.transcript import lane_id_of_record
 from imbue.chat.harnesses.grok.transcript import parse_event_detail
 from imbue.chat.harnesses.grok.transcript import parse_guard_refusals
 from imbue.chat.harnesses.grok.transcript import transcript_path
+from imbue.chat.harnesses.session_watcher import FlushResentCallback
+from imbue.chat.harnesses.session_watcher import FlushSendCallback
+from imbue.chat.harnesses.session_watcher import IsAliveCallback
 from imbue.chat.harnesses.session_watcher import OnEventsCallback
 from imbue.chat.harnesses.transcript_store import StoreBackedTranscriptLoader
 from imbue.chat.harnesses.transcript_store import StoreBackedWatcher
@@ -120,17 +125,60 @@ class GrokTranscriptLoader(StoreBackedTranscriptLoader):
 
 
 class GrokSessionWatcher(GrokTranscriptLoader, StoreBackedWatcher):
-    """Watches a grok agent's common transcript and emits each new event as it lands."""
+    """Watches a grok agent's common transcript and emits each new event as it lands.
+
+    The queue it reports is the agent's outbox: the messages the chat holds while a grok turn runs.
+    """
+
+    _outbox: GrokOutbox
 
     @classmethod
     def build(cls, agent_info: AgentInfo, on_events: OnEventsCallback) -> GrokSessionWatcher:
         watcher = cls.__new__(cls)
         watcher._init_store_watcher(agent_info.id, on_events)
         watcher._init_grok_state(agent_info.agent_state_dir)
+        watcher._outbox = get_outbox(agent_info.agent_state_dir)
         return watcher
+
+    def start(self) -> None:
+        self._outbox.set_held_events_emitter(self._emit_held_events)
+        super().start()
+
+    def stop(self) -> None:
+        self._outbox.set_held_events_emitter(None)
+        super().stop()
 
     def _watch_paths(self) -> tuple[Path, ...]:
         return (self._path,)
+
+    def _emit_cycle(self) -> None:
+        """Emit what the transcript gained, unless held messages are being typed: the turn they open is emitted
+        once they have left the queue, so a message never shows as queued and as delivered at once."""
+        if self._outbox.is_emit_held:
+            return
+        super()._emit_cycle()
+
+    def _emit_held_events(self) -> None:
+        super()._emit_cycle()
+
+    def set_flush_hooks(
+        self, send: FlushSendCallback, is_alive: IsAliveCallback, note_resent: FlushResentCallback
+    ) -> None:
+        self._outbox.set_resent_note(note_resent)
+
+    def get_queued_messages(self) -> list[dict[str, Any]]:
+        return self._outbox.queue.snapshot()
+
+    def get_queued_block(self) -> str:
+        return self._outbox.queue.concatenated_block()
+
+    def clear_queue(self) -> None:
+        self._outbox.queue.clear()
+
+    def notify_idle(self) -> list[dict[str, Any]]:
+        """Wake the outbox's worker, which types on its own thread."""
+        self._outbox.wake()
+        return self._outbox.queue.snapshot()
 
     def is_main_session_event(self, event: dict[str, Any]) -> bool:
         # A subagent session's lane is its session id; every top-level session's events share the main lane.

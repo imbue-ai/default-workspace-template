@@ -4,9 +4,26 @@ Read this from the worker guide's Step 1 when a rollback revert conflicts,
 and from its Step 2 when the trial merge lists a conflict or `classify-merge`
 shows a lockfile changed on both sides.
 
+## Re-merge across the design-token rename first
+
+A release that moves the design system's tokens (theme contract 1 to 2)
+rewrites every built-in frontend file, so a workspace edit to one conflicts on
+lines whose only difference is the rename. This renames the base and this
+workspace's side with the target's table and merges each conflicted file
+again, staging the ones that come out clean. It does nothing when the target
+has no rename table, or when this workspace already has one (the rename is not
+safe to apply twice, so it runs only on the update that crosses it):
+
+```bash
+uv run --no-sync python \
+    data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/rename_merge.py \
+    --target "$TARGET_REF"
+git diff --name-only --diff-filter=U
+```
+
 ## Triage each conflict
 
-The first rule that applies wins:
+The first rule that applies wins, for each conflict still left:
 
 - **Generated lockfiles (`uv.lock`, `package-lock.json`) -> regenerate, never
   side-pick or hand-merge.** See "Lockfiles" below.

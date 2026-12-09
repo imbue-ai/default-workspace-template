@@ -28,7 +28,7 @@ export function FastModeNotice(): m.Component<{ chatId: string }> {
       const noticeBody = getFastModeLimitNoticeBody(getChatById(vnode.attrs.chatId)?.active_agent.harness);
       return renderDismissibleNotice({
         extraClass: "fast-mode-notice absolute bottom-full left-0 mb-2",
-        iconHtml: icon("zap", { size: 14, filled: true }),
+        iconHtml: icon("zap", { size: 16, filled: true }),
         text: fastModeNoticeText(turnLimit, noticeBody),
         dismissExtra: "fast-mode-notice-dismiss",
         onDismiss: dismissFastModeNotice,

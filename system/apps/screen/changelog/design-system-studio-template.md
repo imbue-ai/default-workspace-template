@@ -1,0 +1,1 @@
+The Screen's toolbar, overlays, details panel and phone keys are built on the shared components and tokens; its stylesheet keeps one rule. The toolbar is light like the rest of the workspace, while the stage and its overlays stay dark.

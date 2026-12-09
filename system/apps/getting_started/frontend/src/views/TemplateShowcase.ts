@@ -24,9 +24,9 @@ import { icon } from "@imbue/workspace-ui/src/components/icons";
 /** How many cards the Featured row holds: one full row of the grid. */
 export const FEATURED_COUNT = 3;
 
-const CARD_FALLBACK_GLYPH_SIZE = 24;
+const CARD_FALLBACK_GLYPH_SIZE = 20;
 
-const CARD_FOCUS_CLASS = "focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent";
+const CARD_FOCUS_CLASS = "focus-ring-gap";
 
 /** What a card says under its picture: the listing's title, who published it, and what it does. */
 export function listingCaption(listing: CatalogListing): { title: string; author: string; description: string } {
@@ -108,8 +108,8 @@ export function ShowcaseCard(): m.Component<ShowcaseCardAttrs> {
           ...TILE_PART,
           class:
             "getting-started-card group flex h-full w-full cursor-pointer flex-col overflow-hidden rounded-xl " +
-            "border border-default bg-surface text-left transition-[box-shadow,border-color] duration-300 " +
-            `ease-out hover:border-strong hover:shadow-overlay ${CARD_FOCUS_CLASS}`,
+            "border border-border bg-surface-raised text-left transition-[box-shadow,border-color] duration-gesture " +
+            `ease-out hover:border-border-strong hover:shadow-overlay ${CARD_FOCUS_CLASS}`,
           onclick: () => onPick(listing),
         },
         [
@@ -120,21 +120,21 @@ export function ShowcaseCard(): m.Component<ShowcaseCardAttrs> {
             m(TemplateArt, {
               listing,
               frameClass:
-                "rounded-t-lg border border-b-0 border-default shadow-raised transition-[translate] " +
-                "duration-300 ease-out group-hover:-translate-y-1",
+                "rounded-t-lg border border-b-0 border-border shadow-raised transition-[translate] " +
+                "duration-gesture ease-out group-hover:-translate-y-1",
               glyphSize: CARD_FALLBACK_GLYPH_SIZE,
             }),
           ),
-          m("span", { class: "flex flex-1 flex-col border-t border-default px-5 pt-4 pb-5" }, [
-            m("span", { class: "getting-started-card-title block text-primary" }, caption.title),
+          m("span", { class: "flex flex-1 flex-col border-t border-border px-5 pt-4 pb-5" }, [
+            m("span", { class: "getting-started-card-title block text-content" }, caption.title),
             caption.author === ""
               ? null
-              : m("span", { class: "getting-started-body mt-0.5 block text-faint" }, `by ${caption.author}`),
+              : m("span", { class: "getting-started-body mt-0.5 block text-content-subtlest" }, `by ${caption.author}`),
             caption.description === ""
               ? null
               : m(
                   "span",
-                  { class: "getting-started-body mt-2 line-clamp-4 block text-secondary" },
+                  { class: "getting-started-body mt-2 line-clamp-4 block text-content-subtle" },
                   caption.description,
                 ),
           ]),
@@ -160,7 +160,7 @@ export function FeaturedCard(): m.Component<FeaturedCardAttrs> {
         {
           type: "button",
           ...listingMarker(listing),
-          class: `getting-started-featured-card group flex w-full cursor-pointer flex-col rounded-2xl text-left ${CARD_FOCUS_CLASS}`,
+          class: `getting-started-featured-card group flex w-full cursor-pointer flex-col rounded-xl text-left ${CARD_FOCUS_CLASS}`,
           onclick: () => onPick(listing),
         },
         [
@@ -168,7 +168,7 @@ export function FeaturedCard(): m.Component<FeaturedCardAttrs> {
             "span",
             {
               class:
-                "getting-started-featured-art block overflow-hidden rounded-2xl transition-[box-shadow] duration-300 " +
+                "getting-started-featured-art block overflow-hidden rounded-xl transition-[box-shadow] duration-gesture " +
                 "ease-out group-hover:shadow-overlay",
             },
             m(TemplateArt, {
@@ -177,13 +177,13 @@ export function FeaturedCard(): m.Component<FeaturedCardAttrs> {
               glyphSize: CARD_FALLBACK_GLYPH_SIZE,
             }),
           ),
-          m("span", { class: "getting-started-featured-title mt-5 block text-primary" }, caption.title),
+          m("span", { class: "getting-started-featured-title mt-5 block text-content" }, caption.title),
           category === ""
             ? null
             : m("span", { class: "mt-3 flex" }, m("span", { class: "getting-started-tag" }, category)),
           caption.description === ""
             ? null
-            : m("span", { class: "getting-started-body mt-3 line-clamp-4 block text-primary" }, caption.description),
+            : m("span", { class: "getting-started-body mt-3 line-clamp-4 block text-content" }, caption.description),
         ],
       );
     },
@@ -209,8 +209,8 @@ export function ShowcaseSection(): m.Component<ShowcaseSectionAttrs> {
       const { sectionKey, title, caption, entries, isFeatured, onPick, seeMore } = vnode.attrs;
       return m("section", { class: "getting-started-showcase mt-10", "data-showcase": sectionKey }, [
         m("div", { class: "mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1" }, [
-          m("h2", { class: "getting-started-overline text-secondary" }, title),
-          m("p", { class: "getting-started-body text-faint" }, caption),
+          m("h2", { class: "getting-started-overline text-content-subtle" }, title),
+          m("p", { class: "getting-started-body text-content-subtlest" }, caption),
         ]),
         m(
           "div",
@@ -234,8 +234,8 @@ export function ShowcaseSection(): m.Component<ShowcaseSectionAttrs> {
                 "a",
                 {
                   class:
-                    "getting-started-see-more inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-primary " +
-                    "underline underline-offset-4 hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-accent",
+                    "getting-started-see-more inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-content " +
+                    "underline underline-offset-4 hover:bg-neutral-hover focus-ring-gap",
                   href: seeMore.url,
                   target: "_blank",
                   rel: "noopener noreferrer",

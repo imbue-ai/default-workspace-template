@@ -4,8 +4,9 @@
  */
 
 import m from "mithril";
+import type { IconSize } from "@imbue/workspace-ui/src/components/icons";
 
-function strokeGlyph(size: number, children: m.Children): m.Vnode {
+function strokeGlyph(size: IconSize, children: m.Children): m.Vnode {
   return m(
     "svg",
     {
@@ -23,12 +24,12 @@ function strokeGlyph(size: number, children: m.Children): m.Vnode {
   );
 }
 
-export function plusGlyph(size = 16): m.Vnode {
+export function plusGlyph(size: IconSize = 16): m.Vnode {
   return strokeGlyph(size, [m("path", { d: "M12 5v14" }), m("path", { d: "M5 12h14" })]);
 }
 
 /** Three dots, filled rather than stroked: at 16px a stroked ring reads as a smudge. */
-export function kebabGlyph(size = 16): m.Vnode {
+export function kebabGlyph(size: IconSize = 16): m.Vnode {
   return strokeGlyph(
     size,
     [5, 12, 19].map((cy) => m("circle", { cx: 12, cy, r: 2, fill: "currentColor", stroke: "none" })),
@@ -36,7 +37,7 @@ export function kebabGlyph(size = 16): m.Vnode {
 }
 
 /** Two people, for a room: a chat among the workspace's people rather than with an agent. */
-export function peopleGlyph(size = 14): m.Vnode {
+export function peopleGlyph(size: IconSize = 14): m.Vnode {
   return strokeGlyph(size, [
     m("path", { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" }),
     m("circle", { cx: 9, cy: 7, r: 4 }),
@@ -45,11 +46,11 @@ export function peopleGlyph(size = 14): m.Vnode {
   ]);
 }
 
-export function listGlyph(size = 22): m.Vnode {
+export function listGlyph(size: IconSize = 20): m.Vnode {
   return strokeGlyph(size, [m("path", { d: "M4 6h16" }), m("path", { d: "M4 12h16" }), m("path", { d: "M4 18h10" })]);
 }
 
-export function slidersGlyph(size = 20): m.Vnode {
+export function slidersGlyph(size: IconSize = 20): m.Vnode {
   return strokeGlyph(
     size,
     ["M4 21v-7", "M4 10V3", "M12 21v-9", "M12 8V3", "M20 21v-5", "M20 12V3", "M1 14h6", "M9 8h6", "M17 16h6"].map(

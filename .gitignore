@@ -305,6 +305,7 @@ system/apps/onboarding_checklist/src/onboarding_checklist/static/
 system/apps/screen/src/screen/static/
 system/apps/routines/src/routines_app/static/
 system/apps/style_guide/src/style_guide_app/static/
+system/apps/system_monitor/src/system_monitor/static/
 system/apps/files/static/
 system/apps/system_interface/frontend/media/*.ico
 system/apps/chat/frontend/media/*.ico
@@ -399,5 +400,8 @@ system/vendor/mngr-assets.tmp/
 # macOS Finder metadata -- never tracked
 **/.DS_Store
 
-# Licensed brand fonts for the Getting Started page: never committed (this repository is public).
+# The Diatype files the shell fetches and keeps (workspace_themes.fonts), wherever one is started.
+**/data/.state/fonts/
+
+# The licensed Caslon Ionic file for the Showcase page: never committed (this repository is public).
 system/apps/getting_started/frontend/public/assets/fonts/

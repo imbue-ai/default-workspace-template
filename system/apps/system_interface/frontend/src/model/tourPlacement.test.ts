@@ -25,24 +25,32 @@ describe("placeBeside", () => {
     const placed = placeBeside(target, CARD, VIEWPORT);
     expect(placed.top).toBe(100 + 40 + TOUR_GAP);
     expect(placed.left).toBe(550 - 180);
-    expect(placed.arrow).toEqual({ side: "top", offset: 180 });
+    expect(placed.arrow).toEqual({ side: "below", offset: 180 });
   });
 
   it("sits above a target near the bottom, and beside one too tall for either", () => {
     const low = { left: 500, top: 740, width: 100, height: 40 };
     const above = placeBeside(low, CARD, VIEWPORT);
     expect(above.top).toBe(740 - TOUR_GAP - 160);
-    expect(above.arrow?.side).toBe("bottom");
+    expect(above.arrow?.side).toBe("above");
 
     const tall = { left: 100, top: 20, width: 300, height: 760 };
     const right = placeBeside(tall, CARD, VIEWPORT);
     expect(right.left).toBe(100 + 300 + TOUR_GAP);
-    expect(right.arrow?.side).toBe("left");
+    expect(right.arrow?.side).toBe("right");
 
     const tallAtRight = { left: 800, top: 20, width: 390, height: 760 };
     const left = placeBeside(tallAtRight, CARD, VIEWPORT);
     expect(left.left).toBe(800 - TOUR_GAP - 360);
-    expect(left.arrow?.side).toBe("right");
+    expect(left.arrow?.side).toBe("left");
+  });
+
+  it("goes below a target with room on no side, held inside the viewport", () => {
+    const filling = { left: 20, top: 20, width: 1160, height: 760 };
+    const placed = placeBeside(filling, CARD, VIEWPORT);
+    expect(placed.arrow?.side).toBe("below");
+    expect(placed.left).toBe(600 - 180);
+    expect(placed.top).toBe(VIEWPORT.height - CARD.height - TOUR_EDGE);
   });
 });
 
@@ -51,12 +59,12 @@ describe("placeUnderChrome", () => {
     expect(placeUnderChrome("left", CARD, VIEWPORT)).toEqual({
       left: 160,
       top: TOUR_EDGE,
-      arrow: { side: "top", offset: 40 },
+      arrow: { side: "below", offset: 40 },
     });
     expect(placeUnderChrome("right", CARD, VIEWPORT)).toEqual({
       left: 1200 - 360 - TOUR_EDGE,
       top: TOUR_EDGE,
-      arrow: { side: "top", offset: 320 },
+      arrow: { side: "below", offset: 320 },
     });
   });
 });
