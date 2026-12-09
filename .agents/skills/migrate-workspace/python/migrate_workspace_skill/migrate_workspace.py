@@ -1944,7 +1944,7 @@ def _cmd_recreate_agents(args: argparse.Namespace) -> int:
             )
             continue
         work_dir = (
-            args.repo_root
+            args.local_repo_root
             if agent["work_dir"] in ("", args.source_repo_root)
             else agent["work_dir"]
         )
@@ -2254,7 +2254,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="The source's repo root (from detect-layout); an agent that worked elsewhere is recreated in that folder.",
     )
     recreate_parser.add_argument(
-        "--repo-root",
+        "--local-repo-root",
         default=CURRENT_REPO_ROOT,
         help="This workspace's checkout, where an agent that worked in the source's checkout is recreated.",
     )

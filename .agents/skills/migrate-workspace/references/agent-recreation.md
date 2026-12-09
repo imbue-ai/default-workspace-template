@@ -207,9 +207,9 @@ Each flag is doing a specific job:
   which would isolate it from the migrated tree.
 - **`--from :<work_dir>`** names the folder the chat runs in, and is always
   passed. An agent that worked in the source's checkout gets this workspace's
-  checkout (`--repo-root`, default `/home/user/workspace`). Without the flag,
-  mngr would run the chat in the git root of wherever `recreate-agents` was
-  run, and you run it from your own worktree, so every chat would land in
+  checkout (`--local-repo-root`, default `/home/user/workspace`). Without the
+  flag, mngr would run the chat in the git root of wherever `recreate-agents`
+  was run, and you run it from your own worktree, so every chat would land in
   your worktree and file its transcripts in the same folder as your own
   session's. A project-folder agent, one that worked in the user's own clones
   or worktrees, gets that folder. The data step has to have brought it over at

@@ -509,7 +509,7 @@ def test_recreate_agents_puts_a_checkout_chat_in_this_checkout_when_run_from_a_w
             str(sessions),
             "--source-repo-root",
             "/mngr-vol/home/workspace",
-            "--repo-root",
+            "--local-repo-root",
             str(checkout),
             "--mngr-binary",
             str(fake_mngr),
