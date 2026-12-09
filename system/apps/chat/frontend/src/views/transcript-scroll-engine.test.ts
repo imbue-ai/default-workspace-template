@@ -20,6 +20,7 @@ import type {
 import type { RowDescriptor } from "./conversation-rows";
 
 const CLIENT_HEIGHT_PX = 655;
+const CLIENT_WIDTH_PX = 393;
 const SCROLL_HEIGHT_PX = 39280;
 const BOTTOM_PX = SCROLL_HEIGHT_PX - CLIENT_HEIGHT_PX;
 
@@ -28,10 +29,11 @@ const BOTTOM_PX = SCROLL_HEIGHT_PX - CLIENT_HEIGHT_PX;
 interface ScrollLayout {
   scrollHeightPx: number;
   clientHeightPx: number;
+  clientWidthPx?: number;
 }
 
 // A scroll element whose scrollTop is a real stored property (jsdom computes no
-// layout, so its native scrollTop/scrollHeight/clientHeight are inert) -- the
+// layout, so its native scrollTop and sizes are inert) -- the
 // engine's FOLLOW pin writes scrollTop and reads it back, which this models,
 // clamped to the maximum the way the browser clamps it.
 function makeScrollElement(
@@ -48,6 +50,10 @@ function makeScrollElement(
   });
   Object.defineProperty(element, "scrollHeight", { configurable: true, get: () => layout.scrollHeightPx });
   Object.defineProperty(element, "clientHeight", { configurable: true, get: () => layout.clientHeightPx });
+  Object.defineProperty(element, "clientWidth", {
+    configurable: true,
+    get: () => layout.clientWidthPx ?? CLIENT_WIDTH_PX,
+  });
   return element;
 }
 
@@ -504,31 +510,44 @@ describe("transcript scroll engine on a touchscreen, as the soft keyboard opens 
     expect(element.scrollTop).toBe(BOTTOM_PX - 1000);
   });
 
-  it("keeps the top of the view when the width changes with the height, as a phone turned sideways does", async () => {
-    const list = document.createElement("div");
-    list.className = "message-list";
-    let listWidthPx = 393;
-    Object.defineProperty(list, "offsetWidth", { configurable: true, get: () => listWidthPx });
-    element.appendChild(list);
-    engine = await open();
-    await touchScrollUp(1000);
+  // A redraw can run in the frame the phone turns in, before the observer, and measure the list at its new width.
+  it.each([{ isRedrawFirst: false }, { isRedrawFirst: true }])(
+    "keeps the top of the view when the width changes with the height, as a phone turned sideways does (a redraw first: $isRedrawFirst)",
+    async ({ isRedrawFirst }) => {
+      const list = document.createElement("div");
+      list.className = "message-list";
+      let listWidthPx = CLIENT_WIDTH_PX;
+      Object.defineProperty(list, "offsetWidth", { configurable: true, get: () => listWidthPx });
+      element.appendChild(list);
+      engine = await open();
+      await touchScrollUp(1000);
 
-    listWidthPx = 852;
-    resizeViewport(300);
+      listWidthPx = 852;
+      layout.clientWidthPx = 852;
+      layout.clientHeightPx = 300;
+      if (isRedrawFirst) {
+        engine.computeRenderPlan();
+        engine.afterRender(element);
+        await flushMicrotasks();
+      }
+      fireResizeObserverOf(element);
 
-    expect(element.scrollTop).toBe(BOTTOM_PX - 1000);
-  });
+      expect(element.scrollTop).toBe(BOTTOM_PX - 1000);
+    },
+  );
 
   it("leaves the view alone as its frame is hidden and shown again", async () => {
     engine = await open();
     await touchScrollUp(1000);
 
     // A frame hidden with display: none lays its transcript out at no size at all.
-    layout.scrollHeightPx = 0;
-    layout.clientHeightPx = 0;
+    Object.assign(layout, { scrollHeightPx: 0, clientHeightPx: 0, clientWidthPx: 0 });
     fireResizeObserverOf(element);
-    layout.scrollHeightPx = SCROLL_HEIGHT_PX;
-    layout.clientHeightPx = CLIENT_HEIGHT_PX;
+    Object.assign(layout, {
+      scrollHeightPx: SCROLL_HEIGHT_PX,
+      clientHeightPx: CLIENT_HEIGHT_PX,
+      clientWidthPx: undefined,
+    });
     fireResizeObserverOf(element);
     await settle(engine);
 

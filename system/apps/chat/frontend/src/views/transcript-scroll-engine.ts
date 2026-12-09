@@ -224,6 +224,7 @@ export function createTranscriptScrollEngine(config: TranscriptScrollEngineConfi
   let scrollEl: HTMLElement | null = null;
   let scrollTopPx = 0;
   let viewportHeightPx = 0;
+  let viewportWidthPx = 0;
   let lastListWidthPx: number | null = null;
   let resizeObserver: ResizeObserver | null = null;
   // Observes the message list's box: content can resize outside any redraw
@@ -624,10 +625,7 @@ export function createTranscriptScrollEngine(config: TranscriptScrollEngineConfi
       positionState.kind !== "USER_CONTROLLED" ||
       isPointerDown ||
       pendingRestore !== null ||
-      geometry === null ||
-      // Zero: a frame hidden with display: none, or being shown again.
-      previousHeightPx <= 0 ||
-      element.clientHeight <= 0
+      geometry === null
     ) {
       return;
     }
@@ -1070,6 +1068,7 @@ export function createTranscriptScrollEngine(config: TranscriptScrollEngineConfi
     window.addEventListener("pointercancel", pointerReleaseListener);
     if (isVisible()) {
       viewportHeightPx = element.clientHeight;
+      viewportWidthPx = element.clientWidth;
     }
     lastMaxScrollTopPx = element.scrollHeight - element.clientHeight;
     listResizeObserver = new ResizeObserver(() => {
@@ -1082,21 +1081,24 @@ export function createTranscriptScrollEngine(config: TranscriptScrollEngineConfi
       if (scrollEl === null || !isVisible()) {
         return;
       }
-      const listEl = scrollEl.querySelector(".message-list");
-      const widthPx = listEl instanceof HTMLElement ? listEl.offsetWidth : null;
-      const isWidthChanged =
-        widthPx !== null && widthPx > 0 && lastListWidthPx !== null && Math.abs(widthPx - lastListWidthPx) > 1;
+      // The viewport's own width, which only this observer records: a redraw earlier in the frame may already have
+      // measured the list at a new width.
+      const isViewportWidthChanged = scrollEl.clientWidth !== viewportWidthPx;
+      viewportWidthPx = scrollEl.clientWidth;
       if (scrollEl.clientHeight !== viewportHeightPx) {
         const previousHeightPx = viewportHeightPx;
         viewportHeightPx = scrollEl.clientHeight;
         pinFollowAfterViewportResize(scrollEl);
-        // Every row re-wraps at a new width, and the anchor hold is what carries a reader through that.
-        if (!isWidthChanged) {
+        // Only a change in height alone keeps the bottom: a new width re-wraps every row (a phone turned sideways),
+        // which the anchor hold carries a reader through, and a frame hidden or shown again goes to or from no size.
+        if (!isViewportWidthChanged) {
           keepBottomEdgeAfterViewportResize(scrollEl, previousHeightPx);
         }
         m.redraw();
       }
-      if (isWidthChanged) {
+      const listEl = scrollEl.querySelector(".message-list");
+      const widthPx = listEl instanceof HTMLElement ? listEl.offsetWidth : null;
+      if (widthPx !== null && widthPx > 0 && lastListWidthPx !== null && Math.abs(widthPx - lastListWidthPx) > 1) {
         // Width changed: every measured height is invalid. Full invalidate;
         // visible rows re-measure on the next frame, the offscreen pass re-runs,
         // and anchor positioning holds the reading position through the shuffle.
