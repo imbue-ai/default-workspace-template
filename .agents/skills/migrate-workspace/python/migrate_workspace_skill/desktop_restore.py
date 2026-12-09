@@ -14,13 +14,13 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from enum import auto
 from pathlib import Path
-from typing import NamedTuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from app_manifest.manifest import LocationScope
 from imbue.chat.chat_intakes import CHAT_QUERY_KEY, chat_id_selected_by_window_path
 from imbue.chat.primitives import CHAT_APP_NAME
 from imbue.imbue_common.enums import LowerCaseStrEnum
+from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
 from imbue.system_interface.shell.clients import ClientStore
 from imbue.system_interface.shell.data_types import UserRecord
@@ -40,6 +40,7 @@ from imbue.system_interface.shell.users import UserStore
 from imbue.system_interface.shell.window_paths import (
     WindowPathStore,
 )
+from pydantic import Field
 from workspace_layout.desktop_import import (
     CarriedArrangement,
     DesktopImportBody,
@@ -63,18 +64,31 @@ from workspace_layout.records import (
 )
 
 
-class SourceDesktopState(NamedTuple):
+class SourceDesktopState(FrozenModel):
     """The source's desktops as its shell kept them."""
 
-    desktops: tuple[Desktop, ...]
-    default_theme: str | None
-    theme_by_desktop_id: dict[DesktopId, str]
-    offered_targets: frozenset[ShortcutTarget] | None
-    users: tuple[UserRecord, ...]
-    # Newest-seen first.
-    clients: tuple[ClientRecord, ...]
-    layouts: tuple[StoredDesktopLayout, ...]
-    window_paths_by_client_id: dict[ClientId, dict[WindowId, StoredWindowPath]]
+    desktops: tuple[Desktop, ...] = Field(description="Every desktop, in display order")
+    default_theme: str | None = Field(
+        description="The workspace's default theme; None wears the standard one"
+    )
+    theme_by_desktop_id: dict[DesktopId, str] = Field(
+        description="Each desktop that wears its own theme"
+    )
+    offered_targets: frozenset[ShortcutTarget] | None = Field(
+        description="The default shortcuts recorded as offered; None with no readable record"
+    )
+    users: tuple[UserRecord, ...] = Field(
+        description="The desktop made for each signed-in visitor"
+    )
+    clients: tuple[ClientRecord, ...] = Field(
+        description="Every client, newest-seen first"
+    )
+    layouts: tuple[StoredDesktopLayout, ...] = Field(
+        description="Every client's layout of every desktop"
+    )
+    window_paths_by_client_id: dict[ClientId, dict[WindowId, StoredWindowPath]] = Field(
+        description="Each client's own path and title in each independent window"
+    )
 
 
 class LeftBehindKind(LowerCaseStrEnum):
@@ -85,18 +99,24 @@ class LeftBehindKind(LowerCaseStrEnum):
     VISITOR = auto()
 
 
-class LeftBehind(NamedTuple):
+class LeftBehind(FrozenModel):
     """Something of the source's desktops that does not come across, and why."""
 
-    kind: LeftBehindKind
-    desktop: str
-    detail: str
-    reason: str
+    kind: LeftBehindKind = Field(description="What it is")
+    desktop: str = Field(description="The name of the desktop it was on")
+    detail: str = Field(description="Which one it is, as the user would recognise it")
+    reason: str = Field(description="Why it does not come across")
 
 
-class DesktopImportPlan(NamedTuple):
-    body: DesktopImportBody
-    left_behind: tuple[LeftBehind, ...]
+class DesktopImportPlan(FrozenModel):
+    """The import that brings the source's desktops here, and what it leaves behind."""
+
+    body: DesktopImportBody = Field(
+        description="The body of the shell's desktop import"
+    )
+    left_behind: tuple[LeftBehind, ...] = Field(
+        description="Everything named as not coming across"
+    )
 
 
 def read_source_desktop_state(state_dir: Path) -> SourceDesktopState:
@@ -171,20 +191,20 @@ def _carried_window(
 ) -> Window | LeftBehind:
     if str(window.app) not in launch_ids_by_app:
         return LeftBehind(
-            LeftBehindKind.WINDOW,
-            desktop.name,
-            f"{window.app} {window.title or window.path}",
-            f"no app named {window.app} is installed here",
+            kind=LeftBehindKind.WINDOW,
+            desktop=desktop.name,
+            detail=f"{window.app} {window.title or window.path}",
+            reason=f"no app named {window.app} is installed here",
         )
     if window.app != CHAT_APP_NAME:
         return window
     remapped = remap_chat_path(str(window.path), created_agent_id_by_source_id)
     if remapped is None:
         return LeftBehind(
-            LeftBehindKind.WINDOW,
-            desktop.name,
-            f"chat {window.title or window.path}",
-            "its chat was not brought over",
+            kind=LeftBehindKind.WINDOW,
+            desktop=desktop.name,
+            detail=f"chat {window.title or window.path}",
+            reason="its chat was not brought over",
         )
     return window.model_copy_update(
         to_update(window.field_ref().path, WindowPath(remapped))
@@ -214,10 +234,10 @@ def _carried_desktop(
         else:
             left_behind.append(
                 LeftBehind(
-                    LeftBehindKind.SHORTCUT,
-                    desktop.name,
-                    f"{app} {launch}",
-                    f"no app here offers {app}'s {launch}",
+                    kind=LeftBehindKind.SHORTCUT,
+                    desktop=desktop.name,
+                    detail=f"{app} {launch}",
+                    reason=f"no app here offers {app}'s {launch}",
                 )
             )
     carried = desktop.model_copy_update(
@@ -325,10 +345,10 @@ def _carried_visitors(
         ):
             left_behind.append(
                 LeftBehind(
-                    LeftBehindKind.VISITOR,
-                    user.desktop_name,
-                    user.email or str(user.user_id),
-                    "the desktop made for them is gone or no longer theirs; one is made anew when they arrive",
+                    kind=LeftBehindKind.VISITOR,
+                    desktop=user.desktop_name,
+                    detail=user.email or str(user.user_id),
+                    reason="the desktop made for them is gone or no longer theirs; one is made anew when they arrive",
                 )
             )
             continue

@@ -2422,7 +2422,7 @@ def _cmd_restore_desktops(args: argparse.Namespace) -> int:
                 _checkpoint_path(args, "recreated-agents.jsonl")
             ),
         )
-        left_behind = [entry._asdict() for entry in plan.left_behind]
+        left_behind = [entry.model_dump(mode="json") for entry in plan.left_behind]
         if args.dry_run:
             print(
                 json.dumps(
