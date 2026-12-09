@@ -13,10 +13,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Final, NamedTuple
+from typing import NamedTuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from app_manifest.manifest import LocationScope
+from imbue.chat.chat_intakes import CHAT_QUERY_KEY
+from imbue.chat.primitives import CHAT_APP_NAME
 from imbue.imbue_common.model_update import to_update
 from imbue.system_interface.shell.clients import ClientStore
 from imbue.system_interface.shell.data_types import UserRecord
@@ -57,10 +59,6 @@ from workspace_layout.records import (
     StoredWindowPath,
     Window,
 )
-
-# The app whose windows name a chat by its id, which a recreated chat no longer has.
-CHAT_APP_NAME: Final[str] = "chat"
-_CHAT_QUERY_KEY: Final[str] = "chat"
 
 
 class SourceDesktopState(NamedTuple):
@@ -138,13 +136,13 @@ def remap_chat_path(
     names none, and None when the chat it names was not recreated."""
     parts = urlsplit(path)
     query = parse_qsl(parts.query, keep_blank_values=True)
-    source_ids = [value for key, value in query if key == _CHAT_QUERY_KEY]
+    source_ids = [value for key, value in query if key == CHAT_QUERY_KEY]
     if not source_ids:
         return path
     if any(source_id not in created_agent_id_by_source_id for source_id in source_ids):
         return None
     remapped = [
-        (key, created_agent_id_by_source_id[value] if key == _CHAT_QUERY_KEY else value)
+        (key, created_agent_id_by_source_id[value] if key == CHAT_QUERY_KEY else value)
         for key, value in query
     ]
     return urlunsplit(parts._replace(query=urlencode(remapped)))
@@ -163,7 +161,7 @@ def _carried_window(
             f"{window.app} {window.title or window.path}",
             f"no app named {window.app} is installed here",
         )
-    if str(window.app) != CHAT_APP_NAME:
+    if window.app != CHAT_APP_NAME:
         return window
     remapped = remap_chat_path(str(window.path), created_agent_id_by_source_id)
     if remapped is None:
@@ -270,7 +268,7 @@ def _carried_arrangement(
                 continue
             remapped = (
                 remap_chat_path(str(stored_path.path), created_agent_id_by_source_id)
-                if str(window.app) == CHAT_APP_NAME
+                if window.app == CHAT_APP_NAME
                 else str(stored_path.path)
             )
             if remapped is not None:
