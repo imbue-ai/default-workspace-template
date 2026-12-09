@@ -1,6 +1,6 @@
 The first time a new workspace's agent goes to work, the desktop puts the onboarding checklist on screen instead of starting the show-around tour, once per workspace. The tour starts by itself only when the first conversation asked to see what Studio can do; otherwise it runs from the checklist's "Take a quick tour" or the launcher's "Show me around".
 
-- A checklist the desktop opens goes at the bottom-left, 260 pixels wide, above the taskbar. One already open is raised where it is.
+- A checklist the desktop opens, or the launcher or a shortcut opens, goes at the bottom-left, 260 pixels wide, above the taskbar. One already open is raised where it is.
 
 - The tour's last card and its exit badge stand to the right of the launcher field instead of above it, so they no longer cover the checklist.
 

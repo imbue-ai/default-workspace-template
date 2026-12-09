@@ -143,6 +143,7 @@ import {
   entryLook,
   findWindow,
   initialDesktopState,
+  isAppRegisteredFor,
   isAppStoppable,
   isChatOnScreen,
   isEmbedderMessageHandled,
@@ -170,6 +171,7 @@ import {
   nextDesktopName,
   resolveLaunchRun,
 } from "../reducers/shortcuts";
+import { ONBOARDING_CHECKLIST_MESSAGE_TYPE } from "../model/tourCards";
 import type { ThemeMetrics, RenderModes } from "../theme/metrics";
 import { ReconnectBackoff } from "@imbue/workspace-ui/src/models/backoff";
 import type {
@@ -179,6 +181,7 @@ import type {
   LayoutOpEvent,
   PlacementsUpdatedEvent,
 } from "./socket";
+import { onboardingChecklistFrame } from "./tourActions";
 
 // A gesture's save lands shortly after it ends; the shell edits the saved layout for agent ops, and
 // an op that follows a gesture has to see the gesture in the file.
@@ -210,10 +213,11 @@ export const LAUNCHER_SEND_BUDGET_MS = 60_000;
 const LAUNCHER_SEND_FIRST_WAIT_MS = 1_000;
 const LAUNCHER_SEND_LONGEST_WAIT_MS = 5_000;
 
-/** What one ask of the shell's launch route came to: a window showing the page, a failure of the ask, or a launch
- *  that stood down before the shell was asked (the user already told why, when there is a why). */
+/** What one ask of the shell's launch route came to: a window showing the page (``isNew`` when the shell opened it
+ *  for the page), a failure of the ask, or a launch that stood down before the shell was asked (the user already
+ *  told why, when there is a why). */
 type LaunchAttempt =
-  | { readonly kind: "launched"; readonly windowId: string }
+  | { readonly kind: "launched"; readonly windowId: string; readonly isNew: boolean }
   | { readonly kind: "stood-down" }
   | { readonly kind: "failed"; readonly error: Error };
 
@@ -2140,10 +2144,10 @@ export class DesktopStore {
     }
   }
 
-  /** Put a window the shell just showed this client at ``frame``. The show wrote the window's placement, so the
-   *  shell's desktops and layout are taken first: a frame set over the layout from before the show would be
-   *  refused as stale when saved, and thrown away by the read the show's broadcast starts. A window the show found
-   *  on another desktop is left as it is placed there. */
+  /** Put a window the shell just showed or launched for this client at ``frame``. The shell wrote the window's
+   *  placement, so its desktops and layout are taken first: a frame set over the layout from before would be
+   *  refused as stale when saved, and thrown away by the read the shell's broadcast starts. A window the shell
+   *  found on another desktop is left as it is placed there. */
   private async placeShownWindow(windowId: string, frame: Frame): Promise<void> {
     if (findWindow(this.state, windowId) === null) await this.refreshInventory();
     if (!(await this.readLayoutUntilHeld())) return;
@@ -2795,7 +2799,7 @@ export class DesktopStore {
       case "open":
         // A focus shortcut whose window this client has never placed still has one on the desktop when another
         // client opened it: the shell finds it at the launch path and raises it here rather than opening a second.
-        await this.launchAt(run.app, run.launch, {}, { kind: mode === "focus" ? "focus" : "new" });
+        await this.launchByHand(run.app, run.launch, { kind: mode === "focus" ? "focus" : "new" });
         return;
       case "connecting":
         this.toast(STILL_CONNECTING_NOTICE);
@@ -2837,7 +2841,20 @@ export class DesktopStore {
         return;
       }
     }
-    await this.launchAt(found.app.name, found.launchPath.id, {}, { kind: kind === "one" ? "focus" : "new" });
+    await this.launchByHand(found.app.name, found.launchPath.id, { kind: kind === "one" ? "focus" : "new" });
+  }
+
+  /** Run a launch path with no params for a launcher row or a shortcut. A window it opens of the app registered for
+   *  the onboarding checklist's message goes where the desktop puts a checklist it opens itself
+   *  (``onboardingChecklistFrame``), not at the cascade frame, in the desktop layout; a window the launch found
+   *  stays where it is. */
+  private async launchByHand(appName: string, launchId: string, target: LaunchTarget): Promise<void> {
+    const attempt = await this.attemptLaunch(appName, launchId, {}, target);
+    this.settleLaunch(appName, attempt);
+    if (attempt.kind !== "launched" || !attempt.isNew || this.isPhoneLayout()) return;
+    const app = appByName(this.state, appName);
+    if (app === undefined || !isAppRegisteredFor(app, ONBOARDING_CHECKLIST_MESSAGE_TYPE)) return;
+    await this.placeShownWindow(attempt.windowId, onboardingChecklistFrame(this.backdrop));
   }
 
   /** Run a free-text row with ``text`` (launcher plan section 3.2, post-launch-paths plan section 4.1),
@@ -3040,14 +3057,14 @@ export class DesktopStore {
     }
     if (target.kind === "window") {
       if (named !== null) this.applyOwnNavigation(named, outcome.window);
-      return { kind: "launched", windowId: outcome.window.id };
+      return { kind: "launched", windowId: outcome.window.id, isNew: outcome.isNew };
     }
     if (target.kind === "show") {
       const shown = findWindow(this.state, outcome.window.id);
       if (shown !== null && shown.window.path !== outcome.window.path) this.applyOwnNavigation(shown, outcome.window);
     }
     this.takeOpened(desktopId, outcome.window, outcome.isNew, isMinimized);
-    return { kind: "launched", windowId: outcome.window.id };
+    return { kind: "launched", windowId: outcome.window.id, isNew: outcome.isNew };
   }
 
   /** ``shell:open {path, ifPresent}`` from a page: a window of the posting window's own app, on its desktop. */

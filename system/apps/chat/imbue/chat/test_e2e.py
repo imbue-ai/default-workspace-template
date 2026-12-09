@@ -4397,6 +4397,27 @@ def test_the_onboarding_checklist_lists_the_five_items_and_checks_and_crosses_of
 
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
+def test_the_launcher_opens_the_onboarding_checklist_at_the_bottom_left(tmp_path: Path, page: Page) -> None:
+    """The checklist's launcher row opens its window where the desktop opens one by itself: at the desktop's
+    bottom-left, 260 pixels wide just above the taskbar, fitted to its list and in front, rather than at the cascade
+    frame, with nothing said about it in a notice."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        _land_on_the_desktop(page, server)
+        page.locator("[data-launcher-field] textarea").click()
+        page.locator(f'[data-launcher-overlay] [data-launch="{_CHECKLIST_APP_NAME}:open"]').click()
+
+        checklist_id = _checklist_window_id(server)
+        checklist = _page_of_window(page, checklist_id)
+        expect(checklist.locator("[data-checklist-item]")).to_have_text(_CHECKLIST_LABELS, timeout=15000)
+        _wait_for_checklist_fitted_to_its_list(page, checklist_id)
+        _wait_for_window_at_the_bottom_left(page, checklist_id)
+        _wait_for_window_in_front(page, checklist_id)
+        expect(page.locator("[data-toast]")).to_have_count(0)
+        page.screenshot(path=str(tmp_path / "checklist-from-the-launcher.png"))
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is_done(
     tmp_path: Path, page: Page
 ) -> None:

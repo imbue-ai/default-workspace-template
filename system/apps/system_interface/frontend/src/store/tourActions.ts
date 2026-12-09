@@ -20,7 +20,8 @@ const ONBOARDING_CHECKLIST_INSET_PX = 16;
 const ONBOARDING_CHECKLIST_HEIGHT_PX = 220;
 
 /** Where a checklist window the shell opens is put, in fractions of ``backdrop``: a small panel at the desktop's
- *  bottom-left, just above the taskbar, in front of the other windows, none of which is moved for it. */
+ *  bottom-left, just above the taskbar, in front of the other windows, none of which is moved for it. A launcher
+ *  row or a shortcut that opens one puts it here too (the store's ``launchByHand``). */
 export function onboardingChecklistFrame(backdrop: PixelSize): Frame {
   const height = Math.min(ONBOARDING_CHECKLIST_HEIGHT_PX, backdrop.height);
   return frameFromPixels(
