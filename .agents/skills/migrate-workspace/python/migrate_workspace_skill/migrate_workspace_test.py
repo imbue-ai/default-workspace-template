@@ -455,14 +455,14 @@ def _run_recreate_agents(
     tmp_path: Path,
     checkout: Path,
     agents: list[dict[str, object]],
+    staged_session_names: tuple[str, ...],
     existing_names: tuple[str, ...] = (),
 ) -> tuple[int, list[list[str]]]:
     """Run ``recreate-agents`` against a fake ``mngr`` that records each call and answers ``ls`` and ``create``."""
     sessions = tmp_path / "sessions"
     sessions.mkdir(exist_ok=True)
-    for agent in agents:
-        for remote in agent["session_files"]:
-            (sessions / Path(str(remote)).name).write_text("{}\n")
+    for name in staged_session_names:
+        (sessions / name).write_text("{}\n")
     calls = tmp_path / "mngr-calls.jsonl"
     fake_mngr = tmp_path / "mngr"
     fake_mngr.write_text(
@@ -529,6 +529,7 @@ def test_recreate_agents_puts_a_checkout_chat_in_this_checkout_when_run_from_a_w
         tmp_path,
         checkout,
         [_checkout_chat("agent-297279d0", "Action-item-cards", {"user_created": "true"})],
+        ("agent-297279d0.jsonl",),
     )
 
     assert code == 0, capfd.readouterr().out
@@ -554,6 +555,7 @@ def test_recreate_agents_keeps_a_chats_title_and_records_under_its_new_id(
                 "agent-d10a7b7a", "Main", {"user_created": "true", "display_name": "Main"}
             )
         ],
+        ("agent-d10a7b7a.jsonl",),
         existing_names=("Main",),
     )
 
