@@ -4301,8 +4301,9 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_w
     """Next on the tour's last-but-one card shows the card that says to click the checklist's entries, and the
     checklist's window opens with it: at the desktop's bottom-left, fitted to its list, in front, clear of the card,
     its tour item checked and crossed off, with every other window where and as large as it was, and nothing said
-    about it in a notice. No card of the tour moved the chat's window."""
-    with _running_onboarding_workspace(tmp_path) as server:
+    about it in a notice. No card of the tour moved the chat's window. The workspace is a new one, where the tour
+    reads finished only once its last card shows."""
+    with _new_onboarding_workspace(tmp_path) as server:
         _size_the_page_for_the_tour(page)
         # A chat window of the user's own, so a window stands on the desktop as the checklist opens.
         _open_fixture_chat(page, server)
@@ -4310,8 +4311,10 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_w
         boxes_at_the_start = page.evaluate(_WINDOW_BOXES_JS)
         _press_next_through_the_tour(page, card, "durable")
         boxes_before = page.evaluate(_WINDOW_BOXES_JS)
+        assert len(boxes_before) == 1
         assert boxes_before == boxes_at_the_start
         assert _app_windows(server, _CHECKLIST_APP_NAME) == []
+        assert get_json(f"{server.shell_url}/api/tour")["is_finished"] is False
         page.screenshot(path=str(tmp_path / "tour-last-but-one-card.png"))
 
         card.locator("[data-tour-next]").click()
@@ -4583,8 +4586,8 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
     tmp_path: Path, page: Page
 ) -> None:
     """In a new workspace, the first time an agent goes to work the checklist's window opens at the desktop's
-    bottom-left, fitted to its list and in front, and no tour card shows. The workspace records that it opened, so a
-    later visit's agent work opens nothing."""
+    bottom-left, fitted to its list and in front, and no tour card shows. The workspace's record says the checklist
+    was offered and no tour seen."""
     with _new_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
         avatar = page.locator('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]')
@@ -4651,8 +4654,20 @@ def test_the_checklists_tour_item_starts_the_tour_and_pops_its_check_as_the_tour
         expect(card).to_have_attribute("data-tour-card", "intro", timeout=10000)
 
 
-# Flaky: in CI what the shell brings up as the first-run tree ends once never appeared within 10 s, with the cause not
-# yet found (MIND-835); the same code passed every local run.
+# How long the shell is watched to bring nothing up by itself: what it held back would be on the workspace's record
+# one request after the agent went to work, and on screen a second request later.
+_HOLD_WATCH_MS = 1500
+
+_NEW_WORKSPACE_TOUR_RECORD = {
+    "is_seen": False,
+    "resume_index": None,
+    "is_finished": False,
+    "is_checklist_offered": False,
+}
+
+
+# Flaky: in CI the shell once brought nothing up by itself as the first-run tree ended, with the cause not yet found
+# (MIND-835); the same code passed every local run.
 @pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
@@ -4680,10 +4695,10 @@ def test_the_checklist_waits_for_the_first_conversation_to_leave_its_tree_and_op
         _put_an_agent_to_work(server)
 
         expect(avatar).to_have_attribute("data-mood", "working", timeout=15000)
-        # What the shell scheduled as the agent went to work has run by the time a later timer of the page has.
-        page.evaluate("() => new Promise((resolve) => setTimeout(resolve, 0))")
+        page.wait_for_timeout(_HOLD_WATCH_MS)
         assert _app_windows(server, _CHECKLIST_APP_NAME) == []
-        assert get_json(f"{server.shell_url}/api/tour")["is_checklist_offered"] is False
+        expect(page.locator("[data-tour-card]")).to_have_count(0)
+        assert get_json(f"{server.shell_url}/api/tour") == _NEW_WORKSPACE_TOUR_RECORD
         page.screenshot(path=str(tmp_path / "checklist-held-by-the-first-conversation.png"))
 
         for message in ("Sales", "Slack", SOMETHING_ELSE_LABEL):
@@ -4718,6 +4733,13 @@ def test_a_first_conversation_that_asks_to_see_what_studio_can_do_starts_the_tou
 
         card = page.locator("[data-tour-card]")
         expect(card).to_have_attribute("data-tour-card", "intro", timeout=15000)
+        wait_until_true(
+            lambda: get_json(f"{server.shell_url}/api/tour")["is_seen"] is True,
+            10.0,
+            "the tour being recorded as seen",
+        )
+        page.wait_for_timeout(_HOLD_WATCH_MS)
+        assert get_json(f"{server.shell_url}/api/tour") == {**_NEW_WORKSPACE_TOUR_RECORD, "is_seen": True}
         assert _app_windows(server, _CHECKLIST_APP_NAME) == []
         page.screenshot(path=str(tmp_path / "tour-started-by-the-first-conversation.png"))
 
