@@ -1493,8 +1493,8 @@ class FrameRecord(NamedTuple):
     title: str
     kind: FrameKind
     inner_path: str
-    # The chat the frame's answer buttons act on; None for a frame booted without one
-    # (and every frame recorded before frames had one).
+    # The chat the frame's answer buttons act on; None for a frame booted without one.
+    # Its default reads a record that has none (``read_frame``'s CLEANUP).
     chat_id: str | None = None
 
 
@@ -1509,7 +1509,10 @@ def read_frame(name: str, repo_root: Path) -> FrameRecord | None:
         return None
     try:
         recorded = json.loads(state_path.read_text())[FRAME_STATE_KEY]
-        # A record keeps what a frame no longer takes (an older frame's note and display name).
+        # CLEANUP: read the record whole, and drop ``chat_id``'s default, once update-self's
+        # floor (the oldest release the app updates from) records every frame's ``chat_id``
+        # and no ``note`` or ``display_name``: a frame left up across an update from an older
+        # release holds those two keys and lacks ``chat_id``.
         fields = {key: recorded[key] for key in FrameRecord._fields if key in recorded}
         return FrameRecord(**{**fields, "kind": FrameKind(recorded["kind"])})
     except (json.JSONDecodeError, OSError, KeyError, TypeError, ValueError) as exc:
