@@ -11,15 +11,16 @@ import m from "mithril";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ChecklistItem } from "../models/ChecklistItems";
 import { isPointerAvailable } from "../models/pointers";
+import { LIST_ROW_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 /** What the page reports to the shell as its window's title. */
 export const PAGE_TITLE = "Onboarding checklist";
 /** The heading over the items, which says what a row does. */
 const PAGE_HEADING = "Click to learn more";
 
-const CHECK_GLYPH_SIZE = 14;
+const CHECK_GLYPH_SIZE = 16;
 const ARROW_GLYPH_SIZE = 16;
-const ROW_CLASS = "flex w-full items-center gap-3 rounded-md px-2 py-2 text-left type-body text-primary";
+const ROW_CLASS = "flex w-full items-center gap-3 rounded-md px-2 py-2 text-left type-body text-content";
 
 export interface ChecklistPageAttrs {
   /** The items in order; null until they have been read. */
@@ -38,8 +39,8 @@ function checkMark(isDone: boolean): m.Vnode {
       "aria-hidden": "true",
       "data-checklist-check": "",
       class:
-        "flex size-5 shrink-0 items-center justify-center rounded-full border " +
-        (isDone ? "border-accent bg-accent text-on-accent" : "border-strong"),
+        "flex size-5 shrink-0 items-center justify-center rounded-full " +
+        (isDone ? "bg-surface-primary-bold text-content-on-primary" : "border border-border-strong"),
     },
     isDone ? m.trust(icon("check", { size: CHECK_GLYPH_SIZE })) : null,
   );
@@ -49,7 +50,7 @@ function checkMark(isDone: boolean): m.Vnode {
 function leadsOutArrow(): m.Vnode {
   return m(
     "span",
-    { "aria-hidden": "true", "data-checklist-arrow": "", class: "flex shrink-0 items-center text-secondary" },
+    { "aria-hidden": "true", "data-checklist-arrow": "", class: "flex shrink-0 items-center text-content-subtle" },
     m.trust(icon("arrow-up-right", { size: ARROW_GLYPH_SIZE })),
   );
 }
@@ -68,7 +69,7 @@ function itemRow(item: ChecklistItem, attrs: ChecklistPageAttrs): m.Vnode {
       {
         ...marks,
         type: "button",
-        class: `${ROW_CLASS} cursor-pointer hover:bg-fill-hover`,
+        class: `${ROW_CLASS} ${LIST_ROW_CLASS}`,
         onclick: () => attrs.onPick(item.id),
       },
       [...content, leadsOutArrow()],
@@ -79,8 +80,8 @@ function itemRow(item: ChecklistItem, attrs: ChecklistPageAttrs): m.Vnode {
 export const ChecklistPage: m.Component<ChecklistPageAttrs> = {
   view(vnode) {
     const { items } = vnode.attrs;
-    return m("div", { class: "onboarding-checklist-page h-svh w-full overflow-y-auto bg-page px-4 py-5" }, [
-      m("h1", { "data-checklist-title": "", class: "m-0 px-2 type-heading text-primary" }, PAGE_HEADING),
+    return m("div", { class: "onboarding-checklist-page h-svh w-full overflow-y-auto bg-surface px-4 py-5" }, [
+      m("h1", { "data-checklist-title": "", class: "m-0 px-2 type-heading text-content" }, PAGE_HEADING),
       items === null
         ? null
         : m(

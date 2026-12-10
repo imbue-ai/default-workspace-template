@@ -81,6 +81,15 @@ def test_the_page_kit_sample_is_a_plain_page_loading_the_kit(client: FlaskClient
     assert "Content-Security-Policy" in response.headers
 
 
+def test_the_page_kit_sample_shows_the_kits_contract_2_pieces(client: FlaskClient) -> None:
+    page = client.get("/page-kit-sample").get_data(as_text=True)
+    assert 'data-variant="ghost-inverse"' in page
+    for tone in ("success", "warning", "danger"):
+        assert f'data-part="badge" data-tone="{tone}"' in page
+    assert 'class="banner" data-tone="warning"' in page
+    assert 'class="toast"' in page
+
+
 def test_the_page_kit_files_are_served_from_the_shells_build_and_nothing_else_is(
     static_directory: Path, tmp_path: Path
 ) -> None:
