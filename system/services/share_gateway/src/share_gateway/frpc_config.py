@@ -10,7 +10,8 @@ scanner that learns the bare domain from Certificate Transparency reaches
 nothing. The relay only ever sees ciphertext; the per-share relay token rides
 in the client metadata map, and the connector's frps plugin validates it on
 Login and checks that every claimed domain is a single label under this
-share's domain on NewProxy.
+share's domain on NewProxy. frpc trusts only the relay's own certificate (from
+the assignment).
 
 A second proxy, ``screen-media`` of type ``tcp``, carries the Screen's WebRTC stream to
 visitors the published port cannot reach (the Screen spec, section 15): the relay binds the
@@ -19,6 +20,8 @@ own interface address (``local_address.py`` says why loopback would not do) on t
 below. It is rendered only when the assignment carries a ``media_port`` and the workspace
 has an address; the connector accepts exactly that one tcp claim at exactly that port.
 """
+
+from pathlib import Path
 
 # neko's TCP ICE mux inside the workspace (the Screen spec, section 5.1).
 SCREEN_MEDIA_LOCAL_PORT = 59000
@@ -47,6 +50,8 @@ def render_frpc_toml(
     auth_label: str,
     local_https_port: int,
     admin_port: int,
+    # The relay's certificate, the only one this frpc accepts from it.
+    trusted_cert_path: Path,
     media_port: int | None,
     local_media_address: str | None,
     local_media_port: int,
@@ -72,8 +77,11 @@ loginFailExit = false
 transport.heartbeatInterval = 10
 transport.heartbeatTimeout = 30
 
-# Encrypt the frpc<->frps control channel (the relay token travels over it).
+# Encrypt the frpc<->frps control channel (the relay token travels over it),
+# and accept only this relay's certificate: without a trusted file frpc skips
+# verification.
 transport.tls.enable = true
+transport.tls.trustedCaFile = "{trusted_cert_path}"
 
 # Loopback admin server so `frpc reload` can hot-add a service claimed while
 # shared without dropping the control connection (live viewers stay connected).
@@ -84,6 +92,9 @@ user = "{workspace_domain.split(".", 1)[0]}"
 
 [metadatas]
 relay_token = "{relay_token}"
+# Tells the connector this frpc pins its relay, so it can later refuse
+# gateways that do not.
+relay_tls_pinned = "true"
 
 [[proxies]]
 name = "share"

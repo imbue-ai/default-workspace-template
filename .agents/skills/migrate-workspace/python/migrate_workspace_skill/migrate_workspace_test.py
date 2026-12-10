@@ -1,10 +1,8 @@
 """Unit tests for the deterministic migrate-workspace helpers.
 
 Covers the pieces the flow rests on being exactly right: source-layout
-detection, the legacy path map (including the prefixes that are genuinely
-ambiguous and must NOT be silently resolved), reference rewriting, branch
-merged/unmerged classification, agent-to-session resolution, the recreate argv
-and its labels, port reconciliation, and the audit patterns.
+detection, branch merged/unmerged classification, agent-to-session resolution,
+the recreate argv and its labels, port reconciliation, and the audit patterns.
 """
 
 from __future__ import annotations
@@ -30,231 +28,30 @@ def test_detect_layout_recognizes_the_current_layout() -> None:
     assert roots.reason
 
 
-def test_detect_layout_recognizes_a_pre_declutter_source() -> None:
-    roots = migrate_workspace.detect_layout(
-        ["/mngr/code/runtime", "/mngr/code/supervisord.conf"]
-    )
-    assert roots.layout == migrate_workspace.LAYOUT_PRE_DECLUTTER
-    assert roots.repo_root == "/mngr/code"
-    assert roots.host_dir == "/mngr"
-    assert roots.worktrees_dir == "/mngr/worktree"
-
-
-def test_detect_layout_needs_only_one_pre_declutter_marker() -> None:
-    # A workspace whose runtime/ was never written still has the root
-    # supervisord.conf, and vice versa; either alone identifies the layout.
-    assert (
-        migrate_workspace.detect_layout(["/mngr/code/runtime"]).layout
-        == migrate_workspace.LAYOUT_PRE_DECLUTTER
-    )
-    assert (
-        migrate_workspace.detect_layout(["/mngr/code/supervisord.conf"]).layout
-        == migrate_workspace.LAYOUT_PRE_DECLUTTER
-    )
-
-
-def test_detect_layout_refuses_to_guess_on_mixed_or_absent_evidence() -> None:
-    mixed = migrate_workspace.detect_layout(
-        ["/home/user/workspace/system", "/mngr/code/runtime"]
-    )
-    assert mixed.layout == migrate_workspace.LAYOUT_UNKNOWN
-    assert "both layouts" in mixed.reason
-
-    absent = migrate_workspace.detect_layout([])
-    assert absent.layout == migrate_workspace.LAYOUT_UNKNOWN
-    assert absent.reason
-
-
-# map_legacy_path
-
-
-def test_map_legacy_path_maps_the_state_tree_and_moved_root_files() -> None:
-    cases = {
-        "runtime/memory/note.md": "data/memories/note.md",
-        "runtime/tickets/abc.json": "data/.tickets/abc.json",
-        "runtime/oom_priority/events/shed.jsonl": "data/.state/oom_priority/events/shed.jsonl",
-        "runtime/applications.toml": "data/.state/apps.toml",
-        "runtime/backup.toml": "data/system/backup.toml",
-        "runtime/secrets/restic.env": "data/.secrets/restic.env",
-        "uploads/photo.png": "data/uploads/photo.png",
-        "github_sync.toml": "data/system/github_sync.toml",
-        "parent.toml": "system/config/parent.toml",
-        "skills-lock.json": ".agents/skills-lock.json",
-        "VERSION_HISTORY.md": "docs/VERSION_HISTORY.md",
-        "supervisord.conf": "system/supervisord.conf",
-        "scripts/forward_port.py": "system/scripts/forward_port.py",
-        "vendor/mngr/pyproject.toml": "system/vendor/mngr/pyproject.toml",
-        "apps/system_interface/pyproject.toml": "system/apps/system_interface/pyproject.toml",
-    }
-    for old, expected in cases.items():
-        mapping = migrate_workspace.map_legacy_path(old)
-        assert mapping.new_path == expected, old
-        assert not mapping.is_ambiguous, old
-
-
-def test_map_legacy_path_splits_the_builtin_packages_three_ways() -> None:
-    assert migrate_workspace.map_legacy_path("libs/host_backup/README.md").new_path == (
-        "system/services/host_backup/README.md"
-    )
-    assert migrate_workspace.map_legacy_path("libs/bootstrap/README.md").new_path == (
-        "system/libs/bootstrap/README.md"
-    )
-    assert migrate_workspace.map_legacy_path("libs/browser/README.md").new_path == (
-        "system/apps/screen/README.md"
-    )
-
-
-def test_map_legacy_path_prefers_the_longest_prefix() -> None:
-    # `runtime/memory/` must beat the bare `runtime/` fallback, and
-    # `libs/bootstrap/` must beat the bare `libs/` one -- otherwise both would
-    # come back ambiguous.
-    assert not migrate_workspace.map_legacy_path("runtime/memory/a.md").is_ambiguous
-    assert not migrate_workspace.map_legacy_path("libs/bootstrap/a.py").is_ambiguous
-    assert migrate_workspace.map_legacy_path("dev/changelog/x.md").new_path == (
-        "system/changelog/x.md"
-    )
-
-
-def test_map_legacy_path_flags_the_overloaded_prefixes_as_ambiguous() -> None:
-    user_app = migrate_workspace.map_legacy_path("libs/email_triage/runner.py")
-    assert user_app.is_ambiguous
-    assert user_app.new_path == "system/apps/email_triage/runner.py"
-    assert user_app.alternatives == (
-        "system/apps/email_triage/runner.py",
-        "system/services/email_triage/runner.py",
-        "system/libs/email_triage/runner.py",
-    )
-
-    app_data = migrate_workspace.map_legacy_path("runtime/email_triage/latest.json")
-    assert app_data.is_ambiguous
-    assert app_data.alternatives == (
-        "data/.apps/email_triage/latest.json",
-        "data/.skills/email_triage/latest.json",
-        "data/.state/email_triage/latest.json",
-    )
-
-
-def test_map_legacy_path_leaves_current_layout_paths_alone() -> None:
-    for path in (
-        ".agents/skills/caretaker/SKILL.md",
-        "system/apps/screen/README.md",
-        "data/memories/note.md",
-    ):
-        mapping = migrate_workspace.map_legacy_path(path)
-        assert mapping.new_path == path
-        assert mapping.rule == ""
-        assert not mapping.is_ambiguous
-
-
-def test_map_legacy_path_normalizes_without_eating_a_leading_dot() -> None:
-    # A character-wise lstrip("./") would turn .agents/... into agents/...
-    assert migrate_workspace.map_legacy_path("./runtime/memory/a.md").new_path == (
-        "data/memories/a.md"
-    )
-    assert migrate_workspace.map_legacy_path("./.agents/skills-lock.json").new_path == (
-        ".agents/skills-lock.json"
-    )
-
-
-# rewrite_legacy_references
-
-
-def test_rewrite_legacy_references_rewrites_absolute_roots_longest_first() -> None:
-    text = "cat /mngr/code/runtime/oom_priority/events/shed.jsonl\nls /mngr/agents\n"
-    rewritten, substitutions = migrate_workspace.rewrite_legacy_references(text)
-    assert (
-        "/home/user/workspace/data/.state/oom_priority/events/shed.jsonl" in rewritten
-    )
-    assert "/home/user/.mngr/agents" in rewritten
-    assert "/mngr" not in rewritten
-    assert substitutions
-
-
-def test_rewrite_legacy_references_rewrites_the_old_safety_net_symlinks() -> None:
-    rewritten, _ = migrate_workspace.rewrite_legacy_references(
-        "cd /code && ls /worktree/x\n"
-    )
-    assert rewritten == "cd /home/user/workspace && ls /home/user/worktrees/x\n"
-
-
-def test_rewrite_legacy_references_keeps_directory_prefixes_intact() -> None:
-    rewritten, _ = migrate_workspace.rewrite_legacy_references(
-        "python3 scripts/forward_port.py --list\nDATA_DIR = Path('runtime/memory')\n"
-    )
-    assert "python3 system/scripts/forward_port.py --list" in rewritten
-    # A multi-segment legacy dir is rewritten with or without a trailing slash,
-    # since code most often names it without one.
-    assert "Path('data/memories')" in rewritten
-
-
-def test_rewrite_legacy_references_rewrites_root_qualified_relative_moves() -> None:
-    # The boundary rule that stops `runtime/` matching inside `data/runtime/`
-    # also stops it matching right after a repo root, so the root-qualified form
-    # needs its own rule -- without it this would stop at
-    # /home/user/workspace/runtime/tickets.
-    rewritten, _ = migrate_workspace.rewrite_legacy_references(
-        "TICKETS_DIR=/mngr/code/runtime/tickets\n"
-    )
-    assert rewritten == "TICKETS_DIR=/home/user/workspace/data/.tickets\n"
-
-
-def test_rewrite_legacy_references_leaves_single_segment_words_in_prose_alone() -> None:
-    # A bare-word rule from `changelog/` or `scripts/` would fire on ordinary
-    # English; only the slash-terminated form may.
-    rewritten, substitutions = migrate_workspace.rewrite_legacy_references(
-        "Add a changelog entry, then run the scripts and check the uploads.\n"
-    )
-    assert substitutions == []
-    assert rewritten.startswith("Add a changelog entry")
-
-
-def test_rewrite_legacy_references_does_not_match_mid_token_or_already_current_paths() -> (
-    None
-):
-    text = "myruntime/x\n/coder/bin\ndata/runtime/x\n/home/user/workspace/system/scripts/a.py\n"
-    rewritten, substitutions = migrate_workspace.rewrite_legacy_references(text)
-    assert rewritten == text
-    assert substitutions == []
-
-
-def test_rewrite_legacy_references_reports_every_substitution_with_its_line() -> None:
-    _, substitutions = migrate_workspace.rewrite_legacy_references(
-        "line one is clean\nls /mngr/code\n"
-    )
-    assert [(sub.line_number, sub.old_text, sub.new_text) for sub in substitutions] == [
-        (2, "/mngr/code", "/home/user/workspace")
-    ]
-
-
-def test_rewrite_legacy_references_leaves_ambiguous_prefixes_for_the_agent() -> None:
-    text = "from libs.email_triage import run\nopen('runtime/email_triage/x.json')\n"
-    rewritten, _ = migrate_workspace.rewrite_legacy_references(text)
-    assert "runtime/email_triage" in rewritten
+def test_detect_layout_refuses_a_tree_without_the_layouts_marker() -> None:
+    # A data/ directory alone is not enough: the checkout's system/ tree is the marker.
+    for present in ([], ["/home/user/workspace/data"]):
+        roots = migrate_workspace.detect_layout(present)
+        assert roots.layout == migrate_workspace.LAYOUT_UNKNOWN
+        assert roots.reason
 
 
 # parse_baseline_diff
 
 
-def test_parse_baseline_diff_maps_paths_only_for_a_pre_declutter_source() -> None:
-    lines = ["A\truntime/memory/a.md", "M\tCLAUDE.md", "R100\told.py\tlibs/dash/new.py"]
-    pre = migrate_workspace.parse_baseline_diff(
-        lines, migrate_workspace.LAYOUT_PRE_DECLUTTER
-    )
-    assert [(entry.status, entry.path, entry.mapped_path) for entry in pre] == [
-        ("A", "runtime/memory/a.md", "data/memories/a.md"),
-        ("M", "CLAUDE.md", "CLAUDE.md"),
-        # A rename is reported at its new path -- that is where the content is.
-        ("R100", "libs/dash/new.py", "system/apps/dash/new.py"),
+def test_parse_baseline_diff_reports_a_rename_at_its_new_path() -> None:
+    lines = [
+        "A\tdata/memories/a.md",
+        "M\tCLAUDE.md",
+        "",
+        "R100\told.py\tsystem/apps/dash/new.py",
     ]
-    assert pre[2].is_ambiguous
-
-    current = migrate_workspace.parse_baseline_diff(
-        lines, migrate_workspace.LAYOUT_CURRENT
-    )
-    assert [entry.mapped_path for entry in current] == [
-        "runtime/memory/a.md",
-        "CLAUDE.md",
-        "libs/dash/new.py",
+    entries = migrate_workspace.parse_baseline_diff(lines)
+    assert [(entry.status, entry.path) for entry in entries] == [
+        ("A", "data/memories/a.md"),
+        ("M", "CLAUDE.md"),
+        # That is where the content is.
+        ("R100", "system/apps/dash/new.py"),
     ]
 
 
@@ -310,15 +107,15 @@ def test_is_excluded_agent_excludes_the_source_primary_by_label_or_name() -> Non
 def test_resolve_agent_sessions_maps_history_ids_to_files_in_order() -> None:
     history = "sess-a startup\nsess-b clear\nsess-c compact\n"
     paths = [
-        "/mngr/agents/x/plugin/claude/anthropic/projects/-mngr-code/sess-c.jsonl",
-        "/mngr/agents/x/plugin/claude/anthropic/projects/-mngr-code/sess-a.jsonl",
+        "/home/user/.minds/accounts/a/projects/-home-user-workspace/sess-c.jsonl",
+        "/home/user/.minds/accounts/a/projects/-home-user-workspace/sess-a.jsonl",
     ]
     files, unresolved = migrate_workspace.resolve_agent_sessions(history, paths)
     # History order is preserved so the LAST --adopt is the most recent session,
     # which is the one mngr resumes on startup.
     assert files == (
-        "/mngr/agents/x/plugin/claude/anthropic/projects/-mngr-code/sess-a.jsonl",
-        "/mngr/agents/x/plugin/claude/anthropic/projects/-mngr-code/sess-c.jsonl",
+        "/home/user/.minds/accounts/a/projects/-home-user-workspace/sess-a.jsonl",
+        "/home/user/.minds/accounts/a/projects/-home-user-workspace/sess-c.jsonl",
     )
     assert unresolved == ("sess-b",)
 
@@ -500,7 +297,7 @@ def test_resolve_codex_session_adopts_the_recorded_root_rollout() -> None:
 def test_data_rsync_exclude_args_anchor_every_per_workspace_secret_at_the_data_root() -> (
     None
 ):
-    current = migrate_workspace.data_rsync_exclude_args("current")
+    current = migrate_workspace.data_rsync_exclude_args()
     assert "--exclude=/.secrets/restic.env" in current
     # The credentials of a setup the source had not finished, and every copy it kept aside.
     assert "--exclude=/.secrets/restic.env.*" in current
@@ -537,11 +334,6 @@ def test_data_rsync_exclude_args_anchor_every_per_workspace_secret_at_the_data_r
     assert not any("skipped-target.json" in flag for flag in current)
     # The sign-in file the migration is supposed to carry is not excluded.
     assert not any("anthropic.env" in flag for flag in current)
-    # A pre-declutter source keeps its secrets under runtime/secrets/.
-    assert (
-        "--exclude=/secrets/share_grants.toml"
-        in migrate_workspace.data_rsync_exclude_args("pre-declutter")
-    )
 
 
 def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlog(
@@ -574,7 +366,7 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         [
             "rsync",
             "-a",
-            *migrate_workspace.data_rsync_exclude_args("current"),
+            *migrate_workspace.data_rsync_exclude_args(),
             f"{source}/",
             f"{destination}/",
         ],
@@ -645,8 +437,6 @@ def test_data_excludes_subcommand_prints_the_flags_for_a_shell_expansion(
             "python3",
             str(Path(migrate_workspace.__file__)),
             "data-excludes",
-            "--layout",
-            "current",
             "--checkpoint-dir",
             str(tmp_path),
         ],
@@ -655,7 +445,7 @@ def test_data_excludes_subcommand_prints_the_flags_for_a_shell_expansion(
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == migrate_workspace.data_rsync_exclude_args("current")
+    assert result.stdout.split() == migrate_workspace.data_rsync_exclude_args()
 
 
 # ports
@@ -807,16 +597,11 @@ def test_remote_dropin_listing_is_empty_for_a_source_predating_the_split(
     assert _run_dropin_listing(conf) == []
 
 
-def test_parse_apps_registry_accepts_both_registry_vintages() -> None:
-    current = migrate_workspace.parse_apps_registry(
+def test_parse_apps_registry_reads_a_registered_apps_port() -> None:
+    ports = migrate_workspace.parse_apps_registry(
         '[[apps]]\nname = "dashboard"\nurl = "http://localhost:8091"\n'
     )
-    legacy = migrate_workspace.parse_apps_registry(
-        '[[applications]]\nname = "dashboard"\nurl = "http://localhost:8091"\n'
-    )
-    assert [(port.name, port.port) for port in current] == [("dashboard", 8091)]
-    assert [(port.name, port.port) for port in legacy] == [("dashboard", 8091)]
-    assert "applications" in legacy[0].found_in
+    assert [(port.name, port.port) for port in ports] == [("dashboard", 8091)]
 
 
 def test_parse_apps_registry_reports_a_distinct_instances_url_port_too() -> None:
@@ -875,21 +660,16 @@ def test_reconcile_ports_never_auto_resolves_a_real_wiring_collision() -> None:
 # scheduled jobs
 
 
-def test_parse_cron_entries_rewrites_paths_and_keeps_paused_lines() -> None:
-    text = (
-        "PATH=/usr/bin:/bin\n"
-        "* * * * *   root   /mngr/code/scripts/with_agent_env.sh "
-        "/mngr/code/scripts/run_job.sh news --every 1d >> /var/log/supervisor/news.log 2>&1\n"
-        "# 30 9 * * 1   root   /mngr/code/scripts/weekly.sh\n"
-        "\n"
-    )
+def test_parse_cron_entries_keeps_paused_lines_and_skips_environment_lines() -> None:
+    running = "* * * * *   root   /home/user/workspace/system/scripts/run_job.sh news --every 1d"
+    paused = "30 9 * * 1   root   /home/user/workspace/system/scripts/weekly.sh"
+    text = f"PATH=/usr/bin:/bin\n{running}\n# {paused}\n\n"
     entries = migrate_workspace.parse_cron_entries("news", text)
-    assert len(entries) == 2
-    assert "/home/user/workspace/system/scripts/run_job.sh" in entries[0].rewritten
-    assert not entries[0].is_commented
     # A commented-out line is a paused job, not an absent one.
-    assert entries[1].is_commented
-    assert "/home/user/workspace/system/scripts/weekly.sh" in entries[1].rewritten
+    assert [(entry.line, entry.is_commented) for entry in entries] == [
+        (running, False),
+        (paused, True),
+    ]
     assert all(entry.job_name == "news" for entry in entries)
 
 
@@ -899,15 +679,11 @@ def test_parse_cron_entries_rewrites_paths_and_keeps_paused_lines() -> None:
 def test_scan_audit_finds_each_kind_of_call_site() -> None:
     files = {
         "system/apps/dash/runner.py": (
-            "import litellm\n"
-            "from claude_p import claude_p_task\n"
-            "DATA = 'runtime/dash'\n"
+            "import litellm\nfrom claude_p import claude_p_task\n"
         ),
         "system/scripts/fetch.sh": (
             "latchkey curl https://slack.com/api/conversations.list\n"
-            "cat /mngr/code/uploads/x\n"
         ),
-        ".agents/skills/dash/SKILL.md": "See the build-web-service skill and heal-artifact.\n",
         ".agents/skills/arrange/SKILL.md": "python3 system/scripts/layout.py place self --zone left\n",
     }
     findings = migrate_workspace.scan_audit(files)
@@ -916,12 +692,7 @@ def test_scan_audit_finds_each_kind_of_call_site() -> None:
         by_kind.setdefault(finding.kind, set()).add(finding.path)
     assert by_kind["ai"] == {"system/apps/dash/runner.py"}
     assert by_kind["latchkey"] == {"system/scripts/fetch.sh"}
-    assert by_kind["legacy-path"] == {
-        "system/apps/dash/runner.py",
-        "system/scripts/fetch.sh",
-        ".agents/skills/arrange/SKILL.md",
-    }
-    assert by_kind["retired-skill"] == {".agents/skills/dash/SKILL.md"}
+    assert by_kind["retired-name"] == {".agents/skills/arrange/SKILL.md"}
 
 
 def test_scan_audit_reports_one_finding_per_kind_per_line() -> None:
@@ -935,19 +706,18 @@ def test_scan_audit_reports_one_finding_per_kind_per_line() -> None:
 
 
 def test_scan_audit_respects_the_kind_filter() -> None:
-    files = {"a.py": "import litellm\nDATA = 'runtime/x'\n"}
+    files = {"a.py": "import litellm\nsubprocess.run(['python3', 'layout.py'])\n"}
     assert {
         finding.kind for finding in migrate_workspace.scan_audit(files, kinds=["ai"])
     } == {"ai"}
 
 
-def test_scan_audit_legacy_path_pattern_ignores_current_layout_paths() -> None:
+def test_scan_audit_does_not_take_a_longer_file_name_for_the_removed_desktop_helper() -> (
+    None
+):
     findings = migrate_workspace.scan_audit(
-        {
-            "a.py": "P = 'data/runtime/x'\nQ = 'data/uploads/y'\nR = 'myruntime/z'\n",
-            "b.sh": "uv run pytest system/test_supervisord_layout.py\n",
-        },
-        kinds=["legacy-path"],
+        {"b.sh": "uv run pytest system/test_supervisord_layout.py\n"},
+        kinds=["retired-name"],
     )
     assert findings == []
 
@@ -962,7 +732,7 @@ def test_scan_audit_flags_a_reference_to_the_renamed_latchkey_skill() -> None:
             "SKILL.md": "See .agents/skills/latchkey/SKILL.md for the payload.\n",
             "fetch.sh": "latchkey curl https://slack.com/api/conversations.list\n",
         },
-        kinds=["retired-skill"],
+        kinds=["retired-name"],
     )
     assert {finding.path for finding in findings} == {"notes.md", "SKILL.md"}
 
@@ -982,14 +752,14 @@ def test_scan_audit_flags_an_account_scoped_latchkey_call() -> None:
 
 def test_build_ssh_argv_uses_batch_mode_and_the_brokered_key() -> None:
     argv = migrate_workspace.build_ssh_argv(
-        "127.0.0.1", "root", 2222, "/tmp/mind_key", "git -C /mngr/code status"
+        "127.0.0.1", "root", 2222, "/tmp/mind_key", "git -C /home/user/workspace status"
     )
     assert argv[0] == "ssh"
     assert argv[argv.index("-i") + 1] == "/tmp/mind_key"
     assert argv[argv.index("-p") + 1] == "2222"
     # BatchMode keeps an expired grant from hanging on a password prompt.
     assert "BatchMode=yes" in argv
-    assert argv[-3:] == ["root@127.0.0.1", "--", "git -C /mngr/code status"]
+    assert argv[-3:] == ["root@127.0.0.1", "--", "git -C /home/user/workspace status"]
 
 
 def test_split_file_stream_splits_batched_reads_and_omits_missing_files() -> None:
@@ -1068,18 +838,18 @@ def test_shared_options_survive_being_passed_before_the_subcommand() -> None:
     parser = migrate_workspace.build_parser()
 
     before = parser.parse_args(
-        ["--checkpoint-dir", "/tmp/BEFORE", "--refresh", "map-paths"]
+        ["--checkpoint-dir", "/tmp/BEFORE", "--refresh", "audit-scan"]
     )
     assert migrate_workspace._checkpoint_dir_value(before) == Path("/tmp/BEFORE")
     assert getattr(before, "refresh", False) is True
 
     after = parser.parse_args(
-        ["map-paths", "--checkpoint-dir", "/tmp/AFTER", "--refresh"]
+        ["audit-scan", "--checkpoint-dir", "/tmp/AFTER", "--refresh"]
     )
     assert migrate_workspace._checkpoint_dir_value(after) == Path("/tmp/AFTER")
     assert getattr(after, "refresh", False) is True
 
-    neither = parser.parse_args(["map-paths"])
+    neither = parser.parse_args(["audit-scan"])
     assert migrate_workspace._checkpoint_dir_value(neither) == Path(
         migrate_workspace.DEFAULT_CHECKPOINT_DIR
     )

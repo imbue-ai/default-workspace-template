@@ -163,6 +163,12 @@ client's placements only:
 | Point a window at another path under its app | `uv run --no-sync workspace-layout navigate <window> /other/path` |
 | Reload one window's page, or every page of an app | `uv run --no-sync workspace-layout refresh <window>` / `refresh --app <name>` |
 
+`maximize` and `place --state` are refused (exit code `1`, changing nothing,
+`--force` or not) for a window whose app declares `can_maximize = false` in its
+manifest's `[window]` table (a small companion panel, the onboarding checklist
+for one): such a window is never snapped, maximized, or made fullscreen. Give
+it a `--frame` instead.
+
 `navigate` sets the window's path as if its page had reported it, and the
 page follows; on a window whose `scope` is `independent` (the chat's pinned
 root window) it moves the target client's page alone. `refresh` reloads the
