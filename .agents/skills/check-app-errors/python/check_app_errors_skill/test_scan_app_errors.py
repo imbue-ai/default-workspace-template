@@ -9,24 +9,12 @@ from check_app_errors_skill.scan_app_errors import main
 from check_app_errors_skill.testing import (
     TRACEBACK_LINES,
     add_command_routine,
+    process_info,
     run_routine,
     write_log,
 )
 from routines.paths import RoutinesPaths
 from routines.service import RoutinesService
-
-
-def _running(name: str) -> dict[str, object]:
-    return {
-        "name": name,
-        "group": name,
-        "statename": "RUNNING",
-        "start": 1,
-        "stop": 0,
-        "now": 2,
-        "exitstatus": 0,
-        "spawnerr": "",
-    }
 
 
 def test_a_workspace_with_problems_in_every_part_reports_each_and_exits_1(
@@ -52,14 +40,8 @@ def test_a_workspace_with_problems_in_every_part_reports_each_and_exits_1(
     )
     run_routine(routines_service, "inbox-digest")
     programs = [
-        _running("chat"),
-        {
-            **_running("budget"),
-            "statename": "BACKOFF",
-            "start": 100,
-            "now": 160,
-            "exitstatus": 1,
-        },
+        process_info("chat", "RUNNING", start=1),
+        process_info("budget", "BACKOFF", start=100, now=160, exitstatus=1),
     ]
 
     with fake_supervisord(getAllProcessInfo=lambda: programs) as sock:
@@ -99,9 +81,9 @@ def test_a_healthy_workspace_exits_0_with_its_expected_stopped_and_exited_progra
 ) -> None:
     write_log(log_dir, "chat-stdout.log", ["ready"], age_seconds=60)
     programs = [
-        _running("chat"),
-        {**_running("env-converge"), "statename": "EXITED", "stop": 2, "exitstatus": 3},
-        {**_running("screen-xorg"), "statename": "STOPPED", "start": 0},
+        process_info("chat", "RUNNING", start=1),
+        process_info("env-converge", "EXITED", start=1, stop=2, exitstatus=3),
+        process_info("screen-xorg", "STOPPED"),
     ]
 
     with fake_supervisord(getAllProcessInfo=lambda: programs) as sock:

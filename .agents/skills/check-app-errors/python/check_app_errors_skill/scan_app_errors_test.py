@@ -16,47 +16,55 @@ from check_app_errors_skill.scan_app_errors import (
     run_survey,
     survey_programs,
 )
-from check_app_errors_skill.testing import TRACEBACK_LINES, write_log
-
-_NOW = 1_800_000_000
-
-
-def _program(name: str, statename: str, **fields: object) -> dict[str, object]:
-    return {
-        "name": name,
-        "group": name,
-        "statename": statename,
-        "start": 0,
-        "stop": 0,
-        "now": _NOW,
-        "exitstatus": 0,
-        "spawnerr": "",
-        **fields,
-    }
+from check_app_errors_skill.testing import (
+    SUPERVISOR_NOW,
+    TRACEBACK_LINES,
+    process_info,
+    write_log,
+)
 
 
 def test_programs_not_running_are_listed_and_only_unexpected_states_are_findings(
     workspace_root: Path,
 ) -> None:
     programs = [
-        _program("chat", "RUNNING", start=_NOW - 9000),
-        _program(
-            "env-converge", "EXITED", start=_NOW - 7300, stop=_NOW - 7200, exitstatus=3
+        process_info("chat", "RUNNING", start=SUPERVISOR_NOW - 9000),
+        process_info(
+            "env-converge",
+            "EXITED",
+            start=SUPERVISOR_NOW - 7300,
+            stop=SUPERVISOR_NOW - 7200,
+            exitstatus=3,
         ),
-        _program("screen-xorg", "STOPPED", group="screen-stack"),
-        _program(
+        process_info("screen-xorg", "STOPPED", group="screen-stack"),
+        process_info(
             "budget",
             "FATAL",
-            stop=_NOW - 300,
+            stop=SUPERVISOR_NOW - 300,
             exitstatus=1,
             spawnerr="Exited too quickly",
         ),
-        _program("indexer", "STARTING", start=_NOW - 720),
-        _program("notes", "EXITED", start=_NOW - 100, stop=_NOW - 60, exitstatus=0),
-        _program(
-            "budget-sync", "EXITED", start=_NOW - 100, stop=_NOW - 60, exitstatus=2
+        process_info("indexer", "STARTING", start=SUPERVISOR_NOW - 720),
+        process_info(
+            "notes",
+            "EXITED",
+            start=SUPERVISOR_NOW - 100,
+            stop=SUPERVISOR_NOW - 60,
+            exitstatus=0,
         ),
-        _program("budget-worker", "STOPPED", start=_NOW - 500, stop=_NOW - 400),
+        process_info(
+            "budget-sync",
+            "EXITED",
+            start=SUPERVISOR_NOW - 100,
+            stop=SUPERVISOR_NOW - 60,
+            exitstatus=2,
+        ),
+        process_info(
+            "budget-worker",
+            "STOPPED",
+            start=SUPERVISOR_NOW - 500,
+            stop=SUPERVISOR_NOW - 400,
+        ),
     ]
     with fake_supervisord(getAllProcessInfo=lambda: programs) as sock:
         survey = survey_programs(

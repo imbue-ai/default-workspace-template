@@ -2,10 +2,14 @@ import os
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Final
 
 from routines.data_types import RoutineDefinition
 from routines.primitives import RoutineId, RunTrigger
 from routines.service import RoutinesService
+
+# The time supervisord reports as "now" unless a test gives another.
+SUPERVISOR_NOW: Final[int] = 1_800_000_000
 
 TRACEBACK_LINES: tuple[str, ...] = (
     "Traceback (most recent call last):",
@@ -24,6 +28,22 @@ def write_log(
     changed_at = time.time() - age_seconds
     os.utime(path, (changed_at, changed_at))
     return path
+
+
+def process_info(name: str, statename: str, **fields: object) -> dict[str, object]:
+    """One program as supervisord's getProcessInfo reports it, outside any group and never started or stopped
+    unless ``fields`` say otherwise."""
+    return {
+        "name": name,
+        "group": name,
+        "statename": statename,
+        "start": 0,
+        "stop": 0,
+        "now": SUPERVISOR_NOW,
+        "exitstatus": 0,
+        "spawnerr": "",
+        **fields,
+    }
 
 
 def add_command_routine(
