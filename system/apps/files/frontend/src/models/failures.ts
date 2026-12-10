@@ -42,8 +42,7 @@ export interface Attempt {
   readonly whatFailed: string;
   readonly operation: FailedOperation;
   /** The same with every path in full ("delete /home/user/notes.md"), which the details open with: an agent asked
-   *  about the failure reads what to do and where from them. Null where no agent is offered (an upload's row) or no
-   *  path is involved. */
+   *  about the failure reads what to do and where from them. Null where no path is involved. */
   readonly tried: string | null;
   /** The name of the item it was on, which a refusal that the item is gone names; null when it was on none of its
    *  own (a create, a listing). */
@@ -154,6 +153,24 @@ export function plainFailure(message: string, tried: string): FilesFailure {
   };
 }
 
+/**
+ * What an agent is asked about one operation's failures, shown as `whatFailed` with `details` behind it. A full disk
+ * leaves nothing else to put right until space is freed. A refusal with a known cause leaves nothing to diagnose, so
+ * the operation is the agent's task; a failure nothing explained, alone or among the items of one change, stays a
+ * fault for it to find and fix.
+ */
+function agentRequestFor(
+  whatFailed: string,
+  details: string | null,
+  failures: readonly FilesFailure[],
+): AgentFixRequest {
+  if (failures.some((failure) => failure.isOutOfSpace)) {
+    return { whatFailed, details, instruction: FREE_SPACE_INSTRUCTION };
+  }
+  if (failures.some((failure) => failure.isUnexplained)) return { whatFailed, details };
+  return { whatFailed, details, instruction: DO_IT_INSTRUCTION };
+}
+
 /** One operation's failures, of one item or many, as one toast. */
 export function toastFailures(
   toasts: ToastQueue,
@@ -165,22 +182,53 @@ export function toastFailures(
   const message = [...new Set(failures.map((failure) => failure.message))].join("\n");
   const detailLines = failures.map((failure) => failure.details).filter((details) => details !== null);
   const details = detailLines.length === 0 ? null : detailLines.join("\n\n");
+  const agentRequest = agentRequestFor(message, details, failures);
   if (host.hasShell() && failures.some((failure) => failure.isOutOfSpace)) {
-    // Nothing else can be put right while the disk is full, so this ask stands in for the toasts' own.
-    const request = { whatFailed: message, details, instruction: FREE_SPACE_INSTRUCTION };
-    toasts.show(message, { isLasting: true, details, actions: [freeUpSpaceAction(host, redraw, request)] });
+    // This ask stands in for the toasts' own.
+    toasts.show(message, { isLasting: true, details, actions: [freeUpSpaceAction(host, redraw, agentRequest)] });
     return;
   }
   if (!failures.some((failure) => failure.isHelpOwed)) {
     toasts.show(message, { isLasting: false, details });
     return;
   }
-  // A refusal with a known cause leaves nothing to diagnose, so the operation is the agent's task; a failure nothing
-  // explained, alone or among the items of one change, stays a fault for it to find and fix.
-  const agentRequest = failures.some((failure) => failure.isUnexplained)
-    ? undefined
-    : { whatFailed: message, details, instruction: DO_IT_INSTRUCTION };
   toasts.show(message, { isLasting: true, details, isHelpOwed: true, agentRequest });
+}
+
+/** The one ask a surface offers for failures it tells each on its own (the uploads panel's rows). */
+export interface GroupAsk {
+  /** What the ask stands for: `whatFailed`, with each failure's sentence and details behind it. */
+  readonly failure: FailureMessage;
+  readonly request: AgentFixRequest;
+  /** "Ask an agent to free up space" for a full disk; the ask's own words otherwise. */
+  readonly askLabel: string | undefined;
+  /** The connection the ask goes through: to the main chat for a full disk, as the toasts' does. */
+  readonly host: FailureHost;
+}
+
+/** The one ask for `failures`, told together as `whatFailed`; null when none of them owes help. */
+export function groupAsk(whatFailed: string, failures: readonly FilesFailure[], host: FailureHost): GroupAsk | null {
+  if (!failures.some((failure) => failure.isHelpOwed)) return null;
+  const details = failures
+    .map((failure) => [failure.message, failure.details].filter((part) => part !== null).join("\n"))
+    .join("\n\n");
+  const isOutOfSpace = failures.some((failure) => failure.isOutOfSpace);
+  return {
+    failure: { message: whatFailed, details, isHelpOwed: true },
+    request: agentRequestFor(whatFailed, details, failures),
+    askLabel: isOutOfSpace ? FREE_SPACE_LABEL : undefined,
+    host: isOutOfSpace ? mainChatHost(host) : host,
+  };
+}
+
+/** `host` with every ask sent to the main chat, which is already running: a chat made for the ask would need disk. */
+function mainChatHost(host: FailureHost): FailureHost {
+  return {
+    hasShell: () => host.hasShell(),
+    askAgent: (text) => host.askAgent(text, "main-chat"),
+    canReportBug: () => host.canReportBug(),
+    reportBug: (failure) => host.reportBug(failure),
+  };
 }
 
 /** What a toast's "Report a bug" does, decided as the toasts are drawn: null while the shell says Imbue Studio opens no

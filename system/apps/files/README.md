@@ -246,9 +246,14 @@ a failure that owes help, "Ask an agent to fix this" ("Report a bug" where no
 agent can be asked): a folder that cannot be listed and a file whose text
 cannot be loaded (formatted markdown included) fill the page with it, and a
 column of the column view and the sidebar's list of what your computers share
-show it inline; an upload that failed says why in its row (interrupted, no
-permission, a read-only folder, shared to read only, out of disk space, or
-failed), with the details on hover; and a file
+show it inline. The uploads panel is where a failed upload is told, not a
+toast: its row says why in short (interrupted, no permission, a read-only
+folder, shared to read only, out of disk space, or failed), with the whole
+sentence, what was uploaded into which folder, and the server's text behind its
+"See details". Once nothing is moving, a panel with any failed upload that owes
+help offers one "Ask an agent to fix this" for all of them, telling the agent
+each file, its folder and why it failed ("Ask an agent to free up space", to the
+main chat, when the disk is full); and a file
 whose location is too long for a window of its own is told rather than asked of
 the shell.
 

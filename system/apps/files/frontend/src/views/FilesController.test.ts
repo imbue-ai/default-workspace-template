@@ -4,13 +4,20 @@ import "@imbue/workspace-ui/src/testing/dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
-import type { ShellConnection, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
+import type { AskDelivery, ShellConnection, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 
+import * as server from "../models/server";
 import type { Entry } from "../models/server";
-import { fileEntry, folderEntry } from "../testing/records";
+import { fileEntry, folderEntry, httpFailure } from "../testing/records";
 import { FilesApp } from "./FilesApp";
 import { FilesController } from "./FilesController";
+
+// Uploads go up through an XMLHttpRequest, which jsdom does not answer.
+vi.mock("../models/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../models/server")>()),
+  uploadFile: vi.fn(),
+}));
 
 const HOME = "/home/";
 
@@ -391,5 +398,112 @@ describe("a name the folder window cannot use", () => {
     expect(sent()).not.toContain("MKCOL");
     app.dialogs.dismiss();
     await created;
+  });
+});
+
+describe("the uploads panel, when uploads failed", () => {
+  const DENIED = {
+    detail: "PUT /home/a.png: [Errno 13]",
+    user_facing_message: "You don't have permission to change this.",
+    kind: "permission_denied",
+  };
+  const FULL = {
+    detail: "PUT /home/a.png: [Errno 28]",
+    user_facing_message: "This workspace is out of disk space.",
+    kind: "out_of_space",
+  };
+
+  /** A Files window on HOME into which `names` were uploaded, each refused as `refusals` says (null: nothing answered),
+   *  once every upload has settled. */
+  async function uploaded(
+    names: string[],
+    refusals: (readonly [number, Record<string, unknown> | null])[],
+    askAgent: ShellConnection["askAgent"] = vi.fn(async (): Promise<StartOutcome> => ({ isOpened: true })),
+  ): Promise<HTMLElement> {
+    for (const [status, body] of refusals) {
+      vi.mocked(server.uploadFile).mockReturnValueOnce({
+        done: Promise.reject(httpFailure(status, body)),
+        abort: vi.fn(),
+      });
+    }
+    const app = new FilesController(HOME, { exists: true, entries: [] }, { ...framedConnection(), askAgent });
+    const root = mountView(() => m(FilesApp, { app }));
+    await app.model.uploadInto(
+      HOME,
+      names.map((name) => ({ file: new File(["x"], name), relativePath: name })),
+    );
+    await vi.waitFor(() => {
+      m.redraw.sync();
+      expect(root.querySelector(".files-uploads-summary")?.textContent).toMatch(/failed$/);
+    });
+    return root;
+  }
+
+  it("offers one agent for the panel, told which files went into which folder and why each failed", async () => {
+    const askAgent = vi.fn(async (_text: string, _delivery?: AskDelivery): Promise<StartOutcome> => ({
+      isOpened: true,
+    }));
+    const root = await uploaded(
+      ["a.png", "notes/b.txt"],
+      [
+        [403, DENIED],
+        [500, { detail: "PUT /home/notes/b.txt: [Errno 5] Input/output error" }],
+      ],
+      askAgent,
+    );
+
+    const asks = root.querySelectorAll(".files-uploads .ask-agent-to-fix");
+    expect(Array.from(asks, (ask) => ask.textContent)).toEqual(["Ask an agent to fix this"]);
+    (asks[0] as HTMLButtonElement).click();
+
+    const [task, delivery] = askAgent.mock.calls[0];
+    expect(task).toMatch(/^Imbue Studio showed the user this failure: 2 uploads failed\./);
+    expect(task).toContain(
+      "\"a.png\" couldn't be uploaded. You don't have permission to change things in this folder.\n" +
+        "Tried to upload a.png into /home/\nHTTP 403",
+    );
+    expect(task).toContain(
+      '"notes/b.txt" couldn\'t be uploaded. Try again.\nTried to upload notes/b.txt into /home/\nHTTP 500',
+    );
+    expect(delivery).toBeUndefined();
+  });
+
+  it("puts each failed upload's whole sentence behind See details on its row", async () => {
+    const root = await uploaded(["a.png"], [[403, DENIED]]);
+
+    const row = root.querySelector('.files-upload[data-status="failed"]');
+    expect(row?.textContent).toContain("Failed — no permission");
+    expect(row?.querySelector(".see-details pre")?.textContent).toContain(
+      "\"a.png\" couldn't be uploaded. You don't have permission to change things in this folder.",
+    );
+  });
+
+  it("offers to free up space, through the main chat, for a full disk", async () => {
+    const askAgent = vi.fn(async (_text: string, _delivery?: AskDelivery): Promise<StartOutcome> => ({
+      isOpened: true,
+    }));
+    const root = await uploaded(
+      ["a.png", "b.png"],
+      [
+        [507, FULL],
+        [403, DENIED],
+      ],
+      askAgent,
+    );
+
+    const asks = root.querySelectorAll(".files-uploads .ask-agent-to-fix");
+    expect(Array.from(asks, (ask) => ask.textContent)).toEqual(["Ask an agent to free up space"]);
+    (asks[0] as HTMLButtonElement).click();
+
+    const [task, delivery] = askAgent.mock.calls[0];
+    expect(task).toMatch(/\n\nFree up disk space[^\n]*$/);
+    expect(delivery).toBe("main-chat");
+  });
+
+  it("offers no agent when every failed upload was only interrupted", async () => {
+    const root = await uploaded(["a.png"], [[0, null]]);
+
+    expect(root.querySelector('.files-upload[data-status="failed"]')?.textContent).toContain("Interrupted");
+    expect(root.querySelector(".files-uploads .ask-agent-to-fix")).toBeNull();
   });
 });

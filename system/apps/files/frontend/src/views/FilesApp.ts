@@ -9,11 +9,12 @@ import m from "mithril";
 
 import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
-import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { FailureRemedies, FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { alertDotIcon, icon, type IconName } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu, type Menu, type MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
+import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
 import { SegmentedControl } from "@imbue/workspace-ui/src/components/segmentedControl";
 import { Toasts, askAgentFromToasts } from "@imbue/workspace-ui/src/components/toasts";
 
@@ -37,7 +38,8 @@ import {
 } from "../models/connections";
 import type { SortKey, ViewMode } from "../models/preferences";
 import { folderPathOf, isWithin, segmentsOf } from "../models/paths";
-import { isFileDrag, sourcesFromDrop } from "../models/uploads";
+import { groupAsk } from "../models/failures";
+import { isFileDrag, sourcesFromDrop, type UploadItem } from "../models/uploads";
 import { DROP_FOLDER_ATTR, ENTRY_DRAG_TYPE, FOLDER_SURFACE_ATTR } from "./entries";
 import { menuRowsOf, type FilesController } from "./FilesController";
 import { cornerBadge, fileIconSvg } from "./FileIcon";
@@ -530,6 +532,8 @@ function UploadPanel(): m.Component<{ app: FilesController }> {
         : failed > 0
           ? `${failed} upload${failed === 1 ? "" : "s"} failed`
           : `Uploaded ${formatItemCount(done)}`;
+      const failures = uploads.items.flatMap((item) => (item.failure === null ? [] : [item.failure.failure]));
+      const help = busy ? null : groupAsk(summary, failures, app.failureHost);
       return m(
         "section.files-uploads",
         {
@@ -569,40 +573,59 @@ function UploadPanel(): m.Component<{ app: FilesController }> {
           m(
             "ul",
             { class: "m-0 max-h-45 list-none overflow-y-auto border-t border-border-subtle p-0 py-1" },
-            uploads.items.map((item) =>
-              m(
-                "li.files-upload",
-                { key: item.id, "data-status": item.status, class: "flex items-center gap-2 px-3 py-1 type-caption" },
-                [
-                  m(
-                    "span",
-                    { class: "min-w-0 flex-1 truncate text-content", title: item.failure?.explanation ?? item.name },
-                    item.name,
-                  ),
-                  m(
-                    "span",
-                    {
-                      class: `shrink-0 ${item.status === "failed" ? "text-content-danger" : "text-content-subtlest"}`,
-                      title: item.failure?.explanation,
-                    },
-                    item.status === "uploading"
-                      ? `${Math.round((item.loaded / Math.max(item.file.size, 1)) * 100)}%`
-                      : item.status === "done"
-                        ? m.trust(icon("check", { size: 16, className: "text-content-success" }))
-                        : item.failure !== null
-                          ? item.failure.line
-                          : item.status === "canceled"
-                            ? "Canceled"
-                            : "Waiting",
-                  ),
-                ],
-              ),
-            ),
+            uploads.items.map((item) => uploadRow(item)),
           ),
+          help === null
+            ? null
+            : m(
+                "div.files-uploads-help",
+                { class: "flex justify-end border-t border-border-subtle px-3 py-2 empty:hidden" },
+                m(FailureRemedies, {
+                  connection: help.host,
+                  failure: help.failure,
+                  request: help.request,
+                  askLabel: help.askLabel,
+                  sm: true,
+                }),
+              ),
         ],
       );
     },
   };
+}
+
+/** One file of the panel: its name and how it is going, and for one that failed the sentence and what the server said
+ *  behind "See details", which a keyboard reaches as well as a pointer. */
+function uploadRow(item: UploadItem): m.Vnode {
+  const failure = item.failure;
+  const status =
+    item.status === "uploading"
+      ? `${Math.round((item.loaded / Math.max(item.file.size, 1)) * 100)}%`
+      : item.status === "done"
+        ? m.trust(icon("check", { size: 16, className: "text-content-success" }))
+        : failure !== null
+          ? failure.line
+          : item.status === "canceled"
+            ? "Canceled"
+            : "Waiting";
+  return m("li.files-upload", { key: item.id, "data-status": item.status, class: "px-3 py-1 type-caption" }, [
+    m("div", { class: "flex items-center gap-2" }, [
+      m("span", { class: "min-w-0 flex-1 truncate text-content", title: item.name }, item.name),
+      m(
+        "span",
+        {
+          class: `shrink-0 ${item.status === "failed" ? "text-content-danger" : "text-content-subtlest"}`,
+          title: failure?.failure.message,
+        },
+        status,
+      ),
+    ]),
+    failure === null
+      ? null
+      : m(SeeDetails, {
+          details: [failure.failure.message, failure.failure.details].filter((part) => part !== null).join("\n\n"),
+        }),
+  ]);
 }
 
 // Dragging in

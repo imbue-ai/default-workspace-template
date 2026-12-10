@@ -74,7 +74,7 @@ describe("the upload panel's lifetime", () => {
 });
 
 describe("a failed upload's row", () => {
-  it("says why each failed from the refusal's kind, with the sentence and details behind it", async () => {
+  it("says why each failed from the refusal's kind, keeping the failure with the file and the folder", async () => {
     const uploads = queue();
     uploads.add("/home/", [file("a.txt"), file("b.txt"), file("c.txt"), file("d.txt"), file("e.txt"), file("f.txt")]);
     settles[0].reject(httpFailure(0, null));
@@ -102,10 +102,16 @@ describe("a failed upload's row", () => {
       ["failed", "Failed"],
       ["failed", "Failed — no permission"],
     ]);
-    expect(uploads.items[1].failure?.explanation).toBe(`"b.txt" couldn't be uploaded. ${readOnly}\nHTTP 403`);
-    expect(uploads.items[4].failure?.explanation).toBe(
-      '"e.txt" couldn\'t be uploaded. Try again.\nHTTP 500\nPUT /home/e.txt: [Errno 5] Input/output error',
-    );
+    expect(uploads.items[1].failure?.failure).toMatchObject({
+      message: `"b.txt" couldn't be uploaded. ${readOnly}`,
+      details: "Tried to upload b.txt into /home/\nHTTP 403",
+      isHelpOwed: true,
+    });
+    expect(uploads.items[4].failure?.failure).toMatchObject({
+      message: '"e.txt" couldn\'t be uploaded. Try again.',
+      details: "Tried to upload e.txt into /home/\nHTTP 500\nPUT /home/e.txt: [Errno 5] Input/output error",
+      isUnexplained: true,
+    });
   });
 
   it("is canceled, not failed, when the upload was stopped on purpose", async () => {
