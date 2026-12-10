@@ -61,7 +61,7 @@ export class LaunchNotTakenError extends HttpError {}
 const APP_NOT_READY_DETAILS: readonly RegExp[] = [
   /could not be reached for the launch: .*Connection refused/,
   /could not be brought up for the launch/,
-  /answered the launch with 503 /,
+  /answered the launch with 503\b/,
 ];
 
 /** Whether a failed launch request is one no app took. The launch route carries no id to tell a repeat by, so a
