@@ -71,8 +71,7 @@ async function fetchCacheEntry(scope: string): Promise<CacheEntry> {
     if (response.ok) {
       return { state: "ready", info: (await response.json()) as ScopeInfo };
     }
-    const isBackendGatewayMissing =
-      response.status === 503 && !response.headers.has(FORWARD_PROXY_REASON_HEADER);
+    const isBackendGatewayMissing = response.status === 503 && !response.headers.has(FORWARD_PROXY_REASON_HEADER);
     if (response.status === 404 || isBackendGatewayMissing) {
       return { state: "ready", info: null };
     }

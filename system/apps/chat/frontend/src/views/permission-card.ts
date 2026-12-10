@@ -279,11 +279,46 @@ function renderKeyIcon(): m.Vnode {
   return m.trust(icon("key", { size: 16, className: "permission-request-icon shrink-0" }));
 }
 
+/** How many times a mark that failed to load is fetched again, and how long
+ *  each retry waits, before the badge settles on the cube. A burst of cards
+ *  can briefly overwhelm the proxy between the page and the workspace, and a
+ *  failed `<img>` never loads again on its own. */
+const MARK_LOAD_RETRY_LIMIT = 3;
+const MARK_LOAD_RETRY_DELAY_MS = 2_000;
+
+/** A mark's failed loads, keyed by its URL so every card showing it shares one
+ *  count and a redraw cannot reset it. No entry means the first load. */
+type MarkLoad = { state: "waiting"; attempt: number } | { state: "retrying"; attempt: number } | { state: "failed" };
+
+const markLoads = new Map<string, MarkLoad>();
+
+/** The attempt the badge's `<img>` is loading, or null while it shows the cube. */
+function markLoadAttempt(markUrl: string): number | null {
+  const load = markLoads.get(markUrl);
+  if (load === undefined) return 0;
+  return load.state === "retrying" ? load.attempt : null;
+}
+
+function noteMarkLoadFailed(markUrl: string, attempt: number): void {
+  // Every card showing this mark reports the same failed load; count it once.
+  if (markLoadAttempt(markUrl) !== attempt) return;
+  if (attempt >= MARK_LOAD_RETRY_LIMIT) {
+    markLoads.set(markUrl, { state: "failed" });
+    return;
+  }
+  markLoads.set(markUrl, { state: "waiting", attempt });
+  setTimeout(() => {
+    markLoads.set(markUrl, { state: "retrying", attempt: attempt + 1 });
+    m.redraw();
+  }, MARK_LOAD_RETRY_DELAY_MS);
+}
+
 /**
  * The badge's subject mark: the requested service's own logo when we bundle
  * one, and the generic cube otherwise. File-sharing, workspace and accounts
  * requests name no app by definition, and a service we ship no artwork for
- * falls back the same way.
+ * falls back the same way, as does a logo that would not load (the cube stands
+ * in while a retry waits, and for good once the retries run out).
  *
  * The logo is an `<img>`, never inlined: the artwork carries its own color, and
  * several marks pair a white path with a deliberately unfilled one, so a
@@ -291,16 +326,19 @@ function renderKeyIcon(): m.Vnode {
  */
 function renderSubjectMark(details: PermissionRequestDetails | null, size: IconSize): m.Vnode {
   const markUrl = details?.scope ? serviceMarkUrl(details.scope) : null;
-  if (markUrl === null) {
+  const attempt = markUrl === null ? null : markLoadAttempt(markUrl);
+  if (markUrl === null || attempt === null) {
     return m.trust(icon("box", { size, className: "permission-request-icon shrink-0" }));
   }
   // object-contain matters because several of the marks are non-square.
   return m("img", {
-    src: markUrl,
+    // A fresh query per retry, so the browser does not answer it with the failure.
+    src: attempt === 0 ? markUrl : `${markUrl}?retry=${attempt}`,
     alt: "",
     width: size,
     height: size,
     class: "permission-request-mark block shrink-0 object-contain",
+    onerror: () => noteMarkLoadFailed(markUrl, attempt),
   });
 }
 

@@ -366,6 +366,20 @@ const LOCK_RECT = '<rect x="3" y="11"';
 const UNBUNDLED_SERVICE_OUTPUT =
   '{"request_id":"x1","request_type":"predefined","rationale":"look something up","payload":{"scope":"madeup-api"}}';
 
+/** A predefined request for `scope`, whose service has a bundled mark. Each
+ *  mark-retry test uses its own scope: a mark's failed loads are shared by
+ *  every card on the page, so they outlive one test. */
+function predefinedRequestOutput(scope: string): string {
+  return `{"request_id":"x1","request_type":"predefined","rationale":"look something up","payload":{"scope":"${scope}"}}`;
+}
+
+/** Fail the load of the mark `<img>` under `node`, as the browser does: its
+ *  error handler runs, if it has one. */
+function failMarkLoad(node: unknown): void {
+  const image = findVnode(node, (v) => v.tag === "img") as { attrs: { onerror?: () => void } };
+  image.attrs.onerror?.();
+}
+
 describe("isFiledPermissionRequest", () => {
   // A PreToolUse guard refusing the command is the common way this happens: the
   // harness returns the block message as an errored result and nothing ever
@@ -692,6 +706,63 @@ describe("renderPermissionCard", () => {
       "permission-request-badge--sm",
     );
     expect(markSrc(badge)).toContain("slack");
+  });
+
+  describe("when the mark fails to load", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.spyOn(m, "redraw").mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    /** The mark URLs the badges of `cardsShowingMark` cards for `scope` load,
+     *  in order, until a failed load leaves the badge on the cube for good.
+     *  Every card reports each failure, as every card's `<img>` would. */
+    function markLoadsUntilCube(scope: string, cardsShowingMark: number): string[] {
+      const toolCall = makeToolCall(PERMISSION_INPUT.length, "permission_request");
+      const result = makeResult(predefinedRequestOutput(scope));
+      const badge = (): unknown => findByClass(renderCardFor(toolCall, result), "permission-request-badge");
+      const loads: string[] = [];
+      for (let src = markSrc(badge()); src !== null; src = markSrc(badge())) {
+        loads.push(src);
+        expect(loads.length, "the retries never run out").toBeLessThan(10);
+        const failingBadges = Array.from({ length: cardsShowingMark }, badge);
+        for (const failing of failingBadges) failMarkLoad(failing);
+        // While a retry waits, the badge shows the cube rather than a broken image.
+        expect(trustedHtmlIn(badge())).toContain(CUBE_PATH);
+        vi.runOnlyPendingTimers();
+      }
+      expect(trustedHtmlIn(badge())).toContain(CUBE_PATH);
+      return loads;
+    }
+
+    it("fetches it again, then settles on the cube once the retries run out", () => {
+      const loads = markLoadsUntilCube("linear-api", 1);
+
+      expect(loads[0]).toContain("linear");
+      expect(loads.length).toBeGreaterThan(1);
+      // Each retry is a request the browser has not seen fail.
+      expect(new Set(loads).size).toBe(loads.length);
+      for (const src of loads) expect(src.startsWith(loads[0])).toBe(true);
+      vi.runAllTimers();
+      expect(
+        markSrc(
+          renderCardFor(
+            makeToolCall(PERMISSION_INPUT.length, "permission_request"),
+            makeResult(predefinedRequestOutput("linear-api")),
+          ),
+        ),
+      ).toBeNull();
+    });
+
+    it("counts one failed load once however many cards show the mark", () => {
+      const singleCardLoads = markLoadsUntilCube("github-rest-api", 1).length;
+      expect(markLoadsUntilCube("notion-mcp-api", 3)).toHaveLength(singleCardLoads);
+    });
   });
 
   it("badges a receipt whose request could not be parsed with the cube", () => {
