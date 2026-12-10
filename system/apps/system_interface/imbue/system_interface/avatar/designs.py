@@ -19,6 +19,7 @@ from xml.etree.ElementTree import tostring
 from defusedxml.ElementTree import fromstring
 from defusedxml.common import DefusedXmlException
 from pydantic import Field
+from workspace_themes.primitives import HexColor
 from workspace_themes.workspace_color import IMBUE_PRIMARY
 from workspace_themes.workspace_color import WorkspaceColorRecord
 from workspace_themes.workspace_color import workspace_keys
@@ -141,13 +142,13 @@ DEFAULT_DESIGN_ID: Final[DesignId] = LIVE_DESIGN_ID
 
 
 @pure
-def character_body_color(workspace_color: WorkspaceColorRecord) -> str:
+def character_body_color(workspace_color: WorkspaceColorRecord) -> HexColor:
     """The colour the desktop draws the character's body in: the workspace colour's primary key (the default
     theme's ``--desk-avatar-color``), or Imbue's own primary when no workspace colour is kept."""
-    return workspace_keys(workspace_color.hex or IMBUE_PRIMARY).primary.hex
+    return HexColor(workspace_keys(workspace_color.hex or IMBUE_PRIMARY).primary.hex)
 
 
-def live_design_source(body_color: str) -> str:
+def live_design_source(body_color: HexColor) -> str:
     """The still the shell serves for the character, its body painted ``body_color``."""
     still = (ASSET_DIRECTORY / _LIVE_DESIGN_FILENAME).read_text(encoding="utf-8")
     if still.count(_LIVE_DESIGN_GENERATED_FILL) != 1:

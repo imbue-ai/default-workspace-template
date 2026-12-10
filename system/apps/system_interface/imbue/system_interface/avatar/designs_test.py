@@ -2,6 +2,7 @@
 
 import pytest
 from defusedxml.ElementTree import fromstring
+from workspace_themes.primitives import HexColor
 from workspace_themes.workspace_color import WorkspaceColorRecord
 
 from imbue.system_interface.avatar.designs import ANIMATION_CSS
@@ -127,7 +128,7 @@ def test_the_character_body_is_drawn_in_the_workspace_colours_primary(kept_hex: 
 
 
 def test_the_characters_still_is_painted_in_the_colour_it_is_asked_for_and_stays_a_valid_design() -> None:
-    still = live_design_source("#0b292b")
+    still = live_design_source(HexColor("#0b292b"))
     body = parse_design_svg(still).find(f".//{{{SVG_NAMESPACE}}}path")
     assert body is not None and body.get("fill") == "#0b292b"
     assert "#F50D00" not in still.upper()
