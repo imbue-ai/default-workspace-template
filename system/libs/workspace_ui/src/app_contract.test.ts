@@ -357,7 +357,6 @@ describe("a framed page's content height", () => {
     vi.unstubAllGlobals();
   });
 
-  /** An element whose box is ``width`` by ``height`` until it is sized again. */
   function sizedElement(
     width: number,
     height: number,

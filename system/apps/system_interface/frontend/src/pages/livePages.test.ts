@@ -1606,19 +1606,15 @@ describe("the contract", () => {
     expect(pagesFirstConversation).toEqual([{ isPending: false, isSaidByPage: false }]);
   });
 
-  /** The rectangle win-1 is drawn at now. */
   function firstWindowRect(): { y: number; height: number } {
     return store.windowRect("win-1");
   }
 
-  /** The app of win-1 with ``fits_content_height`` alone: the standard title bar, and maximizable. */
   const fittedDocs = { ...docs, window: { ...STANDARD_WINDOW_SETTINGS, fits_content_height: true } };
 
   /** win-1's chrome drawn around the 400-high content box ``renderChrome`` stands in: 36 taller. */
   const FITTED_CHROME_RECT = { left: 100, top: 24, width: 500, height: 436 };
 
-  /** Have win-1's app fit it to its page: its chrome drawn at ``FITTED_CHROME_RECT`` and measured by a reconcile,
-   *  and its page saying its content is ``height`` high at 480 wide. */
   function fitFirstWindowTo(height: number): void {
     socket.deliver().onAppsUpdated([fittedDocs, notes]);
     drawChromeAt("win-1", FITTED_CHROME_RECT);

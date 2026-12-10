@@ -2193,7 +2193,6 @@ describe("a page the shell asks for by a message's type, and places", () => {
 });
 
 describe("a window whose app fits it to its page's height", () => {
-  /** A small panel's window settings: the compact title bar, never maximized, as tall as its page. */
   const COMPACT_FITTED_WINDOW: WindowSettings = {
     title_bar: "compact",
     can_maximize: false,
@@ -2201,18 +2200,14 @@ describe("a window whose app fits it to its page's height", () => {
   };
   /** The backdrop every store here is measured at (``makeStore``). */
   const BACKDROP = { width: 1000, height: 800 };
-  /** The setting on its own: the standard title bar, and maximizable. */
   const FITTED_WINDOW = { ...STANDARD_WINDOW_SETTINGS, fits_content_height: true };
   /** How much taller than its content area the page layer measures win-2's chrome as drawn. */
   const CHROME = 30;
-  /** The width every page here measures its content at, unless a test has the content rewrap. */
   const CONTENT_WIDTH = 280;
-  /** The message notes answers by showing its page, as the onboarding checklist does at the tour's end. */
   const SHOW_CHECKLIST = "onboarding:show-checklist";
   /** Where win-2 stands unless a test places it elsewhere. */
   const FRAME = { x: 0.1, y: 0.5, width: 0.3, height: 0.4 };
 
-  /** The shell's layout of the home desktop for this client: win-2 at ``frame``, under win-1. */
   function writeHomeLayout(frame: Frame): void {
     api.writeLayout("home", CLIENT, {
       updated_at: null,
@@ -2220,8 +2215,7 @@ describe("a window whose app fits it to its page's height", () => {
     });
   }
 
-  /** A started store over the two-window home desktop, notes (win-2) at ``frame`` with ``notesWindow``'s settings
-   *  and registered for ``SHOW_CHECKLIST``, and docs (win-1) with ``docsWindow``'s. */
+  /** A started store over the home desktop: docs in win-1, and notes in win-2 at ``frame``. */
   async function storeWithWindows(
     frame: Frame = FRAME,
     notesWindow: WindowSettings = FITTED_WINDOW,
@@ -2239,14 +2233,12 @@ describe("a window whose app fits it to its page's height", () => {
     return startedStore(redraw);
   }
 
-  /** ``storeWithWindows``'s store with win-2 drawn: the page layer has measured its chrome. */
   async function storeWithFittedWindow(frame?: Frame, notesWindow?: WindowSettings): Promise<DesktopStore> {
     const store = await storeWithWindows(frame, notesWindow);
     store.noteWindowChromeHeight("win-2", CHROME);
     return store;
   }
 
-  /** ``storeWithFittedWindow``'s store with win-2's page saying its content is ``contentHeight`` high. */
   async function storeFittedTo(
     contentHeight: number,
     frame?: Frame,
@@ -2257,19 +2249,15 @@ describe("a window whose app fits it to its page's height", () => {
     return store;
   }
 
-  /** Where win-2 is drawn now, in backdrop pixels. */
   function drawnRect(store: DesktopStore): PixelRect {
     return store.windowRect("win-2");
   }
 
-  /** Where win-2's bottom edge is drawn now, in backdrop pixels. */
   function drawnBottom(store: DesktopStore): number {
     const rect = drawnRect(store);
     return rect.y + rect.height;
   }
 
-  /** The shell shows win-2's page at the bottom-left of the backdrop (``showRegisteredPageAt``), as the tour's end
-   *  shows the checklist; answers where win-2 is drawn then. */
   async function showAtBottomLeft(store: DesktopStore): Promise<PixelRect> {
     api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
     await store.showRegisteredPageAt(SHOW_CHECKLIST, { x: 0, y: 0.5, width: 0.3, height: 0.5 });
@@ -2472,8 +2460,6 @@ describe("a window whose app fits it to its page's height", () => {
     expect(drawnBottom(store)).toBeCloseTo(0.8 * BACKDROP.height);
   });
 
-  /** A store whose win-2, with ``notesWindow``'s settings, was drawn at its page's height of 250, then resized by a
-   *  person by ``delta`` from its bottom-right corner. */
   async function storeWithHeightSetByHand(
     delta: { x: number; y: number },
     notesWindow?: WindowSettings,
@@ -4599,8 +4585,6 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     return store;
   }
 
-  /** A store viewing Alice's desktop, whose one window, win-a (docs), is at ``placement`` as her laptop arranged
-   *  it on a 2000x1600 backdrop. */
   async function storeViewingAlicesWindow(placement: Placement): Promise<DesktopStore> {
     const withWindow = desktopRecord("alice", {
       owner: "user:user-alice-0001",

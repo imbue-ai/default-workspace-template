@@ -148,7 +148,7 @@ _FIRST_CONTENT_HEIGHT = 180
 _GROWN_CONTENT_HEIGHT = 260
 # How much taller than its page's content a person drags a fitted window.
 _DRAGGED_EXTRA_HEIGHT = 60
-# The window settings of an app whose page sets its window's height: a small panel's, compact and never maximized.
+# The window settings of a small panel whose page sets its window's height.
 _FITTED_WINDOW = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
 # imbue/system_interface/test_e2e.py -> the template's root, whose built-in theme folders a themed shell copies.
 _TEMPLATE_ROOT = Path(__file__).resolve().parents[5]
@@ -813,8 +813,8 @@ def _assert_close(actual: float, expected: float, what: str) -> None:
 
 
 def _fit_page_content(shell_page: Page, window_id: str, height: int) -> None:
-    """Make the block the window's stub page reports ``height`` tall (``__fitContentTo``), and wait until the shell
-    draws the page that tall."""
+    """Make the block the window's stub page reports ``height`` tall, and wait until the shell draws the page that
+    tall."""
     _page_frame(shell_page, window_id).evaluate("(height) => window.__fitContentTo(height)", height)
     content = shell_page.locator(f'iframe[data-live-page="{window_id}"]')
     wait_for(

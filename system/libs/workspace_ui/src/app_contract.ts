@@ -577,8 +577,8 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     send(SHELL_INPUT, {});
   };
 
-  // What ``reportContentHeight`` watches, and the size it last measured of that element, which every handshake is
-  // answered with: a shell that greets the page again may have come since the size last changed.
+  // Every handshake is answered with the watched element's last measured size: a shell that greets the page again
+  // may have come since that size last changed.
   let contentObserver: ResizeObserver | null = null;
   let contentSize: { height: number; width: number } | null = null;
   function sendContentSize(): void {

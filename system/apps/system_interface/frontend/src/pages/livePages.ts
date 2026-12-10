@@ -144,7 +144,6 @@ export const WATCHER_RAISE_HOLD_TICKS = 3;
 // it keeps the page's size, layout and scroll.
 const PARKED_TRANSFORM = "translateX(-100000px)";
 
-/** Whether a field of a page's message is a finite number above zero, as a size the page reports has to be. */
 function isPositiveNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
@@ -1307,8 +1306,6 @@ export class LivePagesLayer implements PageDriver {
     );
   }
 
-  /** Tell the store how much taller than its content box ``contentBox`` a window whose app fits it to its page is
-   *  drawn: the height its content fit adds to its page's (``DesktopStore.noteWindowChromeHeight``). */
   private noteChromeHeight(windowId: string, contentBox: HostRect): void {
     const windowBox = this.windowBox(windowId);
     if (windowBox === null) return;
@@ -1316,9 +1313,7 @@ export class LivePagesLayer implements PageDriver {
   }
 
   /** ``shell:content-height {height, width}`` from a page: how tall its content is, in pixels, at the width it
-   *  measured it at. A window whose app declares ``fits_content_height`` is drawn so its page is that tall, its
-   *  chrome added (``DesktopStore.noteContentHeight``); any other window keeps its size. The frame has to be one the
-   *  shell created; a report whose height or width is not a positive number is dropped. */
+   *  measured it at. The frame has to be one the shell created. */
   private takeContentHeight(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
     const page = this.pageOfFrame(frame);
     const { height, width } = payload;
