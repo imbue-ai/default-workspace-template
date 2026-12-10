@@ -152,6 +152,29 @@ def test_an_unreachable_gateway_leaves_the_set_to_the_script(
     _assert_applied_locally(paths, ZONE)
 
 
+def test_without_a_gateway_environment_the_set_is_applied_locally(
+    paths: TimezonePaths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    exit_code = _set(ZONE, paths, {})
+
+    assert exit_code == workspace_timezone.EXIT_OK
+    assert "the latchkey gateway environment is not set" in capsys.readouterr().out
+    _assert_applied_locally(paths, ZONE)
+
+
+def test_without_any_workspace_id_nothing_is_sent_or_changed(
+    gateway: FakeGateway, paths: TimezonePaths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = _snapshot(paths)
+
+    exit_code = _set(ZONE, paths, gateway.environ(), primary_id=None)
+
+    assert exit_code == workspace_timezone.EXIT_REFUSED
+    assert "Could not find this workspace's id" in capsys.readouterr().out
+    assert gateway.requests == []
+    assert _snapshot(paths) == before
+
+
 def test_a_missing_grant_names_the_workspace_and_changes_nothing(
     gateway: FakeGateway, paths: TimezonePaths, capsys: pytest.CaptureFixture[str]
 ) -> None:
