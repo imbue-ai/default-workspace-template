@@ -603,11 +603,14 @@ def _put_executable_on_path(
         monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
 
 
-def _put_a_local_ssh_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _put_a_local_ssh_on_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prelude: str = ""
+) -> None:
     """Put an ``ssh`` on PATH that runs the remote command on this machine.
 
     rsync then makes a real transfer between two local directories through the
     same remote-shell option the script builds for the source workspace.
+    ``prelude`` is Python run on each invocation before the command.
     """
     _put_executable_on_path(
         tmp_path,
@@ -615,6 +618,7 @@ def _put_a_local_ssh_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         "ssh",
         "#!/usr/bin/env python3\n"
         "import os, sys\n"
+        f"{prelude}"
         "args = sys.argv[1:]\n"
         "host = next(i for i, arg in enumerate(args) if arg.endswith('source-host'))\n"
         "command = [arg for arg in args[host + 1:] if arg != '--']\n"
@@ -731,12 +735,28 @@ def test_copy_data_brings_a_routines_history_without_the_run_it_had_in_flight(
 ) -> None:
     # A run in flight names a process and a process group of the old machine.
     # Here the tick would take the run for one a dead runner left, and stop
-    # whatever process group has that number on this machine.
-    _put_a_local_ssh_on_path(tmp_path, monkeypatch)
+    # whatever process group has that number on this machine, so the tick here
+    # stays off until the copy has landed and cleared it.
     source = tmp_path / "source" / "workspace"
     checkout = tmp_path / "workspace"
     theirs = FileStateStore(paths=RoutinesPaths(repo_root=source))
     ours = FileStateStore(paths=RoutinesPaths(repo_root=checkout))
+    tick_probes = tmp_path / "tick-probes.txt"
+    _put_a_local_ssh_on_path(
+        tmp_path,
+        monkeypatch,
+        prelude=(
+            "import fcntl\n"
+            f"with open({str(ours.paths.tick_lock_path)!r}, 'a+') as lock:\n"
+            "    try:\n"
+            "        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+            "        probe = 'free'\n"
+            "    except BlockingIOError:\n"
+            "        probe = 'held'\n"
+            f"with open({str(tick_probes)!r}, 'a') as probes:\n"
+            "    probes.write(probe + '\\n')\n"
+        ),
+    )
     digest, caretaker = RoutineId("daily-digest"), RoutineId("caretaker")
     theirs.update(digest, _with_run_in_flight(4242, is_enabled=False))
     run_log = theirs.paths.run_log_path(digest, RunId.generate())
@@ -753,6 +773,9 @@ def test_copy_data_brings_a_routines_history_without_the_run_it_had_in_flight(
     assert (checkout / run_log.relative_to(source)).read_text() == "sent the digest\n"
     running_here = ours.read(caretaker).current_run
     assert running_here is not None and running_here.pid == os.getpid()
+    # The first ssh is the copy's; the last lists the source's machine state, after it.
+    probes = tick_probes.read_text().split()
+    assert (probes[0], probes[-1]) == ("held", "free")
 
 
 def test_copy_data_carries_on_when_files_vanish_from_the_live_source(
