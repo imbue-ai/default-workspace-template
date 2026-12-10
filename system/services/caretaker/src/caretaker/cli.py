@@ -201,16 +201,22 @@ def check_command() -> None:
     try:
         outcome = wake_routine_chat(service, CARETAKER_SKILL, None, None, None, os.environ)
     except RoutinesError as e:
-        forget_unheard_wake(store, decision, state_before)
+        _put_back_unheard_wake(store, decision, state_before)
         _fail(str(e))
     click.echo(f"{outcome.outcome.lower()}: {outcome.summary}")
     if outcome.outcome is RunOutcome.SUCCEEDED:
         return
+    _put_back_unheard_wake(store, decision, state_before)
+    sys.exit(1)
+
+
+def _put_back_unheard_wake(store: CaretakerStateStore, decision: CheckDecision, state_before: CaretakerState) -> None:
+    """``forget_unheard_wake``, with a state that cannot be put back only logged: the wake's own failure is the
+    one the run reports."""
     try:
         forget_unheard_wake(store, decision, state_before)
     except CaretakerError as e:
         logger.warning("Could not put the state back after a wake that failed: {}", e)
-    sys.exit(1)
 
 
 @caretaker.command("consent")
