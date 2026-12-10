@@ -13,7 +13,7 @@ The tick's own writes change the directories too, so a tick that wrote anything 
 
 import os
 import time
-from typing import Final
+from typing import Final, NamedTuple
 
 from workspace_update_control.protocol import (
     AGENT_PIDS_DIR,
@@ -32,13 +32,26 @@ _CRON_PERIOD_SECONDS: Final[float] = 60.0
 # filesystems keep whole seconds: a write this close to the snapshot may leave every time it shows unchanged.
 _SETTLED_AFTER_SECONDS: Final[float] = 2.0
 
-# One directory or entry: its path, inode, size, mtime and ctime in nanoseconds. ctime moves on every write,
-# rename and copy, and no copy can set it back the way one can set back an mtime.
-WatchedEntry = tuple[str, int, int, int, int]
+
+class WatchedEntry(NamedTuple):
+    """One watched directory or entry as it stood. ctime moves on every write, rename and copy, and no copy can
+    set it back the way one can set back an mtime."""
+
+    path: str
+    inode: int
+    size: int
+    mtime_ns: int
+    ctime_ns: int
 
 
 def _entry(path: str, status: os.stat_result) -> WatchedEntry:
-    return (path, status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns)
+    return WatchedEntry(
+        path=path,
+        inode=status.st_ino,
+        size=status.st_size,
+        mtime_ns=status.st_mtime_ns,
+        ctime_ns=status.st_ctime_ns,
+    )
 
 
 def snapshot_watched() -> list[WatchedEntry]:
@@ -64,7 +77,7 @@ def is_settled(snapshot: list[WatchedEntry], now: float) -> bool:
     """Whether nothing in ``snapshot`` changed so close to ``now`` that a later change could leave it reading
     the same."""
     settled_before_ns = (now - _SETTLED_AFTER_SECONDS) * 1e9
-    return all(ctime_ns < settled_before_ns for *_, ctime_ns in snapshot)
+    return all(entry.ctime_ns < settled_before_ns for entry in snapshot)
 
 
 def render_stamp(ticked_at: float, due_at: float, snapshot: list[WatchedEntry]) -> str:
