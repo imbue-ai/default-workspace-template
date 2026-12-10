@@ -49,7 +49,7 @@ export function catalogAppRecord(name: string, overrides: Partial<CatalogApp> = 
   };
 }
 
-/** A published Showcase app titled after its slug, by "someone", with a one-line summary and no reel. */
+/** A published Showcase app titled after its slug, by "someone", with a one-line summary. */
 export function showcaseAppRecord(slug: string, overrides: Partial<ShowcaseApp> = {}): ShowcaseApp {
   return {
     slug,
@@ -58,7 +58,6 @@ export function showcaseAppRecord(slug: string, overrides: Partial<ShowcaseApp> 
     repositoryUrl: `https://github.com/someone/${slug}`,
     summary: `What ${slug} does.`,
     description: "",
-    reel: null,
     ...overrides,
   };
 }

@@ -3,6 +3,7 @@ import { showcaseAppRecord } from "../testing/records";
 import {
   SCREENSHOT_SLOTS,
   SHOWCASE_APPS,
+  SHOWCASE_REELS,
   demoUrl,
   isPublished,
   reelPosterUrl,
@@ -41,7 +42,20 @@ describe("where an app's media lives", () => {
       `${folder}/screenshot-3.png`,
     ]);
     expect(screenshotUrls(app)).toHaveLength(SCREENSHOT_SLOTS);
-    expect(reelUrl(app)).toBe(`${folder}/reel.mp4`);
-    expect(reelPosterUrl(app)).toBe(`${folder}/reel-poster.jpg`);
+    const reel = { slug: "relay", title: "", person: "", description: "", appSlug: "relay" };
+    expect(reelUrl(reel)).toBe(`${folder}/reel.mp4`);
+    expect(reelPosterUrl(reel)).toBe(`${folder}/reel-poster.jpg`);
+  });
+});
+
+describe("the Showcase reels", () => {
+  it("are Kanjun's, Lauren's and Bowei's, each in its own folder, linked to a Featured app where there is one", () => {
+    expect(SHOWCASE_REELS.map((reel) => [reel.slug, reel.person, reel.appSlug])).toEqual([
+      ["talk-to-write", "Kanjun", "talk-to-write"],
+      ["todoom", "Lauren", "todoom"],
+      ["bowei-cards", "Bowei", ""],
+    ]);
+    const slugs = new Set(SHOWCASE_APPS.map((app) => app.slug));
+    for (const reel of SHOWCASE_REELS) if (reel.appSlug !== "") expect(slugs.has(reel.appSlug)).toBe(true);
   });
 });

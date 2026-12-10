@@ -1,7 +1,7 @@
 /**
  * The Getting Started page, shown to people as "Showcase" (launcher-and-getting-started plan
- * section 3.6), top to bottom: a heading and its lead line, "See it in use" (a carousel of the apps'
- * vertical reels), then "Featured", one grid of the apps Showcase presents (``SHOWCASE_APPS``), with
+ * section 3.6), top to bottom: a heading and its lead line, "See it in use" (a carousel of vertical
+ * reels), then "Featured", one grid of the apps Showcase presents (``SHOWCASE_APPS``), with
  * "See more" under it linking to the Inspirations page. Every picture and video comes from the
  * onboarding media bucket and shows a placeholder until it is uploaded. The page is its own
  * scroller, since the shared base styles pin the body to the viewport. A card pops the app's details
@@ -12,12 +12,12 @@
 
 import m from "mithril";
 import type { TemplateCatalogState } from "../models/TemplateCatalog";
-import type { ShowcaseApp } from "./showcaseApps";
-import { SHOWCASE_APPS } from "./showcaseApps";
+import type { ShowcaseApp, ShowcaseReel } from "./showcaseApps";
+import { SHOWCASE_APPS, SHOWCASE_REELS } from "./showcaseApps";
 import { requirementsForRepository } from "./TemplateDetail";
 import { TemplatePopover } from "./TemplatePopover";
 import { ShowcaseSection } from "./TemplateShowcase";
-import { VideoShowcase, appsWithReels } from "./VideoShowcase";
+import { VideoShowcase } from "./VideoShowcase";
 
 const TITLE = "What will you make?";
 const SUBTITLE = "See how people use Studio, then start from something someone already built.";
@@ -45,6 +45,8 @@ export interface GettingStartedPageAttrs {
   readonly onStartWithText: (text: string) => void;
   /** The apps to present; Showcase's own list unless a test passes another. */
   readonly apps?: readonly ShowcaseApp[];
+  /** The reels to show; Showcase's own list unless a test passes another. */
+  readonly reels?: readonly ShowcaseReel[];
 }
 
 export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
@@ -74,14 +76,14 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
   }
 
   /** "See it in use": the reels, above Featured; left out while no app has one. */
-  function videos(apps: readonly ShowcaseApp[]): m.Vnode | null {
-    if (appsWithReels(apps).length === 0) return null;
+  function videos(reels: readonly ShowcaseReel[], apps: readonly ShowcaseApp[]): m.Vnode | null {
+    if (reels.length === 0) return null;
     return m("section", { class: "getting-started-showcase mt-10", "data-showcase": "videos" }, [
       m("div", { class: "mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1" }, [
         m("h2", { class: "getting-started-overline text-content-subtle" }, VIDEOS_TITLE),
         m("p", { class: "getting-started-body text-content-subtlest" }, VIDEOS_CAPTION),
       ]),
-      m(VideoShowcase, { apps, onPick: pick }),
+      m(VideoShowcase, { reels, apps, onPick: pick }),
     ]);
   }
 
@@ -89,6 +91,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
     view(vnode) {
       const attrs = vnode.attrs;
       const apps = attrs.apps ?? SHOWCASE_APPS;
+      const reels = attrs.reels ?? SHOWCASE_REELS;
       const templates = attrs.catalog.kind === "loaded" ? attrs.catalog.catalog.templates : [];
       return m(
         "main",
@@ -100,7 +103,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
           energyBand(),
           m("div", { class: "@container mx-auto w-full max-w-5xl" }, [
             hero(),
-            videos(apps),
+            videos(reels, apps),
             m(ShowcaseSection, {
               sectionKey: "featured",
               title: FEATURED_TITLE,
