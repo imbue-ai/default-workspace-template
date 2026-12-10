@@ -1,6 +1,6 @@
 """Carried arrangements: ``carried_arrangements.json``, each person's arrangement of the desktops another workspace
-brought in (``workspace_layout.desktop_import``), kept for the browsers of theirs that have not arrived yet and
-dropped once the client retention period has passed since the import."""
+brought in (``workspace_layout.desktop_import``), kept until one browser of theirs takes it up, and dropped for those
+who have not arrived once the client retention period has passed since the import."""
 
 from collections.abc import Sequence
 from datetime import datetime
@@ -11,7 +11,10 @@ from app_manifest.manifest import LocationScope
 from pydantic import AwareDatetime
 from pydantic import Field
 from workspace_layout.desktop_import import CarriedArrangement
+from workspace_layout.desktop_import import arrangement_participant_of_client
+from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import ParticipantKey
+from workspace_layout.records import ClientRecord
 from workspace_layout.records import Desktop
 from workspace_layout.state_names import CARRIED_ARRANGEMENTS_FILENAME
 
@@ -31,7 +34,7 @@ class CarriedArrangementsDocument(FrozenModel):
     """The whole of ``carried_arrangements.json``."""
 
     version: int = Field(description="The file format version")
-    carried_until: AwareDatetime = Field(description="When the arrangements stop being handed to new browsers")
+    carried_until: AwareDatetime = Field(description="When the arrangements not yet taken up are dropped")
     arrangements: tuple[CarriedArrangement, ...] = Field(description="Each person's arrangement, at most one each")
 
 
@@ -40,6 +43,25 @@ def arrangement_of_participant(
     arrangements: Sequence[CarriedArrangement], participant: ParticipantKey
 ) -> CarriedArrangement | None:
     return next((arrangement for arrangement in arrangements if arrangement.participant == participant), None)
+
+
+@pure
+def arrangement_by_first_known_client(
+    records: Sequence[ClientRecord], arrangements: Sequence[CarriedArrangement]
+) -> dict[ClientId, CarriedArrangement]:
+    """Which client known at an import takes up each person's arrangement: the one of theirs seen most recently, so a
+    person with several browsers open does not see them all rearranged at once, as if they were kept in step."""
+    by_client_id: dict[ClientId, CarriedArrangement] = {}
+    taken: set[ParticipantKey] = set()
+    for record in sorted(records, key=lambda record: record.last_seen, reverse=True):
+        participant = arrangement_participant_of_client(record)
+        if participant is None or participant in taken:
+            continue
+        arrangement = arrangement_of_participant(arrangements, participant)
+        if arrangement is not None:
+            by_client_id[record.id] = arrangement
+            taken.add(participant)
+    return by_client_id
 
 
 @pure
@@ -83,21 +105,34 @@ class CarriedArrangementStore(MutableModel):
             self._path(),
         )
 
-    def replace(self, arrangements: Sequence[CarriedArrangement], carried_until: datetime) -> None:
-        """Keep ``arrangements`` until ``carried_until``, in place of any an earlier import left."""
+    def _write_unlocked(self, arrangements: Sequence[CarriedArrangement], carried_until: datetime) -> None:
+        if not arrangements:
+            self._path().unlink(missing_ok=True)
+            return
         document = CarriedArrangementsDocument(
             version=CARRIED_ARRANGEMENTS_FILE_VERSION, carried_until=carried_until, arrangements=tuple(arrangements)
         )
-        with STATE_FILES_LOCK:
-            write_json_atomic(self._path(), document.model_dump(mode="json"))
+        write_json_atomic(self._path(), document.model_dump(mode="json"))
 
-    def list_current(self, now: datetime) -> tuple[CarriedArrangement, ...]:
-        """The arrangements still carried at ``now``; none once their time has passed or when there are none."""
+    def replace(self, arrangements: Sequence[CarriedArrangement], carried_until: datetime) -> None:
+        """Keep ``arrangements`` until ``carried_until``, in place of any an earlier import left."""
+        with STATE_FILES_LOCK:
+            self._write_unlocked(arrangements, carried_until)
+
+    def take(self, participant: ParticipantKey, now: datetime) -> CarriedArrangement | None:
+        """Hand over ``participant``'s arrangement, still carried at ``now``, and stop carrying it, so no other browser
+        of theirs takes it up; None when there is none."""
         with STATE_FILES_LOCK:
             document = self._read_unlocked()
-        if document is None or document.carried_until <= now:
-            return ()
-        return document.arrangements
+            if document is None or document.carried_until <= now:
+                return None
+            taken = arrangement_of_participant(document.arrangements, participant)
+            if taken is not None:
+                remaining = tuple(
+                    arrangement for arrangement in document.arrangements if arrangement.participant != participant
+                )
+                self._write_unlocked(remaining, document.carried_until)
+        return taken
 
     def delete_if_expired(self, now: datetime) -> bool:
         """Remove the file once its arrangements are no longer carried (or it cannot be read); answers whether it

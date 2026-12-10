@@ -1,5 +1,5 @@
-"""Importing another workspace's desktops through ``POST /api/desktops/import``, and every person's browsers taking up
-the arrangement it carried for them."""
+"""Importing another workspace's desktops through ``POST /api/desktops/import``, and one browser of each person taking
+up the arrangement it carried for them."""
 
 from datetime import timedelta
 from pathlib import Path
@@ -199,7 +199,15 @@ _WORK_ARRANGED = [
 _ALICE_ARRANGED = [(str(_ALICE_CHAT), "NORMAL", True), (str(_ALICE_FILES), "SNAPPED_RIGHT", False)]
 
 
-def test_an_import_replaces_the_desktops_and_every_browser_of_each_person_starts_from_their_arrangement(
+def _is_unarranged(layout: dict[str, Any], arranged_window: WindowId) -> bool:
+    """Whether a client's layout is a new client's rather than the carried one: the window the carried arrangement
+    placed is not placed, and no carried path is held."""
+    return str(arranged_window) not in {window_id for window_id, _, _ in _window_ids_placed(layout)} and (
+        layout["window_paths"] == {}
+    )
+
+
+def test_an_import_replaces_the_desktops_and_one_browser_of_each_person_starts_from_their_arrangement(
     client: FlaskClient, app: Flask
 ) -> None:
     current = _arrive(client, "b-current-5521", _OWNER)["client_id"]
@@ -232,15 +240,18 @@ def test_an_import_replaces_the_desktops_and_every_browser_of_each_person_starts
         str(_WORK_CHAT): "/?chat=agent-5521"
     }
 
-    # Another browser of the owner's, arriving later, starts from the same arrangement.
+    # The owner's arrangement went to that browser alone: another of theirs, arriving later, starts as a new one.
     phone = _arrive(client, "b-phone-5521", _OWNER)
-    assert phone["desktop_id"] == "work"
-    assert _window_ids_placed(_layout(client, "work", phone["client_id"])) == _WORK_ARRANGED
+    assert _is_unarranged(_layout(client, "work", phone["client_id"]), _WORK_TERMINAL)
 
-    # Alice lands on the desktop that was made for her there, arranged as she had it, and none is made anew.
+    # Alice had no browser here: her first lands on the desktop that was made for her there, arranged as she had it,
+    # and none is made anew; her second starts as a new one.
     alices = _arrive(client, "b-alice-5521", _ALICE)
     assert alices["desktop_id"] == "alice" and alices["created_desktop"] is None
     assert _window_ids_placed(_layout(client, "alice", alices["client_id"])) == _ALICE_ARRANGED
+    alices_laptop = _arrive(client, "b-alice-laptop-5521", _ALICE)
+    assert alices_laptop["desktop_id"] == "alice"
+    assert _is_unarranged(_layout(client, "alice", alices_laptop["client_id"]), _ALICE_FILES)
 
     # Bob had no arrangement there: he is seeded a desktop as any new visitor is, from nothing carried.
     bobs = _arrive(client, "b-bob-5521", _BOB)
@@ -248,6 +259,24 @@ def test_an_import_replaces_the_desktops_and_every_browser_of_each_person_starts
     assert all(
         placement[2] for placement in _window_ids_placed(_layout(client, bobs["desktop_id"], bobs["client_id"]))
     )
+
+
+def test_only_the_browser_a_person_was_seen_on_last_takes_up_their_arrangement_at_the_import(
+    client: FlaskClient, app: Flask
+) -> None:
+    """With two of the owner's browsers open, rearranging both at once would look as if layouts were kept in step."""
+    laptop = _arrive(client, "b-laptop-5521", _OWNER)["client_id"]
+    phone = _arrive(client, "b-phone-5521", _OWNER)["client_id"]
+
+    response = client.post("/api/desktops/import", json=_imported_body().model_dump(mode="json"))
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert response.get_json()["rearranged_client_ids"] == [phone]
+    assert _window_ids_placed(_layout(client, "work", phone)) == _WORK_ARRANGED
+    assert _is_unarranged(_layout(client, "work", laptop), _WORK_TERMINAL)
+    # Alice had no browser here, so hers is still carried for her first.
+    alices = _arrive(client, "b-alice-5521", _ALICE)
+    assert _window_ids_placed(_layout(client, "alice", alices["client_id"])) == _ALICE_ARRANGED
 
 
 def test_a_browser_takes_up_its_arrangement_only_on_its_first_arrival(client: FlaskClient, app: Flask) -> None:
@@ -271,14 +300,27 @@ def test_a_browser_takes_up_its_arrangement_only_on_its_first_arrival(client: Fl
     assert str(_WORK_FILES) not in placed
 
 
-def test_carried_arrangements_reach_no_browser_once_their_time_has_passed(tmp_path: Path) -> None:
+def test_each_carried_arrangement_is_taken_up_once_and_none_once_their_time_has_passed(tmp_path: Path) -> None:
+    store = CarriedArrangementStore(state_directory=tmp_path)
+    store.replace(_imported_body().arrangements, TEST_NOW)
+    before = TEST_NOW - timedelta(seconds=1)
+
+    taken = store.take(_ALICE_KEY, before)
+    assert taken is not None and taken.participant == _ALICE_KEY
+    assert store.take(_ALICE_KEY, before) is None
+    assert store.delete_if_expired(before) is False
+    assert store.take(ParticipantKey("owner"), TEST_NOW) is None
+    assert store.delete_if_expired(TEST_NOW) is True
+    assert not (tmp_path / "carried_arrangements.json").exists()
+
+
+def test_the_file_goes_once_the_last_arrangement_is_taken_up(tmp_path: Path) -> None:
     store = CarriedArrangementStore(state_directory=tmp_path)
     store.replace(_imported_body().arrangements, TEST_NOW)
 
-    assert len(store.list_current(TEST_NOW - timedelta(seconds=1))) == 2
-    assert store.delete_if_expired(TEST_NOW - timedelta(seconds=1)) is False
-    assert store.list_current(TEST_NOW) == ()
-    assert store.delete_if_expired(TEST_NOW) is True
+    assert store.take(ParticipantKey("owner"), TEST_NOW - timedelta(seconds=1)) is not None
+    assert (tmp_path / "carried_arrangements.json").exists()
+    assert store.take(_ALICE_KEY, TEST_NOW - timedelta(seconds=1)) is not None
     assert not (tmp_path / "carried_arrangements.json").exists()
 
 
@@ -328,7 +370,7 @@ def _with_alices_desktop_unowned() -> DesktopImportBody:
     ],
 )
 def test_an_import_naming_what_this_workspace_does_not_hold_is_refused_and_changes_nothing(
-    client: FlaskClient, app: Flask, body: DesktopImportBody, reason: str
+    client: FlaskClient, app: Flask, tmp_path: Path, body: DesktopImportBody, reason: str
 ) -> None:
     current = _arrive(client, "b-current-5521", _OWNER)["client_id"]
 
@@ -338,7 +380,7 @@ def test_an_import_naming_what_this_workspace_does_not_hold_is_refused_and_chang
     assert reason in response.get_json()["detail"]
     assert [desktop["id"] for desktop in client.get("/api/desktops").get_json()["desktops"]] == ["home"]
     assert _shell(app).users.list_users() == []
-    assert _shell(app).carried_arrangements.list_current(TEST_NOW) == ()
+    assert not (tmp_path / "state" / "carried_arrangements.json").exists()
     record = _shell(app).clients.get_client(current)
     assert record is not None and record.active_desktop == "home"
 

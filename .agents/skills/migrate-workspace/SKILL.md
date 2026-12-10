@@ -694,10 +694,11 @@ uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill
 
 It replaces this workspace's desktops with the old one's: each desktop with its
 name, colour, icons, wallpaper and windows, and the desktop made for each
-visitor, still theirs. Where each person had their windows comes too: the
-browser the user is on now switches to it straight away, and every other
-browser of theirs, or of a visitor, starts from it the first time it opens this
-workspace, for the next 90 days. A chat's window shows the chat recreated from
+visitor, still theirs. Where each person had their windows comes too, to one
+browser per person: the browser the user is on now switches to it straight
+away, and someone with no browser here yet gets it on the first one they open
+this workspace with in the next 90 days. Every later browser starts as a new
+one does, so layouts do not look synced between devices. A chat's window shows the chat recreated from
 it, so this runs after the chats are recreated: with chat windows to follow and
 no chat recreated yet, it stops with `chats_not_recreated` and changes nothing.
 A terminal's window opens a fresh terminal, since its session did not come

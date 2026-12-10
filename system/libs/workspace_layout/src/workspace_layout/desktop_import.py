@@ -2,8 +2,9 @@
 visitors they were made for, and each person's arrangement of them, carried for that person's browsers to take up.
 
 A browser is a new client in every workspace it opens (Imbue Studio keeps one browser id per workspace hostname), so
-an arrangement cannot be handed to the clients that made it. It is carried per person instead: the first time a
-browser of that person arrives, it starts from what they last had.
+an arrangement cannot be handed to the clients that made it. It is carried per person instead, and handed once: the
+first browser of that person here starts from what they last had, and any later one starts as a new browser does, so
+nothing suggests that arrangements are kept in step across devices.
 """
 
 from typing import Final
@@ -83,10 +84,10 @@ class DesktopImportAnswer(FrozenModel):
 
     desktop_ids: tuple[DesktopId, ...] = Field(description="The desktops the workspace now has, in display order")
     rearranged_client_ids: tuple[ClientId, ...] = Field(
-        description="The clients already known here that were given their person's arrangement"
+        description="The clients already known here that were given their person's arrangement, one per person"
     )
     carried_until: AwareDatetime = Field(
-        description="Until when a new browser of a person still starts from their arrangement"
+        description="Until when the first browser of a person with none known here still starts from their arrangement"
     )
     uninstalled_themes: tuple[UninstalledTheme, ...] = Field(
         description="The themes the import named that are not installed here, each worn as the standard one"

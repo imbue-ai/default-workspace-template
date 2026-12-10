@@ -28,7 +28,6 @@ from workspace_layout.desktop_import import CarriedArrangement
 from workspace_layout.desktop_import import DesktopImportAnswer
 from workspace_layout.desktop_import import DesktopImportBody
 from workspace_layout.desktop_import import UninstalledTheme
-from workspace_layout.desktop_import import arrangement_participant_of_client
 from workspace_layout.desktop_import import arrangement_participant_of_identity
 from workspace_layout.ops import OpRequester
 from workspace_layout.ops import requester_spelling
@@ -81,7 +80,7 @@ from imbue.system_interface.shell.app_lifecycle import NO_WINDOWS_GRACE_SECONDS
 from imbue.system_interface.shell.app_lifecycle import build_app_lifecycle_manager
 from imbue.system_interface.shell.app_theming import AppThemingStore
 from imbue.system_interface.shell.carried_arrangements import CarriedArrangementStore
-from imbue.system_interface.shell.carried_arrangements import arrangement_of_participant
+from imbue.system_interface.shell.carried_arrangements import arrangement_by_first_known_client
 from imbue.system_interface.shell.carried_arrangements import arrangement_within_desktops
 from imbue.system_interface.shell.client_activity import ClientActivityLog
 from imbue.system_interface.shell.clients import CLIENT_RETENTION
@@ -456,10 +455,10 @@ class ShellState(MutableModel):
 
     def import_desktops(self, body: DesktopImportBody) -> DesktopImportAnswer:
         """Replace every desktop with another workspace's (``workspace_layout.desktop_import``): its desktops and
-        themes, the visitors its desktops were made for, and each person's arrangement, which every client already
-        known here takes up now and each new browser of that person takes up on its first arrival, until the client
-        retention period has passed. Raises DesktopValueError, changing nothing, for a body that names anything
-        this workspace does not hold."""
+        themes, the visitors its desktops were made for, and each person's arrangement, which exactly one browser of
+        theirs takes up: their browser known here that was seen last, now, or with none known, the first of theirs to
+        arrive within the client retention period. Raises DesktopValueError, changing nothing, for a body that names
+        anything this workspace does not hold."""
         now = datetime.now(timezone.utc)
         carried_until = now + CLIENT_RETENTION
         with STATE_FILES_LOCK:
@@ -476,17 +475,21 @@ class ShellState(MutableModel):
             arrangements = tuple(
                 arrangement_within_desktops(arrangement, body.desktops) for arrangement in body.arrangements
             )
-            self.carried_arrangements.replace(arrangements, carried_until)
             desktops = self._reconcile_desktops_with(rows)
             imported_ids = {desktop.id for desktop in desktops}
             for desktop in replaced:
                 if desktop.id not in imported_ids:
                     self.placements.delete_desktop_layouts(desktop.id)
-            rearranged_ids = tuple(
-                record.id
-                for record in self.clients.list_clients()
-                if self._rearrange_known_client(record, arrangements, desktops, now)
+            known_clients = self.clients.list_clients()
+            arrangement_by_client_id = arrangement_by_first_known_client(known_clients, arrangements)
+            taken_up = {arrangement.participant for arrangement in arrangement_by_client_id.values()}
+            self.carried_arrangements.replace(
+                tuple(arrangement for arrangement in arrangements if arrangement.participant not in taken_up),
+                carried_until,
             )
+            for record in known_clients:
+                self._rearrange_known_client(record, arrangement_by_client_id.get(record.id), desktops, now)
+            rearranged_ids = tuple(arrangement_by_client_id)
         self.broadcast_desktops_updated()
         self.broadcast_themes_changed()
         imported_window_ids = {window.id for desktop in desktops for window in desktop.windows}
@@ -527,18 +530,15 @@ class ShellState(MutableModel):
     def _rearrange_known_client(
         self,
         record: ClientRecord,
-        arrangements: Sequence[CarriedArrangement],
+        arrangement: CarriedArrangement | None,
         desktops: Sequence[Desktop],
         now: datetime,
-    ) -> bool:
-        """Give a client known before an import its person's arrangement in place of every layout and window path it
-        had, and move it onto the desktop that person was last on; answers whether it had an arrangement to take up.
-        One without keeps no layout and lands where the rule of contracts.md section 4.3 puts it. Runs under the
-        state lock."""
+    ) -> None:
+        """Give a client known before an import ``arrangement`` in place of every layout and window path it had, and
+        move it onto the desktop that person was last on. One without keeps no layout and lands where the rule of
+        contracts.md section 4.3 puts it. Runs under the state lock."""
         self.placements.delete_client_layouts(record.id)
         self.window_paths.delete_client_paths(record.id)
-        participant = arrangement_participant_of_client(record)
-        arrangement = arrangement_of_participant(arrangements, participant) if participant is not None else None
         landing = self._take_up_arrangement(record.id, arrangement, desktops, now)
         if landing is None:
             landing = resolve_active_desktop(record, desktops)
@@ -546,7 +546,6 @@ class ShellState(MutableModel):
             self.set_client_active_desktop(record.id, landing)
         for desktop in desktops:
             self.broadcaster.broadcast_placements_updated(str(desktop.id), str(record.id), mint_save_id())
-        return arrangement is not None
 
     def _take_up_arrangement(
         self,
@@ -1136,10 +1135,9 @@ class ShellState(MutableModel):
         """Where a client whose shell page just loaded lands (desktop plan section 3.10): the owner and anonymous
         clients follow the rule of contracts.md section 4.3; a signed-in visitor lands on the desktop made for them,
         seeded from the first desktop on their first arrival (and again, with a notice, if it has since been deleted
-        or is no longer theirs), while a returning client of theirs keeps the desktop it was on. A client arriving
-        for the first time while a desktop import's arrangements are carried starts from its person's: their layouts
-        and window paths, and, for the owner, the desktop they were last on. None while the workspace has no
-        desktop."""
+        or is no longer theirs), while a returning client of theirs keeps the desktop it was on. The first client of
+        a person to arrive while a desktop import still carries their arrangement starts from it: their layouts and
+        window paths, and, for the owner, the desktop they were last on. None while the workspace has no desktop."""
         now = datetime.now(timezone.utc)
         user_id = visiting_user_id(identity)
         # The profile (what the desktop made for a visitor is named after) is resolved before the lock: it may be a
@@ -1179,12 +1177,12 @@ class ShellState(MutableModel):
         self, client_id: ClientId, identity: RequestIdentity, desktops: Sequence[Desktop], now: datetime
     ) -> DesktopId | None:
         """Start a client arriving for the first time from its person's arrangement a desktop import carried, when
-        there is one, and answer the desktop that person was last on (None with no arrangement, or when that desktop
-        is gone). Runs under the state lock."""
+        one is still carried, which no other browser of theirs then takes up, and answer the desktop that person was
+        last on (None with no arrangement, or when that desktop is gone). Runs under the state lock."""
         participant = arrangement_participant_of_identity(identity)
         if participant is None:
             return None
-        arrangement = arrangement_of_participant(self.carried_arrangements.list_current(now), participant)
+        arrangement = self.carried_arrangements.take(participant, now)
         if arrangement is not None:
             logger.info(
                 "Client {} starts from the arrangement {} had in the imported desktops", client_id, participant

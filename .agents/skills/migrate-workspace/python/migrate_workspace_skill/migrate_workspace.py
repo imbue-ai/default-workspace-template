@@ -75,8 +75,7 @@ Local (no SSH):
     Read the source's desktops off it (the shell's own state files, staged under
     the checkpoint dir) and import them into this workspace's shell: every
     desktop with its shortcuts and windows, each visitor's own desktop, and each
-    person's arrangement, which every browser of theirs takes up on its first
-    arrival here. A chat's window follows the chat recreated from it (the
+    person's arrangement, which the first browser of theirs here takes up. A chat's window follows the chat recreated from it (the
     recreate-agents ledger); a window or shortcut of something not here is left
     behind and named.
 

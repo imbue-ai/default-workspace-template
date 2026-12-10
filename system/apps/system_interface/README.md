@@ -312,9 +312,10 @@ shell only writes them; what reads them is each reader's own business.
   calls it) replaces every desktop with another workspace's
   (`workspace_layout.desktop_import`), refusing one whose desktops name an app,
   launch path or visitor this workspace does not hold. Each person's arrangement
-  it carries, trimmed to what it imported, is taken up at once by the clients
-  already here and, for the client retention period, by each new browser of
-  that person on its first arrival (`shell/carried_arrangements.py`); a theme
+  it carries, trimmed to what it imported, is taken up by one browser of that
+  person only: at once by their browser here that was seen last, or, with none
+  here, by the first to arrive within the client retention period
+  (`shell/carried_arrangements.py`); a theme
   it names that is not installed is answered and worn as the standard one.
   `shell/desktop_export.py` reads a copy of a state directory as such an
   import, by the same rules this shell would read it. A placements save carries a save id
