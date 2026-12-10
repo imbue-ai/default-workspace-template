@@ -64,7 +64,7 @@ class FindingRecord(FrozenModel):
     first_seen_at: datetime = Field(description="When the check first found it")
     reported_at: datetime | None = Field(
         description="When the user was told of it: the chat was woken about it, or recorded what came of it; None "
-        "when they have yet to be"
+        "when they have yet to be, or when a yes left it to be acted on at the next check"
     )
     status: FindingStatus = Field(description="OPEN, REPAIR_FAILED or RESOLVED")
 
