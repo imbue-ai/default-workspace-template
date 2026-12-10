@@ -197,7 +197,7 @@ def test_up_hands_the_manifests_table_to_the_shared_script_with_its_own_placehol
         window=mod.PreviewWindow(
             service_name="chat-preview-app",
             preview_service_name="chat-preview",
-            title="Chat (preview)",
+            title="Chat",
         ),
         inner_path="/?chat=agent-1",
         theming_mode=None,
@@ -502,6 +502,7 @@ def test_a_shell_preview_boots_its_siblings_first_and_frames_them_through_a_regi
         tmp_path,
         with_apps=["chat"],
         instance_key="agent-1",
+        chat_id="chat-a",
         instances=instances,
         dump_registry=_dump_registry,
     )
@@ -509,6 +510,10 @@ def test_a_shell_preview_boots_its_siblings_first_and_frames_them_through_a_regi
     assert code == 0
     assert instances.ups() == ["chat-preview", "system_interface-preview"]
     shell_spec = instances.up_spec("system_interface-preview")
+    # The answer buttons are on the window the user opens; the sibling framed inside it carries none.
+    assert shell_spec.window is not None and shell_spec.window.chat_id == "chat-a"
+    chat_window = instances.up_spec("chat-preview").window
+    assert chat_window is not None and chat_window.chat_id is None
     assert shell_spec.env_overrides["MINDS_APPS_FILE"] == str(
         _shell_registry_copy(tmp_path)
     )

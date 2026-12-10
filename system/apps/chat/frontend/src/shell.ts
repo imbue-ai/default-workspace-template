@@ -108,6 +108,11 @@ export function reportAgentWorking(isWorking: boolean): void {
 // visit, and false from the moment a framed page connects, until the shell says shown.
 let isShown = true;
 
+/** Whether this page is on screen, as the shell or the chat root framing it last said. */
+export function isPageShown(): boolean {
+  return isShown;
+}
+
 /**
  * Whether the frame's document is laid out at all: what the transcript's scroll management
  * keys on. A frame hidden with `display: none` (the chat root's held frames) drops the
