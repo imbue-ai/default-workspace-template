@@ -3087,6 +3087,18 @@ def test_opening_a_chat_stream_wakes_the_idle_reply_draft_publisher() -> None:
         state.shutdown()
 
 
+def test_starting_a_watcher_wakes_the_idle_reply_draft_publisher(tmp_path: Path) -> None:
+    """The looked-at chats skip a watcher still starting, so the publisher is woken again once it runs."""
+    state = build_test_state()
+    publisher = _unstarted_reply_draft_publisher()
+    state._reply_draft_publisher = publisher
+    try:
+        state.get_or_create_watcher(_claude_agent_info_with_one_message(tmp_path, "agent-waking", "RUNNING"))
+        assert publisher._wake_event.is_set()
+    finally:
+        state.shutdown()
+
+
 def test_presence_endpoint_rejects_a_malformed_report() -> None:
     writes: list[tuple[int, int]] = []
     client = _client_with_tracked_chat(writes, "agent-c0ffee", 4242)
