@@ -87,14 +87,14 @@ _EXIT_MISCONFIGURED = 3
 _EXIT_CODE_BY_KIND = {"refused": _EXIT_REFUSED, "misconfigured": _EXIT_MISCONFIGURED}
 
 
+def _parse_apps_argument(raw: str) -> list[str]:
+    return [name.strip() for name in raw.split(",") if name.strip()]
+
+
 def _parse_scope_argument(raw: str) -> "str | list[str]":
     if raw == WORKSPACE_SCOPE:
         return WORKSPACE_SCOPE
-    return [name.strip() for name in raw.split(",") if name.strip()]
-
-
-def _parse_apps_argument(raw: str) -> list[str]:
-    return [name.strip() for name in raw.split(",") if name.strip()]
+    return _parse_apps_argument(raw)
 
 
 def _workspace_domain() -> tuple[str, bool]:
