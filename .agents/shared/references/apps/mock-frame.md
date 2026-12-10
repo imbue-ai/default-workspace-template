@@ -17,7 +17,7 @@ lists neither; `status` (below) says whether a frame is up.
 The window the user has is the frame's, so the app itself is never opened and
 never refreshed (`verify_app.py --refresh`, `workspace-layout refresh --app
 <name>`) while the frame is up. Every restart of the app registers it as an
-ordinary app again, so until the sketch is confirmed, every call that restarts
+ordinary app again, so until the sketch comes down, every call that restarts
 it ends with `up` or `refresh`, which put the frame back.
 
 `MOCK_FRAME` stands for
@@ -30,7 +30,7 @@ Chain `up` and `refresh` after the restart with `&&`, in the same tool call;
 | Feedback arrived, before you change the sketch | `MOCK_FRAME close --app <name>` |
 | The next round is ready, or the frame has no window open | `MOCK_FRAME up --app <name> --open` |
 | The app restarted with nothing changed, its window open | `MOCK_FRAME refresh --app <name>` |
-| The user confirmed the sketch | `MOCK_FRAME down --app <name>` |
+| The real build starts | `MOCK_FRAME down --app <name>` |
 
 - `close` closes the frame's window and leaves the frame up, with its page and
   its chat.
