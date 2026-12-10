@@ -9,7 +9,7 @@
  *   shell, so an app page cannot reach it. Any `minds:` message from a child frame in the
  *   workspace origin family is forwarded up to `window.parent`
  *   unchanged, and any message from `window.parent` is rebroadcast to every child frame the
- *   shell created. A frame the shell does not greet (the first run's cover) is created after the
+ *   shell created. A frame the shell does not greet (the first run's cover) may load after the
  *   chrome has said what it can do, so the shell repeats that one message to it when it loads
  *   (`repeatEmbedderCapabilitiesTo`). A chrome message of a type the embed contract does not define (an app
  *   message, such as a notification's destination) is also handed to the app-message handler,
