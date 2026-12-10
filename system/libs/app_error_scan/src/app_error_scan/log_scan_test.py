@@ -436,6 +436,8 @@ def test_a_line_still_being_written_is_read_whole_by_the_next_survey(
     first = _survey_resuming(log_dir, ())
     (position,) = first.positions
     assert position.offset == len("ok\n")
+    # Not counted half-written, so it is not told twice.
+    assert first.errors == ()
 
     with log.open("a") as handle:
         handle.write(" reach the feed\n")
