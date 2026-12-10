@@ -14,6 +14,9 @@ from migrate_workspace_skill.source_ssh import run_remote, shell_quote, ssh_targ
 LAYOUT_CURRENT = "current"
 LAYOUT_UNKNOWN = "unknown"
 
+# The source's data root, under its repo root.
+SOURCE_DATA_DIR = "data"
+
 
 class SourceRoots(NamedTuple):
     """Where the source workspace keeps its checkout, mngr state, and worktrees.

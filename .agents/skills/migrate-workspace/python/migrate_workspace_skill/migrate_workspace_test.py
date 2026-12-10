@@ -27,6 +27,6 @@ def test_shared_options_survive_being_passed_before_the_subcommand() -> None:
 
     neither = parser.parse_args(["audit-scan"])
     assert checkpoints.checkpoint_dir_value(neither) == Path(
-        checkpoints.DEFAULT_CHECKPOINT_DIR
+        checkpoints.CURRENT_REPO_ROOT, checkpoints.DEFAULT_CHECKPOINT_DIR
     )
     assert getattr(neither, "refresh", False) is False

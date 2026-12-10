@@ -7,9 +7,24 @@ import json
 import sys
 from pathlib import Path
 
-# Where a pass keeps its cached scans and its agent-recreation ledger. Under
-# ``data/.tasks/`` with the other flow-internal scratch.
+# This workspace's checkout.
+CURRENT_REPO_ROOT = "/home/user/workspace"
+
+# Where a pass keeps its cached scans and its agent-recreation ledger, relative
+# to this workspace's checkout. Under ``data/.tasks/`` with the other
+# flow-internal scratch.
 DEFAULT_CHECKPOINT_DIR = "data/.tasks/migrate-workspace"
+
+
+def local_repo_root_value(args: argparse.Namespace) -> Path:
+    """This workspace's checkout: the ``--local-repo-root`` value, or the default.
+
+    The migrator runs in a worktree of its own, and everything under a
+    worktree's ``data/`` is ignored by git, so a merge of the migrator's branch
+    never carries it. What the script writes under ``data/`` therefore goes to
+    the checkout, never to the directory it was run from.
+    """
+    return Path(getattr(args, "local_repo_root", CURRENT_REPO_ROOT))
 
 
 def checkpoint_dir_value(args: argparse.Namespace) -> Path:
@@ -19,7 +34,9 @@ def checkpoint_dir_value(args: argparse.Namespace) -> Path:
     the ``SUPPRESS`` note in :func:`migrate_workspace.build_parser` -- so the
     default lives here.
     """
-    return Path(getattr(args, "checkpoint_dir", DEFAULT_CHECKPOINT_DIR))
+    if hasattr(args, "checkpoint_dir"):
+        return Path(args.checkpoint_dir)
+    return local_repo_root_value(args) / DEFAULT_CHECKPOINT_DIR
 
 
 def checkpoint_path(args: argparse.Namespace, name: str) -> Path:

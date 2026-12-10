@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Mapping, NamedTuple, Sequence
 
 from migrate_workspace_skill.checkpoints import cached, emit
@@ -28,6 +28,39 @@ EXCLUDED_AGENT_NAME = "system-services"
 # The label the chat app stamps with the account a chat runs on; the recreated
 # agent is bound to the same account here.
 ACCOUNT_LABEL = "account"
+
+# The labels a recreated agent does not copy from its source: the ones recreation
+# sets itself (the title the chat app shows it under, the account it is bound to),
+# the ones that tie it to the old workspace (its chat's membership, the primary's
+# mark, the workspace's id, the routine whose runs it held, whose runner makes its
+# own agent here, the update dispatch that made it, and the lead and run folder of
+# a background worker), and the ones the chat app opens a window for on first
+# sight (``imbue.chat.auto_open``).
+LABELS_NOT_CARRIED = frozenset(
+    {
+        "display_name",
+        ACCOUNT_LABEL,
+        "chat_id",
+        "chat_seq",
+        "is_primary",
+        "workspace",
+        "routine",
+        "automation",
+        "update_dispatch_attempt",
+        "lead_agent",
+        "runtime_dir",
+        "auto_open",
+        "assist",
+    }
+)
+
+# The other labels the workspace's own chat creates set: the creation band, the
+# project a chat is filed in, its idle compaction setting, and the app a chat about
+# an app is about.
+CHAT_CREATE_LABELS = frozenset(
+    {"user_created", "agent_created", "project", "autocompact", "app_chat"}
+)
+
 
 # The harnesses whose sessions this flow can enumerate and adopt.
 HARNESS_CLAUDE = "claude"
@@ -52,11 +85,28 @@ class SourceAgent(NamedTuple):
     session_files: tuple[str, ...]
     unresolved_session_ids: tuple[str, ...]
     excluded_because: str
+    role_labels: dict[str, str]
+    extra_templates: tuple[str, ...]
+
+
+def role_labels(labels: Mapping[str, str]) -> dict[str, str]:
+    """The labels a recreated agent carries that no chat create of the workspace's own sets.
+
+    Something else made such an agent, most often an app of the user's that finds
+    it by these labels and created it with a create template of its own, which
+    mngr does not record: the worker names that template in ``extra_templates``.
+    """
+    return {
+        key: value
+        for key, value in labels.items()
+        if key not in LABELS_NOT_CARRIED and key not in CHAT_CREATE_LABELS
+    }
 
 
 # What a deleted agent's archive records it as, in ``<host_dir>/preserved/<name>--<id>/``: mngr writes a
 # preservation manifest there on destroy, whose ``identity`` names the agent. An archive from before the
-# manifest carries the agent's own ``data.json`` instead.
+# manifest carries the agent's own ``data.json`` instead, and the oldest carry neither: only the folder's name
+# says which agent it was.
 PRESERVATION_MANIFEST_NAME = "manifest.json"
 AGENT_RECORD_NAME = "data.json"
 
@@ -110,6 +160,30 @@ def parse_agent_record(
         harness=str(data.get("type") or HARNESS_CLAUDE),
         labels=labels,
         work_dir=str(data.get("work_dir") or ""),
+    )
+
+
+# What divides an archive folder's name into the agent's name and id: mngr names it ``<name>--<agent id>``.
+_ARCHIVE_NAME_SEPARATOR = "--agent-"
+
+
+def agent_record_from_archive_name(
+    archive_name: str, is_codex: bool
+) -> AgentRecord | None:
+    """What an archive with no record of its own says of its agent: the name and id in its folder's name.
+
+    ``None`` for a folder name that is not ``<name>--agent-<hex>``. Such an archive names no labels and no
+    folder.
+    """
+    name, separator, agent_hex = archive_name.rpartition(_ARCHIVE_NAME_SEPARATOR)
+    if not separator or not name or not agent_hex:
+        return None
+    return AgentRecord(
+        name=name,
+        agent_id=f"agent-{agent_hex}",
+        harness=HARNESS_CODEX if is_codex else HARNESS_CLAUDE,
+        labels={},
+        work_dir="",
     )
 
 
@@ -190,16 +264,49 @@ def resolve_codex_session(
     return (), ()
 
 
+# ``--accounts-dir`` is ``<home>/.minds/accounts``, so it names the source's home.
+_ACCOUNTS_DIR_UNDER_HOME = (".minds", "accounts")
+
+
+def _source_home(accounts_dir: str) -> str:
+    """The source's home, from its accounts folder; ``""`` for one not at ``<home>/.minds/accounts``."""
+    path = PurePosixPath(accounts_dir)
+    if path.parts[-2:] != _ACCOUNTS_DIR_UNDER_HOME:
+        return ""
+    return str(path.parent.parent)
+
+
+def _work_dir_under_home(work_dir: str, home: str, resolved_home: str) -> str:
+    """``work_dir`` under ``home`` where mngr recorded it under the path ``home`` resolves to.
+
+    A workspace's home is a link to its volume (``/home/user`` to ``/mngr-vol/home``), and mngr records the
+    folder an agent worked in by its resolved path. Under the home, it reads as the checkout's path the rest of
+    the pass uses.
+    """
+    if not home or not resolved_home or resolved_home == home:
+        return work_dir
+    if work_dir == resolved_home or work_dir.startswith(resolved_home + "/"):
+        return home + work_dir[len(resolved_home) :]
+    return work_dir
+
+
 def cmd_list_agents(args: argparse.Namespace) -> int:
     if cached(args, "agents.json"):
         return 0
+    from migrate_workspace_skill.chat_app_contract import (
+        HARNESS_ROOM,
+        ROOM_TRANSCRIPT_RELATIVE_PATH,
+    )
+
     target = ssh_target(args)
     host_dir = args.host_dir
     accounts_dir = args.accounts_dir
+    home = _source_home(accounts_dir)
     # Claude files a chat's sessions under the config dir it runs with: the
     # account's folder on a current source, the primary agent's state dir on an
     # older one, so both trees are walked. Codex keeps each agent's rollouts
-    # under that agent's own codex home.
+    # under that agent's own codex home, and a room its one transcript under its
+    # state dir.
     listing = run_remote(
         target,
         f"ls -1 {shell_quote(host_dir + '/agents')} 2>/dev/null; "
@@ -207,11 +314,21 @@ def cmd_list_agents(args: argparse.Namespace) -> int:
         f"echo '---'; find {shell_quote(host_dir)} {shell_quote(accounts_dir)} "
         "-path '*/projects/*' -name '*.jsonl' 2>/dev/null; "
         f"echo '---'; find {shell_quote(host_dir)} -path '*/plugin/codex/home/sessions/*' "
-        "-name 'rollout-*.jsonl' 2>/dev/null",
+        "-name 'rollout-*.jsonl' 2>/dev/null; "
+        f"echo '---'; find {shell_quote(host_dir)} "
+        f"-path {shell_quote('*/' + str(ROOM_TRANSCRIPT_RELATIVE_PATH))} 2>/dev/null; "
+        "echo '---'; "
+        + (f"readlink -f {shell_quote(home)} 2>/dev/null" if home else "true"),
     )
-    live_names, preserved_names, session_paths, rollout_paths = split_sections(
-        listing, 4
-    )
+    (
+        live_names,
+        preserved_names,
+        session_paths,
+        rollout_paths,
+        room_paths,
+        resolved_home_lines,
+    ) = split_sections(listing, 6)
+    resolved_home = resolved_home_lines[0] if resolved_home_lines else ""
     read_targets: list[str] = []
     for parent, entries in (("agents", live_names), ("preserved", preserved_names)):
         for entry in entries:
@@ -236,15 +353,24 @@ def cmd_list_agents(args: argparse.Namespace) -> int:
             if is_preserved and f"{agent_dir}/{PRESERVATION_MANIFEST_NAME}" in files:
                 record_path = f"{agent_dir}/{PRESERVATION_MANIFEST_NAME}"
             raw = files.get(record_path)
-            record = (
-                parse_agent_record(raw, is_preserved, fallback_name=entry)
-                if raw is not None
-                else None
-            )
+            if raw is not None:
+                record = parse_agent_record(raw, is_preserved, fallback_name=entry)
+            elif is_preserved:
+                record = agent_record_from_archive_name(
+                    entry, is_codex=f"{agent_dir}/codex_root_session" in files
+                )
+            else:
+                record = None
             if record is None:
                 unreadable.append(record_path)
                 continue
-            if record.harness == HARNESS_CODEX:
+            if record.harness == HARNESS_ROOM:
+                room_transcript = f"{agent_dir}/{ROOM_TRANSCRIPT_RELATIVE_PATH}"
+                session_files = (
+                    (room_transcript,) if room_transcript in room_paths else ()
+                )
+                unresolved: tuple[str, ...] = ()
+            elif record.harness == HARNESS_CODEX:
                 session_files, unresolved = resolve_codex_session(
                     files.get(f"{agent_dir}/codex_root_session", "").strip(),
                     [
@@ -269,10 +395,12 @@ def cmd_list_agents(args: argparse.Namespace) -> int:
                     is_preserved=is_preserved,
                     harness=record.harness,
                     account_id=record.labels.get(ACCOUNT_LABEL, ""),
-                    work_dir=record.work_dir,
+                    work_dir=_work_dir_under_home(record.work_dir, home, resolved_home),
                     session_files=session_files,
                     unresolved_session_ids=unresolved,
                     excluded_because=excluded_because,
+                    role_labels=role_labels(record.labels),
+                    extra_templates=(),
                 )
             )
     return emit(
@@ -292,9 +420,12 @@ def cmd_list_agents(args: argparse.Namespace) -> int:
                 "excluded_because to recreate it as a chat. "
                 "An agent with no session file has no transcript to adopt -- it can be "
                 "recreated empty or skipped, which is a question for the user. Sessions are "
-                "enumerated for claude and codex agents only; another harness's agent is "
-                "listed with none. An agent with no account label is recreated on this "
-                "workspace's default account."
+                "enumerated for claude and codex agents, and a room's one transcript file is "
+                "its session; another harness's agent is listed with none. An agent with no "
+                "account label is recreated on this workspace's default account. An agent with "
+                "role_labels was made by something other than the chat app, most often an app "
+                "of the user's with a create template of its own: find the template its "
+                "creator passes and list it in that agent's extra_templates before recreating."
             ),
         },
     )

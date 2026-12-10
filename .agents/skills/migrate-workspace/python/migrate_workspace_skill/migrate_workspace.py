@@ -27,9 +27,10 @@ so all of these take the ``--ssh-*`` options):
     and map each to the sessions it resumes: a claude agent's JSONLs via
     ``claude_session_id_history``, a codex agent's rollout via
     ``codex_root_session``. A deleted agent is read from its archive's
-    preservation manifest (an older archive's ``data.json``), counted in
-    ``deleted_count``, and listed with a reason it is not recreated. A manifest
-    names no folder, so such an agent's work dir is empty.
+    preservation manifest (an older archive's ``data.json``; the oldest carry
+    neither, and are read from the archive's ``<name>--<agent id>`` folder
+    name), counted in ``deleted_count``, and listed with a reason it is not
+    recreated. Neither names a folder, so such an agent's work dir is empty.
 
 ``classify-branches``
     Split the source's ``mngr/*`` branches into merged (tip already reachable
@@ -40,16 +41,28 @@ so all of these take the ``--ssh-*`` options):
     The source's registered app ports (registry file + supervisord program
     blocks) and its scheduled-job entries.
 
+``state-entries``
+    Sort the top-level entries of the source's ``data/.state/``: the owner's
+    choices the data copy brings over, the old machine's own state it leaves
+    behind, and any other entry, which the copy leaves behind too and the
+    user decides on.
+
 ``audit-scan``
     Grep named source files for latchkey call sites, AI-integration call sites,
     and references to a helper or a skill that was replaced.
 
-Local (no SSH):
+Copying from the source (over the same SSH session, so it takes the
+``--ssh-*`` options too):
 
-``data-excludes``
-    Print the rsync ``--exclude`` flags that keep the source's per-workspace
-    secrets (its backup, tunnel and published-share identity) and the records
-    of its own backup setup and update runs out of the data copy.
+``copy-data``
+    Copy the source's data tree into this workspace's checkout, leaving out its
+    per-workspace secrets (its backup, tunnel and published-share identity), its
+    agents' run state, and all of its machine state but what the user chose and
+    what their routines have run (``state-entries`` sorts it). Keeps every file
+    already here, and reports the ones it kept whose contents differ on the
+    source.
+
+Local (no SSH):
 
 ``recreate-agents``
     Recreate each enumerated agent here via ``mngr create --type <harness>
@@ -80,8 +93,12 @@ from typing import Sequence
 from migrate_workspace_skill.agent_recreation import cmd_recreate_agents
 from migrate_workspace_skill.app_ports import cmd_list_ports
 from migrate_workspace_skill.audit_scan import AUDIT_PATTERNS, cmd_audit_scan
-from migrate_workspace_skill.checkpoints import DEFAULT_CHECKPOINT_DIR
-from migrate_workspace_skill.data_copy import cmd_data_excludes
+from migrate_workspace_skill.checkpoints import (
+    CURRENT_REPO_ROOT,
+    DEFAULT_CHECKPOINT_DIR,
+)
+from migrate_workspace_skill.data_copy import DataCopyError, cmd_copy_data
+from migrate_workspace_skill.machine_state import cmd_state_entries
 from migrate_workspace_skill.package_conversion import cmd_convert_packages
 from migrate_workspace_skill.scheduled_jobs import cmd_list_jobs
 from migrate_workspace_skill.source_agents import DEFAULT_ACCOUNTS_DIR, cmd_list_agents
@@ -122,7 +139,12 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument(
         "--checkpoint-dir",
         default=argparse.SUPPRESS,
-        help=f"Where progress and cached scans are checkpointed (default: {DEFAULT_CHECKPOINT_DIR}).",
+        help=f"Where progress and cached scans are checkpointed (default: {DEFAULT_CHECKPOINT_DIR} under --local-repo-root).",
+    )
+    common.add_argument(
+        "--local-repo-root",
+        default=argparse.SUPPRESS,
+        help=f"This workspace's checkout (default: {CURRENT_REPO_ROOT}).",
     )
     common.add_argument(
         "--refresh",
@@ -172,12 +194,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     agents_parser.set_defaults(func=cmd_list_agents)
 
-    excludes_parser = sub.add_parser(
-        "data-excludes",
-        help="Print the rsync --exclude flags that keep the source's per-workspace secrets and the records of its own backup setup and update runs out of the data copy.",
+    copy_data_parser = sub.add_parser(
+        "copy-data",
+        help="Copy the source's data tree into this workspace's checkout, keeping every file already here.",
         parents=[common],
     )
-    excludes_parser.set_defaults(func=cmd_data_excludes)
+    _add_ssh_options(copy_data_parser, required=True)
+    copy_data_parser.add_argument(
+        "--repo-root",
+        required=True,
+        help="The source's repo root (from detect-layout).",
+    )
+    copy_data_parser.set_defaults(func=cmd_copy_data)
 
     branches_parser = sub.add_parser(
         "classify-branches",
@@ -211,6 +239,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--repo-root", required=True, help="The source's repo checkout."
     )
     jobs_parser.set_defaults(func=cmd_list_jobs)
+
+    state_parser = sub.add_parser(
+        "state-entries",
+        help="Sort the source's data/.state/ entries into brought over, left behind, and ones to decide on.",
+        parents=[common],
+    )
+    _add_ssh_options(state_parser, required=True)
+    state_parser.add_argument(
+        "--repo-root",
+        required=True,
+        help="The source's repo root (from detect-layout).",
+    )
+    state_parser.set_defaults(func=cmd_state_entries)
 
     audit_parser = sub.add_parser(
         "audit-scan",
@@ -282,6 +323,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
+    except DataCopyError as exc:
+        print(
+            json.dumps({"error": "data_copy_failed", "detail": str(exc)}),
+            file=sys.stderr,
+        )
+        return 1
     except SshError as exc:
         print(
             json.dumps(

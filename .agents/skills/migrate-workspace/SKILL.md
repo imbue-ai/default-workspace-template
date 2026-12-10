@@ -252,6 +252,7 @@ uv run --no-sync $M list-agents        $S --host-dir <host_dir> --accounts-dir <
 uv run --no-sync $M classify-branches  $S --repo-root <repo_root>
 uv run --no-sync $M list-ports         $S --repo-root <repo_root>
 uv run --no-sync $M list-jobs          $S --repo-root <repo_root>
+uv run --no-sync $M state-entries      $S --repo-root <repo_root>
 uv run --no-sync $M audit-scan         $S --paths-from /tmp/baseline-paths.txt
 ```
 
@@ -282,6 +283,11 @@ Then bring the whole picture to the user in one message:
   chat.
 - **Billing-relevant AI decisions** (Step 8's review) and any scheduled job whose
   purpose is unclear.
+- **Anything in the old workspace's machine state no one has sorted**
+  (`state-entries`' `unclassified`). Read each entry on the old workspace first,
+  then say in a line what it holds and whether you would bring it: bring one
+  only when it records something the user chose or made, not what a program
+  keeps about that machine.
 
 **File the migrated call sites' latchkey grants now, not later.** The `latchkey`
 findings name which third-party services the user's own creations reach. Grants
@@ -375,16 +381,23 @@ so an interrupted run resumes without re-scanning. Take the
 `editing service <name>` lease (see `update-app`'s "One editor at a time") while
 registering apps and restarting services, and release it when done.
 
+**You work in a worktree of your own, and the merge of your branch carries only
+what git tracks.** So what git tracks goes into your worktree and is committed
+on your branch, and everything git ignores goes straight into this workspace's
+checkout, `/home/user/workspace`, at the same path under it: the data tree, an
+app's own ignored folders (a `data/` beside its code), each gitignored file and
+each directory outside the checkout the user chose to bring, and the scratch
+the lead reads after you are gone (`migrate_workspace.py` puts its own under
+`/home/user/workspace/data/.tasks/migrate-workspace/`). Anything of that kind
+left under your worktree is lost when the worktree is removed.
+
 **Data.** Everything under the source's data tree arrives at its new location --
 **including `data/.secrets/anthropic.env`**, so migrated integrations keep working
 by default. What is excluded is per-workspace identity rather than user content:
 `restic.env` (a backup repository keyed by *that* workspace's own random
 password), with the copies of it the old workspace kept aside
-(`restic.env.<timestamp>`), the credentials of a backup setup it had not finished
-(`restic.env.pending`) and the record of that setup (`data/.state/backup_setup/`),
-the record of the initial data the old workspace was created with
-(`data/.state/initial_data/`, by which this workspace's boot knows which parts of
-its own it has applied),
+(`restic.env.<timestamp>`) and the credentials of a backup setup it had not
+finished (`restic.env.pending`),
 `cloudflare_tunnel.env` (a tunnel minted per `agent_id`), and the old
 workspace's published share -- `share.env`, `share_auth_label`,
 `share_gateway_signing_key`, `share_grants.toml` and its lock,
@@ -393,29 +406,51 @@ workspace's published share -- `share.env`, `share_auth_label`,
 the old one's resources; copying the share files would have this workspace
 present the old one's hostname and certificate, with two machines claiming one
 share. This workspace's own share, and who may enter it, is set up from the
-desktop's Share panel. Also left behind is what the old workspace recorded of its
-own update runs under `data/.state/update-apply/` (`run.json`, `schedule.json`,
-`schedule-origin.json`, `last-dispatch.json`, `last-start.json`,
-`installed-version.json`, `release-tags-fetch.json`, `client-ceiling.json`,
-`watchdog.json`, `dispatch-attempt.json`): this workspace arms its own updates
-from those files, so a copied one would hold an update back, or start one here
-that the old workspace had scheduled. The update settings (`settings.json`) and
-the version the owner skipped (`skipped-target.json`) do come over. Also left
+desktop's Share panel.
+
+Also left behind is `data/.state/`, what the old workspace's programs kept
+about that machine: its app registry, its share gateway, its screen, terminal
+and client layouts, its update runs and backup setup. Copied here, each would
+read as this workspace's own (an old update run holds an update back, an old
+registry points apps at old ports). Only the entries that record a choice the
+owner made come over: the timezone, the update settings, the version they
+skipped and the update rows they dismissed, the routines' on/off switches and
+history, the scheduled jobs' history, what they allowed the caretaker, and
+the picture, tour and gauge they chose in the shell. The lead sorted the old
+workspace's entries (`state-entries.json`) and settled each unsorted one with
+the user (`decisions.md`): the copy leaves those behind too.
+
+Also left
 behind is what the old workspace's agents kept of their own runs: the scratch
 of the update and migration flows (`data/.tasks/update-self/`,
 `data/.tasks/migrate-workspace/`), whose single-flight checks would take it for
-a run in flight here, the records of the background commands its chats started
-(`data/.tasks/run-in-background/`), and every step record in `data/.tickets/`
+a run in flight here, its background workers' and harden passes' task files
+(`data/.tasks/launch-task/`, `data/.tasks/harden/`), the worktrees of its
+careful app edits (`data/.tasks/critical-live/`), the records of the background
+commands its chats started (`data/.tasks/run-in-background/`), and every step
+record in `data/.tickets/`
 (`*-step-*`), the progress markers private to the chat turn that made them. The
-owner's regular tickets come over. The script owns the list, so take the
-excludes from it:
+owner's regular tickets come over. So are the chat app's files that point at
+chats by id (`data/.apps/chat/main_chat.json`, `auto_opened_chats.json`,
+`last_messaged.json`, `last_replied.json`): every recreated chat gets a new id,
+so the old ones name nothing here. The script owns the list and makes the copy,
+into this workspace's checkout:
 
 ```bash
-rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
-    $(uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py \
-        data-excludes) \
-    "<user>@<host>:<repo_root>/data/" data/
+uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py copy-data \
+    --ssh-host <host> --ssh-port <port> --ssh-user <user> \
+    --repo-root <repo_root>
 ```
+
+It keeps every file that is already here, and lists as `kept_here` the ones
+whose contents differ on the source. Decide each: most are this workspace's own
+state and stay as they are, and one that is the user's (`memories/MEMORY.md`, a
+setting they chose) is merged, or takes the old workspace's version. Say in
+your report which you changed.
+
+Once the copy is done, copy over by hand each unsorted `data/.state/` entry the
+user chose to bring (`decisions.md`), to the same path under
+`/home/user/workspace/data/.state/`.
 
 A regular ticket still in progress may be a lease one of the old workspace's
 flows held (`updating workspace`, an `editing service ...`, a harden pass's
@@ -456,7 +491,17 @@ never re-register an app by copying the old registry file, which is runtime
 state. Bring each app's directory over together with what it owned elsewhere
 in the old workspace, at the same paths: its program file under
 `system/supervisord.conf.d/`, the skills its `app.toml` names under
-`[[references]]`, and its routines. Once every app, service and library is in
+`[[references]]`, and its routines. Leave each project's `.venv` behind:
+
+```bash
+rsync -a --exclude=.venv -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
+    "<user>@<host>:<repo_root>/system/apps/<package>/" system/apps/<package>/
+```
+
+A project's `.venv` is a symlink to a directory outside the checkout, so it
+would arrive dangling, and `app-install verify` would then fail with "File
+exists". Write the pattern without a trailing slash: `.venv/` matches only a
+directory, and lets the symlink through. Once every app, service and library is in
 place, convert them with update-self's user-package migration, dry run first,
 seeding each lock from the source workspace's `uv.lock` (the versions they
 ran on):
@@ -539,8 +584,12 @@ exists and runs) before reporting it as scheduled. A command can still
 name a script that was never migrated.
 
 **Agents.** Stage the session files off the source, then recreate every agent
-except the source's primary -- dormant, under its old name, on its original
-harness and account, in its original folder, with its original creation label:
+except the source's primary -- dormant, under its old name and title, on its
+original harness and account, in its original folder, with its labels and its
+chat records. A chat room comes back running, with its transcript. First, for
+each agent with `role_labels` in the inventory, write the create templates its
+creator passes into its `extra_templates` ("Chats an app made" in the
+reference):
 
 ```bash
 uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py recreate-agents \
@@ -572,7 +621,7 @@ a record, the suites, the isolated boots, customization survival and the
 review gates. Write their inputs first:
 
 ```bash
-CHECKS_DIR=data/.tasks/migrate-workspace/update-checks
+CHECKS_DIR=/home/user/workspace/data/.tasks/migrate-workspace/update-checks
 mkdir -p "$CHECKS_DIR"
 {
     echo "TARGET_REF=$(git describe --tags --abbrev=0 --match 'minds-v*' HEAD)"
@@ -676,8 +725,28 @@ this workspace's backups are on), and **what was deliberately excluded by
 design** --
 the backup and tunnel secrets, the old workspace's published share and its
 grantees (this workspace is shared, and admits people, from its own Share
-panel), the old workspace's services agent, and the template machinery, each
-with its one-line reason. Never let an exclusion read as an oversight.
+panel), the old workspace's services agent, the template machinery, and what
+the old workspace's programs kept about that machine (its app registry, its
+desktops and window layouts, its screen and terminal records, its update runs),
+each with its one-line reason; offer to lay the desktops out again if the user
+wants them. Never let an exclusion read as an oversight.
+
+**Say what sharing needs.** The old workspace's sharing address stays with it,
+so every link to it stops working once it is stopped: a bookmark, an icon on a
+phone's home screen, a link the user sent someone. You cannot read whether the
+old workspace was shared, or with whom, so put this among what needs attention
+for the user to act on if it was: sharing is turned on here from the Share
+panel, each person it was shared with is invited again there and needs the new
+link, and each home-screen icon is added again (the `use-from-phone` skill).
+Visiting agents you can list, from the old workspace's root over the SSH
+session:
+
+```bash
+ssh -i /tmp/mind_key -p <port> <user>@<host> 'cd <repo_root> && uv run --no-sync agent-access list --json'
+```
+
+Their admission stayed with the old workspace too. Name each one it lists, for
+the user to invite here from Imbue Studio.
 
 **Record it in the ledger.** Append one line under a `## Migrations` section of
 `docs/VERSION_HISTORY.md` (create the section after `## Workspace` if absent),

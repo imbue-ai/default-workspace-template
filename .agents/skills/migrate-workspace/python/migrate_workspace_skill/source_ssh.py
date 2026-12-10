@@ -23,6 +23,15 @@ def build_ssh_argv(
     authorization, and it is time-limited by the hub.
     """
     return [
+        *ssh_command_prefix(port, key_path),
+        f"{user}@{host}",
+        "--",
+        remote_command,
+    ]
+
+
+def ssh_command_prefix(port: int, key_path: str) -> list[str]:
+    return [
         "ssh",
         "-i",
         key_path,
@@ -34,9 +43,6 @@ def build_ssh_argv(
         "StrictHostKeyChecking=no",
         "-o",
         "UserKnownHostsFile=/dev/null",
-        f"{user}@{host}",
-        "--",
-        remote_command,
     ]
 
 
