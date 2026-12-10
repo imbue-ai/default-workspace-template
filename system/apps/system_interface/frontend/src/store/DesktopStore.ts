@@ -27,6 +27,7 @@ import {
   isCustomSchemeLink,
 } from "@imbue/workspace-ui/src/links";
 import { DEFAULT_WHAT_FAILED, failureSentence } from "@imbue/workspace-ui/src/models/failure";
+import type { ReportedFailure } from "@imbue/workspace-ui/src/app_contract";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { LaunchNotTakenError, StalePlacementsSaveError } from "../model/api";
 import { refreshShellKeybindings } from "../model/keybindings";
@@ -326,6 +327,8 @@ export interface PageDriver {
   requestClose(windowId: string): void;
   /** Whether the window's page declared it owns the close chord (``closeChord: true``). */
   ownsCloseChord(windowId: string): boolean;
+  /** Send every page that has loaded its handshake again, for a change it carries. */
+  greetAll(): void;
 }
 
 /** What the shell asks the embedding chrome for when a window is pulled out (the pull-out-window spec). */
@@ -452,6 +455,9 @@ export interface StoreDependencies {
   readonly popOut?: PopOutBridge;
   /** Where external links open when no app takes them; absent opens none. */
   readonly outsideLinks?: OutsideLinkOpener;
+  /** Open the bug report a failure's "Report a bug" asks for, with the failure attached (null: a page that sent
+   *  none); absent opens none. */
+  readonly reportBug?: (failure: ReportedFailure | null) => void;
   /** The immersive-mode conversation with the embedder; absent means no embedder. */
   readonly immersive?: ImmersiveBridge;
   /** The one window this shell shows edge to edge (a pulled-out window's own desktop window), else null. */
@@ -602,6 +608,7 @@ export class DesktopStore {
   private markAppsLoaded: () => void = () => undefined;
   private readonly popOut: PopOutBridge;
   private readonly outsideLinks: OutsideLinkOpener;
+  private readonly reportBug: (failure: ReportedFailure | null) => void;
   private readonly immersiveBridge: ImmersiveBridge;
   private readonly soloWindowId: string | null;
   /** Whether the embedder can pull a window out; off until it says so (an older chrome, a plain browser). */
@@ -610,6 +617,8 @@ export class DesktopStore {
   private outsideLinkCapabilities = NO_OUTSIDE_LINK_CAPABILITIES;
   /** Whether the embedder opens its settings for the files shared from the user's computer; off until it says so. */
   private opensLocalFiles = false;
+  /** Whether the embedder opens its bug report (its ``opensHelp``); off until it says so. */
+  private canReportBug = false;
   /** Whether the embedder opens its workspace settings when a page asks; off until it says so. */
   private opensWorkspaceSettings = false;
   /** Whether the embedder draws coach marks on its own controls when a page asks; off until it says so. */
@@ -695,6 +704,7 @@ export class DesktopStore {
     this.metrics = deps.metrics;
     this.popOut = deps.popOut ?? NULL_POP_OUT_BRIDGE;
     this.outsideLinks = deps.outsideLinks ?? NULL_OUTSIDE_LINK_OPENER;
+    this.reportBug = deps.reportBug ?? (() => undefined);
     this.immersiveBridge = deps.immersive ?? NULL_IMMERSIVE_BRIDGE;
     this.soloWindowId = deps.soloWindowId ?? null;
     this.isSoloFirstLayoutPending = this.soloWindowId !== null;
@@ -713,11 +723,26 @@ export class DesktopStore {
    * Tell the user that what they asked for failed with ``error``, in ``failureSentence``'s words for ``whatFailed``
    * (a sentence stem naming it), with the status and the server's own text behind "See details". A call site whose
    * retry is the control just pressed asks for a plain note; any other, and any failure that owes the person help,
-   * shows one that stays. Answers the toast's id.
+   * shows one that stays, which for a failure that owes help offers "Report a bug" wherever the embedder opens a bug
+   * report when the toast is drawn (``reportBugAction``). ``causedBy`` names the app whose own answer the failure is
+   * (its refusal of a launch): the report is offered only where that app is built in (``isBuiltInApp``). Answers the
+   * toast's id.
    */
-  private toastFailure(whatFailed: string, error: unknown, { isLasting }: { readonly isLasting: boolean }): number {
+  private toastFailure(
+    whatFailed: string,
+    error: unknown,
+    { isLasting, causedBy }: { readonly isLasting: boolean; readonly causedBy?: string },
+  ): number {
     const told = failureSentence(describeRequestFailure(error), whatFailed);
-    return this.toasts.show(told.message, { isLasting: isLasting || told.isHelpOwed, details: told.details });
+    if (!isLasting && !told.isHelpOwed) {
+      return this.toasts.show(told.message, { isLasting: false, details: told.details });
+    }
+    return this.toasts.show(told.message, {
+      isLasting: true,
+      details: told.details,
+      isHelpOwed: told.isHelpOwed,
+      isBugReportWithheld: causedBy !== undefined && !this.isBuiltInApp(causedBy),
+    });
   }
 
   /** Whether this window is viewing somebody else's desktop, in which case the change named by ``action`` is
@@ -765,6 +790,46 @@ export class DesktopStore {
    *  already greeted hear it as the shell's rebroadcast of that message. */
   setOpensLocalFiles(opensLocalFiles: boolean): void {
     this.opensLocalFiles = opensLocalFiles;
+  }
+
+  /** Whether "Report a bug" can work: the embedder opens its bug report. The pages learn it from their handshake. */
+  getCanReportBug(): boolean {
+    return this.canReportBug;
+  }
+
+  /** The embedder said whether it opens its bug report (``opensHelp`` in ``minds:embedder-capabilities``). It says
+   *  so once, after the pages may have loaded, so a change is handed to every page in a fresh handshake. */
+  setCanReportBug(canReportBug: boolean): void {
+    if (this.canReportBug === canReportBug) return;
+    this.canReportBug = canReportBug;
+    this.pageDriver?.greetAll();
+    // The toasts already up decide their "Report a bug" as they draw.
+    this.notifyListeners();
+  }
+
+  /** What a toast's "Report a bug" runs: the bug report about its failure, or null while the embedder
+   *  opens none. */
+  reportBugAction(): ((failure: ReportedFailure) => void) | null {
+    return this.canReportBug ? (failure) => this.reportBug(failure) : null;
+  }
+
+  /** Whether a failure ``app`` caused is Imbue's to hear about: the app is built in (``system = true`` in its
+   *  app.toml). A user's own app's faults are not Imbue's bugs, so neither its pages nor the shell's toasts about its
+   *  failures offer "Report a bug". */
+  isBuiltInApp(app: string): boolean {
+    return appByName(this.state, app)?.system === true;
+  }
+
+  /** Whether a page of ``app`` may offer "Report a bug", which its handshake says: the embedder opens a bug report
+   *  and the app is built in. */
+  canReportBugFor(app: string): boolean {
+    return this.canReportBug && this.isBuiltInApp(app);
+  }
+
+  /** A page of ``app`` sent ``shell:report-bug``: the bug report about ``failure`` opens where that page may offer
+   *  one (``canReportBugFor``); null opens it with nothing attached. */
+  reportBugFromPage(app: string, failure: ReportedFailure | null): void {
+    if (this.canReportBugFor(app)) this.reportBug(failure);
   }
 
   /** Whether the embedder opens its workspace settings when a page asks, which each page is told in its handshake. */
@@ -3006,7 +3071,10 @@ export class DesktopStore {
     if (attempt.kind === "failed") {
       // Lasting for every launch, a shortcut's included: one from a text row or a page's draft has already let go of
       // the text it carried, so pressing again is no retry, and an app's own reason waits behind "See details".
-      this.toastFailure(`${appDisplayName(this.state, app)} couldn't open that`, attempt.error, { isLasting: true });
+      this.toastFailure(`${appDisplayName(this.state, app)} couldn't open that`, attempt.error, {
+        isLasting: true,
+        causedBy: app,
+      });
     }
     return attempt.kind === "launched" ? attempt.windowId : null;
   }

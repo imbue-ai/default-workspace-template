@@ -7,14 +7,18 @@
  * the shell's never stand between the user and what is under them, while a page whose notes run longer (Files lists
  * what failed) gives each a close button. A plain toast with details takes presses either way, for its "See details"
  * and close button; opening the details holds it up (``onHold``). A lasting toast (one that stays until dismissed)
- * takes presses and carries a close button wherever the page offers ``onDismiss``.
+ * takes presses and carries a close button wherever the page offers ``onDismiss``. A lasting toast whose failure
+ * owes help gets "Report a bug" while the page gives ``onReportBug`` (unless its caller withheld it), decided as it
+ * draws: whether the embedder opens a bug report can be learned after the toast went up.
  *
  * Keep every utility name a contiguous literal.
  */
 
 import m from "mithril";
 
-import type { Toast } from "../models/toasts";
+import type { ReportedFailure } from "../app_contract";
+import { REPORT_A_BUG_LABEL } from "../models/failure";
+import type { Toast, ToastAction } from "../models/toasts";
 import { Button } from "./Button";
 import { SeeDetails } from "./SeeDetails";
 import { icon } from "./icons";
@@ -30,6 +34,8 @@ export interface ToastsAttrs {
   readonly closesPlainToasts?: boolean;
   /** Keep a plain toast up until dismissed: its reader opened its details. */
   readonly onHold?: (id: number) => void;
+  /** Open the bug report about a toast's failure that owes help; absent or null where none can be opened now. */
+  readonly onReportBug?: ((failure: ReportedFailure) => void) | null;
 }
 
 const TOAST_PLACEMENT =
@@ -81,7 +87,20 @@ function plainToast(
   ]);
 }
 
-function lastingToast(toast: Toast, onDismiss: ((id: number) => void) | null): m.Vnode {
+function lastingToast(
+  toast: Toast,
+  onDismiss: ((id: number) => void) | null,
+  onReportBug: ((failure: ReportedFailure) => void) | null,
+): m.Vnode {
+  const reportBug: ToastAction | null =
+    toast.isBugReportOffered && onReportBug !== null
+      ? {
+          label: REPORT_A_BUG_LABEL,
+          icon: "bug",
+          run: () => onReportBug({ message: toast.message, details: toast.details }),
+        }
+      : null;
+  const actions = reportBug === null ? toast.actions : [...toast.actions, reportBug];
   return m(
     "div",
     {
@@ -92,22 +111,23 @@ function lastingToast(toast: Toast, onDismiss: ((id: number) => void) | null): m
     [
       m("div", { class: "toast-head flex items-start gap-3" }, toastHead(toast, onDismiss)),
       m(SeeDetails, { details: toast.details, onInverse: true }),
-      toast.actions.length === 0
+      actions.length === 0
         ? null
         : m(
             "div",
             { class: "toast-actions flex flex-wrap gap-1" },
-            toast.actions.map((action) =>
+            actions.map((action) =>
               m(
                 Button,
                 {
                   variant: "ghost-inverse",
                   sm: true,
-                  extra: "toast-action",
+                  iconStart: action.icon,
+                  extra: action === reportBug ? "toast-action report-bug" : "toast-action",
                   // A retry or a resolving button has done the note's job, and a retry that fails again leaves a new
-                  // one.
+                  // one; Report a bug hands the failure on and leaves it up for its other buttons.
                   onclick: () => {
-                    onDismiss?.(toast.id);
+                    if (action !== reportBug) onDismiss?.(toast.id);
                     action.run();
                   },
                 },
@@ -121,7 +141,7 @@ function lastingToast(toast: Toast, onDismiss: ((id: number) => void) | null): m
 
 export const Toasts: m.Component<ToastsAttrs> = {
   view(vnode) {
-    const { toasts, placementClass, onDismiss, closesPlainToasts, onHold } = vnode.attrs;
+    const { toasts, placementClass, onDismiss, closesPlainToasts, onHold, onReportBug } = vnode.attrs;
     const plainDismiss = (toast: Toast): ((id: number) => void) | null =>
       onDismiss !== undefined && (closesPlainToasts === true || toast.details !== null) ? onDismiss : null;
     return m(
@@ -133,7 +153,7 @@ export const Toasts: m.Component<ToastsAttrs> = {
       },
       toasts.map((toast) =>
         toast.isLasting
-          ? lastingToast(toast, onDismiss ?? null)
+          ? lastingToast(toast, onDismiss ?? null, onReportBug ?? null)
           : plainToast(toast, plainDismiss(toast), onHold ?? null),
       ),
     );
