@@ -364,8 +364,8 @@ class RoutineDetail(FrozenModel):
 
     row: RoutineRow = Field(description="The routine as the list shows it")
     definition: RoutineDefinition | None = Field(
-        description="The definition as the routine runs, with the user's schedule in place of the file's for a "
-        "routine an app owns; None when broken"
+        description="The definition as the routine runs, with the schedule its state keeps in place of the "
+        "file's; None when broken"
     )
     definition_path: str = Field(description="Where the definition lives")
     runs: tuple[RunRecord, ...] = Field(description="Recent runs, newest first")

@@ -110,7 +110,7 @@ class RoutinesService(MutableModel):
         return user_app_names_by_package(self.paths)
 
     def effective(self, routine_id: RoutineId) -> LoadedRoutine:
-        """The routine as it runs: its definition, with the schedule the user gave it when an app owns it."""
+        """The routine as it runs: its definition, with the schedule its state keeps in place of the file's."""
         return effective_routine(self.definitions.load(routine_id), self.states.read(routine_id))
 
     def detail(self, routine_id: RoutineId, run_limit: int = DEFAULT_RUN_LIMIT) -> RoutineDetail:

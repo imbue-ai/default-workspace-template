@@ -123,8 +123,9 @@ The due moment is the last success plus the cadence, moved to `at` on that day
 second day) and to the next listed weekday; a never-run routine is due now; a
 failed attempt is retried no sooner than `retry_after` after it started; missed
 windows catch up once and are never replayed. The state file keeps the user's
-switch (`is_enabled`), the user's schedule for a routine an app owns
-(`schedule_override`), `last_started_at`, `last_succeeded_at`,
+switch (`is_enabled`), a schedule kept in place of the file's (the user's
+for a routine an app owns, or one a program kept; `schedule_override`),
+`last_started_at`, `last_succeeded_at`,
 `last_success_started_at`, `consecutive_failures`, the run in flight and the
 last run; delete `last_succeeded_at` to make a routine due.
 
