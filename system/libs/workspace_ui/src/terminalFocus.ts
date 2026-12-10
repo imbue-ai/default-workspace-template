@@ -22,7 +22,7 @@ import { FRAME_FOCUS_REQUEST } from "./app_contract";
 
 // Posted more than once because the iframe may still be mounting or its client still
 // connecting when the user navigates to it (the client only listens while connected).
-// The message is idempotent, and panes that are not ttyd ignore it.
+// The message is idempotent, and a page with nowhere to put the keyboard ignores it.
 const FOCUS_RETRY_DELAYS_MS = [0, 300, 1000];
 
 export interface FrameFocusOptions {
