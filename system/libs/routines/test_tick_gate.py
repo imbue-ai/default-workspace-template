@@ -12,6 +12,8 @@ from routines.primitives import RoutineId
 from routines.primitives import RunId
 from routines.primitives import RunTrigger
 from routines.state import FileStateStore
+from routines.testing import make_user_app
+from routines.testing import write_app_definition
 from tick_gate import NOTHING_TO_DO_EXIT_CODE
 
 _GATE = Path(__file__).parent / "tick_gate.py"
@@ -27,11 +29,13 @@ def _keep_house_on(paths: RoutinesPaths, day: datetime) -> None:
     paths.housekeeping_path.write_text(json.dumps({"date": day.strftime("%Y-%m-%d")}) + "\n")
 
 
+def _definition_text(enabled_line: str) -> str:
+    return f'title = "Digest"\nwhat = "Sends the digest."\nevery = "1d"\ncommand = ["true"]\n{enabled_line}\n'
+
+
 def _define(paths: RoutinesPaths, routine_id: str, enabled_line: str) -> None:
     paths.definitions_dir.mkdir(parents=True, exist_ok=True)
-    (paths.definitions_dir / f"{routine_id}.toml").write_text(
-        f'title = "Digest"\nwhat = "Sends the digest."\nevery = "1d"\ncommand = ["true"]\n{enabled_line}\n'
-    )
+    (paths.definitions_dir / f"{routine_id}.toml").write_text(_definition_text(enabled_line))
 
 
 def _today() -> datetime:
@@ -62,6 +66,16 @@ def test_a_routine_off_by_its_definition_needs_no_tick(paths: RoutinesPaths) -> 
     _keep_house_on(paths, _today())
     _define(paths, "digest", "enabled = false")
 
+    assert _gate(paths) == NOTHING_TO_DO_EXIT_CODE
+
+
+def test_a_routine_an_app_owns_is_read_like_one_under_system_routines(paths: RoutinesPaths) -> None:
+    _keep_house_on(paths, _today())
+    app_package = make_user_app(paths, "inbox")
+    write_app_definition(paths, app_package, RoutineId("digest"), _definition_text(""))
+    assert _gate(paths) == 0
+
+    write_app_definition(paths, app_package, RoutineId("digest"), _definition_text("enabled = false"))
     assert _gate(paths) == NOTHING_TO_DO_EXIT_CODE
 
 
