@@ -7,9 +7,9 @@ arguments, and what it reads back is the app's workspace command contract,
 beside it as ``workspace_command_contract.json``, which ``system/scripts/fetch_mngr_assets.sh``
 vendors here from the commit ``pyproject.toml`` pins.
 These checks run every declared command for real against this checkout. ``app-manifest
-select-tests`` runs them for any change to a path that can break one of those commands
-(``STUDIO_COMMAND_CONTRACT_PATHS`` in ``app_manifest.selection``), and the last check here keeps
-that list covering every path the contract names.
+select-tests`` runs them for any change to a path one of those commands runs or reads
+(``STUDIO_COMMAND_CONTRACT_PATHS`` in ``app_manifest.selection``) or to a package one of them
+depends on, and the last check here keeps that list covering every path the contract names.
 
 A failure here means a change in this workspace broke the app's way in, not that the contract
 is wrong: put the command back the way the contract says. A change to the contract itself is

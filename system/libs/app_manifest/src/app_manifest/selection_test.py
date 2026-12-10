@@ -327,6 +327,29 @@ def test_the_studio_command_contract_guard_runs_only_when_a_path_it_covers_chang
 
 
 @pytest.mark.parametrize(
+    "changed_path",
+    ["system/libs/midlib/src/midlib/core.py", "system/libs/corelib/src/corelib/core.py"],
+    ids=["a-direct-dependency", "a-transitive-dependency"],
+)
+def test_the_studio_command_contract_guard_runs_for_a_package_a_contract_command_depends_on(
+    workspace: Path, changed_path: str
+) -> None:
+    write_repo_file(workspace, STUDIO_COMMAND_CONTRACT_GUARD, "def test_contract() -> None:\n    pass\n")
+    write_repo_file(
+        workspace,
+        "system/libs/workspace_layout/pyproject.toml",
+        '[project]\nname = "workspace-layout"\nversion = "0.1.0"\ndependencies = ["midlib"]\n',
+    )
+    write_repo_file(workspace, "system/libs/workspace_layout/src/workspace_layout/__init__.py", "")
+    commit_everything(workspace, "a contract command's package depends on midlib")
+
+    selection = _select(workspace, [changed_path])
+
+    assert not selection.is_full_root
+    assert STUDIO_COMMAND_CONTRACT_GUARD in {arg for command in selection.commands for arg in command.argv}
+
+
+@pytest.mark.parametrize(
     ("guard", "changed_path"),
     [
         ("system/scripts/provision_guard_test.py", "system/test_layout.py"),
