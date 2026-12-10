@@ -1275,6 +1275,95 @@ describe("gestures", () => {
     expect(last(activePlacements(store.getState()))).toMatchObject({ state: "NORMAL", frame: { x: 0.5, width: 0.5 } });
   });
 
+  it("a window that cannot maximize moves, and is never snapped, maximized, or made fullscreen", async () => {
+    api.apps = [appRecord("docs", { window: { title_bar: "standard", can_maximize: false } }), appRecord("notes")];
+    const store = await startedStore();
+
+    store.beginWindowMove("win-1", { x: 200, y: 100 });
+    store.updateWindowMove({ x: 5, y: 400 });
+    expect(store.getGesture()).toMatchObject({ zone: null });
+    expect(store.snapPreviewRect()).toBeNull();
+    store.endWindowMove({ x: 5, y: 400 });
+    const moved = placementOf(store.getState().layout, "win-1");
+    expect(moved.state).toBe("NORMAL");
+    // Released where the drag took it, its bottom edge held inside the backdrop: not the left half.
+    expect(moved.frame.y).toBeCloseTo(0.3, 6);
+    expect(moved.frame.width).toBeCloseTo(0.6, 6);
+
+    for (const ask of [
+      () => store.setWindowState("win-1", "MAXIMIZED"),
+      () => store.toggleMaximized("win-1"),
+      () => store.toggleFullscreen("win-1"),
+    ]) {
+      ask();
+      expect(placementOf(store.getState().layout, "win-1").state).toBe("NORMAL");
+    }
+
+    // Its title bar is the standard one, and so is its minimum size.
+    store.beginWindowResize("win-1", "se");
+    store.updateWindowResize({ x: -900, y: -900 });
+    store.endWindowResize({ x: -900, y: -900 });
+    expect(store.windowRect("win-1")).toMatchObject({ width: 320, height: 240 });
+  });
+
+  it("a window under the compact title bar resizes below the standard minimum, and snaps and maximizes", async () => {
+    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: true } }), appRecord("notes")];
+    const store = await startedStore();
+
+    for (const [windowId, minimum] of [
+      ["win-1", { width: 200, height: 120 }],
+      ["win-2", { width: 320, height: 240 }],
+    ] as const) {
+      store.beginWindowResize(windowId, "se");
+      store.updateWindowResize({ x: -900, y: -900 });
+      expect(store.gestureRectFor(windowId)).toMatchObject(minimum);
+      store.endWindowResize({ x: -900, y: -900 });
+      expect(store.windowRect(windowId)).toMatchObject(minimum);
+    }
+
+    store.beginWindowMove("win-1", { x: 100, y: 10 });
+    store.updateWindowMove({ x: 5, y: 400 });
+    expect(store.getGesture()).toMatchObject({ zone: "SNAPPED_LEFT" });
+    store.endWindowMove({ x: 5, y: 400 });
+    expect(placementOf(store.getState().layout, "win-1").state).toBe("SNAPPED_LEFT");
+    store.toggleMaximized("win-1");
+    expect(placementOf(store.getState().layout, "win-1").state).toBe("MAXIMIZED");
+    store.toggleFullscreen("win-1");
+    expect(placementOf(store.getState().layout, "win-1").state).toBe("FULLSCREEN");
+  });
+
+  it("a snapped window under the compact title bar un-snaps at its own size, below the standard minimum", async () => {
+    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: true } }), appRecord("notes")];
+    const snapped = placementRecord("win-1", {
+      state: "SNAPPED_LEFT",
+      frame: { x: 0.1, y: 0.1, width: 0.2, height: 0.15 },
+    });
+    api.writeLayout("home", CLIENT, { updated_at: null, placements: [snapped] });
+    const store = await startedStore();
+
+    store.beginWindowMove("win-1", { x: 250, y: 18 });
+    store.updateWindowMove({ x: 400, y: 300 });
+    expect(store.getGesture()).toMatchObject({ isUnsnapped: true, zone: null });
+    expect(store.gestureRectFor("win-1")).toMatchObject({ width: 200, height: 120 });
+    store.endWindowMove({ x: 400, y: 300 });
+
+    expect(placementOf(store.getState().layout, "win-1").state).toBe("NORMAL");
+    expect(store.windowRect("win-1")).toMatchObject({ width: 200, height: 120 });
+  });
+
+  it("the entry's Restore size brings back a window that cannot maximize from a stored fullscreen or maximized placement", async () => {
+    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: false } }), appRecord("notes")];
+    for (const state of ["FULLSCREEN", "MAXIMIZED"] as const) {
+      api.writeLayout("home", CLIENT, { updated_at: null, placements: [placementRecord("win-1", { state })] });
+      const store = await startedStore();
+      expect(placementOf(store.getState().layout, "win-1").state).toBe(state);
+
+      store.toggleMaximized("win-1");
+
+      expect(placementOf(store.getState().layout, "win-1").state).toBe("NORMAL");
+    }
+  });
+
   it("a move or resize in progress schedules no redraw; its start and end do", async () => {
     let redraws = 0;
     const store = await startedStore(() => void (redraws += 1));
@@ -1325,6 +1414,17 @@ describe("gestures", () => {
       store.placedShortcuts().map((entry) => [entry.shortcut.target.app, `${entry.cell.column},${entry.cell.row}`]),
     );
   }
+
+  it("an internal app's shortcut is not drawn until the app is an ordinary one again", async () => {
+    // A framed UI sketch's app is internal while the sketch is up, and keeps the shortcut it was given when it first
+    // registered.
+    api.apps = [appRecord("docs"), appRecord("notes", { internal: true })];
+    const store = await shortcutStore();
+    expect(cellsByApp(store)).toEqual({ docs: "0,0" });
+
+    socket.deliver().onAppsUpdated([appRecord("docs"), appRecord("notes")]);
+    expect(cellsByApp(store)).toEqual({ docs: "0,0", notes: "1,0" });
+  });
 
   it("a shortcut drag lifts the icon out of its own cell and lands it in the cell under the pointer", async () => {
     const store = await shortcutStore();
@@ -4176,6 +4276,32 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     // Back on an own desktop a fullscreen window takes the whole viewport again.
     await store.stopViewing();
     expect(store.renderedRect(placement)).toEqual({ x: 0, y: 0, width: 1000, height: 800 + METRICS.taskbarHeight });
+  });
+
+  it("draws a viewed desktop's compact window at the size its owner has it, below the standard minimum", async () => {
+    api.apps = [appRecord("docs", { window: { title_bar: "compact", can_maximize: true } }), appRecord("notes")];
+    const withWindow = desktopRecord("alice", {
+      owner: "user:user-alice-0001",
+      windows: [windowRecord("win-a", "docs", "/a")],
+    });
+    api.desktops = [...api.desktops, withWindow];
+    setOwnIdentityForTesting({
+      owner: true,
+      user_id: "user-josh-0001",
+      email: "josh@example.com",
+      participant: VIEWER,
+    });
+    api.ownerLayoutClientId = "alice-laptop";
+    api.ownerViewport = { width: 2000, height: 1600 };
+    const placement = placementRecord("win-a", { frame: { x: 0.1, y: 0.1, width: 0.1, height: 0.075 } });
+    api.writeLayout("alice", "alice-laptop", { updated_at: "2026-10-29T00:00:00Z", placements: [placement] });
+    const store = await startedStore();
+    socket.deliver().onRosterUpdated([josh, alice]);
+
+    await store.switchDesktop("alice");
+
+    expect(store.renderedRect(placement)).toMatchObject({ width: 200, height: 120 });
+    expect(store.windowRect("win-a")).toMatchObject({ width: 200, height: 120 });
   });
 
   it("never views on the phone: a window shrunk to phone width while viewing lands on the way back", async () => {

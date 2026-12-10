@@ -63,6 +63,11 @@ export interface CoachMarkHandle {
 
 let shown: CoachMarkHandle | null = null;
 
+/** Whether a coach mark is up on this page: what a mark nobody asked for checks before it takes another's place. */
+export function isCoachMarkUp(): boolean {
+  return shown !== null;
+}
+
 /** Put the arrow on the bubble's edge that faces the control, its centre ``arrowOffset`` along that edge. */
 function positionArrow(arrow: HTMLElement, placement: CoachMarkPlacement): void {
   arrow.className = popoverArrowClass(placement.side, "coach-mark-arrow");

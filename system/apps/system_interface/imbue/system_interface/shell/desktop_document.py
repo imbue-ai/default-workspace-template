@@ -1112,16 +1112,22 @@ def with_window_state(layout: DesktopLayout, window_id: WindowId, state: WindowS
 
 
 @pure
-def with_windows_side_by_side(layout: DesktopLayout, shown_id: WindowId, beside_id: WindowId) -> DesktopLayout:
+def with_windows_side_by_side(
+    layout: DesktopLayout, shown_id: WindowId, beside_id: WindowId, unsnappable_ids: AbstractSet[WindowId]
+) -> DesktopLayout:
     """The two windows snapped to the backdrop's halves, the shown one on top (the multiplayer spec, section 9.2):
     the shown window takes the half its frame's centre is already on (the right when it is minimized or has never
-    been placed), and the window it is laid out beside takes the other."""
+    been placed), and the window it is laid out beside takes the other. A window in ``unsnappable_ids`` (its app
+    declares ``can_maximize = false``) keeps its frame and state, and the other still takes its half."""
     is_placed = any(placement.window_id == shown_id for placement in layout.placements)
     shown = placement_of(layout, shown_id)
     is_shown_right = not is_placed or shown.is_minimized or shown.frame.x + shown.frame.width / 2 >= 0.5
     shown_state = WindowState.SNAPPED_RIGHT if is_shown_right else WindowState.SNAPPED_LEFT
     beside_state = WindowState.SNAPPED_LEFT if is_shown_right else WindowState.SNAPPED_RIGHT
-    return with_window_state(with_window_state(layout, beside_id, beside_state), shown_id, shown_state)
+    beside_laid_out = layout if beside_id in unsnappable_ids else with_window_state(layout, beside_id, beside_state)
+    if shown_id in unsnappable_ids:
+        return with_window_raised(beside_laid_out, shown_id)
+    return with_window_state(beside_laid_out, shown_id, shown_state)
 
 
 @pure

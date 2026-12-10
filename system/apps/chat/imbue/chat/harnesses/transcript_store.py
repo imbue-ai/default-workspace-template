@@ -68,14 +68,16 @@ def is_complete_json_object(fragment: bytes) -> bool:
 
     Used to decide whether a trailing line without a newline terminator is a finished
     record written without a trailing ``\\n`` (parses -> complete) or an in-progress write
-    that must be retained for the next read (does not parse).
+    that must be retained for the next read (does not parse). A fragment nested deeper than
+    the decoder recurses raises RecursionError rather than a decode error, and counts as not
+    parsing.
     """
     stripped = fragment.strip()
     if not stripped:
         return False
     try:
         json.loads(stripped)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return False
     return True
 
