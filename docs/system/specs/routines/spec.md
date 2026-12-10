@@ -423,7 +423,7 @@ timeout = "12h"
 
 The check (`system/services/caretaker/`, whose README has its rules) reads five kinds of finding, one of them through the routines library: every other routine whose health is failing, overdue, broken, or waiting on the user at the time of the check.
 It also reads which creations no harden pass has covered (`app-manifest harden-status`), and keeps the routine's `at` at the start of the workspace's quiet hours.
-When there is something for the agent to do it becomes `uv run --no-sync routines wake caretaker`, so the agent's chat is the run's chat (the wake takes the routine from the run's environment) and the run ends when the agent's turn does; an agent waiting on a harden worker keeps the run open, which the timeout allows for.
+When there is something for the agent to do it wakes the chat as `routines wake caretaker` does, so the agent's chat is the run's chat (the wake takes the routine from the run's environment) and the run ends when the agent's turn does; an agent waiting on a harden worker keeps the run open, which the timeout allows for.
 The `caretaker` create template goes; the role it carried moves into the `caretaker` skill's opening, and the agent is created from the `automation` template like every other.
 The `enable-caretaker` and `disable-caretaker` skills go; the Routines app's switch and `routines enable caretaker` are the switch.
 The Caretaker's own state stays under `data/.state/caretaker/`, untouched by the switch, as before.

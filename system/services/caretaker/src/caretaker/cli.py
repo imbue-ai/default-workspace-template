@@ -41,12 +41,14 @@ from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.logging import setup_logging
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.primitives import NonEmptyStr
+from routines.cli import wake_routine_chat
 from routines.data_types import RoutineRow
 from routines.data_types import RunResult
 from routines.errors import RoutinesError
 from routines.paths import RESULT_FILENAME
 from routines.paths import paths_from_environment
 from routines.primitives import RoutineId
+from routines.primitives import RunOutcome
 from routines.primitives import TimeOfDay
 from routines.runner import ROUTINE_ID_ENV
 from routines.runner import RUN_DIR_ENV
@@ -162,10 +164,11 @@ def check_command() -> None:
     """Look over the workspace, and wake the Caretaker's chat only when there is something for it to do."""
     repo_root = _repo_root()
     routine_id = _own_routine_id()
+    service = _service()
     try:
         decision = perform_check(
             repo_root,
-            _service(),
+            service,
             _store(),
             routine_id,
             lambda rows, weekly_note_since: gather_findings(repo_root, rows, routine_id, weekly_note_since),
@@ -180,9 +183,13 @@ def check_command() -> None:
             result = RunResult(summary=decision.summary)
             (Path(run_dir) / RESULT_FILENAME).write_text(result.model_dump_json(), encoding="utf-8")
         return
-    # The wake becomes this process, so its exit status and the result it writes are the run's own.
-    sys.stdout.flush()
-    os.execvp("uv", ["uv", "run", "--no-sync", "routines", "wake", CARETAKER_SKILL])
+    # The wake's outcome is the run's: it writes the run's result, and its failure is this command's.
+    try:
+        outcome = wake_routine_chat(service, CARETAKER_SKILL, None, None, None, os.environ)
+    except RoutinesError as e:
+        _fail(str(e))
+    click.echo(f"{outcome.outcome.lower()}: {outcome.summary}")
+    sys.exit(0 if outcome.outcome is RunOutcome.SUCCEEDED else 1)
 
 
 @caretaker.command("consent")

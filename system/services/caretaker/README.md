@@ -48,7 +48,8 @@ creations changes.
 
 When the chat is to be woken, the check writes
 `data/.state/caretaker/briefing.json` (the reasons, the problems, the passes)
-and becomes `routines wake caretaker`, so the chat's turn is the run. It also
+and wakes the chat as `routines wake caretaker` does, waiting for its turn, so
+the chat's turn is the run. It also
 keeps the routine's time of day at the start of quiet hours, rewriting
 `system/routines/caretaker.toml` when the hours moved.
 
