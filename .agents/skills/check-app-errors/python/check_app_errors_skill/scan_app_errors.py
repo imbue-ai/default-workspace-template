@@ -20,7 +20,8 @@ Four parts, each printed as a section of one report:
    first, for the failures no word list catches.
 4. Routines: each Failing, Overdue, Broken or Needs-you routine, through the routines
    library (the data ``routines list`` prints), with its health detail and the end of
-   its last finished run's log; one that has run and never succeeded is flagged.
+   its last finished run's log (the run in flight's when none has finished); one that
+   has run and never succeeded is flagged.
 
 Usage:
 
@@ -335,8 +336,13 @@ def _format_routines(routines: RoutineSurvey | None) -> list[str]:
             f"Last run: {problem.last_run_text}.{never_worked}"
         )
         if problem.latest_run_id is not None:
+            which_run = (
+                f"latest finished run {problem.latest_run_id}"
+                if problem.is_latest_run_finished
+                else f"run {problem.latest_run_id}, still going (none has finished)"
+            )
             lines.append(
-                f"    latest finished run {problem.latest_run_id}, the end of its log "
+                f"    {which_run}, the end of its log "
                 f"(more: uv run --no-sync routines log {problem.routine_id} {problem.latest_run_id}):"
             )
             lines.extend(f"    | {line}" for line in problem.latest_run_log_lines)

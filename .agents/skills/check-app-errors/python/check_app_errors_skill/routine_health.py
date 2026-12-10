@@ -30,18 +30,19 @@ def workspace_routines_service(
 
 def _latest_run_log_lines(
     service: RoutinesService, routine_id: RoutineId, state: RoutineState
-) -> tuple[str | None, tuple[str, ...]]:
-    """The last finished run and the end of its log; the run in flight only when none has finished, since a
-    retry going now says nothing yet about why the last one failed."""
+) -> tuple[str | None, bool, tuple[str, ...]]:
+    """The last finished run, whether it is that one, and the end of its log; the run in flight only when none
+    has finished, since a retry going now says nothing yet about why the last one failed."""
+    is_finished = state.last_run is not None
     run_id = (
         state.last_run.run_id
         if state.last_run is not None
         else service.last_run_id(routine_id)
     )
     if run_id is None:
-        return None, ()
+        return None, False, ()
     log, _is_truncated = service.log_tail(routine_id, run_id)
-    return str(run_id), tuple(log.splitlines()[-RUN_LOG_LINE_COUNT:])
+    return str(run_id), is_finished, tuple(log.splitlines()[-RUN_LOG_LINE_COUNT:])
 
 
 def _read_survey(service: RoutinesService) -> RoutineSurvey:
@@ -51,7 +52,9 @@ def _read_survey(service: RoutinesService) -> RoutineSurvey:
         if row.health not in ATTENTION_HEALTHS:
             continue
         state = service.states.read(row.routine_id)
-        run_id, log_lines = _latest_run_log_lines(service, row.routine_id, state)
+        run_id, is_run_finished, log_lines = _latest_run_log_lines(
+            service, row.routine_id, state
+        )
         problems.append(
             RoutineProblem(
                 routine_id=str(row.routine_id),
@@ -62,6 +65,7 @@ def _read_survey(service: RoutinesService) -> RoutineSurvey:
                 is_never_worked=state.last_run is not None
                 and state.last_succeeded_at is None,
                 latest_run_id=run_id,
+                is_latest_run_finished=is_run_finished,
                 latest_run_log_lines=log_lines,
             )
         )

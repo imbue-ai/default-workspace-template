@@ -36,7 +36,8 @@ uv run --no-sync .agents/skills/check-app-errors/python/check_app_errors_skill/s
 It reports the programs that are not `RUNNING`, the error lines of every log,
 the last 5 lines of every log changed in the last 24 hours (newest first: a
 crash usually just wrote to the top one), and the routines that need attention
-with the end of their last finished run's log.
+with the end of their last finished run's log (the run in flight's when none has
+finished).
 
 `--service <name>` narrows the error lines and tails to one program's logs,
 after you changed it; the name `supervisorctl status` prints works, and an

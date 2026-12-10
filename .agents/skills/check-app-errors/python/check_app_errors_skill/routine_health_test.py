@@ -101,5 +101,39 @@ def test_the_log_shown_is_the_last_finished_runs_while_a_retry_is_going(
 
     (problem,) = survey_routines(routines_service).problems
 
-    assert problem.latest_run_id == str(finished.run_id)
+    assert (problem.latest_run_id, problem.is_latest_run_finished) == (
+        str(finished.run_id),
+        True,
+    )
     assert problem.latest_run_log_lines == ("token expired",)
+
+
+def test_a_first_run_waiting_on_the_user_is_shown_as_the_run_in_flight(
+    routines_service: RoutinesService, routines_paths: RoutinesPaths
+) -> None:
+    add_command_routine(routines_service, "inbox-digest", "sh", "-c", "true")
+    waiting = CurrentRun(
+        run_id=RunId.generate(),
+        pid=os.getpid(),
+        trigger=RunTrigger.MANUAL,
+        started_at=TEST_NOW,
+        is_blocked=True,
+    )
+    routines_service.states.update(
+        RoutineId("inbox-digest"),
+        lambda state: state.model_copy_update(
+            to_update(state.field_ref().current_run, waiting)
+        ),
+    )
+    run_log = routines_paths.run_log_path(RoutineId("inbox-digest"), waiting.run_id)
+    run_log.parent.mkdir(parents=True)
+    run_log.write_text("asked which inbox to read\n")
+
+    (problem,) = survey_routines(routines_service).problems
+
+    assert (problem.health_text, problem.latest_run_id) == (
+        "Needs you",
+        str(waiting.run_id),
+    )
+    assert problem.is_latest_run_finished is False
+    assert problem.latest_run_log_lines == ("asked which inbox to read",)
