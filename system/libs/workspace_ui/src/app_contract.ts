@@ -1085,7 +1085,9 @@ export function mountToast(
         redraw();
       });
     });
-    report.addEventListener("click", () => connection.reportBug({ message: failure.message, details: failure.details }));
+    report.addEventListener("click", () =>
+      connection.reportBug({ message: failure.message, details: failure.details }),
+    );
     root.replaceChildren(element);
     redrawShown = redraw;
     redraw();

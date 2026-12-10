@@ -143,7 +143,11 @@ describe("mountToast", () => {
     const { parent, root, toast } = mounted();
     const retries: string[] = [];
     toast.show({
-      failure: { message: "The workspace didn't answer. This may not have gone through.", details: null, isHelpOwed: false },
+      failure: {
+        message: "The workspace didn't answer. This may not have gone through.",
+        details: null,
+        isHelpOwed: false,
+      },
       action: { label: "Try again", onclick: () => retries.push("retry") },
     });
     greet(parent, { canReportBug: true });
