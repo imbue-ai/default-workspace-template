@@ -45,6 +45,7 @@ def test_report_files_in_flows_scratch_folders_are_found_and_pass_reports_are_no
         "harden/update-news/reports/consumed/x-done.md",
         "harden/update-news/report.md",
         "run-in-background/20261210T180652Z-ce935e/report.json",
+        "update-self/skill-at-target/.agents/skills/update-self/references/worker/report.md",
         "update-self/task.md",
     ):
         path = tasks / relative

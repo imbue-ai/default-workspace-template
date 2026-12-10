@@ -141,7 +141,14 @@ def find_leftover_reports(repo_root: Path) -> tuple[LeftoverReport, ...]:
     found: list[LeftoverReport] = []
     for path in sorted(tasks_directory.rglob("*")):
         relative = path.relative_to(tasks_directory)
-        if not _REPORT_FILE_NAME.fullmatch(path.name) or not _NOT_REPORT_FOLDERS.isdisjoint(relative.parts[:-1]):
+        folders = relative.parts[:-1]
+        # A folder whose name starts with a dot holds a copy of the repository's own files (a staged skill's
+        # `.agents/`), whose documents are not reports.
+        if (
+            not _REPORT_FILE_NAME.fullmatch(path.name)
+            or not _NOT_REPORT_FOLDERS.isdisjoint(folders)
+            or any(folder.startswith(".") for folder in folders)
+        ):
             continue
         try:
             if not path.is_file():
