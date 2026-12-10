@@ -229,7 +229,12 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
    *  worker has greeted this page, or once ``PEER_ANSWER_WAIT_MS`` passes with no answer. */
   const askPeers = (opened: SpeechModelChannel, engineId: EngineId): Promise<void> =>
     new Promise((resolve) => {
-      const timer = setTimeout(resolve, PEER_ANSWER_WAIT_MS);
+      const timer = setTimeout(() => {
+        const rest = (awaitingPeers.get(engineId) ?? []).filter((waiting) => waiting !== answered);
+        if (rest.length > 0) awaitingPeers.set(engineId, rest);
+        else awaitingPeers.delete(engineId);
+        resolve();
+      }, PEER_ANSWER_WAIT_MS);
       const answered = (greeted: Promise<void>): void => {
         clearTimeout(timer);
         void greeted.then(resolve);
