@@ -594,8 +594,13 @@ def _write_task_file(task_file: Path, text: str) -> None:
     """Replace the task file in one step: an ``await`` reads it on every poll, possibly
     while ``launch`` is stamping it, and must never see it half written."""
     staged = task_file.with_name(f".{task_file.name}.{os.getpid()}.tmp")
-    staged.write_text(text, encoding="utf-8")
-    os.replace(staged, task_file)
+    try:
+        staged.write_text(text, encoding="utf-8")
+        os.replace(staged, task_file)
+    except BaseException:
+        # The runtime dir is rsynced into the worker, so a stray staged copy would travel with it.
+        staged.unlink(missing_ok=True)
+        raise
 
 
 def _stamp_frontmatter_field(task_file: Path, key: str, value: str) -> None:
