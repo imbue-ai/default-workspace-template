@@ -54,9 +54,12 @@ from werkzeug.serving import run_simple
 
 from synced_data.library import (
     LibraryResponse,
+    SyncLogResponse,
     SyncStartError,
     UnknownSourceError,
+    UnknownSyncError,
     read_library,
+    read_sync_log,
     start_sync,
 )
 
@@ -184,6 +187,7 @@ ROUTE_TABLE: RouteTable = {
     ),
     ("GET", "/health"): RouteModels(response_model=HealthResponse),
     ("GET", "/api/library"): RouteModels(response_model=LibraryResponse),
+    ("GET", "/api/syncs/{request_id}/log"): RouteModels(response_model=SyncLogResponse),
     ("POST", "/api/sync"): RouteModels(
         request_model=SyncRequest, response_model=SyncResponse, success_status=202
     ),
@@ -240,6 +244,16 @@ def page_asset() -> Response:
 def library() -> Response:
     """Every source of synced data, how much space each takes, and whether any is syncing now."""
     return model_response(read_library())
+
+
+@app.route("/api/syncs/<request_id>/log")
+def sync_log(request_id: str) -> Response:
+    """What one sync did: how each stage ended and the lines it wrote; ``?details=1`` adds the detailed lines."""
+    try:
+        log = read_sync_log(request_id, with_details=request.args.get("details") == "1")
+    except UnknownSyncError as error:
+        return error_response(str(error), 404)
+    return model_response(log)
 
 
 @app.route("/api/sync", methods=["POST"])

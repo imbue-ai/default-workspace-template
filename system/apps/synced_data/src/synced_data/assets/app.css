@@ -251,8 +251,16 @@
 .history-mark {
   width: 16px;
   height: 16px;
+  padding: 0;
+  border: 0;
   border-radius: var(--radius-sm, 4px);
-  cursor: default;
+  cursor: pointer;
+}
+
+.history-mark:hover,
+.history-mark:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 1px;
 }
 
 .history-ok {
@@ -370,5 +378,185 @@
 }
 
 .storage-row-index .name {
+  color: var(--c-text-secondary);
+}
+
+/* ---- one sync's log ---------------------------------------------------------------------------------------- */
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.sync-log {
+  width: min(880px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--c-surface);
+  color: var(--c-text-primary);
+  box-shadow: var(--c-shadow-overlay);
+}
+
+.sync-log[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.sync-log::backdrop {
+  background: var(--c-fill-active);
+}
+
+.sync-log-head,
+.sync-log-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+}
+
+.sync-log-head {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--c-border-faint);
+}
+
+.sync-log-head h2 {
+  margin: 0 0 2px;
+  font-size: var(--font-size-heading, 16px);
+  font-weight: var(--weight-semibold, 600);
+}
+
+.sync-log-foot {
+  border-top: 1px solid var(--c-border-faint);
+}
+
+.sync-log-foot #sync-log-count {
+  flex: 1;
+}
+
+.sync-log-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px 18px;
+  overflow: auto;
+}
+
+.sync-log-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stage {
+  display: inline-flex;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--c-border-faint);
+  border-radius: var(--radius-xl, 999px);
+  font-size: var(--font-size-helper, 12px);
+}
+
+.stage-state {
+  color: var(--c-text-secondary);
+}
+
+.stage-succeeded .stage-state {
+  color: var(--c-success);
+}
+
+.stage-failed {
+  border-color: var(--c-danger-border, var(--c-border-faint));
+  background: var(--c-danger-bg);
+}
+
+.stage-failed .stage-state {
+  color: var(--c-danger);
+  font-weight: var(--weight-semibold, 600);
+}
+
+.sync-log-error {
+  padding: 10px 12px;
+  border: 1px solid var(--c-danger-border, var(--c-border-faint));
+  border-radius: var(--radius-sm, 4px);
+  background: var(--c-danger-bg);
+}
+
+.sync-log-error-title {
+  margin-bottom: 6px;
+  color: var(--c-danger);
+  font-weight: var(--weight-semibold, 600);
+}
+
+.sync-log-error pre {
+  max-height: 160px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  overflow: auto;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--font-size-helper, 12px);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sync-log-lines {
+  min-height: 160px;
+  max-height: 50vh;
+  overflow: auto;
+  padding: 8px 0;
+  border: 1px solid var(--c-border-faint);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--c-surface-secondary);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--font-size-helper, 12px);
+}
+
+.log-line {
+  display: grid;
+  grid-template-columns: max-content 40px 1fr;
+  gap: 8px;
+  padding: 1px 10px;
+}
+
+.log-time,
+.log-level {
+  color: var(--c-text-faint);
+  white-space: nowrap;
+}
+
+.log-message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-warn {
+  background: var(--c-warning-bg);
+}
+
+.log-warn .log-level {
+  color: var(--c-warning);
+}
+
+.log-error {
+  background: var(--c-danger-bg);
+}
+
+.log-error .log-level,
+.log-error .log-message {
+  color: var(--c-danger);
+}
+
+.log-debug .log-message {
   color: var(--c-text-secondary);
 }

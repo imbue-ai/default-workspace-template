@@ -206,11 +206,21 @@
       syncs.map((sync) => {
         const kind = sync.closed_at === null ? "syncing" : sync.outcome === "done" ? "ok" : sync.outcome === "failed" ? "failed" : "paused";
         const outcome = { syncing: "Running now", ok: "Finished", failed: "Didn't finish", paused: "Stopped" }[kind];
-        return withTooltip(h("span", { class: `history-mark history-${kind}`, tabindex: "0", "aria-label": `${outcome}, ${fullDate(sync.opened_at)}` }), [
-          outcome,
-          `Started ${fullDate(sync.opened_at)}`,
-          sync.closed_at ? `Took ${duration(sync.opened_at, sync.closed_at)}` : `Running for ${duration(sync.opened_at, null)}`,
-        ]);
+        return withTooltip(
+          h("button", {
+            type: "button",
+            class: `history-mark history-${kind}`,
+            "aria-label": `${outcome}, ${fullDate(sync.opened_at)}. Show its log`,
+            dataset: { requestId: sync.request_id },
+            onclick: () => openSyncLog(source, sync),
+          }),
+          [
+            outcome,
+            `Started ${fullDate(sync.opened_at)}`,
+            sync.closed_at ? `Took ${duration(sync.opened_at, sync.closed_at)}` : `Running for ${duration(sync.opened_at, null)}`,
+            "Click to see its log",
+          ],
+        );
       }),
     );
   }
@@ -218,6 +228,15 @@
   function progressDetail(source, status) {
     const line = h("div", { class: "muted small" }, status.detail || kindLabel(source));
     const progress = source.progress;
+    if (status.kind === "failed") {
+      const lastFinished = (source.recent_syncs || []).find((sync) => sync.closed_at !== null);
+      if (lastFinished) {
+        line.append(
+          " \u00b7 ",
+          h("button", { type: "button", class: "link-button", id: `log-${source.source_id}`, onclick: () => openSyncLog(source, lastFinished) }, "See what went wrong"),
+        );
+      }
+    }
     if (status.kind !== "syncing") return line;
     const tip = [status.label];
     if (source.sync_started_at) tip.push(`Started ${fullDate(source.sync_started_at)}`);
@@ -329,6 +348,103 @@
     }
     view.replaceChildren(...renderStorage().flat().filter(Boolean));
   }
+
+  // ---- one sync's log -----------------------------------------------------------------------------------------
+
+  const STATE_LABELS = { succeeded: "Finished", failed: "Failed", skipped: "Skipped", running: "Running", pending: "Waiting" };
+  let shownLog = null;
+
+  function clock(iso) {
+    const date = parseTime(iso);
+    return date ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
+  }
+
+  function logAsText(log) {
+    const head = log.stages.filter((stage) => stage.error).map((stage) => `${stage.step} failed:\n${stage.error}\n`);
+    return head.concat(log.lines.map((line) => `${line.at} ${line.level.toUpperCase()} ${line.step || ""} ${line.message}`)).join("\n");
+  }
+
+  function drawSyncLog(source, log) {
+    const outcome = log.closed_at === null ? "Running now" : { done: "Finished", failed: "Didn't finish", stopped: "Stopped" }[log.outcome] || "Ended";
+    byId("sync-log-title").textContent = `${source.name} sync \u00b7 ${outcome}`;
+    byId("sync-log-when").textContent = `Started ${fullDate(log.opened_at)}` + (log.closed_at ? ` \u00b7 took ${duration(log.opened_at, log.closed_at)}` : "");
+    const body = byId("sync-log-body");
+    if (!log.is_log_kept) {
+      body.replaceChildren(h("p", { class: "muted" }, "No log was kept for this sync. Logs start from when the sync engine was last updated."));
+      byId("sync-log-count").textContent = "";
+      return;
+    }
+    const stages = h(
+      "ul",
+      { class: "sync-log-stages" },
+      log.stages.map((stage) =>
+        h(
+          "li",
+          { class: `stage stage-${stage.state}` },
+          h("span", { class: "stage-name" }, stage.stage),
+          h("span", { class: "stage-state" }, STATE_LABELS[stage.state] || stage.state),
+        ),
+      ),
+    );
+    const errors = log.stages
+      .filter((stage) => stage.error)
+      .map((stage) => h("div", { class: "sync-log-error", role: "note" }, h("div", { class: "sync-log-error-title" }, `${stage.stage} failed`), h("pre", null, stage.error)));
+    const lines = h(
+      "div",
+      { class: "sync-log-lines", tabindex: "0", "aria-label": "Log lines, oldest first" },
+      log.lines.map((line) =>
+        h(
+          "div",
+          { class: `log-line log-${line.level}` },
+          h("span", { class: "log-time", title: line.at }, clock(line.at)),
+          h("span", { class: "log-level" }, line.level),
+          h("span", { class: "log-message" }, line.message),
+        ),
+      ),
+    );
+    body.replaceChildren(stages, ...errors, log.lines.length ? lines : h("p", { class: "muted" }, "This sync wrote no log lines."));
+    const left = log.lines_left_out ? ` \u00b7 ${log.lines_left_out.toLocaleString()} more ${byId("sync-log-details").checked ? "earlier" : "detailed or earlier"}` : "";
+    byId("sync-log-count").textContent = `${log.lines.length.toLocaleString()} lines${left}`;
+    byId("sync-log-file").href = `file://${encodeURI(log.log_file)}`;
+    lines.scrollTop = lines.scrollHeight;
+  }
+
+  async function loadSyncLog() {
+    const { source, sync } = shownLog;
+    const details = byId("sync-log-details").checked ? "?details=1" : "";
+    try {
+      const response = await fetch(`/api/syncs/${encodeURIComponent(sync.request_id)}/log${details}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      shownLog.log = await response.json();
+      drawSyncLog(source, shownLog.log);
+    } catch (error) {
+      byId("sync-log-body").replaceChildren(h("p", { class: "load-error" }, "Couldn't read this sync's log just now."));
+    }
+  }
+
+  function openSyncLog(source, sync) {
+    shownLog = { source, sync, log: null };
+    byId("sync-log-title").textContent = `${source.name} sync`;
+    byId("sync-log-when").textContent = `Started ${fullDate(sync.opened_at)}`;
+    byId("sync-log-body").replaceChildren(h("p", { class: "muted" }, "Reading the log\u2026"));
+    byId("sync-log-count").textContent = "";
+    byId("tooltip").hidden = true;
+    const dialog = byId("sync-log");
+    if (!dialog.open) dialog.showModal();
+    loadSyncLog();
+  }
+
+  byId("sync-log-close").addEventListener("click", () => byId("sync-log").close());
+  byId("sync-log").addEventListener("click", (event) => {
+    if (event.target === event.currentTarget) event.currentTarget.close();
+  });
+  byId("sync-log-details").addEventListener("change", () => shownLog && loadSyncLog());
+  byId("sync-log-copy").addEventListener("click", async (event) => {
+    if (!shownLog?.log) return;
+    await navigator.clipboard.writeText(logAsText(shownLog.log));
+    event.currentTarget.textContent = "Copied";
+    setTimeout(() => (byId("sync-log-copy").textContent = "Copy log"), 1500);
+  });
 
   async function startSync(sourceId) {
     const errorLine = byId("action-error");

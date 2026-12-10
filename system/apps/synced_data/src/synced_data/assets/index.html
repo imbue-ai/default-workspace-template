@@ -22,6 +22,22 @@
       <section id="view" aria-live="polite"></section>
       <p id="load-error" class="load-error" role="alert" hidden></p>
     </main>
+    <dialog id="sync-log" class="sync-log" aria-labelledby="sync-log-title">
+      <header class="sync-log-head">
+        <div>
+          <h2 id="sync-log-title">Sync log</h2>
+          <div id="sync-log-when" class="muted small"></div>
+        </div>
+        <button type="button" id="sync-log-close" data-variant="ghost" aria-label="Close">Close</button>
+      </header>
+      <div id="sync-log-body" class="sync-log-body"></div>
+      <footer class="sync-log-foot">
+        <label class="small"><input type="checkbox" id="sync-log-details" /> Show detailed lines</label>
+        <span id="sync-log-count" class="muted small"></span>
+        <a id="sync-log-file" class="small" href="#" title="The sync engine's run log, where every line comes from">Run log file</a>
+        <button type="button" id="sync-log-copy">Copy log</button>
+      </footer>
+    </dialog>
     <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
     <script src="/app.js"></script>
     <!--SHELL_PAGE_SCRIPT-->

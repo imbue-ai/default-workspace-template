@@ -599,3 +599,133 @@ def start_sync(
             "Syncing isn't responding right now. Try again in a minute."
         ) from error
     return [str(item.get("id")) for item in opened if isinstance(item, dict)]
+
+
+# How many lines of one sync's log the page is sent at most: the last ones, where a failure is.
+SYNC_LOG_LINE_LIMIT: Final[int] = 2000
+
+
+class UnknownSyncError(Exception):
+    """No sync with the asked-for id is in the sync loop's record."""
+
+
+class LogLine(FrozenModel):
+    """One line a sync's stages wrote to the sync engine's run log."""
+
+    at: str = Field(description="When it was written (ISO 8601, UTC)")
+    level: str = Field(description="How serious it is: debug, info, warn or error")
+    step: str | None = Field(description="The step that wrote it, '<source>/<function>'")
+    message: str = Field(description="The line, as written")
+
+
+class StageOutcome(FrozenModel):
+    """How one stage of a sync ended."""
+
+    step: str = Field(description="The step's id, '<source>/<function>'")
+    stage: str = Field(description="What the stage does, in the person's terms")
+    state: str = Field(description="How it ended: succeeded, failed, skipped, or running")
+    error: str | None = Field(description="Why it failed, as the engine recorded it")
+
+
+class SyncLogResponse(FrozenModel):
+    """What one sync did, from the sync engine's run log: each stage's outcome and the lines it wrote."""
+
+    request_id: str = Field(description="The sync's id")
+    source_id: str = Field(description="The source it synced")
+    opened_at: str = Field(description="When it was asked for (ISO 8601, UTC)")
+    closed_at: str | None = Field(description="When it ended, or null while it runs")
+    outcome: str | None = Field(description="How it ended: done, failed or stopped; null while it runs")
+    failed_step: str | None = Field(description="The step it failed at, when it failed")
+    is_log_kept: bool = Field(
+        description="Whether the run log still holds this sync (it starts with the engine's current build)"
+    )
+    stages: list[StageOutcome] = Field(description="How each of the source's stages ended in this sync")
+    lines: list[LogLine] = Field(description="The log lines the sync's stages wrote, oldest first")
+    lines_left_out: int = Field(
+        description="Lines not sent: earlier lines past the limit, and detailed lines when not asked for"
+    )
+    log_file: str = Field(description="The run log file every line comes from (absolute path)")
+
+
+def read_sync_log(request_id: str, with_details: bool, root: Path = LIBRARY_ROOT) -> SyncLogResponse:
+    """The log of one sync: the engine runs that overlap it, narrowed to the stages of the source it synced."""
+    _, requests = _read_loop_record(root)
+    request = next((row for row in requests if row.get("id") == request_id), None)
+    if request is None:
+        raise UnknownSyncError(f"No sync with id {request_id}")
+    record = _sync_record(request)
+    source_ids = sorted({root_step.split("/", 1)[0] for root_step in record.roots})
+    source_id = source_ids[0] if source_ids else ""
+    database = root / "system" / "runs" / "runs.sqlite"
+    stages: list[StageOutcome] = []
+    lines: list[LogLine] = []
+    left_out = 0
+    is_kept = False
+    if database.is_file():
+        try:
+            connection = sqlite3.connect(f"file:{database.absolute()}?mode=ro", uri=True, timeout=2.0)
+        except sqlite3.Error:
+            connection = None
+        if connection is not None:
+            try:
+                connection.row_factory = sqlite3.Row
+                # The run log stamps a run's start to the whole second, so a run that starts with the sync can read as
+                # starting a moment before it was asked for: overlap, not containment, ties them.
+                run_ids = [
+                    row["run_id"]
+                    for row in connection.execute(
+                        "SELECT run_id FROM runs WHERE kind = 'sync' AND started_at_utc <= ? "
+                        "AND (finished_at_utc IS NULL OR finished_at_utc >= ?) ORDER BY started_at_utc",
+                        (record.closed_at or "9999", record.opened_at[:19]),
+                    )
+                ]
+                if run_ids:
+                    marks = ",".join("?" * len(run_ids))
+                    pattern = f"{source_id}/%"
+                    step_rows = connection.execute(
+                        f"SELECT step, state, error FROM step_runs WHERE run_id IN ({marks}) AND step LIKE ? "
+                        "ORDER BY started_at_utc",
+                        (*run_ids, pattern),
+                    ).fetchall()
+                    is_kept = bool(step_rows)
+                    for row in step_rows:
+                        function = str(row["step"]).split("/", 1)[-1]
+                        stages.append(
+                            StageOutcome(
+                                step=str(row["step"]),
+                                stage=_STAGE_LABELS.get(function, function.replace("_", " ").capitalize()),
+                                state=str(row["state"]),
+                                error=row["error"],
+                            )
+                        )
+                    levels = "" if with_details else "AND level != 'debug'"
+                    where = f"run_id IN ({marks}) AND step LIKE ? {levels}"
+                    total = connection.execute(
+                        f"SELECT count(*) FROM log WHERE run_id IN ({marks}) AND step LIKE ?", (*run_ids, pattern)
+                    ).fetchone()[0]
+                    rows = connection.execute(
+                        f"SELECT ts_utc, level, step, msg FROM log WHERE {where} ORDER BY seq DESC LIMIT ?",
+                        (*run_ids, pattern, SYNC_LOG_LINE_LIMIT),
+                    ).fetchall()
+                    lines = [
+                        LogLine(at=row["ts_utc"], level=row["level"], step=row["step"], message=row["msg"])
+                        for row in reversed(rows)
+                    ]
+                    left_out = int(total) - len(lines)
+            except sqlite3.Error:
+                pass
+            finally:
+                connection.close()
+    return SyncLogResponse(
+        request_id=record.request_id,
+        source_id=source_id,
+        opened_at=record.opened_at,
+        closed_at=record.closed_at,
+        outcome=record.outcome,
+        failed_step=record.failed_step,
+        is_log_kept=is_kept,
+        stages=stages,
+        lines=lines,
+        lines_left_out=left_out,
+        log_file=str(Path(_folder_as_shown(root)) / "system" / "runs" / "runs.sqlite"),
+    )
