@@ -95,7 +95,8 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   page's search, and the chat's send picker narrow their lists with.
 - `src/testing/`: what a Mithril view test needs beyond jsdom, imported by every
   frontend's view tests: `dom.ts` (the `requestAnimationFrame` polyfill, imported
-  before mithril) and `mount.ts` (`mountView` and `unmountViews`).
+  before mithril), `mount.ts` (`mountView` and `unmountViews`), and `tap.ts`
+  (`tap`, every event a browser sends an element for one touchscreen tap).
 
 ```bash
 cd system && npm ci      # every frontend's dependencies

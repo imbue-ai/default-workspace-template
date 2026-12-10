@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
+import { tap } from "../testing/tap";
 import { createMenu, MENU_PART_ATTR, MENU_ROW_ATTR, type Menu, type MenuRow } from "./menu";
 
 const ANCHOR = { left: 100, right: 140, top: 100, bottom: 120, width: 40 };
@@ -465,6 +466,13 @@ describe("a submenu", () => {
   });
 });
 
+/** What a caller spreading a trigger's attributes onto its element gets: every handler among them, listening. */
+function spreadOnto(element: HTMLElement, attrs: m.Attributes): void {
+  for (const [name, handler] of Object.entries(attrs)) {
+    if (name.startsWith("on")) element.addEventListener(name.slice(2), handler as EventListener);
+  }
+}
+
 describe("a menu opened from a hover trigger", () => {
   let trigger: HTMLButtonElement;
   const onBeforeOpen = vi.fn();
@@ -476,11 +484,7 @@ describe("a menu opened from a hover trigger", () => {
     rows = [{ kind: "action", key: "go", label: "Go", onSelect: vi.fn() }];
     trigger = document.createElement("button");
     document.body.appendChild(trigger);
-    // What a caller spreading `hoverTriggerAttrs` onto its element gets.
-    const attrs = menu.hoverTriggerAttrs(onBeforeOpen);
-    trigger.addEventListener("mouseenter", attrs.onmouseenter as EventListener);
-    trigger.addEventListener("mouseleave", attrs.onmouseleave as EventListener);
-    trigger.addEventListener("pointerdown", attrs.onpointerdown as EventListener);
+    spreadOnto(trigger, menu.hoverTriggerAttrs(onBeforeOpen));
   });
 
   function fire(name: "mouseenter" | "mouseleave"): void {
@@ -552,5 +556,76 @@ describe("a menu opened from a hover trigger", () => {
     expect(part("sheet")).toBeNull();
     menu.open(ANCHOR);
     expect(part("sheet")).not.toBeNull();
+  });
+
+  it("opens on a tap as well", () => {
+    tap(trigger);
+    vi.advanceTimersByTime(40);
+    expect(menu.isOpen()).toBe(true);
+  });
+});
+
+describe("a hover trigger that a tap does not open", () => {
+  let trigger: HTMLButtonElement;
+  const onBeforeOpen = vi.fn();
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    onBeforeOpen.mockClear();
+    menu = createMenu({ placement: "below", redraw: render });
+    rows = [{ kind: "action", key: "go", label: "Go", onSelect: vi.fn() }];
+    trigger = document.createElement("button");
+    document.body.appendChild(trigger);
+    spreadOnto(trigger, menu.hoverTriggerAttrs(onBeforeOpen, { opensOnTap: false }));
+  });
+
+  function fire(name: "pointerenter" | "pointerleave", pointerType: string): void {
+    trigger.dispatchEvent(new PointerEvent(name, { pointerType }));
+  }
+
+  it("never opens on a tap", () => {
+    tap(trigger);
+    vi.advanceTimersByTime(500);
+    expect(menu.isOpen()).toBe(false);
+    expect(onBeforeOpen).not.toHaveBeenCalled();
+  });
+
+  it.each(["mouse", "pen"])("opens once a %s has rested on it, and closes once it has left", (pointerType) => {
+    fire("pointerenter", pointerType);
+    expect(menu.isOpen()).toBe(false);
+    vi.advanceTimersByTime(40);
+    expect(menu.isOpen()).toBe(true);
+    expect(onBeforeOpen).toHaveBeenCalledTimes(1);
+    expect(part("sheet")).toBeNull();
+
+    fire("pointerleave", pointerType);
+    vi.advanceTimersByTime(219);
+    expect(menu.isOpen()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(menu.isOpen()).toBe(false);
+  });
+
+  it("does not open when the mouse leaves before the delay is out", () => {
+    fire("pointerenter", "mouse");
+    fire("pointerleave", "mouse");
+    vi.advanceTimersByTime(500);
+    expect(menu.isOpen()).toBe(false);
+  });
+
+  it("does not open when the trigger is pressed before the delay is out", () => {
+    fire("pointerenter", "mouse");
+    trigger.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "mouse", bubbles: true }));
+    vi.advanceTimersByTime(500);
+    expect(menu.isOpen()).toBe(false);
+    expect(onBeforeOpen).not.toHaveBeenCalled();
+  });
+
+  it("leaves a menu the mouse opened to the trigger's own click when the trigger is tapped", () => {
+    fire("pointerenter", "mouse");
+    vi.advanceTimersByTime(40);
+    tap(trigger);
+    vi.advanceTimersByTime(500);
+    expect(menu.isOpen()).toBe(true);
+    expect(onBeforeOpen).toHaveBeenCalledTimes(1);
   });
 });

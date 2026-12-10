@@ -1,0 +1,1 @@
+On a touchscreen in the desktop layout, a tap on a window's Maximize or Restore control only maximizes or restores the window. It used to leave the control's size menu open as well, which stayed up until a press somewhere else. A mouse or a pen resting on the control still opens the size menu, on a touchscreen laptop too, and the window menu holds the same grid for a finger.
