@@ -98,22 +98,15 @@ _PAGE_TEMPLATE: Final[str] = """<!DOCTYPE html>
 SHELL_HANDSHAKE_TYPE: Final[str] = "shell:handshake"
 SHELL_ASK_AGENT_TYPE: Final[str] = "shell:ask-agent"
 SHELL_ASK_AGENT_RESULT_TYPE: Final[str] = "shell:ask-agent-result"
-SHELL_REPORT_BUG_TYPE: Final[str] = "shell:report-bug"
 ASKING_AN_AGENT_LABEL: Final[str] = "Asking an agent\u2026"
-DRAFT_ASK_LABEL: Final[str] = "Draft it in a chat"
-DRAFT_DELIVERY: Final[str] = "draft"
-CHANGE_NOT_ANSWERED_SENTENCE: Final[str] = "The workspace didn't answer. This may not have gone through."
 
 # What a page that could not start offers: a Try again that asks once more (left out when the wake budget is spent:
 # the budget refuses the next wake too, so a press could not help), the end of the program's error log behind "See
-# details" (which the page leaves out while it has nothing to show), and an agent asked to look at it (shown once
-# a shell that frames the page has greeted it, since only a shell can ask one; while the shell has not answered the
-# ask it reads "Asking an agent...", and a failed ask is told under it, its details at the top of the page's one "See
-# details"). A handshake from a shell with another ``shellId`` means the
-# shell restarted, so an ask still out is settled as not answered (the same shell greets the page again for ordinary
-# reasons); the old shell's answer, if it still comes, replaces that. A failed ask that owes help offers "Draft it in
-# a chat", which leaves the same request unsent in a chat's message box (the shell tells a draft that could not be
-# made), and "Report a bug" while the shell's latest handshake says it can open one.
+# details" (which the page leaves out while it has nothing to show), and an agent asked to look at it (shown once a
+# shell that frames the page has greeted it, since only a shell can ask one). While the shell has not answered the
+# ask it reads "Asking an agent...". A refused ask is the shell's to tell, in a toast, so the page draws nothing of
+# it. A handshake from a shell with another ``shellId`` means the shell restarted and forgot the ask, so the button
+# is given back (the same shell greets the page again for ordinary reasons).
 _TRY_AGAIN_BUTTON: Final[str] = '<button type="button" id="try-again">Try again</button> '
 _TRY_AGAIN_BINDING: Final[str] = (
     'document.getElementById("try-again").addEventListener("click", function () { location.reload(); });'
@@ -121,89 +114,38 @@ _TRY_AGAIN_BINDING: Final[str] = (
 _FAILED_BODY_TEMPLATE: Final[str] = (
     "{sentence}<p>{try_again_button}"
     '<button type="button" id="ask-agent" hidden>Ask an agent to look at it</button></p>'
-    '<p id="ask-agent-failure" hidden></p>'
-    '<p><button type="button" id="ask-agent-draft" hidden>{draft_label}</button> '
-    '<button type="button" id="ask-agent-report" hidden>Report a bug</button></p>'
     '<details id="page-details"{details_hidden}><summary>See details</summary>'
-    '<pre id="ask-agent-failure-details" hidden></pre>'
     "{stderr_tail}</details>"
     "<script>(function () {"
     "{try_again_binding}"
     'var ask = document.getElementById("ask-agent");'
-    'var failure = document.getElementById("ask-agent-failure");'
-    'var failureDetails = document.getElementById("ask-agent-failure-details");'
-    'var draft = document.getElementById("ask-agent-draft");'
-    'var report = document.getElementById("ask-agent-report");'
-    "var shown = null;"
-    "var canReportBug = false;"
     "var askLabel = ask.textContent;"
     "var pendingId = null;"
-    "var unansweredId = null;"
     "var shellId = null;"
     "if (window.parent === window) return;"
-    "function newRequestId() {"
-    "return Math.random().toString(16).slice(2) + Date.now().toString(16);"
-    "}"
-    "function showRemedies() {"
-    "var isHelpOwed = shown !== null && shown.isHelpOwed === true;"
-    "draft.hidden = !isHelpOwed;"
-    "report.hidden = !(canReportBug && isHelpOwed);"
-    "}"
-    "function show(told) {"
-    "shown = told;"
-    "showRemedies();"
-    "failure.hidden = told === null;"
-    "failureDetails.hidden = told === null || !told.details;"
-    'document.getElementById("page-details").hidden = failureDetails.hidden && {has_log} === false;'
-    "if (told === null) return;"
-    "failure.textContent = told.message;"
-    'failureDetails.textContent = told.details || "";'
-    "}"
-    "function settle(told) {"
+    "function settle() {"
     "pendingId = null;"
     "ask.disabled = false;"
     "ask.textContent = askLabel;"
-    "show(told);"
     "}"
     'window.addEventListener("message", function (event) {'
     "if (event.source !== window.parent || !event.data) return;"
     "var data = event.data;"
     "if (data.type === {handshake}) {"
     "ask.hidden = false;"
-    "canReportBug = data.canReportBug === true;"
-    "showRemedies();"
     'var greeter = typeof data.shellId === "string" ? data.shellId : "";'
-    "if (shellId !== null && greeter !== shellId && pendingId !== null) {"
-    "unansweredId = pendingId;"
-    "settle({ message: {not_answered}, details: null });"
-    "}"
+    "if (shellId !== null && greeter !== shellId) settle();"
     "shellId = greeter;"
     "} else if (data.type === {result} && data.requestId === pendingId) {"
-    "settle(data.isOpened ? null : data.failure);"
-    "} else if (data.type === {result} && data.requestId === unansweredId) {"
-    "unansweredId = null;"
-    "show(data.isOpened ? null : data.failure);"
+    "settle();"
     "}"
-    "});"
-    'report.addEventListener("click", function () {'
-    "if (shown !== null) {"
-    'window.parent.postMessage({ type: {report_bug}, message: shown.message, details: shown.details || null }, "*");'
-    "}"
-    "});"
-    'draft.addEventListener("click", function () {'
-    "window.parent.postMessage("
-    "{ type: {ask_agent}, text: {request}, requestId: newRequestId(), showsOutcome: true, delivery: {draft} },"
-    ' "*");'
     "});"
     'ask.addEventListener("click", function () {'
     "if (pendingId !== null) return;"
-    "unansweredId = null;"
-    "pendingId = newRequestId();"
+    "pendingId = Math.random().toString(16).slice(2) + Date.now().toString(16);"
     "ask.disabled = true;"
     "ask.textContent = {asking};"
-    "show(null);"
-    "window.parent.postMessage("
-    '{ type: {ask_agent}, text: {request}, requestId: pendingId, showsOutcome: true }, "*");'
+    'window.parent.postMessage({ type: {ask_agent}, text: {request}, requestId: pendingId }, "*");'
     "});"
     "})();</script>"
 )
@@ -256,6 +198,12 @@ def start_budget_spent_sentence(display_name: str) -> str:
     )
 
 
+# What the page whose wake budget is spent says under its heading, which already says the app couldn't start.
+START_BUDGET_SPENT_PAGE_SENTENCE: Final[str] = (
+    "It failed several times in the last few minutes, so it won't be started again until a few minutes have passed."
+)
+
+
 @pure
 def parked_refresh_seconds(kind: ParkedPageKind) -> int:
     """How long a client that retries on its own should wait before asking again: the answer's Retry-After, and the
@@ -278,15 +226,10 @@ def parked_page_html(kind: ParkedPageKind, display_name: str, program: str, stde
     has_log = _stderr_tail_html(stderr_tail) != ""
     failed_body = (
         _FAILED_BODY_TEMPLATE.replace("{details_hidden}", "" if has_log else " hidden")
-        .replace("{has_log}", "true" if has_log else "false")
         .replace("{handshake}", _script_literal(SHELL_HANDSHAKE_TYPE))
         .replace("{ask_agent}", _script_literal(SHELL_ASK_AGENT_TYPE))
         .replace("{result}", _script_literal(SHELL_ASK_AGENT_RESULT_TYPE))
-        .replace("{report_bug}", _script_literal(SHELL_REPORT_BUG_TYPE))
         .replace("{asking}", _script_literal(ASKING_AN_AGENT_LABEL))
-        .replace("{draft_label}", html.escape(DRAFT_ASK_LABEL))
-        .replace("{draft}", _script_literal(DRAFT_DELIVERY))
-        .replace("{not_answered}", _script_literal(CHANGE_NOT_ANSWERED_SENTENCE))
         .replace("{request}", _script_literal(could_not_start_request(display_name, program)))
     )
     match kind:
@@ -302,7 +245,7 @@ def parked_page_html(kind: ParkedPageKind, display_name: str, program: str, stde
             return _PAGE_TEMPLATE.format(
                 style=_PAGE_STYLE,
                 refresh="",
-                title=f"{name} couldn't start",
+                title=name,
                 heading=html.escape(could_not_start_sentence(display_name), quote=False),
                 body=failed_body.replace("{try_again_button}", _TRY_AGAIN_BUTTON)
                 .replace("{try_again_binding}", _TRY_AGAIN_BINDING)
@@ -314,11 +257,11 @@ def parked_page_html(kind: ParkedPageKind, display_name: str, program: str, stde
             return _PAGE_TEMPLATE.format(
                 style=_PAGE_STYLE,
                 refresh="",
-                title=f"{name} couldn't start",
+                title=name,
                 heading=html.escape(could_not_start_sentence(display_name), quote=False),
                 body=failed_body.replace("{try_again_button}", "")
                 .replace("{try_again_binding}", "")
-                .replace("{sentence}", f"<p>{html.escape(start_budget_spent_sentence(display_name), quote=False)}</p>")
+                .replace("{sentence}", f"<p>{html.escape(START_BUDGET_SPENT_PAGE_SENTENCE, quote=False)}</p>")
                 .replace("{stderr_tail}", _stderr_tail_html(stderr_tail)),
             )
         case _ as unreachable:

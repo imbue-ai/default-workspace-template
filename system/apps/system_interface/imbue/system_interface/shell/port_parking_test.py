@@ -13,10 +13,7 @@ from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.shell.errors import AppLifecycleRefusedError
 from imbue.system_interface.shell.errors import PortInUseError
 from imbue.system_interface.shell.port_parking import ASKING_AN_AGENT_LABEL
-from imbue.system_interface.shell.port_parking import CHANGE_NOT_ANSWERED_SENTENCE
 from imbue.system_interface.shell.port_parking import COULD_NOT_START_INSTRUCTION
-from imbue.system_interface.shell.port_parking import DRAFT_ASK_LABEL
-from imbue.system_interface.shell.port_parking import DRAFT_DELIVERY
 from imbue.system_interface.shell.port_parking import FAILED_REFRESH_SECONDS
 from imbue.system_interface.shell.port_parking import ParkedPageKind
 from imbue.system_interface.shell.port_parking import ParkedPort
@@ -24,8 +21,8 @@ from imbue.system_interface.shell.port_parking import ParkingTarget
 from imbue.system_interface.shell.port_parking import SHELL_ASK_AGENT_RESULT_TYPE
 from imbue.system_interface.shell.port_parking import SHELL_ASK_AGENT_TYPE
 from imbue.system_interface.shell.port_parking import SHELL_HANDSHAKE_TYPE
-from imbue.system_interface.shell.port_parking import SHELL_REPORT_BUG_TYPE
 from imbue.system_interface.shell.port_parking import STARTING_REFRESH_SECONDS
+from imbue.system_interface.shell.port_parking import START_BUDGET_SPENT_PAGE_SENTENCE
 from imbue.system_interface.shell.port_parking import could_not_start_log_hint
 from imbue.system_interface.shell.port_parking import could_not_start_request
 from imbue.system_interface.shell.port_parking import parked_page_html
@@ -94,6 +91,8 @@ def test_a_wake_that_fails_is_told_so_and_waits_for_the_persons_try_again(closed
     answer = send_raw_get_over_socket(parked_port.target.port)
 
     head, _, body = answer.partition(b"\r\n\r\n")
+    # The window's title bar names the app; the heading alone says it couldn't start.
+    assert b"<title>Docs</title>" in body
     assert b"<h1>Docs couldn't start.</h1>" in body
     assert b'id="try-again">Try again</button>' in body
     assert b'getElementById("try-again").addEventListener("click", function () { location.reload(); })' in body
@@ -108,13 +107,12 @@ def test_a_wake_the_budget_refused_says_the_app_failed_several_times(closed_port
 
     body = send_raw_get_over_socket(parked_port.target.port).partition(b"\r\n\r\n")[2]
 
+    assert b"<title>Docs</title>" in body
     assert b"<h1>Docs couldn't start.</h1>" in body
-    assert (
-        b"Docs failed to start several times in the last few minutes, so it wasn't started again. "
-        b"Try again in a few minutes." in body
-    )
+    # The sentence under the heading says only what the heading does not, and asks for no Try again it lacks.
+    assert f"<p>{START_BUDGET_SPENT_PAGE_SENTENCE}</p>".encode() in body
+    assert b"Try again" not in body
     # The budget refuses the next wake too, so the page offers no Try again.
-    assert b"Try again</button>" not in body
     assert b"http-equiv" not in body
 
 
@@ -205,15 +203,10 @@ def test_the_could_not_start_pages_wire_is_the_app_contracts() -> None:
         (app_contract_ts, "SHELL_HANDSHAKE", SHELL_HANDSHAKE_TYPE),
         (app_contract_ts, "SHELL_ASK_AGENT", SHELL_ASK_AGENT_TYPE),
         (app_contract_ts, "SHELL_ASK_AGENT_RESULT", SHELL_ASK_AGENT_RESULT_TYPE),
-        (app_contract_ts, "SHELL_REPORT_BUG", SHELL_REPORT_BUG_TYPE),
-        (app_contract_ts, "CHANGE_NOT_ANSWERED_SENTENCE", CHANGE_NOT_ANSWERED_SENTENCE),
         (app_contract_ts, "ASKING_AN_AGENT_LABEL", ASKING_AN_AGENT_LABEL),
-        (app_contract_ts, "DRAFT_ASK_LABEL", DRAFT_ASK_LABEL),
     ):
         declared = re.search(rf'export const {name} =\s*"([^"]+)";', source)
         assert declared is not None and declared.group(1) == value, name
-    deliveries = re.search(r"export type AskDelivery = ([^;]+);", app_contract_ts)
-    assert deliveries is not None and f'"{DRAFT_DELIVERY}"' in deliveries.group(1)
 
 
 @pytest.mark.frontend
