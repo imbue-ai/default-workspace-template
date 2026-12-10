@@ -122,7 +122,7 @@ export class FilesController {
         confirmReplace: (names) => this.dialogs.confirmReplace(names),
         askNewName: (suggested, isFolder) => this.dialogs.askNewName(suggested, isFolder),
         hasShell: () => connection.hasShell(),
-        askAgent: (text, options, delivery) => connection.askAgent(text, options, delivery),
+        askAgent: (text, delivery) => connection.askAgent(text, delivery),
         canReportBug: () => connection.canReportBug(),
         reportBug: (failure) => connection.reportBug(failure),
       },

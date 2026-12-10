@@ -31,7 +31,7 @@ export const HomeGrid: m.Component<HomeGridAttrs> = {
       "div",
       {
         "data-phone-home-grid": "",
-        class: "phone-home absolute inset-0 bg-page bg-cover bg-center bg-(image:--desk-default-wallpaper)",
+        class: "phone-home absolute inset-0 bg-surface bg-cover bg-center bg-(image:--desk-default-wallpaper)",
         style: wallpaper === null ? {} : { backgroundImage: wallpaperBackgroundImage(wallpaper) },
       },
       m(
@@ -51,7 +51,7 @@ export const HomeGrid: m.Component<HomeGridAttrs> = {
               "data-stopped": isStopped(app) ? "true" : "false",
               class:
                 "phone-app flex flex-col items-center gap-1.5 text-center select-none " +
-                (isStopped(app) ? "opacity-45" : ""),
+                (isStopped(app) ? "opacity-disabled" : ""),
               ...longPressAttrs({
                 onTap: () => onTap(app),
                 onLongPress: (target) => onLongPress(app, target),
@@ -73,8 +73,8 @@ export const HomeGrid: m.Component<HomeGridAttrs> = {
                 "span",
                 {
                   class:
-                    "phone-app-name line-clamp-2 max-w-(--desk-phone-cell-width) text-xs leading-tight " +
-                    "font-semibold wrap-anywhere text-on-accent [filter:var(--desk-shortcut-label-shadow)]",
+                    "phone-app-name line-clamp-2 max-w-(--desk-phone-cell-width) type-caption " +
+                    "font-bold wrap-anywhere text-content-inverse [filter:var(--desk-shortcut-label-shadow)]",
                 },
                 app.display_name,
               ),

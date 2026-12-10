@@ -6,7 +6,7 @@ import m from "mithril";
 
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 
-import type { ReportedFailure, StartOptions, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
+import type { ReportedFailure, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
 
 import type { FailureHost } from "../models/failures";
 import * as server from "../models/server";
@@ -23,7 +23,7 @@ vi.mock("../models/server", async (importOriginal) => ({
 const PATH = "/home/user/workspace/notes.md";
 
 type Reporter = FailureHost & {
-  askAgent: Mock<(text: string, options?: StartOptions) => Promise<StartOutcome>>;
+  askAgent: Mock<(text: string) => Promise<StartOutcome>>;
   reportBug: Mock<(failure: ReportedFailure) => void>;
 };
 
@@ -105,11 +105,10 @@ describe("a file whose text could not be loaded", () => {
     expect(root.querySelector('[data-action="retry-load"]')).not.toBeNull();
   });
 
-  it("asks an agent to fix a file nothing explained, and one Report a bug files a refused ask with it", async () => {
+  it("asks an agent to fix a file nothing explained", async () => {
     vi.mocked(server.readText).mockRejectedValueOnce(httpFailure(500, { detail: "Input/output error" }, "read"));
     const { root, host } = await openedPage(true);
-    let answer: (outcome: StartOutcome) => void = () => undefined;
-    host.askAgent.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    host.askAgent.mockImplementationOnce(() => new Promise(() => undefined));
     const buttons = (): (string | null)[] =>
       Array.from(root.querySelectorAll(".files-load-failure button"), (button) => button.textContent);
     expect(buttons()).toEqual(["Try again", "Ask an agent to fix this"]);
@@ -119,25 +118,9 @@ describe("a file whose text could not be loaded", () => {
     m.redraw.sync();
 
     expect([ask.textContent, ask.disabled]).toEqual(["Asking an agent…", true]);
-    const [task, options] = host.askAgent.mock.calls[0];
+    const [task] = host.askAgent.mock.calls[0];
     expect(task).toMatch(/^Imbue Studio showed the user this failure: This file couldn't be opened\./);
     expect(task).toContain(`Tried to open the file ${PATH}\nHTTP 500\nInput/output error`);
-    expect(options?.showsOutcome).toBe(true);
-
-    answer({
-      isOpened: false,
-      failure: { message: "Chat couldn't open that.", details: "HTTP 400\nbad launch", isHelpOwed: true },
-    });
-    await vi.waitFor(() => expect(ask.disabled).toBe(false));
-    m.redraw.sync();
-    expect(ask.textContent).toBe("Ask an agent to fix this");
-    expect(root.querySelector(".ask-agent-failure-message")?.textContent).toBe("Chat couldn't open that.");
-    expect(buttons()).toEqual(["Try again", "Ask an agent to fix this", "Draft it in a chat", "Report a bug"]);
-    (root.querySelector(".report-bug") as HTMLButtonElement).click();
-    expect(host.reportBug).toHaveBeenCalledWith({
-      message: "This file couldn't be opened. Try again.",
-      details: `Tried to open the file ${PATH}\nHTTP 500\nInput/output error\n\nAsking an agent to fix this failed too:\nChat couldn't open that.\nHTTP 400\nbad launch`,
-    });
   });
 
   it("offers no agent on a page no shell frames", async () => {

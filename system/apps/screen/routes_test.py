@@ -78,6 +78,7 @@ _OPEN_RULES: Final[frozenset[str]] = frozenset(
     {
         "/",
         "/assets/<path:filename>",
+        "/_static/fonts/<name>",
         APP_CONTRACT_ROUTE,
         CONTEXT_MENU_ROUTE,
         DEFAULT_API_SCHEMA_PATH,

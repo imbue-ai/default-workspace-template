@@ -7,6 +7,7 @@
  */
 
 import type { AgentFixRequest } from "../app_contract";
+import type { IconName } from "../components/icons";
 
 export interface ToastAction {
   readonly label: string;
@@ -18,6 +19,8 @@ export interface ToastAction {
   /** While ``isPending()`` (read as the toast draws), the button is disabled under ``label`` ("Asking an agent…"):
    *  what it started has not settled yet. */
   readonly pending?: { readonly isPending: () => boolean; readonly label: string };
+  /** The icon drawn before the label ("Report a bug" draws the bug). */
+  readonly icon?: IconName;
 }
 
 export type ToastOptions =

@@ -10,15 +10,8 @@
  * just used, with its details behind "See details" (opening them keeps the note up).
  */
 
-import { askAgentToFix } from "@imbue/workspace-ui/src/app_contract";
-import type {
-  AgentFixRequest,
-  ReportedFailure,
-  ShellConnection,
-  StartOptions,
-  StartOutcome,
-} from "@imbue/workspace-ui/src/app_contract";
-import { ASKING_AN_AGENT_LABEL, DRAFT_ASK_LABEL } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { ASKING_AN_AGENT_LABEL, askAgentToFix } from "@imbue/workspace-ui/src/app_contract";
+import type { AgentFixRequest, ReportedFailure, ShellConnection } from "@imbue/workspace-ui/src/app_contract";
 import { failureSentence, type Failure, type FailureMessage } from "@imbue/workspace-ui/src/models/failure";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import type { ToastAction, ToastQueue } from "@imbue/workspace-ui/src/models/toasts";
@@ -175,7 +168,7 @@ export function toastFailures(
   if (host.hasShell() && failures.some((failure) => failure.isOutOfSpace)) {
     // Nothing else can be put right while the disk is full, so this ask stands in for the toasts' own.
     const request = { whatFailed: message, details, instruction: FREE_SPACE_INSTRUCTION };
-    toasts.show(message, { isLasting: true, details, actions: [freeUpSpaceAction(toasts, host, redraw, request)] });
+    toasts.show(message, { isLasting: true, details, actions: [freeUpSpaceAction(host, redraw, request)] });
     return;
   }
   if (!failures.some((failure) => failure.isHelpOwed)) {
@@ -196,49 +189,17 @@ export function reportBugAction(host: FailureHost): ((failure: ReportedFailure) 
   return host.canReportBug() ? (failure) => host.reportBug(failure) : null;
 }
 
-/**
- * The toast button that asks an agent to free up space: "Asking an agent…" until the shell says the chat opened, and
- * a note saying why when it could not, which offers the request as a draft and, in the agent's place, the bug report.
- * It goes to the main chat, which is already running: a chat made for the ask would need disk. An answer the shell
- * sends after a restart settled the ask as not answered replaces that note, unless the button was pressed again since.
- */
-function freeUpSpaceAction(
-  toasts: ToastQueue,
-  host: FailureHost,
-  redraw: () => void,
-  request: AgentFixRequest,
-): ToastAction {
+/** The toast button that asks an agent to free up space: "Asking an agent…" until the shell answers, which toasts a
+ *  refused ask itself. It goes to the main chat, which is already running: a chat made for the ask would need disk. */
+function freeUpSpaceAction(host: FailureHost, redraw: () => void, request: AgentFixRequest): ToastAction {
   let isAsking = false;
-  let presses = 0;
-  let toldId: number | null = null;
-  const tell = (press: number, outcome: StartOutcome): void => {
-    if (press !== presses) return;
-    if (toldId !== null) toasts.dismiss(toldId);
-    toldId = null;
-    if (!outcome.isOpened) {
-      const { message, details, isHelpOwed } = outcome.failure;
-      if (isHelpOwed) {
-        // The shell tells a draft that could not be made itself.
-        const draft = (): void => void askAgentToFix(host, request, { showsOutcome: true }, "draft");
-        const actions = [{ label: DRAFT_ASK_LABEL, run: draft }];
-        toasts.show(message, { isLasting: true, details, actions, isHelpOwed, isAgentWithheld: true });
-      } else {
-        toasts.show(message, { isLasting: false, details });
-      }
-      const shown = toasts.current();
-      toldId = shown.length === 0 ? null : shown[shown.length - 1].id;
-    }
-    redraw();
-  };
   const ask = async (): Promise<void> => {
-    presses += 1;
-    const press = presses;
+    if (isAsking) return;
     isAsking = true;
     redraw();
-    const options: StartOptions = { showsOutcome: true, onLateAnswer: (late) => tell(press, late) };
-    const outcome = await askAgentToFix(host, request, options, "main-chat");
-    if (press === presses) isAsking = false;
-    tell(press, outcome);
+    await askAgentToFix(host, request, "main-chat");
+    isAsking = false;
+    redraw();
   };
   return {
     label: FREE_SPACE_LABEL,

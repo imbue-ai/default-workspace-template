@@ -561,24 +561,19 @@ describe("telling a failed change", () => {
     toast.actions[0].run();
     // The shell writes the assist command; the task says, as Imbue Studio, what the user saw and what to do instead
     // of finding a fault.
-    const [task, options, delivery] = vi.mocked(host.askAgent).mock.calls[0];
+    const [task, delivery] = vi.mocked(host.askAgent).mock.calls[0];
     expect(task).toMatch(
       /^Imbue Studio showed the user this failure: Couldn't create "untitled folder"\. This workspace is out of disk space\.\n\n/,
     );
     expect(task).toContain("Tried to create the folder /home/untitled folder/\nHTTP 507\nMKCOL: [Errno 28]");
     expect(task).toMatch(/\n\nFree up disk space[^\n]*$/);
-    expect(options).toMatchObject({ showsOutcome: true });
     expect(delivery).toBe("main-chat");
   });
 
-  it("reads Asking an agent… on the free-up-space button until the chat opens, and offers a refused ask as a draft", async () => {
+  it("reads Asking an agent… on the free-up-space button until the shell answers, which toasts a refused ask itself", async () => {
     const { model, host } = harness();
     const answers: ((outcome: StartOutcome) => void)[] = [];
-    const lateAnswers: ((outcome: StartOutcome) => void)[] = [];
-    vi.mocked(host.askAgent).mockImplementationOnce((_text, options) => {
-      lateAnswers.push(options?.onLateAnswer ?? (() => undefined));
-      return new Promise((resolve) => answers.push(resolve));
-    });
+    vi.mocked(host.askAgent).mockImplementationOnce(() => new Promise((resolve) => answers.push(resolve)));
     vi.mocked(server.createFolder).mockRejectedValueOnce(
       httpFailure(507, {
         detail: "MKCOL",
@@ -597,21 +592,8 @@ describe("telling a failed change", () => {
       isOpened: false,
       failure: { message: "Chat couldn't open that.", details: "HTTP 400", isHelpOwed: true },
     });
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(freeUpSpace.pending?.isPending()).toBe(false);
-    const refused = model.toasts.current().find((toast) => toast.message === "Chat couldn't open that.");
-    // The refused ask owes help of its own: the bug report in the agent's place, and the same request as a draft.
-    expect([refused?.details, refused?.isHelpOwed, refused?.isAgentOffered]).toEqual(["HTTP 400", true, false]);
-    expect(refused?.actions.map((action) => action.label)).toEqual(["Draft it in a chat"]);
-    refused?.actions[0].run();
-    const [asked, drafted] = vi.mocked(host.askAgent).mock.calls;
-    expect([drafted[0], drafted[2]]).toEqual([asked[0], "draft"]);
-
-    // The shell's real answer, after a restart settled the ask, replaces what was said.
-    lateAnswers[0]({ isOpened: true });
+    await vi.waitFor(() => expect(freeUpSpace.pending?.isPending()).toBe(false));
     expect(model.toasts.current().map((toast) => toast.message)).not.toContain("Chat couldn't open that.");
-    expect(host.redraw).toHaveBeenCalled();
   });
 
   it("says why a folder couldn't be listed, with the folder and the details kept", async () => {
@@ -710,7 +692,7 @@ describe("telling a failed change", () => {
       await askAgentFromToasts(host)?.(toast.agentRequest);
       // The chat about Files takes it, with the operation as its task in place of a fault to find.
       expect(host.askAgent).toHaveBeenCalledTimes(1);
-      const [task, , delivery] = vi.mocked(host.askAgent).mock.calls[0];
+      const [task, delivery] = vi.mocked(host.askAgent).mock.calls[0];
       expect(task).toMatch(/^Imbue Studio showed the user this failure: Couldn't move "b\.txt" into "zeta"\./);
       expect(task).toContain(`${MOVE_TRIED}\nHTTP ${status}\nMOVE /home/b.txt`);
       expect(task).toMatch(/\n\nDo what the user was trying to do if you can; otherwise [^\n]*$/);

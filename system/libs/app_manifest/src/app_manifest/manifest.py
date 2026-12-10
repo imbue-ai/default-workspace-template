@@ -832,6 +832,12 @@ class AppManifest(FrozenModel):
         "suggestion switches, for the app that holds them; the shell's workspace routes pass a client's read "
         "and write there",
     )
+    cloud_connections_path: LaunchPathValue | None = Field(
+        default=None,
+        description="The path under the app's origin that reads (GET) and changes (PUT) whether the workspace's "
+        "agents load their provider accounts' cloud connections, for the app that holds that setting; the "
+        "shell's workspace routes pass the owner's read and write there",
+    )
     chat_message_path: ChatMessagePath | None = Field(
         default=None,
         description="The path under the app's origin that takes (POST) a message for one of the workspace's "

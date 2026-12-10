@@ -165,6 +165,17 @@ jobs:
           npm run typecheck --workspace=libs/workspace_ui
           npm test
 
+      # The design system's strict rule for the template's own apps (docs/system/design-system.md): no raw look,
+      # and no class the shared stylesheet generates nothing for. Its own step, never a test, so a workspace's test
+      # gate never holds a user's app or edit to it.
+      - name: Check the design system
+        run: |
+          uv run --no-sync system/scripts/workspace_scripts/check_design_system.py --stale
+          cd system
+          for stylesheet in apps/*/frontend/src/style.css; do
+            node libs/workspace_ui/scripts/unknown_classes.mjs "$stylesheet"
+          done
+
       # The latchkey CLI setup_system.sh pins, which the auth sandbox suite below runs against;
       # installed before /tmp loses exec.
       - name: Install the pinned latchkey CLI
@@ -208,8 +219,9 @@ jobs:
         if: steps.python_suites.outputs.on_runner == 'true'
         run: uv run pytest
 
-      # -m '' replaces the pyproject's default `-m "not browser and not real_claude"`, so
-      # CI also runs the browser and real-claude tests a plain `uv run pytest` skips.
+      # -m '' replaces the pyproject's default `-m "not browser and not real_claude"` (and the chat
+      # app's `not real_codex`), so CI also runs the browser and real-agent tests a plain
+      # `uv run pytest` skips.
       - name: Run system/apps/system_interface tests
         if: steps.python_suites.outputs.on_runner == 'true'
         working-directory: system/apps/system_interface

@@ -4,7 +4,7 @@ import "@imbue/workspace-ui/src/testing/dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
-import type { AskDelivery, ShellConnection, StartOutcome, StartOptions } from "@imbue/workspace-ui/src/app_contract";
+import type { ShellConnection, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 
 import { fileEntry } from "../testing/records";
@@ -92,7 +92,7 @@ describe("opening a file in a window of its own", () => {
 });
 
 describe("asking an agent to free up space", () => {
-  it("replaces a not-answered note with the shell's late answer", async () => {
+  it("sends the ask to the main chat, since a new one would need disk", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) =>
@@ -108,24 +108,15 @@ describe("asking an agent to free up space", () => {
           : answered(url),
       ),
     );
-    const lateAnswers: ((outcome: StartOutcome) => void)[] = [];
-    const askAgent = vi.fn(async (_text: string, options?: StartOptions, _delivery?: AskDelivery) => {
-      if (options?.onLateAnswer !== undefined) lateAnswers.push(options.onLateAnswer);
-      return { isOpened: false, failure: { message: "No answer came.", details: null, isHelpOwed: false } };
-    });
+    const askAgent = vi.fn(async (): Promise<StartOutcome> => ({ isOpened: true }));
     const connection: ShellConnection = { ...framedConnection(), askAgent };
     const app = new FilesController(HOME, { exists: true, entries: [] }, connection);
     await app.model.createFolder();
-    const messages = (): string[] => app.model.toasts.current().map((toast) => toast.message);
 
     app.model.toasts.current()[0].actions[0].run();
-    await vi.waitFor(() => expect(messages()).toContain("No answer came."));
-    // The controller hands the shell where the ask goes: the main chat, since a new one would need disk.
-    expect(askAgent.mock.calls[0][2]).toBe("main-chat");
 
-    expect(lateAnswers).toHaveLength(1);
-    lateAnswers[0]({ isOpened: true });
-    expect(messages()).not.toContain("No answer came.");
+    await vi.waitFor(() => expect(askAgent).toHaveBeenCalledTimes(1));
+    expect(askAgent.mock.calls[0]).toEqual([expect.stringContaining("Free up disk space"), "main-chat"]);
   });
 });
 
@@ -173,11 +164,8 @@ describe("a folder that cannot be listed", () => {
     expect(root.querySelector(".files-empty .see-details pre")?.textContent).toBe(LISTING_DETAILS);
   });
 
-  it("asks an agent to fix it through the shell, and one Report a bug files a refused ask with it", async () => {
-    let answer: (outcome: StartOutcome) => void = () => undefined;
-    const askAgent = vi.fn(
-      (_text: string, _options?: StartOptions) => new Promise<StartOutcome>((resolve) => (answer = resolve)),
-    );
+  it("asks an agent to fix it through the shell", async () => {
+    const askAgent = vi.fn((_text: string) => new Promise<StartOutcome>(() => undefined));
     const connection = { ...framedConnection(), canReportBug: () => true, askAgent };
     const root = await openedOn({ status: 500, body: { detail: LISTING_REASON } }, connection);
     await vi.waitFor(() => expect(buttonsIn(root, ".files-empty")).toEqual(["Try again", "Ask an agent to fix this"]));
@@ -188,32 +176,14 @@ describe("a folder that cannot be listed", () => {
 
     expect([ask.textContent, ask.disabled]).toEqual(["Asking an agent…", true]);
     expect(connection.startWithText).not.toHaveBeenCalled();
-    const [task, options] = askAgent.mock.calls[0];
+    const [task] = askAgent.mock.calls[0];
     expect(task).toMatch(/^Imbue Studio showed the user this failure: Couldn't open this folder\./);
     expect(task).toContain(LISTING_DETAILS);
-    expect(options?.showsOutcome).toBe(true);
-
     expect(root.querySelector(".files-empty .report-bug")).toBeNull();
-    answer({
-      isOpened: false,
-      failure: { message: "Chat couldn't open that.", details: null, isHelpOwed: true },
-    });
-    await vi.waitFor(() => expect(ask.disabled).toBe(false));
-    m.redraw.sync();
-    // FailureActions puts the refused ask under the buttons by this class, as a child of its row; jsdom lays nothing
-    // out, so only this lookup says when the shared button stops drawing it that way.
-    expect(
-      root.querySelector(".files-failure-actions > .ask-agent-failure .ask-agent-failure-message")?.textContent,
-    ).toBe("Chat couldn't open that.");
-    root.querySelector<HTMLButtonElement>(".files-empty .report-bug")?.click();
-    expect(connection.reportBug).toHaveBeenCalledWith({
-      message: LISTING_FAILED,
-      details: `${LISTING_DETAILS}\n\nAsking an agent to fix this failed too:\nChat couldn't open that.`,
-    });
   });
 
   it("keeps a pending ask while the folder is listed again and fails the same way", async () => {
-    const askAgent = vi.fn((_text: string, _options?: StartOptions) => new Promise<StartOutcome>(() => undefined));
+    const askAgent = vi.fn((_text: string) => new Promise<StartOutcome>(() => undefined));
     const connection = { ...framedConnection(), askAgent };
     const root = await openedOn({ status: 500, body: { detail: LISTING_REASON } }, connection);
     await vi.waitFor(() => expect(root.querySelector(".files-empty .ask-agent-to-fix")).not.toBeNull());
@@ -231,35 +201,6 @@ describe("a folder that cannot be listed", () => {
     const ask = root.querySelector(".files-empty .ask-agent-to-fix") as HTMLButtonElement;
     expect([ask.textContent, ask.disabled]).toEqual(["Asking an agent…", true]);
     expect(askAgent).toHaveBeenCalledTimes(1);
-  });
-
-  it("drops a refused ask, and the report that went with it, once the folder fails another way", async () => {
-    const askAgent = vi.fn(async (_text: string, _options?: StartOptions): Promise<StartOutcome> => ({
-      isOpened: false,
-      failure: { message: "Chat couldn't open that.", details: null, isHelpOwed: false },
-    }));
-    const connection = { ...framedConnection(), canReportBug: () => true, askAgent };
-    const listing = { status: 500, body: { detail: LISTING_REASON } };
-    const root = await openedOn(listing, connection);
-    await vi.waitFor(() => expect(root.querySelector(".files-empty .ask-agent-to-fix")).not.toBeNull());
-    root.querySelector<HTMLButtonElement>(".files-empty .ask-agent-to-fix")?.click();
-    await vi.waitFor(() => {
-      m.redraw.sync();
-      expect(root.querySelector(".files-empty .ask-agent-failure")).not.toBeNull();
-    });
-
-    const otherReason = "GET /home/: [Errno 116] Stale file handle";
-    listing.body = { detail: otherReason };
-    window.dispatchEvent(new Event("focus"));
-    await vi.waitFor(() => {
-      m.redraw.sync();
-      expect(root.querySelector(".files-empty .see-details pre")?.textContent).toBe(
-        `Tried to open the folder /home/\nHTTP 500\n${otherReason}`,
-      );
-    });
-
-    expect(root.querySelector(".files-empty .ask-agent-failure")).toBeNull();
-    expect(buttonsIn(root, ".files-empty")).toEqual(["Try again", "Ask an agent to fix this"]);
   });
 
   it("offers an agent for a column whose folder cannot be listed", async () => {
@@ -319,7 +260,7 @@ describe("what your computers share, when it cannot be read", () => {
           : answered(url),
       ),
     );
-    const askAgent = vi.fn(async (_text: string, _options?: StartOptions): Promise<StartOutcome> => ({
+    const askAgent = vi.fn(async (_text: string): Promise<StartOutcome> => ({
       isOpened: true,
     }));
     const connection = { ...framedConnection(), canReportBug: () => true, askAgent };
