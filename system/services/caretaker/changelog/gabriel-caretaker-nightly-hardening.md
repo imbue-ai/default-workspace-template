@@ -1,6 +1,6 @@
 The Caretaker's check is now nightly, on by default, and a typed package (`caretaker check`, replacing `caretaker_check.sh`). The routine is "Nightly check-up" and runs when the workspace's quiet hours open; a user who had switched the old one off stays off.
 
-- It asks first: the first check wakes the Caretaker's chat to introduce itself, say what it found and ask one question, and nothing is changed until the user says yes. Unanswered, it asks again at most once a week, or the night a new problem turns up. A no turns the routine off.
+- It asks first: the first nightly check after the routine arrives (never the minute a workspace is created) wakes the Caretaker's chat to introduce itself, say what it found and ask one question, and nothing is changed until the user says yes. Unanswered, it asks again at most once a week, or the night a new problem turns up. A no turns the routine off.
 
 - With a yes, the chat is woken only when there is something to do: a new or changed problem (a routine that needs attention, a service supervisord gave up on, a disk at 85% or more), a harden pass left in flight, a creation with no marker to audit, or, inside quiet hours, a creation no harden pass has covered. Fresh error output in service logs and processes stopped for memory are gathered into one weekly note. A problem wakes the chat once, and again only when it changes.
 

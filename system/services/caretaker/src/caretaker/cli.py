@@ -127,11 +127,12 @@ def perform_check(
     routine_id: RoutineId,
     read_findings: Callable[[Sequence[RoutineRow], datetime], Sequence[Finding]],
     now: datetime,
-) -> CheckDecision:
+) -> tuple[CheckDecision, CaretakerState]:
     """Run the check once: read what is wrong and what is owed, decide, and store the state and, when the
     chat is to be woken, its briefing. The routine's time of day is kept at the start of quiet hours.
 
-    ``read_findings`` is given the routines as listed and the moment the weekly note counts from.
+    ``read_findings`` is given the routines as listed and the moment the weekly note counts from. Answers the
+    decision with the state as it was before, which a wake that never reaches the chat is put back to.
     """
     quiet_hours = read_quiet_hours()
     is_inside_quiet_hours = is_inside(quiet_hours, now)
@@ -145,13 +146,25 @@ def perform_check(
         hardening = read_hardening(repo_root) if is_looking_after else None
         decision = decide(state, findings, hardening, quiet_hours, is_inside_quiet_hours, is_routine_enabled, now)
         store.write(decision.state)
+        state_before = state
     if decision.is_waking:
         write_atomically(store.briefing_path, decision.briefing.model_dump_json(indent=2) + "\n")
     try:
         follow_quiet_hours(service, routine_id, quiet_hours)
     except RoutinesError as e:
         logger.warning("Could not move {} to the start of quiet hours: {}", routine_id, e)
-    return decision
+    return decision, state_before
+
+
+def forget_unheard_wake(store: CaretakerStateStore, decision: CheckDecision, state_before: CaretakerState) -> bool:
+    """Put the state back to what it was before a check whose wake never reached the chat, so the next check
+    decides the same again and what it had to say is not lost; answers whether it did. A state the chat has
+    changed since is left alone: the chat was there to hear it."""
+    with store.locked():
+        is_unheard = store.read() == decision.state
+        if is_unheard:
+            store.write(state_before)
+    return is_unheard
 
 
 @click.group()
@@ -165,11 +178,12 @@ def check_command() -> None:
     repo_root = _repo_root()
     routine_id = _own_routine_id()
     service = _service()
+    store = _store()
     try:
-        decision = perform_check(
+        decision, state_before = perform_check(
             repo_root,
             service,
-            _store(),
+            store,
             routine_id,
             lambda rows, weekly_note_since: gather_findings(repo_root, rows, routine_id, weekly_note_since),
             _now(),
@@ -187,9 +201,16 @@ def check_command() -> None:
     try:
         outcome = wake_routine_chat(service, CARETAKER_SKILL, None, None, None, os.environ)
     except RoutinesError as e:
+        forget_unheard_wake(store, decision, state_before)
         _fail(str(e))
     click.echo(f"{outcome.outcome.lower()}: {outcome.summary}")
-    sys.exit(0 if outcome.outcome is RunOutcome.SUCCEEDED else 1)
+    if outcome.outcome is RunOutcome.SUCCEEDED:
+        return
+    try:
+        forget_unheard_wake(store, decision, state_before)
+    except CaretakerError as e:
+        logger.warning("Could not put the state back after a wake that failed: {}", e)
+    sys.exit(1)
 
 
 @caretaker.command("consent")

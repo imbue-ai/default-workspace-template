@@ -87,6 +87,11 @@ class CaretakerState(FrozenModel):
         default=None,
         description="The user's answer to whether the Caretaker looks after the workspace; None until given",
     )
+    first_check_at: datetime | None = Field(
+        default=None,
+        description="When the check first ran in this workspace, which only starts the clock: the Caretaker "
+        "introduces itself at the nightly check after it",
+    )
     introduced_at: datetime | None = Field(default=None, description="When the Caretaker introduced itself")
     asked_at: datetime | None = Field(default=None, description="When the user was last asked for their answer")
     findings: tuple[FindingRecord, ...] = Field(default=(), description="The problems still there, by key")

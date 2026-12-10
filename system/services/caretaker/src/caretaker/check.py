@@ -192,6 +192,17 @@ def decide(
     ``hardening`` is the workspace's harden status, or None when it could not be read; it is only looked at
     once the user has said yes.
     """
+    # A routine that never ran is due at once, which for a new workspace is the minute it is created and for
+    # an updated one the minute the update lands. That run only starts the clock, so the Caretaker's first
+    # message comes with a nightly check and not in the middle of whatever the user is doing.
+    if state.first_check_at is None:
+        return CheckDecision(
+            is_waking=False,
+            briefing=_empty_briefing(state, quiet_hours, is_inside_quiet_hours, now),
+            state=state.model_copy_update(to_update(state.field_ref().first_check_at, now)),
+            summary="First run: the Caretaker starts with the next nightly check.",
+        )
+
     problems = tuple(finding for finding in findings if not finding.is_for_weekly_note)
     gathered = tuple(finding for finding in findings if finding.is_for_weekly_note)
     new_problems = tuple(finding for finding in problems if _is_new(finding, state.finding(finding.key)))
@@ -268,6 +279,25 @@ def decide(
         briefing=briefing,
         state=changed_state,
         summary=_describe(reasons, state.consent, problems),
+    )
+
+
+@pure
+def _empty_briefing(
+    state: CaretakerState, quiet_hours: QuietHours, is_inside_quiet_hours: bool, now: datetime
+) -> Briefing:
+    return Briefing(
+        written_at=now,
+        reasons=(),
+        consent=state.consent,
+        quiet_hours=quiet_hours,
+        is_inside_quiet_hours=is_inside_quiet_hours,
+        problems=(),
+        known_problems=(),
+        weekly_note=(),
+        passes_to_resume=(),
+        creations_to_audit=(),
+        passes_to_harden=(),
     )
 
 

@@ -41,9 +41,14 @@ def _decide(
     )
 
 
+def _started() -> CaretakerState:
+    """The state the check's first run leaves: the clock is started, and nothing else has happened."""
+    return _decide(CaretakerState()).state
+
+
 def _introduced(findings: tuple[Finding, ...] = ()) -> CaretakerState:
     """The state the introduction leaves: the user has been asked, and told of what the check found."""
-    return _decide(CaretakerState(), findings).state
+    return _decide(_started(), findings).state
 
 
 def _consenting(findings: tuple[Finding, ...] = ()) -> CaretakerState:
@@ -64,8 +69,19 @@ def _with_pass(state: CaretakerState, status: PassStatus, commits_at_failure: di
     return state.model_copy_update(to_update(state.field_ref().passes, (record,)))
 
 
+def test_the_checks_first_run_only_starts_the_clock() -> None:
+    # A routine that never ran is due the minute a workspace is created, which is no time for an introduction.
+    first = _decide(CaretakerState(), (_BROKEN_ROUTINE,), _UNHARDENED_APP)
+
+    assert not first.is_waking
+    assert first.state.first_check_at == TEST_NOW
+    assert first.state.introduced_at is None
+    assert first.state.findings == ()
+    assert _decide(first.state, after=timedelta(days=1)).briefing.reasons == (WakeReason.INTRODUCTION,)
+
+
 def test_a_workspace_the_caretaker_never_met_is_woken_for_the_introduction_with_what_the_check_found() -> None:
-    decision = _decide(CaretakerState(), (_BROKEN_ROUTINE, _LOG_ERRORS), _UNHARDENED_APP)
+    decision = _decide(_started(), (_BROKEN_ROUTINE, _LOG_ERRORS), _UNHARDENED_APP)
 
     assert decision.is_waking
     assert decision.briefing.reasons == (WakeReason.INTRODUCTION,)

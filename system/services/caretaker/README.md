@@ -36,10 +36,17 @@ usage, one line in the routine's run list. It reads:
 
 | The user's answer | The chat is woken when |
 |---|---|
-| never asked | always, for the introduction: what the Caretaker is, what the check found, the consent question, the quiet hours |
+| never asked | at the second check, for the introduction: what the Caretaker is, what the check found, the consent question, the quiet hours |
 | unanswered | a problem the user has not been told of is found, or a week has passed since they were last asked |
 | no | never. A no turns the routine off; a check that runs with the routine switched back on reads that as a yes |
 | yes | a new or changed problem is found; a pass was left in flight; an unmarked creation has pass records to audit; inside quiet hours, a pass may start; the weekly note is due |
+
+The check's very first run only starts the clock. A routine that never ran is
+due at once, which is the minute a workspace is created or an update brings
+the routine, so the introduction waits for the nightly check after it.
+
+A wake that never reaches the chat (no provider is signed in, the chat app is
+down) puts the state back as it was, so the next check decides the same again.
 
 A problem wakes the chat once. It wakes it again when its fingerprint changes
 (a failing routine that is now broken, a disk one band fuller), or when it went

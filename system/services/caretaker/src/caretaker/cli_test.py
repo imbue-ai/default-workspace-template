@@ -16,6 +16,7 @@ from caretaker.check import WakeReason
 from caretaker.cli import CARETAKER_ROUTINE_ID
 from caretaker.cli import caretaker
 from caretaker.cli import find_next_pass
+from caretaker.cli import forget_unheard_wake
 from caretaker.cli import perform_check
 from caretaker.cli import read_hardening
 from caretaker.findings import Finding
@@ -49,7 +50,7 @@ def _check(root: Path, findings: Sequence[Finding], after: timedelta) -> bool:
     def read_findings(rows: Sequence[RoutineRow], weekly_note_since: datetime) -> Sequence[Finding]:
         return findings
 
-    decision = perform_check(
+    decision, _ = perform_check(
         root,
         _service(root),
         CaretakerStateStore(repo_root=root),
@@ -58,6 +59,11 @@ def _check(root: Path, findings: Sequence[Finding], after: timedelta) -> bool:
         TEST_NOW + after,
     )
     return decision.is_waking
+
+
+def _start(root: Path) -> None:
+    """The check's first run, the day before the tests' first night, which only starts the clock."""
+    assert not _check(root, (), timedelta(days=-1))
 
 
 def _briefing(root: Path) -> Briefing:
@@ -84,6 +90,7 @@ def _build_app(root: Path, name: str) -> None:
 
 
 def test_the_first_check_introduces_the_caretaker_and_a_yes_puts_it_to_work(caretaker_workspace: Path) -> None:
+    _start(caretaker_workspace)
     _build_app(caretaker_workspace, "news")
 
     assert _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(0))
@@ -105,6 +112,7 @@ def test_the_first_check_introduces_the_caretaker_and_a_yes_puts_it_to_work(care
 
 
 def test_a_no_turns_the_routine_off_and_turning_it_back_on_is_a_yes(caretaker_workspace: Path) -> None:
+    _start(caretaker_workspace)
     _check(caretaker_workspace, (), timedelta(0))
 
     refused = _run_cli("consent", "no")
@@ -122,6 +130,7 @@ def test_a_no_turns_the_routine_off_and_turning_it_back_on_is_a_yes(caretaker_wo
 
 
 def test_moving_quiet_hours_moves_the_workspaces_own_hours_and_the_routines_time(caretaker_workspace: Path) -> None:
+    _start(caretaker_workspace)
     take_update_settings(update_settings_document())
 
     moved = _run_cli("quiet-hours", "set", "22", "4")
@@ -139,6 +148,7 @@ def test_moving_quiet_hours_moves_the_workspaces_own_hours_and_the_routines_time
 
 
 def test_the_check_moves_the_routine_when_the_hours_were_changed_elsewhere(caretaker_workspace: Path) -> None:
+    _start(caretaker_workspace)
     take_update_settings(update_settings_document(window_start_hour=1, window_end_hour=4))
 
     _check(caretaker_workspace, (), timedelta(0))
@@ -148,6 +158,7 @@ def test_the_check_moves_the_routine_when_the_hours_were_changed_elsewhere(caret
 
 
 def test_the_outcome_of_a_repair_is_recorded_and_an_unknown_finding_is_refused(caretaker_workspace: Path) -> None:
+    _start(caretaker_workspace)
     _check(caretaker_workspace, (), timedelta(0))
     _run_cli("consent", "yes")
     _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(days=1))
@@ -163,6 +174,7 @@ def test_the_outcome_of_a_repair_is_recorded_and_an_unknown_finding_is_refused(c
 
 
 def test_passes_are_handed_out_one_at_a_time_and_a_failed_one_waits_for_a_change(caretaker_workspace: Path) -> None:
+    _start(caretaker_workspace)
     _build_app(caretaker_workspace, "news")
     _build_app(caretaker_workspace, "weather")
     _check(caretaker_workspace, (), timedelta(0))
@@ -214,3 +226,35 @@ def test_passes_are_handed_out_one_at_a_time_and_a_failed_one_waits_for_a_change
     _git(caretaker_workspace, "commit", "-q", "-m", "Change news")
     assert next_pass(True)[0] == ["app:news"]
     assert json.loads(_run_cli("next-pass").output).keys() == {"next", "reason"}
+
+
+def test_a_wake_that_never_reached_the_chat_is_decided_again_at_the_next_check(caretaker_workspace: Path) -> None:
+    _start(caretaker_workspace)
+    store = CaretakerStateStore(repo_root=caretaker_workspace)
+
+    def read_findings(rows: Sequence[RoutineRow], weekly_note_since: datetime) -> Sequence[Finding]:
+        return (_CRASHED_SERVICE,)
+
+    decision, state_before = perform_check(
+        caretaker_workspace, _service(caretaker_workspace), store, CARETAKER_ROUTINE_ID, read_findings, TEST_NOW
+    )
+    assert decision.briefing.reasons == (WakeReason.INTRODUCTION,)
+
+    # The chat could not be woken, so the introduction is still owed.
+    assert forget_unheard_wake(store, decision, state_before)
+    assert _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(minutes=2))
+    assert _briefing(caretaker_workspace).reasons == (WakeReason.INTRODUCTION,)
+
+    # A chat that was there and recorded something is not asked to start over.
+    decision, state_before = perform_check(
+        caretaker_workspace,
+        _service(caretaker_workspace),
+        store,
+        CARETAKER_ROUTINE_ID,
+        read_findings,
+        TEST_NOW + timedelta(days=8),
+    )
+    assert decision.briefing.reasons == (WakeReason.UNANSWERED_REMINDER,)
+    assert _run_cli("consent", "yes").exit_code == 0
+    assert not forget_unheard_wake(store, decision, state_before)
+    assert store.read().consent is True
