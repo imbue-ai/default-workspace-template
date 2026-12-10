@@ -80,11 +80,14 @@ def is_settled(snapshot: list[WatchedEntry], now: float) -> bool:
     return all(entry.ctime_ns < settled_before_ns for entry in snapshot)
 
 
+def _render_snapshot(snapshot: list[WatchedEntry]) -> str:
+    """One line per watched entry, each ending in a newline."""
+    return "".join("\t".join(str(field) for field in entry) + "\n" for entry in snapshot)
+
+
 def render_stamp(ticked_at: float, due_at: float, snapshot: list[WatchedEntry]) -> str:
     """The stamp's text: ``<ticked_at> <due_at>``, then one line per watched entry."""
-    lines = ["%r %r" % (ticked_at, due_at)]
-    lines += ["\t".join(str(field) for field in entry) for entry in snapshot]
-    return "\n".join(lines) + "\n"
+    return "%r %r\n%s" % (ticked_at, due_at, _render_snapshot(snapshot))
 
 
 def parse_stamp(text: str) -> tuple[float, float, str] | None:
@@ -113,10 +116,7 @@ def is_tick_needed(now: float) -> bool:
     # A clock that went back puts the stamp's own minute in the future, and the tick reads the files again.
     if not ticked_at <= now < due_at - _CRON_PERIOD_SECONDS:
         return True
-    return (
-        snapshot_lines
-        != render_stamp(ticked_at, due_at, snapshot_watched()).partition("\n")[2]
-    )
+    return snapshot_lines != _render_snapshot(snapshot_watched())
 
 
 def main() -> int:
