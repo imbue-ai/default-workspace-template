@@ -4,7 +4,7 @@ import { setResolvedShellKeybindingsForTest } from "../model/keybindings";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LauncherField, isLineBreakChord, isSecondaryChord } from "./LauncherField";
+import { LAUNCHER_SENDING_LABEL, LauncherField, isLineBreakChord, isSecondaryChord } from "./LauncherField";
 import type { LauncherFieldAttrs } from "./LauncherField";
 
 afterEach(unmountViews);
@@ -13,6 +13,7 @@ function render(overrides: Partial<LauncherFieldAttrs> = {}): { root: HTMLElemen
   const attrs: LauncherFieldAttrs = {
     query: "",
     isOpen: true,
+    isSending: false,
     onOpen: vi.fn(),
     onClose: vi.fn(),
     onQuery: vi.fn(),
@@ -128,6 +129,40 @@ describe("the launcher field", () => {
     input.dispatchEvent(new InputEvent("input", { bubbles: true }));
     expect(attrs.onQuery).toHaveBeenCalledWith("term");
     expect(attrs.onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds a text on its way: a spinner for the clear button, and no key or press sends, clears, or opens", () => {
+    const { root, attrs } = render({ query: "plan the launch", isOpen: false, isSending: true });
+    const field = root.querySelector("[data-launcher-field]") as HTMLElement;
+    const input = inputOf(root);
+    expect(field.getAttribute("aria-busy")).toBe("true");
+    expect(field.hasAttribute("data-sending")).toBe(true);
+    expect(field.querySelector(`.spinner[role="status"]`)?.getAttribute("aria-label")).toBe(LAUNCHER_SENDING_LABEL);
+    expect(field.querySelector(".launcher-clear")).toBeNull();
+    expect(input.readOnly).toBe(true);
+    expect(input.value).toBe("plan the launch");
+    press(input, { key: "Enter" });
+    press(input, { key: "Enter", ctrlKey: true });
+    press(input, { key: "Escape" });
+    press(input, { key: "ArrowDown" });
+    input.focus();
+    input.click();
+    expect(attrs.onRunHighlight).not.toHaveBeenCalled();
+    expect(attrs.onRunSecondary).not.toHaveBeenCalled();
+    expect(attrs.onQuery).not.toHaveBeenCalled();
+    expect(attrs.onMoveHighlight).not.toHaveBeenCalled();
+    expect(attrs.onOpen).not.toHaveBeenCalled();
+    expect(attrs.onClose).not.toHaveBeenCalled();
+  });
+
+  it("is an ordinary field again once nothing is on its way", () => {
+    const { root } = render({ query: "plan the launch" });
+    const field = root.querySelector("[data-launcher-field]") as HTMLElement;
+    expect(field.hasAttribute("aria-busy")).toBe(false);
+    expect(field.hasAttribute("data-sending")).toBe(false);
+    expect(field.querySelector(".spinner")).toBeNull();
+    expect(field.querySelector(".launcher-clear")).not.toBeNull();
+    expect(inputOf(root).readOnly).toBe(false);
   });
 
   it("Escape on an empty field closes the menu and blurs, and keeps the key from the document", () => {

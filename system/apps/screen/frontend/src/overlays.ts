@@ -6,7 +6,9 @@
  *  what can help: Start, and "Ask an agent to fix this" where a shell frames the page (it sends the ask to the chat
  *  about the Screen). "Report a bug" is the fallback, as in workspace_ui's FailureRemedies: offered where the shell's
  *  handshake says Imbue Studio opens one, once an ask was refused (beside "Draft it in a chat", which leaves the same
- *  request unsent in a chat's message box) or for a failure that owes help where no agent can be asked. */
+ *  request unsent in a chat's message box) or for a failure that owes help where no agent can be asked. A picture that
+ *  was shown and then dropped (the stream's ``reconnecting``) keeps its last frame in view with no overlay: the strip
+ *  says what is happening. */
 
 import { askAgentToFix, withAskFailure } from "@imbue/workspace-ui/src/app_contract";
 import type {
@@ -23,6 +25,7 @@ import {
 } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { REPORT_A_BUG_LABEL, fallbackSentence, failureSentence } from "@imbue/workspace-ui/src/models/failure";
 import type { Failure, FailureMessage } from "@imbue/workspace-ui/src/models/failure";
+import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import type { ControlDocument, NekoSessionAnswer, ScreenStateDocument } from "./state";
 import { isOwnSessionController } from "./state";
 import type { StreamStatus } from "./webrtc";
@@ -159,7 +162,7 @@ export function describeOverlay(
     case "stopped":
       return stoppedView(state, startFailure);
     case "running":
-      if (streamStatus === "connected" || streamStatus === "screencast") return null;
+      if (streamStatus === "connected" || streamStatus === "reconnecting" || streamStatus === "screencast") return null;
       if (streamStatus === "failed") return view("The stream could not connect");
       if (session !== null) return view("Connecting to the Screen");
       if (signInFailureDetails !== null) {
@@ -174,6 +177,26 @@ export function mayCancelPendingUrl(control: ControlDocument, session: NekoSessi
   if (session === null) return false;
   return session.is_owner || isOwnSessionController(control, session.session_id);
 }
+
+// Both overlays sit on the dark stage, so they read in the inverse family. The cover hides a stage with no picture
+// yet; the dim lies over the live picture, so its words carry the legibility shadow, and only its buttons take
+// pointer input (the rest passes through to nothing: the agent has control). Their main action is the light
+// solid button, the one that stands out on a dark surface; the dim's Cancel is the dark solid one, which still
+// holds over a bright picture. `screen-overlay*` classes are bare markers.
+const COVER_CLASS =
+  "screen-overlay absolute inset-0 flex flex-col items-center justify-center gap-4 bg-surface-inverse p-8 " +
+  "text-center text-content-inverse";
+const DIM_CLASS =
+  "screen-overlay screen-overlay--dim pointer-events-none absolute inset-0 flex flex-col items-center justify-end " +
+  "gap-4 bg-scrim p-8 pb-10 text-center text-content-inverse";
+const TITLE_CLASS = "screen-overlay__title type-heading";
+const DETAIL_CLASS = "screen-overlay__detail max-w-[576px] type-body text-content-inverse-subtle";
+const DIM_TITLE_CLASS = `${TITLE_CLASS} drop-shadow-legible`;
+const DIM_DETAIL_CLASS = "screen-overlay__detail max-w-[576px] type-body text-content-inverse drop-shadow-legible";
+const MAIN_ACTION_CLASS = buttonClass("secondary", { extra: "pointer-events-auto" });
+const SIDE_ACTION_CLASS = buttonClass("inverse", { extra: "pointer-events-auto" });
+const DETAILS_CLASS = "screen-overlay__details see-details max-w-[576px] type-caption text-content-inverse-subtle";
+const ACTIONS_CLASS = "screen-overlay__actions flex flex-wrap justify-center gap-2";
 
 export class Overlays {
   readonly element = document.createElement("div");
@@ -210,30 +233,30 @@ export class Overlays {
   private askFailureShown: ShownFailure | null = null;
 
   constructor(onStart: () => void, onTakeControl: () => void, onCancelPendingUrl: () => void, onReload: () => void) {
-    this.element.className = "screen-overlay";
+    this.element.className = COVER_CLASS;
     this.element.dataset.screenOverlay = "true";
-    this.title.className = "screen-overlay__title";
+    this.title.className = TITLE_CLASS;
     this.title.dataset.screenOverlayTitle = "true";
-    this.body.className = "screen-overlay__detail";
+    this.body.className = DETAIL_CLASS;
     this.body.dataset.screenOverlayBody = "true";
     const summary = document.createElement("summary");
     summary.textContent = "See details";
-    this.details.className = "screen-overlay__details see-details";
+    this.details.className = DETAILS_CLASS;
     this.details.dataset.screenOverlayDetails = "true";
     this.details.append(summary, this.detailsText);
-    this.actions.className = "screen-overlay__actions";
-    this.startButton.className = "screen-button screen-button--primary";
+    this.actions.className = ACTIONS_CLASS;
+    this.startButton.className = MAIN_ACTION_CLASS;
     this.startButton.dataset.screenStart = "true";
     this.startButton.addEventListener("click", () => onStart());
-    this.reloadButton.className = "screen-button screen-button--primary";
+    this.reloadButton.className = MAIN_ACTION_CLASS;
     this.reloadButton.textContent = "Try again";
     this.reloadButton.dataset.screenReload = "true";
     this.reloadButton.addEventListener("click", () => onReload());
-    this.askAgentButton.className = "screen-button ask-agent-to-fix";
+    this.askAgentButton.className = `${SIDE_ACTION_CLASS} ask-agent-to-fix`;
     this.askAgentButton.textContent = ASK_AGENT_TO_FIX_LABEL;
     this.askAgentButton.dataset.screenAskAgent = "true";
     this.askAgentButton.addEventListener("click", () => void this.askAgent());
-    this.draftAskButton.className = "screen-button draft-ask";
+    this.draftAskButton.className = `${SIDE_ACTION_CLASS} draft-ask`;
     this.draftAskButton.textContent = DRAFT_ASK_LABEL;
     this.draftAskButton.dataset.screenDraftAsk = "true";
     this.draftAskButton.addEventListener("click", () => {
@@ -241,7 +264,7 @@ export class Overlays {
       // The shell tells a draft that could not be made itself.
       void askAgentToFix(this.host, this.agentFix, { showsOutcome: true }, "draft");
     });
-    this.reportBugButton.className = "screen-button report-bug";
+    this.reportBugButton.className = `${SIDE_ACTION_CLASS} report-bug`;
     this.reportBugButton.textContent = REPORT_A_BUG_LABEL;
     this.reportBugButton.dataset.screenReportBug = "true";
     this.reportBugButton.addEventListener("click", () => {
@@ -250,13 +273,13 @@ export class Overlays {
       }
     });
     this.actions.append(this.startButton, this.reloadButton, this.askAgentButton);
-    this.fallbackActions.className = "screen-overlay__actions";
+    this.fallbackActions.className = ACTIONS_CLASS;
     this.fallbackActions.append(this.draftAskButton, this.reportBugButton);
     const askFailureSummary = document.createElement("summary");
     askFailureSummary.textContent = "See details";
-    this.askFailureDetails.className = "screen-overlay__details see-details";
+    this.askFailureDetails.className = DETAILS_CLASS;
     this.askFailureDetails.append(askFailureSummary, this.askFailureDetailsText);
-    this.askFailure.className = "screen-overlay__detail";
+    this.askFailure.className = DETAIL_CLASS;
     this.askFailure.setAttribute("role", "alert");
     this.askFailure.dataset.screenAskFailure = "true";
     this.askFailure.hidden = true;
@@ -264,16 +287,16 @@ export class Overlays {
     this.element.append(this.title, this.body, this.details, this.actions, this.askFailure, this.fallbackActions);
     // Until the first state arrives, the page is loading: nothing to start, nothing failed.
     this.showLoading();
-    this.dim.className = "screen-overlay screen-overlay--dim";
+    this.dim.className = DIM_CLASS;
     this.dim.hidden = true;
     this.dim.dataset.screenAgentOverlay = "true";
-    this.dimTitle.className = "screen-overlay__title";
-    this.dimPending.className = "screen-overlay__detail";
+    this.dimTitle.className = DIM_TITLE_CLASS;
+    this.dimPending.className = DIM_DETAIL_CLASS;
     this.dimPending.dataset.screenPendingUrl = "true";
-    this.dimTake.className = "screen-button screen-button--primary";
+    this.dimTake.className = MAIN_ACTION_CLASS;
     this.dimTake.textContent = "Take control";
     this.dimTake.addEventListener("click", () => onTakeControl());
-    this.dimCancel.className = "screen-button";
+    this.dimCancel.className = SIDE_ACTION_CLASS;
     this.dimCancel.textContent = "Cancel";
     this.dimCancel.dataset.screenCancelPendingUrl = "true";
     this.dimCancel.addEventListener("click", () => onCancelPendingUrl());

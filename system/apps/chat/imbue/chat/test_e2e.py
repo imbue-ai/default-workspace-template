@@ -52,6 +52,8 @@ from imbue.chat.accounts import SIGNED_IN_AT_FILENAME
 from imbue.chat.accounts import account_dir
 from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import delete_account
+from imbue.chat.accounts import mint_account_dir
+from imbue.chat.accounts import read_index
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.agent_discovery import MngrMessenger
 from imbue.chat.authors import new_author_annotation
@@ -366,22 +368,29 @@ def _taskbar_entry(page: Page, window_id: str) -> Locator:
 
 
 @pytest.mark.timeout(60, func_only=False)
-def test_chat_transcript_area_is_pure_white(e2e_server: RunningWorkspace, page: Page) -> None:
-    """The chat conversation panel renders on a pure-white background, scoped to the chat token."""
+def test_chat_transcript_area_is_on_the_page_surface(e2e_server: RunningWorkspace, page: Page) -> None:
+    """The chat conversation panel and its composer footer render on the design system's page surface."""
     _open_fixture_chat(page, e2e_server)
 
     content = _chat(page).locator(".app-content")
     expect(content).to_be_visible(timeout=15000)
     expect(content.locator(".message-list")).to_have_count(1)
 
-    content_bg = _chat_frame(page).eval_on_selector(".app-content", "e => getComputedStyle(e).backgroundColor")
-    assert content_bg == "rgb(255, 255, 255)", f"chat transcript area should be pure white, got {content_bg}"
-    footer_bg = _chat_frame(page).eval_on_selector(".app-footer", "e => getComputedStyle(e).backgroundColor")
-    assert footer_bg == "rgb(255, 255, 255)", f"composer footer should be pure white, got {footer_bg}"
-    shell_bg = page.eval_on_selector("html", "e => getComputedStyle(e).getPropertyValue('--color-bg').trim()")
-    assert shell_bg not in ("#ffffff", "#fff", "rgb(255, 255, 255)"), (
-        f"shared shell --color-bg should stay off-white, got {shell_bg}"
+    surface = _chat_frame(page).evaluate(
+        """() => {
+            const probe = document.createElement("div");
+            probe.style.backgroundColor = "var(--color-surface)";
+            document.body.appendChild(probe);
+            const color = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            return color;
+        }"""
     )
+    assert surface not in ("", "rgba(0, 0, 0, 0)"), "the page surface token resolves to no colour"
+    content_bg = _chat_frame(page).eval_on_selector(".app-content", "e => getComputedStyle(e).backgroundColor")
+    assert content_bg == surface, f"chat transcript area should be on the page surface {surface}, got {content_bg}"
+    footer_bg = _chat_frame(page).eval_on_selector(".app-footer", "e => getComputedStyle(e).backgroundColor")
+    assert footer_bg == surface, f"composer footer should be on the page surface {surface}, got {footer_bg}"
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -745,9 +754,9 @@ def _show_start_pills(page: Page, server: RunningWorkspace, labels: Sequence[str
 def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_the_footer_as_it_is(
     tmp_path: Path, page: Page
 ) -> None:
-    """At the end of a chat, the last reply's done mark ends some 20px above what follows it: the footer's quiet line,
-    or the first pill once pills are shown. The pills are drawn over the transcript's area, above the footer, whose
-    box and composer stay where they are as the pills come and go."""
+    """At the end of a chat, the line under the last reply saying when it was ends some 20px above what follows it:
+    the footer's quiet line, or the first pill once pills are shown. The pills are drawn over the transcript's area,
+    above the footer, whose box and composer stay where they are as the pills come and go."""
     with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(12)) as server:
         _open_long_idle_chat(page, server)
         chat = _chat(page)
@@ -757,15 +766,15 @@ def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_th
         line = chat.locator(".chat-suggestions .suggestion-line")
         toggle = chat.locator(".chat-suggestions .suggestion-line-toggle")
         composer = chat.locator(".message-input-box")
-        done_mark = chat.locator(".turn-done-mark")
+        end_mark = chat.locator(".last-message-mark")
 
         footer_box, composer_box, line_box = _box(footer), _box(composer), _box(line)
-        assert 12 <= line_box["top"] - _box(done_mark)["bottom"] <= 32
+        assert 12 <= line_box["top"] - _box(end_mark)["bottom"] <= 32
 
         pills = _show_start_pills(page, server)
 
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
-        assert 12 <= _box(pills.first)["top"] - _box(done_mark)["bottom"] <= 32
+        assert 12 <= _box(pills.first)["top"] - _box(end_mark)["bottom"] <= 32
         area_box = _box(area)
         for index in range(pills.count()):
             pill_box = _box(pills.nth(index))
@@ -783,7 +792,7 @@ def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_th
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
         assert _box(footer) == footer_box, "the footer keeps its box with the pills hidden"
         assert _box(composer) == composer_box
-        assert 12 <= _box(line)["top"] - _box(done_mark)["bottom"] <= 32
+        assert 12 <= _box(line)["top"] - _box(end_mark)["bottom"] <= 32
         page.screenshot(path=str(tmp_path / "2-pills-hidden-at-the-end.png"))
 
 
@@ -800,7 +809,7 @@ def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or
         transcript = chat.locator(".transcript-scroll")
         message_list = chat.locator(".message-list")
         toggle = chat.locator(".chat-suggestions .suggestion-line-toggle")
-        done_mark = chat.locator(".turn-done-mark")
+        end_mark = chat.locator(".last-message-mark")
         pills = _show_start_pills(page, server)
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
         top_at_the_end = frame.evaluate(_TRANSCRIPT_SCROLL_TOP_ONCE_STILL_JS)
@@ -834,7 +843,7 @@ def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or
         expect(pills).to_have_count(3)
         frame.wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
         assert frame.evaluate(_MAX_TRANSCRIPT_BOTTOM_GAP_JS) <= 1
-        assert 12 <= _box(pills.first)["top"] - _box(done_mark)["bottom"] <= 32
+        assert 12 <= _box(pills.first)["top"] - _box(end_mark)["bottom"] <= 32
 
         # A press on the transcript stops it following its end, and the reader there is still kept at the end.
         toggle.click()
@@ -844,7 +853,7 @@ def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or
         expect(pills).to_have_count(3)
         frame.wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
         assert frame.evaluate(_MAX_TRANSCRIPT_BOTTOM_GAP_JS) <= 1
-        assert 12 <= _box(pills.first)["top"] - _box(done_mark)["bottom"] <= 32
+        assert 12 <= _box(pills.first)["top"] - _box(end_mark)["bottom"] <= 32
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -902,7 +911,7 @@ def test_a_tall_list_of_suggestion_pills_keeps_to_its_share_of_the_transcript_an
         assert layer_box["bottom"] - layer_box["top"] <= 0.6 * area_height + 1
         assert layer_box["bottom"] - layer_box["top"] >= 0.4 * area_height
         assert abs(layer_box["bottom"] - area_box["bottom"]) <= 1
-        assert 8 <= layer_box["top"] - _box(chat.locator(".turn-done-mark"))["bottom"] <= 32
+        assert 8 <= layer_box["top"] - _box(chat.locator(".last-message-mark"))["bottom"] <= 32
         assert _box(pills.last)["top"] >= layer_box["bottom"], "the last pill waits below the layer's edge"
         page.screenshot(path=str(tmp_path / "1-ten-pills.png"))
 
@@ -947,7 +956,7 @@ def test_suggestion_pills_float_over_the_transcript_in_the_phone_layout_in_line_
         assert _box(pills.last)["bottom"] <= footer_box["top"]
         assert _box(pills.first)["top"] >= _box(chat.locator(".chat-transcript-area"))["top"]
         assert _box(footer) == footer_box
-        assert 12 <= _box(pills.first)["top"] - _box(chat.locator(".turn-done-mark"))["bottom"] <= 32
+        assert 12 <= _box(pills.first)["top"] - _box(chat.locator(".last-message-mark"))["bottom"] <= 32
         page.screenshot(path=str(tmp_path / "phone-pills-shown.png"))
 
 
@@ -1245,7 +1254,7 @@ def test_a_stretch_of_the_agents_output_is_prose_bubbles_and_work_on_one_line(tm
         assert abs(face["top"] - first["top"]) <= 1, "the agent's face is not level with its first bubble"
         assert first["left"] > face["right"], "the agent's bubble starts under its face, not beside it"
         assert bubbles.nth(0).evaluate("b => getComputedStyle(b).borderTopLeftRadius") == "4px"
-        assert bubbles.nth(1).evaluate("b => getComputedStyle(b).borderTopLeftRadius") == "18px"
+        assert bubbles.nth(1).evaluate("b => getComputedStyle(b).borderTopLeftRadius") == "16px"
         for selector in (".tool-chip-group", ".message-notice", ".pv-tl-bullet"):
             expect(chat.locator(f"[data-machine-bubble] {selector}")).to_have_count(0)
 
@@ -1255,7 +1264,7 @@ def test_a_stretch_of_the_agents_output_is_prose_bubbles_and_work_on_one_line(tm
             ("the background task's tick", chat.locator(".message-notice [data-rail-node]").first),
             ("the step's bullet", chat.locator(".pv-tl-bullet [data-rail-node]").first),
         )
-        line_x = text_edge + 6.5
+        line_x = text_edge + 8
         for name, locator in marks:
             box = _box(locator)
             assert abs((box["left"] + box["right"]) / 2 - line_x) <= 1, f"{name} is not on the line"
@@ -2872,6 +2881,165 @@ def test_a_message_sent_from_the_launcher_as_the_first_run_provider_page_is_left
         expect(chat.locator(".message-input-textbox")).to_have_value("")
 
 
+# Installed before the provider page's scripts run: records how Next's slot looks at the moment the first connected
+# account's row lands in the document, into ``window.__nextSlotAsRowLanded``.
+_RECORD_NEXT_SLOT_AS_ROW_LANDS_SCRIPT = """
+(() => {
+  const observer = new MutationObserver(() => {
+    if (document.querySelector("[data-first-run-account]") === null) return;
+    const slot = getComputedStyle(document.querySelector("[data-first-run-next-slot]"));
+    window.__nextSlotAsRowLanded = { visibility: slot.visibility, opacity: slot.opacity };
+    observer.disconnect();
+  });
+  observer.observe(document, { childList: true, subtree: true });
+})();
+"""
+
+
+def _open_first_run_provider_page(page: Page, server: RunningWorkspace) -> None:
+    """Open the provider page at the chat app's own URL, the page the shell's cover frames."""
+    page.goto(f"{server.chat_url}/?view=first-run")
+    expect(page.locator("#first-run-providers")).to_be_visible(timeout=15000)
+
+
+def _connect_account(server: RunningWorkspace, lane: str, display: str) -> str:
+    """Sign an account in as a finished sign-in does, wherever it ran, and announce it to the pages; its id."""
+    account_id, _ = mint_account_dir()
+    commit_account(account_id, lane, display)
+    server.chat_state.agent_manager._accounts_index_poller.poll_once()
+    return account_id
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_provider_page_lists_a_connected_account_on_one_row_and_brings_next_in_after_it(
+    tmp_path: Path, page: Page
+) -> None:
+    """With nothing connected the page offers Skip and holds Next hidden in its place. A connection lands as a row
+    marked Connected on a narrower card, ahead of Add another: Skip goes, and Next, still hidden as the row lands,
+    comes in a beat later."""
+    page.add_init_script(_RECORD_NEXT_SLOT_AS_ROW_LANDS_SCRIPT)
+    with _running_e2e_server(tmp_path, is_account_signed_in=False) as server:
+        _open_first_run_provider_page(page, server)
+        expect(page.locator('[data-first-run-lane="anthropic"]')).to_be_visible(timeout=15000)
+        next_button = page.locator("#first-run-next")
+        expect(page.locator("#first-run-skip")).to_be_visible()
+        expect(next_button).to_be_hidden()
+        expect(next_button).to_be_disabled()
+        card = page.locator("[data-first-run-card]")
+        card_before = _box(card)
+
+        account_id = _connect_account(server, "anthropic", "Anthropic")
+
+        row = page.locator(f'[data-first-run-account="{account_id}"]')
+        expect(row.locator("[data-first-run-connected]")).to_have_text("Connected", timeout=15000)
+        expect(page.locator("[data-first-run-lane]")).to_have_count(0)
+        expect(page.locator("#first-run-skip")).to_have_count(0)
+        expect(page.locator("[data-first-run-add-another]")).to_be_visible()
+        assert page.evaluate("() => window.__nextSlotAsRowLanded") == {"visibility": "hidden", "opacity": "0"}
+        expect(next_button).to_be_visible()
+        expect(next_button).to_be_enabled()
+        card_after = _box(card)
+        assert card_after["right"] - card_after["left"] == 520 < card_before["right"] - card_before["left"]
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_under_reduced_motion_next_comes_in_with_the_first_connected_account(tmp_path: Path, page: Page) -> None:
+    """With reduced motion asked for, Next neither waits nor fades: it is there whole as the first account's row
+    lands."""
+    page.emulate_media(reduced_motion="reduce")
+    page.add_init_script(_RECORD_NEXT_SLOT_AS_ROW_LANDS_SCRIPT)
+    with _running_e2e_server(tmp_path, is_account_signed_in=False) as server:
+        _open_first_run_provider_page(page, server)
+        expect(page.locator('[data-first-run-lane="anthropic"]')).to_be_visible(timeout=15000)
+        expect(page.locator("#first-run-next")).to_be_hidden()
+
+        account_id = _connect_account(server, "anthropic", "Anthropic")
+
+        expect(page.locator(f'[data-first-run-account="{account_id}"]')).to_be_visible(timeout=15000)
+        assert page.evaluate("() => window.__nextSlotAsRowLanded") == {"visibility": "visible", "opacity": "1"}
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_make_default_on_the_first_run_provider_page_pins_that_account_and_moves_the_tag(
+    tmp_path: Path, page: Page
+) -> None:
+    """With two accounts connected one row is tagged Default and the other offers Make default; pressing it pins
+    that account as the workspace's default, and the tag moves to it."""
+    with running_workspace(tmp_path, additional_accounts=(("openai", "OpenAI"),)) as server:
+        _open_first_run_provider_page(page, server)
+        expect(page.locator("[data-first-run-account]")).to_have_count(2, timeout=15000)
+        tagged = page.locator("[data-first-run-account]:has([data-first-run-default])")
+        expect(tagged).to_have_count(1)
+        was_default = tagged.get_attribute("data-first-run-account")
+        (made_default,) = [account_id for account_id in server.account_ids if account_id != was_default]
+
+        page.locator(f'[data-first-run-account="{made_default}"] [data-first-run-make-default]').click()
+
+        expect(page.locator(f'[data-first-run-account="{made_default}"] [data-first-run-default]')).to_have_text(
+            "Default", timeout=15000
+        )
+        expect(page.locator(f'[data-first-run-account="{was_default}"] [data-first-run-make-default]')).to_be_visible()
+        assert read_index().default_account == made_default
+
+
+_CONNECTED_ROW_COLUMNS = (
+    "[data-first-run-connected]",
+    "[data-first-run-default], [data-first-run-make-default]",
+    "[data-first-run-remove]",
+)
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_provider_page_lines_up_the_columns_of_its_connected_rows_and_fits_them_on_a_phone(
+    tmp_path: Path, page: Page
+) -> None:
+    """With two accounts connected one row ends in the short Default tag and the other in Make default, and still
+    each row's Connected, default control and Remove start on the same edge as the other row's. On a phone's width
+    every row still fits, its provider's name clear of its status."""
+    page.set_viewport_size({"width": 1100, "height": 760})
+    with running_workspace(tmp_path, additional_accounts=(("openai", "OpenAI"),)) as server:
+        _open_first_run_provider_page(page, server)
+        rows = page.locator("[data-first-run-account]")
+        expect(rows).to_have_count(2, timeout=15000)
+        expect(page.locator("[data-first-run-make-default]")).to_have_count(1)
+
+        for column in _CONNECTED_ROW_COLUMNS:
+            lefts = {_box(row.locator(column))["left"] for row in rows.all()}
+            assert len(lefts) == 1, f"{column} starts at {sorted(lefts)} across the rows"
+
+        page.set_viewport_size({"width": 375, "height": 760})
+
+        for name in ("Anthropic", "OpenAI"):
+            provider = page.get_by_text(name, exact=True)
+            row = rows.filter(has=provider)
+            assert _box(provider)["right"] <= _box(row.locator("[data-first-run-connected]"))["left"]
+            assert row.evaluate("(row) => row.scrollWidth <= row.clientWidth")
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_add_another_on_the_first_run_provider_page_explains_itself_on_hover_and_opens_the_chooser_on_its_lanes(
+    tmp_path: Path, page: Page
+) -> None:
+    """The connected list ends in an Add another row whose hover shows a word on using several providers; pressing
+    it opens the chooser, titled Add another AI, on every lane."""
+    with _running_e2e_server(tmp_path) as server:
+        _open_first_run_provider_page(page, server)
+        add_another = page.locator("[data-first-run-add-another]")
+        expect(add_another).to_contain_text("Seamlessly switch providers and plans", timeout=15000)
+        tip = page.get_by_role("tooltip")
+        expect(tip).to_be_hidden()
+
+        add_another.hover()
+
+        expect(tip).to_be_visible()
+        expect(tip).to_contain_text("Studio supports multiple subscriptions")
+        add_another.click()
+        chooser = page.locator('[data-e2e="provider-chooser"]')
+        expect(chooser).to_contain_text("Add another AI", timeout=15000)
+        for lane_id in ("anthropic", "openai", "google"):
+            expect(chooser.locator(f'[data-e2e="lane-{lane_id}"]')).to_be_visible()
+
+
 # Flaky: in CI the chat page's socket has twice taken about twenty seconds to connect while the create failed at
 # once, so the notice arrived after a twenty-second wait had given up; the wait below outlasts that stall.
 @pytest.mark.flaky
@@ -3131,11 +3299,12 @@ def test_a_chat_changes_account_in_place_from_the_page(tmp_path: Path, page: Pag
         chat.locator(".message-input-switch-change").click()
         dialog = chat.locator(".modal-card")
         expect(dialog).to_contain_text("Switch to Anthropic 2 (Claude Code)?")
-        model = dialog.locator("select.switch-dialog-model")
-        expect(model).to_have_value("")
-        expect(model.locator("option").first).to_have_text("Keep the current model")
-        model.select_option("haiku")
-        dialog.locator("select.switch-dialog-effort").select_option("high")
+        model = dialog.locator('.switch-dialog-model[data-dropdown-part="trigger"]')
+        expect(model).to_have_text("Keep the current model")
+        model.click()
+        chat.locator('[data-dropdown-option="haiku"]').click()
+        dialog.locator('.switch-dialog-effort[data-dropdown-part="trigger"]').click()
+        chat.locator('[data-dropdown-option="high"]').click()
         dialog.get_by_role("button", name="Switch this chat").click()
         expect(chat.locator(".message-input-switch-strip")).to_contain_text(
             "Your next message switches this chat to Anthropic 2 (Claude Code), Haiku 5.5 · High"
@@ -3424,7 +3593,7 @@ def test_a_failed_switch_shows_its_reason_and_retries_on_a_third_account(
     with _switched_workspace(
         tmp_path,
         messenger=SummaryWritingMngrMessenger(),
-        additional_accounts=(("openai", "OpenAI"), ("google", "Google")),
+        additional_accounts=(("openai", "OpenAI"), ("google", "Gemini")),
     ) as server:
         _open_fixture_chat(page, server)
         chat = _chat(page)
@@ -3445,7 +3614,8 @@ def test_a_failed_switch_shows_its_reason_and_retries_on_a_third_account(
 
         # Retry on the third account, with the create working again.
         monkeypatch.delenv("FAKE_MNGR_CREATE_EXIT_CODE")
-        notice.locator(".handoff-retry-account").select_option(server.account_ids[2])
+        notice.locator('.handoff-retry-account[data-dropdown-part="trigger"]').click()
+        chat.locator(f'[data-dropdown-option="{server.account_ids[2]}"]').click()
         notice.locator(".handoff-retry-button").click()
 
         expect(chat.locator('[data-handoff-status="done"]')).to_contain_text(
@@ -3458,7 +3628,7 @@ def test_a_failed_switch_shows_its_reason_and_retries_on_a_third_account(
         # The lane picked before the failure is spent too: the next send is an ordinary one.
         chat.locator(".model-selector-trigger").click()
         provider_row = chat.locator('[data-menu-row="providers"]')
-        expect(provider_row).to_contain_text("Google")
+        expect(provider_row).to_contain_text("Gemini")
         expect(provider_row).not_to_contain_text("next:")
 
 
@@ -3767,8 +3937,12 @@ def test_a_narrow_window_under_a_mouse_opens_the_rail_in_the_drawer_at_its_dragg
     drawer = page.locator("[data-chat-drawer]")
     expect(drawer).to_be_visible()
     expect(drawer.locator(".chat-rail-new")).to_have_text("New chat")
-    # Under a mouse the rows keep the hover kebab (hidden until hover), never the touch layout's always-shown one.
-    expect(drawer.locator("[data-chat-row-menu]:visible")).to_have_count(0)
+    # Under a mouse the rows keep the hover kebab (narrowed to nothing until hover), never the touch layout's
+    # always-shown one.
+    kebab_slot_widths = drawer.locator("[data-chat-row-menu]").evaluate_all(
+        "kebabs => kebabs.map((kebab) => kebab.parentElement.getBoundingClientRect().width)"
+    )
+    assert kebab_slot_widths and all(width == 0 for width in kebab_slot_widths)
     panel = page.locator(".chat-drawer-panel").bounding_box()
     row = drawer.locator(f'.chat-rail-row[data-chat-id="{FIXTURE_AGENT_ID}"]').bounding_box()
     # The panel's box is measured in fractional pixels.
@@ -3802,7 +3976,7 @@ def test_the_phone_header_kebab_renames_the_chat_on_screen(e2e_server: RunningWo
     page.locator("[data-chat-header-menu]").click()
     menu = page.locator(".chat-header-menu")
     expect(menu.locator("[data-menu-row]")).to_have_text(
-        ["Rename", "Delete chat", "Copy reference", "Explain...", "Modify..."]
+        ["Rename", "Restart chat", "Delete chat", "Copy reference", "Explain...", "Modify..."]
     )
     menu.locator('[data-menu-row="rename"]').click()
     field = page.locator(".chat-header .chat-rail-rename-input")
@@ -3853,6 +4027,9 @@ def _expect_window_title_to_follow_a_refused_rename(page: Page, row: Locator, ti
     expect(page).to_have_title("Typed name")
     _refuse_held_verb(page, held, "the name is taken")
     expect(page).to_have_title(title)
+    notice = page.locator(".modal-card")
+    expect(notice).to_contain_text(f'"{title}" was not renamed to "Typed name".')
+    expect(notice).to_contain_text("the name is taken")
 
 
 @pytest.mark.timeout(60, func_only=False)
@@ -3885,12 +4062,12 @@ def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_th
 ) -> None:
     """The last chat leaves the list and the selection the moment its delete is confirmed, and no new chat is asked
     for while the delete is on its way, since the chat could yet come back. A refusal puts it back on screen and says
-    why."""
+    why in a notice rather than a browser alert."""
     dialogs: list[str] = []
     awaiting_requests: list[str] = []
 
     def record_and_accept(dialog: Dialog) -> None:
-        dialogs.append(dialog.message)
+        dialogs.append(dialog.type)
         dialog.accept()
 
     page.on("dialog", record_and_accept)
@@ -3915,7 +4092,10 @@ def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_th
     expect(rows).to_have_count(1)
     expect(page.locator(".chat-root-empty")).to_have_count(0)
     assert _selection_of(page.url) == FIXTURE_AGENT_ID
-    assert "mngr failed" in dialogs[-1]
+    notice = page.locator(".modal-card")
+    expect(notice).to_contain_text("Couldn't delete the chat")
+    expect(notice).to_contain_text("mngr failed")
+    assert dialogs == ["confirm"]
     assert awaiting_requests == []
 
 
@@ -3954,7 +4134,9 @@ def test_a_drawer_row_kebab_stops_that_chat(tmp_path: Path, page: Page) -> None:
         page.locator("[data-chat-header-list]").click()
         page.locator(f'[data-chat-row-menu="{_SECOND_AGENT_ID}"]').click()
         menu = page.locator(".chat-rail-menu")
-        expect(menu.locator("[data-menu-row]")).to_have_text(["Rename", "Make main chat", "Stop chat", "Delete chat"])
+        expect(menu.locator("[data-menu-row]")).to_have_text(
+            ["Rename", "Make main chat", "Restart chat", "Stop chat", "Delete chat"]
+        )
 
         with page.expect_response(
             lambda response: response.request.method == "POST" and "/stop" in response.url
@@ -4543,3 +4725,27 @@ def test_the_tour_waits_for_the_first_conversation_to_leave_its_tree_and_starts_
         expect(avatar).to_have_attribute("data-mood", "working")
         assert page.evaluate(_LAST_FIRST_CONVERSATION_STEP_JS) is False
         page.screenshot(path=str(tmp_path / "tour-started-as-the-first-conversation-ended.png"))
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_chat_whose_session_file_claude_deleted_says_so_instead_of_opening_blank(tmp_path: Path, page: Page) -> None:
+    """Claude deletes a session file left unwritten past its retention period, while mngr's raw copy keeps
+    every line of it. The chat cannot show those messages, but it must not open as an unexplained blank
+    page: it says the messages are gone and how to get them back."""
+    with _running_e2e_server(tmp_path) as server:
+        raw_copy = server.agent_info.agent_state_dir / "logs" / "claude_transcript" / "events.jsonl"
+        raw_copy.parent.mkdir(parents=True, exist_ok=True)
+        raw_copy.write_text(
+            "".join(
+                json.dumps({**json.loads(line), "sessionId": FIXTURE_SESSION_ID}) + "\n"
+                for line in server.session_file.read_text().splitlines()
+            )
+        )
+        server.session_file.unlink()
+
+        _open_fixture_chat_root(page, server)
+
+        notice = _chat(page).locator(".message-list-history-missing")
+        expect(notice).to_have_count(1, timeout=15000)
+        expect(notice).to_contain_text("no longer available")
+        expect(notice).to_contain_text("Ask an agent in another chat to restore them.")

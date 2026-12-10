@@ -383,6 +383,14 @@ class ScreenStack(MutableModel):
             self.secrets = None
         self._set_stopped(reason, StopCause.REQUESTED)
 
+    def session_pid(self) -> int | None:
+        """The session program's pid while the stack is starting or running, and None otherwise without asking
+        supervisord: each ask starts a ``supervisorctl`` process, which the band sweep would pay every ten seconds
+        on an idle workspace."""
+        if self.lifecycle not in (Lifecycle.STARTING, Lifecycle.RUNNING):
+            return None
+        return self.supervisor.program_pid(SESSION_PROGRAM)
+
     def is_any_member_running(self) -> bool:
         return any(
             self.supervisor.program_state(program) in (ProgramState.RUNNING, ProgramState.STARTING)

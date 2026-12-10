@@ -366,3 +366,16 @@ def test_secrets_are_read_back_from_a_rendered_neko_yaml() -> None:
     assert read_back.user_password.get_secret_value() == "u"
     assert read_back.admin_password.get_secret_value() == "a"
     assert read_back.api_token.get_secret_value() == "t"
+
+
+def test_the_session_pid_is_asked_of_supervisord_only_while_the_stack_is_up(
+    fake_supervisor: FakeSupervisor, fake_neko: FakeNeko, tmp_path: Path
+) -> None:
+    stack = _second_service_life(fake_supervisor, fake_neko, tmp_path)
+    fake_supervisor.states["screen-session"] = ProgramState.RUNNING
+    fake_supervisor.pids["screen-session"] = 4242
+
+    assert stack.session_pid() is None
+
+    stack.lifecycle = Lifecycle.RUNNING
+    assert stack.session_pid() == 4242

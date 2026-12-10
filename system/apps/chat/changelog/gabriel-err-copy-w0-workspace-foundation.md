@@ -6,4 +6,4 @@ Chat failures without a reason of their own use the workspace's shared sentences
 
 - A declined `/compact`, and a send refused because the chat's account was signed out, carry their reason as a sentence written for people, so the composer shows it as written rather than only saying the message wasn't delivered. The signed-out notice has "See details" too, holding the status.
 
-- Creating a chat, the empty chat list's new chat, reading or applying a message sent from the launcher, and the secret card's submit and decline now read failures through the shared reader.
+- Creating a chat, the empty chat list's new chat, renaming a chat in the list, reading or applying a message sent from the launcher, and the secret card's submit and decline now read failures through the shared reader.
