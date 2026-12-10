@@ -292,6 +292,8 @@ export class Overlays {
       request: shown.request,
       action:
         lead === null ? null : { label: lead.label, onclick: lead.does === "start" ? this.onStart : this.onReload },
+      // The cover is the dark inverse surface.
+      onInverse: true,
       extra: "screen-overlay__failure",
     });
   }
