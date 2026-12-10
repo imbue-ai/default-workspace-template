@@ -18,6 +18,7 @@ export function chatSnapshotFixture(
     agent_ids: [chatId],
     handoff: null,
     last_messaged_at: null,
+    last_active_at: null,
     awaiting_chat_ids: [],
     ...chatOverrides,
     active_agent: {
@@ -28,6 +29,7 @@ export function chatSnapshotFixture(
       state: "RUNNING",
       activity_state: null,
       compaction_cause: null,
+      running_tool_call: null,
       model_choice: null,
       queued_messages: [],
       shoulder_tap_available: false,
