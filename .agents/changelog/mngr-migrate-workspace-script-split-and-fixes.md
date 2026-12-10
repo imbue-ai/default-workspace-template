@@ -18,6 +18,8 @@
 
 - Chats from the old workspace's checkout are recreated in this workspace's checkout. Before this, they landed in the migrator's own worktree, and their transcripts were filed in the same folder as the migrator's own session, so cleaning up those chats could delete the migration chat's history. `recreate-agents` now always passes `--from`, using the new `--local-repo-root` (default `/home/user/workspace`) for chats from the checkout. `list-agents` names each chat's folder under `/home/user`, not the volume path `/home/user` links to (`/mngr-vol/home`), so the inventory no longer reads every chat as having worked outside the checkout.
 
+- A recreated chat keeps its labels, except the ones tied to the old workspace (its chat's membership, the workspace's id, the routine it ran) and the ones recreation sets itself. Before, it kept only its creation label and project, so a chat an app of the user's made (an assistant app's own chat, labelled `assistant=true`) came back without the label the app finds it by. `list-agents` reports such a chat's `role_labels`, the worker finds the create template its app passes and lists it in the chat's `extra_templates`, and `recreate-agents` stacks it after `chat`, so the chat also keeps its role and system prompt.
+
 - Chat rooms are recreated, where before the create failed. A room comes back with its transcript, on no account, and running, created the way the chat app creates one.
 
 - Recreated chats keep their titles. A chat that only ever ran on one agent also keeps its per-chat records (who wrote each message, naming, autocompact and fast-mode settings), copied to its new id; the records of a seeded or handed-off chat, or one whose account switch had not finished, stay where they were, and the ledger says so.

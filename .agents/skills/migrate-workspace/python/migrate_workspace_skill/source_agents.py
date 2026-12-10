@@ -29,6 +29,29 @@ EXCLUDED_AGENT_NAME = "system-services"
 # agent is bound to the same account here.
 ACCOUNT_LABEL = "account"
 
+# The labels a recreated agent does not copy from its source: the ones recreation
+# sets itself (the title the chat app shows it under, the account it is bound to),
+# and the ones that tie it to the old workspace (its chat's membership, the
+# primary's mark, the workspace's id, and the routine whose runs it held, whose
+# runner makes its own agent here).
+LABELS_NOT_CARRIED = frozenset(
+    {
+        "display_name",
+        ACCOUNT_LABEL,
+        "chat_id",
+        "chat_seq",
+        "is_primary",
+        "workspace",
+        "routine",
+    }
+)
+
+# The other labels the workspace's own chat creates set: the creation band, the
+# project a chat is filed in, and its idle compaction setting.
+CHAT_CREATE_LABELS = frozenset(
+    {"user_created", "agent_created", "project", "autocompact"}
+)
+
 
 # The harnesses whose sessions this flow can enumerate and adopt.
 HARNESS_CLAUDE = "claude"
@@ -53,6 +76,22 @@ class SourceAgent(NamedTuple):
     session_files: tuple[str, ...]
     unresolved_session_ids: tuple[str, ...]
     excluded_because: str
+    role_labels: dict[str, str]
+    extra_templates: tuple[str, ...]
+
+
+def role_labels(labels: Mapping[str, str]) -> dict[str, str]:
+    """The labels a recreated agent carries that no chat create of the workspace's own sets.
+
+    Something else made such an agent, most often an app of the user's that finds
+    it by these labels and created it with a create template of its own, which
+    mngr does not record: the worker names that template in ``extra_templates``.
+    """
+    return {
+        key: value
+        for key, value in labels.items()
+        if key not in LABELS_NOT_CARRIED and key not in CHAT_CREATE_LABELS
+    }
 
 
 # What a deleted agent's archive records it as, in ``<host_dir>/preserved/<name>--<id>/``: mngr writes a
@@ -351,6 +390,8 @@ def cmd_list_agents(args: argparse.Namespace) -> int:
                     session_files=session_files,
                     unresolved_session_ids=unresolved,
                     excluded_because=excluded_because,
+                    role_labels=role_labels(record.labels),
+                    extra_templates=(),
                 )
             )
     return emit(
@@ -372,7 +413,10 @@ def cmd_list_agents(args: argparse.Namespace) -> int:
                 "recreated empty or skipped, which is a question for the user. Sessions are "
                 "enumerated for claude and codex agents, and a room's one transcript file is "
                 "its session; another harness's agent is listed with none. An agent with no "
-                "account label is recreated on this workspace's default account."
+                "account label is recreated on this workspace's default account. An agent with "
+                "role_labels was made by something other than the chat app, most often an app "
+                "of the user's with a create template of its own: find the template its "
+                "creator passes and list it in that agent's extra_templates before recreating."
             ),
         },
     )
