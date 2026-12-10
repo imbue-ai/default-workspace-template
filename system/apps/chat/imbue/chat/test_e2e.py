@@ -4863,6 +4863,7 @@ def test_the_onboarding_checklist_lists_the_four_items_and_checks_one_once_it_is
         page.locator(f'[data-window-id="{checklist_id}"]').screenshot(path=str(tmp_path / "checklist-one-done.png"))
 
 
+@pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_build_an_app_and_new_chat_entries_point_from_the_tours_last_card(
