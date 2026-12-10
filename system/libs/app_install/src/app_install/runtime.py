@@ -1,4 +1,4 @@
-"""The installer's hands on the running workspace: supervisorctl, the registration script, git, and latchkey."""
+"""The installer's hands on the running workspace: supervisord, the registration script, git, and latchkey."""
 
 import fnmatch
 import http.client
@@ -40,6 +40,10 @@ from github_sync.repositories import lock_down_repository
 from github_sync.repositories import make_repository_public
 from github_sync.repositories import set_repository_topics
 from host_backup.cli import has_recent_backup
+from supervisord_client.errors import SupervisorError
+from supervisord_client.rpc import restart_program
+from supervisord_client.rpc import supervisor_socket_path
+from supervisord_client.rpc import update_programs
 
 # Long enough for a system package or a tool to download and build.
 _COMMAND_TIMEOUT_SECONDS: Final[float] = 900.0
@@ -203,7 +207,13 @@ class WorkspaceRuntime(WorkspaceRuntimeInterface):
         return None
 
     def reload_programs(self) -> str | None:
-        return self._run(["supervisorctl", "reread"]) or self._run(["supervisorctl", "update"])
+        try:
+            update = update_programs(supervisor_socket_path())
+        except SupervisorError as e:
+            return str(e)
+        if update.not_removed:
+            return f"could not stop {', '.join(update.not_removed)}, so they were left running"
+        return None
 
     def wait_for_port(self, port: int) -> bool:
         deadline = time.monotonic() + _PORT_WAIT_SECONDS
@@ -255,7 +265,13 @@ class WorkspaceRuntime(WorkspaceRuntimeInterface):
         return handover
 
     def restart_programs(self, programs: Sequence[str]) -> str | None:
-        return self._run(["supervisorctl", "restart", *programs])
+        socket_path = supervisor_socket_path()
+        for program in programs:
+            try:
+                restart_program(program, wait_for_start=True, socket_path=socket_path)
+            except SupervisorError as e:
+                return f"{program}: {e}"
+        return None
 
     def _run_in(self, directory: Path, argv: Sequence[str]) -> str | None:
         return WorkspaceRuntime(repo_root=directory)._run(argv)

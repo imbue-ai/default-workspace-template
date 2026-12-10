@@ -150,8 +150,7 @@ def snapshot_app_data(repo_root: Path, record: AppRecord, runtime: WorkspaceRunt
     except OSError as e:
         shutil.rmtree(incoming, ignore_errors=True)
         raise NoSnapshotError(
-            f"the data of {record.name} could not be copied aside, so there would be no way back from the "
-            f"update: {e}"
+            f"the data of {record.name} could not be copied aside, so there would be no way back from the update: {e}"
         ) from e
     for previous in snapshots_directory.iterdir():
         if previous.is_dir() and previous != incoming:

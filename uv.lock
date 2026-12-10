@@ -313,6 +313,7 @@ dependencies = [
     { name = "pathspec" },
     { name = "pydantic" },
     { name = "share-grants" },
+    { name = "supervisord-client" },
     { name = "tomlkit" },
 ]
 
@@ -333,6 +334,7 @@ requires-dist = [
     { name = "pathspec", specifier = ">=1.1" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "share-grants", editable = "system/libs/share_grants" },
+    { name = "supervisord-client", editable = "system/libs/supervisord_client" },
     { name = "tomlkit", specifier = ">=0.12" },
 ]
 

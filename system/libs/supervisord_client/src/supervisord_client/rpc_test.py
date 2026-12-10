@@ -2,17 +2,20 @@
 
 import configparser
 import xmlrpc.client
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from supervisord_client import rpc
-from supervisord_client.data_types import SupervisorMethod
+from supervisord_client.data_types import ProgramsUpdate, SupervisorMethod
 from supervisord_client.errors import SupervisorFaultError, SupervisorUnreachableError
 from supervisord_client.testing import fake_supervisord, refused_supervisord
 
 _BAD_NAME_FAULT = 10
 _SPAWN_ERROR_FAULT = 50
+_SUCCESS = 80
+_CANT_REREAD_FAULT = 92
 
 
 def test_running_programs_are_read_from_the_supervisor_socket() -> None:
@@ -134,13 +137,13 @@ class _RecordingSupervisord:
         return True
 
 
-def _restart(supervisord: _RecordingSupervisord) -> None:
+def _restart(supervisord: _RecordingSupervisord, wait_for_start: bool = False) -> None:
     with fake_supervisord(
         getProcessInfo=supervisord.get_process_info,
         stopProcess=supervisord.stop_process,
         startProcess=supervisord.start_process,
     ) as sock:
-        rpc.restart_program("app", sock)
+        rpc.restart_program("app", wait_for_start=wait_for_start, socket_path=sock)
 
 
 def test_a_restart_stops_only_a_program_supervisord_counts_as_running() -> None:
@@ -153,6 +156,18 @@ def test_a_restart_stops_only_a_program_supervisord_counts_as_running() -> None:
         down = _RecordingSupervisord(statename)
         _restart(down)
         assert down.calls == [("start", False)], statename
+
+
+def test_a_restart_that_waits_for_the_start_reports_a_program_that_dies_on_start() -> (
+    None
+):
+    dies = _RecordingSupervisord("RUNNING")
+    dies.start_fault = _SPAWN_ERROR_FAULT
+    with pytest.raises(SupervisorFaultError) as raised:
+        _restart(dies, wait_for_start=True)
+
+    assert dies.calls == [("stop", True), ("start", True)]
+    assert raised.value.method is SupervisorMethod.START_PROCESS
 
 
 def test_a_restart_tolerates_the_races_with_the_program_exiting_and_autorestart() -> (
@@ -183,3 +198,83 @@ def test_a_restart_names_the_call_that_failed_and_goes_no_further() -> None:
     assert unknown.calls == []
     assert unstoppable_raised.value.method is SupervisorMethod.STOP_PROCESS
     assert unstoppable.calls == [("stop", True)]
+
+
+class _ReloadingSupervisord:
+    """supervisord's side of an update: the groups its reread finds, and every group call in order."""
+
+    def __init__(
+        self,
+        added: list[str],
+        changed: list[str],
+        removed: list[str],
+        unstoppable: frozenset[str] = frozenset(),
+    ) -> None:
+        self.diff = [[added, changed, removed]]
+        self.unstoppable = unstoppable
+        self.calls: list[tuple[str, str]] = []
+
+    def reload_config(self) -> list[list[list[str]]]:
+        return self.diff
+
+    def stop_process_group(self, name: str) -> list[dict[str, object]]:
+        self.calls.append(("stop", name))
+        status = rpc.FAILED_FAULT if name in self.unstoppable else _SUCCESS
+        return [{"name": name, "group": name, "status": status, "description": ""}]
+
+    def remove_process_group(self, name: str) -> bool:
+        self.calls.append(("remove", name))
+        return True
+
+    def add_process_group(self, name: str) -> bool:
+        self.calls.append(("add", name))
+        return True
+
+    def methods(self) -> dict[str, Callable[..., object]]:
+        return {
+            "reloadConfig": self.reload_config,
+            "stopProcessGroup": self.stop_process_group,
+            "removeProcessGroup": self.remove_process_group,
+            "addProcessGroup": self.add_process_group,
+        }
+
+
+def test_an_update_drops_gone_groups_replaces_changed_ones_and_adds_new_ones() -> None:
+    supervisord = _ReloadingSupervisord(
+        added=["notes"],
+        changed=["chat"],
+        removed=["old", "stuck"],
+        unstoppable=frozenset({"stuck"}),
+    )
+    with fake_supervisord(**supervisord.methods()) as sock:
+        update = rpc.update_programs(sock)
+
+    assert update == ProgramsUpdate(
+        added=("notes",), changed=("chat",), removed=("old",), not_removed=("stuck",)
+    )
+    # A group whose stop failed is left in place, as supervisorctl's update leaves it.
+    assert supervisord.calls == [
+        ("stop", "old"),
+        ("remove", "old"),
+        ("stop", "stuck"),
+        ("stop", "chat"),
+        ("remove", "chat"),
+        ("add", "chat"),
+        ("add", "notes"),
+    ]
+
+
+def test_an_update_reports_a_config_supervisord_cannot_reread_and_an_answer_it_cannot_read() -> (
+    None
+):
+    def cannot_reread() -> object:
+        raise xmlrpc.client.Fault(_CANT_REREAD_FAULT, "CANT_REREAD: bad section")
+
+    with fake_supervisord(reloadConfig=cannot_reread) as sock:
+        with pytest.raises(SupervisorFaultError, match="CANT_REREAD") as refused:
+            rpc.update_programs(sock)
+    with fake_supervisord(reloadConfig=lambda: [["notes"]]) as sock:
+        with pytest.raises(SupervisorUnreachableError, match="added, changed, removed"):
+            rpc.update_programs(sock)
+
+    assert refused.value.method is SupervisorMethod.RELOAD_CONFIG

@@ -321,9 +321,7 @@ def regenerate(repo_root: Path, name: str | None, is_bound: Callable[[int], bool
     derived_by_record: list[tuple[AppRecord, DerivedFiles]] = []
     for record_name in sorted(record_by_name):
         deduplicated_record = record_by_name[record_name]
-        is_regenerated = (
-            name is None or record_name == name or deduplicated_record != recorded_by_name[record_name]
-        )
+        is_regenerated = name is None or record_name == name or deduplicated_record != recorded_by_name[record_name]
         if not is_regenerated:
             continue
         manifest = load_app_manifest(repo_root, deduplicated_record.package, deduplicated_record.origin)
