@@ -188,6 +188,9 @@ class ShellAvatars:
             sys.stderr.write(f"frame state: could not read the avatar: {exc}\n")
             return IMBUE_CHARACTER_DESIGN_ID
         if status not in HTTP_SUCCESS_RANGE or not isinstance(answer, dict):
+            sys.stderr.write(
+                f"frame state: the shell answered HTTP {status} without a listing of the avatars\n"
+            )
             return IMBUE_CHARACTER_DESIGN_ID
         designs = answer.get("designs")
         listed_ids = {
@@ -213,6 +216,9 @@ class ShellAvatars:
             sys.stderr.write(f"frame: could not read avatar {design_id}: {exc}\n")
             return None
         if status not in HTTP_SUCCESS_RANGE or not isinstance(answer, str):
+            sys.stderr.write(
+                f"frame: the shell answered HTTP {status} without an image of avatar {design_id}\n"
+            )
             return None
         return answer
 
