@@ -1,0 +1,1 @@
+`app-manifest select-tests` runs `system/test_studio_command_contract.py` only when a change touches a path one of Imbue Studio's workspace commands runs or reads (`STUDIO_COMMAND_CONTRACT_PATHS`), or a package one of them depends on, rather than on every change.

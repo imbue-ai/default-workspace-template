@@ -6,9 +6,9 @@ import pytest
 from app_manifest.errors import SuiteSelectionError
 from app_manifest.primitives import RepoRelativePath
 from app_manifest.selection import ALWAYS_RUN_GUARDS
-from app_manifest.selection import STUDIO_COMMAND_CONTRACT_GUARD
 from app_manifest.selection import ChangedPathClass
 from app_manifest.selection import CreationReach
+from app_manifest.selection import STUDIO_COMMAND_CONTRACT_GUARD
 from app_manifest.selection import SuiteSelection
 from app_manifest.selection import load_repo_layout
 from app_manifest.selection import read_projectless_user_apps

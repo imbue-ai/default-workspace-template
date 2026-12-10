@@ -1,0 +1,1 @@
+`app-install install` is now part of Imbue Studio's workspace command contract: its docstring says its arguments and last JSON line are the app's interface, and `system/test_studio_command_contract.py` checks its arguments.

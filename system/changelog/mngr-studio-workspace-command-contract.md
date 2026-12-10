@@ -1,7 +1,5 @@
 - Added `system/test_studio_command_contract.py`, the template half of Imbue Studio's workspace command contract. `fetch_mngr_assets.sh` now vendors the app's `workspace_command_contract.json` from the pinned mngr commit. The new guard checks every command the app runs here against it: `message_chat.py`, `collect_bug_report_diagnostics.py`, `background_tasks.py`, update-self's `run-status verdict`, `workspace-layout open`, `agent-access`, `backup_lease.py` and `app-install install`. Each must run as the app runs it, take every option and fixed value the app passes, and exit with the status the app reads for an unknown argument. The guard also checks every path the app tests for, and pins the contract version the scripts were reviewed against. The workspace test gate runs it whenever a change touches a path one of those commands depends on, so other changes pay nothing for it, and its failures say the command is Imbue Studio's interface and how to fix it.
 
-- `app-manifest select-tests` now leaves `system/test_studio_command_contract.py` out of the always-run set unless a change touches one of the paths it guards.
-
 - `AGENTS.md`, `system/scripts/README.md` and the docstrings of those scripts now say that their interface is the app's contract and is changed upstream.
 
 - Gave the five heaviest whole-tree scans in `system/test_python_launch_rules.py` a 60-second timeout: they take a few seconds alone and could pass the 10-second default on a loaded machine.
