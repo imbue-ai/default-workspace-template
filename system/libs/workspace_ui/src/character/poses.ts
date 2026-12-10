@@ -135,7 +135,7 @@ export function jump(rig: BlobRig): void {
   });
 }
 
-/** Squash on coming to rest, well short of a jump's touchdown (`JUMP_IMPACT`), so it reads as settling rather than a blow. */
+/** Squash on coming to rest, well short of `JUMP_IMPACT`, so it reads as settling rather than a blow. */
 const LANDING_IMPACT = 0.55;
 
 /**
