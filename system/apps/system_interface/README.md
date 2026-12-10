@@ -597,7 +597,13 @@ be viewed and deleted.
 The backdrop shows the active desktop's shortcuts and windows; each window is an
 iframe of an app page under a title bar with the window menu, Refresh, and "Chat
 about this app" on the left while it is focused, the page's title centred, and
-the window controls on the right. The taskbar shows the launcher field, the
+the window controls on the right. An app's manifest may change that with its
+`[window]` table, each setting on its own: `title_bar = "compact"` gives a small
+panel's bar, its icon and title at the left, then the window controls, no window
+menu or Refresh, and under the standard theme no rule under the bar, and lets
+the window shrink below the usual minimum size; `can_maximize = false` leaves
+out the maximize control, and any way to maximize, snap, or go fullscreen. The
+onboarding checklist declares both. The taskbar shows the launcher field, the
 overview button, one entry per window of the active desktop, and the tray. A
 pinned window's entry is a plain entry like any other window's, except that its
 Close closes the window for this client alone (minimized, and the entry out of
@@ -675,23 +681,25 @@ viewer's. The phone layout offers no overview.
 **App chat** (the multiplayer spec, section 9; `frontend/src/views/TitleBar.ts`,
 `store/DesktopStore.ts` `openAppChat`). Every window of an app that is not
 internal carries "Chat about this app" (a speech balloon) in its focused title
-bar, the chat app's windows included. It runs the first launch path of the
-machine that declares `app_params` (the chat app's `app-chat`, which names the
-window's app and its display name in the params the path declares) through the
-launch route's `show` target: the shell shows the answered page as the `show` op
-would (a window already at the path raised, else the pinned window pointed at
-it, else a window opened) and lays the two windows out for this client, the chat
-snapped to the half of the backdrop its frame's centre was already on (the right
-when it is minimized or was never placed) and the app's window to the other, the
-chat on top; the pinned window's own balloon, whose show navigates that very
-window, lays nothing out, and neither does a show whose window, or the window
-beside it, is pulled out into a window of the chrome's own. The chat app answers
-the chat about the app: the one labelled `app_chat` with the app's name (so a
-renamed app keeps its chat), else the one titled "<App display name> Chat", made
-with both on the default provider when there is none (so the chat app's own
-windows open "Chat Chat"), with a pending intake whose `hint` the chat root puts
-on the composer as its placeholder, "How do you want to change <App>?", and
-focuses. A page's ask (`shell:ask-agent`, `store/DesktopStore.ts` `askAgent`;
+bar, the chat app's windows included, except under the compact title bar, which
+draws none. It runs the first launch path of the machine that declares
+`app_params` (the chat app's `app-chat`, which names the window's app and its
+display name in the params the path declares) through the launch route's `show`
+target: the shell shows the answered page as the `show` op would (a window
+already at the path raised, else the pinned window pointed at it, else a window
+opened) and lays the two windows out for this client, the chat snapped to the
+half of the backdrop its frame's centre was already on (the right when it is
+minimized or was never placed) and the app's window to the other, the chat on
+top (a window whose app declares `can_maximize = false` keeps its frame and
+state, and the other still takes its half); the pinned window's own balloon,
+whose show navigates that very window, lays nothing out, and neither does a show
+whose window, or the window beside it, is pulled out into a window of the
+chrome's own. The chat app answers the chat about the app: the one labelled
+`app_chat` with the app's name (so a renamed app keeps its chat), else the one
+titled "<App display name> Chat", made with both on the default provider when
+there is none (so the chat app's own windows open "Chat Chat"), with a pending
+intake whose `hint` the chat root puts on the composer as its placeholder, "How
+do you want to change <App>?", and focuses. A page's ask (`shell:ask-agent`, `store/DesktopStore.ts` `askAgent`;
 a failure's "Ask an agent to fix this" sends it) reaches that same chat. The
 shell writes the message the agent reads, the one place that does
 (`assistRequest`): `/assist `, so the agent runs the workspace's assist flow,

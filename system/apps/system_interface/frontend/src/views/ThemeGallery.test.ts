@@ -74,6 +74,25 @@ describe("ThemeGallery", () => {
     expect(controls).toEqual(["menu", "refresh", "minimize", "maximize", "close"]);
   });
 
+  it("draws its windows as standard ones, whatever window the first app declares", () => {
+    const state = galleryStateOf(themeCatalog(BROKEN), "broken", [
+      appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } }),
+      appRecord("files"),
+    ]);
+    if (state === null) throw new Error("the catalog has the broken theme");
+    const root = mountView(() => m(ThemeGallery, { state }));
+
+    const bars = Array.from(root.querySelectorAll('[data-part="title-bar"]'));
+    const controls = bars.map((bar) =>
+      Array.from(bar.querySelectorAll("[data-control]"), (control) => control.getAttribute("data-control")),
+    );
+    // The background window's bar drops the two title actions, as any unfocused bar does.
+    expect(controls).toEqual([
+      ["menu", "refresh", "minimize", "maximize", "close"],
+      ["minimize", "maximize", "close"],
+    ]);
+  });
+
   it("draws every part of the contract, the avatar in both its kinds", () => {
     const state = galleryStateOf(themeCatalog(BROKEN), "broken", [appRecord("files")]);
     if (state === null) throw new Error("the catalog has the broken theme");

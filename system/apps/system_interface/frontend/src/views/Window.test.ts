@@ -66,6 +66,25 @@ describe("Window", () => {
     expect(element.querySelector('[data-window-control="close"]')).not.toBeNull();
   });
 
+  it("says which title bar it wears, and under the compact one that cannot maximize still resizes", () => {
+    expect(render().getAttribute("data-title-bar")).toBe("standard");
+    expect(render({ app: undefined }).getAttribute("data-title-bar")).toBe("standard");
+    unmountViews();
+
+    const onToggleMaximize = vi.fn();
+    const element = render({
+      app: appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } }),
+      hasShare: true,
+      onToggleMaximize,
+    });
+    expect(element.getAttribute("data-title-bar")).toBe("compact");
+    expect(controlNamesOf(element)).toEqual(["minimize", "close"]);
+    expect(element.querySelector("[data-drag-handle]")).not.toBeNull();
+    expect(element.querySelectorAll("[data-resize-edge]")).toHaveLength(8);
+    element.querySelector("[data-drag-handle]")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(onToggleMaximize).not.toHaveBeenCalled();
+  });
+
   it("a pinned window is marked and keeps its close control", () => {
     const element = render({ window: windowRecord("win-1", "docs", "/", { is_pinned: true }) });
     expect(element.getAttribute("data-pinned")).toBe("true");

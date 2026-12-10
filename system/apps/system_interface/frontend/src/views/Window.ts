@@ -27,6 +27,7 @@ import { RESIZE_EDGES } from "../geometry/frames";
 import { windowChromeZIndex } from "../geometry/stacking";
 import type { PageFailureState, ShownFailure } from "@imbue/workspace-ui/src/app_contract";
 import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import type { AppRecord, WindowRecord, WindowState } from "../model/records";
 import type { FailureConnection } from "../store/DesktopStore";
 import { glyph } from "./glyphs";
@@ -199,6 +200,7 @@ export function Window(): m.Component<WindowAttrs> {
           "data-minimized": "false",
           "data-focused": isFocused ? "true" : "false",
           "data-pinned": window.is_pinned ? "true" : "false",
+          "data-title-bar": (app?.window ?? STANDARD_WINDOW_SETTINGS).title_bar,
           ...partAttrs("window"),
           class: "window absolute",
           style: {
