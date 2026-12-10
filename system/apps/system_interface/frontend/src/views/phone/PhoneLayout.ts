@@ -144,8 +144,8 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
     startHighlight = null;
     if (row.kind === "text") {
       const text = startQuery;
-      void store.runFreeText(row.app.name, row.launchPath.id, row.text).then((isRun) => {
-        if (!isRun || startQuery !== text) return;
+      void store.sendStartSheetText(row.app.name, row.launchPath.id, row.text).then((isSent) => {
+        if (!isSent || startQuery !== text) return;
         startQuery = "";
         m.redraw();
       });

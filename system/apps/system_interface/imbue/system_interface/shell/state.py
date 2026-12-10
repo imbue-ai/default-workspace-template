@@ -1304,31 +1304,30 @@ class ShellState(MutableModel):
 
 
 @pure
-def _launch_lead(entry: AppInventoryEntry, launch_path: RegistryLaunchPath) -> str:
-    """How a note about a launch the app took names it: a message sent ("Your message was sent to Chat"), text drafted
-    into the app, or else the launch path by its label. The desktop's ``tookLaunchLead`` says the same."""
-    name = entry.display_name
-    if launch_path.text_param is not None:
-        return f"Your message was sent to {name}"
-    if launch_path.draft_param is not None:
-        return f"Your text was put into {name}"
-    return f"\u201c{launch_path.label}\u201d went through in {name}"
-
-
-@pure
 def _launched_not_opened(
     entry: AppInventoryEntry, launch_path: RegistryLaunchPath, error: ShellStateError
 ) -> LaunchedNotOpenedError:
-    """The refusal of a launch the app took when no window could be written to show it, a full disk named as such."""
-    lead = _launch_lead(entry, launch_path)
+    """The refusal of a launch the app took when no window could be written to show it, a full disk named as such.
+    It says what of the launch did happen only where the person sent something (a message, or text put into the
+    app); any other launch it names by its label as not opened."""
+    name = entry.display_name
     is_out_of_space = error.kind is RefusalKind.OUT_OF_SPACE
+    why = (
+        ", but this workspace is out of space, so its window couldn't be opened."
+        if is_out_of_space
+        else ", but its window couldn't be opened."
+    )
+    if launch_path.text_param is not None:
+        message = f"Your message was sent to {name}{why}"
+    elif launch_path.draft_param is not None:
+        message = f"Your text was put into {name}{why}"
+    elif is_out_of_space:
+        message = f"Couldn't open \u201c{launch_path.label}\u201d, because this workspace is out of space."
+    else:
+        message = f"Couldn't open \u201c{launch_path.label}\u201d."
     return LaunchedNotOpenedError(
         f"{entry.row.name} took the launch, but its window could not be recorded: {error}",
-        user_facing_message=(
-            f"{lead}, but this workspace is out of space, so its window couldn't be opened."
-            if is_out_of_space
-            else f"{lead}, but its window couldn't be opened."
-        ),
+        user_facing_message=message,
         kind=RefusalKind.LAUNCHED_NOT_OPENED_OUT_OF_SPACE if is_out_of_space else RefusalKind.LAUNCHED_NOT_OPENED,
     )
 

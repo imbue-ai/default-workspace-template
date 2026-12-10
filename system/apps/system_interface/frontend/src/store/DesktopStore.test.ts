@@ -1596,11 +1596,10 @@ describe("a launch the app took that the shell could not open", () => {
     return store.toasts.current().map((toast) => [toast.message, toast.details, toast.actions.map((a) => a.label)]);
   }
 
-  it("offers an agent to free up space, and no Try again, for a launch the app took that a full disk left unopened", async () => {
+  it("says it couldn't open the launch, with the agent alone and no Open <App> or Try again, a full disk's agent freeing space", async () => {
     api.apps = [chat, docs];
     const store = await startedStore();
-    const outOfSpace =
-      "“New doc” went through in Docs, but this workspace is out of space, so its window couldn't be opened.";
+    const outOfSpace = "Couldn't open “New doc”, because this workspace is out of space.";
     api.refusal = shellRefusal(
       500,
       "docs took the launch, but its window could not be recorded",
@@ -1608,7 +1607,7 @@ describe("a launch the app took that the shell could not open", () => {
       "launched_not_opened_out_of_space",
     );
     await store.runLaunch("docs", "new", "new");
-    const notOpened = "“New doc” went through in Docs, but its window couldn't be opened.";
+    const notOpened = "Couldn't open “New doc”.";
     api.refusal = shellRefusal(
       500,
       "docs took the launch, but its window could not be recorded",
@@ -1619,17 +1618,11 @@ describe("a launch the app took that the shell could not open", () => {
 
     expect(toastsShown(store).map(([message, , actions]) => [message, actions])).toEqual([
       [outOfSpace, ["Ask an agent to free up space"]],
-      [notOpened, ["Open Docs", "Ask an agent to fix this"]],
+      [notOpened, ["Ask an agent to fix this"]],
     ]);
-    api.refusal = null;
-    const launchesBefore = api.calls.filter((call) => call.startsWith("launch")).length;
-    // "Open Docs" opens the app's first page, and never runs the launch the app already took again.
-    store.toasts.current()[1].actions[0].run();
-    await settle();
-    expect(api.calls.filter((call) => call.startsWith("launch"))).toHaveLength(launchesBefore);
-    expect(last(api.calls.filter((call) => call.startsWith("openWindow")))).toBe("openWindow:home:docs:/:focus");
     // The agent is asked in the main chat, behind the assist command, about what the toast said.
-    store.toasts.current()[1].actions[1].run();
+    api.refusal = null;
+    store.toasts.current()[1].actions[0].run();
     await settle();
     expect(last(api.calls.filter((call) => call.startsWith("launch")))).toBe(
       `launch:home:chat:new:${JSON.stringify({
@@ -1639,6 +1632,21 @@ describe("a launch the app took that the shell could not open", () => {
           "Find out why it failed and fix it, then tell the user what was wrong and what you changed.",
       })}:new`,
     );
+  });
+
+  it("offers Report a bug in the agent's place where no agent can be asked, for a built-in app", async () => {
+    api.apps = [{ ...docs, system: true }];
+    const store = await startedStore();
+    api.refusal = shellRefusal(
+      500,
+      "docs took the launch, but its window could not be recorded",
+      "Couldn't open “New doc”.",
+      "launched_not_opened",
+    );
+    await store.runLaunch("docs", "new", "new");
+    const [toast] = store.toasts.current();
+    expect(toast.actions).toEqual([]);
+    expect(toast.isBugReportOffered).toBe(true);
   });
 });
 

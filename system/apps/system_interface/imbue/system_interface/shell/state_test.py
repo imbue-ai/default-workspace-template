@@ -312,14 +312,13 @@ class _DesktopStoreWhoseWindowWriteFails(DesktopStore):
             errno.ENOSPC,
             False,
             RefusalKind.LAUNCHED_NOT_OPENED_OUT_OF_SPACE,
-            "\u201cNew doc\u201d went through in Docs, but this workspace is out of space, so its window couldn't be "
-            "opened.",
+            "Couldn't open \u201cNew doc\u201d, because this workspace is out of space.",
         ),
         (
             errno.EIO,
             False,
             RefusalKind.LAUNCHED_NOT_OPENED,
-            "\u201cNew doc\u201d went through in Docs, but its window couldn't be opened.",
+            "Couldn't open \u201cNew doc\u201d.",
         ),
         (
             errno.EIO,
@@ -338,8 +337,8 @@ def test_a_launch_the_app_took_whose_window_cannot_be_written_is_refused_as_laun
     expected_message: str,
 ) -> None:
     """The app acted on the launch, so a new window the shell then cannot write is not answered as a failed launch
-    to try again (which would ask the app a second time) but as launched and not opened, naming the launch (a
-    message sent, else the launch path by its label) and saying a full disk is one. Neither is a routine refusal:
+    to try again (which would ask the app a second time) but as not opened, naming the launch by its label, or saying
+    the message was sent where one was, and saying a full disk is one. Neither is a routine refusal:
     each owes the person help. Nothing opens."""
     registry_path = write_registry(
         tmp_path / "apps.toml",

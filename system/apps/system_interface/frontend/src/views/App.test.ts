@@ -1953,6 +1953,33 @@ describe("a text sent from the launcher's field", () => {
     expect(input().value).toBe("");
   });
 
+  it("is cleared, and the toast says the message was sent, when the app took it but its window couldn't be opened", async () => {
+    const sentence = "Your message was sent to Buddy, but its window couldn't be opened.";
+    api.launchFailures.push(
+      new HttpError(
+        readFailure({
+          status: 500,
+          body: {
+            detail: "buddy took the launch, but its window could not be recorded",
+            user_facing_message: sentence,
+            kind: "launched_not_opened",
+          },
+          rawText: null,
+          requestKind: "change",
+        }),
+      ),
+    );
+    await send("hello there");
+    expect(sends()).toHaveLength(1);
+    expect(input().value).toBe("");
+    expect(toasts()).toEqual([sentence]);
+    expect(store.toasts.current()[0].actions.map((action) => action.label)).not.toContain("Open Buddy");
+    // Enter on the cleared field sends nothing a second time.
+    pressEnter();
+    await settle();
+    expect(sends()).toHaveLength(1);
+  });
+
   describe("while no app has taken it", () => {
     const NOT_READY = "buddy answered the launch with 503 instead of a page path";
 

@@ -798,7 +798,9 @@ launch that failed before any app took it (no answer, a gateway's bare `502`,
 could not be woken, or answered `503`) is asked again for up to a minute, as a
 workspace that was just started draws its desktop before every app is ready,
 and after any other failure, or that minute, the toast says why and the text
-is still there to send again. A framed page starts a chat
+is still there to send again, the field's Enter being its Try again. An app
+that took the text but whose window could not be opened did get it: the field
+lets it go, and the toast says the message was sent. A framed page starts a chat
 without naming the chat app through `shell:start-with-text`, which the shell
 answers by running the primary free-text row (the Getting Started app's
 intents and templates use it) and then
@@ -838,15 +840,15 @@ agents are asked through, Chat on a stock workspace), or no app that takes one
 is known (the workspace has none, or the app list has not loaded). It is
 offered whenever the Imbue Studio chrome says it opens one, decided as the
 toast draws, and the report it opens carries the toast's sentence and details
-(`minds:open-help {errorDetails}`); a failure told in place (a dialog's line,
-the launcher, the backdrop, a gone app's window) does the same, and so does a
+(`minds:open-help {errorDetails}`); a failure told in place (the backdrop, a
+gone app's window) does the same, and so does a
 page's `shell:report-bug` with the failure the page sent. Only built-in apps
 (`system = true` in `app.toml`) get it: a user's own app's page is told
 `canReportBug: false` and its `shell:report-bug` is dropped, and a note about a
 launch such an app refused or could not answer offers no "Report a bug"
 (`DesktopStore.isBuiltInApp`, `canReportBugFor`). A send from the
-launcher that Chat itself refused, whose line keeps the typed text in the
-field, also offers "Open Chat", where the person can send it themselves. "Ask
+launcher that Chat itself refused, whose field keeps the typed text, also
+offers "Open Chat", where the person can send it themselves. "Ask
 an agent to ..." and "Report a bug" leave their toast up; Try again takes it
 down. Pressed, an "Ask an agent to ..." button reads "Asking an agent…" and
 takes no second press until the agent's chat is on the desktop. An ask that

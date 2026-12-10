@@ -421,6 +421,8 @@ interface LaunchFailureCopy {
   readonly isTextKept?: boolean;
   /** What a toast's Try again runs, when it is more than the launch itself. */
   readonly retry?: () => void;
+  /** Told when the app took the launch though its window could not be opened: what it sent did go. */
+  readonly onTaken?: () => void;
   /** The shortcut that ran the launch, which a refusal for its gone app or launch path offers to remove. */
   readonly shortcut?: ShortcutTarget;
 }
@@ -1080,7 +1082,7 @@ export class DesktopStore {
       case "launched_not_opened_out_of_space":
         return this.noticeOf(told, [], { agent: "shell", task: freeSpaceTask(told) });
       case "launched_not_opened":
-        return this.noticeOf(told, app === undefined ? [] : [this.openAppAction(app)], { agent: "shell" });
+        return this.noticeOf(told, [], { agent: "shell" });
       case null:
         break;
     }
@@ -3575,20 +3577,39 @@ export class DesktopStore {
     return this.runFreeTextRow(appName, launchId, text, { report, whatFailed, isAsk }, false);
   }
 
-  /** ``runFreeText`` for the launcher's field, whose text stays in the field until this answers true: a launch
-   *  that fails before any app took it is asked again for up to ``LAUNCHER_SEND_BUDGET_MS``, and the user is told
-   *  only of the failure it ends on. One text is on its way at a time: false, with nothing sent, while another
-   *  is. */
+  /** ``runFreeText`` for the launcher's field, whose text stays in the field until this answers true: once the
+   *  app took it, though its window could not be opened (which is toasted). A launch that fails before any app
+   *  took it is asked again for up to ``LAUNCHER_SEND_BUDGET_MS``, and the user is told only of the failure it ends
+   *  on. One text is on its way at a time: false, with nothing sent, while another is. */
   async sendLauncherText(appName: string, launchId: string, text: string): Promise<boolean> {
     if (this.isLauncherSendingNow) return false;
     this.isLauncherSendingNow = true;
     this.notifyListeners();
+    let isTaken = false;
     try {
-      return await this.runFreeTextRow(appName, launchId, text, { isTextKept: true }, true);
+      const copy = {
+        isTextKept: true,
+        onTaken: () => {
+          isTaken = true;
+        },
+      };
+      return (await this.runFreeTextRow(appName, launchId, text, copy, true)) || isTaken;
     } finally {
       this.isLauncherSendingNow = false;
       this.notifyListeners();
     }
+  }
+
+  /** ``runFreeText`` for the phone's start sheet, which keeps its text until this answers true: once the app took
+   *  it, though its window could not be opened (which is toasted). */
+  async sendStartSheetText(appName: string, launchId: string, text: string): Promise<boolean> {
+    let isTaken = false;
+    const copy = {
+      onTaken: () => {
+        isTaken = true;
+      },
+    };
+    return (await this.runFreeTextRow(appName, launchId, text, copy, false)) || isTaken;
   }
 
   private runFreeTextRow(
@@ -3893,6 +3914,8 @@ export class DesktopStore {
     // A user's own app's faults are not Imbue's bugs, so a failure of its launch offers no bug report.
     const tell = (notice: FailureNotice): void =>
       shown(this.isBuiltInApp(app) ? notice : { ...notice, isBugReportOffered: false });
+    const kind = refusalKindOf(describeRequestFailure(attempt.error));
+    if (kind === "launched_not_opened" || kind === "launched_not_opened_out_of_space") copy.onTaken?.();
     const whatFailed = copy.whatFailed ?? `${this.displayNameOf(app)} couldn't open that`;
     await this.tellFailure(whatFailed, attempt.error, asked, tell);
   }

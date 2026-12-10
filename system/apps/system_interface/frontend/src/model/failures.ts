@@ -52,7 +52,7 @@ export const FREE_SPACE_INSTRUCTION =
 
 /** How a note about a launch the app took names it: a message sent ("Your message was sent to Chat"), text drafted
  *  into the app, or else the launch path by its label ("“New doc” went through in Docs"). The shell's
- *  ``_launch_lead`` says the same of a launch whose window it could not open. */
+ *  ``_launched_not_opened`` says the same of a message or text whose window it could not open. */
 export function tookLaunchLead(displayName: string, launchPath: LaunchPath | null, isAsk = false): string {
   if (launchPath === null) return `${displayName} took that`;
   if (launchPath.text_param !== null) {
