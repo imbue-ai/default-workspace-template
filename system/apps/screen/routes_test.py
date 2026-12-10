@@ -13,6 +13,7 @@ import pytest
 from flask import Flask
 from flask.testing import FlaskClient
 
+from app_manifest.failure_pages import PAGE_KIT_STYLESHEET_ROUTE
 from app_manifest.registry import APP_CONTRACT_ROUTE
 from app_manifest.registry import CONTEXT_MENU_ROUTE
 from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
@@ -81,6 +82,7 @@ _OPEN_RULES: Final[frozenset[str]] = frozenset(
         "/_static/fonts/<name>",
         APP_CONTRACT_ROUTE,
         CONTEXT_MENU_ROUTE,
+        PAGE_KIT_STYLESHEET_ROUTE,
         DEFAULT_API_SCHEMA_PATH,
         "/health",
         "/api/state",

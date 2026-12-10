@@ -185,6 +185,20 @@ what this workspace records about an app its agent built or installed, which
   `'sha256-...'` source for one inline script or stylesheet, which the shell's
   parked-port page uses for its stylesheet) are the pieces; a built document
   served with `send_file` is not read and must carry no inline script.
+- `app_manifest.failure_pages`: the pages an app's server writes whole when it
+  cannot show what was asked for. `not_built_page_response(display_name,
+  build, health_path)` (and `not_built_page_html`) is every app's page while
+  its frontend is not built: "<display name> isn't available right now.", a
+  Reload, the build command (`WORKSPACE_FRONTEND_BUILD`, `npm run build` in
+  `system/`, for every built-in app) behind "See details", a check of
+  `health_path` (which answers `is_frontend_built`) every ten seconds that
+  reloads once the build is there, and, inside a shell's window, "Ask an agent
+  to rebuild it". It is drawn as the shared in-page failure state by the app
+  contract module's `mountFailureState`, imported from `APP_CONTRACT_ROUTE`,
+  and styled by the page kit, linked at `PAGE_KIT_STYLESHEET_ROUTE`, so an app
+  that serves the page serves both (`page_kit_stylesheet_response`); the shell
+  toasts a refused ask. `testing.assert_serves_the_not_built_page`
+  checks an app serves the page under its own name.
 - `app_manifest.scope`: the footprint computation. `compute_app_scope`,
   `compute_skill_scope`, `with_diff_against_base`, and `render_scope_file` build
   the scope file described below; `find_wiring_sections` reads the app's own

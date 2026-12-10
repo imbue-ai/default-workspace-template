@@ -76,18 +76,18 @@ def test_the_ask_sends_the_rebuild_request_and_draws_nothing_of_a_refusal(
         page = stack.enter_context(contextlib.closing(module_browser.new_context())).new_page()
         page.goto(f"http://localhost:{shell_port}/")
         framed = page.frame_locator("#page")
-        ask = framed.locator("#ask-agent")
+        # The shared failure state draws the ask once the shell greets the page.
+        ask = framed.get_by_role("button", name="Ask an agent to rebuild it")
         expect(ask).to_be_visible()
         ask.click()
         page.wait_for_function("window.posted.some((message) => message.type === 'shell:ask-agent')")
         (asked,) = page.evaluate("window.posted.filter((message) => message.type === 'shell:ask-agent')")
         assert asked["text"] == (
-            "Imbue Studio showed the user this failure: The Getting Started page isn't available right now.\n\n"
+            "Imbue Studio showed the user this failure: Getting Started isn't available right now.\n\n"
             "Details:\n```\nIts built files are missing. They are rebuilt with npm run build in system/.\n```\n\n"
             "Rebuild it so the page comes back, then tell the user what was wrong and what you changed."
         )
         expect(ask).to_be_enabled()
-        expect(ask).to_have_text("Ask an agent to rebuild it")
         expect(framed.get_by_text(str(_FAILURE["message"]))).to_have_count(0)
         expect(framed.get_by_role("button", name="Report a bug")).to_have_count(0)
         expect(framed.get_by_role("button", name="Draft it in a chat")).to_have_count(0)
