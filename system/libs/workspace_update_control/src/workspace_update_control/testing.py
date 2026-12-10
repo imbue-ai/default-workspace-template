@@ -78,6 +78,22 @@ class RecordingFeed:
         return json.dumps({"templateRef": self.template_ref})
 
 
+class RecordingFeedByFile(RecordingFeed):
+    """A stand-in for the release feed that names a template release for each of its files, by file name (and
+    cannot be read for a file it names none for), and remembers each address it was asked for."""
+
+    def __init__(self, template_ref_by_file_name: Mapping[str, str]) -> None:
+        super().__init__(None)
+        self.template_ref_by_file_name = template_ref_by_file_name
+
+    def __call__(self, url: str) -> str:
+        self.asked.append(url)
+        template_ref = self.template_ref_by_file_name.get(url.rsplit("/", 1)[-1])
+        if template_ref is None:
+            raise ChannelFileUnreadableError("the feed publishes no such file")
+        return json.dumps({"templateRef": template_ref})
+
+
 # The channels the local feed publishes no readable file for: one whose request it takes and never answers,
 # one whose file it sends a byte at a time for as long as the feed is up, and one whose file is larger than any
 # channel's file.
@@ -102,16 +118,16 @@ class LocalFeedHandler(BaseHTTPRequestHandler):
     named above, and publishes no other."""
 
     def do_GET(self) -> None:
-        if self.path == "/stable-web.json":
+        if self.path == "/stable-workspace.json":
             self._send_file(b'{"templateRef": "minds-v0.10.5"}')
             return
-        if self.path == f"/{SILENT_FEED_CHANNEL}-web.json":
+        if self.path == f"/{SILENT_FEED_CHANNEL}-workspace.json":
             self._is_taken_down().wait()
             return
-        if self.path == f"/{DRIPPING_FEED_CHANNEL}-web.json":
+        if self.path == f"/{DRIPPING_FEED_CHANNEL}-workspace.json":
             self._drip_file()
             return
-        if self.path == f"/{OVERSIZED_FEED_CHANNEL}-web.json":
+        if self.path == f"/{OVERSIZED_FEED_CHANNEL}-workspace.json":
             self._send_file(b" " * _OVERSIZED_FILE_BYTES)
             return
         self.send_error(404)

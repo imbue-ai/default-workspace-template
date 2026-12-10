@@ -27,6 +27,7 @@ from workspace_update_control.release_tags import RELEASE_TAG_FETCH_RETRY_SECOND
 from workspace_update_control.testing import (
     STAGED_FEED_BASE_URL,
     RecordingFeed,
+    RecordingFeedByFile,
     StagedUpdateWorkspace,
     arm_schedule_in,
     armed_schedule,
@@ -199,7 +200,7 @@ def test_a_workspace_behind_its_channel_arms_its_own_update_with_no_client_prese
 
     _tick(staged, feed, _NOW)
 
-    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/stable-web.json"]
+    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/stable-workspace.json"]
     assert staged.read_state("schedule.json") == {
         "schema": 1,
         "armed_at": _NOW,
@@ -222,6 +223,27 @@ def test_a_workspace_behind_its_channel_arms_its_own_update_with_no_client_prese
         line.endswith(f"armed the update to {_ON_THE_CHANNEL} for the workspace itself")
         for line in staged.dispatcher_log_lines()
     )
+
+
+def test_a_workspace_arms_for_its_channels_workspace_update_pin_and_not_the_release_web_creates_start_at(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The feed names a newer release for new web workspaces (and in the file templates before this one read) than
+    for this channel's workspaces: the workspace stays where its own pin says."""
+    stage_checkout_at(staged.root, ("the template at a release", _INSTALLED))
+    staged.write_state("settings.json", update_settings_document())
+    feed = RecordingFeedByFile(
+        {
+            "stable-workspace.json": _INSTALLED,
+            "stable-web-create.json": _ON_THE_CHANNEL,
+            "stable-web.json": _ON_THE_CHANNEL,
+        }
+    )
+
+    _tick(staged, feed, _NOW)
+
+    assert _armed_target(staged) is None
+    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/stable-workspace.json"]
 
 
 def test_the_armed_window_is_the_settings_hours_in_the_workspaces_recorded_timezone(
@@ -343,8 +365,8 @@ def test_a_workspace_moved_to_a_channel_behind_its_version_reads_it_at_once_and_
     _tick(staged, feed, _NOW + 60)
 
     assert feed.asked == [
-        f"{STAGED_FEED_BASE_URL}/beta-web.json",
-        f"{STAGED_FEED_BASE_URL}/stable-web.json",
+        f"{STAGED_FEED_BASE_URL}/beta-workspace.json",
+        f"{STAGED_FEED_BASE_URL}/stable-workspace.json",
     ]
     channel_version = staged.read_state("channel-version.json")
     assert channel_version is not None
