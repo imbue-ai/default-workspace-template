@@ -3278,6 +3278,16 @@ def _shown_history(base_url: str, client_id: str) -> list[str]:
     return list(client["shown_history"])
 
 
+def _resize_and_settle(page: Page, width: int, height: int) -> None:
+    """Resize the page and wait until the shell has drawn for the new size. The size shows before the page's resize
+    event, so a check that nothing changed would otherwise pass on what the last size left."""
+    page.set_viewport_size({"width": width, "height": height})
+    page.wait_for_function(f"() => window.innerWidth === {width} && window.innerHeight === {height}")
+    # The next frame dispatches the resize and the media queries' changes ahead of its callbacks, and a redraw they
+    # asked for lands within two frames.
+    page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+
+
 @pytest.mark.timeout(120, func_only=False)
 def test_only_a_phone_sized_viewport_gets_the_phone_layout(e2e_server: E2EServer, page: Page) -> None:
     """Phones either way round get the phone layout; a tablet, the Studio's smallest window, and a desktop window
@@ -3301,6 +3311,41 @@ def test_only_a_phone_sized_viewport_gets_the_phone_layout(e2e_server: E2EServer
             expect(page.locator("html"), f"{width}x{height}").to_have_attribute("data-phone", "")
         else:
             expect(page.locator("html"), f"{width}x{height}").not_to_have_attribute("data-phone", "")
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_soft_keyboard_on_a_desktop_sized_touchscreen_keeps_the_desktop_and_its_pages(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """An unfolded foldable in desktop-site mode: a touchscreen just under the phone's long side wide, whose browser
+    shrinks the page for the soft keyboard to under the phone's short side tall. The keyboard keeps the desktop and
+    the open window's page (the phone layout would unmount it, dropping the focus that raised the keyboard), and so
+    does its going away; turning the page phone-sized still makes it the phone."""
+    with _second_client(page, e2e_server, viewport={"width": 980, "height": 816}, has_touch=True) as tablet:
+        expect(tablet.locator("html")).to_have_attribute("data-touch", "")
+        # A touchscreen opens a shortcut on one tap, so a double click would open two.
+        tablet.locator(f'[data-shortcut="{_STUB_SHORTCUT_KEY}"]').tap()
+        expect(_shown_windows(tablet)).to_have_count(1, timeout=15000)
+        window_id = _shown_windows(tablet).get_attribute("data-window-id")
+        assert window_id is not None
+        live_page = tablet.locator(f'iframe[data-live-page="{window_id}"]')
+        expect(live_page).to_be_visible(timeout=15000)
+        live_page.evaluate("(frame) => { frame.dataset.keptAcrossKeyboard = 'yes'; }")
+        field = tablet.locator("[data-taskbar] [data-launcher-field] textarea")
+        field.tap()
+        expect(field).to_be_focused()
+
+        _resize_and_settle(tablet, 980, 440)
+        _resize_and_settle(tablet, 980, 816)
+        _resize_and_settle(tablet, 980, 400)
+        expect(tablet.locator("html")).not_to_have_attribute("data-phone", "")
+        expect(tablet.locator("[data-phone-bar]")).to_have_count(0)
+        expect(live_page).to_have_attribute("data-kept-across-keyboard", "yes")
+        expect(field).to_be_focused()
+
+        tablet.set_viewport_size({"width": 440, "height": 980})
+        expect(tablet.locator("html")).to_have_attribute("data-phone", "")
+        expect(tablet.locator("[data-phone-bar]")).to_be_visible(timeout=15000)
 
 
 @pytest.mark.timeout(120, func_only=False)
