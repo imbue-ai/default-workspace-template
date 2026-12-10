@@ -161,4 +161,16 @@ describe("mountFailureState", () => {
     expect(root.querySelector(".see-details")).toBeNull();
     expect(root.querySelector(".failure-state-actions")).toBeNull();
   });
+
+  it("marks itself and its remedies for the inverse surface with onInverse, the page's own way out staying the lead", () => {
+    const { parent, root } = mounted({
+      failure: PAGE_FAILURE,
+      action: { label: "Reload", onclick: () => undefined },
+      onInverse: true,
+    });
+    greet(parent);
+    expect(root.querySelector(".failure-state")?.classList.contains("failure-state--inverse")).toBe(true);
+    expect(button(root, "Ask an agent to fix this").dataset.variant).toBe("ghost-inverse");
+    expect(button(root, "Reload").dataset.variant).toBe("secondary");
+  });
 });

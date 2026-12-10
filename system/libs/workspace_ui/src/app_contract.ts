@@ -864,6 +864,9 @@ export interface PageFailureState {
   readonly inline?: boolean;
   /** Offer no agent: the ask would go through what failed (the chat app's own server not answering). */
   readonly isAgentWithheld?: boolean;
+  /** Drawn on the inverse surface (a dark cover): the inverse content colours, and the remedies as controls of a dark
+   *  surface (``ghost-inverse``); the surface's own way out stays the light button that leads. */
+  readonly onInverse?: boolean;
 }
 
 export interface MountedFailureState {
@@ -871,11 +874,16 @@ export interface MountedFailureState {
   redraw(): void;
 }
 
-function failureStateButton(document: Document, className: string, label: string): HTMLButtonElement {
+function failureStateButton(
+  document: Document,
+  className: string,
+  label: string,
+  variant: "secondary" | "ghost-inverse",
+): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className = className;
-  button.dataset.variant = "secondary";
+  button.dataset.variant = variant;
   button.dataset.size = "sm";
   button.textContent = label;
   return button;
@@ -894,12 +902,18 @@ export function mountFailureState(
   state: PageFailureState,
 ): MountedFailureState {
   const document = root.ownerDocument;
-  const { failure, action = null, inline = false, isAgentWithheld = false } = state;
+  const { failure, action = null, inline = false, isAgentWithheld = false, onInverse = false } = state;
   const request = state.request ?? { whatFailed: failure.message, details: failure.details };
   const askLabel = state.askLabel ?? ASK_AGENT_TO_FIX_LABEL;
 
   const container = document.createElement("div");
-  container.className = inline ? "failure-state failure-state--inline" : "failure-state";
+  container.className = [
+    "failure-state",
+    inline ? "failure-state--inline" : "",
+    onInverse ? "failure-state--inverse" : "",
+  ]
+    .filter((name) => name !== "")
+    .join(" ");
   const message = document.createElement("p");
   message.className = `failure-state-message ${inline ? "type-caption" : "type-body"}`;
   message.textContent = failure.message;
@@ -918,10 +932,12 @@ export function mountFailureState(
   const actions = document.createElement("div");
   actions.className = "failure-state-actions";
 
-  const lead = action === null ? null : failureStateButton(document, "failure-state-action", action.label);
+  const remedyVariant = onInverse ? "ghost-inverse" : "secondary";
+  const lead =
+    action === null ? null : failureStateButton(document, "failure-state-action", action.label, "secondary");
   lead?.addEventListener("click", () => action?.onclick());
-  const ask = failureStateButton(document, "ask-agent-to-fix", askLabel);
-  const report = failureStateButton(document, "report-bug", REPORT_A_BUG_LABEL);
+  const ask = failureStateButton(document, "ask-agent-to-fix", askLabel, remedyVariant);
+  const report = failureStateButton(document, "report-bug", REPORT_A_BUG_LABEL, remedyVariant);
   report.insertAdjacentHTML("afterbegin", icon("bug", { size: 16 }));
   let isAsking = false;
 

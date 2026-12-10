@@ -152,19 +152,20 @@ const INLINE_STATE_CLASS = "failure-state failure-state--inline flex flex-col it
  */
 export const FailureState: m.Component<FailureStateAttrs> = {
   view(vnode) {
-    const { connection, failure, request, askLabel, action, inline, isAgentWithheld, extra } = vnode.attrs;
+    const { connection, failure, request, askLabel, action, inline, isAgentWithheld, onInverse, extra } = vnode.attrs;
     const isInline = inline === true;
+    const isOnInverse = onInverse === true;
     return m("div", { class: `${isInline ? INLINE_STATE_CLASS : PAGE_STATE_CLASS} ${extra ?? ""}` }, [
       m(
         "p",
         {
-          class: isInline
-            ? "failure-state-message type-caption text-content-subtle"
-            : "failure-state-message max-w-[480px] type-body text-content-subtle",
+          class: `${isInline ? "failure-state-message type-caption" : "failure-state-message max-w-[480px] type-body"} ${
+            isOnInverse ? "text-content-inverse" : "text-content-subtle"
+          }`,
         },
         failure.message,
       ),
-      m(SeeDetails, { details: failure.details }),
+      m(SeeDetails, { details: failure.details, onInverse: isOnInverse }),
       m(
         "div",
         {
@@ -172,7 +173,15 @@ export const FailureState: m.Component<FailureStateAttrs> = {
         },
         [
           action === undefined || action === null ? null : leadAction(action),
-          m(FailureRemedies, { connection, failure, isAgentWithheld, request, askLabel, sm: true }),
+          m(FailureRemedies, {
+            connection,
+            failure,
+            isAgentWithheld,
+            request,
+            askLabel,
+            sm: true,
+            variant: isOnInverse ? "ghost-inverse" : undefined,
+          }),
         ],
       ),
     ]);
