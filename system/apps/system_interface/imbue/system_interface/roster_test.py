@@ -83,25 +83,13 @@ def _source(tmp_path: Path) -> RosterSource:
     )
 
 
+def _keys(document: RosterDocument) -> list[str]:
+    return [str(entry.key) for entry in document.participants]
+
+
 def _agent_picture_url(source: RosterSource) -> str | None:
     agent = next(entry for entry in source.document(_T0).participants if entry.kind == "workspace_agent")
     return agent.profile_picture_url
-
-
-def test_the_characters_picture_address_moves_with_the_workspace_colour_and_a_drawing_s_does_not(
-    tmp_path: Path,
-) -> None:
-    """The character's picture is painted in the workspace colour, so a page holding the old one fetches the new."""
-    source = _source(tmp_path)
-    assert _agent_picture_url(source) == f"/api/avatars/imbue-character/icon.png?size=64&v={RECIPE_VERSION}-default"
-    write_workspace_color(source.workspace_color_path, WorkspaceColorRecord(hex="#0b292b"))
-    assert _agent_picture_url(source) == f"/api/avatars/imbue-character/icon.png?size=64&v={RECIPE_VERSION}-0b292b"
-    source.avatar_selection.write(GUMMY_SEAL_DESIGN_ID)
-    assert _agent_picture_url(source) == "/api/avatars/gummy-seal/icon.png?size=64"
-
-
-def _keys(document: RosterDocument) -> list[str]:
-    return [str(entry.key) for entry in document.participants]
 
 
 def test_an_unshared_workspace_lists_the_anonymous_owner_and_the_workspace_agent(tmp_path: Path) -> None:
@@ -117,6 +105,18 @@ def test_an_unshared_workspace_lists_the_anonymous_owner_and_the_workspace_agent
     assert (agent.display_name, agent.handle, agent.kind) == ("Atlas", "agent", "workspace_agent")
     assert agent.profile_picture_url is not None and agent.profile_picture_url.startswith("/api/avatars/")
     assert agent.is_connected is True
+
+
+def test_the_characters_picture_address_moves_with_the_workspace_colour_and_a_bundled_designs_does_not(
+    tmp_path: Path,
+) -> None:
+    """The character's picture is painted in the workspace colour, so a page holding the old one fetches the new."""
+    source = _source(tmp_path)
+    assert _agent_picture_url(source) == f"/api/avatars/imbue-character/icon.png?size=64&v={RECIPE_VERSION}-default"
+    write_workspace_color(source.workspace_color_path, WorkspaceColorRecord(hex="#0b292b"))
+    assert _agent_picture_url(source) == f"/api/avatars/imbue-character/icon.png?size=64&v={RECIPE_VERSION}-0b292b"
+    source.avatar_selection.write(GUMMY_SEAL_DESIGN_ID)
+    assert _agent_picture_url(source) == "/api/avatars/gummy-seal/icon.png?size=64"
 
 
 def test_the_owners_key_is_the_synthetic_one_until_their_heartbeats_name_an_account(tmp_path: Path) -> None:
