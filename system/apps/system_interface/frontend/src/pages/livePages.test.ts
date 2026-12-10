@@ -1714,6 +1714,45 @@ describe("raising the window the document's focus lands in", () => {
     expect(activeFocusedWindowId(store.getState())).toBe("win-1");
   });
 
+  it("takes the focus back from the page of a window that was raised and covered again before a reconcile", () => {
+    frameOf("win-2").focus();
+    pastThePromptSettle();
+    // A press into win-1's page whose click has the shell raise win-2 again, with no redraw between the two raises.
+    frameOf("win-1").focus();
+    messageFromPage("win-1", { type: SHELL_FOCUSED });
+    expect(topWindowId()).toBe("win-1");
+    store.showWindow("win-2");
+    const grants = spyOnFrame("win-2");
+    layer.reconcile();
+    expect(document.activeElement).toBe(host);
+    vi.advanceTimersByTime(0);
+    expect(grantsSeen(grants)).toBe(1);
+    tick(WATCHER_RAISE_HOLD_TICKS + 1);
+    expect(topWindowId()).toBe("win-2");
+  });
+
+  it("raises nothing for the focus a window raised and covered again still holds, in a tick before the reconcile", () => {
+    frameOf("win-2").focus();
+    pastThePromptSettle();
+    frameOf("win-1").focus();
+    messageFromPage("win-1", { type: SHELL_FOCUSED });
+    store.showWindow("win-2");
+    tick(WATCHER_RAISE_HOLD_TICKS + 1);
+    expect(topWindowId()).toBe("win-2");
+    layer.reconcile();
+    expect(document.activeElement).toBe(host);
+  });
+
+  it("raises for a press into the page of a window raised and covered again, once a reconcile has passed", () => {
+    frameOf("win-1").focus();
+    messageFromPage("win-1", { type: SHELL_FOCUSED });
+    store.showWindow("win-2");
+    layer.reconcile();
+    pastThePromptSettle();
+    blurIntoFrameOf("win-1");
+    expect(topWindowId()).toBe("win-1");
+  });
+
   it("raises nothing during a gesture, nor while another window is being moved", () => {
     layer.setGestureActive(true);
     blurIntoFrameOf("win-1");
