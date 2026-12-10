@@ -56,9 +56,8 @@ class AgentFilePoller:
     _on_file_changed: Callable[[str], None]
     _on_pass_complete: Callable[[], None] | None
     _thread_name: str
-    _poll_interval_seconds: float
-    _stop_event: threading.Event
-    _thread: threading.Thread | None
+    # The thread ``start`` runs this poller on alone.
+    _own_thread: AgentFilePollerGroup
     _stamp_by_agent: dict[str, _FileStamp]
 
     @classmethod
@@ -75,30 +74,17 @@ class AgentFilePoller:
         self._on_file_changed = on_file_changed
         self._on_pass_complete = on_pass_complete
         self._thread_name = thread_name
-        self._poll_interval_seconds = poll_interval_seconds
-        self._stop_event = threading.Event()
-        self._thread = None
+        self._own_thread = AgentFilePollerGroup.build([self], thread_name, poll_interval_seconds)
         self._stamp_by_agent = {}
         return self
 
     def start(self) -> None:
-        """Run one pass now, then poll on a background thread. Idempotent.
-
-        The first pass runs before this returns, so what the files say is known before the
-        app starts answering, rather than one interval later.
-        """
-        if self._thread is not None:
-            return
-        self.poll_once()
-        self._thread = threading.Thread(target=self._run, daemon=True, name=self._thread_name)
-        self._thread.start()
+        """Run one pass now, then poll on a background thread of this poller's own. Idempotent."""
+        self._own_thread.start()
 
     def stop(self) -> None:
         """Stop polling. Idempotent; safe if ``start`` never ran."""
-        self._stop_event.set()
-        if self._thread is not None:
-            self._thread.join(timeout=5.0)
-            self._thread = None
+        self._own_thread.stop()
 
     def poll_once(self) -> None:
         """Run one pass: re-list the paths, stat each, fire the callback per change, then ``on_pass_complete``.
@@ -138,10 +124,6 @@ class AgentFilePoller:
         except Exception as e:
             logger.opt(exception=e).error("{}: {}", self._thread_name, failure)
 
-    def _run(self) -> None:
-        while not self._stop_event.wait(timeout=self._poll_interval_seconds):
-            self.poll_once()
-
 
 class AgentFilePollerGroup:
     """Runs several pollers' passes on one thread, one after another each interval."""
@@ -168,7 +150,11 @@ class AgentFilePollerGroup:
         return self
 
     def start(self) -> None:
-        """Run every poller's first pass now, then poll on one background thread. Idempotent."""
+        """Run every poller's first pass now, then poll on one background thread. Idempotent.
+
+        The first pass runs before this returns, so what the files say is known before the
+        app starts answering, rather than one interval later.
+        """
         if self._thread is not None:
             return
         self._poll_all()
