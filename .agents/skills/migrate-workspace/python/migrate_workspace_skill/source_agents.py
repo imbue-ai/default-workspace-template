@@ -33,9 +33,10 @@ ACCOUNT_LABEL = "account"
 # sets itself (the title the chat app shows it under, the account it is bound to),
 # the ones that tie it to the old workspace (its chat's membership, the primary's
 # mark, the workspace's id, the routine whose runs it held, whose runner makes its
-# own agent here, the update dispatch that made it, and the lead and run folder of
-# a background worker), and the ones the chat app opens a window for on first
-# sight (``imbue.chat.auto_open``).
+# own agent here, the update dispatch that made it, the lead and run folder of a
+# background worker, and the archive mark mngr set when a stop or handoff there
+# retired it, which mngr cannot take off again), and the ones the chat app opens a
+# window for on first sight (``imbue.chat.auto_open``).
 LABELS_NOT_CARRIED = frozenset(
     {
         "display_name",
@@ -49,6 +50,7 @@ LABELS_NOT_CARRIED = frozenset(
         "update_dispatch_attempt",
         "lead_agent",
         "runtime_dir",
+        "archived_at",
         "auto_open",
         "assist",
     }

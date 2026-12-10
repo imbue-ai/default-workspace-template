@@ -223,8 +223,9 @@ Each flag is doing a specific job:
   workspace (`chat_id` and `chat_seq`, its chat's membership by old ids;
   `is_primary`; `workspace`; `routine` and `automation`, whose runner makes its
   own agent here; `update_dispatch_attempt`; a background worker's `lead_agent`
-  and `runtime_dir`), and `auto_open` and `assist`, which would have the chat
-  app open the recreated chat on the user's screen.
+  and `runtime_dir`; `archived_at`, which mngr set when a stop or handoff there
+  retired the agent and cannot take off again), and `auto_open` and `assist`,
+  which would have the chat app open the recreated chat on the user's screen.
   The creation label (`user_created` or `agent_created`) drives the OOM shedding
   bands -- a recreated worker chat should still be shed before a user chat -- and
   an agent that had neither defaults to `user_created=true` rather than being
