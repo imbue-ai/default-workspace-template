@@ -2486,9 +2486,10 @@ def _run_await(args: argparse.Namespace) -> int:
         sys.stdout.flush()
         print(
             "create_worker: this is the worker's final report, not a milestone "
-            "or a gate. Before you merge or tell the user anything, read "
+            "or a gate. Before you act on it or tell the user anything, read the "
+            "step of your skill that handles a final report, and "
             '.agents/shared/references/lead-proxy.md ("Terminal status: act and '
-            'stop polling") and the step of your skill that handles it.',
+            'stop polling") where that step sends you to it.',
             file=sys.stderr,
         )
     return await_rc
