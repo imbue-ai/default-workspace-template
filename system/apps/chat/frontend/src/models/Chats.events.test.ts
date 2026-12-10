@@ -62,7 +62,6 @@ function proto(chatId: string, phase: ProvisionalChat["phase"], error: string | 
     message: "",
     error,
     is_seeded: false,
-    is_first_run: false,
     held_sends: [],
     model_pick: null,
   };
@@ -113,18 +112,6 @@ describe("the provisional chats over the socket", () => {
     await expect(registered).resolves.toBeUndefined();
     expect(manager.getProvisionalChat("agent-1")).toBeUndefined();
     expect(manager.getChatById("agent-1")?.chat_id).toBe("agent-1");
-  });
-
-  it("knows the first-run chat while it is provisional and once it is listed, and no other chat as it", () => {
-    push({ type: "provisional_chat_created", ...proto("agent-1", "awaiting_first_send"), is_first_run: true });
-    push({ type: "provisional_chat_created", ...proto("agent-2", "creating") });
-    expect([manager.isFirstRunChat("agent-1"), manager.isFirstRunChat("agent-2")]).toEqual([true, false]);
-
-    push({ type: "chats_updated", chats: [chat("agent-1", { is_first_run: true }), chat("agent-2")] });
-
-    expect(manager.getProvisionalChat("agent-1")).toBeUndefined();
-    expect([manager.isFirstRunChat("agent-1"), manager.isFirstRunChat("agent-2")]).toEqual([true, false]);
-    expect(manager.isFirstRunChat("agent-unknown")).toBe(false);
   });
 
   it("tells the held-send listeners which message never reached its agent, and why", () => {

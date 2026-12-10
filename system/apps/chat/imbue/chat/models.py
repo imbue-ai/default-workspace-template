@@ -937,10 +937,6 @@ class ChatSnapshot(FrozenModel):
         "once, in order of first message: what the chat list's row shows when there are two or more (the "
         "multiplayer spec, section 5.4)",
     )
-    is_first_run: bool = Field(
-        default=False,
-        description="Whether the chat is the one a first-run workspace opened on (``chat_seed.py``)",
-    )
 
 
 class ChatSegmentInfo(FrozenModel):
@@ -1096,9 +1092,6 @@ class ProvisionalChatAsShown(FrozenModel):
     chat: ProvisionalChat = Field(description="The chat's record, under the name it is shown by")
     held_sends: tuple[HeldSendSnapshot, ...] = Field(
         description="The sends held for it, as the page draws them: the sender's words, and who the sender is"
-    )
-    is_first_run: bool = Field(
-        description="Whether the chat is the one a first-run workspace opened on (``ChatSnapshot.is_first_run``)"
     )
 
 

@@ -100,7 +100,6 @@ def test_broadcast_provisional_chat_created() -> None:
         ProvisionalChatAsShown(
             chat=ProvisionalChat(chat_id=ChatId("a1"), name="test", phase=ProvisionalChatPhase.CREATING),
             held_sends=(),
-            is_first_run=True,
         )
     )
 
@@ -110,7 +109,6 @@ def test_broadcast_provisional_chat_created() -> None:
     assert msg["name"] == "test"
     assert msg["phase"] == "creating"
     assert msg["error"] is None
-    assert msg["is_first_run"] is True
 
 
 def test_broadcast_provisional_chat_completed() -> None:

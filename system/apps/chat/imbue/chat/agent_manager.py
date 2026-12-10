@@ -2190,7 +2190,6 @@ class AgentManager:
     def _provisional_as_shown(self, provisional: ProvisionalChat) -> ProvisionalChatAsShown:
         with self._lock:
             title = self._title_override_by_chat.get(provisional.chat_id)
-            is_first_run = self._is_first_run_chat_locked(provisional.chat_id)
         held_sends = tuple(
             _held_send_snapshot(held.message_id, held.text, is_delivered=False) for held in provisional.held_sends
         )
@@ -2199,7 +2198,6 @@ class AgentManager:
             if title is None
             else provisional.model_copy_update(to_update(provisional.field_ref().name, title)),
             held_sends=_authored_held_sends(held_sends, self._author_annotations_of(provisional.chat_id)),
-            is_first_run=is_first_run,
         )
 
     def _author_annotations_of(self, chat_id: ChatId) -> tuple[AuthorAnnotation, ...]:
@@ -2278,7 +2276,6 @@ class AgentManager:
             title = self._title_override_by_chat.get(snapshot.chat_id)
             awaiting = self._awaiting_chat_ids_locked(snapshot.chat_id, time.monotonic())
             resent_sends = self._resent_sends_by_chat.get(snapshot.chat_id, ())
-            is_first_run = self._is_first_run_chat_locked(snapshot.chat_id)
         annotations = self._author_annotations_of(snapshot.chat_id)
         active_agent = snapshot.active_agent
         handoff = snapshot.handoff
@@ -2287,7 +2284,6 @@ class AgentManager:
             to_update(snapshot.field_ref().awaiting_chat_ids, awaiting),
             to_update(snapshot.field_ref().participants, participant_keys_of(annotations)),
             to_update(snapshot.field_ref().resent_sends, resent_sends),
-            to_update(snapshot.field_ref().is_first_run, is_first_run),
             to_update(
                 snapshot.field_ref().active_agent,
                 active_agent.model_copy_update(
@@ -5273,11 +5269,6 @@ class AgentManager:
             listed_ids = set(self._provisional_chats)
             listed_ids.update(chat.chat_id for _agent, chat in self._listed_chats_locked())
             return any(chat_id in listed_ids for chat_id in in_progress_ids)
-
-    def _is_first_run_chat_locked(self, chat_id: ChatId) -> bool:
-        """Whether the chat is the one a first-run workspace opened on, which only a seeded chat can be. Lock held."""
-        record = self._chat_record_by_id.get(chat_id)
-        return record is not None and record.is_seeded and is_first_run_seed(self._chat_files_root / chat_id)
 
     def _first_run_tree_step_locked(self, chat_id: ChatId) -> FirstRunTreeStep | None:
         chat_dir = self._chat_files_root / chat_id

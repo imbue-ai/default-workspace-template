@@ -98,11 +98,6 @@ const mocks = vi.hoisted(() => {
     isLaunchInFlight: false,
     // Whether the chat is a room (a message log among the people here), which offers no model and no agent.
     isRoom: false,
-    // Whether the chat is the one a first-run workspace opened on, the suggestions adopted above its composer, and
-    // whether anybody has spoken in it: what decides the opening the composer lends its placeholder and keys to.
-    isFirstRun: false,
-    openingSet: null as null | { label: string }[],
-    hasUserMessage: false,
     provisional: undefined as unknown,
     launchChat: vi.fn(async (_chatId: string, _accountId: string, _message?: string, _kind?: string) => ({})),
     chooseFastMode: vi.fn(),
@@ -110,7 +105,6 @@ const mocks = vi.hoisted(() => {
     // Whether this page has read the account list; until it has, no account reads as missing.
     accountsLoaded: true,
     isFirstRunProviderStepPending: false,
-    isFirstRunProviderPageUp: false,
     listeners,
     agent,
     // Whether the page offers dictation, and the dictation the composer made: a stand-in whose state the test
@@ -284,33 +278,10 @@ vi.mock("../models/Chats", async (importOriginal) => ({
   },
   isLaunchInFlight: () => mocks.isLaunchInFlight,
   isRoomChat: () => mocks.isRoom,
-  isFirstRunChat: () => mocks.isFirstRun,
   launchChat: (chatId: string, accountId: string, message?: string, kind?: string) =>
     mocks.launchChat(chatId, accountId, message, kind),
   whenChatRegistered: (chatId: string) => mocks.whenChatRegistered(chatId),
   refuseSendToFailedChat: (chatId: string) => mocks.refuseSendToFailedChat(chatId),
-}));
-vi.mock("../models/Suggestions", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../models/Suggestions")>()),
-  getNextStepSuggestions: () =>
-    mocks.openingSet === null
-      ? null
-      : {
-          set: {
-            after_event_id: "seed-1",
-            source: "fixed",
-            suggestions: mocks.openingSet.map(({ label }, index) => ({
-              suggestion_id: `s-${index}`,
-              label,
-              is_recommended: false,
-            })),
-          },
-          isOpen: true,
-        },
-}));
-vi.mock("./last-reply", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./last-reply")>()),
-  hasUserMessage: () => mocks.hasUserMessage,
 }));
 vi.mock("../models/Providers", () => ({
   openProviderChooser: mocks.openProviderChooser,
@@ -318,7 +289,6 @@ vi.mock("../models/Providers", () => ({
   accountForFirstSend: () => mocks.selectedAccount,
   areAccountsLoaded: () => mocks.accountsLoaded,
   isFirstRunProviderStepPending: () => mocks.isFirstRunProviderStepPending,
-  isFirstRunProviderPageUp: () => mocks.isFirstRunProviderPageUp,
   isAccountSignedOut: (accountId: string | null | undefined) =>
     !!accountId && mocks.signedOutAccountIds.has(accountId),
   loadAccounts: () => mocks.loadAccounts(),
@@ -367,7 +337,6 @@ import { handoffStateFixture } from "../models/chatSnapshotFixture";
 import { toggleComposerFragment } from "../models/ComposerDraft";
 import { DICTATION_NOTE, hasDictatedSpeech, withDictationNote } from "../models/dictationNote";
 import { setMentionsForTesting } from "../models/Mentions";
-import { openingReachedIndex, resetOpeningKeysForTests } from "../models/OpeningKeys";
 import { getOutgoingMessages } from "../models/OutgoingMessages";
 import { setSwitchSending } from "../models/PendingLane";
 import {
@@ -804,123 +773,30 @@ describe("MessageInput placeholder", () => {
       mocks.switching.handoff = null;
     }
   });
-});
 
-describe("MessageInput on the first-run chat's opening", () => {
-  const CHAT = "agent-first-run";
-  const LABELS = ["Describe what you want to make", "Get ideas for what to make", "See what Studio can do"];
+  it("names the composer for a screen reader whatever its placeholder says", () => {
+    const textarea = () => findByTag(MessageInput().view!({ attrs: { chatId: "agent-1" } } as never), "textarea");
+    const idle = textarea();
+    mocks.agent.activity_state = "THINKING";
+    const queueing = textarea();
+    mocks.isRoom = true;
+    try {
+      const room = textarea();
 
-  beforeEach(() => {
-    mocks.sendMessage.mockClear();
-    mocks.agent.harness = "claude";
-    mocks.agent.activity_state = undefined;
-    mocks.isFirstRun = true;
-    mocks.openingSet = LABELS.map((label) => ({ label }));
-    mocks.hasUserMessage = false;
-    mocks.accountsLoaded = true;
-    mocks.isFirstRunProviderPageUp = false;
-    resetOpeningKeysForTests();
-    localStorage.clear();
+      expect([idle, queueing, room].map((drawn) => drawn?.attrs?.placeholder)).toEqual([
+        "Type a message...",
+        "Type to queue more messages...",
+        "Message (tag @agent to ask the agent)",
+      ]);
+      expect([idle, queueing, room].map((drawn) => drawn?.attrs?.["aria-label"])).toEqual([
+        "Message",
+        "Message",
+        "Message",
+      ]);
+    } finally {
+      mocks.isRoom = false;
+    }
   });
-
-  afterEach(() => {
-    mocks.isFirstRun = false;
-    mocks.openingSet = null;
-    mocks.hasUserMessage = false;
-  });
-
-  const render = (component: m.Component<{ chatId: string | null }>) =>
-    component.view!({ attrs: { chatId: CHAT } } as never);
-
-  function placeholder(): unknown {
-    return findByTag(render(MessageInput()), "textarea")?.attrs?.placeholder;
-  }
-
-  function accessibleName(): unknown {
-    return findByTag(render(MessageInput()), "textarea")?.attrs?.["aria-label"];
-  }
-
-  /** Press ``key`` in the composer; whether the composer was told to do nothing more with it. */
-  function press(component: m.Component<{ chatId: string | null }>, key: string, init: Record<string, unknown> = {}) {
-    const preventDefault = vi.fn();
-    (findByTag(render(component), "textarea")?.attrs?.onkeydown as (event: unknown) => void)({
-      key,
-      ctrlKey: false,
-      altKey: false,
-      shiftKey: false,
-      metaKey: false,
-      preventDefault,
-      ...init,
-    });
-    return preventDefault.mock.calls.length > 0;
-  }
-
-  function typeDraft(component: m.Component<{ chatId: string | null }>, text: string): void {
-    const textarea = findByTag(render(component), "textarea");
-    (textarea?.attrs?.oninput as (event: unknown) => void)({ target: { value: text, style: {}, scrollHeight: 10 } });
-  }
-
-  it("says the user can answer something else while the opening is offered, and its usual words otherwise", () => {
-    expect(placeholder()).toBe("Or something else...");
-    expect(accessibleName()).toBe("Message");
-
-    mocks.isFirstRunProviderPageUp = true;
-    expect(placeholder()).toBe("Type a message...");
-    mocks.isFirstRunProviderPageUp = false;
-
-    mocks.accountsLoaded = false;
-    expect(placeholder()).toBe("Type a message...");
-    mocks.accountsLoaded = true;
-
-    mocks.hasUserMessage = true;
-    expect(placeholder()).toBe("Type a message...");
-    mocks.hasUserMessage = false;
-
-    mocks.isFirstRun = false;
-    expect(placeholder()).toBe("Type a message...");
-    expect(accessibleName()).toBe("Message");
-  });
-
-  it("sends the suggestion its keys pick, and leaves the keys to a draft with text in it", async () => {
-    const component = MessageInput();
-
-    expect(press(component, "ArrowUp")).toBe(true);
-    expect(press(component, "Enter")).toBe(true);
-    render(component);
-    await flushAsync();
-    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
-    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "See what Studio can do", expect.stringMatching(/^m-/));
-
-    typeDraft(component, "Plan my week");
-    expect(press(component, "ArrowUp")).toBe(false);
-    expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
-    expect(press(component, "Enter")).toBe(true);
-    await flushAsync();
-    expect(mocks.sendMessage).toHaveBeenLastCalledWith(CHAT, "Plan my week", expect.stringMatching(/^m-/));
-  });
-
-  it("lets go when the composer loses focus, and when its draft changes without a key", () => {
-    const component = MessageInput();
-
-    press(component, "ArrowUp");
-    (findByTag(render(component), "textarea")?.attrs?.onblur as () => void)();
-    expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
-
-    press(component, "ArrowUp");
-    typeDraft(component, "Pasted from the menu");
-    expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
-  });
-
-  it.each(["altKey", "ctrlKey", "metaKey", "shiftKey"])(
-    "leaves ArrowUp to the draft with %s held, and lets go of the reached suggestion",
-    (modifier) => {
-      const component = MessageInput();
-      press(component, "ArrowUp");
-
-      expect(press(component, "ArrowUp", { [modifier]: true })).toBe(false);
-      expect(openingReachedIndex(CHAT, LABELS.length)).toBeNull();
-    },
-  );
 });
 
 describe("MessageInput attachment chips", () => {

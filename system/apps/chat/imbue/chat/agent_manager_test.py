@@ -1162,54 +1162,6 @@ def test_a_first_run_seed_offers_the_start_suggestions_under_the_welcomes_last_t
         manager.stop()
 
 
-def test_the_pages_are_told_which_chat_is_the_first_run_one_while_it_is_provisional_and_once_it_is_listed(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The page docks the first conversation's start suggestions above the composer, so the flag is there from the
-    seed's first push to the chat's listing on its agent; a chat seeded on another conversation never carries it."""
-    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
-    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
-    mngr_binary, go_path, _argv_log = _write_gated_mngr_binary(tmp_path)
-    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
-    q = broadcaster.register()
-    try:
-        first_run = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
-        ordinary = manager.seed_chat("Getting started", _seed_turns())
-        pushed_by_chat: dict[str, bool] = {}
-        while not q.empty():
-            raw = q.get_nowait()
-            assert raw is not None
-            message = json.loads(raw)
-            if message["type"] == "provisional_chat_created":
-                pushed_by_chat[message["chat_id"]] = message["is_first_run"]
-        replayed_by_chat = {
-            shown.chat.chat_id: shown.is_first_run for shown in manager.get_provisional_chats_as_shown()
-        }
-
-        chat_id = ChatId(first_run.chat_id)
-        manager.create_chat("", chat_id=first_run.chat_id)
-        record = store.read(chat_id)
-        assert record is not None
-        _seed, agent = record.agents
-        listed = _agent_details(
-            "Main",
-            agent_id=MngrAgentId(agent.agent_id),
-            labels={"user_created": "true", "chat_id": first_run.chat_id, "chat_seq": "2"},
-        )
-        manager._handle_observe_event(make_agent_state_event(listed))
-
-        assert pushed_by_chat == {first_run.chat_id: True, ordinary.chat_id: False}
-        assert replayed_by_chat == {first_run.chat_id: True, ordinary.chat_id: False}
-        assert [(snapshot.chat_id, snapshot.is_first_run) for snapshot in manager.get_chat_snapshots()] == [
-            (chat_id, True)
-        ]
-        first_run_snapshot = manager.get_chat_snapshot(first_run.chat_id)
-        assert first_run_snapshot is not None and first_run_snapshot.is_first_run is True
-    finally:
-        go_path.touch()
-        manager.stop()
-
-
 def test_a_first_run_chats_tree_starts_at_the_welcome_and_moves_with_each_message_its_user_sends(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
@@ -2839,7 +2791,6 @@ def test_create_chat_relaunches_a_failed_chat_under_its_id_and_name(
         "phase": "creating",
         "error": None,
         "is_seeded": False,
-        "is_first_run": False,
         "held_sends": [],
         "model_pick": None,
         "kind": "agent",

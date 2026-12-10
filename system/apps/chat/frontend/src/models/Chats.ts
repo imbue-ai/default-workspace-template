@@ -207,8 +207,6 @@ export interface ChatSnapshot {
    *  first message: the row shows their pictures when there are two or more (section 5.4). Absent from an older
    *  backend's snapshot. */
   participants?: string[];
-  /** Whether this is the chat a first-run workspace opened on. */
-  is_first_run: boolean;
 }
 
 /** One message currently parked in an agent's harness queue (the wire shape of the backend
@@ -246,8 +244,6 @@ export interface ProvisionalChat {
   // joined it (the Imbue Studio app's onboarding, or the main chat the app opens on an update). Its page
   // keeps the transcript and the composer up through the create rather than the provisional screens.
   is_seeded: boolean;
-  // Whether it is the chat a first-run workspace opened on (``ChatSnapshot.is_first_run``).
-  is_first_run: boolean;
   // The messages sent while it is created, in order, which the chat app delivers once the agent lands
   // (and a failed create's retry delivers then).
   held_sends: HeldSend[];
@@ -581,12 +577,6 @@ export function isFirstConversationPending(): boolean {
 
 export function getChatById(chatId: string): ChatSnapshot | undefined {
   return chats.find((c) => c.chat_id === chatId);
-}
-
-/** Whether ``chatId`` is the chat a first-run workspace opened on, listed or still provisional; false for a chat the
- *  page has not heard of. */
-export function isFirstRunChat(chatId: string): boolean {
-  return (getChatById(chatId) ?? getProvisionalChat(chatId))?.is_first_run ?? false;
 }
 
 /** The full snapshot of the messages queued on the chat's active agent, in enqueue order. */

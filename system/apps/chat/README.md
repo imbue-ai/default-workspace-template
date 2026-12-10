@@ -159,9 +159,7 @@ observe`, its own supervised service) writes, and serves:
   `is_first_conversation_pending`, see "Telling the shell the first
   conversation is under way")
   the provisional-chat events (`provisional_chat_created`,
-  `provisional_chat_completed`; a snapshot and a provisional record alike say
-  with `is_first_run` whether the chat is the one a first-run workspace opened
-  on), `accounts_updated` whenever the account
+  `provisional_chat_completed`), `accounts_updated` whenever the account
   index changes, whichever process wrote it, `settings_updated` whenever a
   settings route writes the workspace's chat settings, and `suggestions_updated`
   (`{"chat_id"}`) whenever a chat's stored next-step suggestions are replaced or
@@ -959,33 +957,6 @@ press on a pill does not count as one on the transcript.
 A chat's transcript ends with no padding of its own. What it ends on (the last reply's "Done"
 mark, a person's bubble, the status row) brings a 20px margin, which is all that separates it
 from the footer's line, and the first pill of a shown strip sits 4px under that.
-
-The first-run chat's opening is the one set that does not float (`views/opening-placement.ts`,
-`views/OpeningSuggestions.ts`). While nobody has spoken in the chat a first-run workspace opened
-on (`is_first_run`), its start suggestions are docked in the footer directly above the composer,
-in place of the line, which they do without (no "Hide", no disable link): one pill to a row, all
-as wide as the widest, each label starting where the composer's text does. They are white
-(`--color-surface-raised`) with a dashed edge in `--color-neutral-8`, caption-sized text
-(`type-caption`), and the same light shadow, none of them recommended. The first time the page draws
-them the pills rise from the bottom one at a time (`opening-pill-rise` in `style.css`, which
-holds the timings), each out of the pointer's and Tab's reach until it starts to show; under
-reduced motion they are drawn in place. The composer has the keyboard, as in any chat a page
-opens on: while the pills are offered its placeholder is "Or something else...", and its keys
-walk them while it keeps focus (the rules are `openingKeyStep`'s, `models/OpeningKeys.ts`):
-ArrowUp from an empty draft reaches the pill nearest it and the arrows walk them from there,
-Enter sends the one reached as a click would, and Escape, any other key, the composer losing
-focus or its draft changing without a key (a paste from the menu) lets it go. The reached pill
-wears the composer's focus ring, and a polite live region reads its label, its place and that
-Enter sends it out to a screen reader, since the keyboard never leaves the composer, which a
-screen reader hears named "Message" whatever its placeholder says. The opening waits while the
-first run's provider page is up (`isFirstRunProviderPageUp`, `models/Providers.ts`): while the
-step is owed and, under a chrome that washes the page's exit, for the cover time the shell keeps
-the page up after it (`FIRST_RUN_EXIT_COVER_MS`; the provider page's frame hears of the wash and
-leaves it in session storage for the chat pages under it). It waits too until the page's
-accounts have said whether the step is owed, so the pills rise once the welcome's question is on
-screen: until then the footer keeps its empty line, and the keys and the placeholder are the
-composer's usual ones. Every later set of the first-run chat, and every set of any other chat,
-floats as above.
 
 Next-step suggestions wait on one quiet line directly above the composer
 (`views/NextStepSuggestions.ts`). In a chat with an agent the line's height is always kept,

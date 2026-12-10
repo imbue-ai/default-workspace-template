@@ -82,7 +82,6 @@ vi.mock("../models/ChatSettings", () => ({
     settingsWrites.push(next);
     return Promise.resolve(next);
   },
-  addChatSettingsUpdatedListener: () => undefined,
 }));
 
 // The chat's fast mode as the page has it (null before the load), the loads asked for, and every

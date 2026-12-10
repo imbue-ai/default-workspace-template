@@ -1888,16 +1888,13 @@ def _write_fake_binaries(tmp_path: Path) -> Path:
     fake_mngr = fake_bin_dir / "mngr"
     # A create takes a beat, so a page opened on a chat being created is seen in that phase;
     # ``FAKE_MNGR_CREATE_RELEASE_FILE`` in the environment holds it until that file exists, and
-    # ``FAKE_MNGR_CREATE_EXIT_CODE`` makes it fail with that status. One that succeeds leaves the new agent's state
-    # dir under the host dir, as mngr does, so the chat tracks the agent's activity from its first listing.
+    # ``FAKE_MNGR_CREATE_EXIT_CODE`` makes it fail with that status.
     fake_mngr.write_text(
         '#!/bin/sh\ncase "$1" in create) sleep 2; '
         'if [ -n "$FAKE_MNGR_CREATE_RELEASE_FILE" ]; then '
         'while [ ! -e "$FAKE_MNGR_CREATE_RELEASE_FILE" ]; do sleep 0.1; done; fi; '
         'echo "create failed on purpose" >&2; '
-        'if [ "${FAKE_MNGR_CREATE_EXIT_CODE:-0}" -ne 0 ]; then exit "$FAKE_MNGR_CREATE_EXIT_CODE"; fi; '
-        'while [ $# -gt 0 ]; do if [ "$1" = "--id" ]; then mkdir -p "$MNGR_HOST_DIR/agents/$2"; fi; shift; done; '
-        "exit 0 ;; esac\nexit 0\n"
+        'exit "${FAKE_MNGR_CREATE_EXIT_CODE:-0}" ;; esac\nexit 0\n'
     )
     fake_mngr.chmod(0o755)
     return fake_bin_dir

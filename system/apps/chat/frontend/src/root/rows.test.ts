@@ -15,7 +15,6 @@ function provisional(chatId: string, phase: ProvisionalChat["phase"], name = "")
     message: "",
     error: null,
     is_seeded: false,
-    is_first_run: false,
     held_sends: [],
     model_pick: null,
   };
