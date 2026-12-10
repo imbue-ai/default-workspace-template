@@ -24,6 +24,7 @@ import {
   themeRecord,
   windowRecord,
 } from "../testing/records";
+import type { PixelRect } from "../geometry/frames";
 import type { BubbleWire, Frame, GridCell, WindowSettings } from "../model/records";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { LaunchNotTakenError } from "../model/api";
@@ -31,7 +32,6 @@ import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
 import { RECONNECT_BASE_MS } from "@imbue/workspace-ui/src/models/backoff";
 import {
   DesktopStore,
-  FIT_MIN_INTERVAL_MS,
   IMMERSIVE_REFUSED_NOTICE,
   LAUNCHER_SEND_BUDGET_MS,
   NO_CHAT_APP_REASON,
@@ -45,7 +45,7 @@ import {
   VIEWPORT_REPORT_DEBOUNCE_MS,
   chooseInitialDesktopId,
 } from "./DesktopStore";
-import type { ImmersiveBridge, PageDriver, PopOutBridge, StoreDependencies } from "./DesktopStore";
+import type { ImmersiveBridge, PopOutBridge, StoreDependencies } from "./DesktopStore";
 import type { ClientStateReport } from "./socket";
 
 const METRICS = themeMetricsRecord();
@@ -143,20 +143,6 @@ function makePopOutStore(
     reportDetachedWindows: (windows) => reports.push(windows),
   };
   return { store: makeStore(() => undefined, { popOut, soloWindowId, isSoloReopened }), calls, reports };
-}
-
-/** A page layer that does nothing and has no window drawn, but for what ``overrides`` gives it. */
-function pageDriverWith(overrides: Partial<PageDriver> = {}): PageDriver {
-  return {
-    reload: () => undefined,
-    reloadApp: () => undefined,
-    resendTheme: () => undefined,
-    broadcastKeybindingsChanged: () => undefined,
-    requestClose: () => undefined,
-    ownsCloseChord: () => false,
-    chromeHeightOf: () => null,
-    ...overrides,
-  };
 }
 
 /** A started store; the apps come from the inventory (``api.apps``), no socket message needed. */
@@ -900,7 +886,14 @@ describe("windows", () => {
     ];
     const store = await startedStore();
     const requested: string[] = [];
-    store.setPageDriver(pageDriverWith({ requestClose: (id) => void requested.push(id) }));
+    store.setPageDriver({
+      reload: () => undefined,
+      reloadApp: () => undefined,
+      resendTheme: () => undefined,
+      broadcastKeybindingsChanged: () => undefined,
+      requestClose: (id) => void requested.push(id),
+      ownsCloseChord: () => false,
+    });
     await store.closeFocusedWindow();
     expect(requested).toEqual([]);
     expect(api.calls.filter((call) => call.startsWith("closeWindow"))).toEqual([]);
@@ -911,7 +904,14 @@ describe("windows", () => {
   it("the close chord tells the focused page first", async () => {
     const store = await startedStore();
     const requested: string[] = [];
-    store.setPageDriver(pageDriverWith({ requestClose: (id) => void requested.push(id) }));
+    store.setPageDriver({
+      reload: () => undefined,
+      reloadApp: () => undefined,
+      resendTheme: () => undefined,
+      broadcastKeybindingsChanged: () => undefined,
+      requestClose: (id) => void requested.push(id),
+      ownsCloseChord: () => false,
+    });
     await store.closeFocusedWindow();
     expect(requested).toEqual(["win-1"]);
     expect(api.calls).toContain("closeWindow:home:win-1");
@@ -920,9 +920,14 @@ describe("windows", () => {
   it("the close chord leaves the window of a page that owns the chord open", async () => {
     const store = await startedStore();
     const requested: string[] = [];
-    store.setPageDriver(
-      pageDriverWith({ requestClose: (id) => void requested.push(id), ownsCloseChord: (id) => id === "win-1" }),
-    );
+    store.setPageDriver({
+      reload: () => undefined,
+      reloadApp: () => undefined,
+      resendTheme: () => undefined,
+      broadcastKeybindingsChanged: () => undefined,
+      requestClose: (id) => void requested.push(id),
+      ownsCloseChord: (id) => id === "win-1",
+    });
     await store.closeFocusedWindow();
     expect(requested).toEqual(["win-1"]);
     expect(api.calls.filter((call) => call.startsWith("closeWindow"))).toEqual([]);
@@ -961,12 +966,14 @@ describe("windows", () => {
   it("routes the agent's refresh ops to the pages and the reload to the interface", async () => {
     const store = await startedStore();
     const reloaded: string[] = [];
-    store.setPageDriver(
-      pageDriverWith({
-        reload: (id) => void reloaded.push(`window:${id}`),
-        reloadApp: (app) => void reloaded.push(`app:${app}`),
-      }),
-    );
+    store.setPageDriver({
+      reload: (id) => void reloaded.push(`window:${id}`),
+      reloadApp: (app) => void reloaded.push(`app:${app}`),
+      resendTheme: () => undefined,
+      broadcastKeybindingsChanged: () => undefined,
+      requestClose: () => undefined,
+      ownsCloseChord: () => false,
+    });
     socket.deliver().onLayoutOp({ op: "refresh", args: { window: "win-1" }, requester: "" });
     socket.deliver().onLayoutOp({ op: "refresh", args: { app: "docs" }, requester: "" });
     socket.deliver().onLayoutOp({ op: "reload_system_interface", args: {}, requester: "" });
@@ -977,7 +984,14 @@ describe("windows", () => {
   it("sends an app's pages the theme again when its theming is turned on or off, and leaves other apps alone", async () => {
     const store = await startedStore();
     const resent: string[] = [];
-    store.setPageDriver(pageDriverWith({ resendTheme: (app) => void resent.push(app) }));
+    store.setPageDriver({
+      reload: () => undefined,
+      reloadApp: () => undefined,
+      resendTheme: (app) => void resent.push(app),
+      broadcastKeybindingsChanged: () => undefined,
+      requestClose: () => undefined,
+      ownsCloseChord: () => false,
+    });
     socket.deliver().onAppsUpdated([appRecord("docs", { theming: "on" }), appRecord("notes")]);
     resent.length = 0;
     socket.deliver().onAppsUpdated([appRecord("docs", { theming: "off" }), appRecord("notes")]);
@@ -2189,22 +2203,14 @@ describe("a window whose app fits it to its page's height", () => {
   const BACKDROP = { width: 1000, height: 800 };
   /** The setting on its own: the standard title bar, and maximizable. */
   const FITTED_WINDOW = { ...STANDARD_WINDOW_SETTINGS, fits_content_height: true };
-  /** How much taller than its content area the page layer measures every window's chrome here. */
+  /** How much taller than its content area the page layer measures win-2's chrome as drawn. */
   const CHROME = 30;
   /** The width every page here measures its content at, unless a test has the content rewrap. */
   const CONTENT_WIDTH = 280;
   /** The message notes answers by showing its page, as the onboarding checklist does at the tour's end. */
   const SHOW_CHECKLIST = "onboarding:show-checklist";
-
-  /** What the page layer measures: null stands for a window that is not drawn. */
-  let chromeHeight: number | null;
-  /** Every window the store asked the page layer to measure. */
-  let measured: string[];
-
-  beforeEach(() => {
-    chromeHeight = CHROME;
-    measured = [];
-  });
+  /** Where win-2 stands unless a test places it elsewhere. */
+  const FRAME = { x: 0.1, y: 0.5, width: 0.3, height: 0.4 };
 
   /** The shell's layout of the home desktop for this client: win-2 at ``frame``, under win-1. */
   function writeHomeLayout(frame: Frame): void {
@@ -2215,13 +2221,12 @@ describe("a window whose app fits it to its page's height", () => {
   }
 
   /** A started store over the two-window home desktop, notes (win-2) at ``frame`` with ``notesWindow``'s settings
-   *  and registered for ``SHOW_CHECKLIST``, and docs (win-1) with ``docsWindow``'s, with a page layer that measures
-   *  ``chromeHeight`` of chrome. */
-  async function storeWithFittedWindow(
-    frame = { x: 0.1, y: 0.5, width: 0.3, height: 0.4 },
+   *  and registered for ``SHOW_CHECKLIST``, and docs (win-1) with ``docsWindow``'s. */
+  async function storeWithWindows(
+    frame: Frame = FRAME,
     notesWindow: WindowSettings = FITTED_WINDOW,
     docsWindow: WindowSettings = STANDARD_WINDOW_SETTINGS,
-    make: () => DesktopStore = makeStore,
+    redraw: () => void = () => undefined,
   ): Promise<DesktopStore> {
     api.apps = [
       appRecord("docs", { window: docsWindow }),
@@ -2231,37 +2236,17 @@ describe("a window whose app fits it to its page's height", () => {
       }),
     ];
     writeHomeLayout(frame);
-    const store = make();
-    await store.start(NO_LINK);
-    store.setPageDriver(
-      pageDriverWith({
-        chromeHeightOf: (windowId) => {
-          measured.push(windowId);
-          return chromeHeight;
-        },
-      }),
-    );
+    return startedStore(redraw);
+  }
+
+  /** ``storeWithWindows``'s store with win-2 drawn: the page layer has measured its chrome. */
+  async function storeWithFittedWindow(frame?: Frame, notesWindow?: WindowSettings): Promise<DesktopStore> {
+    const store = await storeWithWindows(frame, notesWindow);
+    store.noteWindowChromeHeight("win-2", CHROME);
     return store;
   }
 
-  /** Where win-2 renders now, in backdrop pixels. */
-  function fittedRect(store: DesktopStore): { x: number; y: number; width: number; height: number } {
-    return store.renderedRect(placementOf(store.getState().layout, "win-2"));
-  }
-
-  /** Where win-2's bottom edge renders now, in backdrop pixels. */
-  function fittedBottom(store: DesktopStore): number {
-    const rect = fittedRect(store);
-    return rect.y + rect.height;
-  }
-
-  /** Let the least time between two fits of one window pass. */
-  function passFitInterval(): void {
-    vi.advanceTimersByTime(FIT_MIN_INTERVAL_MS);
-  }
-
-  /** ``storeWithFittedWindow``'s store with win-2 fitted to a page whose content is ``contentHeight`` high, and the
-   *  least time between two fits passed since. */
+  /** ``storeWithFittedWindow``'s store with win-2's page saying its content is ``contentHeight`` high. */
   async function storeFittedTo(
     contentHeight: number,
     frame?: Frame,
@@ -2269,97 +2254,124 @@ describe("a window whose app fits it to its page's height", () => {
   ): Promise<DesktopStore> {
     const store = await storeWithFittedWindow(frame, notesWindow);
     store.noteContentHeight("win-2", contentHeight, CONTENT_WIDTH);
-    passFitInterval();
     return store;
   }
 
-  /** The shell shows win-2's page at the bottom-left of the backdrop (``showRegisteredPageAt``), as the tour's end
-   *  shows the checklist; answers where win-2 renders then. */
-  async function showAtBottomLeft(
-    store: DesktopStore,
-  ): Promise<{ x: number; y: number; width: number; height: number }> {
-    api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
-    await store.showRegisteredPageAt(SHOW_CHECKLIST, { x: 0, y: 0.5, width: 0.3, height: 0.5 });
-    return fittedRect(store);
+  /** Where win-2 is drawn now, in backdrop pixels. */
+  function drawnRect(store: DesktopStore): PixelRect {
+    return store.windowRect("win-2");
   }
 
-  it("takes the height with its chrome's, keeps its bottom edge, its width and its place in the stack", async () => {
+  /** Where win-2's bottom edge is drawn now, in backdrop pixels. */
+  function drawnBottom(store: DesktopStore): number {
+    const rect = drawnRect(store);
+    return rect.y + rect.height;
+  }
+
+  /** The shell shows win-2's page at the bottom-left of the backdrop (``showRegisteredPageAt``), as the tour's end
+   *  shows the checklist; answers where win-2 is drawn then. */
+  async function showAtBottomLeft(store: DesktopStore): Promise<PixelRect> {
+    api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
+    await store.showRegisteredPageAt(SHOW_CHECKLIST, { x: 0, y: 0.5, width: 0.3, height: 0.5 });
+    return drawnRect(store);
+  }
+
+  it("is drawn as tall as its page's content and its chrome, its bottom edge and its width kept", async () => {
     const store = await storeWithFittedWindow();
-    const before = fittedRect(store);
-    const stackBefore = store.getState().layout.placements.map((placement) => placement.window_id);
+    const before = drawnRect(store);
 
     store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
 
-    const after = fittedRect(store);
+    const after = drawnRect(store);
     expect(after.height).toBeCloseTo(250 + CHROME);
     expect(after.y + after.height).toBeCloseTo(before.y + before.height);
     expect([after.x, after.width]).toEqual([before.x, before.width]);
-    expect(store.getState().layout.placements.map((placement) => placement.window_id)).toEqual(stackBefore);
   });
 
-  it("never goes below the minimum window height, nor above the backdrop's top", async () => {
+  it("is drawn so without being saved: its frame stays as it was, and a save waiting meanwhile lands on time", async () => {
+    const store = await storeWithFittedWindow();
+    const moved = { x: 0.5, y: 0.1, width: 0.4, height: 0.4 };
+    store.setWindowFrame("win-1", moved);
+
+    for (const height of [200, 260, 230]) {
+      store.noteContentHeight("win-2", height, CONTENT_WIDTH);
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    await settle();
+
+    expect(api.calls.filter((call) => call.startsWith("savePlacements"))).toHaveLength(1);
+    const saved = api.layoutOf("home", CLIENT).placements;
+    expect(saved.find((entry) => entry.window_id === "win-1")?.frame).toEqual(moved);
+    expect(saved.find((entry) => entry.window_id === "win-2")?.frame).toEqual(FRAME);
+    expect(drawnRect(store).height).toBeCloseTo(230 + CHROME);
+  });
+
+  it("redraws nothing when its page says the size it said, or its chrome measures as it did after a redraw", async () => {
+    let redraws = 0;
+    const store = await storeWithWindows(FRAME, FITTED_WINDOW, STANDARD_WINDOW_SETTINGS, () => void (redraws += 1));
+    store.noteWindowChromeHeight("win-2", CHROME);
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    redraws = 0;
+
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    store.noteWindowChromeHeight("win-2", CHROME);
+    expect(redraws).toBe(0);
+
+    store.noteWindowChromeHeight("win-2", CHROME + 2);
+    store.noteContentHeight("win-2", 260, CONTENT_WIDTH);
+    expect(redraws).toBe(2);
+  });
+
+  it("is drawn at its frame's height until the page layer has measured its chrome", async () => {
+    const store = await storeWithWindows();
+    const before = drawnRect(store);
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    expect(drawnRect(store)).toEqual(before);
+
+    store.noteWindowChromeHeight("win-2", 40);
+
+    expect(drawnRect(store).height).toBeCloseTo(250 + 40);
+  });
+
+  it("is never drawn below the minimum window height, nor above the backdrop's top", async () => {
     const store = await storeWithFittedWindow({ x: 0.1, y: 0.1, width: 0.3, height: 0.4 });
 
     store.noteContentHeight("win-2", 10, CONTENT_WIDTH);
-    expect(fittedRect(store).height).toBeCloseTo(METRICS.windowMinHeight);
+    expect(drawnRect(store).height).toBeCloseTo(METRICS.windowMinHeight);
 
-    passFitInterval();
     store.noteContentHeight("win-2", 5000, CONTENT_WIDTH);
-    expect(fittedRect(store)).toMatchObject({ y: 0, height: BACKDROP.height });
+    expect(drawnRect(store)).toMatchObject({ y: 0, height: BACKDROP.height });
   });
 
   it("goes down to the compact minimum height under the compact title bar", async () => {
-    const store = await storeWithFittedWindow({ x: 0.1, y: 0.1, width: 0.3, height: 0.4 }, COMPACT_FITTED_WINDOW);
-
-    store.noteContentHeight("win-2", 10, CONTENT_WIDTH);
-    expect(fittedRect(store).height).toBeCloseTo(METRICS.compactWindowMinHeight);
+    const store = await storeFittedTo(10, { x: 0.1, y: 0.1, width: 0.3, height: 0.4 }, COMPACT_FITTED_WINDOW);
+    expect(drawnRect(store).height).toBeCloseTo(METRICS.compactWindowMinHeight);
   });
 
   it("leaves a window whose app does not ask for it, the compact one too, as it is", async () => {
-    const store = await storeWithFittedWindow(undefined, FITTED_WINDOW, {
+    const store = await storeWithWindows(FRAME, FITTED_WINDOW, {
       ...COMPACT_FITTED_WINDOW,
       fits_content_height: false,
     });
-    const docsBefore = placementOf(store.getState().layout, "win-1");
+    const before = store.windowRect("win-1");
+
+    store.noteWindowChromeHeight("win-1", CHROME);
     store.noteContentHeight("win-1", 150, CONTENT_WIDTH);
-    store.fitDueWindows();
-    expect(placementOf(store.getState().layout, "win-1")).toEqual(docsBefore);
+
+    expect(store.windowRect("win-1")).toEqual(before);
   });
 
-  it("keeps a height said while the window is minimized, and fits the window once it is restored and drawn", async () => {
-    const store = await storeWithFittedWindow();
-    const bottom = fittedBottom(store);
-    store.minimizeWindow("win-2");
-    const minimized = placementOf(store.getState().layout, "win-2");
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    expect(placementOf(store.getState().layout, "win-2")).toEqual(minimized);
-
-    // A window just restored has no chrome to measure until the redraw, after which the page layer asks.
-    chromeHeight = null;
-    store.restoreWindow("win-2");
-    store.fitDueWindows();
-    expect(fittedRect(store).height).toBeCloseTo(0.4 * BACKDROP.height);
-    chromeHeight = CHROME;
-    store.fitDueWindows();
-
-    expect(fittedRect(store).height).toBeCloseTo(250 + CHROME);
-    expect(fittedBottom(store)).toBeCloseTo(bottom);
-  });
-
-  it("fits a restored window again when the backdrop changed size while it was minimized", async () => {
-    const store = await storeWithFittedWindow();
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    store.minimizeWindow("win-2");
-    passFitInterval();
-    store.setBackdropSize({ width: 1000, height: 600 });
-
-    store.restoreWindow("win-2");
-    store.fitDueWindows();
-
-    expect(fittedRect(store).height).toBeCloseTo(250 + CHROME);
-  });
+  it.each(["MAXIMIZED", "SNAPPED_LEFT"] as const)(
+    "is drawn as tall as the backdrop when %s, whatever its page's height",
+    async (state) => {
+      const store = await storeFittedTo(250);
+      store.setWindowState("win-2", state);
+      expect(drawnRect(store).height).toBeCloseTo(BACKDROP.height);
+    },
+  );
 
   it.each<[string, (store: DesktopStore) => Promise<void>, (store: DesktopStore) => Promise<void>]>([
+    ["minimized", async (store) => store.minimizeWindow("win-2"), async (store) => store.restoreWindow("win-2")],
     ["maximized", async (store) => store.toggleMaximized("win-2"), async (store) => store.toggleMaximized("win-2")],
     [
       "pulled out",
@@ -2369,36 +2381,31 @@ describe("a window whose app fits it to its page's height", () => {
       },
       (store) => store.reattachWindow("win-2", null),
     ],
-  ])("keeps a height said while the window is %s, and fits the window once it is back", async (_, away, back) => {
+  ])("is drawn at the height its page said while it was %s, once it is back", async (_, away, back) => {
     const store = await storeWithFittedWindow();
-    const bottom = fittedBottom(store);
+    const bottom = drawnBottom(store);
     await away(store);
-    const awayPlacement = placementOf(store.getState().layout, "win-2");
     store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    store.fitDueWindows();
-    expect(placementOf(store.getState().layout, "win-2")).toEqual(awayPlacement);
 
     await back(store);
-    store.fitDueWindows();
 
-    expect(fittedRect(store).height).toBeCloseTo(250 + CHROME);
-    expect(fittedBottom(store)).toBeCloseTo(bottom);
+    expect(drawnRect(store).height).toBeCloseTo(250 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(bottom);
   });
 
-  it("fits its page's height again when it is brought back from its own window at a frame of another height", async () => {
+  it("is drawn at its page's height when brought back from its own window at a frame of another height", async () => {
     const store = await storeFittedTo(250);
     store.setCanPopOut(true);
     await store.detachWindow("win-2");
 
     // The chrome's own window was made taller while out, and dropped back onto the desktop at that size.
     await store.reattachWindow("win-2", { x: 0.1, y: 0.2, width: 0.3, height: 0.6 });
-    store.fitDueWindows();
 
-    expect(fittedRect(store).height).toBeCloseTo(250 + CHROME);
-    expect(fittedBottom(store)).toBeCloseTo(0.8 * BACKDROP.height);
+    expect(drawnRect(store).height).toBeCloseTo(250 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(0.8 * BACKDROP.height);
   });
 
-  it("fits a window the shell opens and places after its page said its height", async () => {
+  it("is drawn at its page's height where the shell opens and places it", async () => {
     const store = await storeFittedTo(250);
 
     const placed = await showAtBottomLeft(store);
@@ -2407,67 +2414,77 @@ describe("a window whose app fits it to its page's height", () => {
     expect(placed.y + placed.height).toBeCloseTo(BACKDROP.height);
   });
 
+  it("is drawn at the height its page said while its desktop was not shown, once it is", async () => {
+    const store = await storeWithFittedWindow();
+    const bottom = drawnBottom(store);
+    await store.switchDesktop("work");
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+
+    await store.switchDesktop("home");
+
+    expect(drawnRect(store).height).toBeCloseTo(250 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(bottom);
+  });
+
   it("keeps its height in pixels when the backdrop changes size, its bottom edge where the frame has it", async () => {
     const store = await storeFittedTo(370);
 
     store.setBackdropSize({ width: 1000, height: 600 });
-    expect(fittedRect(store).height).toBeCloseTo(370 + CHROME);
-    expect(fittedBottom(store)).toBeCloseTo(0.9 * 600);
+    expect(drawnRect(store).height).toBeCloseTo(370 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(0.9 * 600);
 
-    // A second change inside the interval is fitted when the interval is up.
     store.setBackdropSize({ width: 1000, height: 1000 });
-    expect(fittedRect(store).height).not.toBeCloseTo(370 + CHROME);
-    passFitInterval();
-    expect(fittedRect(store).height).toBeCloseTo(370 + CHROME);
-    expect(fittedBottom(store)).toBeCloseTo(0.9 * 1000);
+    expect(drawnRect(store).height).toBeCloseTo(370 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(0.9 * 1000);
   });
 
-  it("fits its page's height again when a theme draws its chrome at another height, its bottom edge kept", async () => {
+  it("follows its chrome's height when a theme draws the chrome at another height, its bottom edge kept", async () => {
     const store = await storeFittedTo(250);
-    const bottom = fittedBottom(store);
+    const bottom = drawnBottom(store);
 
-    // A theme with a shorter title bar is worn, and the shell takes its metrics: nothing is measured until the
-    // redraw has drawn the chrome in the new look, after which the page layer asks.
-    chromeHeight = 20;
-    measured = [];
-    store.setThemeMetrics(METRICS, MODES);
-    expect(measured).toEqual([]);
-    store.fitDueWindows();
+    store.noteWindowChromeHeight("win-2", 20);
 
-    expect(fittedRect(store).height).toBeCloseTo(250 + 20);
-    expect(fittedBottom(store)).toBeCloseTo(bottom);
+    expect(drawnRect(store).height).toBeCloseTo(250 + 20);
+    expect(drawnBottom(store)).toBeCloseTo(bottom);
   });
 
-  it("fits nothing during a gesture, and applies a height said meanwhile as a move of another window ends", async () => {
-    const store = await storeWithFittedWindow();
-    const before = fittedRect(store);
-    store.beginWindowMove("win-1", { x: 100, y: 60 });
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    store.updateWindowMove({ x: 120, y: 80 });
-    expect(fittedRect(store)).toEqual(before);
+  it("is drawn where a move of it has it until the move ends, then at the height its page said meanwhile", async () => {
+    const store = await storeFittedTo(250);
+    const start = drawnRect(store);
+    store.beginWindowMove("win-2", { x: 200, y: 500 });
+    store.updateWindowMove({ x: 240, y: 480 });
+    store.noteContentHeight("win-2", 300, CONTENT_WIDTH);
+    expect(drawnRect(store)).toEqual({ ...start, x: start.x + 40, y: start.y - 20 });
 
-    store.endWindowMove({ x: 150, y: 90 });
+    store.endWindowMove({ x: 240, y: 480 });
 
-    expect(fittedRect(store).height).toBeCloseTo(250 + CHROME);
+    expect(drawnRect(store).height).toBeCloseTo(300 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(start.y - 20 + start.height);
   });
 
-  it("applies a height said during a gesture when the gesture is cancelled", async () => {
-    const store = await storeWithFittedWindow();
-    store.beginWindowMove("win-1", { x: 100, y: 60 });
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+  /** The shell writes win-2 at ``frame`` into this client's layout and announces it, as an agent's op or another
+   *  window of this client saving does; the store reads the layout anew. */
+  async function layoutFromShell(frame: Frame): Promise<void> {
+    writeHomeLayout(frame);
+    socket.deliver().onPlacementsUpdated({ desktopId: "home", clientId: CLIENT, saveId: "save-shell" });
+    await settle();
+  }
 
-    store.cancelGesture();
+  it("is drawn at its page's height over a frame a layout read from the shell gives it, that frame's bottom kept", async () => {
+    const store = await storeFittedTo(250);
 
-    expect(fittedRect(store).height).toBeCloseTo(250 + CHROME);
+    await layoutFromShell({ x: 0.1, y: 0.3, width: 0.3, height: 0.5 });
+
+    expect(drawnRect(store).height).toBeCloseTo(250 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(0.8 * BACKDROP.height);
   });
 
-  /** A store whose win-2 was fitted to a page 250 high, then resized by a person by ``delta`` from its
-   *  bottom-right corner, with the least time between two fits passed since. */
+  /** A store whose win-2 was drawn at its page's height of 250, then resized by a person by ``delta`` from its
+   *  bottom-right corner. */
   async function storeWithHeightSetByHand(delta: { x: number; y: number }): Promise<DesktopStore> {
     const store = await storeFittedTo(250, { x: 0.1, y: 0.4, width: 0.5, height: 0.4 });
     store.beginWindowResize("win-2", "se");
     store.endWindowResize(delta);
-    passFitInterval();
     return store;
   }
 
@@ -2476,74 +2493,67 @@ describe("a window whose app fits it to its page's height", () => {
     ["shorter", -100],
   ])("keeps the height a person resizes it to, %s than its page's content, and the width", async (_, dy) => {
     const store = await storeFittedTo(250, { x: 0.1, y: 0.4, width: 0.5, height: 0.4 }, COMPACT_FITTED_WINDOW);
-    const fitted = fittedRect(store);
+    const fitted = drawnRect(store);
 
     store.beginWindowResize("win-2", "se");
     store.endWindowResize({ x: -60, y: dy });
-    passFitInterval();
-    store.fitDueWindows();
 
-    const after = fittedRect(store);
+    const after = drawnRect(store);
     expect(after.width).toBeCloseTo(fitted.width - 60);
     expect(after.height).toBeCloseTo(fitted.height + dy);
   });
 
-  it("keeps a height a person set when the window is moved, the backdrop changes size, a theme is worn, or the width alone is resized", async () => {
+  it("keeps a height a person set when the window is moved, the backdrop changes size, its chrome changes, or its width alone is resized", async () => {
     const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
     const frameHeight = placementOf(store.getState().layout, "win-2").frame.height;
 
     store.beginWindowMove("win-2", { x: 200, y: 400 });
     store.endWindowMove({ x: 240, y: 380 });
     store.setBackdropSize({ width: 1000, height: 600 });
-    chromeHeight = 20;
-    store.setThemeMetrics(METRICS, MODES);
-    passFitInterval();
+    store.noteWindowChromeHeight("win-2", 20);
     store.beginWindowResize("win-2", "e");
     store.endWindowResize({ x: -80, y: 0 });
-    passFitInterval();
-    store.fitDueWindows();
 
     expect(placementOf(store.getState().layout, "win-2").frame.height).toBeCloseTo(frameHeight);
+    expect(drawnRect(store).height).toBeCloseTo(frameHeight * 600);
   });
 
   it("keeps a height a person set while its page says the same height, or a new one as its content rewraps", async () => {
     const store = await storeWithHeightSetByHand({ x: -60, y: 120 });
-    const setByHand = fittedRect(store);
+    const setByHand = drawnRect(store);
 
     // The page greeted again, then its content rewrapped at the narrower width the resize gave it: the
     // measurement can land after the resize has ended.
     store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
     store.noteContentHeight("win-2", 290, CONTENT_WIDTH - 60);
-    passFitInterval();
-    store.fitDueWindows();
 
-    expect(fittedRect(store)).toEqual(setByHand);
+    expect(drawnRect(store)).toEqual(setByHand);
   });
 
-  it("fits its page's height again once the content changes: a new height at the width the page last measured", async () => {
+  it("is drawn at its page's height again once the content changes: a new height at the width the page last measured", async () => {
     const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
-    const bottom = fittedBottom(store);
+    const bottom = drawnBottom(store);
 
     store.noteContentHeight("win-2", 300, CONTENT_WIDTH);
 
-    expect(fittedRect(store).height).toBeCloseTo(300 + CHROME);
-    expect(fittedBottom(store)).toBeCloseTo(bottom);
+    expect(drawnRect(store).height).toBeCloseTo(300 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(bottom);
   });
 
   it("keeps a height a person set before its page said one, until the content changes", async () => {
     const store = await storeWithFittedWindow({ x: 0.1, y: 0.4, width: 0.5, height: 0.4 });
     store.beginWindowResize("win-2", "s");
     store.endWindowResize({ x: 0, y: 80 });
-    const setByHand = fittedRect(store);
+    const setByHand = drawnRect(store);
 
     store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    expect(fittedRect(store)).toEqual(setByHand);
+    expect(drawnRect(store)).toEqual(setByHand);
 
     store.noteContentHeight("win-2", 300, CONTENT_WIDTH);
-    expect(fittedRect(store).height).toBeCloseTo(300 + CHROME);
+    expect(drawnRect(store).height).toBeCloseTo(300 + CHROME);
   });
 
-  it("fits a window again that the shell places afresh after a person set its height", async () => {
+  it("is drawn at its page's height again when the shell places it afresh after a person set its height", async () => {
     const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
 
     const placed = await showAtBottomLeft(store);
@@ -2561,178 +2571,42 @@ describe("a window whose app fits it to its page's height", () => {
     store.noteContentHeight("win-2", 290, CONTENT_WIDTH - 120);
     store.endWindowResize({ x: -120, y: 0 });
 
-    expect(fittedRect(store).height).toBeCloseTo(290 + CHROME);
+    expect(drawnRect(store).height).toBeCloseTo(290 + CHROME);
   });
 
   it("keeps a height picked from the size menu as a resize's, until its page's content changes", async () => {
     const store = await storeFittedTo(250);
     store.setWindowFrame("win-2", { x: 0, y: 0.5, width: 0.5, height: 0.5 });
-    const picked = fittedRect(store);
+    const picked = drawnRect(store);
     expect(picked.height).toBeCloseTo(0.5 * BACKDROP.height);
 
     store.beginWindowMove("win-2", { x: 100, y: 500 });
     store.endWindowMove({ x: 140, y: 480 });
-    passFitInterval();
-    store.fitDueWindows();
-    const moved = fittedRect(store);
+    const moved = drawnRect(store);
     expect(moved.height).toBeCloseTo(picked.height);
 
     store.noteContentHeight("win-2", 300, CONTENT_WIDTH);
-    expect(fittedRect(store).height).toBeCloseTo(300 + CHROME);
-    expect(fittedBottom(store)).toBeCloseTo(moved.y + moved.height);
+    expect(drawnRect(store).height).toBeCloseTo(300 + CHROME);
+    expect(drawnBottom(store)).toBeCloseTo(moved.y + moved.height);
   });
 
-  /** The shell writes win-2 at ``frame`` into this client's layout and announces it, as an agent's op or another
-   *  window of this client saving does; the store reads the layout anew. */
-  async function layoutFromShell(frame: Frame): Promise<void> {
-    writeHomeLayout(frame);
-    socket.deliver().onPlacementsUpdated({ desktopId: "home", clientId: CLIENT, saveId: "save-shell" });
-    await settle();
-  }
+  it.each(["here", "elsewhere"] as const)(
+    "forgets what its page said when the window is closed %s",
+    async (closedWhere) => {
+      const store = await storeFittedTo(250);
+      const desktops = [...store.getState().desktops];
 
-  it("goes back to its page's height when a move of it ends", async () => {
-    const store = await storeFittedTo(250);
-    await store.flushPendingSave();
-    // The frame as something other than the fit left it: an agent's place, another of this client's windows.
-    await layoutFromShell({ x: 0.1, y: 0.3, width: 0.3, height: 0.5 });
-    expect(fittedRect(store).height).toBeCloseTo(0.5 * BACKDROP.height);
+      if (closedWhere === "here") await store.closeWindow("win-2");
+      else socket.deliver().onDesktopsUpdated(desktops.map((desktop) => ({ ...desktop, windows: [] })));
+      // A window by that id again, drawn: it stands at its frame until its own page says a height.
+      socket.deliver().onDesktopsUpdated(desktops);
+      store.restoreWindow("win-2");
+      store.noteWindowChromeHeight("win-2", CHROME);
 
-    store.beginWindowMove("win-2", { x: 200, y: 250 });
-    store.endWindowMove({ x: 240, y: 250 });
-
-    const after = fittedRect(store);
-    expect(after.height).toBeCloseTo(250 + CHROME);
-    expect(after.y + after.height).toBeCloseTo(0.8 * BACKDROP.height);
-  });
-
-  it("fits its page's height again when a layout read from the shell throws away a fit not yet saved", async () => {
-    const store = await storeFittedTo(250);
-    expect(isLayoutDirty(store.getState())).toBe(true);
-
-    // An agent's op moves the layout before the debounce saves the fit: the shell still has win-2 where it was.
-    await layoutFromShell({ x: 0.1, y: 0.5, width: 0.3, height: 0.4 });
-
-    const after = fittedRect(store);
-    expect(after.height).toBeCloseTo(250 + CHROME);
-    expect(after.y + after.height).toBeCloseTo(0.9 * BACKDROP.height);
-  });
-
-  it("takes the frame of a layout it had nothing unsaved under as it is, so this client's windows at other sizes do not refit each other's saves", async () => {
-    const store = await storeWithFittedWindow();
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    await store.flushPendingSave();
-    const saves = () => api.calls.filter((call) => call.startsWith("savePlacements"));
-    expect(saves()).toHaveLength(1);
-
-    // Another window of this client, on a shorter backdrop, fitted the same page and saved.
-    await layoutFromShell({ x: 0.1, y: 0.45, width: 0.3, height: 0.45 });
-    passFitInterval();
-    store.fitDueWindows();
-    await vi.advanceTimersByTimeAsync(FIT_MIN_INTERVAL_MS * 5);
-
-    expect(fittedRect(store).height).toBeCloseTo(0.45 * BACKDROP.height);
-    expect(saves()).toHaveLength(1);
-  });
-
-  it("takes the frame of a layout that threw away unsaved edits with no fit among them as it is", async () => {
-    const store = await storeWithFittedWindow();
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    await store.flushPendingSave();
-
-    // A frame of the other window waits in the debounce when an agent's place of win-2 lands.
-    store.setWindowFrame("win-1", { x: 0.5, y: 0.1, width: 0.4, height: 0.4 });
-    expect(isLayoutDirty(store.getState())).toBe(true);
-    await layoutFromShell({ x: 0.1, y: 0.45, width: 0.3, height: 0.45 });
-    passFitInterval();
-    store.fitDueWindows();
-
-    expect(fittedRect(store).height).toBeCloseTo(0.45 * BACKDROP.height);
-  });
-
-  it("fits nothing while the overview is up, and fits what was said under it once the desktop is drawn again", async () => {
-    const store = await storeWithFittedWindow();
-    const before = fittedRect(store);
-    store.openOverview();
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    store.fitDueWindows();
-    expect(fittedRect(store)).toEqual(before);
-    expect(measured).toEqual([]);
-
-    // Closing alone measures nothing: the overview's tiles stand until the redraw.
-    store.closeOverview();
-    expect(measured).toEqual([]);
-    store.fitDueWindows();
-
-    expect(fittedRect(store).height).toBeCloseTo(250 + CHROME);
-  });
-
-  it("fits nothing on another desktop, and fits the window once its desktop is shown again", async () => {
-    const store = await storeWithFittedWindow();
-    const bottom = fittedBottom(store);
-    await store.switchDesktop("work");
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    store.fitDueWindows();
-    expect(store.getState().layout.placements).toEqual([]);
-
-    await store.switchDesktop("home");
-    store.fitDueWindows();
-
-    expect(fittedRect(store).height).toBeCloseTo(250 + CHROME);
-    expect(fittedBottom(store)).toBeCloseTo(bottom);
-  });
-
-  it("fits nothing on somebody else's desktop it is viewing, which stays as its owner arranged it", async () => {
-    setOwnIdentityForTesting({
-      owner: true,
-      user_id: "user-josh-0001",
-      email: "josh@example.com",
-      participant: VIEWER,
-    });
-    const alices = desktopRecord("alice", {
-      owner: "user:user-alice-0001",
-      windows: [windowRecord("win-a", "notes", "/a")],
-    });
-    api.desktops = [...api.desktops, alices];
-    api.writeLayout("alice", api.ownerLayoutClientId, { updated_at: null, placements: [placementRecord("win-a")] });
-    const store = await storeWithFittedWindow();
-    await store.switchDesktop("alice");
-    expect(store.viewedDesktop()?.id).toBe("alice");
-    const viewed = placementOf(store.getState().layout, "win-a");
-
-    store.noteContentHeight("win-a", 250, CONTENT_WIDTH);
-    store.fitDueWindows();
-
-    expect(placementOf(store.getState().layout, "win-a")).toEqual(viewed);
-  });
-
-  it("keeps a height it cannot apply while the window's chrome is not drawn, and applies it once it is", async () => {
-    const store = await storeWithFittedWindow();
-    const before = fittedRect(store);
-    chromeHeight = null;
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    expect(fittedRect(store)).toEqual(before);
-
-    chromeHeight = 40;
-    store.fitDueWindows();
-
-    expect(fittedRect(store).height).toBeCloseTo(290);
-  });
-
-  it.each(["here", "elsewhere"] as const)("forgets the height when the window is closed %s", async (closedWhere) => {
-    const store = await storeFittedTo(250);
-    const desktops = [...store.getState().desktops];
-
-    if (closedWhere === "here") await store.closeWindow("win-2");
-    else socket.deliver().onDesktopsUpdated(desktops.map((desktop) => ({ ...desktop, windows: [] })));
-    // Only a height still held would have a window by that id measured again.
-    socket.deliver().onDesktopsUpdated(desktops);
-    store.restoreWindow("win-2");
-    measured = [];
-    store.setBackdropSize({ width: 1000, height: 700 });
-    store.fitDueWindows();
-
-    expect(measured).toEqual([]);
-  });
+      const frame = placementOf(store.getState().layout, "win-2").frame;
+      expect(drawnRect(store).height).toBeCloseTo(frame.height * BACKDROP.height);
+    },
+  );
 
   it("forgets a height a person set when the window is closed", async () => {
     const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
@@ -2742,62 +2616,10 @@ describe("a window whose app fits it to its page's height", () => {
     socket.deliver().onDesktopsUpdated(desktops);
     store.restoreWindow("win-2");
     // The first height a page says to a window by that id fits it, as a window that was never resized.
+    store.noteWindowChromeHeight("win-2", CHROME);
     store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    store.fitDueWindows();
 
-    expect(fittedRect(store).height).toBeCloseTo(250 + CHROME);
-  });
-
-  it("is a placement edit: the phone layout and a pulled-out window's shell fit nothing", async () => {
-    const frame = { x: 0.1, y: 0.2, width: 0.3, height: 0.3 };
-    const phone = await storeWithFittedWindow();
-    phone.setThemeMetrics(METRICS, { isPhone: true, isTouch: false });
-    const solo = await storeWithFittedWindow(undefined, FITTED_WINDOW, STANDARD_WINDOW_SETTINGS, () =>
-      makeStore(() => undefined, { soloWindowId: "win-2" }),
-    );
-    for (const store of [phone, solo]) {
-      const before = placementOf(store.getState().layout, "win-2");
-      store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-      store.dispatch({ type: "window_frame_fitted", windowId: "win-2", frame });
-      expect(placementOf(store.getState().layout, "win-2")).toEqual(before);
-    }
-
-    // The height said in the phone layout is applied once the desktop layout is back.
-    phone.setThemeMetrics(METRICS, MODES);
-    phone.fitDueWindows();
-    expect(fittedRect(phone).height).toBeCloseTo(250 + CHROME);
-  });
-
-  it("moves the window at most once an interval for a page that says a new height every frame, ending on the last", async () => {
-    const store = await storeWithFittedWindow();
-    const versionBefore = store.getState().layoutVersion;
-
-    for (let frame = 0; frame < 60; frame += 1) {
-      store.noteContentHeight("win-2", frame % 2 === 0 ? 200 : 260, CONTENT_WIDTH);
-      vi.advanceTimersByTime(16);
-    }
-
-    const fits = store.getState().layoutVersion - versionBefore;
-    expect(fits).toBeGreaterThan(1);
-    expect(fits).toBeLessThanOrEqual(Math.ceil((60 * 16) / FIT_MIN_INTERVAL_MS) + 1);
-    passFitInterval();
-    expect(fittedRect(store).height).toBeCloseTo(260 + CHROME);
-  });
-
-  it("does not hold off a save that is waiting while its page goes on saying new heights", async () => {
-    const store = await storeWithFittedWindow();
-    const moved = { x: 0.5, y: 0.1, width: 0.4, height: 0.4 };
-    store.setWindowFrame("win-1", moved);
-
-    // Fits land at once and an interval later, both inside the debounce of win-1's move.
-    for (const height of [200, 260]) {
-      store.noteContentHeight("win-2", height, CONTENT_WIDTH);
-      await vi.advanceTimersByTimeAsync(FIT_MIN_INTERVAL_MS);
-    }
-    await settle();
-
-    expect(api.calls.filter((call) => call.startsWith("savePlacements"))).toHaveLength(1);
-    expect(api.layoutOf("home", CLIENT).placements.find((entry) => entry.window_id === "win-1")?.frame).toEqual(moved);
+    expect(drawnRect(store).height).toBeCloseTo(250 + CHROME);
   });
 });
 
@@ -4039,7 +3861,14 @@ describe("the phone layout", () => {
   it("reloads the shown page when the socket comes back after the page was out of sight", async () => {
     const store = await phoneStore(["win-1"]);
     const reloaded: string[] = [];
-    store.setPageDriver(pageDriverWith({ reload: (id) => void reloaded.push(id) }));
+    store.setPageDriver({
+      reload: (id) => void reloaded.push(id),
+      reloadApp: () => undefined,
+      resendTheme: () => undefined,
+      broadcastKeybindingsChanged: () => undefined,
+      requestClose: () => undefined,
+      ownsCloseChord: () => false,
+    });
     socket.deliver().onConnected();
     socket.deliver().onConnected();
     expect(reloaded).toEqual([]);
@@ -4051,7 +3880,14 @@ describe("the phone layout", () => {
   it("does not reload the shown page on a later reconnect when the socket held while the page was away", async () => {
     const store = await phoneStore(["win-1"]);
     const reloaded: string[] = [];
-    store.setPageDriver(pageDriverWith({ reload: (id) => void reloaded.push(id) }));
+    store.setPageDriver({
+      reload: (id) => void reloaded.push(id),
+      reloadApp: () => undefined,
+      resendTheme: () => undefined,
+      broadcastKeybindingsChanged: () => undefined,
+      requestClose: () => undefined,
+      ownsCloseChord: () => false,
+    });
     socket.deliver().onConnected();
     store.onVisibilityChange(false);
     store.onVisibilityChange(true);
@@ -4914,6 +4750,37 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
 
     expect(store.renderedRect(placement)).toMatchObject({ width: 200, height: 120 });
     expect(store.windowRect("win-a")).toMatchObject({ width: 200, height: 120 });
+  });
+
+  it("draws a viewed desktop's window whose app fits it to its page as tall as its page's content, in its owner's pixels", async () => {
+    api.apps = [
+      appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, fits_content_height: true } }),
+      appRecord("notes"),
+    ];
+    const withWindow = desktopRecord("alice", {
+      owner: "user:user-alice-0001",
+      windows: [windowRecord("win-a", "docs", "/a")],
+    });
+    api.desktops = [...api.desktops, withWindow];
+    setOwnIdentityForTesting({
+      owner: true,
+      user_id: "user-josh-0001",
+      email: "josh@example.com",
+      participant: VIEWER,
+    });
+    api.ownerLayoutClientId = "alice-laptop";
+    api.ownerViewport = { width: 2000, height: 1600 };
+    const placement = placementRecord("win-a", { frame: { x: 0.1, y: 0.5, width: 0.2, height: 0.4 } });
+    api.writeLayout("alice", "alice-laptop", { updated_at: "2026-10-29T00:00:00Z", placements: [placement] });
+    const store = await startedStore();
+    socket.deliver().onRosterUpdated([josh, alice]);
+    await store.switchDesktop("alice");
+
+    store.noteWindowChromeHeight("win-a", 30);
+    store.noteContentHeight("win-a", 250, 380);
+
+    expect(store.windowRect("win-a")).toEqual({ x: 200, y: 1440 - 280, width: 400, height: 280 });
+    expect(api.calls.some((call) => call.startsWith("savePlacements:alice"))).toBe(false);
   });
 
   it("never views on the phone: a window shrunk to phone width while viewing lands on the way back", async () => {

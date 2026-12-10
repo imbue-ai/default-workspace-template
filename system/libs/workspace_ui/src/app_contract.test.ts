@@ -252,7 +252,7 @@ describe("connectToShell", () => {
     expect(onNavigate.mock.calls).toEqual([["/?chat=agent-2"]]);
   });
 
-  it("posts focused, location, openPath, draftText, showCoachCard, agentWorking, firstConversationStep, contentHeight, sendMessage, and openLink to the parent with the contract shapes", () => {
+  it("posts focused, location, openPath, draftText, showCoachCard, agentWorking, firstConversationStep, sendMessage, and openLink to the parent with the contract shapes", () => {
     const parent = framed();
     connection = connectToShell({});
 
@@ -267,7 +267,6 @@ describe("connectToShell", () => {
     connection.agentWorking(false);
     connection.firstConversationStep(true);
     connection.firstConversationStep(false);
-    connection.contentHeight(164, 280);
     connection.sendMessage("open:file", { path: "/home/user/plan.md", type: "ignored" });
     connection.openLink("http://files-ab12cd34.host-0123.localhost:8421/");
 
@@ -283,7 +282,6 @@ describe("connectToShell", () => {
       [{ type: SHELL_AGENT_WORKING, isWorking: false }, "*"],
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: true }, "*"],
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: false }, "*"],
-      [{ type: SHELL_CONTENT_HEIGHT, height: 164, width: 280 }, "*"],
       [{ type: SHELL_MESSAGE, message: { type: "open:file", path: "/home/user/plan.md" } }, "*"],
       [{ type: SHELL_OPEN_LINK, url: "http://files-ab12cd34.host-0123.localhost:8421/" }, "*"],
     ]);
@@ -330,6 +328,96 @@ describe("connectToShell", () => {
     live.disconnect();
     deliver({ type: SHELL_SHOWN }, parent);
     expect(onShown).not.toHaveBeenCalled();
+  });
+});
+
+/** A constructable ResizeObserver stand-in (jsdom has none) whose callback a test runs the way the browser does
+ *  after a layout. */
+class StubResizeObserver {
+  static instances: StubResizeObserver[] = [];
+  readonly observed: Element[] = [];
+  readonly disconnect = vi.fn();
+  constructor(readonly callback: ResizeObserverCallback) {
+    StubResizeObserver.instances.push(this);
+  }
+  observe(target: Element): void {
+    this.observed.push(target);
+  }
+  fire(): void {
+    this.callback([], this as unknown as ResizeObserver);
+  }
+}
+
+describe("a framed page's content height", () => {
+  beforeEach(() => {
+    StubResizeObserver.instances = [];
+    vi.stubGlobal("ResizeObserver", StubResizeObserver);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** An element whose box is ``width`` by ``height`` until it is sized again. */
+  function sizedElement(
+    width: number,
+    height: number,
+  ): { element: HTMLElement; size: (w: number, h: number) => void } {
+    const element = document.createElement("main");
+    const size = (w: number, h: number): void => {
+      vi.spyOn(element, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width: w, height: h }));
+    };
+    size(width, height);
+    return { element, size };
+  }
+
+  function contentHeights(parent: { postMessage: ReturnType<typeof vi.fn> }): unknown[] {
+    return sentAfterConnect(parent)
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === SHELL_CONTENT_HEIGHT);
+  }
+
+  it("reports the content's size once a shell greets the page, each new size after, and the last again on a greeting", () => {
+    const parent = framed();
+    connection = connectToShell({});
+    const content = sizedElement(280, 164.5);
+    connection.reportContentHeight(content.element);
+    const [observer] = StubResizeObserver.instances;
+    expect(observer.observed).toEqual([content.element]);
+
+    observer.fire();
+    expect(contentHeights(parent)).toEqual([]);
+    deliver(HANDSHAKE, parent);
+    content.size(280, 200);
+    observer.fire();
+    deliver(HANDSHAKE, parent);
+
+    expect(contentHeights(parent)).toEqual([
+      { type: SHELL_CONTENT_HEIGHT, height: 164.5, width: 280 },
+      { type: SHELL_CONTENT_HEIGHT, height: 200, width: 280 },
+      { type: SHELL_CONTENT_HEIGHT, height: 200, width: 280 },
+    ]);
+  });
+
+  it("skips an empty box, watches only the element named last, and stops once disconnected", () => {
+    const parent = shellFramed();
+    const first = sizedElement(280, 164);
+    const second = sizedElement(300, 120);
+    connection?.reportContentHeight(first.element);
+    first.size(0, 0);
+    StubResizeObserver.instances[0].fire();
+    connection?.reportContentHeight(second.element);
+    expect(StubResizeObserver.instances[0].disconnect).toHaveBeenCalled();
+    StubResizeObserver.instances[1].fire();
+    connection?.disconnect();
+
+    expect(contentHeights(parent)).toEqual([{ type: SHELL_CONTENT_HEIGHT, height: 120, width: 300 }]);
+    expect(StubResizeObserver.instances[1].disconnect).toHaveBeenCalled();
+  });
+
+  it("watches nothing on a top-level page", () => {
+    connection = connectToShell({});
+    connection.reportContentHeight(sizedElement(280, 164).element);
+    expect(StubResizeObserver.instances).toEqual([]);
   });
 });
 

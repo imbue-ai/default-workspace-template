@@ -34,14 +34,13 @@ import {
 } from "@imbue/workspace-ui/src/app_contract";
 import type { ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
 import { BOTTOM_RIGHT_QUARTER_FRAME } from "../geometry/frames";
-import { placementOf } from "../geometry/stack";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { pendingInputReportsForTesting, resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
 import { resetThemeClientForTests, wearTheme } from "@imbue/workspace-ui/src/themes/themeClient";
 import type { Placement } from "../model/records";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { activeFocusedWindowId, activePlacements } from "../reducers/desktopState";
-import { DesktopStore, FIT_MIN_INTERVAL_MS } from "../store/DesktopStore";
+import { DesktopStore } from "../store/DesktopStore";
 import { FakeDesktopApi, FakeDesktopSocket, offerApps, settle } from "../testing/fakeShell";
 import {
   appRecord,
@@ -1607,9 +1606,9 @@ describe("the contract", () => {
     expect(pagesFirstConversation).toEqual([{ isPending: false, isSaidByPage: false }]);
   });
 
-  /** The rectangle win-1 renders at now. */
+  /** The rectangle win-1 is drawn at now. */
   function firstWindowRect(): { y: number; height: number } {
-    return store.renderedRect(placementOf(store.getState().layout, "win-1"));
+    return store.windowRect("win-1");
   }
 
   /** The app of win-1 with ``fits_content_height`` alone: the standard title bar, and maximizable. */
@@ -1618,19 +1617,20 @@ describe("the contract", () => {
   /** win-1's chrome drawn around the 400-high content box ``renderChrome`` stands in: 36 taller. */
   const FITTED_CHROME_RECT = { left: 100, top: 24, width: 500, height: 436 };
 
-  it("fits a window whose app asks to the height its page's content needs, its chrome added as drawn, its bottom kept", () => {
+  it("draws a window whose app asks as tall as its page's content, its chrome as drawn added, its bottom kept", () => {
     socket.deliver().onAppsUpdated([fittedDocs, notes]);
     const before = firstWindowRect();
     drawChromeAt("win-1", FITTED_CHROME_RECT);
+    layer.reconcile();
 
     messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250.4, width: 480 });
 
     const after = firstWindowRect();
-    expect(after.height).toBeCloseTo(287);
+    expect(after.height).toBeCloseTo(251 + 36);
     expect(after.y + after.height).toBeCloseTo(before.y + before.height);
   });
 
-  it("keeps a height said before the window's chrome is drawn, and fits the window once a redraw has drawn it", () => {
+  it("keeps a height said before the window's chrome is drawn, and draws the window at it once a redraw has drawn it", () => {
     socket.deliver().onAppsUpdated([fittedDocs, notes]);
     const before = firstWindowRect();
 
@@ -1641,12 +1641,13 @@ describe("the contract", () => {
     layer.reconcile();
 
     const after = firstWindowRect();
-    expect(after.height).toBeCloseTo(286);
+    expect(after.height).toBeCloseTo(250 + 36);
     expect(after.y + after.height).toBeCloseTo(before.y + before.height);
   });
 
   it("leaves the size of a window whose app does not ask alone, a compact one too, and drops a report whose height or width is not a positive number", () => {
     drawChromeAt("win-1", FITTED_CHROME_RECT);
+    layer.reconcile();
     const before = firstWindowRect();
     messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
     expect(firstWindowRect()).toEqual(before);
@@ -1655,10 +1656,12 @@ describe("the contract", () => {
       window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" as const, can_maximize: false },
     };
     socket.deliver().onAppsUpdated([compactDocs, notes]);
+    layer.reconcile();
     messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
     expect(firstWindowRect()).toEqual(before);
 
     socket.deliver().onAppsUpdated([fittedDocs, notes]);
+    layer.reconcile();
     for (const height of [0, -5, "150", null, Number.NaN]) {
       messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height, width: 480 });
     }
@@ -1671,21 +1674,20 @@ describe("the contract", () => {
   it("hands the store the width the page measured at, so a height a person set holds until the content changes", () => {
     socket.deliver().onAppsUpdated([fittedDocs, notes]);
     drawChromeAt("win-1", FITTED_CHROME_RECT);
+    layer.reconcile();
     messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
     store.beginWindowResize("win-1", "s");
     store.endWindowResize({ x: 0, y: 60 });
     const setByHand = firstWindowRect();
-    expect(setByHand.height).toBeCloseTo(346);
+    expect(setByHand.height).toBeCloseTo(250 + 36 + 60);
 
     // The content rewrapped at a narrower width: the person's height holds.
     messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 270, width: 420 });
-    vi.advanceTimersByTime(FIT_MIN_INTERVAL_MS);
     expect(firstWindowRect()).toEqual(setByHand);
 
-    // A new height at that same width is the content changing: the window fits it again.
+    // A new height at that same width is the content changing: the window is drawn at it again.
     messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 300, width: 420 });
-    vi.advanceTimersByTime(FIT_MIN_INTERVAL_MS);
-    expect(firstWindowRect().height).toBeCloseTo(336);
+    expect(firstWindowRect().height).toBeCloseTo(300 + 36);
   });
 
   it("reloads pages for the agent's refresh op at their windows' stored paths", async () => {

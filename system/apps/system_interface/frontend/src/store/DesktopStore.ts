@@ -95,7 +95,7 @@ import { applyResourceGauge, viewFromWire as resourceGaugeFromWire } from "../mo
 import type { DeepLink } from "../model/deepLinks";
 import {
   backdropFrameOf,
-  clampFrameIntoUnitSquare,
+  contentFittedRect,
   fitFrameToBackdrop,
   fitStateFrame,
   frameForState,
@@ -184,10 +184,6 @@ import type {
 // A gesture's save lands shortly after it ends; the shell edits the saved layout for agent ops, and
 // an op that follows a gesture has to see the gesture in the file.
 const SAVE_DEBOUNCE_MS = 300;
-
-/** The least time between two fits of one window to its page's height (``noteContentHeight``): a page whose
- *  height follows its window's, or that says a new one every frame, moves the window this often at most. */
-export const FIT_MIN_INTERVAL_MS = 200;
 
 /** How often a window viewing somebody else's desktop re-reads the owner's layout when no ``placements_updated``
  *  push has arrived (the multiplayer spec, section 8.3): the pushes are the live signal, this the backstop. */
@@ -328,9 +324,6 @@ export interface PageDriver {
   requestClose(windowId: string): void;
   /** Whether the window's page declared it owns the close chord (``closeChord: true``). */
   ownsCloseChord(windowId: string): boolean;
-  /** How much taller the window's chrome is drawn than the content area inside it, in pixels; null while the
-   *  window is not drawn on the desktop. */
-  chromeHeightOf(windowId: string): number | null;
 }
 
 /** What the shell asks the embedding chrome for when a window is pulled out (the pull-out-window spec). */
@@ -439,7 +432,6 @@ const PLACEMENT_EDIT_EVENTS: ReadonlySet<DesktopEvent["type"]> = new Set([
   "window_restored",
   "window_state_set",
   "window_frame_set",
-  "window_frame_fitted",
   "window_detached",
   "window_reattached",
 ]);
@@ -556,21 +548,14 @@ export class DesktopStore {
   private metrics: ThemeMetrics;
   private backdrop: PixelSize = { width: 0, height: 0 };
   private gesture: ActiveGesture | null = null;
-  /** The height, in pixels, each fitted window's page last said its content has, with the width it measured that
-   *  height at (``noteContentHeight``). A page says a height once, so it is kept to fit the window again when the
-   *  fit no longer holds. */
-  private readonly contentSizes = new Map<string, PixelSize>();
-  /** The fitted windows whose height a person set, by resizing them or picking a size from the size menu. The fit
-   *  leaves each as it is until its page's content changes or the shell places it afresh. */
+  /** What this shell draws a window whose app fits it to its page's height by (``renderedRect``), never saved: the
+   *  size its page last said its content has (``noteContentHeight``), and how much taller than its content area
+   *  its chrome is drawn (``noteWindowChromeHeight``). */
+  private readonly contentSizeByWindowId = new Map<string, PixelSize>();
+  private readonly chromeHeightByWindowId = new Map<string, number>();
+  /** The fitted windows whose height a person set, by resizing them or picking a size from the size menu: drawn at
+   *  their frame's height until their page's content changes or the shell places them afresh. */
   private readonly heightsSetByHand = new Set<string>();
-  /** The windows whose kept height has yet to be applied (``fitDueWindows``). */
-  private readonly fitsDue = new Set<string>();
-  /** When each window was last fitted, and the timer that fits the ones whose turn came sooner than
-   *  ``FIT_MIN_INTERVAL_MS`` after. */
-  private readonly lastFitAt = new Map<string, number>();
-  private fitTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The layout version the last fit made: that fit is unsaved while it is above the version the last save wrote. */
-  private lastFitLayoutVersion = -1;
   private releasedWatchedDrag: ReleasedWatchedDrag | null = null;
   private isLauncherOpenNow = false;
   private isLauncherSendingNow = false;
@@ -994,14 +979,31 @@ export class DesktopStore {
     return !isPreviewShell() && isAppStoppable(this.state, app);
   }
 
-  /** The rectangle a placement renders at, in backdrop pixels (the fit applied; the whole viewport for a
-   *  fullscreen window). A viewed desktop's fullscreen window fills its letterbox instead: the letterbox is the
-   *  owner's backdrop alone, and the viewer's taskbar keeps "Stop viewing" (the multiplayer spec, 8.3). */
+  /** The rectangle a placement renders at, in backdrop pixels (the fit applied, and the content fit to a window
+   *  that takes its page's height; the whole viewport for a fullscreen window). A viewed desktop's fullscreen window
+   *  fills its letterbox instead: the letterbox is the owner's backdrop alone, and the viewer's taskbar keeps "Stop
+   *  viewing" (the multiplayer spec, 8.3). */
   renderedRect(placement: Placement): PixelRect {
     const stateFrame = frameForState(placement.frame, placement.state);
     const metrics = this.fitMetricsOf(placement.window_id);
-    if (this.viewedDesktop() === null) return fitStateFrame(stateFrame, this.backdrop, metrics);
-    return fitFrameToBackdrop(backdropFrameOf(stateFrame), this.frameBackdrop(), metrics);
+    const rect =
+      this.viewedDesktop() === null
+        ? fitStateFrame(stateFrame, this.backdrop, metrics)
+        : fitFrameToBackdrop(backdropFrameOf(stateFrame), this.frameBackdrop(), metrics);
+    const contentFittedHeight = this.contentFittedHeightOf(placement);
+    if (contentFittedHeight === null) return rect;
+    return contentFittedRect(rect, contentFittedHeight, this.frameBackdrop(), metrics);
+  }
+
+  /** The height the content fit draws a placement at: its page's content height plus its chrome's, for a normal
+   *  window whose app fits it to its page and whose height no person set, once both are known; else null. */
+  private contentFittedHeightOf(placement: Placement): number | null {
+    const windowId = placement.window_id;
+    if (placement.state !== "NORMAL" || this.heightsSetByHand.has(windowId)) return null;
+    if (!windowSettingsOf(this.state, windowId).fits_content_height) return null;
+    const contentHeight = this.contentSizeByWindowId.get(windowId)?.height;
+    const chromeHeight = this.chromeHeightByWindowId.get(windowId);
+    return contentHeight === undefined || chromeHeight === undefined ? null : contentHeight + chromeHeight;
   }
 
   /** The metrics a window is fitted and resized by: a window under the compact title bar has the smaller minimum
@@ -1047,15 +1049,12 @@ export class DesktopStore {
     const next = reduceDesktopState(this.state, event);
     if (next === this.state) return;
     // Only an event that changed the layout re-arms the debounce: a broadcast landing while a save
-    // waits (every page's location report is one) must not push the save back. Nor does a fit, which a page that
-    // keeps saying new heights would otherwise hold the save off with for as long as it does.
+    // waits (every page's location report is one) must not push the save back.
     const isLayoutChanged = next.layoutVersion !== this.state.layoutVersion;
-    const isSaveLeftWaiting = event.type === "window_frame_fitted" && this.saveTimer !== null;
     const isInventoryChanged = next.desktops !== this.state.desktops;
-    if (isLayoutChanged && event.type === "window_frame_fitted") this.lastFitLayoutVersion = next.layoutVersion;
     this.state = next;
     if (isInventoryChanged) this.forgetClosedWindowHeights();
-    if (isLayoutChanged && isLayoutDirty(next) && !isSaveLeftWaiting) this.scheduleSave();
+    if (isLayoutChanged && isLayoutDirty(next)) this.scheduleSave();
     this.notifyListeners();
     this.followShownWindow();
   }
@@ -1264,8 +1263,6 @@ export class DesktopStore {
     if (size.width === this.backdrop.width && size.height === this.backdrop.height) return;
     this.backdrop = size;
     this.scheduleViewportReport();
-    // A frame is a fraction of the backdrop, so a fitted window's height in pixels moved with it.
-    this.fitAgain(this.contentSizes.keys());
     this.notifyListeners();
   }
 
@@ -1306,9 +1303,6 @@ export class DesktopStore {
     if (modes.isPhone) this.cancelGesture();
     // The modes event always yields a new state, so the dispatch notifies and redraws.
     this.dispatch({ type: "render_modes_changed", modes });
-    // A theme sets the title bar's height, so a fitted window's chrome may be another height now. The page layer fits
-    // the windows after the redraw, once the chrome is drawn in the new look (the phone layout's, until then).
-    this.markFitsDue(this.contentSizes.keys());
     this.landPhone();
     void this.leaveOthersDesktopOnPhone();
     // A report waiting when the phone layout came must not go out; one that is due goes once it is gone.
@@ -2174,104 +2168,57 @@ export class DesktopStore {
   /** Put a window the shell just showed this client at ``frame``. The show wrote the window's placement, so the
    *  shell's desktops and layout are taken first: a frame set over the layout from before the show would be
    *  refused as stale when saved, and thrown away by the read the show's broadcast starts. A window the show found
-   *  on another desktop is left as it is placed there. */
+   *  on another desktop is left as it is placed there. Placed afresh, a window whose app fits it to its page takes
+   *  its page's height again, over a height a person set. */
   private async placeShownWindow(windowId: string, frame: Frame): Promise<void> {
     if (findWindow(this.state, windowId) === null) await this.refreshInventory();
     if (!(await this.readLayoutUntilHeld())) return;
     if (findWindow(this.state, windowId)?.desktop.id !== this.state.activeDesktopId) return;
-    this.dispatch({ type: "window_frame_set", windowId, frame });
     this.heightsSetByHand.delete(windowId);
-    this.fitAgain([windowId]);
+    this.dispatch({ type: "window_frame_set", windowId, frame });
   }
 
   /** The page of a window whose app declares ``fits_content_height`` said how tall its content is, in pixels, at
-   *  ``width``, the width it measured it at (``shell:content-height``): the window takes that height and its
-   *  chrome's, at least the minimum its title bar allows and at most the backdrop's, its bottom edge kept and its
-   *  place in the stack too. The height is kept, and the window fitted to it again whenever the fit stopped holding
-   *  (``fitAgain``), until the window closes.
-   *
-   *  A height a person set (``heightsSetByHand``) is let go here when the page's content changes: the page says a
-   *  new height at the width it last measured. A new height at a new width is the same content rewrapped, as the
-   *  window's width changed or a scrollbar came or went, and leaves the person's height in place. */
+   *  ``width``, the width it measured that at (``shell:content-height``): the window is drawn that tall plus its
+   *  chrome (``renderedRect``). A new height at the width the page measured the last one at is its content
+   *  changing, which lets go a height a person set; a new height at a new width is the same content rewrapped, as
+   *  the window's width changed or a scrollbar came or went, and leaves it. */
   noteContentHeight(windowId: string, height: number, width: number): void {
     if (!windowSettingsOf(this.state, windowId).fits_content_height) return;
-    const said = this.contentSizes.get(windowId);
-    if (said !== undefined && said.width === width && said.height !== height) this.heightsSetByHand.delete(windowId);
-    this.contentSizes.set(windowId, { width, height });
-    this.fitAgain([windowId]);
-  }
-
-  /** Fit each of ``windowIds`` whose page said a height to that height again, now or as soon as it can be, but for
-   *  a window whose height a person set. */
-  private fitAgain(windowIds: Iterable<string>): void {
-    this.markFitsDue(windowIds);
-    this.fitDueWindows();
-  }
-
-  /** Make each of ``windowIds`` whose page said a height due its fit, but for a window whose height a person set;
-   *  ``fitDueWindows`` fits it. */
-  private markFitsDue(windowIds: Iterable<string>): void {
-    for (const windowId of windowIds) {
-      if (this.contentSizes.has(windowId) && !this.heightsSetByHand.has(windowId)) this.fitsDue.add(windowId);
+    const said = this.contentSizeByWindowId.get(windowId);
+    if (said !== undefined && said.width === width) {
+      if (said.height === height) return;
+      this.heightsSetByHand.delete(windowId);
     }
+    this.contentSizeByWindowId.set(windowId, { width, height });
+    this.notifyListeners();
   }
 
-  /** A person took a window from ``startHeight`` to ``height``, in pixels, by resizing it or picking a size from the
-   *  size menu: a window whose app fits it to its page keeps a height so changed as the person's own. */
-  private keepHeightSetByHand(windowId: string, startHeight: number, height: number): void {
-    if (Math.abs(height - startHeight) < 1 || !windowSettingsOf(this.state, windowId).fits_content_height) return;
-    this.heightsSetByHand.add(windowId);
-    this.fitsDue.delete(windowId);
+  /** How much taller than its content area the page layer measured a fitted window's chrome as drawn after a redraw,
+   *  in whole pixels: its title bar, and any frame a theme draws around the window. */
+  noteWindowChromeHeight(windowId: string, chromeHeight: number): void {
+    if (this.chromeHeightByWindowId.get(windowId) === chromeHeight) return;
+    this.chromeHeightByWindowId.set(windowId, chromeHeight);
+    this.notifyListeners();
   }
 
-  /** Fit every window that is due its page's height and can take it now; one that cannot stays due. Nothing is
-   *  fitted under the overview, whose tiles stand where the chrome is measured. The page layer calls this after
-   *  each redraw, which is when a window that was restored has chrome to measure. */
-  fitDueWindows(): void {
-    if (this.fitsDue.size === 0 || this.gesture !== null || this.isOverviewOpenNow) return;
-    if (this.backdrop.height <= 0 || this.isPhoneLayout() || this.viewedDesktop() !== null) return;
-    for (const windowId of [...this.fitsDue]) this.fitDueWindow(windowId);
-  }
-
-  private fitDueWindow(windowId: string): void {
-    const contentHeight = this.contentSizes.get(windowId)?.height;
-    if (contentHeight === undefined || !windowSettingsOf(this.state, windowId).fits_content_height) {
-      this.fitsDue.delete(windowId);
-      return;
-    }
-    if (findWindow(this.state, windowId)?.desktop.id !== this.state.activeDesktopId) return;
-    const placement = placementOf(this.state.layout, windowId);
-    if (placement.state !== "NORMAL" || placement.is_minimized || placement.is_detached) return;
-    const chromeHeight = this.pageDriver?.chromeHeightOf(windowId) ?? null;
-    if (chromeHeight === null) return;
-    const wait = (this.lastFitAt.get(windowId) ?? -Infinity) + FIT_MIN_INTERVAL_MS - Date.now();
-    if (wait > 0) {
-      if (this.fitTimer !== null) return;
-      this.fitTimer = setTimeout(() => {
-        this.fitTimer = null;
-        this.fitDueWindows();
-      }, wait);
-      return;
-    }
-    this.fitsDue.delete(windowId);
-    const rect = this.renderedRect(placement);
-    const height = contentHeight + chromeHeight;
-    const fitted = Math.min(Math.max(height, this.fitMetricsOf(windowId).windowMinHeight), this.backdrop.height);
-    if (Math.abs(fitted - rect.height) < 1) return;
-    const top = Math.max(rect.y + rect.height - fitted, 0);
-    const { x, width } = placement.frame;
-    const frame = clampFrameIntoUnitSquare(x, top / this.backdrop.height, width, fitted / this.backdrop.height);
-    this.lastFitAt.set(windowId, Date.now());
-    this.dispatch({ type: "window_frame_fitted", windowId, frame });
+  /** A person set a window's height, by resizing it or picking a size from the size menu: a window whose app fits it
+   *  to its page is drawn at its frame's height from then on. */
+  private keepHeightSetByHand(windowId: string): void {
+    if (windowSettingsOf(this.state, windowId).fits_content_height) this.heightsSetByHand.add(windowId);
   }
 
   private forgetClosedWindowHeights(): void {
-    for (const windowId of new Set([...this.contentSizes.keys(), ...this.heightsSetByHand])) {
+    const windowIds = new Set([
+      ...this.contentSizeByWindowId.keys(),
+      ...this.chromeHeightByWindowId.keys(),
+      ...this.heightsSetByHand,
+    ]);
+    for (const windowId of windowIds) {
       if (findWindow(this.state, windowId) !== null) continue;
-      this.contentSizes.delete(windowId);
+      this.contentSizeByWindowId.delete(windowId);
+      this.chromeHeightByWindowId.delete(windowId);
       this.heightsSetByHand.delete(windowId);
-      this.fitsDue.delete(windowId);
-      this.lastFitAt.delete(windowId);
     }
   }
 
@@ -3263,10 +3210,8 @@ export class DesktopStore {
    *  window state stands for. Normal, shown and raised, as a drag that ends away from an edge leaves it. The height
    *  it gives a window whose app fits it to its page is the person's own, as a resize's is. */
   setWindowFrame(windowId: string, frame: Frame): void {
-    const startHeight = this.renderedRect(placementOf(this.state.layout, windowId)).height;
     this.dispatch({ type: "window_frame_set", windowId, frame });
-    const height = this.renderedRect(placementOf(this.state.layout, windowId)).height;
-    this.keepHeightSetByHand(windowId, startHeight, height);
+    this.keepHeightSetByHand(windowId);
   }
 
   /** Maximize a window, or bring a maximized one back to its kept frame. A window whose app declares it cannot
@@ -3327,11 +3272,10 @@ export class DesktopStore {
   }
 
   /** Bring a pulled-out window back to the desktop (``minds:reattach-window``, the entry's menu): shown and
-   *  raised, at ``frame`` when a drop back onto the desktop named one, and fitted to its page's height again as
-   *  the end of a move fits it. The window's own desktop is shown first when the client has moved to another
-   *  meanwhile (the chrome names a window, not a desktop). Saved at once, and in a solo shell reported only once
-   *  saved: the chrome closes that shell's desktop window on the report, which would abort a save still on its
-   *  way. */
+   *  raised, at ``frame`` when a drop back onto the desktop named one. The window's own desktop is shown first
+   *  when the client has moved to another meanwhile (the chrome names a window, not a desktop). Saved at once,
+   *  and in a solo shell reported only once saved: the chrome closes that shell's desktop window on the report,
+   *  which would abort a save still on its way. */
   async reattachWindow(windowId: string, frame: Frame | null): Promise<void> {
     if (!this.isPopOutVerbOwn(windowId)) return;
     const found = findWindow(this.state, windowId);
@@ -3339,7 +3283,6 @@ export class DesktopStore {
     if (found.desktop.id !== this.state.activeDesktopId) await this.switchDesktop(found.desktop.id);
     this.isReportHeldForSave = this.soloWindowId !== null;
     this.dispatch({ type: "window_reattached", windowId, frame });
-    this.fitAgain([windowId]);
     await this.flushPendingSave();
     this.isReportHeldForSave = false;
     this.reportDetachedWindows();
@@ -3512,7 +3455,6 @@ export class DesktopStore {
         frame: frameFromPixels(settled.currentRect, this.backdrop),
       });
     }
-    this.fitAgain([settled.windowId]);
     this.notifyListeners();
   }
 
@@ -3549,8 +3491,7 @@ export class DesktopStore {
       windowId: settled.windowId,
       frame: frameFromPixels(settled.currentRect, this.backdrop),
     });
-    this.keepHeightSetByHand(settled.windowId, settled.startRect.height, settled.currentRect.height);
-    this.fitAgain([settled.windowId]);
+    if (settled.currentRect.height !== settled.startRect.height) this.keepHeightSetByHand(settled.windowId);
     this.notifyListeners();
   }
 
@@ -3682,7 +3623,6 @@ export class DesktopStore {
       this.popOut.endWindowDrag(cancelled.windowId, false, true);
       if (cancelled.isTearingOut) this.bringBackDraggedWindow(cancelled.windowId);
     }
-    this.fitDueWindows();
     this.notifyListeners();
   }
 
@@ -3784,12 +3724,7 @@ export class DesktopStore {
       return;
     }
     this.layoutLoadsRevision += 1;
-    const isUnsavedFitDropped = this.lastFitLayoutVersion > this.state.savedLayoutVersion;
     this.dispatch({ type: "layout_loaded", desktopId, layout });
-    // A fit not yet saved went with the edits the shell's layout replaced, and the pages will not say their heights
-    // again for that. Only then: a layout another window of this client saved at another backdrop height would
-    // otherwise be fitted here and saved back, and that window would answer in kind.
-    if (isUnsavedFitDropped) this.fitAgain(this.contentSizes.keys());
     this.healSoloWindowOnFirstLoad();
   }
 
