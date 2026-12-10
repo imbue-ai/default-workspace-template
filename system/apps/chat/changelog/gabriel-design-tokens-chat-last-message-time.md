@@ -1,1 +1,0 @@
-The last-message times in the chat list and under the open chat are styled from the design system's tokens: a caption in the list and a small literal under the chat, both in the subtlest text colour. Their faint colour had been drawing in the default text colour.

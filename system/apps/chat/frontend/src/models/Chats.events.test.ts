@@ -62,7 +62,6 @@ function proto(chatId: string, phase: ProvisionalChat["phase"], error: string | 
     message: "",
     error,
     is_seeded: false,
-    is_first_run: false,
     held_sends: [],
     model_pick: null,
   };
@@ -93,7 +92,6 @@ describe("the provisional chats over the socket", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     FakeSocket.latest = null;
-    document.head.replaceChildren();
   });
 
   it("stores a pushed record and replaces it when the same chat is pushed in a new phase", () => {
@@ -114,31 +112,6 @@ describe("the provisional chats over the socket", () => {
     await expect(registered).resolves.toBeUndefined();
     expect(manager.getProvisionalChat("agent-1")).toBeUndefined();
     expect(manager.getChatById("agent-1")?.chat_id).toBe("agent-1");
-  });
-
-  it("knows the first-run chat while it is provisional and once it is listed, and no other chat as it", () => {
-    push({ type: "provisional_chat_created", ...proto("agent-1", "awaiting_first_send"), is_first_run: true });
-    push({ type: "provisional_chat_created", ...proto("agent-2", "creating") });
-    expect([manager.isFirstRunChat("agent-1"), manager.isFirstRunChat("agent-2")]).toEqual([true, false]);
-
-    push({ type: "chats_updated", chats: [chat("agent-1", { is_first_run: true }), chat("agent-2")] });
-
-    expect(manager.getProvisionalChat("agent-1")).toBeUndefined();
-    expect([manager.isFirstRunChat("agent-1"), manager.isFirstRunChat("agent-2")]).toEqual([true, false]);
-    expect(manager.isFirstRunChat("agent-unknown")).toBe(false);
-  });
-
-  it("goes by what it hears of a chat over what the page's own document said of it", () => {
-    document.head.append(
-      Object.assign(document.createElement("meta"), { name: "system-interface-chat-first-run", content: "true" }),
-    );
-    expect(manager.isFirstRunChat("agent-1")).toBe(true);
-
-    push({ type: "provisional_chat_created", ...proto("agent-1", "creating") });
-    expect(manager.isFirstRunChat("agent-1")).toBe(false);
-
-    push({ type: "chats_updated", chats: [chat("agent-1", { is_first_run: true })] });
-    expect(manager.isFirstRunChat("agent-1")).toBe(true);
   });
 
   it("tells the held-send listeners which message never reached its agent, and why", () => {

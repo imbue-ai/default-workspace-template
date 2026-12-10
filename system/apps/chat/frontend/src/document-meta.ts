@@ -1,7 +1,7 @@
 /**
  * What the chat app injects into its document's head (``documents.py``): the chat's own
  * identity (and, on a subagent page, the agent and session it shows), its kind and whether it is
- * the first-run chat, and the terminal app's origin label, so the page reads them off itself
+ * the welcome chat, and the terminal app's origin label, so the page reads them off itself
  * rather than guessing them from the URL.
  */
 
@@ -22,9 +22,9 @@ export function getChatKind(): "agent" | "room" {
   return metaContentForModels("system-interface-chat-kind") === "room" ? "room" : "agent";
 }
 
-/** Whether the document says its chat is the one a first-run workspace opened on. */
-export function isFirstRunChatDocument(): boolean {
-  return metaContentForModels("system-interface-chat-first-run") === "true";
+/** Whether the chat the document shows is the welcome chat: the one a first-run workspace opened on. */
+export function isWelcomeChat(): boolean {
+  return metaContentForModels("system-interface-chat-welcome") === "true";
 }
 
 /** The agent whose session a subagent page shows; "" for a chat's own page. */

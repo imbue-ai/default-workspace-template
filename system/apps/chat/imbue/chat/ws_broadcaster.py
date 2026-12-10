@@ -27,12 +27,11 @@ _MAX_CONSECUTIVE_QUEUE_FULL = 50
 
 def provisional_chat_created_message(provisional: ProvisionalChatAsShown) -> dict[str, Any]:
     """The ``provisional_chat_created`` message: the provisional chat's fields beside the type, its held sends as
-    the page draws them, and whether it is the first-run chat."""
+    the page draws them."""
     return {
         "type": "provisional_chat_created",
         **provisional.chat.model_dump(mode="json", exclude={"held_sends"}),
         "held_sends": [held.model_dump(mode="json") for held in provisional.held_sends],
-        "is_first_run": provisional.is_first_run,
     }
 
 

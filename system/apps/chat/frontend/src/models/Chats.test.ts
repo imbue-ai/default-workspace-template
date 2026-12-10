@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { buildAgentTerminalUrl, createChat, isFirstRunChat, isLaunchInFlight, launchChat } from "./Chats";
+import { buildAgentTerminalUrl, createChat, isLaunchInFlight, launchChat } from "./Chats";
 
 describe("buildAgentTerminalUrl", () => {
   function stubPage(terminalLabel: string | null): void {
@@ -57,32 +57,6 @@ describe("buildAgentTerminalUrl", () => {
     expect(
       buildAgentTerminalUrl("a", false).startsWith("http://terminal.host-0af1b2c3d4e5f60718293a4b5c6d7e8f."),
     ).toBe(true);
-  });
-});
-
-describe("isFirstRunChat", () => {
-  /** The page's document, saying ``firstRun`` of its chat in the tag the chat app writes; null for no such tag. */
-  function stubDocument(firstRun: string | null): void {
-    vi.stubGlobal("document", {
-      querySelector: (selector: string) =>
-        selector.includes("system-interface-chat-first-run") && firstRun !== null
-          ? { getAttribute: () => firstRun }
-          : null,
-    });
-  }
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it("goes by the page's own document for a chat the page has not heard of, and takes no document or no tag as a no", () => {
-    expect(isFirstRunChat("agent-1")).toBe(false);
-    stubDocument(null);
-    expect(isFirstRunChat("agent-1")).toBe(false);
-    stubDocument("false");
-    expect(isFirstRunChat("agent-1")).toBe(false);
-    stubDocument("true");
-    expect(isFirstRunChat("agent-1")).toBe(true);
   });
 });
 

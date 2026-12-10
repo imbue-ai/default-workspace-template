@@ -92,14 +92,14 @@ describe("the welcome's stage", () => {
     stage = stageAfter(stageAfter(stage, { kind: "show" }), { kind: "show" });
     expect(stage.shownCount).toBe(1);
     expect(stageAfter(stage, { kind: "hand-over" }).isHandedOver).toBe(true);
-    expect(stage.isOpeningReleased).toBe(false);
-    expect(stageAfter(stage, { kind: "release" }).isOpeningReleased).toBe(true);
+    expect(stage.areSuggestionsReleased).toBe(false);
+    expect(stageAfter(stage, { kind: "release" }).areSuggestionsReleased).toBe(true);
     expect(stageAfter(stage, { kind: "end" })).toBe(stage);
   });
 });
 
 describe("playing the welcome", () => {
-  it("keeps the opening waiting from the moment it is held until the character has come to rest", () => {
+  it("keeps the suggestions waiting from the moment it is held until the character has come to rest", () => {
     holdWelcome(CHAT);
     expect(isWelcomeComingIn(CHAT)).toBe(true);
     expect(welcomePhase(CHAT)).toBe("held");
@@ -164,7 +164,7 @@ describe("playing the welcome", () => {
 });
 
 describe("ending the welcome early", () => {
-  it("ends it where it stands: drawn as it ends, the opening free, nothing more to come", () => {
+  it("ends it where it stands: drawn as it ends, the suggestions free, nothing more to come", () => {
     play();
     playTo(cueAt("show"));
 

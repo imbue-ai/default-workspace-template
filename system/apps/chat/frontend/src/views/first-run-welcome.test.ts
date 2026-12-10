@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // vi.mock factories are hoisted above module scope, so what they close over comes from vi.hoisted.
 const mocks = vi.hoisted(() => ({
-  // Null leaves the answer to the page's own model of its chats, which no chat list has reached.
-  isFirstRun: true as boolean | null,
+  // Null leaves the answer to the page's own document.
+  isWelcomeChat: true as boolean | null,
   hasSpoken: false as boolean | null,
   isTranscriptLoaded: true,
   areAccountsLoaded: true,
@@ -20,12 +20,9 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../models/Chats", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../models/Chats")>();
-  return {
-    ...original,
-    isFirstRunChat: (chatId: string) => mocks.isFirstRun ?? original.isFirstRunChat(chatId),
-  };
+vi.mock("../document-meta", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../document-meta")>();
+  return { ...original, isWelcomeChat: () => mocks.isWelcomeChat ?? original.isWelcomeChat() };
 });
 vi.mock("../models/Response", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Response")>()),
@@ -78,7 +75,7 @@ beforeEach(() => {
   resetFirstRunWelcomeForTests();
   localStorage.clear();
   Object.assign(mocks, {
-    isFirstRun: true,
+    isWelcomeChat: true,
     hasSpoken: false,
     isTranscriptLoaded: true,
     areAccountsLoaded: true,
@@ -98,7 +95,7 @@ afterEach(() => {
 });
 
 describe("following the first-run welcome", () => {
-  it("keeps the opening waiting from the first draw that finds the first-run chat unspoken in", () => {
+  it("keeps the suggestions waiting from the first draw that finds the welcome chat unspoken in", () => {
     mocks.isProviderPageUp = true;
     followFirstRunWelcome(CHAT, true);
     expect(isWelcomeComingIn(CHAT)).toBe(true);
@@ -155,12 +152,12 @@ describe("following the first-run welcome", () => {
     expect(welcomeStage(CHAT)?.move?.spot).toEqual({ kind: "middle" });
   });
 
-  it("leaves alone a chat that is not the first-run chat, one not yet loaded, and one spoken in", () => {
-    mocks.isFirstRun = false;
+  it("leaves alone a chat that is not the welcome chat, one not yet loaded, and one spoken in", () => {
+    mocks.isWelcomeChat = false;
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("none");
 
-    mocks.isFirstRun = true;
+    mocks.isWelcomeChat = true;
     mocks.hasSpoken = null;
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("none");
@@ -197,7 +194,7 @@ describe("following the first-run welcome", () => {
     expect(isWelcomeComingIn(CHAT)).toBe(false);
   });
 
-  it("does not play under reduced motion, never keeps the opening waiting, and is not owed later", () => {
+  it("does not play under reduced motion, never keeps the suggestions waiting, and is not owed later", () => {
     mocks.motion.matches = true;
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("over");
@@ -240,7 +237,7 @@ describe("following the first-run welcome", () => {
     expect(m.redraw).toHaveBeenCalledTimes(1);
   });
 
-  it("ends a first-run chat with nothing of the agent's to bring in, and lets the opening rise", () => {
+  it("ends a welcome chat with nothing of the agent's to bring in, and lets the suggestions rise", () => {
     mocks.events = [];
     followFirstRunWelcome(CHAT, true);
     expect(welcomePhase(CHAT)).toBe("over");
@@ -264,9 +261,9 @@ describe("staging the welcome's stretch", () => {
   });
 
   it("draws nothing of the welcome on a page the chat list has not reached, which goes by its own document", () => {
-    mocks.isFirstRun = null;
+    mocks.isWelcomeChat = null;
     document.head.append(
-      Object.assign(document.createElement("meta"), { name: "system-interface-chat-first-run", content: "true" }),
+      Object.assign(document.createElement("meta"), { name: "system-interface-chat-welcome", content: "true" }),
     );
     expect(hasReceivedChatList()).toBe(false);
 

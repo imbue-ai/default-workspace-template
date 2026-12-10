@@ -2,9 +2,9 @@
  * The first-run chat's welcome, played once: the agent's character appears in the middle of the chat, jumps, and is
  * carried into the face beside the welcome's first message; each message fades in as the character lands beside it,
  * and once the last has been read the character goes back to the face beside the first, where the chat's own picture
- * takes over from it. The opening's suggestions wait until the character has come to rest (``isWelcomeComingIn``).
+ * takes over from it. The chat's suggestions wait until the character has come to rest (``isWelcomeComingIn``).
  *
- * It plays in the first-run chat only, before anybody has spoken there, and once: it is marked as played when it
+ * It plays in the welcome chat only, before anybody has spoken there, and once: it is marked as played when it
  * starts, and a page that finds the mark draws the welcome as it ends. Reduced motion, or a message sent while it
  * plays, ends it at once. ``views/first-run-welcome.ts`` decides when it plays, and ``views/WelcomeCharacter.ts``
  * draws the character.
@@ -40,11 +40,11 @@ export interface WelcomeStage {
   readonly isNameShown: boolean;
   /** Whether the chat's own picture has taken over from the character, which fades out as the picture fades in. */
   readonly isHandedOver: boolean;
-  /** Whether the character has come to rest for good, which lets the opening rise. */
-  readonly isOpeningReleased: boolean;
+  /** Whether the character has come to rest for good, which lets the chat's suggestions rise. */
+  readonly areSuggestionsReleased: boolean;
 }
 
-/** One thing that happens in the welcome. `release` lets the opening rise; `end` hands the chat back. */
+/** One thing that happens in the welcome. `release` lets the chat's suggestions rise; `end` hands the chat back. */
 export type WelcomeCue =
   | { readonly kind: "move"; readonly move: WelcomeMove }
   | { readonly kind: "jump" }
@@ -71,7 +71,7 @@ const SETTLE_MS = 160;
 /** How long a message is left to be read before the character moves on, and the pause before it does. */
 const HOLD_MS = 700;
 const GAP_MS = 900;
-/** From the character coming to rest for good to the opening rising: the beat the composer takes the keyboard in. */
+/** From the character coming to rest for good to the suggestions rising. */
 const RELEASE_AFTER_REST_MS = 250;
 /** The picture's fade in, and the character's fade out, as one takes over from the other: the design system's
  *  `--duration-slow`, which both fades run for. */
@@ -124,7 +124,7 @@ export function openingStage(eventIds: readonly string[]): WelcomeStage {
     landingCount: 0,
     isNameShown: false,
     isHandedOver: false,
-    isOpeningReleased: false,
+    areSuggestionsReleased: false,
   };
 }
 
@@ -142,7 +142,7 @@ export function stageAfter(stage: WelcomeStage, cue: WelcomeCue): WelcomeStage {
     case "hand-over":
       return { ...stage, isHandedOver: true };
     case "release":
-      return { ...stage, isOpeningReleased: true };
+      return { ...stage, areSuggestionsReleased: true };
     case "end":
       return stage;
   }
@@ -178,10 +178,10 @@ export function welcomePhase(chatId: string): WelcomePhase | "none" {
 }
 
 /** Whether the chat's welcome is still to come in or on its way: from its being held until the character has come to
- *  rest. The opening waits behind it (``views/opening-placement.ts``). */
+ *  rest. The chat's suggestions wait behind it (``views/ChatSuggestions.ts``). */
 export function isWelcomeComingIn(chatId: string): boolean {
   const run = runs.get(chatId);
-  return run !== undefined && run.phase !== "over" && run.stage?.isOpeningReleased !== true;
+  return run !== undefined && run.phase !== "over" && run.stage?.areSuggestionsReleased !== true;
 }
 
 /** Hold the chat's welcome until it can play; one already held, playing or done is left as it is. */
@@ -208,8 +208,8 @@ export function playWelcome(chatId: string, eventIds: readonly string[]): void {
   );
 }
 
-/** End the chat's welcome where it stands, or before it began: the welcome is drawn as it ends, the opening may
- *  rise, and it never plays again. */
+/** End the chat's welcome where it stands, or before it began: the welcome is drawn as it ends, the chat's
+ *  suggestions may rise, and it never plays again. */
 export function endWelcome(chatId: string): void {
   markWelcomePlayed(chatId);
   const run = runs.get(chatId);

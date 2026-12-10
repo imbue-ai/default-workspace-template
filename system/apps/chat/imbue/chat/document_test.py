@@ -15,9 +15,9 @@ from imbue.chat.client_activity import client_activity_report
 from imbue.chat.client_activity import is_client_activity_reportable
 from imbue.chat.client_activity import record_client_message_activity
 from imbue.chat.documents import CHAT_AGENT_ID_META_NAME
-from imbue.chat.documents import CHAT_FIRST_RUN_META_NAME
 from imbue.chat.documents import CHAT_ID_META_NAME
 from imbue.chat.documents import CHAT_SESSION_ID_META_NAME
+from imbue.chat.documents import CHAT_WELCOME_META_NAME
 from imbue.chat.documents import FRONTEND_BUILT_HEADER
 from imbue.chat.documents import TERMINAL_LABEL_META_NAME
 from imbue.chat.main_chat import MAIN_CHAT_NAME
@@ -83,30 +83,30 @@ def test_a_subagent_page_names_its_chat_agent_and_session(tmp_path: Path) -> Non
     assert f'<meta name="{CHAT_SESSION_ID_META_NAME}" content="{session_id}">' in response.text
 
 
-def test_the_chat_page_says_whether_its_chat_is_the_first_run_chat(tmp_path: Path) -> None:
-    """The first-run chat's page holds the chat's welcome before the chat list reaches it, so its document says which
-    chat it shows. The tag is the chat's, as its kind is: a subagent view of the first-run chat carries it too, and a
-    chat seeded on another conversation, a chat on an agent, and a chat the app has not heard of all say no."""
+def test_the_chat_page_says_whether_its_chat_is_the_welcome_chat(tmp_path: Path) -> None:
+    """The welcome chat's page holds the welcome before the chat list reaches it, so its document says which chat it
+    shows. The tag is the chat's, as its kind is: a subagent view of the welcome chat carries it too, and a chat
+    seeded on another conversation, a chat on an agent, and a chat the app has not heard of all say no."""
     _write_bundle(tmp_path / "static")
     manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
     manager.note_agent_list_known()
     state = build_test_state(agent_manager=manager)
     state.static_directory = tmp_path / "static"
     client = create_application(state).test_client()
-    first_run_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+    welcome_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
     seeded_chat_id = manager.seed_chat(
         "Getting started", (SeedTurn(role=SeedRole.ASSISTANT, text="Software that works for you."),)
     ).chat_id
     listed_chat_id = _agent_id()
     seed_agent_state(manager, listed_chat_id, name="Chat-1", labels={"display_name": "Chat 1"})
 
-    pages_of_the_first_run_chat = (first_run_chat_id, f"{first_run_chat_id}.{first_run_chat_id}.{uuid4().hex}")
+    pages_of_the_welcome_chat = (welcome_chat_id, f"{welcome_chat_id}.{welcome_chat_id}.{uuid4().hex}")
     pages_of_other_chats = (seeded_chat_id, listed_chat_id, _agent_id())
 
-    for key in pages_of_the_first_run_chat:
-        assert f'<meta name="{CHAT_FIRST_RUN_META_NAME}" content="true">' in client.get(f"/{key}").text
+    for key in pages_of_the_welcome_chat:
+        assert f'<meta name="{CHAT_WELCOME_META_NAME}" content="true">' in client.get(f"/{key}").text
     for key in pages_of_other_chats:
-        assert f'<meta name="{CHAT_FIRST_RUN_META_NAME}" content="false">' in client.get(f"/{key}").text
+        assert f'<meta name="{CHAT_WELCOME_META_NAME}" content="false">' in client.get(f"/{key}").text
 
 
 def test_a_two_part_key_is_not_a_page(tmp_path: Path) -> None:

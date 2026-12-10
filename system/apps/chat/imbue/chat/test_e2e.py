@@ -824,6 +824,94 @@ def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_th
         page.screenshot(path=str(tmp_path / "2-pills-hidden-at-the-end.png"))
 
 
+# The pill's design tokens as the chat page resolves them, so the test pins the pill to the tokens rather than to
+# values copied out of tokens.css.
+_SUGGESTION_PILL_TOKENS_JS = """
+() => {
+  const probe = document.createElement("div");
+  probe.style.backgroundColor = "var(--color-surface-raised)";
+  probe.style.borderTopColor = "var(--color-neutral-8)";
+  probe.style.fontSize = "var(--text-caption)";
+  probe.style.lineHeight = "var(--text-caption--line-height)";
+  document.body.appendChild(probe);
+  const resting = getComputedStyle(probe);
+  const tokens = {
+    fill: resting.backgroundColor,
+    edge: resting.borderTopColor,
+    fontSize: resting.fontSize,
+    lineHeight: resting.lineHeight,
+  };
+  probe.style.backgroundColor = "var(--_state-pressed-neutral)";
+  tokens.pressedFill = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  return tokens;
+}
+"""
+
+_SUGGESTION_PILL_LOOKS_JS = """
+(pills) => pills.map((pill) => {
+  const style = getComputedStyle(pill);
+  return {
+    fill: style.backgroundColor,
+    edge: style.borderTopColor,
+    edgeStyle: style.borderTopStyle,
+    fontSize: style.fontSize,
+    lineHeight: style.lineHeight,
+  };
+})
+"""
+
+_PILL_TRANSFORM_IS_JS = "([pill, transform]) => getComputedStyle(pill).transform === transform"
+
+_PILL_FILL_IS_JS = "([pill, fill]) => getComputedStyle(pill).backgroundColor === fill"
+
+_PRESSED_PILL_TRANSFORM = "matrix(0.98, 0, 0, 0.98, 0, 0)"
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_suggestion_pills_are_raised_dashed_caption_pills_that_give_a_little_when_pressed(
+    tmp_path: Path, page: Page
+) -> None:
+    """A suggestion pill is drawn on the raised surface, with a dashed edge in the darker neutral and caption-sized
+    text. Pressed, it takes the neutral pressed fill and shrinks a little; under reduced motion it takes the fill and
+    keeps its size."""
+    with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(12)) as server:
+        _open_long_idle_chat(page, server)
+        pills = _show_start_pills(page, server)
+        frame = _chat_frame(page)
+        tokens = frame.evaluate(_SUGGESTION_PILL_TOKENS_JS)
+        assert tokens["fill"] != tokens["pressedFill"]
+
+        resting = {"fill": tokens["fill"], "edge": tokens["edge"], "edgeStyle": "dashed"}
+        caption = {"fontSize": tokens["fontSize"], "lineHeight": tokens["lineHeight"]}
+        assert pills.evaluate_all(_SUGGESTION_PILL_LOOKS_JS) == [resting | caption] * len(_START_LABELS)
+
+        pill = pills.first.element_handle()
+        pill_box = _box(pills.first)
+        area_box = _box(_chat(page).locator(".chat-transcript-area"))
+
+        def press_the_pill() -> None:
+            page.mouse.move((pill_box["left"] + pill_box["right"]) / 2, (pill_box["top"] + pill_box["bottom"]) / 2)
+            page.mouse.down()
+
+        def let_go_beside_it() -> None:
+            # Off the pill, so letting go clicks nothing and sends nothing.
+            page.mouse.move(area_box["left"] + 20, area_box["top"] + 20)
+            page.mouse.up()
+
+        press_the_pill()
+        frame.wait_for_function(_PILL_TRANSFORM_IS_JS, arg=[pill, _PRESSED_PILL_TRANSFORM], timeout=5000)
+        frame.wait_for_function(_PILL_FILL_IS_JS, arg=[pill, tokens["pressedFill"]], timeout=5000)
+        let_go_beside_it()
+        frame.wait_for_function(_PILL_TRANSFORM_IS_JS, arg=[pill, "none"], timeout=5000)
+
+        page.emulate_media(reduced_motion="reduce")
+        press_the_pill()
+        frame.wait_for_function(_PILL_FILL_IS_JS, arg=[pill, tokens["pressedFill"]], timeout=5000)
+        assert pill.evaluate("(pill) => getComputedStyle(pill).transform") == "none"
+        let_go_beside_it()
+
+
 @pytest.mark.timeout(90, func_only=False)
 def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or_one_off_the_end(
     tmp_path: Path, page: Page
@@ -988,46 +1076,6 @@ def test_suggestion_pills_float_over_the_transcript_in_the_phone_layout_in_line_
         page.screenshot(path=str(tmp_path / "phone-pills-shown.png"))
 
 
-# Where the composer's text starts, and where each docked pill's label starts, in the chat page's coordinates.
-_COMPOSER_AND_PILL_TEXT_LEFTS_JS = """
-() => {
-  const textarea = document.querySelector('.message-input-textbox');
-  const style = getComputedStyle(textarea);
-  const composer = textarea.getBoundingClientRect().left + parseFloat(style.borderLeftWidth)
-    + parseFloat(style.paddingLeft);
-  const pills = [...document.querySelectorAll('.opening-suggestions .suggestion-pill')].map((pill) => {
-    const range = document.createRange();
-    range.selectNodeContents(pill);
-    return range.getBoundingClientRect().left;
-  });
-  return { composer, pills };
-}
-"""
-
-# How each docked pill rises in: its animation's name, delay and duration, in the order the pills are drawn.
-_OPENING_PILL_ANIMATIONS_JS = """
-() => [...document.querySelectorAll('.opening-suggestions .suggestion-pill')].map((pill) => {
-  const style = getComputedStyle(pill);
-  return [style.animationName, style.animationDelay, style.animationDuration];
-})
-"""
-
-_OPENING_PILLS_HAVE_RISEN_JS = (
-    "() => document.querySelector('.opening-suggestions').getAnimations({ subtree: true }).length === 0"
-)
-
-# Plays the docked pills' entrance again and says, before any time passes, whether each pill can be seen and pressed.
-_OPENING_PILL_VISIBILITIES_AS_THE_RISE_STARTS_JS = """
-() => {
-  const group = document.querySelector('.opening-suggestions');
-  group.classList.remove('opening-suggestions--rising');
-  group.getBoundingClientRect();
-  group.classList.add('opening-suggestions--rising');
-  return [...group.querySelectorAll('.suggestion-pill')].map((pill) => getComputedStyle(pill).visibility);
-}
-"""
-
-
 def _open_first_run_chat_past_the_provider_page(page: Page, server: RunningWorkspace) -> str:
     """Open a new workspace's first chat, its provider step already ended, in a window of its own. Returns the
     chat's id."""
@@ -1036,228 +1084,6 @@ def _open_first_run_chat_past_the_provider_page(page: Page, server: RunningWorks
     finish_provider_step(manager.chat_files_root)
     _land(page, server, "?" + urllib.parse.urlencode({"open": f"{CHAT_APP_NAME}:{chat_root_path(main_chat_id)}"}))
     return main_chat_id
-
-
-@pytest.mark.timeout(120, func_only=False)
-def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_and_the_keys_pick_one(
-    tmp_path: Path, page: Page
-) -> None:
-    """A new workspace's first chat opens on its welcome's question with the start suggestions docked above the
-    composer rather than over the transcript: one to a row, all as wide as the widest, each label starting where the
-    composer's text does, which says "Or something else..." and has the keyboard. They rise from the bottom one at a
-    time, each out of reach until it starts to show. ArrowUp reaches the one nearest the composer, which a screen
-    reader hears, and Enter sends it, which takes the docked pills away."""
-    with running_workspace(tmp_path) as server:
-        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
-        chat = _chat(page, main_chat_id)
-        frame = _chat_frame(page, main_chat_id)
-
-        pills = chat.locator(".app-footer .opening-suggestions .suggestion-pill")
-        expect(pills).to_have_text(_START_LABELS, timeout=45000)
-        expect(chat.locator(".message-assistant").last).to_contain_text("How do you want to start?")
-        expect(chat.locator(".message-assistant").last).to_be_in_viewport()
-        expect(chat.locator(".suggestion-layer .suggestion-pill")).to_have_count(0)
-        expect(chat.locator(".chat-suggestions .suggestion-line")).to_have_count(0)
-        textarea = chat.locator(".message-input-textbox")
-        expect(textarea).to_have_attribute("placeholder", "Or something else...")
-        expect(textarea).to_have_accessible_name("Message")
-        expect(textarea).to_be_focused()
-
-        assert frame.evaluate(_OPENING_PILL_ANIMATIONS_JS) == [
-            ["opening-pill-rise", "0.67s", "0.2s"],
-            ["opening-pill-rise", "0.56s", "0.2s"],
-            ["opening-pill-rise", "0.45s", "0.2s"],
-        ]
-        frame.wait_for_function(_OPENING_PILLS_HAVE_RISEN_JS, timeout=5000)
-        assert frame.evaluate(_OPENING_PILL_VISIBILITIES_AS_THE_RISE_STARTS_JS) == ["hidden"] * 3
-        frame.wait_for_function(_OPENING_PILLS_HAVE_RISEN_JS, timeout=5000)
-        for index in range(3):
-            expect(pills.nth(index)).to_be_visible()
-        boxes = [_box(pills.nth(index)) for index in range(pills.count())]
-        for upper, lower in zip(boxes, boxes[1:], strict=False):
-            assert lower["top"] >= upper["bottom"], "each pill has a row of its own"
-        assert max(box["right"] - box["left"] for box in boxes) - min(box["right"] - box["left"] for box in boxes) < 1
-        assert boxes[-1]["bottom"] <= _box(chat.locator(".message-input-box"))["top"]
-        lefts = frame.evaluate(_COMPOSER_AND_PILL_TEXT_LEFTS_JS)
-        for pill_left in lefts["pills"]:
-            assert abs(pill_left - lefts["composer"]) <= 1, "a pill's label starts where the composer's text does"
-        page.screenshot(path=str(tmp_path / "1-opening-docked.png"))
-
-        textarea.press("ArrowUp")
-        expect(pills.nth(2)).to_have_attribute("data-reached", "true")
-        expect(textarea).to_be_focused()
-        assert pills.nth(2).evaluate("e => getComputedStyle(e).borderTopStyle") == "solid"
-        expect(chat.locator(".opening-suggestions [aria-live='polite']")).to_have_text(
-            f"{_START_LABELS[2]}, suggestion 3 of 3, press Enter to send"
-        )
-        page.screenshot(path=str(tmp_path / "2-opening-reached.png"))
-        chat.locator(".app-footer").screenshot(path=str(tmp_path / "2-opening-reached-footer.png"))
-
-        textarea.press("Enter")
-
-        expect(chat.locator(".opening-suggestions")).to_have_count(0, timeout=15000)
-        sent = chat.locator(".held-send, .pending-message, .message-user", has_text=_START_LABELS[2])
-        expect(sent.first).to_be_visible(timeout=15000)
-        expect(textarea).to_have_value("")
-        expect(textarea).not_to_have_attribute("placeholder", "Or something else...")
-        page.screenshot(path=str(tmp_path / "3-opening-picked.png"))
-
-
-@pytest.mark.timeout(120, func_only=False)
-def test_the_first_run_chat_draws_its_docked_suggestions_in_place_under_reduced_motion(
-    tmp_path: Path, page: Page
-) -> None:
-    """A page loaded under reduced motion draws the first-run chat's docked suggestions in place: none rises, none
-    is hidden to wait its turn, and none eases a change."""
-    page.emulate_media(reduced_motion="reduce")
-    with running_workspace(tmp_path) as server:
-        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
-        pills = _chat(page, main_chat_id).locator(".app-footer .opening-suggestions .suggestion-pill")
-        expect(pills).to_have_text(_START_LABELS, timeout=45000)
-        frame = _chat_frame(page, main_chat_id)
-
-        assert [animation[0] for animation in frame.evaluate(_OPENING_PILL_ANIMATIONS_JS)] == ["none"] * 3
-        assert frame.evaluate(_OPENING_PILL_VISIBILITIES_AS_THE_RISE_STARTS_JS) == ["visible"] * 3
-        assert (
-            pills.evaluate_all("pills => pills.map((pill) => getComputedStyle(pill).transitionDuration)") == ["0s"] * 3
-        )
-
-
-# Run in the shell's document while the first run's cover is up: records when the cover leaves it.
-_RECORD_WHEN_THE_COVER_LEAVES_JS = """
-() => {
-  new MutationObserver((_records, observer) => {
-    if (document.getElementById('first-run-cover') !== null) return;
-    window.__coverLeftAt = Date.now();
-    observer.disconnect();
-  }).observe(document, { childList: true, subtree: true });
-}
-"""
-
-# Run in a chat page before it draws its docked pills: records when it first does.
-_RECORD_WHEN_THE_OPENING_PILLS_ARE_DRAWN_JS = """
-() => {
-  new MutationObserver((_records, observer) => {
-    if (document.querySelector('.opening-suggestions .suggestion-pill') === null) return;
-    window.__openingPillsDrawnAt = Date.now();
-    observer.disconnect();
-  }).observe(document, { childList: true, subtree: true });
-}
-"""
-
-# A stand-in for the Imbue Studio chrome: it frames the shell named in its query, answers the shell's readiness by
-# saying it washes the provider page's exit, and records when the shell says the step ended.
-_WASHING_CHROME_PAGE = """<!doctype html>
-<body style="margin: 0">
-<iframe id="workspace" style="border: 0; width: 100vw; height: 100vh"></iframe>
-<script>
-  const frame = document.getElementById("workspace");
-  window.addEventListener("message", (event) => {
-    if (event.source !== frame.contentWindow) return;
-    if (event.data.type === "minds:workspace-ready") {
-      frame.contentWindow.postMessage(
-        { type: "minds:embedder-capabilities", canPopOut: false, washesFirstRunExit: true },
-        "*",
-      );
-    }
-    if (event.data.type === "minds:first-run-provider-step" && event.data.isPending === false) {
-      window.__providerStepEndedAt = Date.now();
-    }
-  });
-  frame.src = new URLSearchParams(window.location.search).get("workspace");
-</script>
-</body>
-"""
-
-# The shell and a chat page each hear of the provider step's end by themselves, a moment apart: far less than the
-# time a washing chrome has the shell keep the provider page up.
-_HEARD_APART_MS = 250
-
-
-def _washing_chrome_app() -> Flask:
-    app = Flask("washing-chrome")
-    app.add_url_rule("/", view_func=lambda: _WASHING_CHROME_PAGE)
-    return app
-
-
-def _leave_the_provider_page_over_the_first_run_chat(
-    page: Page, server: RunningWorkspace, shell: Frame, main_chat_id: str
-) -> float:
-    """With the first-run chat on screen under the provider page, press Next, and see the chat dock its pills,
-    rising, with the keyboard in the composer, no sooner than the page leaves the shell's document. Returns when it
-    left, in epoch milliseconds."""
-    client_id = shell.evaluate("() => localStorage.getItem('si-client-id')")
-    _post_chat_json(server, "/api/focus-chat", {"type": "minds:focus-chat", "client_id": client_id})
-    cover = shell.locator("#first-run-cover")
-    next_button = cover.content_frame.locator("#first-run-next")
-    expect(next_button).to_be_visible(timeout=30000)
-    chat = _chat_frame(page, main_chat_id)
-    expect(chat.locator(".message-assistant").last).to_contain_text("How do you want to start?", timeout=45000)
-    textarea = chat.locator(".message-input-textbox")
-    expect(textarea).not_to_have_attribute("placeholder", "Or something else...")
-    expect(chat.locator(".opening-suggestions")).to_have_count(0)
-    shell.evaluate(_RECORD_WHEN_THE_COVER_LEAVES_JS)
-    chat.evaluate(_RECORD_WHEN_THE_OPENING_PILLS_ARE_DRAWN_JS)
-
-    next_button.click()
-
-    expect(cover).to_have_count(0, timeout=15000)
-    expect(chat.locator(".app-footer .opening-suggestions .suggestion-pill")).to_have_text(
-        _START_LABELS, timeout=15000
-    )
-    expect(chat.locator(".opening-suggestions")).to_have_class(re.compile("opening-suggestions--rising"))
-    expect(textarea).to_have_attribute("placeholder", "Or something else...")
-    expect(textarea).to_be_focused()
-    cover_left_at = shell.evaluate("() => window.__coverLeftAt")
-    pills_drawn_at = chat.evaluate("() => window.__openingPillsDrawnAt")
-    assert pills_drawn_at >= cover_left_at - _HEARD_APART_MS, "the pills were drawn under the provider page"
-    return cover_left_at
-
-
-@pytest.mark.timeout(120, func_only=False)
-def test_the_first_run_chats_suggestions_wait_out_a_chrome_washing_the_provider_pages_exit(
-    tmp_path: Path, page: Page
-) -> None:
-    """Under a chrome that washes the provider page's exit, the shell keeps the page up after the owner leaves it,
-    for the chrome's colour to cover the window, and the first-run chat under it draws its start suggestions only
-    once the page is down."""
-    with running_workspace(tmp_path, is_chat_pinned=True) as server, serve_app(_washing_chrome_app()) as chrome:
-        manager = server.chat_state.agent_manager
-        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
-        page.goto(f"{chrome.http_url}/?" + urllib.parse.urlencode({"workspace": f"{server.shell_url}/"}))
-        shell = page.frame_locator("#workspace")
-        expect(shell.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=15000)
-        shell_frame = next(frame for frame in page.frames if frame.url.startswith(f"{server.shell_url}/"))
-
-        cover_left_at = _leave_the_provider_page_over_the_first_run_chat(page, server, shell_frame, main_chat_id)
-
-        step_ended_at = page.evaluate("() => window.__providerStepEndedAt")
-        assert cover_left_at - step_ended_at > _HEARD_APART_MS, "the wash kept the page up"
-
-
-@pytest.mark.timeout(120, func_only=False)
-def test_the_first_run_chat_docks_its_suggestions_as_the_provider_page_is_left_and_keeps_them_past_its_agents_create(
-    tmp_path: Path, page: Page
-) -> None:
-    """The first-run chat is on screen under the first run's provider page: it draws no start suggestions while the
-    page is up, and docks them as the owner leaves the page and the shell takes it down. Leaving the page also
-    creates the chat's agent; once the create is done and the chat lists the agent, idle with no turn taken, the
-    suggestions are still docked and the composer still offers something else."""
-    with running_workspace(tmp_path, is_chat_pinned=True) as server:
-        manager = server.chat_state.agent_manager
-        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
-        _land(page, server)
-        _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
-        chat = _chat_frame(page, main_chat_id)
-
-        # The composer offers the source view once the chat lists its agent, in the same update that would take the
-        # pills away.
-        expect(chat.get_by_role("switch", name="Source view")).to_be_visible(timeout=15000)
-
-        expect(chat.locator(".app-footer .opening-suggestions .suggestion-pill")).to_have_text(_START_LABELS)
-        textarea = chat.locator(".message-input-textbox")
-        expect(textarea).to_have_attribute("placeholder", "Or something else...")
-        expect(textarea).to_be_focused()
 
 
 # Run in a chat page that holds its welcome's messages: records whether the welcome is staged, now or at any later
@@ -1287,10 +1113,10 @@ def _record_whether_the_welcome_is_staged(page: Page, chat_id: str) -> Frame:
     return frame
 
 
-def _assert_the_welcome_is_drawn_whole(chat: FrameLocator) -> None:
-    """The welcome as it ends: the start suggestions docked, every message, the agent's name and its face beside the
-    first message shown, and no character."""
-    pills = chat.locator(".app-footer .opening-suggestions .suggestion-pill")
+def _assert_the_welcome_is_drawn_whole(chat: Frame | FrameLocator) -> None:
+    """The welcome as it ends: the start suggestions open over the transcript, every message, the agent's name and
+    its face beside the first message shown, and no character."""
+    pills = chat.locator(".suggestion-layer .suggestion-pill")
     expect(pills).to_have_text(_START_LABELS, timeout=20000)
     messages = chat.locator(".message-assistant")
     expect(messages).to_have_count(len(_WELCOME_MESSAGE_STARTS))
@@ -1311,8 +1137,9 @@ def test_the_first_run_welcome_is_carried_in_by_the_character_ahead_of_the_sugge
     tmp_path: Path, page: Page
 ) -> None:
     """With motion allowed the first-run chat's welcome is carried in. While it plays the character stands over the
-    transcript, a message it has not reached keeps its place unseen, and the start suggestions wait. Once it is done
-    the welcome is drawn whole, the character is gone, the suggestions dock, and the welcome is marked played."""
+    transcript, a message it has not reached keeps its place unseen, and the start suggestions wait, neither open
+    over the transcript nor on the line above the composer. Once it is done the welcome is drawn whole, the
+    character is gone, the suggestions rise, and the welcome is marked played."""
     with running_workspace(tmp_path) as server:
         main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
         chat = _chat(page, main_chat_id)
@@ -1320,7 +1147,8 @@ def test_the_first_run_welcome_is_carried_in_by_the_character_ahead_of_the_sugge
 
         expect(chat.locator("[data-welcome-character]")).to_have_count(1, timeout=15000)
         expect(chat.locator(".message-assistant").nth(2)).to_have_css("visibility", "hidden")
-        expect(chat.locator(".opening-suggestions .suggestion-pill")).to_have_count(0)
+        expect(chat.locator(".suggestion-pill")).to_have_count(0)
+        expect(chat.locator(".chat-suggestions .suggestion-line-toggle")).to_have_count(0)
         page.screenshot(path=str(tmp_path / "1-welcome-playing.png"))
 
         _assert_the_welcome_is_drawn_whole(chat)
@@ -1382,7 +1210,7 @@ def test_the_first_run_welcome_is_never_staged_under_reduced_motion_or_on_a_page
     tmp_path: Path, page: Page
 ) -> None:
     """Under reduced motion the first-run chat's welcome does not play: the page never stages it, drawing its three
-    messages, the agent's name and its face whole, with the start suggestions docked. The welcome is then over for
+    messages, the agent's name and its face whole, with the start suggestions open. The welcome is then over for
     good, so a page opened again with motion allowed never stages it either."""
     page.emulate_media(reduced_motion="reduce")
     with running_workspace(tmp_path) as server:
@@ -1401,6 +1229,138 @@ def test_the_first_run_welcome_is_never_staged_under_reduced_motion_or_on_a_page
         _assert_the_welcome_is_drawn_whole(chat)
         assert frame.evaluate("() => window.__welcomeStaged") is False, "the welcome played again after a reload"
         page.screenshot(path=str(tmp_path / "2-welcome-revisited.png"))
+
+
+# Run in the shell's document while the first run's cover is up: records when the cover leaves it.
+_RECORD_WHEN_THE_COVER_LEAVES_JS = """
+() => {
+  new MutationObserver((_records, observer) => {
+    if (document.getElementById('first-run-cover') !== null) return;
+    window.__coverLeftAt = Date.now();
+    observer.disconnect();
+  }).observe(document, { childList: true, subtree: true });
+}
+"""
+
+# Run in a chat page before its welcome plays: records when the welcome's character is first drawn, and when a
+# suggestion pill first is.
+_RECORD_WHEN_THE_WELCOME_AND_A_PILL_ARE_DRAWN_JS = """
+() => {
+  new MutationObserver((_records, observer) => {
+    if (window.__welcomeDrawnAt === undefined && document.querySelector('[data-welcome-character]') !== null) {
+      window.__welcomeDrawnAt = Date.now();
+    }
+    if (document.querySelector('.suggestion-pill') === null) return;
+    window.__pillDrawnAt = Date.now();
+    observer.disconnect();
+  }).observe(document, { childList: true, subtree: true });
+}
+"""
+
+# A stand-in for the Imbue Studio chrome: it frames the shell named in its query, answers the shell's readiness by
+# saying it washes the provider page's exit, and records when the shell says the step ended.
+_WASHING_CHROME_PAGE = """<!doctype html>
+<body style="margin: 0">
+<iframe id="workspace" style="border: 0; width: 100vw; height: 100vh"></iframe>
+<script>
+  const frame = document.getElementById("workspace");
+  window.addEventListener("message", (event) => {
+    if (event.source !== frame.contentWindow) return;
+    if (event.data.type === "minds:workspace-ready") {
+      frame.contentWindow.postMessage(
+        { type: "minds:embedder-capabilities", canPopOut: false, washesFirstRunExit: true },
+        "*",
+      );
+    }
+    if (event.data.type === "minds:first-run-provider-step" && event.data.isPending === false) {
+      window.__providerStepEndedAt = Date.now();
+    }
+  });
+  frame.src = new URLSearchParams(window.location.search).get("workspace");
+</script>
+</body>
+"""
+
+# The shell and a chat page each hear of the provider step's end by themselves, a moment apart: far less than the
+# time a washing chrome has the shell keep the provider page up.
+_HEARD_APART_MS = 250
+
+
+def _washing_chrome_app() -> Flask:
+    app = Flask("washing-chrome")
+    app.add_url_rule("/", view_func=lambda: _WASHING_CHROME_PAGE)
+    return app
+
+
+def _leave_the_provider_page_over_the_first_run_chat(
+    page: Page, server: RunningWorkspace, shell: Frame, main_chat_id: str
+) -> float:
+    """With the first-run chat on screen under the provider page, which holds its welcome and with it the start
+    suggestions, press Next, and see the welcome play no sooner than the page leaves the shell's document and the
+    suggestions rise after it. Returns when the page left, in epoch milliseconds."""
+    client_id = shell.evaluate("() => localStorage.getItem('si-client-id')")
+    _post_chat_json(server, "/api/focus-chat", {"type": "minds:focus-chat", "client_id": client_id})
+    cover = shell.locator("#first-run-cover")
+    next_button = cover.content_frame.locator("#first-run-next")
+    expect(next_button).to_be_visible(timeout=30000)
+    chat = _chat_frame(page, main_chat_id)
+    expect(chat.locator(".message-assistant").last).to_contain_text("How do you want to start?", timeout=45000)
+    expect(chat.locator("[data-welcome-character]")).to_have_count(0)
+    expect(chat.locator(".suggestion-pill")).to_have_count(0)
+    shell.evaluate(_RECORD_WHEN_THE_COVER_LEAVES_JS)
+    chat.evaluate(_RECORD_WHEN_THE_WELCOME_AND_A_PILL_ARE_DRAWN_JS)
+
+    next_button.click()
+
+    expect(cover).to_have_count(0, timeout=15000)
+    _assert_the_welcome_is_drawn_whole(chat)
+    cover_left_at = shell.evaluate("() => window.__coverLeftAt")
+    welcome_drawn_at = chat.evaluate("() => window.__welcomeDrawnAt")
+    pill_drawn_at = chat.evaluate("() => window.__pillDrawnAt")
+    assert welcome_drawn_at is not None, "the welcome never played"
+    assert welcome_drawn_at >= cover_left_at - _HEARD_APART_MS, "the welcome played under the provider page"
+    assert pill_drawn_at > welcome_drawn_at, "a suggestion was drawn ahead of the welcome"
+    return cover_left_at
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_waits_out_a_chrome_washing_the_provider_pages_exit(tmp_path: Path, page: Page) -> None:
+    """Under a chrome that washes the provider page's exit, the shell keeps the page up after the owner leaves it,
+    for the chrome's colour to cover the window, and the first-run chat under it plays its welcome only once the
+    page is down."""
+    with running_workspace(tmp_path, is_chat_pinned=True) as server, serve_app(_washing_chrome_app()) as chrome:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        page.goto(f"{chrome.http_url}/?" + urllib.parse.urlencode({"workspace": f"{server.shell_url}/"}))
+        shell = page.frame_locator("#workspace")
+        expect(shell.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=15000)
+        shell_frame = next(frame for frame in page.frames if frame.url.startswith(f"{server.shell_url}/"))
+
+        cover_left_at = _leave_the_provider_page_over_the_first_run_chat(page, server, shell_frame, main_chat_id)
+
+        step_ended_at = page.evaluate("() => window.__providerStepEndedAt")
+        assert cover_left_at - step_ended_at > _HEARD_APART_MS, "the wash kept the page up"
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_plays_as_the_provider_page_is_left_and_its_suggestions_stay_past_the_agents_create(
+    tmp_path: Path, page: Page
+) -> None:
+    """The first-run chat is on screen under the first run's provider page: it plays no welcome and shows no start
+    suggestions while the page is up, and plays the welcome as the owner leaves the page and the shell takes it
+    down, the suggestions rising once it is done. Leaving the page also creates the chat's agent; once the create is
+    done and the chat lists the agent, idle with no turn taken, the suggestions are still open."""
+    with running_workspace(tmp_path, is_chat_pinned=True) as server:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        _land(page, server)
+        _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
+        chat = _chat_frame(page, main_chat_id)
+
+        # The composer offers the source view once the chat lists its agent.
+        expect(chat.get_by_role("switch", name="Source view")).to_be_visible(timeout=15000)
+
+        expect(chat.locator(".suggestion-layer .suggestion-pill")).to_have_text(_START_LABELS)
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -1512,6 +1472,69 @@ def _box(locator: Locator) -> dict[str, float]:
     box = locator.bounding_box()
     assert box is not None, f"{locator} is not laid out"
     return {"left": box["x"], "top": box["y"], "right": box["x"] + box["width"], "bottom": box["y"] + box["height"]}
+
+
+# A room titled Lounge, as the chat app makes once someone besides the owner is in the workspace.
+_LOUNGE_ID = "agent-10e510e510e510e510e510e510e510e5"
+_LOUNGE_ROW_HINT_TEXT = (
+    "The Lounge is a room for chatting with the other people in this workspace. "
+    "Messages here don't go to an agent unless you @mention one."
+)
+_LOUNGE_COMPOSER_HINT_TEXT = "Type @ to mention a person or an agent. An agent only replies when mentioned."
+# What this browser records of the Lounge's hints, the row's then the composer's (``models/loungeHints.ts``).
+_LOUNGE_HINT_KEYS = ["chat-lounge-row-hint-seen", "chat-lounge-composer-hint-seen"]
+_LOUNGE_HINTS_SEEN_JS = "(keys) => keys.map((key) => localStorage.getItem(key) !== null)"
+_FORGET_LOUNGE_HINTS_JS = "(keys) => keys.forEach((key) => localStorage.removeItem(key))"
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_the_lounge_is_explained_once_at_its_row_and_once_at_its_composer(tmp_path: Path, page: Page) -> None:
+    """The first sight of the chat list with the Lounge in it points a coach mark at the Lounge's row, and opening
+    the Lounge points one at its composer, which goes when something is typed. A browser that opens the Lounge before
+    it has seen the list is shown the composer's alone, and is not owed the row's afterwards."""
+    with _running_e2e_server(tmp_path, additional_agents=[(_LOUNGE_ID, "Lounge")]) as server:
+        seed_agent_state(server.chat_state.agent_manager, _LOUNGE_ID, name="Lounge", harness=HarnessType.ROOM)
+        _open_fixture_chat(page, server)
+        chat_root = _chat_root(page)
+        lounge_row = chat_root.locator(f'.chat-rail-row[data-chat-id="{_LOUNGE_ID}"]')
+        row_hint = chat_root.locator(".coach-mark")
+
+        expect(row_hint.locator(".coach-mark-text")).to_have_text(_LOUNGE_ROW_HINT_TEXT, timeout=15000)
+        hint_box, row_box = _box(row_hint), _box(lounge_row)
+        assert hint_box["top"] >= row_box["bottom"] or hint_box["bottom"] <= row_box["top"], (hint_box, row_box)
+        assert _chat_frame(page).evaluate(_LOUNGE_HINTS_SEEN_JS, _LOUNGE_HINT_KEYS) == [True, False]
+        page.screenshot(path=str(tmp_path / "lounge-row-hint.png"))
+
+        lounge_row.click()
+
+        lounge = _chat(page, _LOUNGE_ID)
+        composer_hint = lounge.locator(".coach-mark")
+        textbox = lounge.locator(".message-input-textbox")
+        expect(composer_hint.locator(".coach-mark-text")).to_have_text(_LOUNGE_COMPOSER_HINT_TEXT, timeout=15000)
+        expect(row_hint).to_have_count(0)
+        assert _box(composer_hint)["bottom"] <= _box(textbox)["top"]
+        assert _chat_frame(page).evaluate(_LOUNGE_HINTS_SEEN_JS, _LOUNGE_HINT_KEYS) == [True, True]
+        page.screenshot(path=str(tmp_path / "lounge-composer-hint.png"))
+
+        textbox.press_sequentially("@")
+
+        expect(lounge.locator("[data-mention-popover]")).to_be_visible()
+        expect(composer_hint).to_have_count(0)
+
+        # Another browser, which opens the Lounge first: the root at the chat app's own URL, with nothing recorded.
+        _chat_frame(page).evaluate(_FORGET_LOUNGE_HINTS_JS, _LOUNGE_HINT_KEYS)
+        page.goto(f"{server.chat_url}{chat_root_path(ChatId(_LOUNGE_ID))}")
+        lounge = _shown_chat_of_root(page)
+
+        expect(lounge.locator(".coach-mark .coach-mark-text")).to_have_text(_LOUNGE_COMPOSER_HINT_TEXT, timeout=15000)
+        assert page.evaluate(_LOUNGE_HINTS_SEEN_JS, _LOUNGE_HINT_KEYS) == [True, True]
+        expect(page.locator(".coach-mark")).to_have_count(0)
+
+        lounge.locator(".coach-mark").get_by_role("button", name="Got it").click()
+        page.locator(f'.chat-rail-row[data-chat-id="{FIXTURE_AGENT_ID}"]').click()
+
+        expect(_shown_chat_of_root(page).locator(".message-list").first).to_be_visible(timeout=15000)
+        expect(page.locator(".coach-mark")).to_have_count(0)
 
 
 @pytest.mark.timeout(60, func_only=False)
@@ -2123,6 +2146,51 @@ def _visible_user_messages(page: Page) -> list[str]:
 def _min_message_index(messages: list[str]) -> int:
     indices = [int(m[len("msg-") :]) for m in messages if m.startswith("msg-") and m[len("msg-") :].isdigit()]
     return min(indices) if indices else -1
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_chat_window_brought_back_puts_the_keyboard_in_the_composer(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """Restoring the chat window from the taskbar, or raising it with the chat's desktop icon, leaves the keyboard
+    in the shown chat's composer, so typing goes straight into it."""
+    _open_fixture_chat(page, e2e_server)
+    chat_frame = _chat_frame(page)
+
+    def _is_typing_into_composer() -> bool:
+        # ``hasFocus``: the page holds the keyboard, which its own active element alone does not say.
+        return bool(
+            chat_frame.evaluate(
+                "() => document.hasFocus() && document.activeElement?.classList.contains('message-input-textbox')"
+            )
+        )
+
+    wait_for(
+        _is_typing_into_composer,
+        timeout=15.0,
+        poll_interval=0.1,
+        error_message="the opened chat never took the keyboard",
+    )
+    entry = _taskbar_entry(page, _the_chat_window(e2e_server)["id"])
+
+    for bring_back in (entry.click, page.locator(f'[data-shortcut="{CHAT_APP_NAME}:root"]').dblclick):
+        # A click on the focused window's taskbar entry minimizes it, which takes the keyboard out of the page.
+        entry.click()
+        expect(entry).to_have_attribute("data-minimized", "true")
+        assert not _is_typing_into_composer()
+
+        bring_back()
+        expect(entry).to_have_attribute("data-minimized", "false")
+        wait_for(
+            _is_typing_into_composer,
+            timeout=5.0,
+            poll_interval=0.1,
+            error_message="the chat window came back without the keyboard in its composer",
+        )
+        page.keyboard.type("x")
+        textbox = _chat(page).locator(".message-input-textbox")
+        expect(textbox).to_have_value("x")
+        textbox.fill("")
 
 
 @pytest.mark.timeout(120, func_only=False)
@@ -5078,6 +5146,9 @@ def _gap_between(first: Locator, second: Locator) -> float:
     return max(across, down)
 
 
+# Flaky: in CI the pinned chat window once had not reached its snapped frame 15 s after the chat card's Next, with
+# the cause not yet found (MIND-948); the same code passed the run before.
+@pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
 def test_the_tours_last_card_opens_the_onboarding_checklist_down_the_left_in_front_of_the_other_windows(
@@ -5168,6 +5239,9 @@ def test_the_onboarding_checklist_lists_the_four_items_and_checks_one_once_it_is
         page.locator(f'[data-window-id="{checklist_id}"]').screenshot(path=str(tmp_path / "checklist-one-done.png"))
 
 
+# Flaky: in CI the chat window is sometimes not back in front 15 s after a checklist entry's click, with the cause
+# not yet found (MIND-950).
+@pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_build_an_app_and_new_chat_entries_point_from_the_tours_last_card(

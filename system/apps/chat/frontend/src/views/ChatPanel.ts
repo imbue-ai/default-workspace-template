@@ -88,6 +88,7 @@ import { TurnDoneMark } from "./TurnDoneMark";
 import { LastMessageMark } from "./LastMessageMark";
 import type { AssistantMessageEvent, TranscriptEvent } from "../models/Response";
 import { getResentSendsKey, resentTurnsIn } from "../models/ResentSends";
+import { isWelcomeComingIn } from "../models/FirstRunWelcome";
 import { requestFrameFocus } from "@imbue/workspace-ui/src/terminalFocus";
 import { renderQueuedMessages } from "./QueuedMessageView";
 import { closedPendingRun, renderOutgoingMessages, type PendingBubbleRun } from "./OutgoingMessageView";
@@ -97,7 +98,6 @@ import { AgentWorkingReport } from "./AgentWorkingReport";
 import { answeredReplySuggestions } from "./AnsweredReplySuggestions";
 import { ChatSuggestions } from "./ChatSuggestions";
 import { followFirstRunWelcome, welcomeStaging } from "./first-run-welcome";
-import { isOpeningDocked } from "./opening-placement";
 import { SuggestionLayer } from "./SuggestionLayer";
 import { InterruptedNotice } from "./InterruptedNotice";
 import { renderHandoffTailNode } from "./handoff-node";
@@ -900,9 +900,9 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 ...renderAgentLiveTail(chatId, false, isReplyDraftInStep),
                 ...stretchStatusNodes(chatId, getEventsForChat(chatId), isRunningCallInline(chatId, cachedRows)),
               ],
-        // While the opening is docked nobody has answered a reply, which a page the chat list has not reached
-        // cannot tell from the chat's turn.
-        (eventIds) => (isOpeningDocked(chatId) ? null : answeredReplySuggestions(chatId, eventIds)),
+        // Nobody has answered a reply while the welcome comes in, which a page the chat list has not reached cannot
+        // tell from the chat's turn.
+        (eventIds) => (isWelcomeComingIn(chatId) ? null : answeredReplySuggestions(chatId, eventIds)),
         (anchorEventId) => welcomeStaging(chatId, anchorEventId, isChatOnScreen()),
       );
       cachedRows = view.rows;

@@ -8,7 +8,7 @@ import m from "mithril";
 import { getClientId } from "@imbue/workspace-ui/src/models/ClientIdentity";
 import { postJson } from "@imbue/workspace-ui/src/models/http";
 import { apiUrl, wsUrl } from "@imbue/workspace-ui/src/base-path";
-import { getChatKind, getTerminalOriginLabel, isFirstRunChatDocument } from "../document-meta";
+import { getChatKind, getTerminalOriginLabel } from "../document-meta";
 import { deriveAppOrigin } from "@imbue/workspace-ui/src/origin";
 import { ReconnectBackoff } from "@imbue/workspace-ui/src/models/backoff";
 import type { ModelChoice, ModelIdentity } from "./ModelSettings";
@@ -207,8 +207,6 @@ export interface ChatSnapshot {
    *  first message: the row shows their pictures when there are two or more (section 5.4). Absent from an older
    *  backend's snapshot. */
   participants?: string[];
-  /** Whether this is the chat a first-run workspace opened on. */
-  is_first_run: boolean;
 }
 
 /** One message currently parked in an agent's harness queue (the wire shape of the backend
@@ -246,8 +244,6 @@ export interface ProvisionalChat {
   // joined it (the Imbue Studio app's onboarding, or the main chat the app opens on an update). Its page
   // keeps the transcript and the composer up through the create rather than the provisional screens.
   is_seeded: boolean;
-  // Whether it is the chat a first-run workspace opened on (``ChatSnapshot.is_first_run``).
-  is_first_run: boolean;
   // The messages sent while it is created, in order, which the chat app delivers once the agent lands
   // (and a failed create's retry delivers then).
   held_sends: HeldSend[];
@@ -581,14 +577,6 @@ export function isFirstConversationPending(): boolean {
 
 export function getChatById(chatId: string): ChatSnapshot | undefined {
   return chats.find((c) => c.chat_id === chatId);
-}
-
-/** Whether ``chatId`` is the chat a first-run workspace opened on: the list or its provisional record says so, or,
- *  for a chat the page has not heard of, the page's own document does. */
-export function isFirstRunChat(chatId: string): boolean {
-  const known = getChatById(chatId) ?? getProvisionalChat(chatId);
-  if (known !== undefined) return known.is_first_run;
-  return isFirstRunChatDocument();
 }
 
 /** The full snapshot of the messages queued on the chat's active agent, in enqueue order. */

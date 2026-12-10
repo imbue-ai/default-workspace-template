@@ -2190,7 +2190,6 @@ class AgentManager:
     def _provisional_as_shown(self, provisional: ProvisionalChat) -> ProvisionalChatAsShown:
         with self._lock:
             title = self._title_override_by_chat.get(provisional.chat_id)
-            is_first_run = self._is_first_run_chat_locked(provisional.chat_id)
         held_sends = tuple(
             _held_send_snapshot(held.message_id, held.text, is_delivered=False) for held in provisional.held_sends
         )
@@ -2199,7 +2198,6 @@ class AgentManager:
             if title is None
             else provisional.model_copy_update(to_update(provisional.field_ref().name, title)),
             held_sends=_authored_held_sends(held_sends, self._author_annotations_of(provisional.chat_id)),
-            is_first_run=is_first_run,
         )
 
     def _author_annotations_of(self, chat_id: ChatId) -> tuple[AuthorAnnotation, ...]:
@@ -2278,7 +2276,6 @@ class AgentManager:
             title = self._title_override_by_chat.get(snapshot.chat_id)
             awaiting = self._awaiting_chat_ids_locked(snapshot.chat_id, time.monotonic())
             resent_sends = self._resent_sends_by_chat.get(snapshot.chat_id, ())
-            is_first_run = self._is_first_run_chat_locked(snapshot.chat_id)
         annotations = self._author_annotations_of(snapshot.chat_id)
         active_agent = snapshot.active_agent
         handoff = snapshot.handoff
@@ -2287,7 +2284,6 @@ class AgentManager:
             to_update(snapshot.field_ref().awaiting_chat_ids, awaiting),
             to_update(snapshot.field_ref().participants, participant_keys_of(annotations)),
             to_update(snapshot.field_ref().resent_sends, resent_sends),
-            to_update(snapshot.field_ref().is_first_run, is_first_run),
             to_update(
                 snapshot.field_ref().active_agent,
                 active_agent.model_copy_update(
@@ -4821,8 +4817,10 @@ class AgentManager:
         file watcher only fires when the harness rewrites its state file, so options arriving
         afterwards would otherwise sit unused until something unrelated moved.
 
-        Both calls are idempotent -- `ensure_live` is a no-op for the file harnesses, and the
-        recompute suppresses an unchanged broadcast -- so a settled agent costs nothing.
+        Both calls are idempotent -- `ensure_live` is a no-op for most file harnesses (antigravity's
+        only starts a background model-list fetch when its account's list is missing or lacks the
+        live model), and the recompute suppresses an unchanged broadcast -- so a settled agent costs
+        nothing.
         """
         with self._lock:
             tracked = list(self._activity_tracked_agents)
@@ -5272,16 +5270,12 @@ class AgentManager:
             listed_ids.update(chat.chat_id for _agent, chat in self._listed_chats_locked())
             return any(chat_id in listed_ids for chat_id in in_progress_ids)
 
-    def is_first_run_chat(self, chat_id: ChatId) -> bool:
-        """Whether the chat is the one a first-run workspace opened on, as its snapshot and its provisional record
-        say it."""
+    def is_welcome_chat(self, chat_id: ChatId) -> bool:
+        """Whether the chat is the welcome chat: the seeded chat a first-run workspace opened on
+        (``first_boot_welcome.py``)."""
         with self._lock:
-            return self._is_first_run_chat_locked(chat_id)
-
-    def _is_first_run_chat_locked(self, chat_id: ChatId) -> bool:
-        """Whether the chat is the one a first-run workspace opened on, which only a seeded chat can be. Lock held."""
-        record = self._chat_record_by_id.get(chat_id)
-        return record is not None and record.is_seeded and is_first_run_seed(self._chat_files_root / chat_id)
+            record = self._chat_record_by_id.get(chat_id)
+            return record is not None and record.is_seeded and is_first_run_seed(self._chat_files_root / chat_id)
 
     def _first_run_tree_step_locked(self, chat_id: ChatId) -> FirstRunTreeStep | None:
         chat_dir = self._chat_files_root / chat_id
@@ -6655,8 +6649,9 @@ class AgentManager:
                 self._activity_tracker_by_agent[agent_id] = build_tracker(harness)
         session = self._get_or_heal_session(agent_id, harness)
         # Bring up whatever live backend the harness needs (codex's app-server connection;
-        # a no-op for file harnesses). Blocking I/O, so outside the lock; idempotent, so the
-        # observe tick re-invoking it is the self-healing retry path.
+        # antigravity's background model-list fetch; a no-op for the other file harnesses).
+        # Blocking I/O, so outside the lock; idempotent, so the observe tick re-invoking it is
+        # the self-healing retry path.
         session.ensure_live()
         self._recompute_activity_state(agent_id, broadcast_on_change=False)
 
@@ -6840,12 +6835,13 @@ class AgentManager:
     def _model_options_for(self, agent_state: AgentStateItem) -> tuple[ModelOption, ...]:
         """The option set an agent's live identity matches against (chip-match + switch-validation).
 
-        The session answers: the static harness catalog for file harnesses, the ONE reconciled
-        per-agent set for codex (seeded on connect, refreshed by each picker-open, falling back
-        to the persisted sidecar -- see ``CodexHarnessSession.switch_options``), and for grok the
-        model list its agent's grok caches. Never holds ``_lock`` while asking (a codex fallback
-        reads the sidecar off disk, and grok reads its model list), so callers must not invoke it
-        while holding the lock. No session yet falls back to the static catalog.
+        The session answers: the static harness catalog for file harnesses, the models the agent's
+        account last listed for antigravity (see ``AntigravityHarnessSession.switch_options``), the
+        ONE reconciled per-agent set for codex (seeded on connect, refreshed by each picker-open,
+        falling back to the persisted sidecar -- see ``CodexHarnessSession.switch_options``), and for
+        grok the model list its agent's grok caches. Never holds ``_lock`` while asking (a codex
+        fallback reads the sidecar off disk, and grok reads its model list), so callers must not
+        invoke it while holding the lock. No session yet falls back to the static catalog.
         """
         with self._lock:
             session = self._session_by_agent.get(agent_state.id)
@@ -6876,11 +6872,12 @@ class AgentManager:
         with self._lock:
             self._main_session_filter_by_agent[agent_id] = is_main_session_event
 
-    def unregister_main_session_filter(self, agent_id: str) -> None:
-        """Drop the agent's registered main-session test when its watcher is evicted, so the manager does not keep the
-        evicted watcher, and the transcript it holds, alive."""
+    def unregister_watcher_callbacks(self, agent_id: str) -> None:
+        """Release the bound methods that keep a removed watcher and its transcript alive."""
         with self._lock:
             self._main_session_filter_by_agent.pop(agent_id, None)
+            self._queue_idle_handler_by_agent.pop(agent_id, None)
+            self._queue_busy_handler_by_agent.pop(agent_id, None)
 
     def register_queue_busy_handler(self, agent_id: str, handler: Callable[[], list[dict[str, Any]] | None]) -> None:
         """Register the agent watcher's IDLE->working counterpart of the queue backstop.

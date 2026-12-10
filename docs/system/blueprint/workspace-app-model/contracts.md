@@ -300,7 +300,7 @@ Outbound (shell to browser):
 A single-instance app carries one synthesized record: key `""`, url `/`, title `display_name`, status `idle` while running and `stopped` otherwise, lifetime `explicit`, renameable `false`, stoppable `false` (the app-level Stop and Start are its verbs).
 
 The shell's socket carries nothing about chats.
-The chat pages read `/api/ws` on the chat's origin, which sends `chats_updated` (one `ChatSnapshot` per chat, its agent-level facts under `active_agent`, with the main chat's id and whether a first-run chat is still following its tree as `is_first_conversation_pending`), `provisional_chat_created` (a provisional chat's record, its held sends as the page draws them -- the words without the author prefix, and who sent them -- and whether it is the first-run chat as `is_first_run`, sent again when its phase changes) and `provisional_chat_completed` (`{"chat_id", "success", "error"}`; `success` false with a reason is a failed create, false with `null` a chat discarded before it launched).
+The chat pages read `/api/ws` on the chat's origin, which sends `chats_updated` (one `ChatSnapshot` per chat, its agent-level facts under `active_agent`, with the main chat's id and whether a first-run chat is still following its tree as `is_first_conversation_pending`), `provisional_chat_created` (a provisional chat's record, its held sends as the page draws them -- the words without the author prefix, and who sent them -- sent again when its phase changes) and `provisional_chat_completed` (`{"chat_id", "success", "error"}`; `success` false with a reason is a failed create, false with `null` a chat discarded before it launched).
 The arrangement ops `open`, `focus`, `split`, `close`, and `move` never travel on the socket: the shell applies them to the layout file and the file's `layout_updated` is what the windows see.
 
 ## 9. The inventory document
@@ -347,7 +347,7 @@ The shell clears the tab's last reported path when it points the frame at a url 
 The shell reloads a docked tab's frame when the instance's listed `url` differs from the tab's last reported path (with `{tab}` substituted), which is what makes an agent's `replace-url` land and a page's own reports inert.
 
 The dufs frontend carries an inline beacon posting `{"type": "shell:location", "path": ..., "title": ...}` to `window.parent`; the vendored asset (`system/apps/files/assets/index.js`) lies outside the ratchet's scan of the shell frontend and the shared library.
-The vendored ttyd client carries a focus listener for `ttyd-focus`, a payload-free message the shell posts into a terminal frame from `terminalFocus.ts`, which the shell's ratchet allowlists; the terminal's wrapper page passes it on to the `terminal-pty` frame it nests.
+The vendored ttyd client carries a focus listener for `ttyd-focus`, a payload-free message the shell posts into the focused window's frame from `terminalFocus.ts`, which the shell's ratchet allowlists; the terminal's wrapper page passes it on to the `terminal-pty` frame it nests, and an app page receives it through the app contract's `onFocusRequest` (`docs/system/blueprint/desktop-interface/contracts.md` section 7).
 
 ## 11. The embedder relay
 

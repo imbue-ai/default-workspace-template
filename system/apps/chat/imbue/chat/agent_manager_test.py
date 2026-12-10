@@ -117,9 +117,12 @@ from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import START_IDEAS_LABEL
+from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 from imbue.chat.harnesses.antigravity.queue_tracker import OUTBOX_FILENAME
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
 from imbue.chat.harnesses.antigravity.queue_tracker import get_tracker
+from imbue.chat.harnesses.antigravity.testing import agy_models_output
+from imbue.chat.harnesses.antigravity.testing import write_agent_model_list
 from imbue.chat.harnesses.codex.activity import CodexActivityTracker
 from imbue.chat.harnesses.codex.model import codex_models_to_options
 from imbue.chat.harnesses.codex.model import get_codex_model_options_path
@@ -1159,55 +1162,34 @@ def test_a_first_run_seed_offers_the_start_suggestions_under_the_welcomes_last_t
         manager.stop()
 
 
-def test_the_pages_are_told_which_chat_is_the_first_run_one_while_it_is_provisional_and_once_it_is_listed(
+def test_the_welcome_chat_is_the_first_run_seed_alone_from_its_seeding_to_its_listing_on_an_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The page docks the first conversation's start suggestions above the composer, so the flag is there from the
-    seed's first push to the chat's listing on its agent, and the chat's own document, which asks the manager, is
-    told the same; a chat seeded on another conversation never carries it."""
+    """The chat's document says whether it is the welcome chat, which the manager answers: the chat a first-run
+    workspace opened on, from its seeding to its listing on its first agent, and no other chat."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
     mngr_binary, go_path, _argv_log = _write_gated_mngr_binary(tmp_path)
     manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
-    q = broadcaster.register()
     try:
-        first_run = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
-        ordinary = manager.seed_chat("Getting started", _seed_turns())
-        pushed_by_chat: dict[str, bool] = {}
-        while not q.empty():
-            raw = q.get_nowait()
-            assert raw is not None
-            message = json.loads(raw)
-            if message["type"] == "provisional_chat_created":
-                pushed_by_chat[message["chat_id"]] = message["is_first_run"]
-        replayed_by_chat = {
-            shown.chat.chat_id: shown.is_first_run for shown in manager.get_provisional_chats_as_shown()
-        }
-        asked_by_chat = {
-            seeded.chat_id: manager.is_first_run_chat(ChatId(seeded.chat_id)) for seeded in (first_run, ordinary)
-        }
+        welcome = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+        ordinary = ChatId(manager.seed_chat("Getting started", _seed_turns()).chat_id)
+        seeded = [manager.is_welcome_chat(chat_id) for chat_id in (welcome, ordinary, ChatId("agent-unknown"))]
 
-        chat_id = ChatId(first_run.chat_id)
-        manager.create_chat("", chat_id=first_run.chat_id)
-        record = store.read(chat_id)
+        manager.create_chat("", chat_id=welcome)
+        record = store.read(welcome)
         assert record is not None
         _seed, agent = record.agents
         listed = _agent_details(
             "Main",
             agent_id=MngrAgentId(agent.agent_id),
-            labels={"user_created": "true", "chat_id": first_run.chat_id, "chat_seq": "2"},
+            labels={"user_created": "true", "chat_id": welcome, "chat_seq": "2"},
         )
         manager._handle_observe_event(make_agent_state_event(listed))
 
-        assert pushed_by_chat == {first_run.chat_id: True, ordinary.chat_id: False}
-        assert replayed_by_chat == {first_run.chat_id: True, ordinary.chat_id: False}
-        assert [(snapshot.chat_id, snapshot.is_first_run) for snapshot in manager.get_chat_snapshots()] == [
-            (chat_id, True)
-        ]
-        first_run_snapshot = manager.get_chat_snapshot(first_run.chat_id)
-        assert first_run_snapshot is not None and first_run_snapshot.is_first_run is True
-        assert asked_by_chat == {first_run.chat_id: True, ordinary.chat_id: False}
-        assert manager.is_first_run_chat(chat_id) is True
+        assert seeded == [True, False, False]
+        assert manager.get_chat_snapshot(welcome) is not None
+        assert manager.is_welcome_chat(welcome) is True
     finally:
         go_path.touch()
         manager.stop()
@@ -2842,7 +2824,6 @@ def test_create_chat_relaunches_a_failed_chat_under_its_id_and_name(
         "phase": "creating",
         "error": None,
         "is_seeded": False,
-        "is_first_run": False,
         "held_sends": [],
         "model_pick": None,
         "kind": "agent",
@@ -6648,6 +6629,19 @@ def test_a_pick_for_an_antigravity_agent_is_held_for_its_worker_to_type(agent_ma
     agy_info = agent_manager.get_agent_info_by_id("agent-agy")
     assert agy_info is not None
     drop_tracker(agy_info.id)
+    write_agent_model_list(
+        agy_info,
+        AgyModelListSnapshot(
+            models_output=agy_models_output(
+                (
+                    ("gemini-3.8-flash-high", "Gemini 3.8 Flash (High)"),
+                    ("gemini-3.8-flash-low", "Gemini 3.8 Flash (Low)"),
+                )
+            ),
+            effort_output_by_slug={},
+            fetched_at=datetime.now(timezone.utc),
+        ),
+    )
 
     agent_manager.apply_model_pick(agy_info, ModelPick(model_id="gemini-3.8-flash", effort="low"))
 

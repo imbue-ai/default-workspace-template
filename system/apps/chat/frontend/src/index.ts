@@ -6,7 +6,7 @@
 import m from "mithril";
 import "./style.css";
 import { getChatAgentId, getChatId, getChatSessionId } from "./document-meta";
-import { addActiveAgentChangedListener, addMentionsUpdatedListener, initChats } from "./models/Chats";
+import { addActiveAgentChangedListener, addMentionsUpdatedListener, getChatById, initChats } from "./models/Chats";
 import { forgetPendingChoice } from "./models/ModelSettings";
 import { trackPendingLaneSettlement } from "./models/PendingLane";
 import { ensureParticipants } from "./models/Participants";
@@ -21,7 +21,8 @@ import { ChatPanel } from "./views/ChatPanel";
 import { watchMotionPreference } from "./views/first-run-welcome";
 import { SubagentView } from "./views/SubagentView";
 import { initShellPermissionResolutions } from "./views/permission-card";
-import { connectChatToShell, getShellHandshake, isFrameRendered } from "./shell";
+import { showLoungeComposerHintOnce } from "./views/LoungeHint";
+import { connectChatToShell, getShellHandshake, isFrameRendered, isPageShown } from "./shell";
 import { installElementContextMenu } from "@imbue/workspace-ui/src/context_menu";
 import { installCursorHidingWhileTyping } from "@imbue/workspace-ui/src/hideCursorWhileTyping";
 import { createContextMenuOpener } from "@imbue/workspace-ui/src/components/contextMenuOpener";
@@ -39,7 +40,13 @@ window.$llm = llmApi;
 
 /** The page's one component: the chat (or the subagent view), plus the modals a chat can raise. */
 function ChatDocument(chatId: string, agentId: string, sessionId: string): m.Component {
+  // The Lounge's one-time hint points at the composer, which only the chat's own page has.
+  const afterDraw = (): void => {
+    if (sessionId === "") showLoungeComposerHintOnce(getChatById(chatId), isPageShown());
+  };
   return {
+    oncreate: afterDraw,
+    onupdate: afterDraw,
     view() {
       // The page is the whole frame: the shell sizes the frame to its pane, and everything
       // below (the transcript's scroll container, the composer) is laid out from this height.

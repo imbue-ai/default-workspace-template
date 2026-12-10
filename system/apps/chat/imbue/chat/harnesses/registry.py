@@ -604,9 +604,9 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         tracker_class=AntigravityActivityTracker,
         process_started_marker_filename=AntigravityActivityTracker.marker_filename,
         binding_class=AntigravityAccountBinding,
-        # A pick is held for the flush worker, which types agy's `/model` between turns (see
-        # antigravity/model.py). The session subclass also absorbs catalog staleness -- see
-        # its switch_options.
+        # The models come from the agent's own agy (see antigravity/model_list.py), so the picker
+        # is dynamic. A pick is held for the flush worker, which types agy's `/model` between
+        # turns (see antigravity/model.py).
         resolver_class=AntigravityModelResolver,
         catalog_factory=lambda: ANTIGRAVITY_CATALOG,
         session_class=AntigravityHarnessSession,

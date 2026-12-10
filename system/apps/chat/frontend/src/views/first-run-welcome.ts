@@ -1,14 +1,15 @@
 /**
- * When the first-run chat's welcome plays (``models/FirstRunWelcome.ts``), and how its stretch is drawn while it does.
+ * When the first-run welcome plays in the welcome chat (``models/FirstRunWelcome.ts``), and how its stretch is drawn
+ * while it does.
  *
  * ``followFirstRunWelcome`` runs on every draw of the chat panel, before anything in the panel is drawn, so the
- * welcome is held in the draw that would first show the opening's suggestions, which wait behind it
+ * welcome is held in the draw that would first show the chat's start suggestions, which wait behind it
  * (``isWelcomeComingIn``): they never show ahead of it. It plays once the user can see it; reduced motion, or
  * anybody speaking, ends it at once.
  */
 
 import m from "mithril";
-import { isFirstRunChat } from "../models/Chats";
+import { isWelcomeChat } from "../document-meta";
 import {
   endWelcome,
   hasWelcomePlayed,
@@ -40,15 +41,15 @@ export function watchMotionPreference(): void {
   window.matchMedia(REDUCED_MOTION_QUERY).addEventListener("change", () => m.redraw());
 }
 
-/** Whether the user can see the welcome play. The provider page is off the chat by the opening's own measure, so
- *  the welcome and the opening agree on when the chat is uncovered. */
+/** Whether the user can see the welcome play: the chat is on screen with its transcript read, and the accounts read
+ *  say the first run's provider page is off it. */
 function isReadyToPlay(chatId: string, isOnScreen: boolean): boolean {
   return isOnScreen && isTranscriptLoaded(chatId) && areAccountsLoaded() && !isFirstRunProviderPageUp();
 }
 
 /** Hold, play or end the chat's welcome, as this draw of the chat panel finds it. */
 export function followFirstRunWelcome(chatId: string, isOnScreen: boolean): void {
-  if (welcomePhase(chatId) === "over" || !isFirstRunChat(chatId)) return;
+  if (welcomePhase(chatId) === "over" || !isWelcomeChat()) return;
   // Read on every draw until it plays here: another page of the browser may play it while this one holds it.
   if (welcomePhase(chatId) !== "playing" && hasWelcomePlayed(chatId)) {
     endWelcome(chatId);

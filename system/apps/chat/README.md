@@ -109,13 +109,14 @@ observe`, its own supervised service) writes, and serves:
   the shell one of its own for all of them (see "Telling the shell a reply is under way").
 - `GET /<chat-id>` (and `/<chat-id>.<agent-id>.<session-id>` for a subagent view): the
   chat document, the built `chat.html` with the chat's ids, its kind
-  (`system-interface-chat-kind`), whether it is the chat a first-run workspace
-  opened on (`system-interface-chat-first-run`), the workspace hostname, and the
-  origin label of the terminal's pty (the terminal app's while no pty is
-  registered) in meta tags. The kind and the first-run tag are what a page goes
-  by until the chat list reaches it, and a subagent view's document says of its
-  chat what the chat's own does. Every chat page reports its path and the chat's
-  title to the shell.
+  (`system-interface-chat-kind`), whether it is the welcome chat, the one a
+  first-run workspace opened on (`system-interface-chat-welcome`), the workspace
+  hostname, and the origin label of the terminal's pty (the terminal app's while
+  no pty is registered) in meta tags. The kind is what a page goes by until the
+  chat list reaches it, the welcome tag is the page's only word on its chat being
+  the welcome chat, and a subagent view's document says of its chat what the
+  chat's own does. Every chat page reports its path and the chat's title to the
+  shell.
 - Every `/api/chats/<chat-id>/...` route (events, streams, sends, model choice,
   the queue actions, presence and watchers, a notification's desktop bubble, the next-step suggestions,
   destroy, rename, make-main, start, stop; the subagent reads under
@@ -163,10 +164,7 @@ observe`, its own supervised service) writes, and serves:
   `is_first_conversation_pending`, see "Telling the shell the first
   conversation is under way")
   the provisional-chat events (`provisional_chat_created`,
-  `provisional_chat_completed`; a snapshot and a provisional record alike say
-  with `is_first_run` whether the chat is the one a first-run workspace opened
-  on, as the chat's document does for a page they have not reached yet),
-  `accounts_updated` whenever the account
+  `provisional_chat_completed`), `accounts_updated` whenever the account
   index changes, whichever process wrote it, `settings_updated` whenever a
   settings route writes the workspace's chat settings, and `suggestions_updated`
   (`{"chat_id"}`) whenever a chat's stored next-step suggestions are replaced or
@@ -503,8 +501,9 @@ created with a pick (`POST /api/chats/create` takes `model` too) is set up the
 same way. `GET /api/accounts/<account-id>/model-options` is where the dialog
 gets the target account's models, for a handoff's successor and a rebound agent
 alike: the catalog for a static harness, for codex the options an agent of
-the account was last offered, and for Grok Build the Grok models of the list
-`grok models` leaves in the account folder. An antigravity pick is typed into the agent as
+the account was last offered, for antigravity the models the account's own
+agy lists, and for Grok Build the Grok models of the list `grok models` leaves in
+the account folder. An antigravity pick is typed into the agent as
 `/model <slug>` by the same worker that delivers its held messages, once no turn
 is open, so a pick made mid-turn takes effect when that turn ends. A Grok Build
 pick works the same way as `/model <id>` and `/effort <level>`, each typed alone
@@ -938,11 +937,12 @@ chat on a harness with no one-shot call (Pi, Antigravity, OpenCode) gets no gene
 
 A strip's suggestions are drawn as pills in a list on the user's side of the transcript's column
 (`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, the group
-ending at the column's right edge (where the composer's box ends) with each label set in 16px, as
-a bubble sets in its text, and a label too long for the column wrapping inside its pill. A pill
-has a dashed outline, small corners, the body text size, a light shadow and a solid fill, the
-chat's own background (`--c-bg-chat`), and the recommended one (at most one, and the first) is
-green. The pills rise into place over 150 ms.
+ending at the column's right edge (where the composer's box ends), and a label too long for the
+column wrapping inside its pill. A pill has a dashed outline in `--color-neutral-8`, small corners,
+the caption text size (`type-caption`), a light shadow and a solid fill, the raised surface
+(`--color-surface-raised`), and the recommended one (at most one, and the first) is green. A
+pressed pill shrinks a little, except under reduced motion. The pills rise into place over 200 ms
+(`--duration-slow`).
 
 The pills of the strip above the composer float over the end of the transcript, directly above
 the footer, which holds the strip's line and nothing else of it: the footer's height and the
@@ -964,61 +964,39 @@ A chat's transcript ends with no padding of its own. What it ends on (the last r
 mark, a person's bubble, the status row) brings a 20px margin, which is all that separates it
 from the footer's line, and the first pill of a shown strip sits 4px under that.
 
-The first-run chat's opening is the one set that does not float (`views/opening-placement.ts`,
-`views/OpeningSuggestions.ts`). While nobody has spoken in the chat a first-run workspace opened
-on (`is_first_run`), its start suggestions are docked in the footer directly above the composer,
-in place of the line, which they do without (no "Hide", no disable link): one pill to a row, all
-as wide as the widest, each label starting where the composer's text does. They are white
-(`--color-surface-raised`) with a dashed edge in `--color-neutral-8`, caption-sized text
-(`type-caption`), and the same light shadow, none of them recommended. The first time the page draws
-them the pills rise from the bottom one at a time (`opening-pill-rise` in `style.css`, which
-holds the timings), each out of the pointer's and Tab's reach until it starts to show; under
-reduced motion they are drawn in place. The composer has the keyboard, as in any chat a page
-opens on: while the pills are offered its placeholder is "Or something else...", and its keys
-walk them while it keeps focus (the rules are `openingKeyStep`'s, `models/OpeningKeys.ts`):
-ArrowUp from an empty draft reaches the pill nearest it and the arrows walk them from there,
-Enter sends the one reached as a click would, and Escape, any other key, the composer losing
-focus or its draft changing without a key (a paste from the menu) lets it go. The reached pill
-wears the composer's focus ring, and a polite live region reads its label, its place and that
-Enter sends it out to a screen reader, since the keyboard never leaves the composer, which a
-screen reader hears named "Message" whatever its placeholder says. The opening waits while the
-first run's provider page is up (`isFirstRunProviderPageUp`, `models/Providers.ts`): while the
-step is owed and, under a chrome that washes the page's exit, for the cover time the shell keeps
-the page up after it (`FIRST_RUN_EXIT_COVER_MS`; the provider page's frame hears of the wash and
-leaves it in session storage for the chat pages under it). It waits too until the page's
-accounts have said whether the step is owed, so the pills rise once the welcome's question is on
-screen: until then the footer keeps its empty line, and the keys and the placeholder are the
-composer's usual ones.
-
-The first-run chat's welcome is carried in by the agent's character, once
-(`models/FirstRunWelcome.ts`, `views/first-run-welcome.ts`, `views/WelcomeCharacter.ts`), the
-onboarding prototype's workspace entrance played inside the chat. It plays once the provider page
-is off the chat, by the opening's measure (`isFirstRunProviderPageUp`), and somebody can be
-looking at the chat (`isChatOnScreen`, `shell.ts`: shown by the shell and laid out, and for a page
-visited directly in a visible document). The character appears 160px across in the middle of what
-the chat shows, jumps, and is carried over an arc into the face beside the welcome's first
-message; each message then fades in whole as the character lands beside it, the next one gliding
-it down a beat after the last could be read, and the agent's name comes in on its first landing.
-After the last message it goes back to the face beside the first, where the chat's own picture
-fades in as it fades out, which leaves the welcome drawn exactly as a later page draws it. The
-character is the shared library's (`@imbue/workspace-ui/src/character/`), drawn in the box the
-stretch's picture sits in, so it scrolls with the transcript and moves nothing in it: the
-welcome's messages keep their places unseen until they come in, and its name, picture and line
-are held back the same way. The page knows that it shows the first-run chat from its own document
-until the chat list reaches it (`isFirstRunChat`, `models/Chats.ts`), so the welcome is held from
-the first draw of its transcript, whichever of the two arrives first. A welcome still waiting to
-play is drawn unseen as well until the page has read its accounts and while the chat is off
-screen. Past that it is drawn whole while it waits on the provider page, which covers the owner's
-chat and nobody else's (a viewer who is not the owner, a preview and a visit to the chat's own
-address read the welcome meanwhile), and what it holds back goes at once, without a fade, as it
-starts to play. The opening waits behind the welcome too (`isWelcomeComingIn`), from the draw that
-finds the first-run chat with nobody having spoken in it until the character has come to rest,
-about eight seconds in. It is marked played in the page's `localStorage` as it starts, so a reload
-in the middle of it, or any later visit, shows it as it ends, and so does another page of the
-browser that was still waiting to play it, which reads the mark on each draw until it plays;
-reduced motion skips it, and a message sent while it plays ends it at once.
-
-Every later set of the first-run chat, and every set of any other chat, floats as above.
+The first-run welcome is carried in by the agent's character, once, in the welcome chat, the one a
+first-run workspace opened on (`models/FirstRunWelcome.ts`, `views/first-run-welcome.ts`,
+`views/WelcomeCharacter.ts`): the onboarding prototype's workspace entrance played inside the chat.
+It plays once the first run's provider page is off the chat (`isFirstRunProviderPageUp`,
+`models/Providers.ts`: while the step is owed and, under a chrome that washes the page's exit, for
+the cover time the shell keeps the page up after it, `FIRST_RUN_EXIT_COVER_MS`; the provider
+page's frame hears of the wash and leaves it in session storage for the chat pages under it), and
+somebody can be looking at the chat (`isChatOnScreen`, `shell.ts`: shown by the shell and laid
+out, and for a page visited directly in a visible document). The character appears 160px across in
+the middle of what the chat shows, jumps, and is carried over an arc into the face beside the
+welcome's first message; each message then fades in whole as the character lands beside it, the
+next one gliding it down a beat after the last could be read, and the agent's name comes in on its
+first landing. After the last message it goes back to the face beside the first, where the chat's
+own picture fades in as it fades out, which leaves the welcome drawn exactly as a later page draws
+it. The character is the shared library's (`@imbue/workspace-ui/src/character/`), drawn in the box
+the stretch's picture sits in, so it scrolls with the transcript and moves nothing in it: the
+welcome's messages keep their places unseen until they come in, and its name, picture and line are
+held back the same way. The page knows that it shows the welcome chat from its own document
+(`isWelcomeChat`, `document-meta.ts`, which the chat app writes from the chat's first-run mark), so
+the welcome is held from the first draw of its transcript, whether or not the chat list has reached
+the page. A welcome still waiting to play is drawn unseen as well until the page has read its
+accounts and while the chat is off screen. Past that it is drawn whole while it waits on the
+provider page, which covers the owner's chat and nobody else's (a viewer who is not the owner, a
+preview and a visit to the chat's own address read the welcome meanwhile), and what it holds back
+goes at once, without a fade, as it starts to play. The chat's start suggestions wait behind the
+welcome (`isWelcomeComingIn`, which `chatStrips` reads): from the draw that finds the welcome chat
+with nobody having spoken in it until the character has come to rest, about eight seconds in, the
+line above the composer stays empty and nothing floats over the transcript, and no answered
+reply's line is drawn under the welcome; then the set rises in as any set does. The welcome is
+marked played in the page's `localStorage` as it starts, so a reload in the middle of it, or any
+later visit, shows it as it ends, and so does another page of the browser that was still waiting
+to play it, which reads the mark on each draw until it plays; reduced motion skips it, and a
+message sent while it plays ends it at once.
 
 Next-step suggestions wait on one quiet line directly above the composer
 (`views/NextStepSuggestions.ts`). In a chat with an agent the line's height is always kept,
@@ -1037,7 +1015,7 @@ its right end, as quietly as a strip's disable link. A click shows the pills abo
 turns the words into "Hide", which hides them again; while they are shown the line carries
 "Disable" immediately left of that, 12px away, for the workspace's owner. Each names itself in
 full ("Hide suggestions", "Disable suggestions") in a tooltip and to screen readers, and the
-line's words end 16px in from the column's edge, in line with the pills' labels.
+line's words end 16px in from the column's edge, in line with a bubble's text.
 A fixed set
 starts shown, so the first conversation's choices are never behind a click, and a generated set
 starts hidden. Every suggestion of a shown set is drawn.
@@ -1060,9 +1038,9 @@ no way to switch the placement off. Every answered reply the page knows a set fo
 line: the page keeps each set it is sent by the reply it follows (`sets`, and the stored set it
 drew above the composer, so the line is there the moment the message is sent), and draws one
 under its reply unless that reply is the one the chat now waits on, whose set belongs above the
-composer. The first-run chat draws none while nobody has spoken in it (`isOpeningDocked`): no
-reply there has been answered, and a page the chat list has not reached cannot yet tell that
-the chat waits on its last one. Whether a line's pills are shown is the page's own memory, gone
+composer. The welcome chat draws none while its welcome comes in (`isWelcomeComingIn`, read in
+`views/ChatPanel.ts`): no reply there has been answered, and a page the chat list has not
+reached cannot yet tell that the chat waits on its last one. Whether a line's pills are shown is the page's own memory, gone
 with a reload. Since the chat app remembers the sets in memory alone, a restart of the app
 leaves a newly loaded page with the line of the last reply only. The line is a part of its own
 in the reply's stretch of the transcript, after the message (`views/conversation-rows.ts`), not
@@ -2163,6 +2141,23 @@ making the room when there is no such chat; the manifest's `lounge` launch path
 (`presets = {target = "lounge", is_draft = "true"}`, `mention_param = "message"`) is what
 the shell runs with `@<handle> ` when a person's entry is clicked, so the mention lands in
 the Lounge's composer, unsent. A secondary chat makes no Lounge (403).
+
+Two coach marks explain the Lounge, each shown once per browser (`localStorage`, so every
+person sharing the workspace gets them, and no setting records them; `models/loungeHints.ts`),
+and only for a Lounge that is a room, matched by its title whatever the case. The first is
+the chat root's (`root/loungeHints.ts`), at the Lounge's row the first time the list is seen
+with the Lounge in it: "The Lounge is a room for chatting with the other people in this
+workspace. Messages here don't go to an agent unless you @mention one." It waits for the
+shell to show the root, for a dialog over the root to go, and in the phone layout for the
+user to open the list's drawer, which it does not open itself. The second is the Lounge's own
+page's (`views/LoungeHint.ts`), at its composer the first time the Lounge is on screen: "Type
+@ to mention a person or an agent. An agent only replies when mentioned." It goes as any coach
+mark does, and when something is typed or a message is sent. A Lounge opened before its row's
+hint was shown (a click on a person in the tray) gets the composer's hint alone, which
+records the row's as seen. Neither takes the place of a coach mark that is up (the New chat
+button's, the send button's), nor the row's that of a New chat mark still on its way (in the
+phone layout that one opens the drawer first); it waits for that one to go and is recorded
+only once it is shown, while a mark the user asks for takes its place.
 
 The tray's feed (`tray_feed.py`, sections 6.4 and 6.5): every message a person or a
 visiting agent sends (the send route, an intake's send, a room's first message once it has
