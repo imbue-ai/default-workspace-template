@@ -58,6 +58,8 @@ export function showcaseAppRecord(slug: string, overrides: Partial<ShowcaseApp> 
     repositoryUrl: `https://github.com/someone/${slug}`,
     summary: `What ${slug} does.`,
     description: "",
+    tags: ["Productivity"],
+    connectsTo: [],
     ...overrides,
   };
 }

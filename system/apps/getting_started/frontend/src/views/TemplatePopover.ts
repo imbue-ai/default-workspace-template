@@ -1,27 +1,30 @@
 /**
- * An app's details as a pop-over above the Showcase page. On the left, on the warm tint, the app's media: the
+ * An app's details as a pop-over above the Showcase page. On the left, on the pale green, the app's media: the
  * looping demo first, then its screenshots, one large at a time with a strip of thumbnails under it to switch
  * between them (a screenshot not uploaded is left out of the strip; the demo shows its placeholder until it is
- * uploaded). On the right, the title, who made it, the one-line description, the longer one when there is one,
- * what it needs (when the template catalog lists it), and the two ways to take it on -- the primary one as a
- * full-width button, the other as a quiet link under it -- with a link to its repository. An app not published
+ * uploaded). On the right, the title, its category tags, the one-line description, the longer one when there is
+ * one, the services it connects to, what it needs (when the template catalog lists it), and "Make it mine" as a split button whose chevron opens
+ * a menu with the other ways to take it on: a new workspace made from it, or its repository. An app not published
  * yet says it is coming instead. It sits on the shared modal shell, so the backdrop, Escape and the close button
- * all dismiss it.
+ * all dismiss it; Escape with the menu open closes only the menu.
  */
 
 import m from "mithril";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
+import { createMenu } from "@imbue/workspace-ui/src/components/menu";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ShowcaseApp } from "./showcaseApps";
 import { demoUrl, isPublished, screenshotUrls } from "./showcaseApps";
 import type { TemplateRequirement } from "./TemplateDetail";
 import { adoptTemplateUrlMessage, createWorkspaceFromTemplateUrlMessage } from "./TemplateDetail";
 import { ShowcasePicture } from "./ShowcaseMedia";
-import { DEMO_PLACEHOLDER_LABEL } from "./TemplateShowcase";
+import { DEMO_PLACEHOLDER_LABEL, tagChips } from "./TemplateShowcase";
 
 const POPOVER_WIDTH = 1040;
 const CLOSE_GLYPH_SIZE = 20;
-const LINK_GLYPH_SIZE = 14;
+const CHEVRON_GLYPH_SIZE = 20;
+const MAKE_IT_MINE_LABEL = "Make it mine";
+const CONNECTS_TO_TITLE = "Connects to";
 export const COMING_SOON_NOTE = "Coming soon: this app is not published yet.";
 
 export interface TemplatePopoverAttrs {
@@ -35,6 +38,13 @@ export interface TemplatePopoverAttrs {
 
 export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
   let shownUrl: string | null = null;
+  // The menu under the split button's chevron.
+  const moreMenu = createMenu({
+    placement: "below",
+    align: "end",
+    minWidth: 260,
+    extraClass: "getting-started-more-menu",
+  });
   // The screenshots that failed to load (not uploaded), left out of the strip.
   const missingScreenshots = new Set<string>();
 
@@ -81,46 +91,64 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
         COMING_SOON_NOTE,
       );
     }
+    // A split button: the main part makes the app the person's own in this workspace; the chevron opens the other
+    // ways to take it on.
     return [
-      m(
-        "button",
-        {
-          type: "button",
-          class:
-            "new-tab-template-adopt getting-started-popover-primary w-full cursor-pointer rounded-md " +
-            "bg-surface-primary-bold px-8 py-4 text-content-on-primary transition-colors duration-base " +
-            "hover:bg-primary-hover focus-ring-gap",
-          onclick: () => onStartWithText(adoptTemplateUrlMessage(app.repositoryUrl)),
-        },
-        "Make it mine",
-      ),
-      m("div", { class: "mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2" }, [
+      m("div", { class: "getting-started-split flex w-full" }, [
         m(
           "button",
           {
             type: "button",
             class:
-              "new-tab-template-create-machine getting-started-meta cursor-pointer text-content " +
-              "underline underline-offset-4 hover:text-content-accent",
-            onclick: () => onStartWithText(createWorkspaceFromTemplateUrlMessage(app.repositoryUrl)),
+              "new-tab-template-adopt getting-started-popover-primary min-w-0 flex-1 cursor-pointer rounded-l-md " +
+              "bg-surface-primary-bold px-8 py-4 text-content-on-primary transition-colors duration-base " +
+              "hover:bg-primary-hover focus-ring-gap",
+            onclick: () => onStartWithText(adoptTemplateUrlMessage(app.repositoryUrl)),
           },
-          "Create a new workspace from this",
+          MAKE_IT_MINE_LABEL,
         ),
         m(
-          "a",
+          "button",
           {
-            class: "getting-started-meta inline-flex items-center gap-1.5 text-content-subtlest hover:text-content",
-            href: app.repositoryUrl,
-            target: "_blank",
-            rel: "noopener noreferrer",
+            type: "button",
+            class:
+              "getting-started-split-toggle flex w-14 shrink-0 cursor-pointer items-center justify-center rounded-r-md " +
+              "bg-surface-primary-bold text-content-on-primary " +
+              "transition-colors duration-base hover:bg-primary-hover focus-ring-gap",
+            "aria-label": "More ways to take it on",
+            "aria-haspopup": "menu",
+            "aria-expanded": moreMenu.isOpen() ? "true" : "false",
+            ...moreMenu.triggerAttrs(),
           },
-          [m("span", "View the repository"), m.trust(icon("external-link", { size: LINK_GLYPH_SIZE }))],
+          m.trust(icon("chevron-down", { size: CHEVRON_GLYPH_SIZE })),
         ),
+      ]),
+      moreMenu.view([
+        { kind: "section", label: MAKE_IT_MINE_LABEL },
+        {
+          kind: "action",
+          key: "create-workspace",
+          label: "Create a new workspace",
+          icon: "plus",
+          onSelect: () => onStartWithText(createWorkspaceFromTemplateUrlMessage(app.repositoryUrl)),
+        },
+        {
+          kind: "action",
+          key: "view-repository",
+          label: "View the repository",
+          icon: "external-link",
+          onSelect: () => {
+            window.open(app.repositoryUrl, "_blank", "noopener,noreferrer");
+          },
+        },
       ]),
     ];
   }
 
   return {
+    onremove() {
+      moreMenu.dispose();
+    },
     view(vnode) {
       const { app, requirements, onClose, onStartWithText } = vnode.attrs;
       const demo = demoUrl(app);
@@ -170,11 +198,23 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                 m.trust(icon("close", { size: CLOSE_GLYPH_SIZE })),
               ),
               m("h2", { class: "getting-started-featured-title m-0 pr-10 text-content" }, app.title),
-              m("p", { class: "getting-started-meta m-0 mt-1 text-content-subtlest" }, `by ${app.author}`),
+              m("div", { class: "mt-3" }, tagChips(app.tags)),
               // Only the text scrolls, so the actions stay in reach however long it runs.
               m("div", { class: "getting-started-popover-text -mr-3 mt-4 min-h-0 flex-1 overflow-y-auto pr-3" }, [
                 m("p", { class: "getting-started-popover-lead m-0 text-content" }, app.summary),
                 app.description === "" ? null : m("p", { class: "m-0 mt-3 text-content-subtle" }, app.description),
+                app.connectsTo.length === 0
+                  ? null
+                  : m("section", { class: "getting-started-connects mt-6" }, [
+                      m("h3", { class: "getting-started-overline m-0 text-content-subtlest" }, CONNECTS_TO_TITLE),
+                      m(
+                        "ul",
+                        { class: "m-0 mt-2 flex list-none flex-wrap gap-2 p-0" },
+                        app.connectsTo.map((service) =>
+                          m("li", { key: service, class: "getting-started-connect" }, service),
+                        ),
+                      ),
+                    ]),
                 requirements.length === 0
                   ? null
                   : m("section", { class: "mt-6" }, [

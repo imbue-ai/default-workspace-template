@@ -1,8 +1,9 @@
 /**
  * "See it in use", above Featured on the Showcase page: the vertical reels (``SHOWCASE_REELS``), people talking
  * about what they built, one at a time in a carousel on the brand's pale green. Each slide is the reel on
- * the left and, on the right, its title, the person, what they do with it, and a button that opens the app's
- * details when it is one Featured presents. Arrows on either side and dots under the panel move between slides, wrapping at the ends, as does a
+ * the left and, on the right, its title, its category tags, what they do with it, and a button that opens the app's
+ * details when it is one Featured presents. It flips to the next slide by itself every few seconds, holding while
+ * the pointer is over it, focus is inside it, or a reel plays, and never for someone who asked for less motion. Arrows on either side and dots under the panel move between slides, wrapping at the ends, as does a
  * sideways swipe; with one reel there is nothing to move between, so they are left out. In a narrow window the
  * panel stacks, the reel centred above its text, and the arrows give way to the dots and the swipe.
  *
@@ -13,7 +14,8 @@
 import m from "mithril";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ShowcaseApp, ShowcaseReel } from "./showcaseApps";
-import { reelPosterUrl, reelUrl } from "./showcaseApps";
+import { reelPosterUrl, reelTags, reelUrl } from "./showcaseApps";
+import { tagChips } from "./TemplateShowcase";
 
 /** The slide one step from ``index`` in ``direction``, wrapping at both ends. */
 export function stepSlide(index: number, direction: -1 | 1, count: number): number {
@@ -24,6 +26,10 @@ export function stepSlide(index: number, direction: -1 | 1, count: number): numb
 export const REEL_PLACEHOLDER_LABEL = "Video coming soon";
 
 const ARROW_GLYPH_SIZE = 20;
+/** How long a slide stays before the carousel flips to the next, in milliseconds. */
+export const AUTO_ADVANCE_MS = 7000;
+// How often the carousel checks whether a slide's time is up.
+const AUTO_ADVANCE_TICK_MS = 250;
 // How far a touch must travel sideways, in pixels, to count as a swipe to the next or previous slide.
 const SWIPE_DISTANCE = 40;
 const PLAY_GLYPH =
@@ -42,8 +48,40 @@ export function reelApp(reel: ShowcaseReel, apps: readonly ShowcaseApp[]): Showc
   return reel.appSlug === "" ? null : (apps.find((app) => app.slug === reel.appSlug) ?? null);
 }
 
+/** Whether the person asked their system for less motion, in which case the carousel never flips by itself. */
+function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
   let index = 0;
+  // The timed flip: how long the current slide has been showing, and what holds it still. A slide holds while the
+  // pointer is over the panel or focus is inside it, while its reel plays, and while the page is hidden; any move
+  // the person makes starts the slide's time again.
+  let elapsedMs = 0;
+  let isHovered = false;
+  let isFocused = false;
+  let isPlaying = false;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let slideCount = 0;
+
+  function show(next: number): void {
+    index = next;
+    elapsedMs = 0;
+    isPlaying = false;
+  }
+
+  function isHeld(): boolean {
+    return isHovered || isFocused || isPlaying || document.hidden;
+  }
+
+  function tick(): void {
+    if (slideCount < 2 || isHeld()) return;
+    elapsedMs += AUTO_ADVANCE_TICK_MS;
+    if (elapsedMs < AUTO_ADVANCE_MS) return;
+    show(stepSlide(index, 1, slideCount));
+    m.redraw();
+  }
   // Where a touch on the panel began, so a sideways swipe can move between slides on a phone.
   let touchStartX: number | null = null;
   // The reels that failed to load (not uploaded yet), so their slides show the placeholder.
@@ -62,7 +100,7 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
         "aria-label": isNext ? "Next video" : "Previous video",
         "data-video-step": isNext ? "next" : "previous",
         onclick: () => {
-          index = stepSlide(index, direction, count);
+          show(stepSlide(index, direction, count));
         },
       },
       m.trust(icon(isNext ? "chevron-right" : "chevron-left", { size: ARROW_GLYPH_SIZE })),
@@ -108,94 +146,134 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
             onerror: () => {
               brokenReels.add(src);
             },
+            // A playing reel holds its slide; when it pauses or ends, the slide's time starts again.
+            onplay: () => {
+              isPlaying = true;
+            },
+            onpause: () => {
+              isPlaying = false;
+              elapsedMs = 0;
+            },
+            onended: () => {
+              isPlaying = false;
+              elapsedMs = 0;
+            },
           }),
     );
   }
 
   return {
+    oncreate() {
+      if (!prefersReducedMotion()) timer = setInterval(tick, AUTO_ADVANCE_TICK_MS);
+    },
+    onremove() {
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+    },
     view(vnode) {
       const { reels, apps, onPick } = vnode.attrs;
       const slides = reels;
+      slideCount = slides.length;
       if (slides.length === 0) return null;
       index = Math.min(index, slides.length - 1);
       const reel = slides[index];
       const app = reelApp(reel, apps);
       const isCarousel = slides.length > 1;
-      return m("div", { class: "getting-started-videos", "data-videos": "" }, [
-        m(
-          "div",
-          {
-            class:
-              "getting-started-video-panel relative flex items-center gap-10 rounded-xl px-24 py-8 " +
-              "max-md:flex-col max-md:gap-6 max-md:px-5 max-md:py-6",
-            "data-video": reel.slug,
-            // A sideways swipe moves between slides, which matters most where the arrows are hidden.
-            ontouchstart: (event: TouchEvent) => {
-              touchStartX = event.touches[0]?.clientX ?? null;
-            },
-            ontouchend: (event: TouchEvent) => {
-              const endX = event.changedTouches[0]?.clientX;
-              if (!isCarousel || touchStartX === null || endX === undefined) return;
-              const travelled = endX - touchStartX;
-              touchStartX = null;
-              if (Math.abs(travelled) >= SWIPE_DISTANCE)
-                index = stepSlide(index, travelled < 0 ? 1 : -1, slides.length);
-            },
+      return m(
+        "div",
+        {
+          class: "getting-started-videos",
+          "data-videos": "",
+          onmouseenter: () => {
+            isHovered = true;
           },
-          [
-            isCarousel ? arrow(-1, slides.length) : null,
-            reelFrame(reel),
-            m("div", { class: "min-w-0 flex-1 max-md:w-full" }, [
-              m("h3", { class: "getting-started-featured-title m-0 text-content" }, reel.title),
-              m("p", { class: "getting-started-meta m-0 mt-2 text-content-subtle" }, reel.person),
-              m("p", { class: "getting-started-body m-0 mt-4 max-w-xl text-content" }, reel.description),
-              app === null
-                ? null
-                : m(
+          onmouseleave: () => {
+            isHovered = false;
+          },
+          onfocusin: () => {
+            isFocused = true;
+          },
+          onfocusout: (event: FocusEvent) => {
+            const next = event.relatedTarget as Node | null;
+            isFocused = next !== null && (event.currentTarget as HTMLElement).contains(next);
+          },
+        },
+        [
+          m(
+            "div",
+            {
+              class:
+                "getting-started-video-panel relative flex items-center gap-10 rounded-xl px-24 py-8 " +
+                "max-md:flex-col max-md:gap-6 max-md:px-5 max-md:py-6",
+              "data-video": reel.slug,
+              // A sideways swipe moves between slides, which matters most where the arrows are hidden.
+              ontouchstart: (event: TouchEvent) => {
+                touchStartX = event.touches[0]?.clientX ?? null;
+              },
+              ontouchend: (event: TouchEvent) => {
+                const endX = event.changedTouches[0]?.clientX;
+                if (!isCarousel || touchStartX === null || endX === undefined) return;
+                const travelled = endX - touchStartX;
+                touchStartX = null;
+                if (Math.abs(travelled) >= SWIPE_DISTANCE)
+                  show(stepSlide(index, travelled < 0 ? 1 : -1, slides.length));
+              },
+            },
+            [
+              isCarousel ? arrow(-1, slides.length) : null,
+              reelFrame(reel),
+              m("div", { class: "min-w-0 flex-1 max-md:w-full" }, [
+                m("h3", { class: "getting-started-featured-title m-0 text-content" }, reel.title),
+                reelTags(reel, apps).length === 0 ? null : m("div", { class: "mt-3" }, tagChips(reelTags(reel, apps))),
+                m("p", { class: "getting-started-body m-0 mt-4 max-w-xl text-content" }, reel.description),
+                app === null
+                  ? null
+                  : m(
+                      "button",
+                      {
+                        type: "button",
+                        class:
+                          "getting-started-video-cta getting-started-popover-primary mt-6 cursor-pointer rounded-md max-phone:w-full " +
+                          "bg-surface-primary-bold px-8 py-4 text-content-on-primary transition-colors duration-base " +
+                          "hover:bg-primary-hover focus-ring-gap",
+                        onclick: () => onPick(app),
+                      },
+                      `See ${app.title}`,
+                    ),
+              ]),
+              isCarousel ? arrow(1, slides.length) : null,
+            ],
+          ),
+          isCarousel
+            ? m(
+                "div",
+                { class: "mt-3 flex justify-center" },
+                slides.map((each, position) =>
+                  m(
                     "button",
                     {
+                      key: each.slug,
                       type: "button",
+                      // The press area is larger than the dot, so it is easy to hit with a finger.
                       class:
-                        "getting-started-video-cta getting-started-popover-primary mt-6 cursor-pointer rounded-md max-phone:w-full " +
-                        "bg-surface-primary-bold px-8 py-4 text-content-on-primary transition-colors duration-base " +
-                        "hover:bg-primary-hover focus-ring-gap",
-                      onclick: () => onPick(app),
+                        "getting-started-video-dot group flex h-8 cursor-pointer items-center px-1.5 focus-ring-gap",
+                      "aria-label": `Show ${each.person}'s video`,
+                      "aria-current": position === index ? "true" : undefined,
+                      onclick: () => {
+                        show(position);
+                      },
                     },
-                    `See ${app.title}`,
+                    m("span", {
+                      class:
+                        "block h-2 rounded-full transition-[width,background-color] duration-slow " +
+                        (position === index ? "w-6 bg-content" : "w-2 bg-border-strong group-hover:bg-content-subtle"),
+                    }),
                   ),
-            ]),
-            isCarousel ? arrow(1, slides.length) : null,
-          ],
-        ),
-        isCarousel
-          ? m(
-              "div",
-              { class: "mt-3 flex justify-center" },
-              slides.map((each, position) =>
-                m(
-                  "button",
-                  {
-                    key: each.slug,
-                    type: "button",
-                    // The press area is larger than the dot, so it is easy to hit with a finger.
-                    class:
-                      "getting-started-video-dot group flex h-8 cursor-pointer items-center px-1.5 focus-ring-gap",
-                    "aria-label": `Show ${each.person}'s video`,
-                    "aria-current": position === index ? "true" : undefined,
-                    onclick: () => {
-                      index = position;
-                    },
-                  },
-                  m("span", {
-                    class:
-                      "block h-2 rounded-full transition-[width,background-color] duration-slow " +
-                      (position === index ? "w-6 bg-content" : "w-2 bg-border-strong group-hover:bg-content-subtle"),
-                  }),
                 ),
-              ),
-            )
-          : null,
-      ]);
+              )
+            : null,
+        ],
+      );
     },
   };
 }

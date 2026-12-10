@@ -4,6 +4,8 @@ import {
   SCREENSHOT_SLOTS,
   SHOWCASE_APPS,
   SHOWCASE_REELS,
+  SHOWCASE_TAGS,
+  appsWithTag,
   demoUrl,
   isPublished,
   reelPosterUrl,
@@ -19,6 +21,9 @@ describe("the Showcase apps", () => {
       expect(app.slug).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
       expect(app.author).not.toBe("");
       expect(app.summary).not.toBe("");
+      expect(app.tags.length).toBeGreaterThan(0);
+      expect(new Set(app.tags).size).toBe(app.tags.length);
+      expect(new Set(app.connectsTo).size).toBe(app.connectsTo.length);
     }
   });
 
@@ -57,5 +62,32 @@ describe("the Showcase reels", () => {
     ]);
     const slugs = new Set(SHOWCASE_APPS.map((app) => app.slug));
     for (const reel of SHOWCASE_REELS) if (reel.appSlug !== "") expect(slugs.has(reel.appSlug)).toBe(true);
+  });
+});
+
+describe("the Showcase categories", () => {
+  it("are the eight the filter row offers after Everything, each holding at least one app", () => {
+    expect(SHOWCASE_TAGS).toEqual([
+      "Productivity",
+      "Fun",
+      "Organization",
+      "Wellness",
+      "Creativity",
+      "Finance",
+      "Collaboration",
+      "Work",
+    ]);
+    for (const tag of SHOWCASE_TAGS) expect(appsWithTag(SHOWCASE_APPS, tag).length).toBeGreaterThan(0);
+  });
+
+  it("narrow to the apps with a tag, keeping their order, and Everything keeps them all", () => {
+    const apps = [
+      showcaseAppRecord("a", { tags: ["Fun", "Work"] }),
+      showcaseAppRecord("b", { tags: ["Finance"] }),
+      showcaseAppRecord("c", { tags: ["Work"] }),
+    ];
+    expect(appsWithTag(apps, "Work").map((app) => app.slug)).toEqual(["a", "c"]);
+    expect(appsWithTag(apps, "Wellness")).toEqual([]);
+    expect(appsWithTag(apps, null).map((app) => app.slug)).toEqual(["a", "b", "c"]);
   });
 });

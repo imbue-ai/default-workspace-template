@@ -4,14 +4,17 @@ The Getting Started app, shown to people as "Showcase" (its `display_name`; the 
 `getting-started`): the ways into the workspace, on one page a window of the desktop
 frames at the app's own origin (`docs/system/blueprint/launcher-and-getting-started/`).
 Top to bottom: a heading ("What will you make?") with its lead line; "See it in use", a carousel
-of the apps' vertical reels (`VideoShowcase`, left out while no app has one); and "Featured", one
-grid of the apps Showcase presents, drawn as the brand's Inspirations page draws them (the looping
-16:9 demo alone, a serif title, who made it, and a one-line description), with a "See more" link
-under it to https://imbue.com/inspirations. Any card pops the app's details over the page
-(`TemplatePopover`, on the shared modal: the demo and screenshots on the left with a strip of
-thumbnails; the title, descriptions, what it needs, "Make it mine" (`/use-template <repository>`),
-"Create a new workspace from this" and its repository on the right; an app not published yet says
-it is coming). It closes by its X, Escape or the backdrop.
+of vertical reels that flips to the next slide on its own every few seconds (holding while the
+pointer is over it, focus is inside it or a reel plays, and never with reduced motion), each slide
+showing its title, category tags and description; and "Featured", a row of category filters
+("Everything (n)" then Productivity, Fun, Organization, Wellness, Creativity, Finance,
+Collaboration and Work) over a grid of pale green cards (the 16:9 demo, a serif title, its tags and
+a one-line description), with a "See more" link under it to https://imbue.com/inspirations. Any
+card pops the app's details over the page (`TemplatePopover`, on the shared modal: the demo and
+screenshots on the left with a strip of thumbnails; the title, tags, descriptions, "Connects to",
+what it needs, and "Make it mine" (`/use-template <repository>`) as a split button whose menu
+offers "Create a new workspace" and "View the repository"; an app not published yet says it is
+coming). It closes by its X, Escape or the backdrop.
 
 The apps, their text and their reels are listed in `frontend/src/views/showcaseApps.ts`. Their media
 live in the onboarding media bucket (R2), one folder per app named by its slug, with fixed file
