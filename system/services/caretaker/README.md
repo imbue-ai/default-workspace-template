@@ -69,7 +69,9 @@ The agent never edits the state file. It runs:
   a time, oldest unhardened work first, only inside quiet hours.
 - `caretaker pass <slug> started --creation <type>:<name>... --worker <name>`,
   `caretaker pass <slug> done`, `caretaker pass <slug> failed`: a pass the
-  Caretaker leads.
+  Caretaker leads. `failed` with the `--creation` values and `--worker` also
+  records a pass it never started, which is how one another chat is leading
+  is left alone until its creations change.
 
 ## State
 

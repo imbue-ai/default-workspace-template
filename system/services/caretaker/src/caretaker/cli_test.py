@@ -201,6 +201,14 @@ def test_passes_are_handed_out_one_at_a_time_and_a_failed_one_waits_for_a_change
     assert _run_cli("pass", "weather", "done").exit_code == 0
     assert next_pass(True) == ([], "No pass is owed that may start.")
 
+    # A pass another chat is leading is recorded without ever being started here, and is left until it changes.
+    _build_app(caretaker_workspace, "podcasts")
+    assert next_pass(True)[0] == ["app:podcasts"]
+    left = _run_cli("pass", "podcasts", "failed", "--creation", "app:podcasts", "--worker", "update-podcasts")
+    assert left.exit_code == 0, left.output
+    assert next_pass(True) == ([], "No pass is owed that may start.")
+    assert _run_cli("pass", "nothing", "failed").exit_code != 0
+
     (caretaker_workspace / "system" / "apps" / "news" / "server.py").write_text("PORT = 1\n")
     _git(caretaker_workspace, "add", "-A")
     _git(caretaker_workspace, "commit", "-q", "-m", "Change news")

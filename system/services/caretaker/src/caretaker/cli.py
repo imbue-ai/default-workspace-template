@@ -309,28 +309,38 @@ def _commits_now(repo_root: Path, creations: tuple[NonEmptyStr, ...]) -> dict[st
     multiple=True,
     help="A creation the pass covers, as <type>:<name> (repeatable); required with started.",
 )
-@click.option("--worker", "worker_name", default=None, help="The worker that runs the pass; required with started.")
+@click.option(
+    "--worker",
+    "worker_name",
+    default=None,
+    help="The worker that runs the pass; required with started.",
+)
 def pass_command(slug: str, outcome: str, creations: tuple[str, ...], worker_name: str | None) -> None:
     """Record a harden pass the Caretaker leads: started, done (its markers are written), or failed. A failed
-    pass is not started again until one of its creations changes."""
+    pass is not started again until one of its creations changes. With its --creation values and --worker,
+    failed also records a pass the Caretaker never started, which is how one another chat is leading is left
+    alone."""
     repo_root = _repo_root()
-    if outcome == "started" and (not creations or not worker_name):
+    is_described = bool(creations) and bool(worker_name)
+    if outcome == "started" and not is_described:
         raise click.UsageError("started needs the pass's --creation values and its --worker")
     now = _now()
 
     def change(state: CaretakerState) -> CaretakerState:
         others = tuple(record for record in state.passes if record.slug != slug)
         existing = state.harden_pass(slug)
-        if outcome == "started":
+        if outcome == "started" or (outcome == "failed" and existing is None and is_described):
             assert worker_name is not None
-            started = PassRecord(
+            existing = PassRecord(
                 slug=NonEmptyStr(slug),
                 creations=tuple(NonEmptyStr(creation) for creation in creations),
                 worker_name=NonEmptyStr(worker_name),
                 status=PassStatus.IN_FLIGHT,
                 started_at=now,
             )
-            return state.model_copy_update(to_update(state.field_ref().passes, (*others, started)))
+        if outcome == "started":
+            assert existing is not None
+            return state.model_copy_update(to_update(state.field_ref().passes, (*others, existing)))
         if existing is None:
             known = ", ".join(record.slug for record in state.passes) or "none"
             raise UnknownRecordError(f"no pass {slug!r} is recorded (recorded: {known})")
