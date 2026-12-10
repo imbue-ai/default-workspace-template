@@ -38,6 +38,7 @@ members = [
     "caretaker",
     "chat",
     "chat-background-tasks",
+    "check-app-errors-skill",
     "connect-external-service-skill",
     "datalib-skill",
     "default-workspace-template",
@@ -857,6 +858,23 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [{ name = "ty", specifier = "==0.0.87" }]
+
+[[package]]
+name = "check-app-errors-skill"
+version = "0.1.0"
+source = { editable = ".agents/skills/check-app-errors/python" }
+dependencies = [
+    { name = "imbue-common" },
+    { name = "oom-priority" },
+    { name = "routines" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=6c7fb906737c49aa6ed5a3c649d95675beaf6e8d" },
+    { name = "oom-priority", editable = "system/services/oom_priority" },
+    { name = "routines", editable = "system/libs/routines" },
+]
 
 [[package]]
 name = "click"
