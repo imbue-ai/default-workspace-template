@@ -55,10 +55,14 @@ there is a finding in itself.
 ## Step 2: Judge each finding
 
 - **A program not `RUNNING`.** One marked `(expected: ...)` never started
-  (`autostart=false`, such as the screen programs) or exited with a status its
-  conf lists in `exitcodes` (the one-shot `env-converge` exits 0 or 3); it is
-  not a finding. Otherwise: `FATAL` or `BACKOFF`, it keeps crashing on start;
-  `EXITED`, a daemon that died; `STARTING` for minutes, it may be stuck.
+  (`autostart=false`, such as the screen programs), was stopped on request, or
+  exited with a status its conf lists in `exitcodes` (the one-shot
+  `env-converge` exits 0 or 3); it is not a finding. Stopped on request is
+  normal for an app: the shell stops one whose windows all closed and starts it
+  again on the next visit, and the screen programs stop when the screen ends.
+  It is worth a look only for a background service that should be running.
+  Otherwise: `FATAL` or `BACKOFF`, it keeps crashing on start; `EXITED`, a
+  daemon that died; `STARTING` for minutes, it may be stuck.
 - **An error line.** Lines that differ only in a leading timestamp are one
   entry, shown as the newest of them, so its timestamp says whether it is
   happening now; a log missing from the recent tails has been quiet for a day,

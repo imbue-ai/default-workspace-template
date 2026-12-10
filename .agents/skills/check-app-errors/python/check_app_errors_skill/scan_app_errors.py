@@ -5,9 +5,10 @@ Four parts, each printed as a section of one report:
 1. Services: every supervisord program that is not RUNNING, with its state, exit
    status and how long it has been in that state, asked over supervisord's control
    socket (``/var/run/supervisor.sock``; ``MINDS_SUPERVISOR_SOCKET`` names another).
-   A program that never started (``autostart=false``), or that exited with a status
-   its ``[program:]`` section's ``exitcodes`` lists (read from
-   ``system/supervisord.conf.d/``), is marked as expected and is not a finding.
+   A program that never started (``autostart=false``), that was stopped on request,
+   or that exited with a status its ``[program:]`` section's ``exitcodes`` lists
+   (read from ``system/supervisord.conf.d/``), is marked as expected and is not a
+   finding.
 2. Error lines: every ``/var/log/supervisor/*.log`` scanned for hard errors
    (``Traceback|ERROR|Exception|CRITICAL|Fatal``, case-sensitive) and soft failures
    (case-insensitive ``failed``, ``refused``, ``timed out``, ``keeping last``,
@@ -138,8 +139,10 @@ def _expected_reason(
     info: Mapping[str, Any], expected_exit_codes: Mapping[str, frozenset[int]]
 ) -> str | None:
     statename = info.get("statename")
-    if statename == "STOPPED" and not info.get("start"):
-        return "never started"
+    # Only a stop request leads to STOPPED: the shell parking an app with no window, the screen ending, or
+    # supervisorctl stop.
+    if statename == "STOPPED":
+        return "stopped on request" if info.get("start") else "never started"
     codes = expected_exit_codes.get(str(info.get("name", "")), _DEFAULT_EXIT_CODES)
     if statename == "EXITED" and info.get("exitstatus") in codes:
         return "exited with a status its conf expects"

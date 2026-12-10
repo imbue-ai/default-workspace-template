@@ -83,7 +83,7 @@ def test_programs_not_running_are_listed_and_only_unexpected_states_are_findings
             "notes", "EXITED", 0, 60, "", "exited with a status its conf expects"
         ),
         ProgramProblem("budget-sync", "EXITED", 2, 60, "", None),
-        ProgramProblem("budget-worker", "STOPPED", 0, 400, "", None),
+        ProgramProblem("budget-worker", "STOPPED", 0, 400, "", "stopped on request"),
     )
 
 
