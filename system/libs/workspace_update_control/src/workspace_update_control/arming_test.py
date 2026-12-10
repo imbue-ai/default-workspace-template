@@ -1336,7 +1336,7 @@ def test_a_minute_that_arms_nothing_is_due_again_when_the_channel_is_next_read(
     assert _tick(staged, feed, _NOW) == _NOW + CHANNEL_READ_INTERVAL_SECONDS
     # A minute between reads reads nothing, and is due at the same time.
     assert _tick(staged, feed, _NOW + 1800) == _NOW + CHANNEL_READ_INTERVAL_SECONDS
-    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/stable-web.json"]
+    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/stable-workspace.json"]
 
 
 def test_a_minute_that_arms_nothing_is_due_again_when_the_checkouts_version_is_next_read(
