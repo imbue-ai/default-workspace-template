@@ -20,7 +20,7 @@ import { listingKey, resolveShelves, searchListings } from "../models/TemplateCa
 import { TemplateDetail } from "./TemplateDetail";
 import { TemplateCard, TemplateShelves } from "./TemplateShelves";
 import { HOVER_GLYPH_GROUP, HOVER_SHADOW_SELF } from "./hoverLift";
-import { EMPTY_NOTE_CLASS, SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
+import { EMPTY_NOTE_CLASS, SECTION_HEADING_CLASS, loadingState } from "@imbue/workspace-ui/src/components/page";
 import {
   START_OPTIONS,
   START_PAGE_SIZE,
@@ -161,7 +161,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
     let body: m.Children;
     switch (catalog.kind) {
       case "loading":
-        body = templatesStatus(TEMPLATES_LOADING_MESSAGE);
+        body = loadingState("getting-started-templates-status py-1", TEMPLATES_LOADING_MESSAGE, { isNote: true });
         break;
       case "failed":
         body = templatesStatus(TEMPLATES_FAILED_MESSAGE);
