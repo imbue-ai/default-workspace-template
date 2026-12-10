@@ -64,18 +64,25 @@ describe("placeBeside", () => {
 
 describe("placeBesideOrOver", () => {
   it("sits beside a window with room for it, trying right, left, above, then below, with the arrow at it", () => {
-    const atTheLeft = { left: 100, top: 100, width: 500, height: 400 };
-    expect(placeBesideOrOver(atTheLeft, CARD, VIEWPORT)).toEqual({
-      left: 100 + 500 + TOUR_GAP,
-      top: 300 - 80,
+    const withRoomAllRound = { left: 400, top: 200, width: 400, height: 400 };
+    expect(placeBesideOrOver(withRoomAllRound, CARD, VIEWPORT)).toEqual({
+      left: 400 + 400 + TOUR_GAP,
+      top: 400 - 80,
       arrow: { side: "right", offset: 80 },
     });
 
-    const atTheRight = { left: 700, top: 100, width: 480, height: 400 };
+    const atTheRight = { left: 700, top: 200, width: 480, height: 400 };
     expect(placeBesideOrOver(atTheRight, CARD, VIEWPORT)).toEqual({
       left: 700 - TOUR_GAP - 360,
-      top: 300 - 80,
+      top: 400 - 80,
       arrow: { side: "left", offset: 80 },
+    });
+
+    const wideInTheMiddle = { left: 20, top: 250, width: 1160, height: 200 };
+    expect(placeBesideOrOver(wideInTheMiddle, CARD, VIEWPORT)).toEqual({
+      left: 600 - 180,
+      top: 250 - TOUR_GAP - 160,
+      arrow: { side: "above", offset: 180 },
     });
 
     const wideAtTheTop = { left: 20, top: 20, width: 1160, height: 300 };
