@@ -70,12 +70,22 @@ class StaleTicket(FrozenModel):
     )
     changed_at: datetime = Field(description="When the ticket file last changed")
 
+    @property
+    def seen_key(self) -> str:
+        """What a seen record calls it."""
+        return f"ticket:{self.ticket_id}"
+
 
 class LeftoverReport(FrozenModel):
     """A report file in a flow's scratch folder, which may hold built-in issues never sent to imbue."""
 
     path: NonEmptyStr = Field(description="The file, relative to the workspace root")
     changed_at: datetime = Field(description="When it last changed")
+
+    @property
+    def seen_key(self) -> str:
+        """What a seen record calls it."""
+        return f"report:{self.path}"
 
 
 @pure
@@ -174,10 +184,7 @@ class StaleState(FrozenModel):
     @property
     def keyed(self) -> tuple[tuple[str, datetime], ...]:
         """Each item's key, as a seen record names it, with when it last changed."""
-        return (
-            *((f"ticket:{ticket.ticket_id}", ticket.changed_at) for ticket in self.tickets),
-            *((f"report:{report.path}", report.changed_at) for report in self.reports),
-        )
+        return tuple((item.seen_key, item.changed_at) for item in (*self.tickets, *self.reports))
 
 
 @pure

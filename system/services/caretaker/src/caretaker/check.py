@@ -352,10 +352,8 @@ def _unseen(stale: StaleState, seen: Sequence[SeenRecord]) -> StaleState:
     """What of ``stale`` the chat has not been shown as it now stands."""
     shown = {(record.key, record.changed_at) for record in seen}
     return StaleState(
-        tickets=tuple(
-            ticket for ticket in stale.tickets if (f"ticket:{ticket.ticket_id}", ticket.changed_at) not in shown
-        ),
-        reports=tuple(report for report in stale.reports if (f"report:{report.path}", report.changed_at) not in shown),
+        tickets=tuple(ticket for ticket in stale.tickets if (ticket.seen_key, ticket.changed_at) not in shown),
+        reports=tuple(report for report in stale.reports if (report.seen_key, report.changed_at) not in shown),
     )
 
 
