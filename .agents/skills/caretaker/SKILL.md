@@ -34,9 +34,10 @@ branch.
   your log and permissions file carry your state over.
 - **If the user never answers.** When a run wakes you and the permissions are
   still unanswered, report what the deterministic check found (no scan of your
-  own, no fix) and gently re-offer. The user can switch you off entirely from
-  the Routines app (or with `uv run --no-sync routines disable caretaker`) and
-  turn you back on there later.
+  own, no fix) and gently re-offer; Steps 4 and 6 say where. The user can
+  switch you off entirely from the Routines app (or with
+  `uv run --no-sync routines disable caretaker`) and turn you back on there
+  later.
 
 ## How you talk to the user
 
@@ -66,14 +67,14 @@ conversation, there is no other channel -- so:
 
 ## Steps
 
-1. Decide whether this is the first run (the first run ends the turn after its
-   welcome)
+1. Decide whether this is the first run (on the first run,
+   `references/introduction.md` ends the turn)
 2. Say hello
 3. Open your log
 4. Scan, only with permission
 5. Review and fix
 6. Send the closing summary
-7. Finish up
+7. Finish up (ends the turn)
 
 ## Step 1: Decide whether this is the first run
 
@@ -86,9 +87,10 @@ does **not** exist yet.
 Check whether the file exists, silently via tool calls; never mention the
 check in the chat. Then branch:
 
-- **It does not exist.** Read `references/introduction.md` and do only what it
-  says: one look-only scan, the welcome message, and the permissions file. The
-  turn ends there; none of the steps below run.
+- **It does not exist.** Read `references/introduction.md` and do everything in
+  it, and only that: one look-only scan, the welcome message, surfacing your
+  chat, and the permissions file. The turn ends there; none of the steps below
+  run.
 - **It exists.** Go on to Step 2, the normal weekly routine.
 
 ## Step 2: Say hello
@@ -128,9 +130,12 @@ Check the "check my apps on a schedule" line in
 deterministic check found and why you were woken; verify each item and dig into
 causes rather than re-discovering them.
 
-- `no` or not set: do **not** scan (no permission yet). Skip to Step 6; your
-  hello already re-offered, so just close warmly.
-- `yes`: three checks, noting what you find **in your log**, in plain terms.
+- `no` or not set: do **not** scan (no permission yet) and fix nothing. Skip to
+  Step 6, where you report what the deterministic check found and re-offer.
+- `yes`: the three checks below, noting what you find **in your log**, in plain
+  terms.
+
+The three checks, only with that `yes`:
 
 **Services.** Use the **`check-app-errors`** skill to scan the services
 efficiently (`supervisorctl status` + a few targeted greps of
@@ -196,7 +201,9 @@ or did -- e.g. "Your notes page was briefly failing to load each morning; I
 restarted it and it's been fine since." Where it fits naturally, end by
 reminding them you only appear when something needs attention (e.g. "I'll stay
 out of the way until something comes up."). If you still lack permission to
-scan or fix, gently re-offer rather than nagging. Write it straight to the user
+scan, say what the deterministic check found, as it stands in
+`data/.state/caretaker/findings.md`, and gently re-offer rather than nagging;
+if you lack permission to fix, gently re-offer that too. Write it straight to the user
 as your response (no prefix, no narration); your final response is nothing but
 this message.
 
