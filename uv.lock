@@ -2529,6 +2529,7 @@ source = { editable = ".agents/skills/migrate-workspace/python" }
 dependencies = [
     { name = "agents-shared" },
     { name = "chat" },
+    { name = "routines" },
     { name = "update-self-skill" },
 ]
 
@@ -2536,6 +2537,7 @@ dependencies = [
 requires-dist = [
     { name = "agents-shared", editable = ".agents/shared/scripts" },
     { name = "chat", editable = "system/apps/chat" },
+    { name = "routines", editable = "system/libs/routines" },
     { name = "update-self-skill", editable = ".agents/skills/update-self/python" },
 ]
 

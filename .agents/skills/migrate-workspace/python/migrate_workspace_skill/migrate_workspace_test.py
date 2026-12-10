@@ -9,13 +9,25 @@ and its labels, port reconciliation, and the audit patterns.
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import shutil
 import subprocess
+from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from imbue.chat.chat_records import FileChatRecordStore
+from imbue.chat.testing import make_two_member_chat_record
+from imbue.imbue_common.model_update import to_update
 
 from migrate_workspace_skill import migrate_workspace
+from routines.data_types import CurrentRun, RoutineState
+from routines.paths import RoutinesPaths
+from routines.primitives import RoutineId, RunId, RunTrigger
+from routines.state import FileStateStore
 
 # detect_layout
 
@@ -379,7 +391,12 @@ def _flag_values(argv: list[str], flag: str) -> list[str]:
 
 def test_build_recreate_argv_adopts_every_session_and_stays_dormant_capable() -> None:
     argv = migrate_workspace.build_recreate_argv(
-        "dashboard", "claude", ["/s/a.jsonl", "/s/b.jsonl"], {"user_created": "true"}
+        "dashboard",
+        "claude",
+        ["/s/a.jsonl", "/s/b.jsonl"],
+        {"user_created": "true"},
+        "/home/user/workspace",
+        "agent-0f3c",
     )
     assert argv[:3] == ["mngr", "create", "dashboard"]
     # The harness is selected with --type, as the chat app does (there is no
@@ -390,11 +407,11 @@ def test_build_recreate_argv_adopts_every_session_and_stays_dormant_capable() ->
     assert "--no-connect" in argv
     assert _flag_values(argv, "--adopt") == ["/s/a.jsonl", "/s/b.jsonl"]
     assert argv[argv.index("--label") + 1] == "user_created=true"
-    # A fresh id is minted deliberately: the source's id may still be live there.
-    assert "--id" not in argv
-    # No account and no other work dir: the workspace's default account, in the checkout.
-    assert "--env" not in argv
-    assert "--from" not in argv
+    # The caller's fresh id, which also names the agent's chat, as the chat app's creates do.
+    assert _flag_values(argv, "--id") == ["agent-0f3c"]
+    assert _flag_values(argv, "--env") == ["MINDS_CHAT_ID=agent-0f3c"]
+    # No account: the workspace's default account.
+    assert _flag_values(argv, "--from") == [":/home/user/workspace"]
     assert "account=" not in " ".join(argv)
 
 
@@ -406,12 +423,15 @@ def test_build_recreate_argv_binds_a_claude_chat_to_its_account_through_the_conf
         "claude",
         ["/s/a.jsonl"],
         {"user_created": "true"},
+        "/home/user/workspace",
+        "agent-0f3c",
         account_dir="/home/user/.minds/accounts/ff2ef7e5",
     )
     # The binding rides the create, as the chat app's does: claude reads the
     # account's config dir from the env file mngr sources into its session.
     assert _flag_values(argv, "--env") == [
-        "CLAUDE_CONFIG_DIR=/home/user/.minds/accounts/ff2ef7e5"
+        "MINDS_CHAT_ID=agent-0f3c",
+        "CLAUDE_CONFIG_DIR=/home/user/.minds/accounts/ff2ef7e5",
     ]
     assert "--extra-provision-command" not in argv
     assert "account=ff2ef7e5" in _flag_values(argv, "--label")
@@ -425,8 +445,9 @@ def test_build_recreate_argv_binds_a_codex_chat_by_relinking_auth_json_in_its_ow
         "codex",
         ["/s/rollout-2026-11-01T10-00-00-abc.jsonl"],
         {"user_created": "true"},
+        "/home/user/project-worktrees/beautiful-pixels/codex-3",
+        "agent-0f3c",
         account_dir="/home/user/.minds/accounts/7d36a9d4",
-        work_dir="/home/user/project-worktrees/beautiful-pixels/codex-3",
     )
     assert _flag_values(argv, "--type") == ["codex"]
     # Codex is bound after provisioning, by repointing the auth.json link mngr
@@ -438,12 +459,461 @@ def test_build_recreate_argv_binds_a_codex_chat_by_relinking_auth_json_in_its_ow
         "ln -sfn '/home/user/.minds/accounts/7d36a9d4/auth.json' "
         '"$MNGR_AGENT_STATE_DIR"/plugin/codex/home/auth.json'
     )
-    assert "--env" not in argv
+    assert _flag_values(argv, "--env") == ["MINDS_CHAT_ID=agent-0f3c"]
     assert "account=7d36a9d4" in _flag_values(argv, "--label")
     # A project-folder agent is recreated in its folder rather than the checkout.
     assert _flag_values(argv, "--from") == [
         ":/home/user/project-worktrees/beautiful-pixels/codex-3"
     ]
+
+
+def _run_recreate_agents(
+    tmp_path: Path,
+    checkout: Path,
+    agents: list[dict[str, object]],
+    staged_session_names: tuple[str, ...],
+    existing_names: tuple[str, ...] = (),
+    is_checkpoint_dir_given: bool = True,
+) -> tuple[int, list[list[str]]]:
+    """Run ``recreate-agents`` against a fake ``mngr`` that records each call and answers ``ls`` and ``create``."""
+    sessions = tmp_path / "sessions"
+    sessions.mkdir(exist_ok=True)
+    for name in staged_session_names:
+        (sessions / name).write_text("{}\n")
+    calls = tmp_path / "mngr-calls.jsonl"
+    fake_mngr = tmp_path / "mngr"
+    fake_mngr.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, sys\n"
+        f"with open({str(calls)!r}, 'a') as f:\n"
+        "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        "if sys.argv[1] == 'ls':\n"
+        f"    print(json.dumps({{'agents': [{{'name': n}} for n in {list(existing_names)!r}]}}))\n"
+    )
+    fake_mngr.chmod(0o755)
+    inventory = tmp_path / "agents.json"
+    inventory.write_text(json.dumps({"host_dir": "/home/user/.mngr", "agents": agents}))
+    code = migrate_workspace.main(
+        [
+            "recreate-agents",
+            *(
+                ["--checkpoint-dir", str(tmp_path / "checkpoints")]
+                if is_checkpoint_dir_given
+                else []
+            ),
+            "--agents-json",
+            str(inventory),
+            "--sessions-dir",
+            str(sessions),
+            "--source-repo-root",
+            "/mngr-vol/home/workspace",
+            "--local-repo-root",
+            str(checkout),
+            "--mngr-binary",
+            str(fake_mngr),
+        ]
+    )
+    return code, [json.loads(line) for line in calls.read_text().splitlines()]
+
+
+def _checkout_chat(
+    agent_id: str, name: str, labels: dict[str, str]
+) -> dict[str, object]:
+    return {
+        "agent_id": agent_id,
+        "name": name,
+        "harness": "claude",
+        "session_files": [
+            f"/mngr-vol/home/.claude/projects/-mngr-vol-home-workspace/{agent_id}.jsonl"
+        ],
+        "work_dir": "/mngr-vol/home/workspace",
+        "account_id": "",
+        "labels": labels,
+        "excluded_because": "",
+    }
+
+
+def test_recreate_agents_puts_a_checkout_chat_in_this_checkout_when_run_from_a_worktree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # The migrator runs in its own worktree; a create that fell back to the git root
+    # of that cwd would file every recreated chat, and its adopted sessions, under
+    # the migrator's worktree instead of the workspace checkout.
+    checkout = tmp_path / "workspace"
+    worktree = tmp_path / "worktrees" / "migrate-workspace-1cd2"
+    checkout.mkdir()
+    worktree.mkdir(parents=True)
+    monkeypatch.chdir(worktree)
+
+    code, calls = _run_recreate_agents(
+        tmp_path,
+        checkout,
+        [
+            _checkout_chat(
+                "agent-297279d0", "Action-item-cards", {"user_created": "true"}
+            )
+        ],
+        ("agent-297279d0.jsonl",),
+    )
+
+    assert code == 0, capfd.readouterr().out
+    (create,) = [argv for argv in calls if argv[0] == "create"]
+    assert _flag_values(create, "--from") == [f":{checkout}"]
+
+
+def test_recreate_agents_keeps_its_ledger_in_this_checkout_when_run_from_a_worktree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # The migrator's worktree is destroyed with the migrator, and a merge carries
+    # nothing git ignores, so a ledger written under the cwd's own data/ never
+    # reaches the lead that reads it.
+    checkout = tmp_path / "workspace"
+    worktree = tmp_path / "worktrees" / "migrate-workspace-1cd2"
+    checkout.mkdir()
+    worktree.mkdir(parents=True)
+    monkeypatch.chdir(worktree)
+
+    code, _ = _run_recreate_agents(
+        tmp_path,
+        checkout,
+        [_checkout_chat("agent-297279d0", "Action-item-cards", {})],
+        ("agent-297279d0.jsonl",),
+        is_checkpoint_dir_given=False,
+    )
+
+    assert code == 0, capfd.readouterr().out
+    ledger = checkout / "data/.tasks/migrate-workspace/recreated-agents.jsonl"
+    (record,) = [json.loads(line) for line in ledger.read_text().splitlines()]
+    assert record["source_agent_id"] == "agent-297279d0"
+    assert not (worktree / "data").exists()
+
+
+# copy-data
+
+
+def _put_executable_on_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, script: str
+) -> None:
+    """Put an executable ``name`` running ``script`` first on PATH."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    executable = bin_dir / name
+    executable.write_text(script)
+    executable.chmod(0o755)
+    if not os.environ["PATH"].startswith(f"{bin_dir}{os.pathsep}"):
+        monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+
+def _put_a_local_ssh_on_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prelude: str = ""
+) -> None:
+    """Put an ``ssh`` on PATH that runs the remote command on this machine.
+
+    rsync then makes a real transfer between two local directories through the
+    same remote-shell option the script builds for the source workspace.
+    ``prelude`` is Python run on each invocation before the command.
+    """
+    _put_executable_on_path(
+        tmp_path,
+        monkeypatch,
+        "ssh",
+        "#!/usr/bin/env python3\n"
+        "import os, sys\n"
+        f"{prelude}"
+        "args = sys.argv[1:]\n"
+        "host = next(i for i, arg in enumerate(args) if arg.endswith('source-host'))\n"
+        "command = [arg for arg in args[host + 1:] if arg != '--']\n"
+        "os.execvp('sh', ['sh', '-c', ' '.join(command)])\n",
+    )
+
+
+def _copy_data(tmp_path: Path, source_repo_root: Path, checkout: Path) -> int:
+    return migrate_workspace.main(
+        [
+            "copy-data",
+            "--ssh-host",
+            "source-host",
+            "--ssh-port",
+            "22",
+            "--ssh-user",
+            "root",
+            "--ssh-key",
+            str(tmp_path / "key"),
+            "--repo-root",
+            str(source_repo_root),
+            "--layout",
+            migrate_workspace.LAYOUT_CURRENT,
+            "--local-repo-root",
+            str(checkout),
+        ]
+    )
+
+
+def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _put_a_local_ssh_on_path(tmp_path, monkeypatch)
+    source = tmp_path / "source" / "workspace"
+    for relative, text in (
+        ("data/documents/notes.md", "written in the old workspace\n"),
+        ("data/documents/README.md", "the same on both sides\n"),
+        ("data/memories/MEMORY.md", "the old workspace's memory index\n"),
+        ("data/documents/résumé.md", "the old workspace's resume\n"),
+        ("data/.secrets/anthropic.env", "ANTHROPIC_API_KEY=old\n"),
+        ("data/.secrets/restic.env", "RESTIC_PASSWORD=old\n"),
+        ("data/.state/user_timezone", "America/Los_Angeles\n"),
+        ("data/.state/update-apply/run.json", "{}\n"),
+        ("data/.state/share_gateway/Caddyfile", "old.example.com\n"),
+        ("data/.state/paseo-relay/snapshot.json", "{}\n"),
+    ):
+        (source / relative).parent.mkdir(parents=True, exist_ok=True)
+        (source / relative).write_text(text)
+    checkout = tmp_path / "workspace"
+    for relative, text in (
+        ("data/documents/README.md", "the same on both sides\n"),
+        ("data/memories/MEMORY.md", "a memory made here\n"),
+        ("data/documents/résumé.md", "a resume written here\n"),
+    ):
+        (checkout / relative).parent.mkdir(parents=True, exist_ok=True)
+        (checkout / relative).write_text(text)
+    # The README is the same file with another timestamp, as a template's seeded
+    # files are in any two workspaces: it must not be reported as differing.
+    os.utime(checkout / "data/documents/README.md", (1_700_000_000, 1_700_000_000))
+    # The migrator runs in its own worktree, whose data/ a merge never carries.
+    worktree = tmp_path / "worktrees" / "migrate-workspace-1cd2"
+    worktree.mkdir(parents=True)
+    monkeypatch.chdir(worktree)
+    # A container may run with no locale set, where rsync escapes a non-ASCII
+    # file name in what it prints unless told not to.
+    monkeypatch.setenv("LC_ALL", "C")
+
+    code = _copy_data(tmp_path, source, checkout)
+
+    captured = capfd.readouterr()
+    assert code == 0, captured.err
+    assert (checkout / "data/documents/notes.md").read_text() == (
+        "written in the old workspace\n"
+    )
+    assert (checkout / "data/.secrets/anthropic.env").read_text() == (
+        "ANTHROPIC_API_KEY=old\n"
+    )
+    assert not (checkout / "data/.secrets/restic.env").exists()
+    assert (checkout / "data/memories/MEMORY.md").read_text() == "a memory made here\n"
+    report = json.loads(captured.out)
+    assert report["kept_here"] == ["documents/résumé.md", "memories/MEMORY.md"]
+    assert (checkout / "data/.state/user_timezone").read_text() == (
+        "America/Los_Angeles\n"
+    )
+    # The old machine's own state stays, and so does state nobody has sorted.
+    assert not (checkout / "data/.state/share_gateway").exists()
+    assert not (checkout / "data/.state/paseo-relay").exists()
+    assert not (worktree / "data").exists()
+
+
+def _with_run_in_flight(
+    pid: int, is_enabled: bool | None
+) -> Callable[[RoutineState], RoutineState]:
+    current_run = CurrentRun(
+        run_id=RunId.generate(),
+        pid=pid,
+        trigger=RunTrigger.SCHEDULED,
+        started_at=datetime(2026, 12, 9, 18, 0, tzinfo=timezone.utc),
+        command_pgid=pid,
+    )
+
+    def transform(state: RoutineState) -> RoutineState:
+        return state.model_copy_update(
+            to_update(state.field_ref().current_run, current_run),
+            to_update(state.field_ref().is_enabled, is_enabled),
+            to_update(state.field_ref().chat_id, f"agent-chat-of-{pid}"),
+        )
+
+    return transform
+
+
+def test_copy_data_brings_a_routines_history_without_the_run_it_had_in_flight(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # A run in flight names a process and a process group of the old machine.
+    # Here the tick would take the run for one a dead runner left, and stop
+    # whatever process group has that number on this machine, so the tick here
+    # stays off until the copy has landed and cleared it.
+    source = tmp_path / "source" / "workspace"
+    checkout = tmp_path / "workspace"
+    theirs = FileStateStore(paths=RoutinesPaths(repo_root=source))
+    ours = FileStateStore(paths=RoutinesPaths(repo_root=checkout))
+    tick_probes = tmp_path / "tick-probes.txt"
+    _put_a_local_ssh_on_path(
+        tmp_path,
+        monkeypatch,
+        prelude=(
+            "import fcntl\n"
+            f"with open({str(ours.paths.tick_lock_path)!r}, 'a+') as lock:\n"
+            "    try:\n"
+            "        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+            "        probe = 'free'\n"
+            "    except BlockingIOError:\n"
+            "        probe = 'held'\n"
+            f"with open({str(tick_probes)!r}, 'a') as probes:\n"
+            "    probes.write(probe + '\\n')\n"
+        ),
+    )
+    digest, caretaker = RoutineId("daily-digest"), RoutineId("caretaker")
+    theirs.update(digest, _with_run_in_flight(4242, is_enabled=False))
+    run_log = theirs.paths.run_log_path(digest, RunId.generate())
+    run_log.parent.mkdir(parents=True)
+    run_log.write_text("sent the digest\n")
+    ours.update(caretaker, _with_run_in_flight(os.getpid(), is_enabled=None))
+
+    code = _copy_data(tmp_path, source, checkout)
+
+    assert code == 0, capfd.readouterr().err
+    brought = ours.read(digest)
+    assert brought.is_enabled is False
+    assert brought.current_run is None
+    assert brought.chat_id is None
+    assert (checkout / run_log.relative_to(source)).read_text() == "sent the digest\n"
+    here = ours.read(caretaker)
+    assert here.current_run is not None and here.current_run.pid == os.getpid()
+    assert here.chat_id == f"agent-chat-of-{os.getpid()}"
+    # The first ssh is the copy's; the last is the comparison's, after it.
+    probes = tick_probes.read_text().split()
+    assert (probes[0], probes[-1]) == ("held", "free")
+
+
+def test_copy_data_carries_on_when_files_vanish_from_the_live_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "source" / "workspace"
+    checkout = tmp_path / "workspace"
+    for root, text in (
+        (source, "a draft there\n"),
+        (checkout, "a longer draft here\n"),
+    ):
+        (root / "data/documents").mkdir(parents=True)
+        (root / "data/documents/draft.md").write_text(text)
+    real_rsync = shutil.which("rsync")
+    assert real_rsync is not None
+    _put_a_local_ssh_on_path(tmp_path, monkeypatch)
+    # The copy run ends as rsync's does when a file vanishes mid-transfer, and
+    # the draft is deleted on the source between the quick check and the
+    # checksum run.
+    _put_executable_on_path(
+        tmp_path,
+        monkeypatch,
+        "rsync",
+        "#!/usr/bin/env python3\n"
+        "import os, subprocess, sys\n"
+        f"real = {real_rsync!r}\n"
+        "args = sys.argv[1:]\n"
+        "if '--server' in args:\n"
+        "    os.execv(real, [real, *args])\n"
+        "if '--checksum' in args:\n"
+        f"    os.remove({str(source / 'data/documents/draft.md')!r})\n"
+        "code = subprocess.call([real, *args])\n"
+        "if code == 0 and '--ignore-existing' in args:\n"
+        "    print('file has vanished: \"/source/data/scratch.tmp\"', file=sys.stderr)\n"
+        "    code = 24\n"
+        "sys.exit(code)\n",
+    )
+
+    code = _copy_data(tmp_path, source, checkout)
+
+    captured = capfd.readouterr()
+    assert code == 0, captured.err
+    assert json.loads(captured.out)["kept_here"] == []
+    assert "file has vanished" in captured.err
+
+
+def test_copy_data_reports_an_unreachable_source_as_a_lapsed_grant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _put_executable_on_path(
+        tmp_path,
+        monkeypatch,
+        "ssh",
+        "#!/bin/sh\necho 'Permission denied (publickey).' >&2\nexit 255\n",
+    )
+    checkout = tmp_path / "workspace"
+    checkout.mkdir()
+
+    code = _copy_data(tmp_path, tmp_path / "source" / "workspace", checkout)
+
+    assert code == migrate_workspace.EXIT_SSH_UNREACHABLE
+    assert json.loads(capfd.readouterr().err)["error"] == "ssh_unreachable"
+
+
+def test_recreate_agents_keeps_a_chats_title_and_records_under_its_new_id(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # The chat app titles a chat by its display_name label and keeps its records in a
+    # folder named by its agent's id, which a recreated chat no longer shares.
+    checkout = tmp_path / "workspace"
+    source_records = checkout / "data/.apps/chat/chats/agent-d10a7b7a"
+    source_records.mkdir(parents=True)
+    (source_records / "authors.jsonl").write_text('{"message_id": "m-1"}\n')
+
+    code, calls = _run_recreate_agents(
+        tmp_path,
+        checkout,
+        [
+            _checkout_chat(
+                "agent-d10a7b7a",
+                "Main",
+                {"user_created": "true", "display_name": "Main"},
+            )
+        ],
+        ("agent-d10a7b7a.jsonl",),
+        existing_names=("Main",),
+    )
+
+    assert code == 0, capfd.readouterr().out
+    (create,) = [argv for argv in calls if argv[0] == "create"]
+    assert create[1] == "Main-2"
+    assert "display_name=Main 2" in _flag_values(create, "--label")
+    assert ["stop", "Main-2"] in calls
+    (created_id,) = _flag_values(create, "--id")
+    assert created_id != "agent-d10a7b7a"
+    copied = checkout / "data/.apps/chat/chats" / created_id / "authors.jsonl"
+    assert copied.read_text() == (source_records / "authors.jsonl").read_text()
+
+
+def test_recreate_agents_leaves_the_records_of_a_chat_that_ran_on_several_agents(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # Such a chat keeps its records under its first member's id, in a record naming agents that are not
+    # here, so neither member's recreated agent takes them over; the second has no folder of its own.
+    checkout = tmp_path / "workspace"
+    chats_root = checkout / "data/.apps/chat/chats"
+    FileChatRecordStore(root=chats_root).write(
+        make_two_member_chat_record("agent-5e1f0a2b", "agent-77c4d9e3")
+    )
+
+    code, calls = _run_recreate_agents(
+        tmp_path,
+        checkout,
+        [
+            _checkout_chat("agent-5e1f0a2b", "Planning", {"user_created": "true"}),
+            _checkout_chat("agent-77c4d9e3", "Planning-next", {"user_created": "true"}),
+        ],
+        ("agent-5e1f0a2b.jsonl", "agent-77c4d9e3.jsonl"),
+    )
+
+    assert code == 0, capfd.readouterr().out
+    created_ids = [
+        _flag_values(argv, "--id")[0] for argv in calls if argv[0] == "create"
+    ]
+    assert len(created_ids) == 2
+    assert not any((chats_root / created_id).exists() for created_id in created_ids)
+    ledger = [
+        json.loads(line)
+        for line in (tmp_path / "checkpoints" / "recreated-agents.jsonl")
+        .read_text()
+        .splitlines()
+    ]
+    assert [entry["chat_records"] for entry in ledger] == [
+        "left in place: the source chat's record names its agents by their old ids"
+    ] * 2
 
 
 def test_account_binding_args_leaves_another_harness_on_the_default_account() -> None:
@@ -498,26 +968,7 @@ def test_resolve_codex_session_adopts_the_recorded_root_rollout() -> None:
     assert migrate_workspace.resolve_codex_session("", []) == ((), ())
 
 
-def test_data_rsync_exclude_args_anchor_every_per_workspace_secret_at_the_data_root() -> (
-    None
-):
-    current = migrate_workspace.data_rsync_exclude_args("current")
-    assert "--exclude=/.secrets/restic.env" in current
-    # The credentials of a setup the source had not finished, and every copy it kept aside.
-    assert "--exclude=/.secrets/restic.env.*" in current
-    assert "--exclude=/.secrets/share.env" in current
-    assert "--exclude=/.secrets/share_tls/" in current
-    assert "--exclude=/.secrets/agent_access/" in current
-    # The sign-in file the migration is supposed to carry is not excluded.
-    assert not any("anthropic.env" in flag for flag in current)
-    # A pre-declutter source keeps its secrets under runtime/secrets/.
-    pre_declutter = migrate_workspace.data_rsync_exclude_args("pre-declutter")
-    assert "--exclude=/secrets/share_grants.toml" in pre_declutter
-    # A pre-declutter source has no .state/ to filter.
-    assert not any(".state" in flag for flag in pre_declutter)
-
-
-def test_the_data_copy_leaves_the_sources_machine_and_run_state_behind_and_brings_its_choices_and_backlog(
+def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlog(
     tmp_path: Path,
 ) -> None:
     """Run through rsync itself, as the worker runs it: the flags must say what the copy does."""
@@ -529,25 +980,22 @@ def test_the_data_copy_leaves_the_sources_machine_and_run_state_behind_and_bring
         ".tasks/fetch-process-show/flights/sample.json",
         ".apps/work-list/links.json",
         ".secrets/anthropic.env",
+        # What the user chose, and what their routines have run, of the machine state.
+        ".state/jobs/work-dashboard-refresh/last_success",
+        ".state/caretaker/permissions.md",
+        ".state/user_timezone",
+        ".state/user_timezone_source",
         ".state/update-apply/settings.json",
         ".state/update-apply/skipped-target.json",
-        ".state/user_timezone",
-        ".state/routines/work-dashboard-refresh/state.json",
-        ".state/routines/work-dashboard-refresh/runs/1.json",
-        ".state/caretaker/permissions.md",
         ".state/update-apply/dismissals.json",
-        ".state/jobs/work-dashboard-refresh/last_success",
+        ".state/routines/daily-digest/state.json",
+        ".state/routines/daily-digest/runs/run-8f2c/log",
+        ".state/routines/events/runs/events.jsonl",
+        ".state/system_interface/avatar_selection.json",
+        ".state/system_interface/tour.json",
+        ".state/system_interface/resource_gauge_state.json",
     ]
     left_behind = [
-        ".state/update-apply/run.json",
-        ".state/update-apply/schedule.json",
-        ".state/apps.toml",
-        ".state/share_gateway/identity.json",
-        ".state/initial_data/state.json",
-        ".state/backup_setup/state.json",
-        ".state/system_interface/clients.json",
-        # Neither carried nor known: left behind for the worker to read and decide on.
-        ".state/paseo-relay/snapshot.json",
         ".tickets/wor-step-kr6n.md",
         ".tickets/cod-step-jivt.md",
         ".tasks/update-self/task.md",
@@ -557,6 +1005,22 @@ def test_the_data_copy_leaves_the_sources_machine_and_run_state_behind_and_bring
         ".tasks/critical-live/update-chat/.git",
         ".tasks/run-in-background/backup-this/output.log",
         ".secrets/restic.env",
+        ".secrets/restic.env.pending",
+        ".secrets/share_tls/cert.pem",
+        # The rest of the machine state stays with its machine, whatever wrote it.
+        ".state/apps.toml",
+        ".state/backup_setup/state.json",
+        ".state/initial_data/state.json",
+        ".state/update-apply/run.json",
+        ".state/update-apply/schedule.json",
+        ".state/share_gateway/Caddyfile",
+        ".state/system_interface/desktops.json",
+        ".state/system_interface/placements/work/c-studio.json",
+        ".state/routines/tick.lock",
+        ".state/routines/housekeeping.json",
+        ".state/routines/daily-digest/run.lock",
+        ".state/routines/events/runs/ledger.lock",
+        ".state/a-program-written-later/state.json",
     ]
     for relative in [*kept, *left_behind]:
         (source / relative).parent.mkdir(parents=True, exist_ok=True)
@@ -568,7 +1032,7 @@ def test_the_data_copy_leaves_the_sources_machine_and_run_state_behind_and_bring
         [
             "rsync",
             "-a",
-            *migrate_workspace.data_rsync_exclude_args("current"),
+            *migrate_workspace.data_rsync_filter_args("current"),
             f"{source}/",
             f"{destination}/",
         ],
@@ -584,70 +1048,36 @@ def test_the_data_copy_leaves_the_sources_machine_and_run_state_behind_and_bring
     assert arrived == sorted(kept)
 
 
-def test_the_sources_state_entries_are_sorted_into_brought_left_and_to_decide() -> None:
-    """Every top-level entry of the source's .state/ lands in one of three lists, so a kind of state no one
-    has classified yet reaches the worker as a decision rather than being copied or lost unnoticed."""
-    entries = migrate_workspace.classify_state_entries(
+def test_the_data_copy_of_a_pre_declutter_source_leaves_its_share_behind(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source-runtime"
+    kept = ["secrets/anthropic.env", "memory/MEMORY.md", "dashboard/records.json"]
+    left_behind = ["secrets/share_grants.toml", "secrets/restic.env"]
+    for relative in [*kept, *left_behind]:
+        (source / relative).parent.mkdir(parents=True, exist_ok=True)
+        (source / relative).write_text(relative)
+    destination = tmp_path / "data"
+    destination.mkdir()
+
+    subprocess.run(
         [
-            "apps.toml",
-            ".apps.lock",
-            "update-apply",
-            "routines",
-            "user_timezone",
-            "share_gateway",
-            "paseo-relay",
-            "fast_mode_decision.json",
-        ]
+            "rsync",
+            "-a",
+            *migrate_workspace.data_rsync_filter_args("pre-declutter"),
+            f"{source}/",
+            f"{destination}/",
+        ],
+        check=True,
+        capture_output=True,
     )
 
-    assert entries == migrate_workspace.StateEntries(
-        carried=(
-            "update-apply/settings.json",
-            "update-apply/skipped-target.json",
-            "update-apply/dismissals.json",
-            "user_timezone",
-            "routines/",
-        ),
-        left_behind=(".apps.lock", "apps.toml", "share_gateway", "update-apply"),
-        unclassified=("fast_mode_decision.json", "paseo-relay"),
+    arrived = sorted(
+        str(path.relative_to(destination))
+        for path in destination.rglob("*")
+        if path.is_file()
     )
-
-
-def test_every_entry_the_state_readme_names_is_sorted() -> None:
-    """data/.state/README.md is the workspace's inventory of its machine state. An entry it names that the
-    migration has not sorted would be left behind without the worker ever being asked about it."""
-    readme = Path(__file__).resolve().parents[5] / "data" / ".state" / "README.md"
-    named = {
-        match.group(1).split("/", 1)[0]
-        for match in re.finditer(
-            r"^- `([^`]+)`", readme.read_text(encoding="utf-8"), re.MULTILINE
-        )
-    }
-
-    entries = migrate_workspace.classify_state_entries(sorted(named))
-
-    assert named
-    assert entries.unclassified == ()
-
-
-def test_a_carried_routine_keeps_its_switch_and_history_but_not_the_old_machines_run() -> (
-    None
-):
-    state = {
-        "is_enabled": False,
-        "schedule_override": {"every_minutes": 30},
-        "chat_id": "agent-old",
-        "last_succeeded_at": "2026-12-08T10:00:00Z",
-        "consecutive_failures": 2,
-        "current_run": {"pid": 4242, "command_pgid": 4242},
-    }
-
-    assert migrate_workspace.scrub_routine_state(state) == {
-        "is_enabled": False,
-        "schedule_override": {"every_minutes": 30},
-        "last_succeeded_at": "2026-12-08T10:00:00Z",
-        "consecutive_failures": 2,
-    }
+    assert arrived == sorted(kept)
 
 
 def test_parse_agent_record_reads_a_deleted_agent_from_its_preservation_manifest() -> (
@@ -671,6 +1101,90 @@ def test_parse_agent_record_reads_a_deleted_agent_from_its_preservation_manifest
         labels={"account": "7d2cec44336e4fcd88b8865bfdff5a68", "user_created": "true"},
         work_dir="",
     )
+
+
+def test_the_sources_state_entries_are_sorted_into_brought_left_and_to_decide() -> None:
+    """Every top-level entry of the source's .state/ lands in one of three lists, so a kind of state no one
+    has classified yet reaches the user as a decision rather than being copied or lost unnoticed."""
+    entries = migrate_workspace.classify_state_entries(
+        [
+            "apps.toml",
+            ".apps.lock",
+            "update-apply",
+            "routines",
+            "user_timezone",
+            "share_gateway",
+            "paseo-relay",
+            "fast_mode_decision.json",
+        ]
+    )
+
+    assert entries == migrate_workspace.StateEntries(
+        carried=(
+            "user_timezone",
+            "update-apply/settings.json",
+            "update-apply/skipped-target.json",
+            "update-apply/dismissals.json",
+            "routines/",
+        ),
+        left_behind=(".apps.lock", "apps.toml", "share_gateway", "update-apply"),
+        unclassified=("fast_mode_decision.json", "paseo-relay"),
+    )
+
+
+def test_every_entry_the_state_readme_names_is_sorted() -> None:
+    """data/.state/README.md is the workspace's inventory of its machine state. An entry it names that the
+    migration has not sorted would reach every migrating user as a question."""
+    readme = Path(__file__).resolve().parents[5] / "data" / ".state" / "README.md"
+    named = {
+        match.group(1).split("/", 1)[0]
+        for match in re.finditer(
+            r"^- `([^`]+)`", readme.read_text(encoding="utf-8"), re.MULTILINE
+        )
+    }
+
+    entries = migrate_workspace.classify_state_entries(sorted(named))
+
+    assert named
+    assert entries.unclassified == ()
+
+
+def test_state_entries_sorts_what_the_source_keeps_about_its_machine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _put_a_local_ssh_on_path(tmp_path, monkeypatch)
+    source = tmp_path / "source" / "workspace"
+    for relative in (
+        "data/.state/user_timezone",
+        "data/.state/apps.toml",
+        "data/.state/garden log/visits.json",
+    ):
+        (source / relative).parent.mkdir(parents=True, exist_ok=True)
+        (source / relative).write_text("x\n")
+
+    code = migrate_workspace.main(
+        [
+            "state-entries",
+            "--checkpoint-dir",
+            str(tmp_path / "checkpoints"),
+            "--ssh-host",
+            "source-host",
+            "--ssh-key",
+            str(tmp_path / "key"),
+            "--repo-root",
+            str(source),
+            "--layout",
+            migrate_workspace.LAYOUT_CURRENT,
+        ]
+    )
+
+    captured = capfd.readouterr()
+    assert code == 0, captured.err
+    report = json.loads(captured.out)
+    assert report["carried"] == ["user_timezone"]
+    assert report["left_behind"] == ["apps.toml"]
+    # A name with a space in it is one entry.
+    assert report["unclassified"] == ["garden log"]
 
 
 def test_an_archive_with_no_record_of_its_own_is_read_from_its_folder_name() -> None:
@@ -722,27 +1236,6 @@ def test_parse_agent_record_reads_a_live_agent_and_a_pre_manifest_archive_from_d
     )
     assert migrate_workspace.parse_agent_record("not json", False, "x") is None
     assert migrate_workspace.parse_agent_record("[1, 2]", False, "x") is None
-
-
-def test_data_excludes_subcommand_prints_the_flags_for_a_shell_expansion(
-    tmp_path: Path,
-) -> None:
-    result = subprocess.run(
-        [
-            "python3",
-            str(Path(migrate_workspace.__file__)),
-            "data-excludes",
-            "--layout",
-            "current",
-            "--checkpoint-dir",
-            str(tmp_path),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == migrate_workspace.data_rsync_exclude_args("current")
 
 
 # ports
@@ -1168,7 +1661,7 @@ def test_shared_options_survive_being_passed_before_the_subcommand() -> None:
 
     neither = parser.parse_args(["map-paths"])
     assert migrate_workspace._checkpoint_dir_value(neither) == Path(
-        migrate_workspace.DEFAULT_CHECKPOINT_DIR
+        migrate_workspace.CURRENT_REPO_ROOT, migrate_workspace.DEFAULT_CHECKPOINT_DIR
     )
     assert getattr(neither, "refresh", False) is False
 

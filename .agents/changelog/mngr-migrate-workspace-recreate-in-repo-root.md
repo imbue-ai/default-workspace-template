@@ -1,0 +1,17 @@
+`migrate-workspace` brings the old workspace's data and chats over more faithfully:
+
+- The old workspace's data is copied into this workspace's checkout by a new `migrate_workspace.py copy-data`. Before this, the skill gave an `rsync` into `data/` of whichever folder it was run from, which for the migrator is its own worktree: git ignores `data/`, so a merge of the migrator's branch carried none of it. `copy-data` keeps every file already here and reports as `kept_here` the ones whose contents differ on the old workspace, for the migrator to decide.
+
+- Of the old workspace's machine state (`data/.state/`), `copy-data` brings only what the user chose (the time zone, the update settings and the skipped version, the shell's avatar, tour and gauge choices) and what their routines have run, with any run that was in flight closed. Before this, everything there came over but a short list of excluded files, so a state file of any program not on that list was read here as this workspace's own. `copy-data` lists what it left as `state_left_behind`. The `data-excludes` subcommand is gone: `copy-data` owns the copy.
+
+- The close-out tells the user that links to the old workspace (bookmarks, home-screen icons, links sent to others) stop working once it is stopped, what to do about each, and which visiting agents the old workspace had admitted.
+
+- What the script records under `data/.tasks/migrate-workspace/`, the recreated-chats ledger included, is written in this workspace's checkout wherever the script is run from (`--local-repo-root`, now accepted by every subcommand). The skill tells the migrator that everything git ignores goes to the checkout, and puts the update checks' scratch there.
+
+- Chats from the old workspace's checkout are recreated in this workspace's checkout. Before this, they landed in the migrator's own worktree, and their transcripts were filed in the same folder as the migrator's own session, so cleaning up those chats could delete the migration chat's history. `recreate-agents` now always passes `--from`, using the new `--local-repo-root` (default `/home/user/workspace`) for chats from the checkout.
+
+- Chat rooms are recreated, where before the create failed. A room comes back with its transcript, on no account, and running, created the way the chat app creates one.
+
+- Recreated chats keep their titles. A chat that only ever ran on one agent also keeps its per-chat records (who wrote each message, naming, autocompact and fast-mode settings), copied to its new id; the records of a seeded or handed-off chat, or one whose account switch had not finished, stay where they were, and the ledger says so.
+
+- The skill gives the command for copying app folders, leaving each `.venv` link behind, which arrived dangling and failed every app's first `app-install verify`.
