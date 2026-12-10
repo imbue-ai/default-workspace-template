@@ -2249,6 +2249,7 @@ describe("a window whose app declares where its windows first show", () => {
     api.apps = [appRecord("docs"), appRecord("notes"), appRecord("checklist", { window: fittedPanel })];
     const store = await startedStore();
     const windowId = await store.openWindowAt("checklist", "/", "new");
+    if (windowId === null) throw new Error("the shell did not open the checklist");
     await settle();
     const corner = openFrame(fittedPanel, BACKDROP, 1);
     const cornerBottom = BACKDROP.height - OPEN_CORNER_INSET_PX;
