@@ -144,14 +144,15 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   (`/_static/workspace_theme.css`) styles, in a `<script type="module">` (a
   dynamic `import()` works too: the shell greets a page again when it
   connects, even after its frame's `load`). A page built with this library
-  that draws plain DOM (the Screen's overlay) renders `FailureState` with
-  `m.render` instead. Such a page tells a failed action with `mountToast`,
-  the plain-DOM sibling of `Toasts`, which the page kit styles too: one
-  lasting toast at a time in a live region at the foot of the page (`show`
-  replaces the one up, `dismiss` takes it down), its sentence beside a close
-  button, its "See details", an optional `action` (pressing it dismisses the
-  toast), and the remedies by `mountFailureState`'s rule; the ask leaves the
-  toast up.
+  that draws plain DOM (the Screen's overlay) mounts `FailureState` with
+  `m.mount` instead, never `m.render`: its ask button clears "Asking an
+  agent…" with `m.redraw()`, which reaches only roots set up with `m.mount`.
+  A page without Mithril tells a failed action with `mountToast`, the
+  plain-DOM sibling of `Toasts`, which the page kit styles too: one lasting
+  toast at a time in a live region at the foot of the page (`show` replaces
+  the one up, `dismiss` takes it down), its sentence beside a close button,
+  its "See details", an optional `action` (pressing it dismisses the toast),
+  and the remedies by `mountFailureState`'s rule; the ask leaves the toast up.
 
   ```js
   import { connectToShell, mountFailureState, mountToast } from "/_static/app_contract.js";
@@ -215,6 +216,14 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   on the `shell:keybindings-changed` message of `src/app_contract.ts`; its
   contract test holds the named-key vocabulary to the desktop's (the vendored
   `workspace_profile_contract.json`).
+- `src/character/`: the imbue character, the workspace's default avatar, which
+  is a rig running in the page rather than a picture (`docs/system/avatar-designs.md`):
+  the spring rig and its blob path (`rig.ts`, `spring.ts`, `blobPath.ts`), the
+  poses that drive it (`poses.ts`), the frame loop that paints it
+  (`characterView.ts`), and `ImbueCharacter.ts`, the Mithril component the shell
+  draws as the avatar. Its fill is a plain value in `appearance.ts`, which
+  imports nothing, so the shell's build-time generator of the still reads it
+  without the component.
 - `src/onboarding_pointers.ts`: the words of the two onboarding pointers more
   than one app shows (building an app, connecting some data), which the chat's
   new-chat suggestions and the onboarding checklist both send, so they are

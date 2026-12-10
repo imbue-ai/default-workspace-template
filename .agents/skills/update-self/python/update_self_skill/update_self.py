@@ -2050,7 +2050,7 @@ def build_parser() -> argparse.ArgumentParser:
     stop_apps_parser.add_argument(
         "program",
         nargs="+",
-        help="The supervisord program of an app the candidates command lists.",
+        help="The supervisord program of an app the workspace's memory listing shows.",
     )
     stop_apps_parser.add_argument(
         "--chat",

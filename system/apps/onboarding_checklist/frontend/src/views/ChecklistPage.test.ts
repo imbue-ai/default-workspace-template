@@ -79,19 +79,19 @@ describe("the Onboarding checklist page", () => {
     expect(picked).toEqual(["new_chat", "phone_access", "build_app", "connect_data"]);
   });
 
-  it("lists phone access and connecting data as plain rows where no chrome draws coach marks", () => {
+  it("lists phone access as a plain row where no chrome draws coach marks", () => {
     const { root, picked } = render(ITEMS, false);
 
     for (const row of rows(root)) row.click();
 
-    expect(rows(root).map((row) => row.tagName)).toEqual(["BUTTON", "DIV", "BUTTON", "DIV"]);
+    expect(rows(root).map((row) => row.tagName)).toEqual(["BUTTON", "DIV", "BUTTON", "BUTTON"]);
     expect(rows(root).map((row) => row.querySelector("[data-checklist-arrow]") !== null)).toEqual([
       true,
       false,
       true,
-      false,
+      true,
     ]);
-    expect(picked).toEqual(["new_chat", "build_app"]);
+    expect(picked).toEqual(["new_chat", "build_app", "connect_data"]);
   });
 
   it("shows its heading alone until the items have been read", () => {
