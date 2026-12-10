@@ -107,6 +107,7 @@ from imbue.system_interface.shell.desktop_document import default_shortcut_targe
 from imbue.system_interface.shell.desktop_document import desktop_seeded_from
 from imbue.system_interface.shell.desktop_document import find_window
 from imbue.system_interface.shell.desktop_document import find_window_at
+from imbue.system_interface.shell.desktop_document import first_desktop_of
 from imbue.system_interface.shell.desktop_document import pinned_apps
 from imbue.system_interface.shell.desktop_document import pinned_window
 from imbue.system_interface.shell.desktop_document import placement_of
@@ -385,10 +386,6 @@ class ShellState(MutableModel):
         except ShellStateError as e:
             logger.opt(exception=e).error("Failed to reconcile the desktops with the changed app registry")
 
-    def _most_recently_used_desktop_id(self) -> DesktopId | None:
-        """The desktop the most recently seen client is on; None when no client is on one."""
-        return next((record.active_desktop for record in self.clients.list_clients() if record.active_desktop), None)
-
     def _registry_rows(self) -> list[RegistryRow]:
         return [entry.row for entry in self.inventory.entries()]
 
@@ -397,23 +394,24 @@ class ShellState(MutableModel):
         offered (desktop plan section 3.2), and one pinned window per pinned app (pinned-taskbar-entries plan section
         3.2). A reconcile that wrote is announced once, after it, so nothing here recurses into itself. Callers hold
         the state lock and read ``rows`` under it."""
-        shortcuts_outcome = self.desktops.reconcile_shortcuts_with(rows, self._most_recently_used_desktop_id)
+        shortcuts_outcome = self.desktops.reconcile_shortcuts_with(rows)
         pinned_outcome = self.desktops.ensure_pinned_windows(pinned_apps(rows), datetime.now(timezone.utc))
         if shortcuts_outcome.is_written or pinned_outcome.is_written:
             self.broadcaster.broadcast_desktops_updated(self.desktop_views(pinned_outcome.desktops))
         return pinned_outcome.desktops
 
     def create_desktop(self, name: str, color: str | None, glyph: int | None, identity: RequestIdentity) -> Desktop:
-        """Register a desktop born with the shortcuts every desktop holds (seeded ones when it is the only one) and one
-        pinned window per pinned app, owned by the requester (the multiplayer spec, section 8.1: no owner for the
-        workspace owner's), and tell everyone. With no colour or glyph it gets the next free glyph and that glyph's
-        colour, as a visitor's does. The other desktops are reconciled with the same rows first, under the same lock,
-        so the shortcuts it is born with are current."""
+        """Register a desktop born with the shortcuts the requester's desktops hold (seeded ones when it is their
+        first) and one pinned window per pinned app, owned by the requester (the multiplayer spec, section 8.1: no
+        owner for the workspace owner's), and tell everyone. With no colour or glyph it gets the next free glyph and
+        that glyph's colour, as a visitor's does. The other desktops are reconciled with the same rows first, under the
+        same lock, so the shortcuts it is born with are current."""
         now = datetime.now(timezone.utc)
         with STATE_FILES_LOCK:
             is_registry_read = self.inventory.is_registry_read
             rows = self._registry_rows() if is_registry_read else []
             desktops = self._reconcile_desktops_with(rows) if is_registry_read else self.desktops.list_desktops()
+            own_first = first_desktop_of(desktops, desktop_owner_of(identity))
             chosen_glyph = (
                 validated_desktop_glyph(glyph)
                 if glyph is not None
@@ -423,7 +421,7 @@ class ShellState(MutableModel):
                 name,
                 color if color is not None else DESKTOP_GLYPH_COLORS[chosen_glyph],
                 chosen_glyph,
-                desktops[0].shortcuts if desktops else seed_desktop_shortcuts(rows),
+                own_first.shortcuts if own_first is not None else seed_desktop_shortcuts(rows),
                 [pinned_window(app_pin, now) for app_pin in pinned_apps(rows)],
                 desktop_owner_of(identity),
                 rows,

@@ -634,18 +634,30 @@ def next_shortcut_cell(desktop: Desktop) -> GridCell:
 
 @pure
 def with_shortcuts_shared(desktops: Sequence[Desktop], leader_id: DesktopId | None) -> tuple[Desktop, ...]:
-    """The desktops each holding the leader's shortcuts (the first desktop's when no desktop is the leader), since
-    every desktop shows the same shortcuts in the same cells; a desktop that already holds them is the same object,
-    so a caller can tell whether anything changed."""
-    if not desktops:
-        return ()
-    leader = next((desktop for desktop in desktops if desktop.id == leader_id), desktops[0])
+    """The desktops with each owner's desktops holding the same shortcuts, since one person's desktops all show the
+    same shortcuts in the same cells and another person's are their own: the leader's for the leader's owner, and
+    each other owner's first desktop's for theirs. A desktop that already holds them is the same object, so a caller
+    can tell whether anything changed."""
+    leader_by_owner: dict[ParticipantKey | None, Desktop] = {}
+    for desktop in desktops:
+        leader_by_owner.setdefault(desktop.owner, desktop)
+    leader = next((desktop for desktop in desktops if desktop.id == leader_id), None)
+    if leader is not None:
+        leader_by_owner[leader.owner] = leader
     return tuple(
         desktop
-        if desktop.shortcuts == leader.shortcuts
-        else desktop.model_copy_update(to_update(desktop.field_ref().shortcuts, leader.shortcuts))
+        if desktop.shortcuts == leader_by_owner[desktop.owner].shortcuts
+        else desktop.model_copy_update(
+            to_update(desktop.field_ref().shortcuts, leader_by_owner[desktop.owner].shortcuts)
+        )
         for desktop in desktops
     )
+
+
+@pure
+def first_desktop_of(desktops: Sequence[Desktop], owner: ParticipantKey | None) -> Desktop | None:
+    """The owner's first desktop in display order; None when they have none."""
+    return next((desktop for desktop in desktops if desktop.owner == owner), None)
 
 
 @pure

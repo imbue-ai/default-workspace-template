@@ -1,1 +1,1 @@
-Every desktop now shows the same shortcuts in the same cells: adding, moving or removing a shortcut on one desktop does it on all of them, a new desktop starts with the others' shortcuts, and desktops that disagree take the shortcuts of the most recently used desktop.
+Each person's desktops now show the same shortcuts in the same cells: adding, moving or removing a shortcut on one of their desktops does it on all of theirs and no one else's, a new desktop starts with its creator's shortcuts, and a person's desktops that disagree take the shortcuts of their first desktop.
