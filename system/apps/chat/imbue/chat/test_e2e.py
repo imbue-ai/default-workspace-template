@@ -1380,6 +1380,39 @@ def test_the_first_run_welcome_plays_as_the_provider_page_is_left_and_its_sugges
         expect(chat.locator(".suggestion-layer .suggestion-pill")).to_have_text(_START_LABELS)
 
 
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_plays_as_the_provider_page_is_left_while_the_chat_pages_read_of_the_accounts_is_slow(
+    tmp_path: Path, page: Page
+) -> None:
+    """The shell takes the provider page down on the word of the frame the owner left it in, and the first-run chat
+    under it hears that same word, so its welcome plays as the page comes down however long the chat page's own read
+    of the accounts takes to say the step ended. Waiting for that read would leave the welcome on screen whole from
+    the page's going until the read came back, then take it away to play it."""
+    with running_workspace(tmp_path, is_chat_pinned=True) as server:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        _land(page, server)
+        held_reads: list[Route] = []
+        is_step_left = False
+
+        def hold_the_reads_after_the_step(route: Route) -> None:
+            nonlocal is_step_left
+            if route.request.method == "POST":
+                is_step_left = True
+            if is_step_left and route.request.method == "GET":
+                held_reads.append(route)
+            else:
+                route.continue_()
+
+        page.route(re.compile(r".*/api/(accounts|first-run/provider-step/done)$"), hold_the_reads_after_the_step)
+
+        _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
+
+        assert held_reads, "no page read the accounts again after the owner left the provider page"
+        for route in held_reads:
+            route.continue_()
+
+
 @pytest.mark.timeout(90, func_only=False)
 def test_a_picker_in_the_agents_reply_toggles_its_labels_in_the_draft_and_points_at_send_once(
     e2e_server: RunningWorkspace, page: Page, tmp_path: Path

@@ -471,4 +471,30 @@ describe("whether the first run's provider page still covers a page under it", (
     await readAccounts(false);
     expect(providers.isFirstRunProviderPageUp()).toBe(false);
   });
+
+  it("comes down as soon as another frame says the owner left it, ahead of this page's next read of the accounts", async () => {
+    await readAccounts(true);
+    providers.followFirstRunProviderStepElsewhere();
+
+    window.dispatchEvent(new StorageEvent("storage", { key: "chat:rail-width", newValue: "300" }));
+    expect(providers.isFirstRunProviderPageUp()).toBe(true);
+
+    window.dispatchEvent(new StorageEvent("storage", { key: "first-run-provider-step-done", newValue: "1" }));
+    expect(providers.isFirstRunProviderPageUp()).toBe(false);
+    expect(m.redraw).toHaveBeenCalled();
+  });
+
+  it("counts the chrome's cover time from that frame's word, not from the read that agrees with it later", async () => {
+    providers.noteFirstRunExitWashed(true);
+    await readAccounts(true);
+    providers.followFirstRunProviderStepElsewhere();
+
+    window.dispatchEvent(new StorageEvent("storage", { key: "first-run-provider-step-done", newValue: "1" }));
+    vi.advanceTimersByTime(FIRST_RUN_EXIT_COVER_MS - 1);
+    await readAccounts(false);
+    expect(providers.isFirstRunProviderPageUp()).toBe(true);
+
+    vi.advanceTimersByTime(1);
+    expect(providers.isFirstRunProviderPageUp()).toBe(false);
+  });
 });

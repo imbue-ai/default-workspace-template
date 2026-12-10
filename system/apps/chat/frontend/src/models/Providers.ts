@@ -205,8 +205,9 @@ export function noteFirstRunExitWashed(isWashed: boolean): void {
   else sessionStorage.removeItem(FIRST_RUN_EXIT_WASHED_KEY);
 }
 
-/** Take the step as the accounts just read say it is. When it ends under a chrome that washes the exit, the shell
- *  keeps the provider page up for the chrome's cover time, and this page counts it up for as long. */
+/** Take the step as this page just heard it, from a read of the accounts or from the frame the owner left it in. When
+ *  it ends under a chrome that washes the exit, the shell keeps the provider page up for the chrome's cover time, and
+ *  this page counts it up for as long. */
 function noteFirstRunProviderStep(isPending: boolean): void {
   const hasJustEnded = firstRunProviderStepPending && !isPending;
   firstRunProviderStepPending = isPending;
@@ -218,8 +219,9 @@ function noteFirstRunProviderStep(isPending: boolean): void {
   }, FIRST_RUN_EXIT_COVER_MS);
 }
 
-// Written by the provider page's frame when the owner leaves it; the chat window, another frame of this app, hears
-// it as a storage event and hands its composer the keyboard the page held.
+// Written by the provider page's frame when the owner leaves it, as it tells the shell. The app's other frames hear
+// it as a storage event: the chat window hands its composer the keyboard the page held, and a chat page takes the
+// step as ended.
 const FIRST_RUN_PROVIDER_STEP_DONE_KEY = "first-run-provider-step-done";
 
 /** The owner left the first run's provider page (Skip or Next): it is never shown again. */
@@ -229,7 +231,8 @@ export async function finishFirstRunProviderStep(): Promise<void> {
   try {
     localStorage.setItem(FIRST_RUN_PROVIDER_STEP_DONE_KEY, String(Date.now()));
   } catch (error) {
-    // The step is done either way; only the chat window's composer misses the keyboard.
+    // The step is done either way: the chat window's composer misses the keyboard, and a chat page hears of it at
+    // its next read of the accounts.
     console.warn("Could not tell the chat window the first run's provider page was left", error);
   }
 }
@@ -238,6 +241,16 @@ export async function finishFirstRunProviderStep(): Promise<void> {
 export function onFirstRunProviderStepDoneElsewhere(onDone: () => void): void {
   window.addEventListener("storage", (event: StorageEvent) => {
     if (event.key === FIRST_RUN_PROVIDER_STEP_DONE_KEY && event.newValue !== null) onDone();
+  });
+}
+
+/** Take the step as ended when another frame reports the provider page left, as the shell does in taking it down,
+ *  rather than when this page's own next read of the accounts, which can come back well after, says so. For a page
+ *  that waits on the provider page (``isFirstRunProviderPageUp``) to call once, as it starts. */
+export function followFirstRunProviderStepElsewhere(): void {
+  onFirstRunProviderStepDoneElsewhere(() => {
+    noteFirstRunProviderStep(false);
+    m.redraw();
   });
 }
 

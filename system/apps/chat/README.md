@@ -970,7 +970,9 @@ first-run workspace opened on (`models/FirstRunWelcome.ts`, `views/first-run-wel
 It plays once the first run's provider page is off the chat (`isFirstRunProviderPageUp`,
 `models/Providers.ts`: while the step is owed and, under a chrome that washes the page's exit, for
 the cover time the shell keeps the page up after it, `FIRST_RUN_EXIT_COVER_MS`; the provider
-page's frame hears of the wash and leaves it in session storage for the chat pages under it), and
+page's frame hears of the wash and leaves it in session storage for the chat pages under it, which
+take the step as ended when that frame says the owner left the page, as the shell does, rather than
+when their own next read of the accounts, which can come back well after, says so), and
 somebody can be looking at the chat (`isChatOnScreen`, `shell.ts`: shown by the shell and laid
 out, and for a page visited directly in a visible document). The character appears 160px across in
 the middle of what the chat shows, jumps, and is carried over an arc into the face beside the
