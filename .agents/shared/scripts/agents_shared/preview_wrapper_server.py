@@ -340,8 +340,8 @@ def build_wrapper_html(
       }});
     }}
 
-    // A control of the sketch that is not built: labelled after the pointer rests on it (or at once,
-    // for keyboard focus, which the page reports the same way), and answered by a callout by the
+    // A control of the sketch that is not built: labelled once the pointer or keyboard focus has
+    // rested on it for 250 ms (the page reports both the same way), and answered by a callout by the
     // click. Both are placed in this page from the sketch's own viewport, kept inside the window.
     var tip = document.getElementById("not-built-tip");
     var callout = document.getElementById("not-built-callout");
