@@ -443,6 +443,16 @@ def test_a_change_to_the_account_index_tells_every_page_to_read_the_account_list
     assert q.empty()
 
 
+def test_stop_ends_a_poller_started_on_its_own_thread(agent_manager: AgentManager) -> None:
+    threads_before = set(threading.enumerate())
+    agent_manager._background_tasks_poller.start()
+    assert {thread.name for thread in set(threading.enumerate()) - threads_before} == {"background-tasks-poll"}
+
+    agent_manager.stop()
+
+    assert set(threading.enumerate()) - threads_before == set()
+
+
 def test_create_codex_chat_broadcasts_provisional_chat_created_with_its_account(
     agent_manager: AgentManager,
     broadcaster: WebSocketBroadcaster,
