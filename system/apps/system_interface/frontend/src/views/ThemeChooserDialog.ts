@@ -168,7 +168,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
           { "aria-hidden": "true", class: "flex size-8 items-center justify-center text-content-subtle" },
           m.trust(icon("plus", { size: 20 })),
         ),
-        m("span", { class: "type-caption text-center text-content" }, "Make your own..."),
+        m("span", { class: "type-caption text-center text-content-subtle" }, "Make your own..."),
       ],
     );
   }

@@ -106,7 +106,7 @@ describe("the Add wallpaper tile", () => {
     const tiles = [...card().querySelectorAll('[role="group"] > button')];
     const add = tiles[tiles.length - 1] as HTMLElement;
     expect(add.hasAttribute("data-add-wallpaper")).toBe(true);
-    expect(add.textContent).toBe("Add...");
+    expect(add.textContent).toBe("Add");
     expect(add.getAttribute("aria-label")).toBe("Add wallpaper");
     expect(add.querySelector("svg")).not.toBeNull();
     expect(add.hasAttribute("aria-pressed")).toBe(false);

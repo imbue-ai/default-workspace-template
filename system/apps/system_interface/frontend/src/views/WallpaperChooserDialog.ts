@@ -37,11 +37,11 @@ export interface WallpaperChooserDialogAttrs {
 const PICKER_GRID_CLASS =
   "-m-2 grid max-h-[calc(84.375cqw+var(--spacing)*4.9375)] grid-cols-4 gap-2 overflow-y-auto p-2";
 
-/** Said when the picture picked for "Add wallpaper..." did not reach the chat's draft. */
+/** Said when the picture picked for "Add wallpaper" did not reach the chat's draft. */
 export const WALLPAPER_NOT_ATTACHED_NOTICE =
   "The picture could not be attached. Attach it to the message in the chat.";
 
-/** The prompt "Add wallpaper..." drafts, unsent, into the chat, which the picture picked is attached to. */
+/** The prompt "Add wallpaper" drafts, unsent, into the chat, which the picture picked is attached to. */
 export const ADD_WALLPAPER_PROMPT = "Add the attached picture to my wallpapers.";
 
 export function isSameWallpaper(first: Wallpaper | null, second: Wallpaper | null): boolean {
@@ -110,14 +110,14 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
     });
   }
 
-  /** "Add...": drafts the request into the chat, where the picture is attached and the agent adds it. */
+  /** "Add": drafts the request into the chat, where the picture is attached and the agent adds it. */
   function addWallpaperTile(onAddWallpaper: () => void): m.Vnode {
     return m(
       "button",
       {
         type: "button",
         "data-add-wallpaper": "",
-        // The tile says "Add..." to fit; its full name is said to a screen reader and shown on hover.
+        // The tile says "Add" to fit; its full name is said to a screen reader and shown on hover.
         "aria-label": "Add wallpaper",
         ...hoverTooltipAttrs("Add wallpaper", "above"),
         class: tileClass({
@@ -128,7 +128,7 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
       },
       [
         m("span", { "aria-hidden": "true", class: "flex text-content-subtle" }, m.trust(icon("plus", { size: 20 }))),
-        m("span", { class: "type-caption text-center text-content" }, "Add..."),
+        m("span", { class: "type-caption text-center text-content-subtle" }, "Add"),
       ],
     );
   }

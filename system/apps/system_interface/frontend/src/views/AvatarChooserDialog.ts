@@ -118,7 +118,7 @@ function designOwnTile(attrs: AvatarChooserDialogAttrs): m.Vnode {
     },
     [
       m("span", { "aria-hidden": "true", class: "flex text-content-subtle" }, m.trust(icon("plus", { size: 20 }))),
-      m("span", { class: "type-caption text-center text-content" }, "Design your own..."),
+      m("span", { class: "type-caption text-center text-content-subtle" }, "Design your own..."),
     ],
   );
 }

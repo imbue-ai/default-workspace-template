@@ -1190,7 +1190,7 @@ export function App(): m.Component<AppAttrs> {
   }
 
   /**
-   * "Add wallpaper...": the request is drafted into the pinned window's chat and a file picker opens beside it; the
+   * "Add wallpaper": the request is drafted into the pinned window's chat and a file picker opens beside it; the
    * picture picked is handed to that window's page, which attaches it to the draft. The picker is the shell's own,
    * opened in the press itself: a browser opens one only from a press in the same page, and the chat is another.
    */
