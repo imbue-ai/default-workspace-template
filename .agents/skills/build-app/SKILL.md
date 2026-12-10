@@ -185,9 +185,10 @@ shape.
 ## Step 5: Take the sketch down and build the real app
 
 You are here on the button, an explicit yes, or a requested change that is
-not one of `after-a-sketch.md`'s three exceptions; in that last case say its
-line, and build the change into the real app. Take the frame down first,
-in its own call, so the sketch leaves the screen as building starts:
+not one of `after-a-sketch.md`'s three exceptions; in that last case say the
+line it gives for building for real, and build the change into the real app.
+Take the frame down first, in its own call, so the sketch leaves the screen as
+building starts:
 
 ```bash
 uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py down --app <name>
