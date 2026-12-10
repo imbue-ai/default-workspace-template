@@ -52,7 +52,7 @@ Exit codes:
        ``down``, a window still shows the preview or one of its siblings (without
        ``--close-windows``, or one could not be closed), or a process survived
        SIGKILL. A re-run reaches the siblings not yet torn down. For
-       ``rebuilding``, no preview with a window is up.
+       ``rebuilding``, no preview with a frame is up (a ``--private`` one has none).
 """
 
 from __future__ import annotations
