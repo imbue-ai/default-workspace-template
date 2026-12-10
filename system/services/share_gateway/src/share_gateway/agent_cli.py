@@ -4,10 +4,10 @@ The same module the gateway's ``/_agent/*`` routes call, exposed to callers
 that reach the workspace some other way: the Imbue Studio desktop over
 ``mngr exec`` (the Share panel's Agents section), or a person in the terminal.
 It works while the workspace is unpublished (an invite minted then is usable
-once it is published, within its fifteen minutes), and ``--json`` gives a
+once it is published, within its twenty-four hours), and ``--json`` gives a
 caller the answer to parse.
 
-``--granter``, ``--revoker`` and ``--owner`` are assertions: the CLI trusts
+``--granter``, ``--revoker``, ``--editor``, ``--canceller`` and ``--owner`` are assertions: the CLI trusts
 whoever reached the workspace with exec, because that reach is the authority
 (the owner's, over ``mngr exec``, or a workspace-scope agent's). Each event the
 CLI records says the CLI asserted it, as opposed to the gateway, which verifies
@@ -18,7 +18,10 @@ With ``--json`` a refusal or a misconfiguration is one JSON object on stderr,
 2 or 3; without it the message is a ``agent-access: ...`` line.
 
     agent-access invite --granter user:<id> [--scope workspace|<app,app>] [--expires-in-days N] [--name-hint ...]
+    agent-access invites
+    agent-access cancel-invite <invite_id> --canceller user:<id> [--owner]
     agent-access list
+    agent-access edit <agent_id> --editor user:<id> [--owner] [--add-apps <app,app>] [--remove-apps <app,app>]
     agent-access revoke <agent_id> --revoker user:<id> [--owner]
     agent-access primer [--scope ...]
     agent-access skills
@@ -41,13 +44,20 @@ from share_grants.agent_grants import utc_now
 from share_grants.agent_grants import validate_scope
 
 from share_gateway import materials as materials_module
+from share_gateway.agent_access import GrantEditRefusedError
 from share_gateway.agent_access import InvalidGrantLifetimeError
+from share_gateway.agent_access import InviteCancelRefusedError
 from share_gateway.agent_access import LastSeenStore
 from share_gateway.agent_access import RevokeRefusedError
+from share_gateway.agent_access import cancel_invite
 from share_gateway.agent_access import default_agent_access_paths
 from share_gateway.agent_access import describe_grant
+from share_gateway.agent_access import describe_grants
+from share_gateway.agent_access import describe_invite
+from share_gateway.agent_access import edit_grant_apps
 from share_gateway.agent_access import grant_lifetime_from_days
 from share_gateway.agent_access import list_grants
+from share_gateway.agent_access import list_invites
 from share_gateway.agent_access import mint_invite
 from share_gateway.agent_access import reconcile
 from share_gateway.agent_access import revoke
@@ -80,6 +90,10 @@ _EXIT_CODE_BY_KIND = {"refused": _EXIT_REFUSED, "misconfigured": _EXIT_MISCONFIG
 def _parse_scope_argument(raw: str) -> "str | list[str]":
     if raw == WORKSPACE_SCOPE:
         return WORKSPACE_SCOPE
+    return [name.strip() for name in raw.split(",") if name.strip()]
+
+
+def _parse_apps_argument(raw: str) -> list[str]:
     return [name.strip() for name in raw.split(",") if name.strip()]
 
 
@@ -148,6 +162,7 @@ def _command_invite(args: argparse.Namespace) -> int:
         helper_sha256=file_sha256(HELPER_PATH),
     )
     payload: dict[str, object] = {
+        "invite_id": minted.invite.invite_id,
         "code": minted.code,
         "expires_at": minted.invite.expires_at.isoformat(),
         "scope": scope,
@@ -167,14 +182,77 @@ def _command_list(args: argparse.Namespace) -> int:
     except AgentGrantsError as exc:
         return _fail(args, f"the agent access files are misconfigured: {exc}", "misconfigured")
     last_seen = LastSeenStore(AGENT_LAST_SEEN_FILE).read_all()
-    described = [describe_grant(grant, last_seen.get(grant.agent_id)) for grant in grants]
     lines = [
-        f"{entry['agent_id']}  {entry['name']}  scope={entry['scope']}  granter={entry['granter']}  last_seen={entry['last_seen_at'] or 'never'}"
-        for entry in described
+        f"{grant.agent_id}  {grant.name}  scope={grant.scope}  granter={grant.granter}  last_seen={last_seen.get(grant.agent_id) or 'never'}"
+        for grant in grants
     ]
     _emit(
-        {"agents": described},
+        describe_grants(grants, last_seen),
         "\n".join(lines) if lines else "No visiting agents.",
+        args.json,
+    )
+    return 0
+
+
+def _command_invites(args: argparse.Namespace) -> int:
+    paths = default_agent_access_paths(events_dir_from_environ(os.environ))
+    try:
+        waiting = list_invites(paths, utc_now())
+    except AgentGrantsError as exc:
+        return _fail(args, f"the agent access files are misconfigured: {exc}", "misconfigured")
+    lines = [
+        f"{invite.invite_id}  scope={invite.scope}  granter={invite.granter}  expires_at={invite.expires_at.isoformat()}"
+        for invite in waiting
+    ]
+    _emit(
+        {"invites": [describe_invite(invite) for invite in waiting]},
+        "\n".join(lines) if lines else "No invites are waiting.",
+        args.json,
+    )
+    return 0
+
+
+def _command_cancel_invite(args: argparse.Namespace) -> int:
+    paths = default_agent_access_paths(events_dir_from_environ(os.environ))
+    try:
+        cancelled = cancel_invite(paths, args.invite_id, args.canceller, args.owner, utc_now(), via="cli")
+    except InviteCancelRefusedError as exc:
+        return _fail(args, str(exc), "refused")
+    except AgentGrantsError as exc:
+        return _fail(args, f"the agent access files are misconfigured: {exc}", "misconfigured")
+    _emit({"cancelled": cancelled.invite_id}, f"Cancelled {cancelled.invite_id}", args.json)
+    return 0
+
+
+def _command_edit(args: argparse.Namespace) -> int:
+    paths = default_agent_access_paths(events_dir_from_environ(os.environ))
+    try:
+        edited = edit_grant_apps(
+            paths,
+            args.agent_id,
+            _parse_apps_argument(args.add_apps),
+            _parse_apps_argument(args.remove_apps),
+            sorted(build_grantable_service_names(read_registered_apps(APPS_TOML_PATH))),
+            args.editor,
+            args.owner,
+            utc_now(),
+            via="cli",
+        )
+    except GrantEditRefusedError as exc:
+        return _fail(args, str(exc), "refused")
+    except AgentGrantsError as exc:
+        return _fail(args, f"the agent access files are misconfigured: {exc}", "misconfigured")
+    if edited.grant is None:
+        _emit(
+            {"agent": None, "revoked": edited.agent_id},
+            f"Removed {edited.agent_id}: it had no app left",
+            args.json,
+        )
+        return 0
+    last_seen = LastSeenStore(AGENT_LAST_SEEN_FILE).read_all().get(edited.agent_id)
+    _emit(
+        {"agent": describe_grant(edited.grant, last_seen), "revoked": None},
+        f"{edited.agent_id} ({edited.grant.name}) now has: {', '.join(edited.grant.app_names)}",
         args.json,
     )
     return 0
@@ -211,7 +289,7 @@ def _command_primer(args: argparse.Namespace) -> int:
         apps=read_registered_apps(APPS_TOML_PATH),
         workspace_domain=workspace_domain,
         connected_accounts=summarize_connected_accounts(os.environ) if scope == WORKSPACE_SCOPE else "Not applicable.",
-        changes=build_changes_feed(repo_root, default_changes_since(now)),
+        changes=build_changes_feed(repo_root, default_changes_since(now)) if scope == WORKSPACE_SCOPE else {},
     )
     _write_line(text)
     return 0
@@ -287,9 +365,40 @@ def build_parser() -> argparse.ArgumentParser:
     )
     invite.set_defaults(handler=_command_invite)
 
+    invites = subparsers.add_parser("invites", help="List the invites still waiting to be joined with.")
+    invites.add_argument("--json", action="store_true")
+    invites.set_defaults(handler=_command_invites)
+
+    cancelling = subparsers.add_parser("cancel-invite", help="Cancel one waiting invite, so its code no longer joins.")
+    cancelling.add_argument("invite_id")
+    cancelling.add_argument("--canceller", required=True, help="Who is cancelling: user:<id> or agent:<id>.")
+    cancelling.add_argument(
+        "--owner",
+        action="store_true",
+        help="The canceller is the workspace owner (may cancel any).",
+    )
+    cancelling.add_argument("--json", action="store_true")
+    cancelling.set_defaults(handler=_command_cancel_invite)
+
     listing = subparsers.add_parser("list", help="List the visiting agents.")
     listing.add_argument("--json", action="store_true")
     listing.set_defaults(handler=_command_list)
+
+    editing = subparsers.add_parser(
+        "edit",
+        help="Add apps to or remove apps from a visiting agent that has named apps; removing its last app removes it.",
+    )
+    editing.add_argument("agent_id")
+    editing.add_argument("--editor", required=True, help="Who is editing: user:<id> or agent:<id>.")
+    editing.add_argument(
+        "--owner",
+        action="store_true",
+        help="The editor is the workspace owner (may edit any).",
+    )
+    editing.add_argument("--add-apps", default="", help="A comma-separated list of app names to add.")
+    editing.add_argument("--remove-apps", default="", help="A comma-separated list of app names to remove.")
+    editing.add_argument("--json", action="store_true")
+    editing.set_defaults(handler=_command_edit)
 
     revoking = subparsers.add_parser("revoke", help="Revoke one visiting agent.")
     revoking.add_argument("agent_id")

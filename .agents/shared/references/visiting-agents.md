@@ -24,6 +24,7 @@ You hold no account of the person's and no access to anything outside this works
 - Everything you make is the person's: leave it where they will find it, named plainly, with no history rewritten on shared branches.
 - When you relay anything from this workspace to a person, follow `.agents/shared/references/user-facing-language.md`: outcomes in plain words, never the machinery.
 
+<!-- exec-only:start -->
 ## Skills
 
 This is the index of the workspace's skills, each a complete, tested way of doing one kind of work.
@@ -33,6 +34,7 @@ A skill was written for an agent chatting inside the workspace, so ignore its in
 
 {{skills_table}}
 
+<!-- exec-only:end -->
 ## Connected accounts
 
 <!-- exec-only:start -->
@@ -54,10 +56,12 @@ An app the shell stopped while nothing showed it starts on its first request and
 
 {{apps_table}}
 
+<!-- exec-only:start -->
 ## Recent changes
 
 {{changes}}
 
+<!-- exec-only:end -->
 ## What not to do
 
 - Do not read or write `data/.secrets/` directly; the gateway and the apps own what is there.

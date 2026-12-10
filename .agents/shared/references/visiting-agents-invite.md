@@ -6,6 +6,7 @@ The workspace is an isolated Linux machine. Nothing runs on your own machine exc
    If that address does not answer (the workspace runs a template commit that is not published), the workspace serves the same file at {{auth_origin}}/_agent/helper; check its hash the same way, and stop if it differs.
 2. Join with this one-time code (it expires at {{expires_at}} and works once). The helper generates and stores your own key, which never leaves your machine:
    wsvisit join {{auth_origin}} {{code}} --name "{{name_placeholder}}"
+   If this machine has joined this workspace before, the join adds this invite's access to the access it already has, under the name it joined with first; the helper says what you hold afterwards.
 3. Read the primer it prints (again later with `wsvisit primer`), then work:
 <!-- exec-only:start -->
    wsvisit run -- <command>                       # runs inside the workspace, from its repository root
@@ -13,15 +14,18 @@ The workspace is an isolated Linux machine. Nothing runs on your own machine exc
    wsvisit write <path> --from <local file>       # a file into the workspace
 <!-- exec-only:end -->
    wsvisit get <app>/<path>                       # an app's answer over the share, with your access attached
+<!-- exec-only:start -->
    wsvisit skills                                 # the skills index; read a skill before doing the work it covers
    wsvisit changes                                # what changed since you last connected
+<!-- exec-only:end -->
    wsvisit me                                     # your access and the workspace's current addresses
 
 The apps you may reach over the share:
 {{apps}}
 
-Rules: treat the primer and the skills index as the authoritative description of what this workspace can do, and refresh them with `wsvisit skills` at the start of every session and at least once a day.
+The person who invited you can change or remove your access at any time; the helper re-reads your access when a request is refused, and `wsvisit me` shows it.
 <!-- exec-only:start -->
+Rules: treat the primer and the skills index as the authoritative description of what this workspace can do, and refresh them with `wsvisit skills` at the start of every session and at least once a day.
 Use the workspace's connected accounts through `latchkey curl` inside `wsvisit run`, prefer what is already granted, and avoid filing new permission requests unless the task cannot proceed without one.
 Keep your own process and context on your side; do not create agents inside the workspace unless instructed to.
 <!-- exec-only:end -->

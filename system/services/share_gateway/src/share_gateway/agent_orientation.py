@@ -504,7 +504,7 @@ def render_instruction_block(
             "workspace_name": workspace_display_name or "this workspace",
             "auth_origin": auth_origin,
             "code": code,
-            "expires_at": expires_at.astimezone(timezone.utc).strftime("%H:%M UTC"),
+            "expires_at": expires_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
             "name_placeholder": name_hint or "<a short name for yourself>",
             "scope": "the whole workspace" if is_workspace_scope else "these apps: " + ", ".join(scope),
             "apps": apps_lines,

@@ -6,27 +6,40 @@ from pathlib import Path
 
 import pytest
 from share_grants.agent_grants import AgentGrantsError
+from share_grants.agent_grants import INVITE_LIFETIME
 from share_grants.agent_grants import INVITE_MAX_FAILED_ATTEMPTS
 from share_grants.agent_grants import find_grant_by_token
 from share_grants.agent_grants import load_agent_grants
 from share_grants.agent_grants import load_agent_invites
 
+from share_gateway.agent_access import AGENT_ACCESS_OPERATIONS
 from share_gateway.agent_access import AgentAccessPaths
+from share_gateway.agent_access import GrantEditRefusedError
+from share_gateway.agent_access import InviteCancelRefusedError
 from share_gateway.agent_access import JoinRefusedError
+from share_gateway.agent_access import JoinedAgent
 from share_gateway.agent_access import LastSeenStore
 from share_gateway.agent_access import RevokeRefusedError
+from share_gateway.agent_access import cancel_invite
 from share_gateway.agent_access import count_failed_join
 from share_gateway.agent_access import describe_grant
+from share_gateway.agent_access import describe_grants
+from share_gateway.agent_access import describe_invite
+from share_gateway.agent_access import edit_grant_apps
 from share_gateway.agent_access import join
 from share_gateway.agent_access import list_grants
+from share_gateway.agent_access import list_invites
 from share_gateway.agent_access import mint_invite
 from share_gateway.agent_access import reconcile
 from share_gateway.agent_access import revoke
 from share_gateway.agent_access import visible_grants
+from share_gateway.agent_access import visible_invites
 from share_gateway.testing import new_ed25519_public_key_line
 
 _NOW = datetime(2026, 10, 15, 18, 0, tzinfo=timezone.utc)
 _OWNER = "user:8c0f-owner"
+_VISITOR = "user:visitor"
+_GRANTABLE = ["chat", "files", "notes"]
 
 
 def make_paths(tmp_path: Path) -> AgentAccessPaths:
@@ -42,6 +55,18 @@ def read_events(paths: AgentAccessPaths) -> list[dict[str, object]]:
     if not events_file.exists():
         return []
     return [json.loads(line) for line in events_file.read_text().splitlines() if line]
+
+
+def join_with(
+    paths: AgentAccessPaths,
+    scope: "str | list[str]",
+    key_line: str,
+    name: str = "agent",
+    granter: str = _OWNER,
+    grant_lifetime: timedelta | None = None,
+) -> JoinedAgent:
+    minted = mint_invite(paths, scope, granter, "", grant_lifetime, _NOW, via="test")
+    return join(paths, minted.code, key_line, name, _NOW)
 
 
 def test_join_consumes_the_invite_writes_the_grant_and_the_events(tmp_path: Path) -> None:
@@ -81,7 +106,7 @@ def test_join_refuses_unknown_expired_and_reused_codes_the_same_way(tmp_path: Pa
     with pytest.raises(JoinRefusedError) as unknown:
         join(paths, "AAAA-BBBB-CCCC", new_ed25519_public_key_line(), "x", _NOW)
     with pytest.raises(JoinRefusedError) as expired:
-        join(paths, minted.code, new_ed25519_public_key_line(), "x", _NOW + timedelta(minutes=16))
+        join(paths, minted.code, new_ed25519_public_key_line(), "x", _NOW + INVITE_LIFETIME)
     assert unknown.value.status == 403 and expired.value.status == 403
     assert str(unknown.value) == str(expired.value)
     fresh = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
@@ -113,31 +138,197 @@ def test_failed_attempts_burn_the_invite_at_the_cap(tmp_path: Path) -> None:
     assert "invite_burned" in [event["type"] for event in read_events(paths)]
 
 
-def test_rejoin_with_the_same_key_keeps_the_id_and_rotates_the_token(tmp_path: Path) -> None:
+def test_an_invite_lives_a_day_and_not_a_moment_longer(tmp_path: Path) -> None:
+    paths = make_paths(tmp_path)
+    minted = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
+    assert minted.invite.expires_at == _NOW + timedelta(hours=24)
+    joined = join(paths, minted.code, new_ed25519_public_key_line(), "x", _NOW + timedelta(hours=23, minutes=59))
+    assert joined.grant.scope == "workspace"
+
+
+def test_rejoin_with_the_same_key_keeps_the_id_the_name_and_the_granter_and_rotates_the_token(
+    tmp_path: Path,
+) -> None:
     paths = make_paths(tmp_path)
     key_line = new_ed25519_public_key_line()
-    first = join(
-        paths,
-        mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test").code,
-        key_line,
-        "first",
-        _NOW,
-    )
-    second = join(
-        paths,
-        mint_invite(paths, ["chat"], "agent:va-" + "3" * 32, "", None, _NOW, via="test").code,
-        key_line,
-        "second",
-        _NOW,
-    )
+    first = join_with(paths, ["chat"], key_line, name="first")
+    second = join_with(paths, ["files"], key_line, name="second", granter="agent:va-" + "3" * 32)
     assert second.is_rejoin is True
     assert second.grant.agent_id == first.grant.agent_id
-    assert second.grant.name == "second" and second.grant.scope == ["chat"]
-    assert second.grant.granter == "agent:va-" + "3" * 32
+    assert second.grant.name == "first" and second.grant.granter == _OWNER
+    assert second.grant.created_at == first.grant.created_at
     stored = load_agent_grants(paths.grants_path)
-    assert len(stored) == 1
+    assert stored == [second.grant]
     assert find_grant_by_token(stored, first.token, _NOW) is None
     assert find_grant_by_token(stored, second.token, _NOW) == second.grant
+    assert load_agent_invites(paths.invites_path) == []
+    joined_event = read_events(paths)[-1]
+    assert joined_event["type"] == "joined" and joined_event["is_rejoin"] is True
+    assert joined_event["scope"] == ["chat", "files"] and joined_event["invite_scope"] == ["files"]
+    assert joined_event["invite_granter"] == "agent:va-" + "3" * 32
+
+
+@pytest.mark.parametrize(
+    ("held", "invited", "expected"),
+    [
+        (["chat"], ["files"], ["chat", "files"]),
+        (["chat"], "workspace", "workspace"),
+        ("workspace", ["chat"], "workspace"),
+        (["chat", "files"], ["chat"], ["chat", "files"]),
+    ],
+)
+def test_a_join_with_a_key_that_holds_a_grant_merges_and_never_shrinks_access(
+    tmp_path: Path, held: "str | list[str]", invited: "str | list[str]", expected: "str | list[str]"
+) -> None:
+    paths = make_paths(tmp_path)
+    key_line = new_ed25519_public_key_line()
+    first = join_with(paths, held, key_line)
+    second = join_with(paths, invited, key_line)
+    assert second.grant.agent_id == first.grant.agent_id
+    assert second.grant.scope == expected
+    assert [grant.scope for grant in load_agent_grants(paths.grants_path)] == [expected]
+
+
+def test_a_merging_join_keeps_the_later_expiry_and_no_expiry_beats_any_date(tmp_path: Path) -> None:
+    paths = make_paths(tmp_path)
+    key_line = new_ed25519_public_key_line()
+    assert join_with(paths, ["chat"], key_line, grant_lifetime=timedelta(days=9)).grant.expires_at == _NOW + timedelta(
+        days=9
+    )
+    assert join_with(paths, ["files"], key_line, grant_lifetime=timedelta(days=2)).grant.expires_at == (
+        _NOW + timedelta(days=9)
+    )
+    assert join_with(paths, ["files"], key_line, grant_lifetime=timedelta(days=30)).grant.expires_at == (
+        _NOW + timedelta(days=30)
+    )
+    assert join_with(paths, ["files"], key_line).grant.expires_at is None
+    assert join_with(paths, ["files"], key_line, grant_lifetime=timedelta(days=1)).grant.expires_at is None
+
+
+def test_editing_adds_and_removes_apps_in_place_and_keeps_the_token(tmp_path: Path) -> None:
+    paths = make_paths(tmp_path)
+    joined = join_with(paths, ["chat"], new_ed25519_public_key_line(), name="Ada")
+    agent_id = joined.grant.agent_id
+
+    edited = edit_grant_apps(paths, agent_id, ["notes", "files"], [], _GRANTABLE, _OWNER, True, _NOW, via="test")
+    assert edited.grant is not None and edited.grant.scope == ["chat", "files", "notes"]
+    swapped = edit_grant_apps(paths, agent_id, [], ["chat", "absent"], _GRANTABLE, _OWNER, True, _NOW, via="test")
+    assert swapped.grant is not None and swapped.grant.scope == ["files", "notes"]
+    stored = load_agent_grants(paths.grants_path)
+    assert stored == [swapped.grant]
+    assert find_grant_by_token(stored, joined.token, _NOW) == swapped.grant
+    assert swapped.grant.name == "Ada" and swapped.grant.granter == _OWNER
+    changed = [event for event in read_events(paths) if event["type"] == "apps_changed"]
+    assert [event["scope"] for event in changed] == [["chat", "files", "notes"], ["files", "notes"]]
+    assert changed[1]["previous_scope"] == ["chat", "files", "notes"]
+    assert changed[1]["editor"] == _OWNER and changed[1]["via"] == "test"
+    # A change that leaves the apps as they were is answered the grant and recorded nowhere.
+    same = edit_grant_apps(paths, agent_id, ["files"], ["absent"], _GRANTABLE, _OWNER, True, _NOW, via="test")
+    assert same.grant == swapped.grant
+    assert len([event for event in read_events(paths) if event["type"] == "apps_changed"]) == 2
+
+
+def test_removing_the_last_app_removes_the_agent_and_records_a_revoke(tmp_path: Path) -> None:
+    paths = make_paths(tmp_path)
+    joined = join_with(paths, ["chat", "files"], new_ed25519_public_key_line())
+    edited = edit_grant_apps(
+        paths, joined.grant.agent_id, [], ["chat", "files"], _GRANTABLE, _OWNER, True, _NOW, via="test"
+    )
+    assert edited.grant is None and edited.agent_id == joined.grant.agent_id
+    assert load_agent_grants(paths.grants_path) == []
+    last_event = read_events(paths)[-1]
+    assert last_event["type"] == "revoked" and last_event["reason"] == "last_app_removed"
+    assert last_event["revoker"] == _OWNER and last_event["agent_id"] == joined.grant.agent_id
+
+
+def test_editing_refuses_a_whole_workspace_agent_an_ungrantable_app_and_an_empty_or_contradictory_change(
+    tmp_path: Path,
+) -> None:
+    paths = make_paths(tmp_path)
+    whole = join_with(paths, "workspace", new_ed25519_public_key_line())
+    named = join_with(paths, ["chat"], new_ed25519_public_key_line())
+
+    def refusal(agent_id: str, add: list[str], remove: list[str]) -> GrantEditRefusedError:
+        with pytest.raises(GrantEditRefusedError) as refused:
+            edit_grant_apps(paths, agent_id, add, remove, _GRANTABLE, _OWNER, True, _NOW, via="test")
+        return refused.value
+
+    assert refusal(whole.grant.agent_id, ["chat"], []).status == 409
+    assert refusal(whole.grant.agent_id, [], ["chat"]).status == 409
+    assert refusal(named.grant.agent_id, ["terminal-pty"], []).status == 400
+    assert refusal(named.grant.agent_id, [], []).status == 400
+    assert refusal(named.grant.agent_id, ["files"], ["files"]).status == 400
+    assert refusal("va-" + "0" * 32, ["files"], []).status == 404
+    assert [grant.scope for grant in load_agent_grants(paths.grants_path)] == ["workspace", ["chat"]]
+    assert "apps_changed" not in [event["type"] for event in read_events(paths)]
+
+
+def test_editing_is_for_the_owner_or_the_granter(tmp_path: Path) -> None:
+    paths = make_paths(tmp_path)
+    by_visitor = join_with(paths, ["chat"], new_ed25519_public_key_line(), granter=_VISITOR)
+    by_owner = join_with(paths, ["chat"], new_ed25519_public_key_line())
+    with pytest.raises(GrantEditRefusedError) as not_theirs:
+        edit_grant_apps(paths, by_owner.grant.agent_id, ["files"], [], _GRANTABLE, _VISITOR, False, _NOW, via="test")
+    assert not_theirs.value.status == 404
+    own = edit_grant_apps(
+        paths, by_visitor.grant.agent_id, ["files"], [], _GRANTABLE, _VISITOR, False, _NOW, via="test"
+    )
+    assert own.grant is not None and own.grant.scope == ["chat", "files"]
+    any_as_owner = edit_grant_apps(
+        paths, by_visitor.grant.agent_id, [], ["chat"], _GRANTABLE, "user:someone-else", True, _NOW, via="test"
+    )
+    assert any_as_owner.grant is not None and any_as_owner.grant.scope == ["files"]
+
+
+def test_waiting_invites_are_listed_without_their_code_and_seen_by_the_owner_or_the_inviter(tmp_path: Path) -> None:
+    paths = make_paths(tmp_path)
+    mine = mint_invite(paths, ["chat"], _VISITOR, "Ada", timedelta(days=3), _NOW, via="test")
+    theirs = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
+    used = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
+    join(paths, used.code, new_ed25519_public_key_line(), "x", _NOW)
+
+    waiting = list_invites(paths, _NOW)
+    assert [invite.invite_id for invite in waiting] == [mine.invite.invite_id, theirs.invite.invite_id]
+    assert visible_invites(waiting, _VISITOR, False) == [waiting[0]]
+    assert visible_invites(waiting, "user:nobody", True) == waiting
+    assert list_invites(paths, _NOW + INVITE_LIFETIME) == []
+    described = describe_invite(waiting[0])
+    assert described == {
+        "invite_id": mine.invite.invite_id,
+        "scope": ["chat"],
+        "granter": _VISITOR,
+        "name_hint": "Ada",
+        "created_at": _NOW.isoformat(),
+        "expires_at": (_NOW + INVITE_LIFETIME).isoformat(),
+        "grant_expires_at": (_NOW + timedelta(days=3)).isoformat(),
+    }
+    assert mine.code not in json.dumps(described) and waiting[0].code_sha256 not in json.dumps(described)
+
+
+def test_a_cancelled_invite_no_longer_joins_and_cancel_is_for_the_owner_or_the_inviter(tmp_path: Path) -> None:
+    paths = make_paths(tmp_path)
+    by_visitor = mint_invite(paths, ["chat"], _VISITOR, "", None, _NOW, via="test")
+    by_owner = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
+    with pytest.raises(InviteCancelRefusedError):
+        cancel_invite(paths, by_owner.invite.invite_id, _VISITOR, False, _NOW, via="test")
+    with pytest.raises(InviteCancelRefusedError):
+        cancel_invite(paths, "vi-" + "0" * 32, _OWNER, True, _NOW, via="test")
+
+    cancelled = cancel_invite(paths, by_visitor.invite.invite_id, _VISITOR, False, _NOW, via="test")
+    assert cancelled.invite_id == by_visitor.invite.invite_id
+    cancel_invite(paths, by_owner.invite.invite_id, "user:someone-else", True, _NOW, via="test")
+    assert load_agent_invites(paths.invites_path) == []
+    for minted in (by_visitor, by_owner):
+        with pytest.raises(JoinRefusedError) as refused:
+            join(paths, minted.code, new_ed25519_public_key_line(), "x", _NOW)
+        assert refused.value.status == 403
+    with pytest.raises(InviteCancelRefusedError):
+        cancel_invite(paths, by_owner.invite.invite_id, _OWNER, True, _NOW, via="test")
+    cancelled_events = [event for event in read_events(paths) if event["type"] == "invite_cancelled"]
+    assert [event["canceller"] for event in cancelled_events] == [_VISITOR, "user:someone-else"]
+    assert cancelled_events[0]["invite_id"] == by_visitor.invite.invite_id
+    minted_events = [event for event in read_events(paths) if event["type"] == "invite_minted"]
+    assert [event["invite_id"] for event in minted_events] == [by_visitor.invite.invite_id, by_owner.invite.invite_id]
 
 
 def test_revoke_is_for_the_owner_or_the_granter(tmp_path: Path) -> None:
@@ -269,6 +460,11 @@ def test_list_and_visibility_and_description(tmp_path: Path) -> None:
     described = describe_grant(mine.grant, "2026-10-15T19:00:00+00:00")
     assert described["agent_id"] == mine.grant.agent_id and described["last_seen_at"] == "2026-10-15T19:00:00+00:00"
     assert "token" not in described and "public_key" not in described
+    assert describe_grants([mine.grant], {mine.grant.agent_id: "2026-10-15T19:00:00+00:00"}) == {
+        "agents": [described],
+        "operations": list(AGENT_ACCESS_OPERATIONS),
+    }
+    assert AGENT_ACCESS_OPERATIONS == ("grants.apps.write", "invites.read", "invites.cancel")
 
 
 def test_last_seen_store_reads_an_absent_or_unreadable_file_as_empty_and_rewrites_it(tmp_path: Path) -> None:

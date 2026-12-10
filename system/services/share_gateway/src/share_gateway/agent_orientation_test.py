@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from share_gateway.agent_orientation import INVITE_TEMPLATE_PATH
+from share_gateway.agent_orientation import PRIMER_TEMPLATE_PATH
 from share_gateway.agent_orientation import build_changes_feed
 from share_gateway.agent_orientation import build_skills_index
 from share_gateway.agent_orientation import cached_skills_index
@@ -21,6 +23,8 @@ from share_gateway.caddyfile import RegisteredApp
 from share_gateway.testing import commit_all
 from share_gateway.testing import git_output
 from share_gateway.testing import make_workspace_repo
+
+_REPO_ROOT = Path(__file__).parents[5]
 
 _APPS = [
     RegisteredApp("terminal-pty", "terminal-pty-tp111111", "127.0.0.1", 7682, is_grantable=False),
@@ -218,8 +222,8 @@ def test_render_instruction_block_substitutes_the_invite_and_cuts_exec_lines_for
         helper_sha256="f" * 64,
     )
     assert (
-        'Join "Lab" (the whole workspace) at https://auth-x.alpha.example.com with 7K3M-QX9A-2PFH before 18:15 UTC'
-        in block
+        'Join "Lab" (the whole workspace) at https://auth-x.alpha.example.com with 7K3M-QX9A-2PFH '
+        "before 2026-10-15 18:15 UTC" in block
     )
     assert f"Install https://raw.example.com/v1/wsvisit.cjs ({'f' * 64})." in block
     assert "<a short name for yourself>" in block and "wsvisit run -- ls" in block
@@ -238,6 +242,32 @@ def test_render_instruction_block_substitutes_the_invite_and_cuts_exec_lines_for
         helper_sha256="f" * 64,
     )
     assert "wsvisit run" not in reduced and 'as "Ada"' in reduced and "these apps: chat" in reduced
+
+
+def test_the_shipped_primer_and_invite_leave_the_whole_workspace_sections_out_for_app_access(tmp_path: Path) -> None:
+    repo = make_workspace_repo(
+        tmp_path, (_REPO_ROOT / PRIMER_TEMPLATE_PATH).read_text(), (_REPO_ROOT / INVITE_TEMPLATE_PATH).read_text()
+    )
+    index = build_skills_index(repo, "ref")
+    changes = build_changes_feed(repo, datetime.now(timezone.utc) - timedelta(days=1))
+    full = render_primer(repo, "workspace", "Lab", "agent-1", index, _APPS, "alpha.example.com", "ACCOUNTS", changes)
+    assert "## Skills" in full and "## Recent changes" in full
+    assert "| build-app |" in full and "Initial workspace commit" in full
+    reduced = render_primer(repo, ["chat"], "Lab", "agent-1", index, _APPS, "alpha.example.com", "n/a", {})
+    assert "## Skills" not in reduced and "## Recent changes" not in reduced
+    assert "build-app" not in reduced and "wsvisit skills" not in reduced
+    assert "## Apps" in reduced and "## What not to do" in reduced and "{{" not in reduced
+
+    expires = datetime(2026, 10, 16, 18, 0, tzinfo=timezone.utc)
+    apps = [{"name": "chat", "origin": "https://chat-ch111111.alpha.example.com"}]
+    whole_block = render_instruction_block(
+        repo, "https://auth-x", "C", expires, "workspace", "Lab", "", apps, "u", "h"
+    )
+    assert "wsvisit skills" in whole_block and "wsvisit changes" in whole_block
+    assert "it expires at 2026-10-16 18:00 UTC" in whole_block
+    app_block = render_instruction_block(repo, "https://auth-x", "C", expires, ["chat"], "Lab", "", apps, "u", "h")
+    assert "wsvisit skills" not in app_block and "wsvisit changes" not in app_block
+    assert "wsvisit get <app>/<path>" in app_block and "wsvisit me" in app_block
 
 
 def test_the_helper_source_is_the_template_repository_at_the_exact_tag_or_else_the_full_commit(tmp_path: Path) -> None:

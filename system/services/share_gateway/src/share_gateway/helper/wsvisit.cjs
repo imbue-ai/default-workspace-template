@@ -9,9 +9,9 @@
 // command's stream) talks to the share with the admission token the join
 // answered as a bearer on every request,
 // `crypto` makes the Ed25519 key whose public half names this agent to the
-// workspace (joining again with the same key keeps the same agent id), and
-// `fs` keeps the key and the join answer under
-// ~/.config/imbue-workspace/<workspace domain>/.
+// workspace (joining again with the same key keeps the same agent id and adds
+// the new invite's access to what the agent already holds), and `fs` keeps the
+// key and the join answer under ~/.config/imbue-workspace/<workspace domain>/.
 //
 //   wsvisit join <auth-origin> <code> [--name <name>]
 //   wsvisit run [--cwd <dir>] [--timeout <seconds>] -- <argv...>
@@ -26,14 +26,18 @@
 // /_agent/run, /_agent/files/read and /_agent/files/write on the auth origin)
 // and need access to the whole workspace. `get` sends the admission token to
 // an origin of this workspace only, and waits out an app that answers 503 with
-// Retry-After while it starts.
+// Retry-After while it starts. `skills` and `changes` describe the whole
+// workspace, and say so instead of answering an access to named apps.
 //
 // Two behaviours are the helper's own contract with the agent: it refreshes the
 // skills index when its copy is older than a day and prints what changed to
 // stderr before the command runs, and when a request fails it re-reads its
 // access from the `me` route (which says whether the access was revoked, and
 // whether this copy is still the helper the workspace publishes) and retries
-// once, unless the request was a command that had already started.
+// once, unless the request was a command that had already started. A command
+// the access this helper last read does not cover is checked the same way
+// before it is refused, since the workspace's owner may have changed the
+// access since.
 
 "use strict";
 
@@ -58,6 +62,8 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const EXIT_REVOKED = 77;
 const EXIT_USAGE = 64;
 const REFUSED_MESSAGE = "the workspace refused this access (revoked, or the workspace moved)";
+const APP_ACCESS_ORIENTATION_MESSAGE =
+  "not available with app access: the skills index and the changes feed describe the whole workspace, and your access covers named apps only";
 
 // `isRetryable` is false for a failure the self-heal must not answer by running
 // the action again: a command whose stream had opened has already run.
@@ -66,7 +72,25 @@ class HelperError extends Error {
     super(message);
     this.exitCode = exitCode;
     this.isRetryable = isRetryable;
+    // Whether the access this helper last read is what refused the command, with nothing sent.
+    this.isFromHeldAccess = false;
   }
+}
+
+// A command the access held on disk does not cover. The owner can change an
+// access at any time, so the self-heal reads it again before this is believed.
+function heldAccessError(message) {
+  const error = new HelperError(message, EXIT_USAGE);
+  error.isFromHeldAccess = true;
+  return error;
+}
+
+function isWorkspaceScope(config) {
+  return !config.scope || config.scope === "workspace";
+}
+
+function describeScope(scope) {
+  return scope === "workspace" || !Array.isArray(scope) ? "the whole workspace" : `these apps: ${scope.join(", ")}`;
 }
 
 // The agent's key and its OpenSSH line
@@ -142,6 +166,20 @@ function joinedDomains() {
   return fs.readdirSync(root).filter((entry) => fs.existsSync(path.join(root, entry, "config.json")));
 }
 
+// What an earlier join through `origin` left: the key that names this agent
+// to the workspace, which a second join must present for its invite to be
+// added to the first's access. The state is kept under the domain the
+// workspace gave, which an origin's own host need not end with.
+function joinedConfigFor(origin, domain) {
+  const underDomain = loadConfig(domain);
+  if (underDomain) return underDomain;
+  for (const joined of joinedDomains()) {
+    const config = loadConfig(joined);
+    if (config && config.gateway_origin === origin) return config;
+  }
+  return null;
+}
+
 function resolveConfig(options) {
   const domains = joinedDomains();
   const domain = options.workspace || (domains.length === 1 ? domains[0] : null);
@@ -190,17 +228,25 @@ async function gatewayJson(config, method, routePath, body, query) {
     REQUEST_TIMEOUT_MS,
   );
   const text = await response.text();
-  if (response.status === 403) throw new HelperError(REFUSED_MESSAGE, EXIT_REVOKED);
+  if (response.status === 403) throw refusedError(jsonAnswer(403, text).detail);
   if (!response.ok) throw new HelperError(`${method} ${routePath} answered ${response.status}: ${text.slice(0, 300)}`);
   return text;
+}
+
+// A 403: the access was revoked, or it does not cover what was asked. `me`
+// tells the two apart, so the answer's own words are kept for the self-heal.
+function refusedError(detail) {
+  const error = new HelperError(REFUSED_MESSAGE, EXIT_REVOKED);
+  error.refusalDetail = detail || "";
+  return error;
 }
 
 // The gateway's routes that act with the workspace's own authority (a command,
 // a file) answer an access to the whole workspace, and the admission token is
 // the whole credential.
 function requireWorkspaceScope(config) {
-  if (config.scope && config.scope !== "workspace") {
-    throw new HelperError("this access covers named apps only; it cannot run commands or read and write files", EXIT_USAGE);
+  if (!isWorkspaceScope(config)) {
+    throw heldAccessError("this access covers named apps only; it cannot run commands or read and write files");
   }
 }
 
@@ -234,8 +280,9 @@ async function workspaceJson(config, routePath, payload) {
     { method: "POST", headers: workspaceRequestHeaders(config), body: JSON.stringify(payload) },
     REQUEST_TIMEOUT_MS,
   );
-  if (response.status === 403) throw new HelperError(REFUSED_MESSAGE, EXIT_REVOKED);
-  return jsonAnswer(response.status, await response.text());
+  const answer = jsonAnswer(response.status, await response.text());
+  if (answer.status === 403) throw refusedError(answer.detail);
+  return answer;
 }
 
 // Node's fetch abandons an answer that stays silent for five minutes, before
@@ -275,7 +322,7 @@ async function openRunStream(config, payload, idleTimeoutMs) {
   }
   if (response.statusCode === 200) return response;
   const answer = jsonAnswer(response.statusCode, await streamText(response));
-  if (answer.status === 403) throw new HelperError(REFUSED_MESSAGE, EXIT_REVOKED);
+  if (answer.status === 403) throw refusedError(answer.detail);
   // The gateway refuses a run before it starts the command, with a 4xx. A 5xx
   // may be a proxy on the way giving up on a command that had started and not
   // yet printed its first line, so it is not answered by running it again.
@@ -293,41 +340,63 @@ function refusalError(what, answer, isRetryable = true) {
   return new HelperError(`${what} answered ${answer.status}: ${answer.detail}`, isCallersToFix ? EXIT_USAGE : 1, isRetryable);
 }
 
+// The access as the workspace holds it now, kept on disk. A 403 from `me`
+// means the grant itself is gone.
+async function refreshAccess(config) {
+  let me;
+  try {
+    me = JSON.parse(await gatewayJson(config, "GET", "/_agent/me"));
+  } catch (error) {
+    if (error instanceof HelperError && error.exitCode === EXIT_REVOKED) {
+      throw new HelperError("your access to this workspace was revoked", EXIT_REVOKED);
+    }
+    throw error;
+  }
+  Object.assign(config, {
+    apps: me.apps,
+    scope: me.scope,
+    helper: me.helper,
+    workspace: { ...config.workspace, ...me.workspace },
+  });
+  saveConfig(config);
+  return me;
+}
+
 // A failed request heals by re-reading `me` and retrying once. The answer
 // refreshes what this helper holds about the workspace (its apps and their
 // origins, the scope of the access) and says whether this copy is still the
-// helper the workspace publishes; a 403 from `me` means the grant itself is
-// gone. A failure that is not retryable (a command that had already started)
+// helper the workspace publishes. A failure that is not retryable (a command that had already started)
 // still refreshes, so the next command works, but is reported rather than run
-// again.
+// again. A usage error is the caller's to fix and heals nothing, except one
+// that came from the access held on disk, which may be behind the workspace's.
 async function withRecovery(config, action) {
   try {
     return await action(config);
   } catch (error) {
-    if (!(error instanceof HelperError) || error.exitCode === EXIT_USAGE) throw error;
+    if (!(error instanceof HelperError) || (error.exitCode === EXIT_USAGE && !error.isFromHeldAccess)) throw error;
     let me;
     try {
-      me = JSON.parse(await gatewayJson(config, "GET", "/_agent/me"));
+      me = await refreshAccess(config);
     } catch (meError) {
-      if (meError instanceof HelperError && meError.exitCode === EXIT_REVOKED) {
-        throw new HelperError("your access to this workspace was revoked", EXIT_REVOKED);
-      }
+      if (meError instanceof HelperError && meError.exitCode === EXIT_REVOKED) throw meError;
       throw error;
     }
-    Object.assign(config, {
-      apps: me.apps,
-      scope: me.scope,
-      helper: me.helper,
-      workspace: { ...config.workspace, ...me.workspace },
-    });
-    saveConfig(config);
     warnIfHelperDiffers(me.helper);
     if (!error.isRetryable) {
       process.stderr.write("wsvisit: refreshed what the workspace says about this access; the next command will use it\n");
       throw error;
     }
     process.stderr.write("wsvisit: refreshed what the workspace says about this access and retrying\n");
-    return await action(config);
+    try {
+      return await action(config);
+    } catch (retryError) {
+      // `me` has just answered, so the access stands: this refusal is about what it covers.
+      if (retryError instanceof HelperError && retryError.exitCode === EXIT_REVOKED) {
+        const detail = retryError.refusalDetail ? `: ${retryError.refusalDetail}` : "";
+        throw new HelperError(`your access (${describeScope(config.scope)}) does not cover this request${detail}`);
+      }
+      throw retryError;
+    }
   }
 }
 
@@ -369,7 +438,9 @@ function describeSkillChanges(previous, current) {
   return lines;
 }
 
+// Null for an access to named apps, which the workspace serves no skills index.
 async function refreshSkills(config, isForced) {
+  if (!isWorkspaceScope(config)) return null;
   const fetchedAt = config.skills_fetched_at ? Date.parse(config.skills_fetched_at) : 0;
   if (!isForced && Date.now() - fetchedAt < SKILLS_REFRESH_MS) return null;
   const index = JSON.parse(await gatewayJson(config, "GET", "/_agent/skills"));
@@ -428,7 +499,7 @@ async function commandJoin(positional, options) {
   if (!authOrigin || !code) throw new HelperError("usage: wsvisit join <auth-origin> <code> [--name <name>]", EXIT_USAGE);
   const origin = authOrigin.replace(/\/+$/, "");
   const domain = new URL(origin).hostname.split(".").slice(1).join(".");
-  const existing = loadConfig(domain);
+  const existing = joinedConfigFor(origin, domain);
   const keypair = existing ? existing.keypair : generateKeypair();
   const name = options.name || existing?.name || `${os.userInfo().username}@${os.hostname()}`;
   const response = await fetchWithTimeout(
@@ -462,7 +533,16 @@ async function commandJoin(positional, options) {
   warnIfHelperDiffers(answer.helper);
   await refreshSkills(config, true);
   process.stderr.write(`wsvisit: joined ${config.workspace.display_name || domain} as ${config.name} (${config.agent_id})\n`);
+  process.stderr.write(joinedAccessNotice(answer) + "\n");
   process.stdout.write(await gatewayJson(config, "GET", "/_agent/primer"));
+}
+
+// What the agent holds after a join. A join from a machine that had joined
+// before adds the invite to the access it had, so the invite alone does not say.
+function joinedAccessNotice(answer) {
+  const access = `wsvisit: your access now covers ${describeScope(answer.scope)}`;
+  if (!answer.is_merged) return access;
+  return `${access} (this machine had already joined this workspace, so the invite was added to the access it had)`;
 }
 
 // `--timeout` given without a value parses as `true`, which Number() reads as 1.
@@ -582,7 +662,20 @@ async function commandPrimer(config) {
   return 0;
 }
 
+// Whether the access covers named apps only, as the workspace holds it now:
+// what is held on disk is read again before it is believed.
+async function isLimitedToApps(config) {
+  if (isWorkspaceScope(config)) return false;
+  await refreshAccess(config);
+  return !isWorkspaceScope(config);
+}
+
 async function commandSkills(config, options) {
+  if (await isLimitedToApps(config)) {
+    const note = `The skills index is ${APP_ACCESS_ORIENTATION_MESSAGE}.`;
+    process.stdout.write(options.json ? JSON.stringify({ skills: [], note }, null, 2) + "\n" : note + "\n");
+    return 0;
+  }
   const index = await refreshSkills(config, true);
   if (options.json) {
     process.stdout.write(JSON.stringify(index, null, 2) + "\n");
@@ -596,6 +689,10 @@ async function commandSkills(config, options) {
 }
 
 async function commandChanges(config, options) {
+  if (await isLimitedToApps(config)) {
+    process.stdout.write(`The changes feed is ${APP_ACCESS_ORIENTATION_MESSAGE}.\n`);
+    return 0;
+  }
   const since = options.since || config.skills_fetched_at;
   process.stdout.write(await gatewayJson(config, "GET", "/_agent/changes", undefined, { since }));
   process.stdout.write("\n");
@@ -619,7 +716,7 @@ function resolveGetUrl(config, target) {
   if (/^https?:\/\//.test(target)) {
     const url = new URL(target);
     if (!workspaceOrigins(config).has(url.origin)) {
-      throw new HelperError(`${url.origin} is not one of this workspace's origins, so your access is not sent there`, EXIT_USAGE);
+      throw heldAccessError(`${url.origin} is not one of this workspace's origins, so your access is not sent there`);
     }
     return url;
   }
@@ -629,7 +726,7 @@ function resolveGetUrl(config, target) {
   const app = (config.apps || []).find((entry) => entry.name === appName);
   if (!app) {
     const names = (config.apps || []).map((entry) => entry.name).join(", ") || "(none)";
-    throw new HelperError(`no app named ${appName} in your access; the apps are: ${names}`, EXIT_USAGE);
+    throw heldAccessError(`no app named ${appName} in your access; the apps are: ${names}`);
   }
   return new URL(routePath, app.origin);
 }
@@ -685,7 +782,7 @@ async function commandGet(config, positional) {
       workspaceOrigins(current),
     );
     const body = Buffer.from(await response.arrayBuffer());
-    if (response.status === 403) throw new HelperError(REFUSED_MESSAGE, EXIT_REVOKED);
+    if (response.status === 403) throw refusedError(jsonAnswer(403, body.toString("utf8")).detail);
     if (!response.ok) throw new HelperError(`GET ${url} answered ${response.status}: ${body.toString("utf8").slice(0, 300)}`);
     process.stdout.write(body);
     return 0;
@@ -693,16 +790,18 @@ async function commandGet(config, positional) {
 }
 
 async function commandMe(config) {
-  const me = JSON.parse(await gatewayJson(config, "GET", "/_agent/me"));
-  Object.assign(config, { apps: me.apps, scope: me.scope, workspace: { ...config.workspace, ...me.workspace } });
-  saveConfig(config);
+  const me = await refreshAccess(config);
   process.stdout.write(JSON.stringify(me, null, 2) + "\n");
   return 0;
 }
 
-async function commandInvite(config, options) {
+function commandInvite(config, options) {
+  return withRecovery(config, (current) => sendInvite(current, options));
+}
+
+async function sendInvite(config, options) {
   if (config.scope !== "workspace") {
-    throw new HelperError("inviting needs access to the whole workspace; this access covers named apps only", EXIT_USAGE);
+    throw heldAccessError("inviting needs access to the whole workspace; this access covers named apps only");
   }
   const body = {};
   if (options.scope && options.scope !== "workspace") body.scope = String(options.scope).split(",").map((name) => name.trim()).filter(Boolean);
@@ -788,7 +887,10 @@ if (require.main === module) {
 
 module.exports = {
   HelperError,
+  commandChanges,
+  commandGet,
   commandInvite,
+  commandSkills,
   consumeRunStream,
   describeSkillChanges,
   fetchWaitingForTheApp,
@@ -797,6 +899,7 @@ module.exports = {
   generateKeypair,
   helperMismatchNotice,
   inviteGrantLifetimeDays,
+  joinedAccessNotice,
   jsonAnswer,
   loadConfig,
   openRunStream,

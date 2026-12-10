@@ -1,0 +1,1 @@
+`agent_grants` gains what a visiting agent's second join and a list of waiting invites need: `merge_scopes` and `later_expiry` (the access held after a second join is never less than either), an id on every invite (`invite_id`, since the code is stored only hashed), and an invite lifetime of twenty-four hours instead of fifteen minutes.

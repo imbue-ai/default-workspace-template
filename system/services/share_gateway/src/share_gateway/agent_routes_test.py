@@ -13,10 +13,12 @@ import httpx
 from cryptography.hazmat.primitives.asymmetric.rsa import generate_private_key
 from flask import Flask
 from flask.testing import FlaskClient
+from share_grants.agent_grants import INVITE_LIFETIME
 from share_grants.agent_grants import load_agent_grants
 from share_grants.agent_grants import load_agent_invites
 from werkzeug.test import TestResponse
 
+from share_gateway.agent_access import AGENT_ACCESS_OPERATIONS
 from share_gateway.agent_access import AgentAccessPaths
 from share_gateway.agent_access import LastSeenStore
 from share_gateway.agent_access import mint_invite
@@ -120,12 +122,16 @@ def session_cookie(user_id: str, is_owner: bool = False) -> str:
 
 
 def join_as(
-    harness: _Harness, scope: "str | list[str]", granter: str = "user:owner", name: str = "Josh Claude"
+    harness: _Harness,
+    scope: "str | list[str]",
+    granter: str = "user:owner",
+    name: str = "Josh Claude",
+    public_key: str = "",
 ) -> dict[str, Any]:
     minted = mint_invite(harness.context.paths, scope, granter, "", None, harness.clock(), via="test")
     response = harness.client.post(
         "/_agent/join",
-        json={"code": minted.code, "public_key": new_ed25519_public_key_line(), "name": name},
+        json={"code": minted.code, "public_key": public_key or new_ed25519_public_key_line(), "name": name},
         headers={"X-Forwarded-For": "203.0.113.9"},
     )
     assert response.status_code == 200, response.get_data(as_text=True)
@@ -190,7 +196,28 @@ def test_join_answers_the_access_document_for_workspace_scope(tmp_path: Path) ->
         "helper",
         "exec",
         "token",
+        "is_merged",
     }
+    assert document["is_merged"] is False
+    assert len(load_agent_grants(harness.context.paths.grants_path)) == 1
+
+
+def test_a_join_from_a_key_that_already_joined_answers_the_merged_access_and_says_it_merged(tmp_path: Path) -> None:
+    harness = make_harness(tmp_path)
+    key_line = new_ed25519_public_key_line()
+    first = join_as(harness, ["chat"], name="Ada", public_key=key_line)
+    second = join_as(harness, ["files"], name="Another name", granter="user:someone-else", public_key=key_line)
+
+    assert second["is_merged"] is True and second["agent_id"] == first["agent_id"]
+    assert second["scope"] == ["chat", "files"] and [app["name"] for app in second["apps"]] == ["chat", "files"]
+    assert second["name"] == "Ada" and second["granter"] == "user:owner"
+    assert harness.client.get("/_agent/me", headers=bearer(first)).status_code == 403
+    assert harness.client.get("/_agent/me", headers=bearer(second)).get_json()["scope"] == ["chat", "files"]
+
+    whole = join_as(harness, "workspace", public_key=key_line)
+    assert whole["is_merged"] is True and whole["scope"] == "workspace" and "exec" in whole
+    still_whole = join_as(harness, ["chat"], public_key=key_line)
+    assert still_whole["scope"] == "workspace" and still_whole["agent_id"] == first["agent_id"]
     assert len(load_agent_grants(harness.context.paths.grants_path)) == 1
 
 
@@ -218,7 +245,7 @@ def test_a_grant_for_named_apps_is_answered_no_exec_member_at_join_or_at_me(tmp_
 
     assert "exec" not in document
     assert "exec" not in me
-    assert set(me) == set(document) - {"token"}
+    assert set(me) == set(document) - {"token", "is_merged"}
 
 
 def test_join_refuses_malformed_bodies_bad_codes_and_bad_keys(tmp_path: Path) -> None:
@@ -305,7 +332,7 @@ def test_me_requires_a_live_token_and_repeats_the_coordinates(tmp_path: Path) ->
     assert harness.client.get("/_agent/me", headers={}).status_code == 401
     assert harness.client.get("/_agent/me", headers={"Authorization": "Bearer nope"}).status_code == 403
     me = harness.client.get("/_agent/me", headers=bearer(document)).get_json()
-    assert me == {key: value for key, value in document.items() if key != "token"}
+    assert me == {key: value for key, value in document.items() if key not in ("token", "is_merged")}
     assert harness.context.last_seen.read_all()[str(document["agent_id"])] == _NOW.isoformat()
 
 
@@ -336,6 +363,19 @@ def test_skills_and_changes_routes(tmp_path: Path) -> None:
     assert harness.client.get("/_agent/skills", headers={}).status_code == 401
 
 
+def test_skills_and_changes_are_refused_to_an_agent_with_app_access(tmp_path: Path) -> None:
+    harness = make_harness(tmp_path)
+    headers = bearer(join_as(harness, ["chat"]))
+    for route in ("/_agent/skills", "/_agent/changes", "/_agent/changes?since=2026-10-01T00:00:00Z"):
+        refused = harness.client.get(route, headers=headers)
+        assert refused.status_code == 403
+        assert "not available with app access" in refused.get_json()["error"]
+        assert "build-app" not in refused.get_data(as_text=True)
+        assert "Initial workspace commit" not in refused.get_data(as_text=True)
+    # The grant itself stands: the refusal is about what it covers.
+    assert harness.client.get("/_agent/me", headers=headers).status_code == 200
+
+
 def test_helper_is_served_without_caching(tmp_path: Path) -> None:
     harness = make_harness(tmp_path)
     response = harness.client.get("/_agent/helper", headers={})
@@ -357,6 +397,8 @@ def test_invites_need_workspace_level_access_human_or_agent(tmp_path: Path) -> N
     assert owner.status_code == 200
     body = owner.get_json()
     assert body["granter"] == "user:user-owner" and body["scope"] == "workspace"
+    assert body["invite_id"].startswith("vi-") and body["invite_id"] not in body["instructions"]
+    assert body["expires_at"] == (_NOW + INVITE_LIFETIME).isoformat()
     assert body["code"] in body["instructions"] and f"https://{_AUTH_HOST}" in body["instructions"]
     assert "wsvisit run" in body["instructions"]
 
@@ -399,8 +441,140 @@ def test_grant_list_and_revocation_follow_ownership(tmp_path: Path) -> None:
 
     # The revoked agent's token is dead; the other's still works and sees only what it granted.
     assert harness.client.get("/_agent/me", headers=bearer(by_visitor)).status_code == 403
-    agent_view = harness.client.get("/_agent/grants", headers=bearer(by_owner)).get_json()["agents"]
-    assert agent_view == []
+    agent_view = harness.client.get("/_agent/grants", headers=bearer(by_owner)).get_json()
+    assert agent_view == {"agents": [], "operations": list(AGENT_ACCESS_OPERATIONS)}
+
+
+def test_waiting_invites_are_listed_and_cancelled_by_the_owner_or_the_inviter(tmp_path: Path) -> None:
+    harness = make_harness(tmp_path)
+    headers: dict[str, str] = {}
+    assert harness.client.get("/_agent/invites", headers=headers).status_code == 401
+
+    harness.client.set_cookie(SESSION_COOKIE_NAME, session_cookie("user-owner", is_owner=True))
+    by_owner = harness.client.post("/_agent/invites", json={"scope": "workspace"}, headers=headers).get_json()
+    harness.client.set_cookie(SESSION_COOKIE_NAME, session_cookie("user-visitor-whole"))
+    by_visitor = harness.client.post(
+        "/_agent/invites", json={"scope": ["chat"], "name_hint": "Ada", "expires_in_days": 2}, headers=headers
+    ).get_json()
+
+    visitor_view = harness.client.get("/_agent/invites", headers=headers).get_json()["invites"]
+    assert visitor_view == [
+        {
+            "invite_id": by_visitor["invite_id"],
+            "scope": ["chat"],
+            "granter": "user:user-visitor-whole",
+            "name_hint": "Ada",
+            "created_at": _NOW.isoformat(),
+            "expires_at": (_NOW + INVITE_LIFETIME).isoformat(),
+            "grant_expires_at": (_NOW + timedelta(days=2)).isoformat(),
+        }
+    ]
+    assert by_visitor["code"] not in json.dumps(visitor_view)
+    assert harness.client.delete(f"/_agent/invites/{by_owner['invite_id']}", headers=headers).status_code == 404
+    assert harness.client.delete("/_agent/invites/not-an-id", headers=headers).status_code == 400
+
+    harness.client.set_cookie(SESSION_COOKIE_NAME, session_cookie("user-owner", is_owner=True))
+    owner_view = harness.client.get("/_agent/invites", headers=headers).get_json()["invites"]
+    assert [invite["invite_id"] for invite in owner_view] == [by_owner["invite_id"], by_visitor["invite_id"]]
+    cancelled = harness.client.delete(f"/_agent/invites/{by_visitor['invite_id']}", headers=headers)
+    assert cancelled.status_code == 200 and cancelled.get_json() == {"cancelled": by_visitor["invite_id"]}
+    assert harness.client.delete(f"/_agent/invites/{by_visitor['invite_id']}", headers=headers).status_code == 404
+    harness.client.delete_cookie(SESSION_COOKIE_NAME)
+
+    refused = harness.client.post(
+        "/_agent/join",
+        json={"code": by_visitor["code"], "public_key": new_ed25519_public_key_line(), "name": "late"},
+        headers={"X-Forwarded-For": "203.0.113.9"},
+    )
+    assert refused.status_code == 403
+    assert [invite.invite_id for invite in load_agent_invites(harness.context.paths.invites_path)] == [
+        by_owner["invite_id"]
+    ]
+    # An invite past its day is no longer listed.
+    harness.clock.now = _NOW + INVITE_LIFETIME
+    harness.client.set_cookie(SESSION_COOKIE_NAME, session_cookie("user-owner", is_owner=True))
+    assert harness.client.get("/_agent/invites", headers=headers).get_json() == {"invites": []}
+
+
+def test_an_agents_apps_are_edited_in_place_and_its_token_follows_at_the_next_request(tmp_path: Path) -> None:
+    harness = make_harness(tmp_path)
+    headers: dict[str, str] = {}
+    agent = join_as(harness, ["chat"], granter="user:user-owner")
+    route = f"/_agent/grants/{agent['agent_id']}"
+    assert harness.client.patch(route, json={"add_apps": ["files"]}, headers=headers).status_code == 401
+    assert verify(harness, f"files-fi111111.{_DOMAIN}", bearer(agent)).status_code == 403
+
+    harness.client.set_cookie(SESSION_COOKIE_NAME, session_cookie("user-owner", is_owner=True))
+    added = harness.client.patch(route, json={"add_apps": ["files"]}, headers=headers)
+    assert added.status_code == 200
+    assert added.get_json()["revoked"] is None and added.get_json()["agent"]["scope"] == ["chat", "files"]
+    assert added.get_json()["agent"]["agent_id"] == agent["agent_id"]
+    harness.client.delete_cookie(SESSION_COOKIE_NAME)
+    # The same token, with no new invite: the grant is looked up on every request.
+    assert verify(harness, f"files-fi111111.{_DOMAIN}", bearer(agent)).status_code == 200
+    me = harness.client.get("/_agent/me", headers=bearer(agent)).get_json()
+    assert me["scope"] == ["chat", "files"] and [app["name"] for app in me["apps"]] == ["chat", "files"]
+
+    harness.client.set_cookie(SESSION_COOKIE_NAME, session_cookie("user-owner", is_owner=True))
+    removed = harness.client.patch(route, json={"remove_apps": ["chat"]}, headers=headers)
+    assert removed.get_json()["agent"]["scope"] == ["files"]
+    harness.client.delete_cookie(SESSION_COOKIE_NAME)
+    assert verify(harness, f"chat-ch111111.{_DOMAIN}", bearer(agent)).status_code == 403
+    assert verify(harness, f"files-fi111111.{_DOMAIN}", bearer(agent)).status_code == 200
+
+    harness.client.set_cookie(SESSION_COOKIE_NAME, session_cookie("user-owner", is_owner=True))
+    last = harness.client.patch(route, json={"remove_apps": ["files"]}, headers=headers)
+    assert last.status_code == 200 and last.get_json() == {"agent": None, "revoked": agent["agent_id"]}
+    assert harness.client.patch(route, json={"add_apps": ["chat"]}, headers=headers).status_code == 404
+    harness.client.delete_cookie(SESSION_COOKIE_NAME)
+    assert harness.client.get("/_agent/me", headers=bearer(agent)).status_code == 403
+    assert load_agent_grants(harness.context.paths.grants_path) == []
+
+
+def test_editing_refuses_what_it_cannot_do_and_follows_ownership(tmp_path: Path) -> None:
+    harness = make_harness(tmp_path)
+    headers: dict[str, str] = {}
+    whole = join_as(harness, "workspace", granter="user:user-owner")
+    by_owner = join_as(harness, ["chat"], granter="user:user-owner")
+    by_visitor = join_as(harness, ["chat"], granter="user:user-visitor-whole")
+    by_app_visitor = join_as(harness, ["chat", "files"], granter="user:user-visitor-chat")
+
+    harness.client.set_cookie(SESSION_COOKIE_NAME, session_cookie("user-owner", is_owner=True))
+    whole_route = f"/_agent/grants/{whole['agent_id']}"
+    refused = harness.client.patch(whole_route, json={"remove_apps": ["chat"]}, headers=headers)
+    assert refused.status_code == 409 and "whole workspace" in refused.get_json()["error"]
+    owner_route = f"/_agent/grants/{by_owner['agent_id']}"
+    assert harness.client.patch(owner_route, json={"add_apps": ["terminal-pty"]}, headers=headers).status_code == 400
+    assert harness.client.patch(owner_route, json={"add_apps": "files"}, headers=headers).status_code == 400
+    assert harness.client.patch(owner_route, json={"add_apps": [7]}, headers=headers).status_code == 400
+    assert harness.client.patch(owner_route, json={}, headers=headers).status_code == 400
+    assert harness.client.patch(owner_route, json={"scope": "workspace"}, headers=headers).status_code == 400
+    assert (
+        harness.client.patch("/_agent/grants/not-an-id", json={"add_apps": ["files"]}, headers=headers).status_code
+        == 400
+    )
+
+    harness.client.set_cookie(SESSION_COOKIE_NAME, session_cookie("user-visitor-whole"))
+    assert harness.client.patch(owner_route, json={"add_apps": ["files"]}, headers=headers).status_code == 404
+    own = harness.client.patch(
+        f"/_agent/grants/{by_visitor['agent_id']}", json={"add_apps": ["files"]}, headers=headers
+    )
+    assert own.status_code == 200 and own.get_json()["agent"]["scope"] == ["chat", "files"]
+
+    # A granter who no longer reaches the whole workspace may still take access away, and may not give any.
+    harness.client.set_cookie(SESSION_COOKIE_NAME, session_cookie("user-visitor-chat"))
+    app_route = f"/_agent/grants/{by_app_visitor['agent_id']}"
+    assert harness.client.patch(app_route, json={"remove_apps": ["files"]}, headers=headers).status_code == 200
+    assert harness.client.patch(app_route, json={"add_apps": ["files"]}, headers=headers).status_code == 403
+    harness.client.delete_cookie(SESSION_COOKIE_NAME)
+
+    scopes = {grant.agent_id: grant.scope for grant in load_agent_grants(harness.context.paths.grants_path)}
+    assert scopes == {
+        whole["agent_id"]: "workspace",
+        by_owner["agent_id"]: ["chat"],
+        by_visitor["agent_id"]: ["chat", "files"],
+        by_app_visitor["agent_id"]: ["chat"],
+    }
 
 
 _CHROME_ORIGIN = "https://studio.example.com"

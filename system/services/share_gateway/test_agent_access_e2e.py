@@ -3,9 +3,13 @@
 The gateway app is served on loopback (no caddy, no relay), and the helper,
 run under node exactly as an agent would run it, joins with a minted code,
 runs a command, reads and writes files with nothing but its admission token,
-and is shut out the moment the grant is revoked. The share's HTTPS origins do
-not exist here, which the helper never notices: it keeps talking to the
-address it joined at.
+and is shut out the moment the grant is revoked. A second join from the same
+machine adds to the access the first gave, and an owner's change to an agent's
+apps reaches the helper with no new invite. The share's HTTPS origins do
+not exist here, which the helper never notices for the gateway's own routes: it
+keeps talking to the address it joined at. An app's origin is never reached, so
+a request to an app ends as "could not reach" once the helper has decided to
+send it.
 """
 
 import json
@@ -21,9 +25,12 @@ from datetime import timezone
 from pathlib import Path
 
 import pytest
+from share_grants.agent_grants import load_agent_grants
 
 from share_gateway.agent_access import AgentAccessPaths
 from share_gateway.agent_access import LastSeenStore
+from share_gateway.agent_access import cancel_invite
+from share_gateway.agent_access import edit_grant_apps
 from share_gateway.agent_access import mint_invite
 from share_gateway.agent_access import revoke
 from share_gateway.agent_orientation import HELPER_PATH
@@ -54,6 +61,7 @@ def _gateway(tmp_path: Path, repo: Path, paths: AgentAccessPaths) -> Generator[s
     apps = [
         RegisteredApp("system_interface", "system_interface-sh000000", "127.0.0.1", 8000, is_grantable=False),
         RegisteredApp("chat", "chat-ch000000", "127.0.0.1", 8010, is_grantable=True),
+        RegisteredApp("files", "files-fi000000", "127.0.0.1", 8300, is_grantable=True),
     ]
     share_grants = tmp_path / "share_grants.toml"
     share_grants.write_text("[workspace]\nusers = []\nemails = []\nemail_domains = []\n")
@@ -92,18 +100,147 @@ def _wsvisit(
     )
 
 
+def _agent_access_paths(tmp_path: Path) -> AgentAccessPaths:
+    return AgentAccessPaths(
+        grants_path=tmp_path / "agent_access" / "grants.toml",
+        invites_path=tmp_path / "agent_access" / "invites.toml",
+        events_dir=tmp_path / "events",
+    )
+
+
+def _agent_state_dir(tmp_path: Path) -> Path:
+    state_dir = tmp_path / "agent_state"
+    state_dir.mkdir(mode=0o700)
+    return state_dir
+
+
+def _join(state_dir: Path, gateway_origin: str, paths: AgentAccessPaths, scope: "str | list[str]", name: str) -> str:
+    """Join through the helper with a freshly minted invite of ``scope``; answers what the helper said on stderr."""
+    minted = mint_invite(paths, scope, "user:owner", "", None, datetime.now(timezone.utc), via="test")
+    joined = _wsvisit(state_dir, ["join", gateway_origin, minted.code, *(["--name", name] if name else [])])
+    assert joined.returncode == 0, joined.stderr.decode()
+    return joined.stderr.decode()
+
+
+def _stored_access(state_dir: Path) -> dict[str, object]:
+    return json.loads((state_dir / _DOMAIN / "config.json").read_text())
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize(
+    ("first_scope", "second_scope", "merged_scope", "merged_words"),
+    [
+        (["chat"], ["files"], ["chat", "files"], "these apps: chat, files"),
+        (["chat"], "workspace", "workspace", "the whole workspace"),
+        ("workspace", ["chat"], "workspace", "the whole workspace"),
+    ],
+)
+def test_a_second_join_from_the_same_machine_adds_to_the_access_it_had(
+    tmp_path: Path,
+    first_scope: "str | list[str]",
+    second_scope: "str | list[str]",
+    merged_scope: "str | list[str]",
+    merged_words: str,
+) -> None:
+    _require_node()
+    repo = make_workspace_repo(tmp_path, _PRIMER, _INVITE)
+    paths = _agent_access_paths(tmp_path)
+    state_dir = _agent_state_dir(tmp_path)
+
+    with _gateway(tmp_path, repo, paths) as gateway_origin:
+        first_said = _join(state_dir, gateway_origin, paths, first_scope, "e2e agent")
+        assert "this machine had already joined" not in first_said
+        first = _stored_access(state_dir)
+
+        second_said = _join(state_dir, gateway_origin, paths, second_scope, "")
+        assert f"wsvisit: your access now covers {merged_words} (this machine had already joined" in second_said
+        assert "joined E2E Lab as e2e agent" in second_said
+        second = _stored_access(state_dir)
+        assert second["agent_id"] == first["agent_id"] and second["scope"] == merged_scope
+        assert second["token"] != first["token"]
+
+        me = _wsvisit(state_dir, ["me"])
+        assert me.returncode == 0, me.stderr.decode()
+        assert json.loads(me.stdout.decode())["scope"] == merged_scope
+        (grant,) = load_agent_grants(paths.grants_path)
+        assert grant.scope == merged_scope and grant.name == "e2e agent" and grant.agent_id == first["agent_id"]
+
+        ran = _wsvisit(state_dir, ["run", "--", "echo", "inside"])
+        if merged_scope == "workspace":
+            assert ran.returncode == 0 and ran.stdout.decode() == "inside\n", ran.stderr.decode()
+        else:
+            assert ran.returncode == _EXIT_USAGE and "named apps only" in ran.stderr.decode()
+
+
+@pytest.mark.timeout(60)
+def test_an_owners_change_to_an_agents_apps_reaches_the_helper_with_no_new_invite(tmp_path: Path) -> None:
+    _require_node()
+    repo = make_workspace_repo(tmp_path, _PRIMER, _INVITE)
+    paths = _agent_access_paths(tmp_path)
+    state_dir = _agent_state_dir(tmp_path)
+    grantable = ["chat", "files"]
+
+    with _gateway(tmp_path, repo, paths) as gateway_origin:
+        _join(state_dir, gateway_origin, paths, ["chat"], "e2e agent")
+        agent_id = str(_stored_access(state_dir)["agent_id"])
+        token = _stored_access(state_dir)["token"]
+
+        not_available = _wsvisit(state_dir, ["skills"])
+        assert not_available.returncode == 0, not_available.stderr.decode()
+        assert "not available with app access" in not_available.stdout.decode()
+        assert "build-app" not in not_available.stdout.decode()
+        no_changes = _wsvisit(state_dir, ["changes"])
+        assert no_changes.returncode == 0 and "not available with app access" in no_changes.stdout.decode()
+
+        now = datetime.now(timezone.utc)
+        edit_grant_apps(paths, agent_id, ["files"], [], grantable, "user:owner", True, now, via="test")
+        # The helper still holds the access it joined with; the refusal it would give makes it read the access again.
+        added = _wsvisit(state_dir, ["get", "files/index"])
+        assert "no app named files" not in added.stderr.decode()
+        assert "refreshed what the workspace says about this access" in added.stderr.decode()
+        assert "could not reach https://files-fi000000." in added.stderr.decode()
+        assert _stored_access(state_dir)["scope"] == ["chat", "files"]
+        assert _stored_access(state_dir)["token"] == token
+
+        edit_grant_apps(paths, agent_id, [], ["chat"], grantable, "user:owner", True, now, via="test")
+        removed = _wsvisit(state_dir, ["get", "chat/index"])
+        assert removed.returncode == _EXIT_USAGE, removed.stderr.decode()
+        assert "no app named chat in your access; the apps are: files" in removed.stderr.decode()
+        assert _stored_access(state_dir)["scope"] == ["files"]
+
+        last = edit_grant_apps(paths, agent_id, [], ["files"], grantable, "user:owner", True, now, via="test")
+        assert last.grant is None
+        shut_out = _wsvisit(state_dir, ["get", "files/index"])
+        assert shut_out.returncode == _EXIT_REVOKED, shut_out.stderr.decode()
+        assert "your access to this workspace was revoked" in shut_out.stderr.decode()
+
+
+@pytest.mark.timeout(60)
+def test_a_cancelled_invite_does_not_join(tmp_path: Path) -> None:
+    _require_node()
+    repo = make_workspace_repo(tmp_path, _PRIMER, _INVITE)
+    paths = _agent_access_paths(tmp_path)
+    state_dir = _agent_state_dir(tmp_path)
+
+    with _gateway(tmp_path, repo, paths) as gateway_origin:
+        now = datetime.now(timezone.utc)
+        minted = mint_invite(paths, "workspace", "user:owner", "", None, now, via="test")
+        cancel_invite(paths, minted.invite.invite_id, "user:owner", True, now, via="test")
+
+        refused = _wsvisit(state_dir, ["join", gateway_origin, minted.code, "--name", "too late"])
+        assert refused.returncode == 1
+        assert "join refused (403): this code is not valid or has expired" in refused.stderr.decode()
+        assert not (state_dir / _DOMAIN).exists()
+        assert load_agent_grants(paths.grants_path) == []
+
+
 @pytest.mark.timeout(60)
 def test_a_visiting_agent_joins_runs_reads_writes_and_is_shut_out_on_revoke(tmp_path: Path) -> None:
     _require_node()
     repo = make_workspace_repo(tmp_path, _PRIMER, _INVITE)
     (repo / "data").mkdir()
-    paths = AgentAccessPaths(
-        grants_path=tmp_path / "agent_access" / "grants.toml",
-        invites_path=tmp_path / "agent_access" / "invites.toml",
-        events_dir=tmp_path / "events",
-    )
-    state_dir = tmp_path / "agent_state"
-    state_dir.mkdir(mode=0o700)
+    paths = _agent_access_paths(tmp_path)
+    state_dir = _agent_state_dir(tmp_path)
 
     with _gateway(tmp_path, repo, paths) as gateway_origin:
         minted = mint_invite(paths, "workspace", "user:owner", "", None, datetime.now(timezone.utc), via="test")
@@ -113,6 +250,7 @@ def test_a_visiting_agent_joins_runs_reads_writes_and_is_shut_out_on_revoke(tmp_
         assert "# E2E Lab" in joined.stdout.decode()
         assert "build-app" in joined.stdout.decode()
         assert "joined E2E Lab as e2e agent" in joined.stderr.decode()
+        assert "wsvisit: your access now covers the whole workspace\n" in joined.stderr.decode()
         # The helper is the copy this gateway publishes, so it has nothing to say about reinstalling.
         assert "not the one the workspace publishes" not in joined.stderr.decode()
         config = json.loads((state_dir / _DOMAIN / "config.json").read_text())
