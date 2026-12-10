@@ -422,7 +422,8 @@ def ask_studio_to_set_timezone(
         return StudioAnswer(StudioOutcome.NEEDS_GRANT, answer.error_message())
     if status >= 500:
         # The gateway's proxy answers 502 or 503 when it cannot reach Studio; Studio answers 502
-        # when it could not reach into the workspace. Either way the zone was not applied.
+        # when its program in the workspace failed to apply the zone or did not confirm it.
+        # Applying it here again is harmless: the writes are the same.
         return StudioAnswer(
             StudioOutcome.UNREACHABLE, f"{status}: {answer.error_message()}"
         )
