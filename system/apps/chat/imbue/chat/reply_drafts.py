@@ -13,7 +13,9 @@ shown and focused (its presence, ``presence.py``) is read, so background chats, 
 or unfocused window, and chats the chat root keeps loaded out of sight cost nothing; a looked-at
 Claude agent with no turn in flight costs one stat of its ``active`` marker per pass, a Codex
 agent one read of the reply its live connection already holds, a Pi agent one read of a small file,
-and an Antigravity agent one read of what its last scan kept.
+and an Antigravity agent one read of what its last scan kept. While no chat is looked at, the thread
+lists them again only when something that can bring one into view wakes it, or after
+``REPLY_DRAFT_IDLE_INTERVAL_SECONDS``.
 """
 
 import threading
@@ -37,6 +39,10 @@ REPLY_DRAFT_EVENT_TYPE: Final[str] = "assistant_draft"
 
 # How often a looked-at chat's draft is re-read. Each read of a turn in flight is one tmux capture.
 REPLY_DRAFT_POLL_INTERVAL_SECONDS: Final[float] = 0.3
+
+# How often the looked-at chats are listed while none is: what can bring one into view (a stream opening, a
+# presence report, a watcher starting) wakes the publisher at once, so this only bounds a way it does not cover.
+REPLY_DRAFT_IDLE_INTERVAL_SECONDS: Final[float] = 2.0
 
 _CAPTURE_TIMEOUT_SECONDS: Final[float] = 5.0
 
@@ -100,6 +106,7 @@ class ReplyDraftPublisher(MutableModel):
     # The last draft sent per agent, and the chat it went to, so an unchanged draft sends nothing.
     _published_by_agent: dict[str, tuple[str, ReplyDraft]] = PrivateAttr(default_factory=dict)
     _stop_event: threading.Event = PrivateAttr(default_factory=threading.Event)
+    _wake_event: threading.Event = PrivateAttr(default_factory=threading.Event)
     _thread: threading.Thread | None = PrivateAttr(default=None)
 
     def start(self) -> None:
@@ -112,11 +119,17 @@ class ReplyDraftPublisher(MutableModel):
     def stop(self) -> None:
         """Stop polling. Idempotent."""
         self._stop_event.set()
+        self._wake_event.set()
         if self._thread is not None:
             self._thread.join(timeout=_CAPTURE_TIMEOUT_SECONDS + 1.0)
 
-    def publish_once(self) -> None:
-        """One pass: read each looked-at agent's draft and broadcast the ones that changed."""
+    def wake(self) -> None:
+        """A chat may have just come into view: list the looked-at chats now rather than at the idle pace."""
+        self._wake_event.set()
+
+    def publish_once(self) -> bool:
+        """One pass: read each looked-at agent's draft and broadcast the ones that changed; whether any agent was
+        looked at."""
         seen_agent_ids: set[str] = set()
         for chat_id, agent_id, watcher in self.list_watched_agents():
             seen_agent_ids.add(agent_id)
@@ -136,6 +149,7 @@ class ReplyDraftPublisher(MutableModel):
             chat_id, draft = self._published_by_agent.pop(agent_id)
             if draft.text != "":
                 self.broadcast_to_chat(chat_id, reply_draft_frame(agent_id, ReplyDraft(after_event_id="", text="")))
+        return bool(seen_agent_ids)
 
     def _bind_sources(self, agent_id: str) -> ReplyDraftSources:
         return ReplyDraftSources(
@@ -144,8 +158,17 @@ class ReplyDraftPublisher(MutableModel):
         )
 
     def _run(self) -> None:
-        while not self._stop_event.wait(timeout=REPLY_DRAFT_POLL_INTERVAL_SECONDS):
+        is_looking = False
+        while True:
+            if is_looking:
+                self._stop_event.wait(timeout=REPLY_DRAFT_POLL_INTERVAL_SECONDS)
+            else:
+                self._wake_event.wait(timeout=REPLY_DRAFT_IDLE_INTERVAL_SECONDS)
+            if self._stop_event.is_set():
+                return
+            # Cleared before the pass, so a wake that lands during it is not lost.
+            self._wake_event.clear()
             try:
-                self.publish_once()
+                is_looking = self.publish_once()
             except OSError as e:
                 logger.opt(exception=e).warning("Reading the looked-at chats' reply drafts failed")

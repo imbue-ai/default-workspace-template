@@ -1,9 +1,12 @@
+import time
+from collections.abc import Callable
 from typing import Any
 
 from imbue.chat.harnesses.session_watcher import ReplyDraft
 from imbue.chat.harnesses.session_watcher import ReplyDraftSources
 from imbue.chat.harnesses.session_watcher import StreamedReply
 from imbue.chat.reply_drafts import REPLY_DRAFT_EVENT_TYPE
+from imbue.chat.reply_drafts import REPLY_DRAFT_IDLE_INTERVAL_SECONDS
 from imbue.chat.reply_drafts import ReplyDraftPublisher
 from imbue.chat.reply_drafts import ReplyDraftReader
 
@@ -117,3 +120,43 @@ def test_looking_away_from_a_chat_with_no_draft_sends_nothing() -> None:
     publisher.publish_once()
 
     assert sent == []
+
+
+def test_with_no_chat_looked_at_the_publisher_idles_until_woken_and_then_reads_at_once() -> None:
+    watched: list[tuple[str, str, ReplyDraftReader]] = []
+    listings: list[int] = []
+    sent: list[tuple[str, dict[str, Any]]] = []
+
+    def list_watched_agents() -> list[tuple[str, str, ReplyDraftReader]]:
+        listings.append(len(watched))
+        return list(watched)
+
+    publisher = ReplyDraftPublisher(
+        list_watched_agents=list_watched_agents,
+        capture_agent_pane=lambda agent_id: None,
+        read_agent_streamed_reply=lambda agent_id: None,
+        broadcast_to_chat=lambda chat_id, frame: sent.append((chat_id, frame)),
+    )
+    publisher.start()
+    try:
+        assert not _waits_for(lambda: len(listings) > 0, REPLY_DRAFT_IDLE_INTERVAL_SECONDS / 2)
+
+        draft = ReplyDraft(after_event_id="event-1", text="Tides are")
+        watched.append(("chat-7", "agent-9", _ScriptedDraftReader([draft] * 50)))
+        publisher.wake()
+        assert _waits_for(lambda: len(sent) == 1, REPLY_DRAFT_IDLE_INTERVAL_SECONDS / 2)
+    finally:
+        publisher.stop()
+    assert sent[0] == (
+        "chat-7",
+        {"type": REPLY_DRAFT_EVENT_TYPE, "agent_id": "agent-9", "after_event_id": "event-1", "text": "Tides are"},
+    )
+
+
+def _waits_for(condition: Callable[[], bool], timeout_seconds: float) -> bool:
+    deadline = time.monotonic() + timeout_seconds
+    while not condition():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.02)
+    return True

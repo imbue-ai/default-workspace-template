@@ -604,6 +604,7 @@ def _open_chat_stream(
     finally:
         if not is_fed:
             state.event_queues.unregister(chat_id, event_queue)
+    state.wake_reply_draft_publisher()
     return event_queue
 
 
@@ -3205,6 +3206,7 @@ def _presence_endpoint(chat_id: str) -> Response:
     report = parse_request_body(PresenceReport)
     state = get_state()
     state.agent_manager.record_presence(ChatId(chat_id), report)
+    state.wake_reply_draft_publisher()
     # A page of theirs looking at the chat is the person having seen what mentioned them (section 7.4).
     if report.state is PresenceState.VISIBLE and report.is_focused:
         if state.mentions.clear_for(requester_mention_keys(), ChatId(chat_id)):

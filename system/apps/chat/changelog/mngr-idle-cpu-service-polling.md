@@ -3,3 +3,5 @@ The chat server's idle loop wakes every five seconds instead of every half secon
 The four once-a-second file pollers (background-task markers, the account index, each agent's model state and its compacting marker) run their passes one after another on one thread, so the idle app wakes once a second for them rather than four times. Each poller keeps its own stamps and callbacks, and a pass whose listing raises is now logged and retried on the next pass instead of ending its poller.
 
 The auto-open flush thread no longer wakes every three seconds when no chat is owed its window; it waits for the next chat to be owed one, and retries every three seconds only while one is.
+
+The reply-draft publisher no longer wakes three times a second while no chat is looked at. It still reads a looked-at chat's draft every 0.3 seconds; with none looked at it waits until a chat stream opens, a page reports its presence, or an agent's watcher starts, and otherwise lists the looked-at chats every two seconds.
