@@ -39,8 +39,6 @@ const IMAGE_CARD_WIDTH_PX = 440;
 const FOLLOW_INTERVAL_MS = 400;
 /** The height the box is placed at before it is first measured, while it is drawn invisible. */
 const UNMEASURED_HEIGHT_PX = 160;
-/** How far the ring stands out from what it rings, so the two never touch. */
-const RING_GAP_PX = 4;
 const CARD_CLASS = "tour-card fixed z-popover rounded-xl bg-surface-inverse p-5 text-content-inverse shadow-overlay";
 const SLIDE_CLASS = "motion-safe:transition-[left,top] motion-safe:duration-gesture motion-safe:ease-emphasized";
 
@@ -369,9 +367,9 @@ export interface TourRingAttrs {
   readonly root?: ParentNode;
 }
 
-/** The ring around what the card on screen points at, when the shell rings that target (``isTargetRinged``):
- *  that target's box out by a gap all round, under the card, taking no clicks. It follows the target on the
- *  redraws the card asks for. */
+/** The ring around what the card on screen points at, when the shell rings that target (``isTargetRinged``): an
+ *  element at that target's box, whose band the stylesheet draws just outside it (``.tour-ring``), under the card,
+ *  taking no clicks. It follows the target on the redraws the card asks for. */
 export function TourRing(): m.Component<TourRingAttrs> {
   return {
     view(vnode) {
@@ -386,12 +384,7 @@ export function TourRing(): m.Component<TourRingAttrs> {
         "aria-hidden": "true",
         "data-tour-ring": target,
         class: "tour-ring pointer-events-none fixed z-popover",
-        style: {
-          left: `${box.left - RING_GAP_PX}px`,
-          top: `${box.top - RING_GAP_PX}px`,
-          width: `${box.width + 2 * RING_GAP_PX}px`,
-          height: `${box.height + 2 * RING_GAP_PX}px`,
-        },
+        style: { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` },
       });
     },
   };

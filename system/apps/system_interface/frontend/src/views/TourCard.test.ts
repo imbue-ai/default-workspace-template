@@ -156,12 +156,12 @@ describe("TourCard", () => {
     mountCard(tour, { root, avatarWindowId: "chat-window" });
     const ring = document.querySelector<HTMLElement>("[data-tour-ring]");
     expect(ring?.getAttribute("data-tour-ring")).toBe("avatar-window");
-    // The window's box, out by a gap all round.
+    // The window's own box: the stylesheet draws the band just outside it.
     expect([ring?.style.left, ring?.style.top, ring?.style.width, ring?.style.height]).toEqual([
-      "96px",
-      "96px",
-      "508px",
-      "408px",
+      "100px",
+      "100px",
+      "500px",
+      "400px",
     ]);
     // The card sits to the window's right, arrow at it.
     expect(card()?.style.left).toBe(`${100 + 500 + 12}px`);
