@@ -46,7 +46,7 @@ import { openBugReport } from "@imbue/workspace-ui/src/report-bug";
 import { runTourAction } from "./store/tourActions";
 import { ShellSocket } from "./store/socket";
 import { wearTheme, wearWorkspaceColor } from "@imbue/workspace-ui/src/themes/themeClient";
-import { currentRenderModes, followRenderModes, readThemeMetrics } from "./theme/metrics";
+import { currentRenderModes, followRenderModes, readThemeMetrics, windowViewport } from "./theme/metrics";
 import { afterPageLoad } from "./theme/pageLoad";
 import { App, BACKDROP_AREA_ATTRIBUTE } from "./views/App";
 import { bootNotice } from "./views/BootNotice";
@@ -139,6 +139,7 @@ function bootstrap(own: OwnClient): void {
         store.setThemeMetrics(metrics, modes);
       }
     },
+    windowViewport,
   );
   if (store === null) throw new Error("the render modes never reported");
   const desktopStore: DesktopStore = store;
