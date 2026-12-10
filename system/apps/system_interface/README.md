@@ -214,18 +214,18 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   layout, not a pulled-out window). As the last card shows, and when Exit
   walkthrough is pressed on a card before it, the page writes the record and
   then relays `onboarding:show-checklist` to whichever app registered it, so
-  the checklist reads its tour item done. A window the relay opens goes at
-  the bottom-left of the desktop, 260 pixels wide and 220 high, 16 pixels in
-  from the left and bottom edges, in front, with no other window moved, and
-  so does one it raised or navigated that this client holds no placement for
-  (another client opened it); one this client has placed stays where it was
-  (`frontend/src/store/tourActions.ts`, and the store's
-  `showRegisteredPageAt`). The last card and the exit badge stand up and to
-  the right of the launcher field, with no arrow, clear of that window and of
-  the taskbar's entries, on a desktop wide enough for them
-  (`frontend/src/model/tourPlacement.ts`). The shell holds the message's
-  type, never an app's name, nothing happens when no app registered it, and a
-  relay that fails is logged to the console with no notice.
+  the checklist reads its tour item done. The page places nothing itself: the
+  shell puts the window the relay shows on screen as it does any it opens or
+  raises for this client, a new one in front where the checklist's manifest
+  says its windows first open (the desktop's bottom-left corner), and one
+  already open raised where this client has it
+  (`frontend/src/store/tourActions.ts`, and the store's `showRegisteredPage`).
+  The last card and the exit badge stand up and to the right of the launcher
+  field, with no arrow, clear of that window and of the taskbar's entries, on a
+  desktop wide enough for them (`frontend/src/model/tourPlacement.ts`). The
+  shell holds the message's type, never an app's name, nothing happens when no
+  app registered it, and a relay that fails is logged to the console with no
+  notice.
 - A window's height drawn to its page's
   (`shell:content-height {height, width}`, the page's content height in CSS
   pixels and the width it measured it at, which a page sends with the
@@ -242,10 +242,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   from the size menu (`setWindowFrame`), is the person's own height, drawn as
   the frame has it, until the page says a new height at the width it said the
   last one at (its content changed; a new height at a new width is the same
-  content rewrapped) or the shell places the window (`heightsSetByHand`, in
-  memory, so a reload draws the window at its page's height again). A page in
-  any other window, or a message whose height or width is not a positive
-  number, changes nothing.
+  content rewrapped). The store holds that height in memory
+  (`heightsSetByHand`), so a reload draws the window at its page's height
+  again. A page in any other window, or a message whose height or width is not
+  a positive number, changes nothing.
 - A coach card for a page that asks (`shell:show-coach-card`, with exactly one
   place): the page's words (a paragraph per blank line, bold between a pair
   of `**`) and a Got it button, under the control of the Imbue

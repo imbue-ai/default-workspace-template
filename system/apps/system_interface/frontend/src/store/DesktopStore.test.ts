@@ -2026,11 +2026,11 @@ describe("embedder messages", () => {
     api.apps = [appRecord("docs"), appRecord("notes"), HANDLING_APP];
     const store = makeStore(() => undefined, { soloWindowId: "win-1" });
     await store.start(NO_LINK);
-    api.relayDeliveries = [{ app: "files", window_id: "win-1", shown: "raised", has_no_desktop_window: false }];
+    api.relayDeliveries = [{ app: "files", window_id: "win-1", has_no_desktop_window: false }];
     expect(await store.relayEmbedderMessage({ type: "open:file", path: "/home/user/a.md" }, "chat")).toBe(true);
     expect(notices()).toEqual([]);
 
-    api.relayDeliveries = [{ app: "files", window_id: "win-1", shown: "raised", has_no_desktop_window: true }];
+    api.relayDeliveries = [{ app: "files", window_id: "win-1", has_no_desktop_window: true }];
     expect(await store.relayEmbedderMessage({ type: "open:file", path: "/home/user/b.md" }, "chat")).toBe(true);
 
     expect(notices()).toEqual([SHOWN_WITH_NO_DESKTOP_WINDOW_NOTICE]);
@@ -2061,9 +2061,8 @@ describe("embedder messages", () => {
   });
 });
 
-describe("a page the shell asks for by a message's type, and places", () => {
+describe("a page the shell asks for by a message's type", () => {
   const SHOW_TYPE = "onboarding:show-checklist";
-  const LEFT_COLUMN = { x: 0, y: 0, width: 0.3, height: 0.85 };
   /** An app that shows a page for the message, as its manifest's ``[[message_handlers]]`` declares. */
   const SHOWING_APP = appRecord("notes", { message_handlers: [{ type: SHOW_TYPE, path: null, show: "/" }] });
 
@@ -2073,168 +2072,40 @@ describe("a page the shell asks for by a message's type, and places", () => {
     return startedStore();
   }
 
-  it("relays the message as the shell's own and puts the window the show opened at the frame, on top", async () => {
+  it("relays the message as the shell's own and leaves the window it shows where the shell puts it", async () => {
     const store = await storeWithShowingApp();
-    api.relayDeliveries = [{ app: "notes", window_id: "win-2", shown: "opened", has_no_desktop_window: false }];
-    const before = placementOf(store.getState().layout, "win-1");
+    api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
+    const layoutBefore = store.getState().layout;
 
-    await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
+    await store.showRegisteredPage(SHOW_TYPE);
 
     expect(api.relayedMessages).toEqual([
       { type: SHOW_TYPE, clientId: CLIENT, payload: {}, sender: "system_interface" },
     ]);
-    expect(placementOf(store.getState().layout, "win-2")).toEqual({
-      window_id: "win-2",
-      frame: LEFT_COLUMN,
-      state: "NORMAL",
-      is_minimized: false,
-      is_detached: false,
-    });
-    expect(activeFocusedWindowId(store.getState())).toBe("win-2");
-    // No other window is moved or resized for it.
-    expect(placementOf(store.getState().layout, "win-1")).toEqual(before);
-    // The frame is saved over the layout the shell holds after its show.
-    await store.flushPendingSave();
-    expect(placementOf(api.layoutOf("home", CLIENT), "win-2").frame).toEqual(LEFT_COLUMN);
-    expect(isLayoutDirty(store.getState())).toBe(false);
-  });
-
-  it("places a window the show opened that this window had not heard of yet, after reading the desktops again", async () => {
-    const store = await storeWithShowingApp();
-    api.desktops = [
-      desktopRecord("home", {
-        windows: [
-          windowRecord("win-1", "docs", "/a"),
-          windowRecord("win-2", "notes", "/b"),
-          windowRecord("win-7", "notes", "/"),
-        ],
-      }),
-      desktopRecord("work"),
-    ];
-    api.writeLayout("home", CLIENT, {
-      updated_at: null,
-      placements: [placementRecord("win-1"), placementRecord("win-7")],
-    });
-    api.relayDeliveries = [{ app: "notes", window_id: "win-7", shown: "opened", has_no_desktop_window: false }];
-
-    await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
-
-    expect(placementOf(store.getState().layout, "win-7").frame).toEqual(LEFT_COLUMN);
-    expect(activeFocusedWindowId(store.getState())).toBe("win-7");
-  });
-
-  it("places the window over the shell's layout even when the show's broadcast starts a read of its own meanwhile", async () => {
-    const store = await storeWithShowingApp();
-    api.relayDeliveries = [{ app: "notes", window_id: "win-2", shown: "opened", has_no_desktop_window: false }];
-    // The show wrote the window's placement: the stored layout moved under this window.
-    api.writeLayout("home", CLIENT, {
-      updated_at: null,
-      placements: [placementRecord("win-1"), placementRecord("win-2")],
-    });
-    const answerReads = api.holdReads();
-
-    const shown = store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
-    await settle();
-    // The broadcast of the show's own write lands while the read is out, and starts another.
-    socket.deliver().onPlacementsUpdated({ desktopId: "home", clientId: CLIENT, saveId: "save-0000000000000000" });
-    answerReads();
-    await shown;
-    await settle();
-
-    expect(placementOf(store.getState().layout, "win-2").frame).toEqual(LEFT_COLUMN);
-    await store.flushPendingSave();
-    expect(placementOf(api.layoutOf("home", CLIENT), "win-2").frame).toEqual(LEFT_COLUMN);
-    expect(isLayoutDirty(store.getState())).toBe(false);
-  });
-
-  it("leaves a window the show raised or navigated where this client has placed it", async () => {
-    const placed = { x: 0.4, y: 0.1, width: 0.3, height: 0.3 };
-    api.writeLayout("home", CLIENT, {
-      updated_at: null,
-      placements: [placementRecord("win-1"), placementRecord("win-2", { frame: placed })],
-    });
-    const store = await storeWithShowingApp();
-
-    for (const shown of ["raised", "navigated", "pinned"] as const) {
-      api.relayDeliveries = [{ app: "notes", window_id: "win-2", shown, has_no_desktop_window: false }];
-      await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
-      expect(placementOf(store.getState().layout, "win-2").frame).toEqual(placed);
-    }
-  });
-
-  it.each(["raised", "navigated"] as const)(
-    "puts a window the show %s that this client holds no placement for at the frame, on top",
-    async (shown) => {
-      // Another client opened win-2: this one's layout holds win-1 alone, and would draw win-2 at the cascade frame.
-      const store = await storeWithShowingApp();
-      expect(store.getState().layout.placements.map((placement) => placement.window_id)).toEqual(["win-1"]);
-      api.relayDeliveries = [{ app: "notes", window_id: "win-2", shown, has_no_desktop_window: false }];
-      // The show wrote the window's placement for this client as it raised it.
-      api.writeLayout("home", CLIENT, {
-        updated_at: null,
-        placements: [placementRecord("win-1"), placementRecord("win-2", { frame: cascadeFrame(0) })],
-      });
-
-      await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
-
-      expect(placementOf(store.getState().layout, "win-2")).toMatchObject({
-        frame: LEFT_COLUMN,
-        state: "NORMAL",
-        is_minimized: false,
-      });
-      expect(activeFocusedWindowId(store.getState())).toBe("win-2");
-    },
-  );
-
-  it("leaves the app's pinned window where the shell has it, placed by this client or not", async () => {
-    const store = await storeWithShowingApp();
-    const before = placementOf(store.getState().layout, "win-2");
-    api.relayDeliveries = [{ app: "notes", window_id: "win-2", shown: "pinned", has_no_desktop_window: false }];
-
-    await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
-
-    expect(placementOf(store.getState().layout, "win-2")).toEqual(before);
-  });
-
-  it("leaves a window the show found on another desktop as it is placed there", async () => {
-    const store = await storeWithShowingApp();
-    api.desktops = [
-      desktopRecord("home", { windows: [windowRecord("win-1", "docs", "/a"), windowRecord("win-2", "notes", "/b")] }),
-      desktopRecord("work", { windows: [windowRecord("win-8", "notes", "/")] }),
-    ];
-    api.relayDeliveries = [{ app: "notes", window_id: "win-8", shown: "opened", has_no_desktop_window: false }];
-    const layoutBefore = store.getState().layout.placements;
-
-    await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
-
-    expect(store.getState().layout.placements).toEqual(layoutBefore);
+    expect(store.getState().layout).toEqual(layoutBefore);
+    expect(notices()).toEqual([]);
   });
 
   it("does nothing when no app registered the type, and from a solo shell", async () => {
     const store = await startedStore();
-    await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
+    await store.showRegisteredPage(SHOW_TYPE);
     expect(api.relayedMessages).toEqual([]);
     expect(notices()).toEqual([]);
 
     api.apps = [appRecord("docs"), SHOWING_APP];
     const solo = makeStore(() => undefined, { soloWindowId: "win-1" });
     await solo.start(NO_LINK);
-    await solo.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
+    await solo.showRegisteredPage(SHOW_TYPE);
     expect(api.relayedMessages).toEqual([]);
   });
 
-  it("places nothing when the relay is refused, and for an app that took the message at a route", async () => {
+  it("logs a relay that fails and tells the user nothing: nobody asked for the page by hand", async () => {
     const store = await storeWithShowingApp();
-    const layoutBefore = store.getState().layout.placements;
-    api.relayDeliveries = [{ app: "notes", window_id: null, shown: null, has_no_desktop_window: false }];
-    await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
-    expect(store.getState().layout.placements).toEqual(layoutBefore);
-
-    // Nobody asked for the page by hand, so a relay that fails is logged and the user is told nothing.
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     api.refusal = "notes did not take it: could not be reached";
-    await store.showRegisteredPageAt(SHOW_TYPE, LEFT_COLUMN);
-    expect(store.getState().layout.placements).toEqual(layoutBefore);
+
+    await store.showRegisteredPage(SHOW_TYPE);
+
     expect(notices()).toEqual([]);
     expect(warn).toHaveBeenCalledWith(`[si] could not show the page registered for ${SHOW_TYPE}`, expect.any(Error));
     warn.mockRestore();
@@ -2410,8 +2281,6 @@ describe("a window whose app fits it to its page's height", () => {
   const CHROME = 30;
   /** The width every page here measures its content at, unless a test has the content rewrap. */
   const CONTENT_WIDTH = 280;
-  /** The message notes answers by showing its page, as the onboarding checklist does at the tour's end. */
-  const SHOW_CHECKLIST = "onboarding:show-checklist";
   /** Where win-2 stands unless a test places it elsewhere. */
   const FRAME = { x: 0.1, y: 0.5, width: 0.3, height: 0.4 };
 
@@ -2423,21 +2292,15 @@ describe("a window whose app fits it to its page's height", () => {
     });
   }
 
-  /** A started store over the two-window home desktop, notes (win-2) at ``frame`` with ``notesWindow``'s settings
-   *  and registered for ``SHOW_CHECKLIST``, and docs (win-1) with ``docsWindow``'s. */
+  /** A started store over the two-window home desktop, notes (win-2) at ``frame`` with ``notesWindow``'s settings,
+   *  and docs (win-1) with ``docsWindow``'s. */
   async function storeWithWindows(
     frame: Frame = FRAME,
     notesWindow: WindowSettings = FITTED_WINDOW,
     docsWindow: WindowSettings = STANDARD_WINDOW_SETTINGS,
     redraw: () => void = () => undefined,
   ): Promise<DesktopStore> {
-    api.apps = [
-      appRecord("docs", { window: docsWindow }),
-      appRecord("notes", {
-        window: notesWindow,
-        message_handlers: [{ type: SHOW_CHECKLIST, path: null, show: "/" }],
-      }),
-    ];
+    api.apps = [appRecord("docs", { window: docsWindow }), appRecord("notes", { window: notesWindow })];
     writeHomeLayout(frame);
     return startedStore(redraw);
   }
@@ -2469,14 +2332,6 @@ describe("a window whose app fits it to its page's height", () => {
   function drawnBottom(store: DesktopStore): number {
     const rect = drawnRect(store);
     return rect.y + rect.height;
-  }
-
-  /** The shell shows win-2's page at the bottom-left of the backdrop (``showRegisteredPageAt``), as the tour's end
-   *  shows the checklist; answers where win-2 is drawn then. */
-  async function showAtBottomLeft(store: DesktopStore): Promise<PixelRect> {
-    api.relayDeliveries = [{ app: "notes", window_id: "win-2", shown: "opened", has_no_desktop_window: false }];
-    await store.showRegisteredPageAt(SHOW_CHECKLIST, { x: 0, y: 0.5, width: 0.3, height: 0.5 });
-    return drawnRect(store);
   }
 
   it("is drawn as tall as its page's content and its chrome, its bottom edge and its width kept", async () => {
@@ -2635,15 +2490,6 @@ describe("a window whose app fits it to its page's height", () => {
     expect(drawnBottom(store)).toBeCloseTo(0.8 * BACKDROP.height);
   });
 
-  it("is drawn at its page's height where the shell opens and places it", async () => {
-    const store = await storeFittedTo(250);
-
-    const placed = await showAtBottomLeft(store);
-
-    expect(placed.height).toBeCloseTo(250 + CHROME);
-    expect(placed.y + placed.height).toBeCloseTo(BACKDROP.height);
-  });
-
   it("is drawn at the height its page said while its desktop was not shown, once it is", async () => {
     const store = await storeWithFittedWindow();
     const bottom = drawnBottom(store);
@@ -2780,15 +2626,6 @@ describe("a window whose app fits it to its page's height", () => {
 
     store.noteContentHeight("win-2", 300, CONTENT_WIDTH);
     expect(drawnRect(store).height).toBeCloseTo(300 + CHROME);
-  });
-
-  it("is drawn at its page's height again when the shell places it afresh after a person set its height", async () => {
-    const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
-
-    const placed = await showAtBottomLeft(store);
-
-    expect(placed.height).toBeCloseTo(250 + CHROME);
-    expect(placed.y + placed.height).toBeCloseTo(BACKDROP.height);
   });
 
   it("takes the height its page said while its width alone was being resized, as the resize ends", async () => {
