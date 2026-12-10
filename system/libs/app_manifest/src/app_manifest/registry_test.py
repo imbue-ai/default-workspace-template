@@ -60,6 +60,7 @@ def test_a_manifest_less_row_reads_with_the_documented_defaults(tmp_path: Path) 
     assert row.suggestion_settings_path is None
     assert row.cloud_connections_path is None
     assert row.chat_message_path is None
+    assert row.first_run_provider_step_path is None
     assert row.message_handlers == ()
     assert row.keybindings == ()
 
@@ -88,6 +89,7 @@ def test_a_manifest_row_reads_every_copied_field(tmp_path: Path) -> None:
         'suggestion_settings_path = "/api/settings/suggestions"\n'
         'cloud_connections_path = "/api/cloud-connections"\n'
         'chat_message_path = "/api/chats/{chat_id}/message"\n'
+        'first_run_provider_step_path = "/api/first-run/provider-step"\n'
         'message_handlers = [{type = "minds:focus-chat", path = "/api/focus-chat"}, '
         '{type = "open:file", show = "{path}?view", showing = ["{path}", "{path}/"]}]\n'
         'keybindings = [{id = "rename", label = "Rename the selected entry", default_chords = ["f2"]}]\n'
@@ -102,6 +104,7 @@ def test_a_manifest_row_reads_every_copied_field(tmp_path: Path) -> None:
     assert row.suggestion_settings_path == "/api/settings/suggestions"
     assert row.cloud_connections_path == "/api/cloud-connections"
     assert row.chat_message_path == "/api/chats/{chat_id}/message"
+    assert row.first_run_provider_step_path == "/api/first-run/provider-step"
     assert row.stop_when_no_windows is True
     assert row.uses_microphone is True
     assert row.seeds_shortcuts is False

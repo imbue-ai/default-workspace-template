@@ -763,7 +763,11 @@ below). The turn a handover brings follows the welcome, so the suggestions sit u
 chat with a first message is not launched for it while the provider page is owed, whatever is signed in: the
 launch the owner's leaving that page makes (below) sends it, or the sign-in's when they left with nothing connected.
 The message moves the chat's tree as one the user sent would, so a slash command leaves it at its
-start. The provider page (`frontend/src/views/FirstRunProvidersPage.ts`) offers the lanes as
+start. The shell covers the desktop with the provider page while it is owed. It hears that from the chat
+root (`shell:first-run-provider-step`), and before any window of this app has loaded it asks the path the
+manifest names as `first_run_provider_step_path` (`GET /api/first-run/provider-step`, which answers
+`{"is_pending"}`) as it serves its own page, so the cover is up from that page's first drawing. The
+provider page (`frontend/src/views/FirstRunProvidersPage.ts`) offers the lanes as
 tiles while nothing is connected, with Skip, and holds Next hidden in its place. Once an account is
 connected the tiles give way to one row per account, marked Connected, and a last row, Add another,
 whose hover says several providers can be used side by side and whose press opens the provider

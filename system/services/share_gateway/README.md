@@ -29,7 +29,9 @@ three things running:
    without a session are redirected to the accounts broker and come back to
    `/_auth/callback`, which verifies the broker's 60-second RS256 handoff
    token (JWKS, audience, nonce, single-use jti) and sets the
-   workspace-domain session cookie (30 days). What a failed callback shows is
+   workspace-domain session cookie (30 days). The broker's keys are fetched
+   as the stack starts, so the first login does not wait on that fetch; one
+   that fails is left to the first login. What a failed callback shows is
    described under "Login outcomes".
 2. **caddy** (`127.0.0.1:8443`): terminates the share's real TLS with the
    cert/key under `data/.secrets/share_tls/` and routes by Host -- the bare
@@ -37,6 +39,10 @@ three things running:
    registered service's local backend (from `data/.state/apps.toml`; the
    Caddyfile re-renders and hot-reloads when the registry changes), and
    unknown-but-plausible service origins to an auto-retrying loading page.
+   A registered service whose backend refuses the connection is tried again
+   for three seconds before the request is answered that page, which reloads
+   itself only after three: a request that arrives while an app is still
+   binding its port waits for it.
    Every response it sends, a service's or its own, carries the browser
    hardening headers (`Strict-Transport-Security`, `X-Content-Type-Options:
    nosniff`, `Referrer-Policy: same-origin`, and a `frame-ancestors` policy

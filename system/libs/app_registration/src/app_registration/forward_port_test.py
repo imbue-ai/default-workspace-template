@@ -817,6 +817,7 @@ window_closed_path = "/api/window-closed"
 suggestion_settings_path = "/api/settings/suggestions"
 cloud_connections_path = "/api/cloud-connections"
 chat_message_path = "/api/chats/{chat_id}/message"
+first_run_provider_step_path = "/api/first-run/provider-step"
 
 [default_shortcut]
 launch = "new"
@@ -927,6 +928,7 @@ def test_manifest_registration_copies_every_field_onto_the_row(tmp_path: Path) -
     assert row["suggestion_settings_path"] == "/api/settings/suggestions"
     assert row["cloud_connections_path"] == "/api/cloud-connections"
     assert row["chat_message_path"] == "/api/chats/{chat_id}/message"
+    assert row["first_run_provider_step_path"] == "/api/first-run/provider-step"
     assert row["description"] == "Browse and open the files in this workspace."
     assert row["api_schema_path"] == "/api/schema"
     assert "actions" not in row
@@ -1263,6 +1265,7 @@ def test_manifest_registration_is_authoritative_on_every_call(tmp_path: Path) ->
         "suggestion_settings_path",
         "cloud_connections_path",
         "chat_message_path",
+        "first_run_provider_step_path",
         "message_handlers",
         "keybindings",
     ):

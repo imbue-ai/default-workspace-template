@@ -155,7 +155,13 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   names a `cloud_connections_path` (`shell/cloud_connections.py`). A message for a chat is
   passed the same way to whichever registered app names a `chat_message_path`
   (`shell/chat_messages.py`), with the identity the request arrived under, and
-  what that app answers is passed back under its status. A preview shell names
+  what that app answers is passed back under its status. Whether the first
+  run's provider page is still owed is asked the same way, of whichever
+  registered app names a `first_run_provider_step_path`
+  (`shell/first_run_provider_step.py`), as the shell serves its own page to
+  the owner: the page then names that app in a meta tag and covers the
+  desktop with its provider page from the first drawing, where it would
+  otherwise learn that the page is owed only from a window of that app. A preview shell names
   no operation and refuses every route that changes the workspace.
   `workspace_routes_api.json` beside this file is the description of these
   routes a client is checked against: a test regenerates it from the route

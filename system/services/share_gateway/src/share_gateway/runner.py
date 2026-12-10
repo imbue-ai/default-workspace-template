@@ -341,11 +341,13 @@ def _start_stack(materials: ShareMaterials) -> ShareStack:
     agent_access = _build_agent_access_context(materials.workspace_domain)
     stack.running_commands = agent_access.running_commands
     request_counter = RequestCounter(request_counts_events_path(os.environ))
+    jwks_cache = JwksCache(f"{materials.broker_url}/share/jwks.json")
+    threading.Thread(target=jwks_cache.warm, name="share-gateway-jwks-warm", daemon=True).start()
     app = build_gateway_app(
         materials=materials,
         grants_path=materials_module.GRANTS_FILE,
         signing_secret=signing_secret,
-        jwks_cache=JwksCache(f"{materials.broker_url}/share/jwks.json"),
+        jwks_cache=jwks_cache,
         jti_registry=SingleUseJtiRegistry(),
         pending_logins=PendingLoginRegistry(),
         auth_label=auth_label,

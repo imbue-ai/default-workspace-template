@@ -30,7 +30,11 @@ import { connectEmbedderToStore, firstRunChrome, immersiveBridge } from "./store
 import { settleOwnClient } from "./model/ownClient";
 import type { OwnClient } from "./model/ownClient";
 import { parseSoloMode } from "./model/soloMode";
-import { applyFirstRunProviderStep, isFirstRunProviderStepPending } from "./model/firstRunCover";
+import {
+  applyFirstRunProviderStep,
+  firstRunProviderOriginInDocument,
+  isFirstRunProviderStepPending,
+} from "./model/firstRunCover";
 import { isPreviewShell } from "./model/PreviewShell";
 import type { Frame } from "./model/records";
 import { frameFromViewportFractions } from "./geometry/frames";
@@ -234,6 +238,9 @@ function bootstrap(own: OwnClient): void {
     const origin = new URL(frame.src, window.location.href).origin;
     applyFirstRunProviderStep(payload.isPending, origin, firstRunChrome, () => m.redraw());
   });
+  // The backend names the app that owes that page as it serves this one, so the cover is in the first drawing.
+  const owingOrigin = firstRunProviderOriginInDocument(window.location.host, window.location.protocol);
+  if (owingOrigin !== null) applyFirstRunProviderStep(true, owingOrigin, firstRunChrome, () => m.redraw());
   const rootElement = document.getElementById("app");
   if (rootElement) {
     m.mount(rootElement, {

@@ -112,6 +112,7 @@ def registry_row_toml(
     suggestion_settings_path: str | None = None,
     cloud_connections_path: str | None = None,
     chat_message_path: str | None = None,
+    first_run_provider_step_path: str | None = None,
     # The SVG markup the app registered as its icon; it may hold double quotes, and no single quote.
     icon: str | None = None,
     stop_when_no_windows: bool = False,
@@ -163,6 +164,8 @@ def registry_row_toml(
         lines.append(f'cloud_connections_path = "{cloud_connections_path}"')
     if chat_message_path is not None:
         lines.append(f'chat_message_path = "{chat_message_path}"')
+    if first_run_provider_step_path is not None:
+        lines.append(f'first_run_provider_step_path = "{first_run_provider_step_path}"')
     if icon is not None:
         lines.append(f"icon = '{icon}'")
     if theming_mode is not None:
@@ -502,6 +505,20 @@ def cloud_connections_app(setting: dict[str, Any], received: list[dict[str, Any]
 
     app.add_url_rule(path, view_func=read, methods=["GET"], endpoint="read")
     app.add_url_rule(path, view_func=change, methods=["PUT"], endpoint="change")
+    return app
+
+
+def first_run_provider_step_app(answer: Any, asked: list[str], path: str, status: int = 200) -> Flask:
+    """An app that answers whether the first run's provider page is still owed, as the app that declares a
+    ``first_run_provider_step_path`` does: ``GET path`` appends the path to ``asked`` and answers ``answer`` as JSON
+    under ``status``."""
+    app = Flask("first-run-provider-step")
+
+    def read() -> tuple[str, int, dict[str, str]]:
+        asked.append(path)
+        return json.dumps(answer), status, {"Content-Type": "application/json"}
+
+    app.add_url_rule(path, view_func=read, methods=["GET"], endpoint="read")
     return app
 
 
