@@ -145,7 +145,6 @@ export async function switchToRoom(chatId: string): Promise<void> {
     await switchChat(chatId, "", "", mintMessageId(), null, "room");
   } catch (error) {
     raiseFailureNotice(chatId, {
-      title: "Couldn't make this chat a room",
       describe: (failed) => plainFailureLines(failed, "This chat couldn't be made a room"),
       error,
     });
@@ -160,7 +159,6 @@ export async function launchAwaitingChatAsRoom(chatId: string): Promise<void> {
     await launchChat(chatId, "", "", "room");
   } catch (error) {
     raiseFailureNotice(chatId, {
-      title: "Couldn't make a room",
       describe: (failed) => plainFailureLines(failed, "The room couldn't be made"),
       error,
     });
@@ -174,11 +172,10 @@ async function switchFreshChat(chatId: string, target: ProviderAccount): Promise
     await switchChat(chatId, target.id, "", mintMessageId());
   } catch (error) {
     raiseFailureNotice(chatId, {
-      title: `Couldn't switch to ${target.label}`,
       describe: (failure) => describeSwitchFailure(failure, target.label, false),
       error,
       ...(isRefusedForNewChat(error)
-        ? { action: { label: "Start a new chat", run: () => void startNewChatWithDraft(chatId, target.id, null) } }
+        ? { action: { label: "Start a new chat", onclick: () => void startNewChatWithDraft(chatId, target.id, null) } }
         : { retry: () => switchChat(chatId, target.id, "", mintMessageId()).then(() => undefined) }),
     });
   }

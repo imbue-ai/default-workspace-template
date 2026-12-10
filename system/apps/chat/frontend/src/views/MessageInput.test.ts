@@ -333,7 +333,6 @@ vi.mock("@imbue/workspace-voice/src/readyChime", () => ({ createReadyChime: () =
 
 import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { jsonBlock } from "@imbue/workspace-ui/src/element_reference";
-import type { StartOutcome } from "@imbue/workspace-ui/src/app_contract";
 import type { SpeechModel } from "@imbue/workspace-voice/src/speechModel";
 import { isApplePlatform } from "@imbue/workspace-voice/src/support";
 import { EngineLoadError } from "@imbue/workspace-voice/src/workerClient";
@@ -422,38 +421,6 @@ function findByClass(node: unknown, className: string): AnyVnode | undefined {
     const attrs = vnode.attrs ?? {};
     return [attrs.class, attrs.className].some((v) => typeof v === "string" && v.includes(className));
   });
-}
-
-/** The first onEscape guard in the tree -- the attr a dialog hands the Modal shell. Walks the
- *  raw vnodes rather than flatten(), which drops closure-component vnodes (Modal is one). */
-function findEscapeGuard(node: unknown): (() => void) | undefined {
-  if (node === null || node === undefined || typeof node !== "object") {
-    return undefined;
-  }
-  if (Array.isArray(node)) {
-    for (const child of node) {
-      const found = findEscapeGuard(child);
-      if (found !== undefined) return found;
-    }
-    return undefined;
-  }
-  const vnode = node as AnyVnode;
-  if (typeof vnode.attrs?.onEscape === "function") {
-    return vnode.attrs.onEscape as () => void;
-  }
-  if (typeof vnode.tag === "function") {
-    const component = (vnode.tag as (v: AnyVnode) => { view: (v: AnyVnode) => unknown })(vnode);
-    return findEscapeGuard(component.view(vnode));
-  }
-  const tag = vnode.tag as unknown;
-  if (tag !== null && typeof tag === "object" && typeof (tag as { view?: unknown }).view === "function") {
-    const rendered = (tag as { view: (v: unknown) => unknown }).view({
-      attrs: vnode.attrs ?? {},
-      children: vnode.children,
-    });
-    return findEscapeGuard(rendered);
-  }
-  return findEscapeGuard(vnode.children);
 }
 
 /** Let queued promise callbacks run. The notice's buttons are `() => void action()`, which is
@@ -617,15 +584,10 @@ describe("MessageInput send guard", () => {
     expect(text).toContain("Say what you want in your own words instead");
   });
 
-  it("dismisses the notice on Escape", async () => {
+  it("closes the notice from its dismiss control", async () => {
     const component = MessageInput();
     const after = await typeAndSend(component, "agent-1", "/status");
-    // The notice hands its Escape guard to the Modal shell via onEscape; the
-    // shell's real document listener is covered in NoticeDialog.test.ts (these
-    // tests render vnodes with no DOM), so fire the guard directly here.
-    const escapeGuard = findEscapeGuard(after);
-    expect(escapeGuard, "notice should hand the shell an Escape guard").toBeTypeOf("function");
-    escapeGuard!();
+    (findByClass(after, "composer-notice-dismiss")!.attrs!.onclick as () => void)();
 
     const reRendered = component.view!({ attrs: { chatId: "agent-1" } } as never);
     expect(renderedText(reRendered)).not.toContain("can't be sent from chat");
@@ -653,7 +615,7 @@ describe("MessageInput send guard", () => {
     // "/login please" cannot slip past the guard mid-fetch or mid-typo.
     const after = await typeAndSend(component, "agent-1", "/login please");
     expect(mocks.sendMessage).not.toHaveBeenCalled();
-    expect(renderedText(after)).toContain("Sign-in is managed here");
+    expect(renderedText(after)).toContain("Sign in from the provider list instead");
 
     // The notice offers the provider chooser, which signs in to an account of its
     // own rather than running the agent's auth flow inside the agent's terminal.
@@ -666,7 +628,7 @@ describe("MessageInput send guard", () => {
     mocks.agent.harness = "codex";
     const after = await typeAndSend(MessageInput(), "agent-1", "/login");
     expect(mocks.sendMessage).not.toHaveBeenCalled();
-    expect(renderedText(after)).toContain("Sign-in is managed here");
+    expect(renderedText(after)).toContain("Sign in from the provider list instead");
   });
 
   it("does not carry the notice over to another agent", async () => {
@@ -999,8 +961,8 @@ describe("MessageInput long paste", () => {
     const render = () => component.view!({ attrs: { chatId: "agent-1" } } as never);
     (findByAttr(render(), "aria-label", "Paste as text")?.attrs?.onclick as () => void)();
     await flushAsync();
-    expect(renderedText(render())).toContain("Couldn't paste the text back");
-    expect(renderedText(render())).toContain("The attachment is still there, and will be sent as it is.");
+    expect(renderedText(render())).toContain("The pasted text couldn't be put back");
+    expect(renderedText(render())).toContain("It's still attached, and is sent as it is unless you remove it.");
     expect(findByTag(render(), "textarea")?.attrs?.value).toBe("");
     vi.mocked(console.warn).mockRestore();
   });
@@ -1427,10 +1389,10 @@ describe("MessageInput send to a chat still being created", () => {
 
       const after = await sendThenDiscard("hello", true);
 
-      expect(renderedText(findByClass(after, "modal-message"))).toContain("Your message wasn't delivered.");
+      expect(renderedText(findByClass(after, "composer-notice-message"))).toContain("Your message wasn't delivered.");
       expect(findByTag(after, "textarea")?.attrs?.value).toBe("hello");
       expect(getOutgoingMessages("agent-1").map((outgoing) => outgoing.id)).toEqual(earlierBubbles);
-      expect(findButton(after, "Retry")).toBeUndefined();
+      expect(findButton(after, "Try again")).toBeUndefined();
     });
 
     it("puts several held messages back in the order they were sent", async () => {
@@ -1452,7 +1414,7 @@ describe("MessageInput send to a chat still being created", () => {
     it("leaves alone a message Stop already took back, which the chat no longer held", async () => {
       const after = await sendThenDiscard("hello", false);
 
-      expect(findByClass(after, "modal-message")).toBeUndefined();
+      expect(findByClass(after, "composer-notice-message")).toBeUndefined();
       expect(findByTag(after, "textarea")?.attrs?.value).toBe("");
     });
 
@@ -1469,7 +1431,7 @@ describe("MessageInput send to a chat still being created", () => {
       await sending;
 
       const after = component.view!({ attrs: { chatId: "agent-1" } } as never);
-      expect(renderedText(findByClass(after, "modal-message"))).toContain("Your message wasn't delivered.");
+      expect(renderedText(findByClass(after, "composer-notice-message"))).toContain("Your message wasn't delivered.");
       expect(findByTag(after, "textarea")?.attrs?.value).toBe("hello");
       expect(getOutgoingMessages("agent-1").map((outgoing) => outgoing.id)).toEqual(earlierBubbles);
     });
@@ -1488,9 +1450,9 @@ describe("MessageInput send to a chat still being created", () => {
       await sending;
 
       const after = render();
-      expect(renderedText(findByClass(after, "modal-message"))).toContain("Your message wasn't delivered.");
+      expect(renderedText(findByClass(after, "composer-notice-message"))).toContain("Your message wasn't delivered.");
       expect(findByTag(after, "textarea")?.attrs?.value).toBe("hello");
-      expect(findButton(after, "Retry")).toBeUndefined();
+      expect(findButton(after, "Try again")).toBeUndefined();
     });
 
     it("leaves a retried message where it is in the box when the chat's discard comes before the retry's answer", async () => {
@@ -1501,7 +1463,7 @@ describe("MessageInput send to a chat still being created", () => {
       const component = MessageInput();
       const render = () => component.view!({ attrs: { chatId: "agent-1" } } as never);
       const failed = await typeAndSend(component, "agent-1", "hello");
-      (findButton(failed, "Retry")!.attrs!.onclick as () => void)();
+      (findButton(failed, "Try again")!.attrs!.onclick as () => void)();
       await flushAsync();
       const textarea = findByTag(render(), "textarea");
       (textarea?.attrs?.oninput as (event: unknown) => void)({
@@ -1513,7 +1475,7 @@ describe("MessageInput send to a chat still being created", () => {
       await flushAsync();
 
       const after = render();
-      expect(renderedText(findByClass(after, "modal-message"))).toContain("Your message wasn't delivered.");
+      expect(renderedText(findByClass(after, "composer-notice-message"))).toContain("Your message wasn't delivered.");
       expect(findByTag(after, "textarea")?.attrs?.value).toBe("and this\n\nhello");
     });
 
@@ -1522,14 +1484,14 @@ describe("MessageInput send to a chat still being created", () => {
       const component = MessageInput();
       const render = () => component.view!({ attrs: { chatId: "agent-1" } } as never);
       const failed = await typeAndSend(component, "agent-1", "hello");
-      (findButton(failed, "Retry")!.attrs!.onclick as () => void)();
+      (findButton(failed, "Try again")!.attrs!.onclick as () => void)();
       await flushAsync();
       expect(findByTag(render(), "textarea")?.attrs?.value).toBe("");
 
       discardProvisionalChat({ chat_id: "agent-1", held_sends: [{ message_id: sentMessageId(), text: "hello" }] });
 
       const after = render();
-      expect(renderedText(findByClass(after, "modal-message"))).toContain("Your message wasn't delivered.");
+      expect(renderedText(findByClass(after, "composer-notice-message"))).toContain("Your message wasn't delivered.");
       expect(findByTag(after, "textarea")?.attrs?.value).toBe("hello");
     });
   });
@@ -1543,19 +1505,15 @@ describe("MessageInput send to a chat still being created", () => {
     const after = await typeAndSend(MessageInput(), "agent-1", "hello");
 
     expect(mocks.sendMessage).not.toHaveBeenCalled();
-    const text = renderedText(after);
-    expect(text).toContain("Couldn't send your message");
-    expect(renderedText(findByClass(after, "modal-message"))).toContain(
+    expect(renderedText(findByClass(after, "composer-notice-message"))).toContain(
       "Your message wasn't delivered. Your text is back in the box, so nothing was lost.",
     );
-    expect(renderedText(findByClass(after, "modal-message"))).not.toContain("Try again");
+    expect(renderedText(findByClass(after, "composer-notice-message"))).not.toContain("Try again");
     expect(renderedText(findByClass(after, "see-details"))).toContain("mngr create exited with code 3");
     // The chat has no agent to send to again or to restart.
-    expect(findButton(after, "Retry")).toBeUndefined();
+    expect(findButton(after, "Try again")).toBeUndefined();
     expect(findButton(after, "Restart")).toBeUndefined();
     expectNoHelpOffered(after);
-    // Nothing is on offer, so the notice is acknowledged rather than cancelled.
-    expect(renderedText(findByClass(after, "notice-dismiss")).trim()).toBe("OK");
     expect(localStorage.getItem("message-text:agent-1")).toContain("hello");
   });
 
@@ -1569,7 +1527,6 @@ describe("MessageInput send to a chat still being created", () => {
 
     const after = component.view!({ attrs: { chatId: "agent-1" } } as never);
     const text = renderedText(after);
-    expect(text).toContain("Couldn't send your message");
     expect(text).toContain("Your message wasn't delivered.");
     expect(findByClass(after, "see-details")).toBeDefined();
     expect(text).toContain("The agent didn't take the message.");
@@ -1690,7 +1647,7 @@ describe("MessageInput first send of a seeded chat", () => {
 
     const after = await typeAndSend(MessageInput(), "agent-1", "Let's build something");
 
-    expect(renderedText(after)).toContain("Couldn't send your message");
+    expect(renderedText(findByClass(after, "composer-notice-message"))).toContain("Your message is back in the box.");
     expect(localStorage.getItem("message-text:agent-1")).toContain("Let's build something");
   });
 
@@ -1700,7 +1657,7 @@ describe("MessageInput first send of a seeded chat", () => {
 
     const after = await typeAndSend(MessageInput(), "agent-1", "Let's build something");
 
-    const text = renderedText(findByClass(after, "modal-message"));
+    const text = renderedText(findByClass(after, "composer-notice-message"));
     expect(text).toContain("The workspace didn't answer. This chat may not have started.");
     expect(text).not.toContain("report a bug");
   });
@@ -1765,7 +1722,7 @@ describe("MessageInput first send of a chat with no seed", () => {
     });
 
     const after = component.view!({ attrs: { chatId: "agent-1" } } as never);
-    expect(renderedText(findByClass(after, "modal-message"))).toContain("Your message wasn't delivered.");
+    expect(renderedText(findByClass(after, "composer-notice-message"))).toContain("Your message wasn't delivered.");
     expect(findByTag(after, "textarea")?.attrs?.value).toBe("Plan my week");
   });
 
@@ -1778,7 +1735,7 @@ describe("MessageInput first send of a chat with no seed", () => {
     mocks.heldSendFailedListener!("agent-1", messageId, "The agent didn't take the message.", "not_ready");
 
     expect(renderedText(component.view!({ attrs: { chatId: "agent-1" } } as never))).toContain(
-      "Couldn't send your message",
+      "The agent didn't take the message.",
     );
     expect(localStorage.getItem("message-text:agent-1")).toContain("Plan my month");
   });
@@ -1854,21 +1811,64 @@ describe("MessageInput send failure notice", () => {
     );
     const after = await typeAndSend(MessageInput(), "agent-1", "hello");
     const text = renderedText(after);
-    expect(text).toContain("Couldn't send your message");
     expect(text).toContain("shell mode with an unsubmitted command");
-    // A failed send is recoverable, so it offers actions rather than a bare acknowledgement.
-    expect(text).toContain("Cancel");
   });
 
-  it("dismisses on OK, leaving the restored draft alone", async () => {
+  it("tells a refused send in a notice over that chat's composer, not in a dialog", async () => {
+    mocks.sendMessage.mockRejectedValueOnce(refusal(500, { detail: "mngr exited with code 1" }));
+    const after = await typeAndSend(MessageInput(), "agent-1", "hello");
+
+    const notice = findByClass(after, "composer-notice");
+    expect(notice).toBeDefined();
+    expect(renderedText(findByClass(after, "composer-notice-message")).trim()).toBe(
+      "Your message wasn't delivered. Your text is back in the box. Try again.",
+    );
+    expect(renderedText(findByClass(notice, "see-details"))).toContain("mngr exited with code 1");
+    expect(findButton(notice, "Try again")).toBeDefined();
+    expect(findByClass(after, "modal")).toBeUndefined();
+    expect(flatten(after).some((vnode) => vnode.attrs?.role === "dialog")).toBe(false);
+  });
+
+  it("keeps a chat's notice with that chat while the composer shows another, and closes it on a send that lands", async () => {
+    const component = MessageInput();
+    const renderChat = (chatId: string): unknown => component.view!({ attrs: { chatId } } as never);
+    mocks.sendMessage.mockRejectedValueOnce(refusal(500, { detail: "mngr exited with code 1" }));
+    await typeAndSend(component, "agent-1", "hello");
+
+    expect(findByClass(renderChat("agent-2"), "composer-notice")).toBeUndefined();
+    const back = renderChat("agent-1");
+    expect(renderedText(findByClass(back, "composer-notice-message"))).toContain("Your message wasn't delivered.");
+
+    const landed = await typeAndSend(component, "agent-1", "hello again");
+    expect(findByClass(landed, "composer-notice")).toBeUndefined();
+  });
+
+  it("shows only the newest of a chat's failures", async () => {
+    const component = MessageInput();
+    mocks.sendMessage.mockRejectedValueOnce(refusal(500, { detail: "mngr exited with code 1" }));
+    await typeAndSend(component, "agent-1", "hello");
+    raiseFailureNotice("agent-1", {
+      describe: () => linesOf("The model couldn't be changed. Try again."),
+      error: null,
+    });
+
+    const tree = component.view!({ attrs: { chatId: "agent-1" } } as never);
+    const messages = flatten(tree).filter((vnode) =>
+      [vnode.attrs?.class, vnode.attrs?.className].some(
+        (value) => typeof value === "string" && value.includes("composer-notice-message"),
+      ),
+    );
+    expect(messages.map((vnode) => renderedText(vnode).trim())).toEqual(["The model couldn't be changed. Try again."]);
+  });
+
+  it("closes from its dismiss control, leaving the restored draft alone", async () => {
     mocks.sendMessage.mockRejectedValueOnce("nope");
     const component = MessageInput();
     const after = await typeAndSend(component, "agent-1", "hello");
-    const okButton = findByClass(after, "notice-dismiss");
-    expect(okButton, "the notice should offer an OK button").toBeTruthy();
-    (okButton!.attrs!.onclick as () => void)();
+    const dismiss = findByClass(after, "composer-notice-dismiss");
+    (dismiss!.attrs!.onclick as () => void)();
     const dismissed = component.view!({ attrs: { chatId: "agent-1" } } as never);
-    expect(renderedText(dismissed)).not.toContain("Couldn't send your message");
+    expect(findByClass(dismissed, "composer-notice")).toBeUndefined();
   });
 
   it("does not follow the user to another agent", async () => {
@@ -1889,7 +1889,7 @@ describe("MessageInput send failure notice", () => {
     const after = await typeAndSend(MessageInput(), "agent-1", "here you go");
     mocks.getComposerAttachments.mockReturnValue([]);
     const text = renderedText(after);
-    expect(text).toContain("didn't upload");
+    expect(text).toContain("could not be uploaded");
     expect(text).toContain("notes.pdf");
     expect(mocks.sendMessage).not.toHaveBeenCalled();
   });
@@ -1900,7 +1900,6 @@ describe("MessageInput send failure notice", () => {
     ]);
     const component = MessageInput();
     raiseFailureNotice("agent-1", {
-      title: "Couldn't send your message",
       describe: () => linesOf("This chat is still waking up. Try again in a moment."),
       error: null,
       kind: "not_ready",
@@ -1912,7 +1911,7 @@ describe("MessageInput send failure notice", () => {
     expect(renderedText(after)).not.toContain("still waking up");
   });
 
-  it("withholds Retry when the agent is unreachable, since it cannot help", async () => {
+  it("withholds Try again when the agent is unreachable, since it cannot help", async () => {
     // The chat app already tried the start once more, and Restart is the stronger way to bring it up.
     mocks.sendMessage.mockRejectedValueOnce(
       refusal(500, {
@@ -1924,16 +1923,15 @@ describe("MessageInput send failure notice", () => {
     const after = await typeAndSend(MessageInput(), "agent-1", "hello");
     const text = renderedText(after);
     expect(text).toContain("Restart");
-    expect(text).not.toContain("Retry");
+    expect(text).not.toContain("Try again");
     expect(text).toContain("The agent isn't running and didn't start.");
     expect(text).toContain("Restart it to send your message");
     // mngr's reason is behind See details, not in the notice's sentence.
-    expect(renderedText(findByClass(after, "modal-message"))).not.toContain("start timed out");
+    expect(renderedText(findByClass(after, "composer-notice-message"))).not.toContain("start timed out");
   });
 
   it("doesn't mention restarting on a notice that has no Restart button", async () => {
     raiseFailureNotice("agent-1", {
-      title: "Couldn't send your message",
       describe: () => linesOf("The agent isn't running and didn't start."),
       error: null,
       kind: "agent_unreachable",
@@ -1955,8 +1953,8 @@ describe("MessageInput send failure notice", () => {
         refusal(kind === "not_ready" ? 503 : 500, { detail: "mngr's own words", user_facing_message: sentence, kind }),
       );
       const after = await typeAndSend(MessageInput(), "agent-1", "hello");
-      expect(renderedText(findByClass(after, "modal-message"))).toContain(sentence);
-      expect(renderedText(findByClass(after, "modal-message"))).not.toContain("mngr's own words");
+      expect(renderedText(findByClass(after, "composer-notice-message"))).toContain(sentence);
+      expect(renderedText(findByClass(after, "composer-notice-message"))).not.toContain("mngr's own words");
       expect(renderedText(findByClass(after, "see-details"))).toContain("mngr's own words");
     }
   });
@@ -1975,23 +1973,22 @@ describe("MessageInput send failure notice", () => {
       Object.assign(new Error("{}"), { code: 409, response: { detail: "Agent 'a' is switching" } }),
     );
     const refused = renderedText(await typeAndSend(MessageInput(), "agent-1", "hello"));
-    expect(refused).toContain("Couldn't send your message");
     expect(refused).toContain("Your message wasn't delivered.");
-    expect(refused).toContain("Retry");
+    expect(refused).toContain("Try again");
   });
 
-  it("keeps Retry for a blocked input, which a person can clear", async () => {
+  it("keeps Try again for a blocked input, which a person can clear", async () => {
     mocks.sendMessage.mockRejectedValueOnce(refusal(500, { detail: "a dialog is open", kind: "input_blocked" }));
     const after = await typeAndSend(MessageInput(), "agent-1", "hello");
     const text = renderedText(after);
-    expect(text).toContain("Retry");
+    expect(text).toContain("Try again");
     expect(text).toContain("Restart");
   });
 
   it("shows no notice for a message the chat app delivered by sending it again", async () => {
     mocks.sendMessage.mockResolvedValueOnce("resent");
     const after = await typeAndSend(MessageInput(), "agent-1", "hello");
-    expect(renderedText(after)).not.toContain("Couldn't confirm your message arrived");
+    expect(renderedText(after)).not.toContain("Your message may not have arrived");
     expect(renderedText(after)).not.toContain("Couldn't send your message");
     expect(findByTag(after, "textarea")?.attrs?.value).toBe("");
   });
@@ -2009,13 +2006,12 @@ describe("MessageInput send failure notice", () => {
     );
     const after = await typeAndSend(MessageInput(), "agent-1", "hello");
     const text = renderedText(after);
-    expect(text).toContain("Couldn't confirm your message arrived");
-    expect(text).toContain("The agent may already have it, so check its terminal before you send it again.");
+    expect(text).toContain("Your message may not have arrived");
+    expect(text).toContain("the agent may already have it. Check its terminal before you send it again.");
     expect(text).not.toContain("Couldn't send your message");
-    expect(renderedText(findByClass(after, "modal-message"))).not.toContain("Timeout waiting");
-    expect(text).toContain("Cancel");
+    expect(renderedText(findByClass(after, "composer-notice-message"))).not.toContain("Timeout waiting");
     expect(findButton(after, "Send again")).toBeTruthy();
-    expect(findButton(after, "Retry")).toBeUndefined();
+    expect(findButton(after, "Try again")).toBeUndefined();
     expect(findButton(after, "Restart")).toBeUndefined();
     // Checking the terminal and sending again are the whole remedy.
     expectNoHelpOffered(after);
@@ -2034,13 +2030,12 @@ describe("MessageInput send failure notice", () => {
     expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
     expect(mocks.sendMessage).toHaveBeenLastCalledWith("agent-1", "hello", expect.stringMatching(/^m-/), true);
     const settled = component.view!({ attrs: { chatId: "agent-1" } } as never);
-    expect(renderedText(settled)).not.toContain("Couldn't confirm your message arrived");
+    expect(renderedText(settled)).not.toContain("Your message may not have arrived");
   });
 
   it("shows a sibling's own sentence for its send failure", () => {
     const component = MessageInput();
     raiseFailureNotice("agent-1", {
-      title: "Couldn't send the queued messages",
       describe: () => linesOf("Your queued messages weren't sent. The agent is still starting."),
       error: null,
       kind: "not_ready",
@@ -2050,10 +2045,9 @@ describe("MessageInput send failure notice", () => {
     expect(text).toContain("Your queued messages weren't sent. The agent is still starting.");
   });
 
-  it("shows the new failure when a sibling's Retry fails differently", async () => {
+  it("shows the new failure when a sibling's Try again fails differently", async () => {
     const component = MessageInput();
     raiseFailureNotice("agent-1", {
-      title: "Couldn't send the queued messages",
       describe: describeTapFailure,
       error: refusal(500, { detail: "first reason", kind: "not_ready" }),
       kind: "not_ready",
@@ -2071,7 +2065,6 @@ describe("MessageInput send failure notice", () => {
     const retry = vi.fn(async () => undefined);
     const component = MessageInput();
     raiseFailureNotice("agent-1", {
-      title: "Couldn't send the queued messages",
       describe: () => linesOf("unconfirmed"),
       error: null,
       kind: "submission_unconfirmed",
@@ -2079,9 +2072,9 @@ describe("MessageInput send failure notice", () => {
     });
     const tree = component.view!({ attrs: { chatId: "agent-1" } } as never);
     const text = renderedText(tree);
-    expect(text).toContain("Couldn't confirm your message arrived");
-    expect(text).toContain("check its terminal before you send it again");
-    expect(findButton(tree, "Retry")).toBeUndefined();
+    expect(text).toContain("Your message may not have arrived");
+    expect(text).toContain("Check its terminal before you send it again");
+    expect(findButton(tree, "Try again")).toBeUndefined();
 
     (findButton(tree, "Send again")!.attrs!.onclick as () => void)();
     expect(retry).toHaveBeenCalledTimes(1);
@@ -2092,7 +2085,7 @@ describe("MessageInput send failure notice", () => {
     mocks.sendMessage.mockRejectedValueOnce(refusal(500, { detail: "unconfirmed", kind: "submission_unconfirmed" }));
     const component = MessageInput();
     const after = await typeAndSend(component, "agent-1", "hello");
-    expect(renderedText(after)).toContain("Couldn't confirm your message arrived");
+    expect(renderedText(after)).toContain("Your message may not have arrived");
     expect(localStorage.getItem("message-text:agent-1")).toContain("hello");
 
     mocks.hasUserTurnLandedSince.mockReturnValueOnce(true);
@@ -2104,7 +2097,7 @@ describe("MessageInput send failure notice", () => {
       "hello",
       new Set(["turn-before-the-send"]),
     );
-    expect(renderedText(landed)).not.toContain("Couldn't confirm your message arrived");
+    expect(renderedText(landed)).not.toContain("Your message may not have arrived");
     expect(findByTag(landed, "textarea")?.attrs?.value).toBe("");
     expect(localStorage.getItem("message-text:agent-1") ?? "").not.toContain("hello");
   });
@@ -2117,13 +2110,13 @@ describe("MessageInput send failure notice", () => {
     const { component } = composerWithSourceView();
     const after = await typeAndSend(component, "agent-1", "hello");
     const text = renderedText(after);
-    expect(text).toContain("Your message may not have been sent");
+    expect(text).toContain("Your message may not have been delivered");
     expect(text).toContain(
       "The workspace didn't answer. Your message may not have been delivered. Your text is back in the box.",
     );
-    expect(text).not.toContain("Couldn't confirm your message arrived");
+    expect(text).not.toContain("Your message may not have arrived");
     expect(findButton(after, "Send again")).toBeTruthy();
-    expect(findButton(after, "Retry")).toBeUndefined();
+    expect(findButton(after, "Try again")).toBeUndefined();
     expect(findButton(after, "Restart")).toBeUndefined();
     expect(findButton(after, "Turn on Source view")).toBeUndefined();
     expectNoHelpOffered(after);
@@ -2139,11 +2132,11 @@ describe("MessageInput send failure notice", () => {
     mocks.sendMessage.mockRejectedValueOnce(noAnswer());
     const component = MessageInput();
     const after = await typeAndSend(component, "agent-1", "hello");
-    expect(renderedText(after)).toContain("Your message may not have been sent");
+    expect(renderedText(after)).toContain("Your message may not have been delivered");
 
     mocks.hasUserTurnLandedSince.mockReturnValueOnce(true);
     const landed = component.view!({ attrs: { chatId: "agent-1" } } as never);
-    expect(renderedText(landed)).not.toContain("Your message may not have been sent");
+    expect(renderedText(landed)).not.toContain("Your message may not have been delivered");
     expect(findByTag(landed, "textarea")?.attrs?.value).toBe("");
   });
 
@@ -2153,10 +2146,10 @@ describe("MessageInput send failure notice", () => {
     );
     const after = await typeAndSend(MessageInput(), "agent-1", "hello");
     const text = renderedText(after);
-    expect(text).toContain("Your message may not have been sent");
+    expect(text).toContain("Your message may not have been delivered");
     expect(text).not.toContain("Couldn't send your message");
     expect(findButton(after, "Send again")).toBeTruthy();
-    expect(findButton(after, "Retry")).toBeUndefined();
+    expect(findButton(after, "Try again")).toBeUndefined();
   });
 
   it("words a gateway's 502 that carries only its own reason as a send nothing answered, which owes no help", async () => {
@@ -2164,7 +2157,7 @@ describe("MessageInput send failure notice", () => {
     mocks.sendMessage.mockRejectedValueOnce(refusal(502, { error: "upstream connection reset" }));
     const after = await typeAndSend(MessageInput(), "agent-1", "hello");
     const text = renderedText(after);
-    expect(text).toContain("Your message may not have been sent");
+    expect(text).toContain("Your message may not have been delivered");
     expect(text).toContain("The workspace didn't answer. Your message may not have been delivered.");
     expect(text).not.toContain("Your message wasn't delivered");
     expect(findButton(after, "Send again")).toBeTruthy();
@@ -2175,7 +2168,7 @@ describe("MessageInput send failure notice", () => {
     mocks.sendMessage.mockRejectedValueOnce(refusal(500, { detail: "unconfirmed", kind: "submission_unconfirmed" }));
     const component = MessageInput();
     const after = await typeAndSend(component, "agent-1", "hello");
-    (findByClass(after, "notice-dismiss")!.attrs!.onclick as () => void)();
+    (findByClass(after, "composer-notice-dismiss")!.attrs!.onclick as () => void)();
     const dismissed = component.view!({ attrs: { chatId: "agent-1" } } as never);
     expect(findByTag(dismissed, "textarea")?.attrs?.value).toBe("hello");
 
@@ -2226,7 +2219,7 @@ describe("MessageInput send failure notice", () => {
     mocks.sendMessage.mockRejectedValueOnce(refusal(500, { detail: "unconfirmed", kind: "submission_unconfirmed" }));
     mocks.hasUserTurnLandedSince.mockReturnValueOnce(true);
     const after = await typeAndSend(MessageInput(), "agent-1", "hello");
-    expect(renderedText(after)).not.toContain("Couldn't confirm your message arrived");
+    expect(renderedText(after)).not.toContain("Your message may not have arrived");
     expect(findByTag(after, "textarea")?.attrs?.value).toBe("");
   });
 
@@ -2238,7 +2231,6 @@ describe("MessageInput send failure notice", () => {
     await typeAndSend(component, "agent-1", "hello");
     const later = component.view!({ attrs: { chatId: "agent-1" } } as never);
     expect(mocks.hasUserTurnLandedSince).not.toHaveBeenCalled();
-    expect(renderedText(later)).toContain("Couldn't send your message");
     expect(findByTag(later, "textarea")?.attrs?.value).toBe("hello");
   });
 
@@ -2263,14 +2255,14 @@ describe("MessageInput send failure notice", () => {
       expect(text).toContain("/compact wasn't sent");
       expect(text).toContain(detail);
       expect(text).not.toContain("Couldn't send your message");
-      expect(text).not.toContain("Retry");
+      expect(text).not.toContain("Try again");
       expect(text).not.toContain("Restart");
       expect(text).not.toContain("terminal");
       expect(findByTag(after, "textarea")?.attrs?.value).toBe("/compact");
       expect(error).not.toHaveBeenCalled();
       error.mockRestore();
 
-      (findByClass(after, "notice-dismiss")!.attrs!.onclick as () => void)();
+      (findByClass(after, "composer-notice-dismiss")!.attrs!.onclick as () => void)();
       expect(renderedText(component.view!({ attrs: { chatId: "agent-1" } } as never))).not.toContain(
         "/compact wasn't sent",
       );
@@ -2344,18 +2336,16 @@ describe("MessageInput send failure notice", () => {
     const tree = component.view!({ attrs: { chatId: "agent-1" } } as never);
 
     const text = renderedText(tree);
-    expect(text).toContain("Couldn't change the model");
     expect(text).toContain("This chat is switching to Claude 2; try again once it has.");
     expect(text).not.toContain("[object Object]");
-    expect(text).not.toContain("Retry");
+    expect(text).not.toContain("Try again");
   });
 
-  it("offers Cancel, Retry and Restart for a failed send", async () => {
+  it("offers Try again and Restart for a failed send", async () => {
     mocks.sendMessage.mockRejectedValueOnce("nope");
     const after = await typeAndSend(MessageInput(), "agent-1", "hello");
     const text = renderedText(after);
-    expect(text).toContain("Cancel");
-    expect(text).toContain("Retry");
+    expect(text).toContain("Try again");
     expect(text).toContain("Restart");
   });
 
@@ -2387,7 +2377,7 @@ describe("MessageInput send failure notice", () => {
     const after = await typeAndSend(component, "agent-1", "hello");
     mocks.sendMessage.mockClear();
 
-    const retry = findButton(after, "Retry");
+    const retry = findButton(after, "Try again");
     (retry!.attrs!.onclick as () => void)();
     await flushAsync();
     expect(mocks.sendMessage).toHaveBeenCalledWith("agent-1", "hello", expect.stringMatching(/^m-/), true);
@@ -2523,7 +2513,7 @@ describe("MessageInput switching harness", () => {
     await flushAsync();
 
     const after = component.view!({ attrs: { chatId: "agent-1" } } as never);
-    expect(renderedText(after)).toContain("Couldn't switch to Codex");
+    expect(renderedText(after)).toContain("This chat couldn't be moved to Codex");
     expect(renderedText(after)).toContain("Chat already runs on account acct-openai");
     expect(findByTag(after, "textarea")?.attrs?.value).toBe("Carry on in Codex");
   });
@@ -2536,7 +2526,7 @@ describe("MessageInput switching harness", () => {
     await flushAsync();
 
     const text = renderedText(
-      findByClass(component.view!({ attrs: { chatId: "agent-1" } } as never), "modal-message"),
+      findByClass(component.view!({ attrs: { chatId: "agent-1" } } as never), "composer-notice-message"),
     );
     expect(text).toContain("The workspace didn't answer. This chat may not have moved to");
     expect(text).not.toContain("still running where it was");
@@ -2760,7 +2750,7 @@ describe("MessageInput switching harness", () => {
     expect(localStorage.getItem("message-text:agent-1")).toBe("moving house");
     expect(mocks.clearComposerAttachments).not.toHaveBeenCalled();
     const text = renderedText(component.view!({ attrs: { chatId: "agent-1" } } as never));
-    expect(text).toContain("didn't upload");
+    expect(text).toContain("could not be uploaded");
     expect(text).toContain("notes.pdf");
   });
 
@@ -3321,7 +3311,7 @@ describe("MessageInput on a chat whose account was signed out", () => {
     expect(findByTag(tree, "textarea")?.attrs?.disabled).toBe(true);
   });
 
-  it("offers choosing a provider instead of Retry and Restart when a send is refused for a signed-out account", async () => {
+  it("offers choosing a provider instead of Try again and Restart when a send is refused for a signed-out account", async () => {
     mocks.signedOutAccountIds.clear();
     const detail = "You signed out of the account this chat runs on. Choose a provider to continue it on.";
     mocks.sendMessage.mockRejectedValueOnce(
@@ -3335,13 +3325,12 @@ describe("MessageInput on a chat whose account was signed out", () => {
     const after = await typeAndSend(component, "agent-signed-out", "are you still there?");
 
     const text = renderedText(after);
-    expect(text).toContain("Couldn't send your message");
     expect(text).toContain("You signed out of the account this chat runs on.");
     // See details holds the status alone: the chat app's reason only repeats its sentence.
     expect(findByClass(after, "see-details")).toBeDefined();
     expect(text).toContain("HTTP 409");
     expect(text.split(detail)).toHaveLength(2);
-    expect(text).not.toContain("Retry");
+    expect(text).not.toContain("Try again");
     expect(text).not.toContain("Restart");
     expect(text).not.toContain("open the agent's terminal");
     (findButton(after, "Choose a provider")!.attrs!.onclick as () => void)();
@@ -4622,13 +4611,13 @@ describe("MessageInput dictation", () => {
       expect(lastSentText()).toBe(withDictationNote("Rename the parser module."));
     });
 
-    it("repeats a failed dictated message with its note on Retry, and forgets the draft once it has landed", async () => {
+    it("repeats a failed dictated message with its note on Try again, and forgets the draft once it has landed", async () => {
       mocks.sendMessage.mockRejectedValueOnce("nope");
       const { render } = composer();
       dictate(render, "Rename the parser module.");
       await pressSend(render);
 
-      (findButton(render(), "Retry")!.attrs!.onclick as () => void)();
+      (findButton(render(), "Try again")!.attrs!.onclick as () => void)();
       await flushAsync();
 
       expect(mocks.sendMessage).toHaveBeenLastCalledWith(
@@ -4917,15 +4906,15 @@ describe("MessageInput tells each way a send can fail", () => {
     // Answering the dialog is the way forward, so the chat app calls the refusal routine.
     expectNoHelpOffered(after);
 
-    expect(renderedText(findByClass(after, "modal-message"))).toContain(sentence);
+    expect(renderedText(findByClass(after, "composer-notice-message"))).toContain(sentence);
     expect(renderedText(findByClass(after, "see-details"))).toContain("shell mode with an unsubmitted command");
-    expect(findButton(after, "Retry")).toBeDefined();
+    expect(findButton(after, "Try again")).toBeDefined();
     expect(findButton(after, "Restart")).toBeDefined();
     (findButton(after, "Turn on Source view")!.attrs!.onclick as () => void)();
     expect(turned()).toBe(1);
   });
 
-  it("offers Retry and an agent for an agent whose start failed, and no Restart", async () => {
+  it("offers Try again and an agent for an agent whose start failed, and no Restart", async () => {
     stubShellConnection(true);
     mocks.sendMessage.mockRejectedValueOnce(
       refusal(500, {
@@ -4938,10 +4927,10 @@ describe("MessageInput tells each way a send can fail", () => {
 
     const after = await typeAndSend(component, "agent-1", "hello");
 
-    expect(renderedText(findByClass(after, "modal-message")).trim()).toBe(
+    expect(renderedText(findByClass(after, "composer-notice-message")).trim()).toBe(
       "This chat's agent couldn't be started. Try again.",
     );
-    expect(findButton(after, "Retry")).toBeDefined();
+    expect(findButton(after, "Try again")).toBeDefined();
     expect(findButton(after, "Ask an agent to fix this")).toBeDefined();
     // The bug report is for where no agent can be asked.
     expect(findButton(after, "Report a bug")).toBeUndefined();
@@ -4949,7 +4938,7 @@ describe("MessageInput tells each way a send can fail", () => {
     expect(findButton(after, "Turn on Source view")).toBeUndefined();
   });
 
-  it("offers only Retry for a refusal whose kind the composer does not know", async () => {
+  it("offers only Try again for a refusal whose kind the composer does not know", async () => {
     mocks.sendMessage.mockRejectedValueOnce(
       refusal(503, {
         detail: "The chat app has not read its agent list from mngr yet; try again shortly.",
@@ -4963,8 +4952,10 @@ describe("MessageInput tells each way a send can fail", () => {
 
     const after = await typeAndSend(component, "agent-1", "hello");
 
-    expect(renderedText(findByClass(after, "modal-message"))).toContain("This workspace is still starting up.");
-    expect(findButton(after, "Retry")).toBeDefined();
+    expect(renderedText(findByClass(after, "composer-notice-message"))).toContain(
+      "This workspace is still starting up.",
+    );
+    expect(findButton(after, "Try again")).toBeDefined();
     expectNoHelpOffered(after);
     expect(findButton(after, "Restart")).toBeUndefined();
     expect(findButton(after, "Turn on Source view")).toBeUndefined();
@@ -4993,24 +4984,16 @@ describe("MessageInput tells each way a send can fail", () => {
     expect(findButton(after, "Report a bug")).toBeUndefined();
   });
 
-  it("offers an agent after Retry, asking as Imbue Studio, and closes once the agent's chat opened", async () => {
+  it("offers an agent after Try again, asking as Imbue Studio", async () => {
     const connection = stubShellConnection(true);
-    let answer: (outcome: StartOutcome) => void = () => undefined;
-    vi.mocked(connection.askAgent).mockReturnValueOnce(
-      new Promise<StartOutcome>((resolve) => {
-        answer = resolve;
-      }),
-    );
     mocks.sendMessage.mockRejectedValueOnce(refusal(500, { oops: true }));
-    const component = MessageInput();
-    const render = () => component.view!({ attrs: { chatId: "agent-1" } } as never);
 
-    const after = await typeAndSend(component, "agent-1", "hello");
+    const after = await typeAndSend(MessageInput(), "agent-1", "hello");
     const labels = flatten(after)
       .filter((vnode) => vnode.tag === "button")
       .map((vnode) => renderedText(vnode).trim());
-    expect(labels.indexOf("Retry")).toBeGreaterThanOrEqual(0);
-    expect(labels.indexOf("Ask an agent to fix this")).toBeGreaterThan(labels.indexOf("Retry"));
+    expect(labels.indexOf("Try again")).toBeGreaterThanOrEqual(0);
+    expect(labels.indexOf("Ask an agent to fix this")).toBeGreaterThan(labels.indexOf("Try again"));
 
     (findButton(after, "Ask an agent to fix this")!.attrs!.onclick as () => void)();
     const [text, delivery] = vi.mocked(connection.askAgent).mock.calls[0]!;
@@ -5019,61 +5002,6 @@ describe("MessageInput tells each way a send can fail", () => {
     );
     expect(text).toContain('HTTP 500\n{"oops":true}');
     expect(delivery).toBeUndefined();
-    const asking = render();
-    expect(findButton(asking, "Asking an agent…")).toBeDefined();
-    expect(findButton(asking, "Retry")!.attrs!["aria-disabled"]).toBe("true");
-
-    answer({ isOpened: true });
-    await flushAsync();
-    expect(renderedText(render())).not.toContain("Your message wasn't delivered");
-  });
-
-  it("tells a refused ask in the notice, then offers a draft of it and one bug report that files both", async () => {
-    const connection = stubShellConnection(true);
-    const refused = { message: "Chat couldn't open that.", details: "HTTP 503", isHelpOwed: true };
-    vi.mocked(connection.askAgent).mockResolvedValueOnce({ isOpened: false, failure: refused });
-    mocks.sendMessage.mockRejectedValueOnce(refusal(500, { oops: true }));
-    const component = MessageInput();
-    const render = () => component.view!({ attrs: { chatId: "agent-1" } } as never);
-
-    const after = await typeAndSend(component, "agent-1", "hello");
-    (findButton(after, "Ask an agent to fix this")!.attrs!.onclick as () => void)();
-    await flushAsync();
-
-    const told = render();
-    expect(renderedText(told)).toContain("Chat couldn't open that.");
-    expect(findButton(told, "Ask an agent to fix this")).toBeDefined();
-    (findButton(told, "Report a bug")!.attrs!.onclick as () => void)();
-    expect(connection.reportBug).toHaveBeenCalledExactlyOnceWith({
-      message: "Your message wasn't delivered. Your text is back in the box. Try again. Chat couldn't open that.",
-      details: 'HTTP 500\n{"oops":true}\n\nHTTP 503',
-    });
-
-    // The draft leaves the same request unsent in a chat's message box, and a draft that was made closes the notice.
-    vi.mocked(connection.askAgent).mockResolvedValueOnce({ isOpened: true });
-    (findButton(told, "Draft it in a chat")!.attrs!.onclick as () => void)();
-    const [asked, drafted] = vi.mocked(connection.askAgent).mock.calls;
-    expect(drafted).toEqual([asked![0], "draft"]);
-    await flushAsync();
-    expect(renderedText(render())).not.toContain("Your message wasn't delivered");
-  });
-
-  it("offers only to ask again after an ask refused for a reason of the person's own to clear", async () => {
-    const connection = stubShellConnection(true);
-    const refused = { message: "Stop viewing first.", details: null, isHelpOwed: false };
-    vi.mocked(connection.askAgent).mockResolvedValueOnce({ isOpened: false, failure: refused });
-    mocks.sendMessage.mockRejectedValueOnce(refusal(500, { oops: true }));
-    const component = MessageInput();
-
-    const after = await typeAndSend(component, "agent-1", "hello");
-    (findButton(after, "Ask an agent to fix this")!.attrs!.onclick as () => void)();
-    await flushAsync();
-
-    const told = component.view!({ attrs: { chatId: "agent-1" } } as never);
-    expect(renderedText(told)).toContain("Stop viewing first.");
-    expect(findButton(told, "Ask an agent to fix this")).toBeDefined();
-    expect(findButton(told, "Draft it in a chat")).toBeUndefined();
-    expect(findButton(told, "Report a bug")).toBeUndefined();
   });
 
   it("offers Report a bug, and no agent, for a send refused because the chat app can't read its agent list, which an ask would meet too", async () => {
@@ -5098,7 +5026,7 @@ describe("MessageInput tells each way a send can fail", () => {
     expectNoHelpOffered(await typeAndSend(MessageInput(), "agent-1", "hello"));
   });
 
-  it("offers neither Retry nor Restart for a chat whose account was signed out, which neither can clear", async () => {
+  it("offers neither Try again nor Restart for a chat whose account was signed out, which neither can clear", async () => {
     const sentence = "You signed out of the account this chat runs on. Choose a provider to continue it on.";
     mocks.sendMessage.mockRejectedValueOnce(
       refusal(409, { detail: sentence, user_facing_message: sentence, kind: "account_signed_out", routine: true }),
@@ -5107,7 +5035,7 @@ describe("MessageInput tells each way a send can fail", () => {
     const after = await typeAndSend(MessageInput(), "agent-1", "hello");
 
     expect(renderedText(after)).toContain(sentence);
-    expect(findButton(after, "Retry")).toBeUndefined();
+    expect(findButton(after, "Try again")).toBeUndefined();
     expect(findButton(after, "Restart")).toBeUndefined();
   });
 
@@ -5129,7 +5057,7 @@ describe("MessageInput tells each way a send can fail", () => {
 
     expect(renderedText(after)).toContain("This chat is no longer here -- it was deleted.");
     expectNoHelpOffered(after);
-    expect(findButton(after, "Retry")).toBeUndefined();
+    expect(findButton(after, "Try again")).toBeUndefined();
     expect(findButton(after, "Restart")).toBeUndefined();
     (findButton(after, "Start a new chat")!.attrs!.onclick as () => void)();
     expect(mocks.startChatOnAccount).toHaveBeenCalledWith("acct-1");
@@ -5145,7 +5073,9 @@ describe("MessageInput tells each way a send can fail", () => {
     await (findByAttr(render(), "aria-label", "Interrupt agent")!.attrs!.onclick as () => Promise<void>)();
 
     const failed = render();
-    expect(renderedText(findByClass(failed, "modal-message"))).toContain("Couldn't stop the agent. Try again.");
+    expect(renderedText(findByClass(failed, "composer-notice-message"))).toContain(
+      "Couldn't stop the agent. Try again.",
+    );
     expect(findButton(failed, "Ask an agent to fix this")).toBeDefined();
     (findButton(failed, "Try again")!.attrs!.onclick as () => void)();
     await flushAsync();
@@ -5249,7 +5179,7 @@ describe("MessageInput first send whose launch fails", () => {
 
     const after = await typeAndSend(MessageInput(), "agent-1", "Let's build something");
 
-    expect(renderedText(findByClass(after, "modal-message"))).toContain(sentence);
+    expect(renderedText(findByClass(after, "composer-notice-message"))).toContain(sentence);
     expectNoHelpOffered(after);
   });
 });

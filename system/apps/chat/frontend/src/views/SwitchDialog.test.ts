@@ -231,7 +231,8 @@ describe("the switch dialog", () => {
   it("raises the composer's failure notice when the room's launch is refused", async () => {
     state.launchRefusal = "no room for you";
     await launchAwaitingChatAsRoom("agent-first");
-    expect(state.notices).toEqual([expect.objectContaining({ title: "Couldn't make a room" })]);
+    const [notice] = state.notices as { describe: (e: unknown) => FailureLines; error: unknown }[];
+    expect(notice.describe(notice.error).body).toEqual(["The room couldn't be made. Try again."]);
   });
 
   it("switches a chat with no user turn at once, with no dialog and nothing to say", async () => {
@@ -333,8 +334,7 @@ describe("the switch dialog", () => {
     );
     beginSwitchTo("agent-1", CODEX as ProviderAccount);
     await flush();
-    const [notice] = state.notices as { title: string; describe: (e: unknown) => FailureLines; error: unknown }[];
-    expect(notice.title).toBe("Couldn't switch to OpenAI (Codex)");
+    const [notice] = state.notices as { describe: (e: unknown) => FailureLines; error: unknown }[];
     expect(notice.describe(notice.error).body).toEqual([
       "This chat couldn't be moved to OpenAI (Codex). It's still running where it was.",
       sentence,

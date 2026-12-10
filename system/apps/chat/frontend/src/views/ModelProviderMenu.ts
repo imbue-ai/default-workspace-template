@@ -755,7 +755,6 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       // Told on the composer's notice. A stop is safe to repeat, so Try again is offered even when nothing
       // answered and the first one may have run.
       raiseFailureNotice(targetChatId, {
-        title: "Couldn't stop the agent",
         describe: describeMenuStopFailure,
         error,
         retry: stop,

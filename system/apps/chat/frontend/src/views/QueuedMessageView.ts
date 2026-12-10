@@ -101,22 +101,19 @@ function tapFailureNotice(chatId: string, error: unknown): Parameters<typeof rai
   if (kind === "recovery_send_failed") {
     // The messages went through; only the follow-up that wakes the agent did not.
     return {
-      title: "Queued messages sent",
       describe: describeTapFailure,
       error,
-      action: { label: "Nudge the agent", run: () => void nudgeAgent(chatId) },
+      action: { label: "Nudge the agent", onclick: () => void nudgeAgent(chatId) },
     };
   }
   if (kind === "binding_not_active") {
     return {
-      title: "Couldn't send the queued messages",
       describe: describeTapFailure,
       error,
-      action: { label: "Restart the agent", run: () => void restartAgentKeepingQueue(chatId) },
+      action: { label: "Restart the agent", onclick: () => void restartAgentKeepingQueue(chatId) },
     };
   }
   return {
-    title: "Couldn't send the queued messages",
     describe: describeTapFailure,
     error,
     kind: describeRequestErrorKind(error),
@@ -130,7 +127,6 @@ async function nudgeAgent(chatId: string): Promise<void> {
     await sendMessage(chatId, NUDGE_MESSAGE, mintMessageId());
   } catch (err) {
     raiseFailureNotice(chatId, {
-      title: "Couldn't send your message",
       describe: describeSendFailure,
       error: err,
       kind: describeRequestErrorKind(err),
@@ -147,7 +143,6 @@ async function restartAgentKeepingQueue(chatId: string): Promise<void> {
     await interruptAgent(chatId);
   } catch (err) {
     raiseFailureNotice(chatId, {
-      title: "Couldn't restart the agent",
       describe: (error) => plainFailureLines(error, "This chat's agent couldn't be restarted"),
       error: err,
     });

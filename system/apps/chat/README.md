@@ -68,7 +68,7 @@ observe`, its own supervised service) writes, and serves:
   account list changes (`accounts_updated` on `/api/ws`, from a poll of the
   account index) and reads it again, so a chat whose account was removed
   elsewhere shows the signed-out notice at once; a send refused for it anyway
-  offers "Choose a provider" in place of Retry. Each account carries when it
+  offers "Choose a provider" in place of Try again. Each account carries when it
   last finished a sign-in (`signed_in_at`, kept in its own folder), so a turn
   that failed on the chat's sign-in before then reads "Signed in again." in
   every open chat (a turn of the chat's current agent only: an earlier agent's
@@ -526,11 +526,26 @@ page whose request got no answer sends it again under the same id, marked
 `is_repeat`, and the repeat gets the first send's answer, a refusal included
 (waiting for it while it is still under way, and answered 503
 `submission_unconfirmed` if it still is), rather than a second delivery. A
-Retry under the same id gets a taken send's answer, but is sent afresh after a
+Try again under the same id gets a taken send's answer, but is sent afresh after a
 refusal. A page whose request still gets no answer cannot know whether the chat
-app took it, and the chat app is out of its reach, so nothing sends it again: it
-gets the "Your message may not have been sent" notice, whose Send again repeats
+app took it, and the chat app is out of its reach, so nothing sends it again: its
+notice says the message may not have been delivered, and its Send again repeats
 the id.
+
+What fails on a chat is told in that chat, in a notice over its composer
+(`views/ComposerNotice.ts`), never in a dialog or a page-wide toast, since the
+person may be looking at another chat by the time it lands: a refused or
+unanswered send in each of its forms, a switch or its cancel, Stop and the model
+menu's Stop agent, a refused model pick, a queued message's Send now, nudge or
+restart, an attachment that did not upload, pasted text that could not be put
+back. One sentence, its "See details", the case's ways forward (Try again, Send
+again, Restart, Turn on Source view, Start a new chat, Choose a provider) and,
+for a failure that owes help, "Ask an agent to fix this" (or "Report a bug"
+where the ask would meet what failed). The composer keeps one per chat: it stays
+with its chat while the page shows another, a newer one replaces it, and a send
+that lands in the chat or its dismiss control closes it. A message the composer
+holds back on purpose (a slash command chat does not take, `/login`) gets the
+same notice in a neutral tone.
 
 A send mngr reports `agent_not_found` (the agent moved) or `not_submitted`
 (Claude never took it, and mngr cleared it from the input box) is sent again

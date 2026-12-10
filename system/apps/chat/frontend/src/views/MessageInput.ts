@@ -1,15 +1,12 @@
 import m from "mithril";
-import { askAgentToFix } from "@imbue/workspace-ui/src/app_contract";
-import type { AgentFixRequest, ShellConnection, ShownFailure } from "@imbue/workspace-ui/src/app_contract";
 import { faceGutterInset } from "./participant-picture";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
-import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
-import type { NoticeAction, NoticeDialogAttrs } from "@imbue/workspace-ui/src/components/NoticeDialog";
 import type { SendFailureKind } from "@imbue/workspace-ui/src/models/request-error";
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
 import { startChatOnAccount } from "../shell";
 import { getShellConnection } from "../shellConnection";
-import { failureRemedyActions } from "./failure-actions";
+import { ComposerNotice } from "./ComposerNotice";
+import type { ComposerNoticeButton } from "./ComposerNotice";
 import {
   composerFailureKindOf,
   describeCancelSwitchFailure,
@@ -21,7 +18,7 @@ import {
   isNothingToCancel,
 } from "./composer-failures";
 import type { ComposerFailureKind } from "./composer-failures";
-import { plainFailureLines, plainFailureSentence, withRefusedAsk } from "./failure-lines";
+import { plainFailureLines, plainFailureSentence } from "./failure-lines";
 import type { FailureLines } from "./failure-lines";
 import {
   clearComposerAttachments,
@@ -223,7 +220,7 @@ const KINDS_THE_TERMINAL_SHOWS: ReadonlySet<ComposerFailureKind> = new Set([
 ]);
 // Kinds a restart must not answer: an agent still starting would lose the session it was about to finish bringing up;
 // one that may already be working on the message would have that turn cut off and get it twice; an agent whose start
-// just failed has nothing running to restart, and Retry starts it again; and a kind the composer does not know says
+// just failed has nothing running to restart, and Try again starts it again; and a kind the composer does not know says
 // nothing about the agent.
 const KINDS_RESTART_MUST_NOT_ANSWER: ReadonlySet<ComposerFailureKind> = new Set([
   "not_ready",
@@ -285,7 +282,6 @@ const pendingComposerFocuses = new Set<string>();
 
 /** A failure raised from OUTSIDE this component, waiting for the composer to show it. */
 interface PendingFailureNotice {
-  title: string;
   /** What the notice says about ``error``; asked again with the next error when Try again fails too. */
   describe: (error: unknown) => FailureLines;
   error: unknown;
@@ -294,23 +290,18 @@ interface PendingFailureNotice {
   /** Repeated by Try again. Omitted when the operation cannot be repeated. */
   retry?: () => Promise<void>;
   /** Another way forward, offered beside Try again. */
-  action?: NoticeAction;
+  action?: ComposerNoticeButton;
 }
 const pendingFailureNotices = new Map<string, PendingFailureNotice>();
 
 /**
- * Raise the chat's failure notice for ``chatId`` from a sibling view.
+ * Raise ``chatId``'s composer notice from a sibling view.
  *
- * The composer owns the notice because it owns the composer -- Cancel means "the message is back
- * in the box, go look at it". A sibling that fails a send hands the failure here rather than
- * putting up its own dialog, so one shape of failure gets one shape of answer no matter which
- * button started it.
+ * The composer owns the notice because it owns the composer: the message a failure put back is in the box under it.
+ * A sibling that fails something done in the chat hands the failure here rather than drawing its own, so one shape
+ * of failure gets one shape of answer no matter which button started it. A newer one for the chat replaces it.
  */
 export function raiseFailureNotice(chatId: string, notice: PendingFailureNotice): void {
-  // Only ever one pending per agent, and only for the agent it concerns: a composer that is not
-  // mounted cannot show this, and a stale entry would otherwise surface as a modal about
-  // something that failed long ago the next time the user opened that chat.
-  pendingFailureNotices.clear();
   pendingFailureNotices.set(chatId, notice);
   m.redraw();
 }
@@ -320,7 +311,6 @@ export function raiseFailureNotice(chatId: string, notice: PendingFailureNotice)
  *  made the chat, so it is not offered again. */
 export function raiseNewChatFailure(chatId: string, error: unknown, retry: () => Promise<void>): void {
   raiseFailureNotice(chatId, {
-    title: "Couldn't start a new chat",
     describe: describeNewChatFailure,
     error,
     retry: describeRequestFailure(error).cause === "not_answered" ? undefined : retry,
@@ -369,7 +359,6 @@ export async function takeComposerDraft(chatId: string): Promise<TakenComposerDr
   if (failed.length > 0) {
     const names = failed.map((attachment) => attachment.fileName).join(", ");
     raiseFailureNotice(chatId, {
-      title: failed.length === 1 ? "An attachment didn't upload" : "Some attachments didn't upload",
       describe: () => ({
         body: [
           `${names} could not be uploaded, so the new chat was not started. Remove the attachment, or try again.`,
@@ -422,7 +411,6 @@ addHeldSendFailedListener((chatId, messageId, detail, kind) => {
   dropOutgoingByMessageId(chatId, [messageId]);
   restoreComposerDraft(chatId, held.draft);
   raiseFailureNotice(chatId, {
-    title: "Couldn't send your message",
     describe: (failed) => plainFailureLines(failed, SEND_WHAT_FAILED),
     error: detail,
     kind: sendFailureKindOf(kind),
@@ -700,7 +688,6 @@ function catchUpOnSignedOutAccount(sendError: unknown): void {
 // A pick in the model bar the chat app refused (the chat is switching providers, say) is told in the chat's notice.
 addModelChoiceFailureListener((chatId, error) =>
   raiseFailureNotice(chatId, {
-    title: "Couldn't change the model",
     describe: (failed) => plainFailureLines(failed, "The model couldn't be changed"),
     error,
   }),
@@ -714,7 +701,7 @@ interface SendToChatNotYetAnAgent {
   text: string;
   attachments: readonly ComposerAttachment[];
   outgoingId: string;
-  /** A Retry's until it lands: the failed send's copy is still in the box, so nothing is put back. */
+  /** A Try again's until it lands: the failed send's copy is still in the box, so nothing is put back. */
   isInBox: boolean;
   /** Its send has had its answer, so a discard after that has nothing to tell the send path. */
   isAnswered?: boolean;
@@ -751,7 +738,7 @@ function settleSendToChatNotYetAnAgent(chatId: string, messageId: string, status
   return false;
 }
 
-/** A noted Retry landed and its copy left the box, so the chat's discard has to put it back. */
+/** A noted Try again landed and its copy left the box, so the chat's discard has to put it back. */
 function noteSendLeftBox(chatId: string, messageId: string): void {
   const send = sendsToChatsNotYetAgents.get(chatId)?.get(messageId);
   if (send !== undefined) send.isInBox = false;
@@ -778,7 +765,6 @@ function putBackSendsDroppedWithChat(discarded: DiscardedChat): void {
     if (withoutDictationNotes(heldText).hadNote) markDictatedSpeech(chatId);
   }
   raiseFailureNotice(chatId, {
-    title: "Couldn't send your message",
     describe: describeSendFailure,
     error: new ChatNotStartedError("The chat was closed before it started"),
   });
@@ -788,6 +774,75 @@ function putBackSendsDroppedWithChat(discarded: DiscardedChat): void {
  *  chat's next message moves it to. */
 function chooseProviderToContinue(chatId: string): void {
   openProviderChooser({ onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen) });
+}
+
+/**
+ * A send the composer can repeat, which is what makes its notice actionable: `text` is what the user typed, for
+ * putting back in the composer; `sentText` is what was actually sent (attachment references appended), for repeating
+ * the send. They differ whenever the message carried attachments, and sending the typed text alone would silently
+ * drop them.
+ */
+interface SendRecovery {
+  chatId: string;
+  text: string;
+  sentText: string;
+  attachments: readonly ComposerAttachment[];
+  /** The failed send's id: a retry goes under it, so the chat app answers it as it answered the first when the
+   *  first was delivered after all, rather than delivering it twice. */
+  messageId: string;
+}
+
+/** A chat's composer notice: what it says, and what its buttons need. */
+interface ComposerNoticeState {
+  /** A failure, or (neutral) a message the composer held back on purpose: a command chat does not take. */
+  readonly tone: "danger" | "neutral";
+  failure: FailureLines;
+  /** The failed send, which Try again and Restart repeat; null when the notice is about something else. */
+  readonly recovery: SendRecovery | null;
+  /** A first send whose launch of its chat failed, for Try again to launch again. */
+  readonly launch: SendRecovery | null;
+  /** How the composer handles the failure (composerFailureKindOf), which decides which ways forward help. */
+  kind: ComposerFailureKind;
+  /** The kind the server named for the refusal, when it named one (so the agent itself refused). */
+  readonly serverKind: string | null;
+  /** The chat's account was signed out: sending again cannot help, so the notice offers choosing a provider. */
+  readonly isOnSignedOutAccount: boolean;
+  /** A sibling's operation: how Try again repeats it, and how it is told when that fails too. */
+  readonly externalRetry: (() => Promise<void>) | null;
+  readonly externalDescribe: ((error: unknown) => FailureLines) | null;
+  /** The notice's own ways forward beyond Try again and Restart. */
+  readonly actions: readonly ComposerNoticeButton[];
+  /** Which of its repeats is under way, so the buttons wait rather than fire twice. */
+  inFlight: "retry" | "restart" | null;
+  /** What dismissing it does beyond closing it. */
+  readonly onDismiss: (() => void) | null;
+  /** Offer the agent's terminal, where a command chat does not take still works. */
+  readonly isSourceViewOffered: boolean;
+}
+
+/** A notice for ``failure``, with nothing to repeat unless ``fields`` says so. */
+function composerNotice(failure: FailureLines, fields: Partial<ComposerNoticeState> = {}): ComposerNoticeState {
+  return {
+    tone: "danger",
+    failure,
+    recovery: null,
+    launch: null,
+    kind: "unknown",
+    serverKind: null,
+    isOnSignedOutAccount: false,
+    externalRetry: null,
+    externalDescribe: null,
+    actions: [],
+    inFlight: null,
+    onDismiss: null,
+    isSourceViewOffered: false,
+    ...fields,
+  };
+}
+
+/** A notice for a message the composer held back on purpose: one sentence, nothing failed. */
+function heldBackNotice(sentence: string, fields: Partial<ComposerNoticeState> = {}): ComposerNoticeState {
+  return composerNotice({ body: [sentence], details: null, isHelpOwed: false }, { tone: "neutral", ...fields });
 }
 
 /** What an awaiting chat's first send launches it as: a chat on an account, or a room. */
@@ -806,61 +861,10 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
   // Refits the composer when its width changes, since that changes where the text wraps.
   let messageRowResizeObserver: ResizeObserver | null = null;
   let messageRowWidthPx = 0;
-  // Set instead of sending when the user types one of the harness's declared
-  // auth commands (the `open_auth` composer popup). Delivered raw, /login or
-  // /logout would run the harness's own auth flow inside the agent's terminal
-  // (or reach the model as prose), bypassing the managed agent-auth surface.
-  let interceptedAuthCommand: string | null = null;
-  // A message the chat declines to deliver: a slash command that would change the agent's terminal
-  // rather than start a turn (it still works from that terminal, which the notice says), or a
-  // /compact the server declined to run (nothing to compact yet, or the agent is busy or stopped).
-  // Only a slash command offers Source view, where it can still be typed.
-  let declinedSend: { title: string; body: string; isSourceViewOffered: boolean } | null = null;
-  // Why the last send or interrupt failed, in the harness's own words, shown as a notice.
-  // Component state like the notices above, NOT module state: every open chat panel mounts its
-  // own MessageInput, and a module-level value would raise the notice in all of them at once.
-  // `recovery` is what makes the notice actionable, and it is carried by the OPERATION rather
-  // than the failure: a send can be repeated, so it offers Cancel / Retry / Restart, while a
-  // failed interrupt has nothing to repeat and gets a plain OK. Any send failure qualifies --
-  // a dialog holding the input, a readiness timeout, a transport error -- because the ways out
-  // are the same whatever the reason; only the text differs.
-  // `text` is what the user typed, for putting back in the composer; `sentText` is what was
-  // actually sent (attachment references appended), for repeating the send. They differ whenever
-  // the message carried attachments, and sending the typed text alone would silently drop them.
-  type SendRecovery = {
-    chatId: string;
-    text: string;
-    sentText: string;
-    attachments: readonly ComposerAttachment[];
-    /** The failed send's id: a retry goes under it, so the chat app answers it as it answered the
-     *  first when the first was delivered after all, rather than delivering it twice. */
-    messageId: string;
-  };
-  let actionFailure: FailureLines | null = null;
-  // A failed Stop shares this notice, and telling the user their message could not be sent when
-  // they clicked Stop is simply wrong copy.
-  let actionFailureTitle = "Couldn't send your message";
-  let actionFailureRecovery: SendRecovery | null = null;
-  // The kind the server named for the refusal, when it named one (so the agent itself refused).
-  let actionFailureServerKind: string | null = null;
-  // A first send whose launch of its chat failed, for Try again to launch again.
-  let actionFailureLaunch: SendRecovery | null = null;
-  // How a sibling's failure is told again when its Try again fails too.
-  let externalDescribe: ((error: unknown) => FailureLines) | null = null;
-  let externalAction: NoticeAction | null = null;
-  // The notice's own ways forward beyond Retry and Restart (Try again for a Stop, Start a new chat for a gone one).
-  let actionFailureActions: NoticeAction[] = [];
-  // Which recovery action is mid-flight, so the buttons disable rather than fire twice.
-  let actionFailureInFlight: "retry" | "restart" | "ask" | null = null;
-  // Why the notice's "Ask an agent to fix this" could not be sent, shown in the notice until it is asked again.
-  let actionFailureAskFailure: ShownFailure | null = null;
-  // One notice instance each: the component closes over its own dismiss handler, so sharing one
-  // between notices would let whichever rendered last answer the others' Escape.
-  const actionFailureNotice = makeNoticeDialog();
-  const declinedCommandNotice = makeNoticeDialog();
-  const authCommandNotice = makeNoticeDialog();
-  // How the composer handles the failure (composerFailureKindOf), which decides which recoveries are worth offering.
-  let actionFailureKind: ComposerFailureKind = "unknown";
+  // Each chat's composer notice, by chat: it stays with its chat while this composer shows another, and a newer
+  // failure in the chat replaces it. Component state, NOT module state: every open chat panel mounts its own
+  // MessageInput.
+  const notices = new Map<string, ComposerNoticeState>();
   // A send mngr typed into the agent but could not confirm, or one the chat app never answered
   // (it may have delivered it before the answer was lost): its text went back to the composer
   // like any failed send's, but the agent may have it. Once its turn reaches the transcript
@@ -883,11 +887,6 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
   function stopWatchingUnconfirmedTurn(recovery: SendRecovery): void {
     unconfirmedSends = unconfirmedSends.filter((watched) => watched.recovery !== recovery);
   }
-  // Whether the chat app refused the send because the chat's account was signed out: sending again cannot help, so
-  // the notice offers choosing a provider instead of Retry and Restart.
-  let isActionFailureOnSignedOutAccount = false;
-  // Retry for a failure raised by a sibling view, which knows how to repeat its own operation.
-  let externalRetry: (() => Promise<void>) | null = null;
   let fileInputElement: HTMLInputElement | null = null;
   let isInterruptInFlight = false;
   // The cancel of a running switch is out.
@@ -1496,28 +1495,24 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         }
         isInterruptInFlight = false;
         isCancelSwitchInFlight = false;
-        // The notices name a command typed for the previous agent, so they must not follow the
-        // user to the next one.
-        declinedSend = null;
-        interceptedAuthCommand = null;
-        // Safe to drop: the failed message was put back in that agent's composer when the send
-        // failed, so nothing is lost by closing its notice unanswered.
-        clearActionFailureNotice();
       }
 
-      // A sibling view (a native tap whose resend failed) merged a returned block into this agent's
-      // persisted draft; adopt it into the live composer so it is visible at once, then clear the flag.
-      // A sibling view raised a failure for this agent; adopt it into the notice.
+      // A sibling view raised a failure for this chat; adopt it into the chat's notice.
       const pendingNotice = pendingFailureNotices.get(chatId);
       if (pendingNotice !== undefined) {
         pendingFailureNotices.delete(chatId);
-        clearActionFailureNotice();
-        actionFailureTitle = pendingNotice.title;
-        actionFailure = pendingNotice.describe(pendingNotice.error);
-        actionFailureKind = pendingNotice.kind ?? "unknown";
-        externalRetry = pendingNotice.retry ?? null;
-        externalDescribe = pendingNotice.describe;
-        externalAction = pendingNotice.action ?? null;
+        notices.set(
+          chatId,
+          composerNotice(pendingNotice.describe(pendingNotice.error), {
+            kind: pendingNotice.kind ?? "unknown",
+            externalRetry: pendingNotice.retry ?? null,
+            externalDescribe: pendingNotice.describe,
+            actions:
+              pendingNotice.action === undefined
+                ? []
+                : [closingButton(chatId, pendingNotice.action.label, pendingNotice.action.onclick)],
+          }),
+        );
       }
 
       const pendingPrepend = pendingComposerPrepends.get(chatId);
@@ -1548,8 +1543,9 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         stopWatchingUnconfirmedTurn(recovery);
         clearRestoredMessage(recovery.chatId, recovery.text, recovery.attachments);
         // Only its own notice, and not out from under a Send again already on its way.
-        if (actionFailureRecovery === recovery && actionFailureInFlight === null) {
-          clearActionFailureNotice();
+        const shownForIt = notices.get(recovery.chatId);
+        if (shownForIt?.recovery === recovery && shownForIt.inFlight === null) {
+          notices.delete(recovery.chatId);
         }
       }
 
@@ -1609,15 +1605,15 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           const match = findComposerPopup(harness, guardedText);
           if (match !== null) {
             if (match.popup.action === "open_auth") {
-              interceptedAuthCommand = match.command;
+              notices.set(chatId, authCommandNotice(chatId, match.command));
             } else {
-              declinedSend = {
-                title: `${match.command} can't be sent from chat`,
-                body:
-                  match.popup.notice_body ??
-                  "Chat doesn't take this command. Say what you want in your own words instead, and the agent will do it.",
-                isSourceViewOffered: true,
-              };
+              const instead =
+                match.popup.notice_body ?? "Say what you want in your own words instead, and the agent will do it.";
+              // The command still works in the agent's own terminal, a switch away.
+              notices.set(
+                chatId,
+                heldBackNotice(`${match.command} can't be sent from chat. ${instead}`, { isSourceViewOffered: true }),
+              );
             }
             m.redraw();
             return null;
@@ -1635,25 +1631,19 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         // would be a small label that then disappears. Refuse the send and say which file.
         const failedAttachments = getComposerAttachments(chatId).filter((attachment) => attachment.status === "error");
         if (failedAttachments.length > 0) {
-          // Same guard as the send-failure path: the upload wait above is awaited, so the user
-          // may have switched agents, and a notice about this agent's files must not land on
-          // another agent's chat.
-          if (currentChatId !== chatId) {
-            return null;
-          }
           const names = failedAttachments.map((attachment) => attachment.fileName).join(", ");
-          clearActionFailureNotice();
-          actionFailureTitle =
-            failedAttachments.length === 1 ? "An attachment didn't upload" : "Some attachments didn't upload";
           const diskFullAttachment = failedAttachments.find((attachment) => attachment.isDiskFull === true);
-          actionFailure = {
-            body: [
-              diskFullAttachment?.error ??
-                `${names} could not be uploaded, so the message was not sent. Remove the attachment, or try again.`,
-            ],
-            details: null,
-            isHelpOwed: false,
-          };
+          notices.set(
+            chatId,
+            composerNotice({
+              body: [
+                diskFullAttachment?.error ??
+                  `${names} could not be uploaded, so the message was not sent. Remove the attachment, or try again.`,
+              ],
+              details: null,
+              isHelpOwed: false,
+            }),
+          );
           m.redraw();
           return null;
         }
@@ -1735,17 +1725,12 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
               console.error(`The launch of chat ${chatId} was refused: ${describeRequestError(err)}`);
               dropOutgoing(chatId, outgoingId);
               restoreFailedMessageToComposer(chatId, sentText, sentAttachments, mayContainDictatedSpeech);
-              if (currentChatId === chatId) {
-                clearActionFailureNotice();
-                actionFailure = describeLaunchFailure(err);
-                actionFailureLaunch = {
-                  chatId,
-                  text: sentText,
-                  sentText: finalText,
-                  attachments: sentAttachments,
-                  messageId,
-                };
-              }
+              notices.set(
+                chatId,
+                composerNotice(describeLaunchFailure(err), {
+                  launch: { chatId, text: sentText, sentText: finalText, attachments: sentAttachments, messageId },
+                }),
+              );
               m.redraw();
               return;
             }
@@ -1762,6 +1747,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
               dropOutgoingNoTurnWillRetire(chatId, outgoingId, firstStatus);
               noteOutgoingAccepted(chatId, outgoingId);
               settleSendToChatNotYetAnAgent(chatId, messageId, firstStatus);
+              notices.delete(chatId);
               refocusAfterSend();
               return;
             }
@@ -1776,6 +1762,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
               m.redraw();
               return;
             }
+            notices.delete(chatId);
             refocusAfterSend();
             return;
           }
@@ -1802,6 +1789,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           dropOutgoingNoTurnWillRetire(chatId, outgoingId, status);
           noteOutgoingAccepted(chatId, outgoingId);
           settleSendToChatNotYetAnAgent(chatId, messageId, status);
+          notices.delete(chatId);
         } catch (err) {
           if (settleSendToChatNotYetAnAgent(chatId, messageId, null)) {
             // Its chat's discard already put it back in the box and said why.
@@ -1827,21 +1815,12 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           const recovery = { chatId, text: sentText, sentText: finalText, attachments: sentAttachments, messageId };
           watchForUnconfirmedTurn(err, recovery, priorTurnIds);
           catchUpOnSignedOutAccount(err);
-          // Notices only if they are still on the agent that failed -- this catch runs after an
-          // await, so they may have switched and the switch-clear has already gone by.
-          if (currentChatId === chatId) {
-            if (isDeclined) {
-              declinedSend = {
-                title: "/compact wasn't sent",
-                body: failureSentence(failure).message,
-                isSourceViewOffered: false,
-              };
-            } else {
-              clearActionFailureNotice();
-              noteSendFailure(err);
-              actionFailureRecovery = recovery;
-            }
-          }
+          notices.set(
+            chatId,
+            isDeclined
+              ? heldBackNotice(`/compact wasn't sent. ${failureSentence(failure).message}`)
+              : sendFailureNotice(err, recovery),
+          );
           m.redraw();
         }
 
@@ -1909,30 +1888,28 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           await whenChatRegistered(chatId);
           const { returned_block } = await switchChat(chatId, target.id, finalText, messageId, pick);
           prependToComposer(chatId, returned_block);
+          notices.delete(chatId);
         } catch (err) {
           const detail = describeRequestError(err);
           console.error(`Failed to switch chat ${chatId} to ${target.id}: ${detail}`);
           dropOutgoing(chatId, outgoingId);
           restoreFailedMessageToComposer(chatId, sentText, sentAttachments, mayContainDictatedSpeech);
-          if (currentChatId === chatId) {
-            clearActionFailureNotice();
-            actionFailureTitle = `Couldn't switch to ${harnessLabel(target.harness)}`;
-            actionFailure = describeSwitchFailure(err, harnessLabel(target.harness), true);
-            if (isRefusedForNewChat(err)) {
-              actionFailureActions = [
-                {
-                  label: "Start a new chat",
-                  run: () => {
-                    clearActionFailureNotice();
-                    m.redraw();
-                    void startNewChatWithDraft(chatId, target.id, pick);
-                  },
-                },
-              ];
-            } else if (describeRequestFailure(err).cause !== "not_answered") {
-              actionFailureActions = [tryAgainAction(() => void handleSwitchAndSend())];
-            }
-          }
+          notices.set(
+            chatId,
+            composerNotice(describeSwitchFailure(err, harnessLabel(target.harness), true), {
+              actions: isRefusedForNewChat(err)
+                ? [
+                    closingButton(
+                      chatId,
+                      "Start a new chat",
+                      () => void startNewChatWithDraft(chatId, target.id, pick),
+                    ),
+                  ]
+                : describeRequestFailure(err).cause !== "not_answered"
+                  ? [tryAgainButton(chatId, () => void handleSwitchAndSend())]
+                  : [],
+            }),
+          );
         } finally {
           setSwitchSending(chatId, false);
           m.redraw();
@@ -1953,20 +1930,15 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           prependToComposer(chatId, returned_block);
         } catch (err) {
           console.error(`Failed to cancel the switch of chat ${chatId}: ${describeRequestError(err)}`);
-          clearActionFailureNotice();
-          if (isNothingToCancel(err)) {
-            // Nothing failed: the switch finished or was called off before the press arrived.
-            actionFailureTitle = "Nothing to cancel";
-            actionFailure = {
-              body: [failureSentence(describeRequestFailure(err)).message],
-              details: null,
-              isHelpOwed: false,
-            };
-          } else {
-            actionFailureTitle = "Couldn't cancel the switch";
-            actionFailure = describeCancelSwitchFailure(err);
-            actionFailureActions = [tryAgainAction(() => void handleCancelSwitch())];
-          }
+          notices.set(
+            chatId,
+            isNothingToCancel(err)
+              ? // Nothing failed: the switch finished or was called off before the press arrived.
+                heldBackNotice(failureSentence(describeRequestFailure(err)).message)
+              : composerNotice(describeCancelSwitchFailure(err), {
+                  actions: [tryAgainButton(chatId, () => void handleCancelSwitch())],
+                }),
+          );
         } finally {
           isCancelSwitchInFlight = false;
           m.redraw();
@@ -1974,14 +1946,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
       }
 
       function refocusAfterSend(): void {
-        requestAnimationFrame(() => {
-          // Not while a notice is open: this rAF lands after mithril has mounted the notice and
-          // focused its OK button, so refocusing the composer would steal it -- leaving a modal
-          // the keyboard cannot dismiss, and an Enter that re-sends the just-restored text.
-          if (actionFailure === null && declinedSend === null) {
-            focusMessageTextarea();
-          }
-        });
+        requestAnimationFrame(focusMessageTextarea);
       }
 
       async function handleStopToComposer(): Promise<void> {
@@ -2024,15 +1989,14 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         } catch (err) {
           const detail = describeRequestError(err);
           console.error(`Failed to interrupt chat ${chatId}: ${detail}`);
-          // Surface the failure: they deliberately clicked Stop, and on failure
-          // the agent is still running. Same notice as a failed send -- leaving this one as a
-          // system alert while its neighbour is a styled notice is worse than either.
-          // Never inherit a previous send's recovery: an interrupt has nothing to repeat, and
-          // leaving one attached would offer Retry bound to an unrelated message.
-          clearActionFailureNotice();
-          actionFailureTitle = "Couldn't stop the agent";
-          actionFailure = describeStopFailure(err);
-          actionFailureActions = [tryAgainAction(() => void handleStopToComposer())];
+          // They deliberately clicked Stop, and on failure the agent is still running. An interrupt has nothing to
+          // repeat but itself, so the notice carries no send's recovery.
+          notices.set(
+            chatId,
+            composerNotice(describeStopFailure(err), {
+              actions: [tryAgainButton(chatId, () => void handleStopToComposer())],
+            }),
+          );
         } finally {
           isInterruptInFlight = false;
           m.redraw();
@@ -2105,14 +2069,17 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           text = await unstagePastedText(forChatId, localId);
         } catch (error) {
           console.warn(`The pasted text of chat ${forChatId} could not be put back`, error);
-          if (currentChatId !== forChatId) return;
-          clearActionFailureNotice();
-          actionFailureTitle = "Couldn't paste the text back";
-          actionFailure = {
-            body: ["The attachment is still there, and will be sent as it is. Try again, or remove it."],
-            details: describeRequestFailure(error).details,
-            isHelpOwed: false,
-          };
+          notices.set(
+            forChatId,
+            composerNotice({
+              body: [
+                "The pasted text couldn't be put back in the box. It's still attached, and is sent as it is unless " +
+                  "you remove it.",
+              ],
+              details: describeRequestFailure(error).details,
+              isHelpOwed: false,
+            }),
+          );
           m.redraw();
           return;
         } finally {
@@ -2148,18 +2115,35 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         fileInputElement?.click();
       }
 
-      function dismissAuthCommandNotice(): void {
-        interceptedAuthCommand = null;
-        messageText = "";
-        if (chatId) {
-          localStorage.removeItem(messageTextKey(chatId));
-        }
-        m.redraw();
-      }
-
-      function dismissDeclinedCommandNotice(): void {
-        declinedSend = null;
-        m.redraw();
+      /** The notice for ``command`` (/login, /logout) typed into ``forChatId``'s composer: delivered raw, it would run
+       *  the harness's own auth flow inside the agent's terminal (or reach the model as prose), bypassing the managed
+       *  sign-in. Closing it leaves the box empty. */
+      function authCommandNotice(forChatId: string, command: string): ComposerNoticeState {
+        const clearCommand = (): void => {
+          if (currentChatId === forChatId) messageText = "";
+          localStorage.removeItem(messageTextKey(forChatId));
+        };
+        const sentence =
+          command === "/logout"
+            ? "Sign out from the provider list instead: signing out through the agent leaves this chat unable to see " +
+              "the result."
+            : "Sign in from the provider list instead: signing in through the agent leaves this chat unable to see the " +
+              "result.";
+        return heldBackNotice(sentence, {
+          onDismiss: clearCommand,
+          actions: [
+            {
+              label: "Open providers",
+              isLead: true,
+              onclick: () => {
+                notices.delete(forChatId);
+                clearCommand();
+                m.redraw();
+                openProviderChooser();
+              },
+            },
+          ],
+        });
       }
 
       /** Put a failed message back in the composer, in FRONT of whatever is already there; one that may
@@ -2228,7 +2212,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           pendingComposerPrepends.set(forChatId, withoutRestored);
         }
         // The delivered attachments go regardless of whether text remains. Keying this off the
-        // text emptying meant a Retry after the user had typed something left the files behind,
+        // text emptying meant a Try again after the user had typed something left the files behind,
         // to be sent again with whatever they wrote next.
         restoreComposerAttachments(
           forChatId,
@@ -2239,217 +2223,140 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         }
       }
 
-      function clearActionFailureNotice(): void {
-        actionFailure = null;
-        actionFailureRecovery = null;
-        actionFailureLaunch = null;
-        actionFailureInFlight = null;
-        actionFailureAskFailure = null;
-        externalRetry = null;
-        externalDescribe = null;
-        externalAction = null;
-        actionFailureActions = [];
-        actionFailureKind = "unknown";
-        actionFailureServerKind = null;
-        isActionFailureOnSignedOutAccount = false;
-        actionFailureTitle = "Couldn't send your message";
+      /** The notice for a refused or unanswered send of ``recovery``, with what the buttons need to know about it. The
+       *  reason can change between attempts (a blocked input can become an agent that is gone), and the buttons
+       *  follow the kind, so it is read afresh every time. */
+      function sendFailureNotice(error: unknown, recovery: SendRecovery): ComposerNoticeState {
+        const kind = composerFailureKindOf(error);
+        return composerNotice(describeSendFailure(error), {
+          recovery,
+          kind,
+          serverKind: describeRequestFailure(error).kind,
+          isOnSignedOutAccount: kind === "account_signed_out",
+          actions:
+            kind === "chat_gone"
+              ? [closingButton(recovery.chatId, "Start a new chat", () => startNewChatInPlaceOf(recovery.chatId))]
+              : [],
+        });
       }
 
-      /** Tell a refused or unanswered send, with what the buttons need to know about it. */
-      function noteSendFailure(error: unknown): void {
-        actionFailureTitle = "Couldn't send your message";
-        actionFailure = describeSendFailure(error);
-        actionFailureAskFailure = null;
-        // The reason can change between attempts -- a blocked input can become an agent that is gone -- and the
-        // buttons follow the kind, so it is read with the text every time.
-        actionFailureKind = composerFailureKindOf(error);
-        actionFailureServerKind = describeRequestFailure(error).kind;
-        isActionFailureOnSignedOutAccount = actionFailureKind === "account_signed_out";
-        actionFailureActions =
-          actionFailureKind === "chat_gone" ? [{ label: "Start a new chat", run: startNewChatInsteadOfGoneOne }] : [];
-      }
-
-      /** Mark ``action`` as the one the notice is running. What an earlier ask came to was about the failure as it
-       *  stood, which the action may replace, so it is dropped. */
-      function beginNoticeAction(action: "retry" | "restart" | "ask"): void {
-        actionFailureInFlight = action;
-        actionFailureAskFailure = null;
-        m.redraw();
-      }
-
-      /** The notice's "Ask an agent to fix this": hand the failure to an agent through ``asker``, which shows the
-       *  agent's chat; that closes the notice. A refused ask says why in the notice, under the failure it was about. */
-      async function askAgentAboutNotice(
-        asker: Pick<ShellConnection, "askAgent">,
-        request: AgentFixRequest,
-      ): Promise<void> {
-        if (actionFailureInFlight !== null) return;
-        const noticeAsked = actionFailure;
-        beginNoticeAction("ask");
-        const outcome = await askAgentToFix(asker, request);
-        // The composer moved to another chat meanwhile, which closed the notice.
-        if (actionFailure !== noticeAsked) return;
-        if (outcome.isOpened) {
-          clearActionFailureNotice();
-        } else {
-          actionFailureInFlight = null;
-          actionFailureAskFailure = outcome.failure;
-        }
-        m.redraw();
-      }
-
-      /** Leave the request a refused ask would have sent in a chat's message box, unsent; a draft that was made
-       *  closes the notice, and the shell tells one that could not be. */
-      async function draftAskAboutNotice(
-        asker: Pick<ShellConnection, "askAgent">,
-        request: AgentFixRequest,
-      ): Promise<void> {
-        const noticeAsked = actionFailure;
-        const outcome = await askAgentToFix(asker, request, "draft");
-        if (actionFailure !== noticeAsked || !outcome.isOpened) return;
-        clearActionFailureNotice();
-        m.redraw();
-      }
-
-      /** A Try again that closes the notice and runs ``run``, which raises its own notice if it fails again. */
-      function tryAgainAction(run: () => void): NoticeAction {
+      /** A button that closes ``forChatId``'s notice and runs ``run``, which raises a notice of its own if it fails. */
+      function closingButton(forChatId: string, label: string, run: () => void): ComposerNoticeButton {
         return {
-          label: "Try again",
-          run: () => {
-            clearActionFailureNotice();
+          label,
+          onclick: () => {
+            notices.delete(forChatId);
             m.redraw();
             run();
           },
         };
       }
 
-      /** A new chat in place of this one, for a send whose chat is gone. The message stays in this composer, for the
-       *  user to copy. */
-      function startNewChatInsteadOfGoneOne(): void {
-        const goneChatId = currentChatId;
-        clearActionFailureNotice();
-        m.redraw();
-        if (goneChatId === null) {
-          openProviderChooser();
-          return;
-        }
-        startNewChatInPlaceOf(goneChatId);
+      function tryAgainButton(forChatId: string, run: () => void): ComposerNoticeButton {
+        return { ...closingButton(forChatId, "Try again", run), isLead: true };
       }
 
-      /** Cancel: give the message back and close. Also what Escape and a backdrop press do. */
-      function dismissActionFailureNotice(): void {
-        // Never dismiss out from under a running action: the send it started is still in flight
-        // and will report its own outcome.
-        if (actionFailureInFlight !== null) {
-          return;
-        }
-        // The message went back to the composer when the send failed, so there is nothing to
-        // restore here -- Cancel just means "leave it there and let me look at it".
-        clearActionFailureNotice();
+      /** Close ``forChatId``'s notice. The message a failed send put back is still in the box, so nothing is lost. */
+      function dismissNotice(forChatId: string): void {
+        const shown = notices.get(forChatId);
+        // Never out from under a running repeat: it reports its own outcome here.
+        if (shown === undefined || shown.inFlight !== null) return;
+        notices.delete(forChatId);
+        shown.onDismiss?.();
         m.redraw();
-        // Hand focus back to where the user was typing, which the send path skipped while the
-        // notice was up.
         focusMessageTextarea();
       }
 
-      /** Retry: the ordinary send again, so it re-runs preflight and can fail again. */
-      async function retryFailedSend(): Promise<void> {
-        if (actionFailureInFlight !== null) {
+      /** Mark ``shown`` as running ``action``. */
+      function beginRepeat(shown: ComposerNoticeState, action: "retry" | "restart"): void {
+        shown.inFlight = action;
+        m.redraw();
+      }
+
+      /** Try again: the failed send, launch or sibling operation again, which can fail again. */
+      async function retryFromNotice(forChatId: string, shown: ComposerNoticeState): Promise<void> {
+        if (shown.inFlight !== null) return;
+        beginRepeat(shown, "retry");
+        if (shown.recovery !== null) {
+          await repeatFailedSend(shown.recovery, shown);
           return;
         }
-        const recovery = actionFailureRecovery;
-        const launch = actionFailureLaunch;
-        const retryExternal = externalRetry;
-        if (recovery === null && launch === null && retryExternal === null) {
+        if (shown.launch !== null) {
+          await repeatFailedLaunch(shown.launch, shown);
           return;
         }
-        beginNoticeAction("retry");
-        if (recovery !== null) {
-          await repeatFailedSend(recovery);
-          return;
-        }
-        if (launch !== null) {
-          await repeatFailedLaunch(launch);
-          return;
-        }
-        // A sibling's operation: it knows how to repeat itself, and is told again the way it was told the
-        // first time.
+        if (shown.externalRetry === null) return;
+        // A sibling's operation: it knows how to repeat itself, and is told again the way it was told the first time.
         try {
-          await retryExternal!();
-          clearActionFailureNotice();
+          await shown.externalRetry();
+          if (notices.get(forChatId) === shown) notices.delete(forChatId);
         } catch (err) {
-          actionFailure = (externalDescribe ?? describeSendFailure)(err);
-          actionFailureKind = describeRequestErrorKind(err);
-          actionFailureInFlight = null;
+          shown.failure = (shown.externalDescribe ?? describeSendFailure)(err);
+          shown.kind = describeRequestErrorKind(err);
+          shown.inFlight = null;
         }
         m.redraw();
       }
 
       /**
-       * Shared tail of Retry and Restart: send the message again and settle the notice.
+       * Shared tail of Try again and Restart: send the message again and settle the notice it came from.
        *
        * Sends ``sentText`` -- what actually went to the agent, attachment references included --
        * not the typed prose, which would drop the attachments silently.
        */
-      async function repeatFailedSend(recovery: SendRecovery): Promise<void> {
+      async function repeatFailedSend(recovery: SendRecovery, shown: ComposerNoticeState): Promise<void> {
+        const forChatId = recovery.chatId;
         // Paint the same optimistic bubble the normal send path paints, so a retried message is
         // not simply absent from the transcript until the backend catches up.
         const messageId = recovery.messageId;
-        const outgoingId = addOutgoing(recovery.chatId, recovery.sentText, messageId);
+        const outgoingId = addOutgoing(forChatId, recovery.sentText, messageId);
         let priorTurnIds: ReadonlySet<string> = new Set();
         try {
-          refuseSendToFailedChat(recovery.chatId);
-          priorTurnIds = sentUserTurnIds(recovery.chatId);
-          noteSendToChatNotYetAnAgent(recovery.chatId, messageId, {
+          refuseSendToFailedChat(forChatId);
+          priorTurnIds = sentUserTurnIds(forChatId);
+          noteSendToChatNotYetAnAgent(forChatId, messageId, {
             text: recovery.text,
             attachments: recovery.attachments,
             outgoingId,
             isInBox: true,
           });
-          const status = await sendMessage(recovery.chatId, recovery.sentText, messageId, true);
-          dropOutgoingNoTurnWillRetire(recovery.chatId, outgoingId, status);
-          noteOutgoingAccepted(recovery.chatId, outgoingId);
-          if (settleSendToChatNotYetAnAgent(recovery.chatId, messageId, status)) {
-            // Its chat's discard put it back in the box and said why, so the copy and the notice stay.
-            actionFailureInFlight = null;
+          const status = await sendMessage(forChatId, recovery.sentText, messageId, true);
+          dropOutgoingNoTurnWillRetire(forChatId, outgoingId, status);
+          noteOutgoingAccepted(forChatId, outgoingId);
+          if (settleSendToChatNotYetAnAgent(forChatId, messageId, status)) {
+            // Its chat's discard put it back in the box and said why, so the copy and that notice stay.
+            shown.inFlight = null;
             m.redraw();
             return;
           }
           // Landed, so take the restored copy back out of the composer.
-          clearRestoredMessage(recovery.chatId, recovery.text, recovery.attachments);
-          noteSendLeftBox(recovery.chatId, messageId);
+          clearRestoredMessage(forChatId, recovery.text, recovery.attachments);
+          noteSendLeftBox(forChatId, messageId);
           stopWatchingUnconfirmedTurn(recovery);
-          clearActionFailureNotice();
-          focusMessageTextarea();
+          if (notices.get(forChatId) === shown) notices.delete(forChatId);
+          if (currentChatId === forChatId) focusMessageTextarea();
         } catch (err) {
-          dropOutgoing(recovery.chatId, outgoingId);
-          if (settleSendToChatNotYetAnAgent(recovery.chatId, messageId, null)) {
-            actionFailureInFlight = null;
+          dropOutgoing(forChatId, outgoingId);
+          if (settleSendToChatNotYetAnAgent(forChatId, messageId, null)) {
+            shown.inFlight = null;
             m.redraw();
             return;
           }
           watchForUnconfirmedTurn(err, recovery, priorTurnIds);
           catchUpOnSignedOutAccount(err);
-          // Failed again. Only re-open the notice if they are still on that agent -- otherwise
-          // it would surface this agent's error over a different chat, with no way to act on it.
-          // The message is already back in that agent's composer either way.
-          if (currentChatId === recovery.chatId) {
-            noteSendFailure(err);
-            actionFailureInFlight = null;
-          } else {
-            clearActionFailureNotice();
-          }
+          // Failed again. The message is already back in that chat's composer.
+          if (notices.get(forChatId) === shown) notices.set(forChatId, sendFailureNotice(err, recovery));
         }
         m.redraw();
       }
 
       /** Restart: restart the agent, then send. Destructive -- it ends any in-progress turn. */
-      async function restartFailedSend(): Promise<void> {
-        const recovery = actionFailureRecovery;
-        if (recovery === null || actionFailureInFlight !== null) {
+      async function restartFailedSend(shown: ComposerNoticeState): Promise<void> {
+        const recovery = shown.recovery;
+        if (recovery === null || shown.inFlight !== null) {
           return;
         }
-        beginNoticeAction("restart");
+        beginRepeat(shown, "restart");
         // Rescue anything queued inside the harness first. The restart below SIGKILLs the agent,
         // which drops that queue -- and a feature whose rule is "never lose the message" must not
         // have a button that quietly loses other people's. Best-effort on purpose: the agent we
@@ -2471,16 +2378,16 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           // carries is_primary=true, say) that refusal becomes the notice's text, nothing is sent.
           await interruptAgent(recovery.chatId);
         } catch (err) {
-          actionFailure = plainFailureLines(
+          shown.failure = plainFailureLines(
             err,
             "This chat's agent could not be restarted, so your message was not resent",
           );
-          actionFailureKind = describeRequestErrorKind(err);
-          actionFailureInFlight = null;
+          shown.kind = describeRequestErrorKind(err);
+          shown.inFlight = null;
           m.redraw();
           return;
         }
-        await repeatFailedSend(recovery);
+        await repeatFailedSend(recovery, shown);
       }
 
       /** Launch a chat awaiting its first send on ``choice``: a room, or an agent on an account. A seeded chat's
@@ -2501,195 +2408,180 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
       }
 
       /** Try again for a first send whose launch failed: launch the chat again with the message as its first. */
-      async function repeatFailedLaunch(recovery: SendRecovery): Promise<void> {
-        const outgoingId = addOutgoing(recovery.chatId, recovery.sentText, recovery.messageId);
+      async function repeatFailedLaunch(recovery: SendRecovery, shown: ComposerNoticeState): Promise<void> {
+        const forChatId = recovery.chatId;
+        const settle = (): void => {
+          if (notices.get(forChatId) === shown) notices.delete(forChatId);
+        };
+        const outgoingId = addOutgoing(forChatId, recovery.sentText, recovery.messageId);
         try {
-          const awaiting = getProvisionalChat(recovery.chatId);
+          const awaiting = getProvisionalChat(forChatId);
           if (awaiting === undefined || awaiting.phase !== "awaiting_first_send") {
             // Launched since, possibly by the launch that went unanswered with this message as its first: sending
             // it again could deliver it twice, so it stays in the box for the user to send or not.
-            dropOutgoing(recovery.chatId, outgoingId);
-            clearActionFailureNotice();
+            dropOutgoing(forChatId, outgoingId);
+            settle();
             m.redraw();
             return;
           }
           const choice = await chooseAccountForFirstSend(awaiting);
           if (choice === null) {
-            dropOutgoing(recovery.chatId, outgoingId);
-            actionFailureInFlight = null;
+            dropOutgoing(forChatId, outgoingId);
+            shown.inFlight = null;
             m.redraw();
             return;
           }
-          await launchForFirstSend(recovery.chatId, choice, true, recovery.sentText);
-          clearRestoredMessage(recovery.chatId, recovery.text, recovery.attachments);
-          clearActionFailureNotice();
-          focusMessageTextarea();
+          await launchForFirstSend(forChatId, choice, true, recovery.sentText);
+          clearRestoredMessage(forChatId, recovery.text, recovery.attachments);
+          settle();
+          if (currentChatId === forChatId) focusMessageTextarea();
         } catch (err) {
-          dropOutgoing(recovery.chatId, outgoingId);
-          if (currentChatId === recovery.chatId) {
-            actionFailure = describeLaunchFailure(err);
-            actionFailureInFlight = null;
-          } else {
-            clearActionFailureNotice();
-          }
+          dropOutgoing(forChatId, outgoingId);
+          shown.failure = describeLaunchFailure(err);
+          shown.inFlight = null;
         }
         m.redraw();
       }
 
-      function renderActionFailureNotice(
-        failure: FailureLines,
+      /** ``forChatId``'s notice as the composer draws it: the sentence, and the ways forward its case has. */
+      function renderNotice(
+        forChatId: string,
+        shown: ComposerNoticeState,
         onTurnOnSourceView: (() => void) | undefined,
       ): m.Children {
-        const recovery = actionFailureRecovery;
-        if (isActionFailureOnSignedOutAccount) {
-          // The message is back in the composer; it goes out on the provider chosen here, with the chat's next send.
-          const signedOutChatId = recovery?.chatId ?? chatId;
-          return m(actionFailureNotice, {
-            title: actionFailureTitle,
-            body: failure.body,
-            details: failure.details,
-            dismissLabel: "Cancel",
-            onDismiss: dismissActionFailureNotice,
-            actions: [
-              {
-                label: "Choose a provider",
-                run: () => {
-                  clearActionFailureNotice();
-                  m.redraw();
-                  if (signedOutChatId) chooseProviderToContinue(signedOutChatId);
+        const recovery = shown.recovery;
+        const kind = shown.kind;
+        const isBusy = shown.inFlight !== null;
+        const sourceViewButton: ComposerNoticeButton | null =
+          onTurnOnSourceView === undefined
+            ? null
+            : {
+                label: "Turn on Source view",
+                tooltip: "Shows the agent's terminal",
+                extra: "composer-notice-source-view",
+                onclick: () => {
+                  dismissNotice(forChatId);
+                  onTurnOnSourceView();
                 },
+              };
+        if (shown.tone === "neutral") {
+          return m(ComposerNotice, {
+            tone: "neutral",
+            message: plainFailureSentence(shown.failure),
+            details: null,
+            buttons: [
+              ...shown.actions,
+              ...(shown.isSourceViewOffered && sourceViewButton !== null ? [sourceViewButton] : []),
+            ],
+            remedies: null,
+            connection: getShellConnection(),
+            isBusy,
+            onDismiss: () => dismissNotice(forChatId),
+          });
+        }
+        if (shown.isOnSignedOutAccount) {
+          // The message is back in the composer; it goes out on the provider chosen here, with the chat's next send.
+          return m(ComposerNotice, {
+            tone: "danger",
+            message: plainFailureSentence(shown.failure),
+            details: shown.failure.details,
+            buttons: [
+              {
+                ...closingButton(forChatId, "Choose a provider", () => chooseProviderToContinue(forChatId)),
+                isLead: true,
               },
             ],
+            remedies: null,
+            connection: getShellConnection(),
+            isBusy,
+            onDismiss: () => dismissNotice(forChatId),
           });
         }
         // The chat app already tried once more for an agent that was down and would not start,
-        // and Restart is the stronger way to bring it up, so Retry is not offered; nor for a chat that is gone, whose
-        // account was signed out, or that never became an agent, which neither can clear. Every other kind -- and
-        // anything unclassified -- keeps it.
-        const isResendable = !KINDS_NOTHING_HERE_CAN_CLEAR.has(actionFailureKind);
+        // and Restart is the stronger way to bring it up, so Try again is not offered; nor for a chat that is gone,
+        // whose account was signed out, or that never became an agent, which neither can clear. Every other kind --
+        // and anything unclassified -- keeps it.
+        const isResendable = !KINDS_NOTHING_HERE_CAN_CLEAR.has(kind);
         const isRepeatable =
           isResendable &&
-          actionFailureKind !== "agent_unreachable" &&
-          (recovery !== null || actionFailureLaunch !== null || externalRetry !== null);
+          kind !== "agent_unreachable" &&
+          (recovery !== null || shown.launch !== null || shown.externalRetry !== null);
         // The text was typed and Enter sent but nothing confirmed the agent took it, so it may already be in the
-        // agent's input or turn and a resend can deliver it twice. The notice shows its own sentence: mngr's reason
-        // for this kind is its diagnostics (the whole pane included).
-        const isUnconfirmed = actionFailureKind === "submission_unconfirmed";
+        // agent's input or turn and a resend can deliver it twice. The notice says so itself: mngr's reason for this
+        // kind is its diagnostics (the whole pane included).
+        const isUnconfirmed = kind === "submission_unconfirmed";
         // The chat app never answered the send, so it may have delivered it before the answer was lost. Send again
         // repeats the message's id, which the chat app answers as it answered the first, so it is not sent twice.
-        const isNotAnswered = actionFailureKind === "not_answered";
-        const retryWording = isUnconfirmed
-          ? { label: "Send again", inFlight: "Sending…", tooltip: "Sends the message again, even if the agent has it" }
+        const isNotAnswered = kind === "not_answered";
+        const isSendAgain = isUnconfirmed || isNotAnswered;
+        const repeatLabel =
+          shown.inFlight === "retry"
+            ? isSendAgain
+              ? "Sending…"
+              : "Trying again…"
+            : isSendAgain
+              ? "Send again"
+              : "Try again";
+        const repeatTooltip = isUnconfirmed
+          ? "Sends the message again, even if the agent has it"
           : isNotAnswered
-            ? { label: "Send again", inFlight: "Sending…", tooltip: "Sends the message again, unless it arrived" }
-            : {
-                label: recovery === null ? "Try again" : "Retry",
-                inFlight: "Retrying…",
-                tooltip: "Tries the same thing again",
-              };
-        // Restart needs a message to send afterwards, so it is offered only for our own send. It survives Retry
+            ? "Sends the message again, unless it arrived"
+            : undefined;
+        // Restart needs a message to send afterwards, so it is offered only for our own send. It survives Try again
         // being withheld for an agent that would not start, whose restart is the stronger way to bring it up.
-        const isRestartOffered =
-          isResendable && recovery !== null && !KINDS_RESTART_MUST_NOT_ANSWER.has(actionFailureKind);
+        const isRestartOffered = isResendable && recovery !== null && !KINDS_RESTART_MUST_NOT_ANSWER.has(kind);
         // The agent itself refused, so its terminal shows why.
-        const isTerminalUseful =
-          onTurnOnSourceView !== undefined &&
-          recovery !== null &&
-          actionFailureServerKind !== null &&
-          KINDS_THE_TERMINAL_SHOWS.has(actionFailureKind);
-        // An unconfirmed send's notice is worded here, and what it offers is the whole remedy.
-        const shown: FailureLines = isUnconfirmed
-          ? {
-              body: ["The agent may already have it, so check its terminal before you send it again."],
-              details: failure.details,
-              isHelpOwed: false,
-            }
-          : {
-              ...failure,
-              body: [
-                ...failure.body,
-                isRestartOffered ? (SEND_FAILURE_RESTART_SENTENCES[actionFailureKind] ?? null) : null,
-              ],
-            };
-        // A failure that owes help offers an agent, through the shell, unless the ask would meet what failed. The ask
-        // carries the failure as the server worded it, without the Restart line.
-        const shellConnection = getShellConnection();
-        const fixRequest: AgentFixRequest = { whatFailed: plainFailureSentence(failure), details: failure.details };
-        const ask =
-          !shown.isHelpOwed ||
-          SERVER_KINDS_AN_ASK_WOULD_MEET.has(actionFailureServerKind) ||
-          shellConnection === null ||
-          !shellConnection.hasShell()
-            ? null
-            : {
-                isAsking: actionFailureInFlight === "ask",
-                run: () => void askAgentAboutNotice(shellConnection, fixRequest),
-                refusal: actionFailureAskFailure,
-                draft: () => void draftAskAboutNotice(shellConnection, fixRequest),
-              };
-        // A refused ask is told as part of the notice, so the notice keeps one "See details" and its bug report
-        // files both.
-        const told = withRefusedAsk(shown, actionFailureAskFailure);
-        // While one of the notice's actions runs, none of them can be pressed, whoever supplied it.
-        const disabledWhileBusy = (action: NoticeAction): NoticeAction =>
-          actionFailureInFlight === null ? action : { ...action, isDisabled: true };
-        const notice: NoticeDialogAttrs = {
-          title: isUnconfirmed
-            ? "Couldn't confirm your message arrived"
-            : isNotAnswered
-              ? "Your message may not have been sent"
-              : actionFailureTitle,
-          body: told.body,
-          details: told.details,
-          dismissLabel:
-            isRepeatable ||
-            isRestartOffered ||
-            actionFailureActions.length > 0 ||
-            externalAction !== null ||
-            ask !== null
-              ? "Cancel"
-              : "OK",
-          isDismissable: actionFailureInFlight === null,
-          onDismiss: dismissActionFailureNotice,
-          actions: [
+        const isTerminalUseful = recovery !== null && shown.serverKind !== null && KINDS_THE_TERMINAL_SHOWS.has(kind);
+        const failure = shown.failure;
+        const message = isUnconfirmed
+          ? "Your message may not have arrived, and the agent may already have it. Check its terminal before you " +
+            "send it again."
+          : [plainFailureSentence(failure), isRestartOffered ? (SEND_FAILURE_RESTART_SENTENCES[kind] ?? null) : null]
+              .filter((line) => line !== null)
+              .join(" ");
+        const isHelpOwed = !isUnconfirmed && failure.isHelpOwed;
+        return m(ComposerNotice, {
+          tone: "danger",
+          message,
+          details: failure.details,
+          buttons: [
             ...(isRepeatable
               ? [
                   {
-                    label: actionFailureInFlight === "retry" ? retryWording.inFlight : retryWording.label,
-                    tooltip: retryWording.tooltip,
-                    run: () => void retryFailedSend(),
+                    label: repeatLabel,
+                    isLead: true,
+                    tooltip: repeatTooltip,
+                    extra: "composer-notice-try-again",
+                    onclick: () => void retryFromNotice(forChatId, shown),
                   },
                 ]
               : []),
-            ...actionFailureActions,
-            ...(externalAction === null ? [] : [externalAction]),
-            ...(isTerminalUseful
+            ...shown.actions,
+            ...(isTerminalUseful && sourceViewButton !== null ? [sourceViewButton] : []),
+            ...(isRestartOffered
               ? [
                   {
-                    label: "Turn on Source view",
-                    tooltip: "Shows the agent's terminal, where you can see what it is waiting on",
-                    isSecondary: true,
-                    run: () => {
-                      dismissActionFailureNotice();
-                      onTurnOnSourceView();
-                    },
+                    label: shown.inFlight === "restart" ? "Restarting…" : "Restart",
+                    tooltip: "Restarts the agent, then sends your message. Anything it's working on stops.",
+                    extra: "composer-notice-restart",
+                    onclick: () => void restartFailedSend(shown),
                   },
                 ]
               : []),
-            ...failureRemedyActions(shellConnection, told, ask),
-            ...(!isRestartOffered
-              ? []
-              : [
-                  {
-                    label: actionFailureInFlight === "restart" ? "Restarting…" : "Restart",
-                    tooltip: "Restarts the agent, then sends your message. Anything it's working on stops.",
-                    isDestructive: true,
-                    run: () => void restartFailedSend(),
-                  },
-                ]),
-          ].map(disabledWhileBusy),
-        };
-        return m(actionFailureNotice, notice);
+          ],
+          // A failure that owes help offers an agent through the shell, unless the ask would meet what failed. The ask
+          // carries the failure as the server worded it, without the Restart line.
+          remedies: isHelpOwed
+            ? {
+                failure: { message, details: failure.details, isHelpOwed },
+                request: { whatFailed: plainFailureSentence(failure), details: failure.details },
+                isAgentWithheld: SERVER_KINDS_AN_ASK_WOULD_MEET.has(shown.serverKind),
+              }
+            : null,
+          connection: getShellConnection(),
+          isBusy,
+          onDismiss: () => dismissNotice(forChatId),
+        });
       }
 
       /**
@@ -2759,54 +2651,6 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
             dictationProblem = null;
             m.redraw();
           },
-        });
-      }
-
-      function renderDeclinedCommandNotice(
-        declined: { title: string; body: string; isSourceViewOffered: boolean },
-        onTurnOnSourceView: (() => void) | undefined,
-      ): m.Children {
-        return m(declinedCommandNotice, {
-          title: declined.title,
-          body: [declined.body],
-          dismissLabel: "OK",
-          onDismiss: dismissDeclinedCommandNotice,
-          // The command still works in the agent's own terminal, a switch away.
-          actions:
-            onTurnOnSourceView === undefined || !declined.isSourceViewOffered
-              ? []
-              : [
-                  {
-                    label: "Turn on Source view",
-                    tooltip: "Shows the agent's terminal, where the command can be typed",
-                    isSecondary: true,
-                    run: () => {
-                      dismissDeclinedCommandNotice();
-                      onTurnOnSourceView();
-                    },
-                  },
-                ],
-        });
-      }
-
-      function renderAuthCommandNotice(command: string): m.Children {
-        return m(authCommandNotice, {
-          title: command === "/logout" ? "Sign-out is managed here" : "Sign-in is managed here",
-          body: [
-            "Sign in from the provider list instead -- signing in through the agent leaves this chat unable to see " +
-              "the result.",
-          ],
-          dismissLabel: "Cancel",
-          onDismiss: dismissAuthCommandNotice,
-          actions: [
-            {
-              label: "Open providers",
-              run: () => {
-                dismissAuthCommandNotice();
-                openProviderChooser();
-              },
-            },
-          ],
         });
       }
 
@@ -2930,6 +2774,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
             : "Interrupt agent";
 
       const isDictationShown = isDictationOffered();
+      const shownNotice = notices.get(chatId);
       return m(
         "div",
         {
@@ -2938,9 +2783,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           onremove: isDictationShown ? detachDictationFromPage : undefined,
         },
         [
-          interceptedAuthCommand !== null ? renderAuthCommandNotice(interceptedAuthCommand) : null,
-          declinedSend !== null ? renderDeclinedCommandNotice(declinedSend, vnode.attrs.onTurnOnSourceView) : null,
-          actionFailure !== null ? renderActionFailureNotice(actionFailure, vnode.attrs.onTurnOnSourceView) : null,
+          shownNotice === undefined ? null : renderNotice(chatId, shownNotice, vnode.attrs.onTurnOnSourceView),
           dictationProblem !== null ? renderDictationNotice(dictationProblem) : null,
           switchTarget !== null ? renderSwitchStrip(switchTarget) : null,
           blockingNotice,

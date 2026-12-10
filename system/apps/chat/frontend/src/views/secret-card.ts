@@ -212,7 +212,6 @@ async function askAgentToRequestAgain(chatId: string, envPath: string): Promise<
     await sendMessage(chatId, message, mintMessageId());
   } catch (error) {
     raiseFailureNotice(chatId, {
-      title: "Couldn't send your message",
       describe: describeSendFailure,
       error,
       kind: describeRequestErrorKind(error),
