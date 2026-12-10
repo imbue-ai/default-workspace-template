@@ -8,6 +8,8 @@ dependencies = [
     "markdown>=3",
     # verify_app drives the app it checks, and surfaces it through workspace-layout.
     "playwright==1.58.0",
+    # verify_app restarts the app it checks through supervisord's control socket.
+    "supervisord-client",
     "workspace-layout",
 ]
 

@@ -155,6 +155,7 @@ members = [
     "system/libs/pytest_workspace_env",
     "system/libs/routines",
     "system/libs/share_grants",
+    "system/libs/supervisord_client",
     "system/libs/tk_command_parsing",
     "system/libs/workspace_layout",
     "system/libs/workspace_profile",
@@ -203,6 +204,7 @@ onboarding-activity = { workspace = true }
 share-grants = { workspace = true }
 event-streams = { workspace = true }
 oom-priority = { workspace = true }
+supervisord-client = { workspace = true }
 app-install = { workspace = true }
 app-manifest = { workspace = true }
 app-registration = { workspace = true }

@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pytest
-from oom_priority.testing import fake_supervisord
+from supervisord_client.testing import fake_supervisord
 
 from check_app_errors_skill.scan_app_errors import main
 from check_app_errors_skill.testing import (

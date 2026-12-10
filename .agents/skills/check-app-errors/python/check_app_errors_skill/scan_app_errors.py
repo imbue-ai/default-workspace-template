@@ -55,11 +55,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from oom_priority.supervisor_rpc import (
-    SUPERVISOR_SOCKET,
-    SupervisorUnreachableError,
-    all_process_info,
-)
+from supervisord_client.errors import SupervisorError
+from supervisord_client.rpc import all_process_info, supervisor_socket_path
 
 from check_app_errors_skill.data_types import (
     ExpectedReason,
@@ -77,7 +74,6 @@ from check_app_errors_skill.log_scan import (
     survey_logs,
 )
 
-SUPERVISOR_SOCKET_ENV: Final[str] = "MINDS_SUPERVISOR_SOCKET"
 SUPERVISOR_LOG_DIR: Final[Path] = Path("/var/log/supervisor")
 # The program files supervisord's [include] reads, under the repo root.
 SUPERVISOR_CONF_DIR: Final[Path] = Path("system/supervisord.conf.d")
@@ -187,7 +183,7 @@ def survey_programs(
     """Every program that is not RUNNING; raises SurveyPartError when supervisord cannot be asked."""
     try:
         infos = all_process_info(socket_path)
-    except SupervisorUnreachableError as error:
+    except SupervisorError as error:
         raise SurveyPartError(str(error)) from error
     problems = tuple(
         ProgramProblem(
@@ -444,7 +440,7 @@ def main(
     )
     args = parser.parse_args(argv)
     survey = run_survey(
-        socket_path=Path(environ.get(SUPERVISOR_SOCKET_ENV) or SUPERVISOR_SOCKET),
+        socket_path=supervisor_socket_path(environ),
         supervisor_conf_dir=repo_root / SUPERVISOR_CONF_DIR,
         log_dir=log_dir,
         read_routines=lambda: _read_workspace_routines(environ, repo_root),

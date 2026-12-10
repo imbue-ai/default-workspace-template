@@ -5,7 +5,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from oom_priority.testing import fake_supervisord
+from supervisord_client.testing import fake_supervisord
 
 from check_app_errors_skill.data_types import (
     ErrorLineGroup,

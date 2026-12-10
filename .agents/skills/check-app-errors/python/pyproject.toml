@@ -5,9 +5,9 @@ description = "Surveys the supervised programs, their logs and the routines for 
 requires-python = ">=3.12"
 dependencies = [
     "imbue-common",
-    # The supervisord control socket reader.
-    "oom-priority",
     "routines",
+    # The supervisord control socket reader.
+    "supervisord-client",
 ]
 
 [build-system]
