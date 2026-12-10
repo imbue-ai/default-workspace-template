@@ -8,7 +8,7 @@ The workspace desktop says what failed in its own words, names apps as people kn
 
 - Every ask the shell sends ("finish it", "free up space", "fix this") is one task: what the person was shown, the details, and what to do. A full disk's "Ask an agent to free up space" goes to the main chat.
 
-- The shell's refusals carry a sentence for people (`user_facing_message`, with `routine` where the refusal owes no help) and a `kind` where the desktop words them. An app the workspace has no record of "couldn't be found in this workspace, so nothing was opened.", with "Remove shortcut" when a shortcut ran it. A request on a desktop another window deleted moves the window off it and says so ("... You're now on “Home”."). A change that could not be saved says so, a full disk offering an agent to free up space.
+- The shell's refusals carry a sentence for people (`user_facing_message`, with `routine` where the refusal owes no help) and a `kind` where the desktop words them. An app the workspace has no record of "couldn't be found in this workspace, so nothing was opened.", with "Remove shortcut" when a shortcut ran it. A request on a desktop another window deleted moves the window off it and says so ("... You're now on “Home”."). A change that could not be saved says so, a full disk offering an agent to free up space: the shell still answers a full disk with the workspace's disk-full status and line, and carries its own sentence and `kind` beside them.
 
 - Shortcuts keep what their app and launch path were called (`shortcut_names.json`), so one whose app is gone is named rather than shown by its internal name.
 

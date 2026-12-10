@@ -111,7 +111,9 @@ from imbue.system_interface.shell.tray_feed import speakers_client_ids
 
 def _answer_shell_error(error: ShellError) -> ResponseReturnValue:
     if is_disk_full_error(error):
-        return answer_disk_full(error)
+        # The shell's frontend words a full disk by its kind (and offers to free up space), so a refusal that names one
+        # keeps it beside the disk-full line every other caller reads.
+        return answer_disk_full(error, error.user_facing_message, None if error.kind is None else error.kind.value)
     match error:
         case (
             UnknownAppError()
