@@ -41,6 +41,22 @@ describe("the record of the hints this browser has shown", () => {
     expect(hasSeenLoungeHint("row")).toBe(false);
   });
 
+  it("reads storage, under the key each hint is kept by, only until it says the hint was seen", () => {
+    const getItem = vi.spyOn(Storage.prototype, "getItem");
+    expect(hasSeenLoungeHint("row")).toBe(false);
+    expect(hasSeenLoungeHint("composer")).toBe(false);
+    window.localStorage.setItem("chat-lounge-row-hint-seen", "true");
+    window.localStorage.setItem("chat-lounge-composer-hint-seen", "true");
+    getItem.mockClear();
+
+    expect(hasSeenLoungeHint("row")).toBe(true);
+    expect(hasSeenLoungeHint("row")).toBe(true);
+    expect(hasSeenLoungeHint("composer")).toBe(true);
+    expect(hasSeenLoungeHint("composer")).toBe(true);
+
+    expect(getItem.mock.calls).toEqual([["chat-lounge-row-hint-seen"], ["chat-lounge-composer-hint-seen"]]);
+  });
+
   it("holds for the page's lifetime in a browser that refuses storage", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("storage is refused");

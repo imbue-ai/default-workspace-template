@@ -43,10 +43,9 @@ export function makeLoungeRowHint(deps: LoungeRowHintDeps, root: ParentNode = do
 
   /** The Lounge's row when the hint is owed and can be seen there now, else null. */
   function rowToPointAt(): HTMLElement | null {
-    if (!deps.isRootInView()) return null;
+    if (hasSeenLoungeHint("row") || isCoachMarkUp() || !deps.isRootInView()) return null;
     const loungeChatId = deps.loungeChatId();
     if (loungeChatId === null || loungeChatId === deps.shownChatId()) return null;
-    if (isCoachMarkUp() || hasSeenLoungeHint("row")) return null;
     for (const row of root.querySelectorAll<HTMLElement>(RAIL_ROW_SELECTOR)) {
       if (row.dataset.chatId === loungeChatId) return row;
     }

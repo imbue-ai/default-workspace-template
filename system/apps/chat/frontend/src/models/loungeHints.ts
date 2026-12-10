@@ -15,8 +15,9 @@ const STORAGE_KEYS: Readonly<Record<LoungeHint, string>> = {
   composer: "chat-lounge-composer-hint-seen",
 };
 
-// The hints shown from this page, for a browser that refuses storage.
-const seenOnThisPage = new Set<LoungeHint>();
+// The hints this page knows were shown. A record never goes back, so storage is read only until it says so, and
+// a browser that refuses storage still shows each hint once per page.
+const knownSeen = new Set<LoungeHint>();
 
 /** Whether ``chat`` is the Lounge the hints explain: the room so titled, whatever the case. The chat app's own
  *  Lounge can also be an agent chat carrying the title, which is no room for people and takes neither hint. */
@@ -25,23 +26,25 @@ export function isLounge(chat: { kind: string; title: string }): boolean {
 }
 
 export function hasSeenLoungeHint(hint: LoungeHint): boolean {
-  if (seenOnThisPage.has(hint)) return true;
+  if (knownSeen.has(hint)) return true;
   try {
-    return window.localStorage.getItem(STORAGE_KEYS[hint]) !== null;
+    if (window.localStorage.getItem(STORAGE_KEYS[hint]) === null) return false;
   } catch {
     return false;
   }
+  knownSeen.add(hint);
+  return true;
 }
 
 export function markLoungeHintSeen(hint: LoungeHint): void {
-  seenOnThisPage.add(hint);
+  knownSeen.add(hint);
   try {
     window.localStorage.setItem(STORAGE_KEYS[hint], "true");
   } catch {
-    // A browser that refuses storage shows the hint once per page instead.
+    // Kept for this page's lifetime, above.
   }
 }
 
 export function resetLoungeHintsForTests(): void {
-  seenOnThisPage.clear();
+  knownSeen.clear();
 }
