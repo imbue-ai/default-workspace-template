@@ -4895,6 +4895,8 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_w
         expect(page.locator('[data-tour-ring="model-picker"]')).to_be_visible(timeout=10000)
         _wait_for_the_tour_box_in_place(page)
         page.screenshot(path=str(tmp_path / "tour-card-about-the-chat.png"))
+        _press_next_through_the_tour(page, card, "connect")
+        expect(page.locator('[data-tour-ring="composer-plus"]')).to_be_visible(timeout=10000)
         _press_next_through_the_tour(page, card, "durable")
         expect(page.locator("[data-tour-ring]")).to_have_count(0)
         boxes_before = page.evaluate(_WINDOW_BOXES_JS)
