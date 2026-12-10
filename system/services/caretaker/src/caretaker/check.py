@@ -28,6 +28,7 @@ from caretaker.state import SeenRecord
 from caretaker.tickets import LeftoverReport
 from caretaker.tickets import StaleState
 from caretaker.tickets import StaleTicket
+from caretaker.tickets import TicketKind
 from caretaker.tickets import leave_out_own_passes
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -38,6 +39,10 @@ from imbue.imbue_common.pure import pure
 # How long the Caretaker leaves an unanswered question, and the weekly note, before it comes back to either.
 ASK_AGAIN_AFTER: Final[timedelta] = timedelta(days=7)
 WEEKLY_NOTE_EVERY: Final[timedelta] = timedelta(days=7)
+# How long a lease or pass ticket the chat was shown waits before it is shown again as it stands: the chat leaves
+# one whose holder or worker is still at work, which may since have gone.
+LOOK_AGAIN_AFTER: Final[timedelta] = timedelta(days=7)
+_HELD_TICKET_KINDS: Final[frozenset[TicketKind]] = frozenset((TicketKind.EDITING_LEASE, TicketKind.PASS))
 
 
 class WakeReason(UpperCaseStrEnum):
@@ -297,7 +302,7 @@ def decide(
         stale = stale.model_copy_update(
             to_update(stale.field_ref().tickets, leave_out_own_passes(stale.tickets, own_workers))
         )
-        unseen = _unseen(stale, state.seen)
+        unseen = _unseen(stale, state.seen, now)
         if unseen.tickets or unseen.reports:
             reasons.append(WakeReason.TIDY)
 
@@ -307,13 +312,11 @@ def decide(
     # which says what the check found.
     weekly_note = gathered if is_waking and (state.consent is True or WakeReason.INTRODUCTION in reasons) else ()
     # What the chat is shown of the stale state is what it has not seen; it rides along with any wake after a yes.
-    tidy = _unseen(stale, state.seen) if is_waking and state.consent is True else StaleState()
+    tidy = _unseen(stale, state.seen, now) if is_waking and state.consent is True else StaleState()
     changed_state = state.model_copy_update(
         to_update(
             state.field_ref().seen,
-            tuple(SeenRecord(key=NonEmptyStr(key), changed_at=changed_at) for key, changed_at in stale.keyed)
-            if tidy.tickets or tidy.reports
-            else state.seen,
+            _seen_after(stale, tidy, state.seen, now) if tidy.tickets or tidy.reports else state.seen,
         ),
         to_update(state.field_ref().findings, _record_findings(state, problems, is_waking, now)),
         to_update(state.field_ref().introduced_at, now if WakeReason.INTRODUCTION in reasons else state.introduced_at),
@@ -348,12 +351,40 @@ def decide(
 
 
 @pure
-def _unseen(stale: StaleState, seen: Sequence[SeenRecord]) -> StaleState:
-    """What of ``stale`` the chat has not been shown as it now stands."""
-    shown = {(record.key, record.changed_at) for record in seen}
+def _unseen(stale: StaleState, seen: Sequence[SeenRecord], now: datetime) -> StaleState:
+    """What of ``stale`` the chat has not been shown as it now stands, or, for a lease or pass ticket, not within
+    ``LOOK_AGAIN_AFTER``."""
+    shown_at: dict[tuple[str, datetime], datetime] = {
+        (record.key, record.changed_at): record.shown_at for record in seen
+    }
+
+    def is_unseen(key: str, changed_at: datetime, is_held: bool) -> bool:
+        when = shown_at.get((key, changed_at))
+        return when is None or (is_held and now - when >= LOOK_AGAIN_AFTER)
+
     return StaleState(
-        tickets=tuple(ticket for ticket in stale.tickets if (ticket.seen_key, ticket.changed_at) not in shown),
-        reports=tuple(report for report in stale.reports if (report.seen_key, report.changed_at) not in shown),
+        tickets=tuple(
+            ticket
+            for ticket in stale.tickets
+            if is_unseen(ticket.seen_key, ticket.changed_at, ticket.kind in _HELD_TICKET_KINDS)
+        ),
+        reports=tuple(report for report in stale.reports if is_unseen(report.seen_key, report.changed_at, False)),
+    )
+
+
+@pure
+def _seen_after(
+    stale: StaleState, shown_now: StaleState, seen: Sequence[SeenRecord], now: datetime
+) -> tuple[SeenRecord, ...]:
+    """The seen records once the chat is shown ``shown_now``: one for everything in ``stale``, what it is shown now
+    as shown now, the rest as the record it was last shown under."""
+    shown_now_keys = {key for key, _ in shown_now.keyed}
+    earlier: dict[tuple[str, datetime], SeenRecord] = {(record.key, record.changed_at): record for record in seen}
+    return tuple(
+        SeenRecord(key=NonEmptyStr(key), changed_at=changed_at, shown_at=now)
+        if key in shown_now_keys
+        else earlier[(key, changed_at)]
+        for key, changed_at in stale.keyed
     )
 
 

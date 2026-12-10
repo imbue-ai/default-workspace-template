@@ -50,7 +50,7 @@ usage, one line in the routine's run list. It reads:
 | never asked | at the second check, for the introduction: what the Caretaker is, what the check found, the consent question, the quiet hours |
 | unanswered | a problem the user has not been told of is found, or a week has passed since they were last asked |
 | no | never. A no turns the routine off; a check that runs with the routine switched back on reads that as a yes |
-| yes | a new or changed problem is found; a pass was left in flight; an unmarked creation has pass records to audit; inside quiet hours, a pass may start; the weekly note is due; a stale ticket or leftover report file has not been shown as it now stands |
+| yes | a new or changed problem is found; a pass was left in flight; an unmarked creation has pass records to audit; inside quiet hours, a pass may start; the weekly note is due; a stale ticket or leftover report file has not been shown as it now stands (a lease or pass ticket, not within a week) |
 
 The check's very first run only starts the clock. A routine that never ran is
 due at once, which is the minute a workspace is created or an update brings

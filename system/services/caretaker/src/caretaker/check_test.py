@@ -5,6 +5,7 @@ from app_manifest.hardening import HardeningState
 from app_manifest.hardening import HardeningStatus
 from caretaker.check import ASK_AGAIN_AFTER
 from caretaker.check import CheckDecision
+from caretaker.check import LOOK_AGAIN_AFTER
 from caretaker.check import WEEKLY_NOTE_EVERY
 from caretaker.check import WakeReason
 from caretaker.check import decide
@@ -299,6 +300,23 @@ def test_stale_tickets_wake_the_chat_after_a_yes_once_as_they_stand() -> None:
     # Changed, it is shown again.
     changed = StaleState(tickets=(_stale_ticket("wor-1", None, TEST_NOW),))
     assert _decide(first.state, after=timedelta(days=2), stale=changed).briefing.reasons == (WakeReason.TIDY,)
+
+
+def test_a_pass_ticket_left_for_its_worker_is_shown_again_after_a_while_and_others_are_not() -> None:
+    filed = TEST_NOW - timedelta(days=30)
+    stale = StaleState(
+        tickets=(_stale_ticket("wor-pass", "update-news", filed), _stale_ticket("wor-other", None, filed))
+    )
+
+    first = _decide(_consenting(), stale=stale)
+    assert [ticket.ticket_id for ticket in first.briefing.tickets_to_tidy] == ["wor-pass", "wor-other"]
+    assert not _decide(first.state, after=LOOK_AGAIN_AFTER - timedelta(hours=1), stale=stale).is_waking
+
+    # Its worker may have gone since: the pass ticket comes back as it stands, and the other does not.
+    again = _decide(first.state, after=LOOK_AGAIN_AFTER, stale=stale)
+    assert again.briefing.reasons == (WakeReason.TIDY,)
+    assert [ticket.ticket_id for ticket in again.briefing.tickets_to_tidy] == ["wor-pass"]
+    assert not _decide(again.state, after=LOOK_AGAIN_AFTER + timedelta(days=1), stale=stale).is_waking
 
 
 def test_a_pass_ticket_of_the_caretakers_own_is_not_stale_state() -> None:

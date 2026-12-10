@@ -82,10 +82,12 @@ class PassRecord(FrozenModel):
 
 
 class SeenRecord(FrozenModel):
-    """Something stale the chat was shown, as it stood then: it is shown again only once it changes."""
+    """Something stale the chat was shown, as it stood then: it is shown again once it changes, and a lease or
+    pass ticket also once it has been left a while."""
 
     key: NonEmptyStr = Field(description="What it is: ticket:<id>, or report:<path> for a leftover report file")
     changed_at: datetime = Field(description="When it had last changed when the chat was shown it")
+    shown_at: datetime = Field(description="When the chat was shown it")
 
 
 class PendingIssue(FrozenModel):

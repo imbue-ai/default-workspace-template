@@ -7,7 +7,9 @@ tickets nobody has changed for a day, each with its `kind`, `holder` (the
 agent working it), `creator` and, for a pass, its `worker_name`;
 `reports_to_tidy` are report files left in flows' scratch folders. Each comes
 up once; it comes up again only if it changes, so **leave a ticket you keep
-open exactly as it is**: a note on it would bring it back tomorrow.
+open exactly as it is**: a note on it would bring it back tomorrow. A lease or
+pass ticket you leave also comes back a week later, in case its holder or
+worker has gone since.
 
 ## Contents
 
@@ -29,7 +31,7 @@ jq -r '[.name, .state, (.labels.archived_at // "")] | @tsv' /tmp/caretaker-agent
 An agent is **in a turn** when its state is `RUNNING`. A ticket's holder or
 worker that is not listed, or is listed with an `archived_at` (stopped on
 purpose), is **gone**. Never touch a ticket whose holder is in
-a turn: look again next night.
+a turn.
 
 ## Leases and pass tickets
 
