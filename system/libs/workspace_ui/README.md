@@ -59,7 +59,11 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   `system/themes/`, not part of this library.
 - `src/page/`: the page kit, built by the shell's frontend into
   `/_static/workspace_theme.css` and `/_static/workspace_theme.js`, which a page
-  built as plain HTML loads to wear the workspace's theme.
+  built as plain HTML loads to wear the workspace's theme; and
+  `/_static/workspace_character.js`, a script of its own, which defines
+  `<imbue-character mood="idle|working" size="96">`: the shell's own imbue
+  character, for such a page to draw (the preview frame draws it during a
+  rebuild).
 - `src/links.ts`: what a link means in the workspace
   (`blueprint/workspace-link-routing/` in the mngr repo): `classifyLink` calls a
   link external, a file (a `file:` URL on this machine), a local URL, one of

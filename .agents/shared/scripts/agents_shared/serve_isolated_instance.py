@@ -84,9 +84,9 @@ registrations, and the user's window all stay put.
 the user's feedback, as the chat it runs in (``MINDS_CHAT_ID``, else
 ``MNGR_AGENT_ID``): the frame's window stays up, showing the workspace's avatar
 and "Rebuilding based on your feedback" in place of the framed page and its
-answers, or that the rebuild stopped once that chat goes idle first. ``rebuilt``
-ends it, and so does a successful ``refresh``: the frame then loads the framed
-page again in place.
+answers, or that the rebuild stopped once that chat goes idle first. ``refresh``
+leaves it showing, so the agent can check the rebuilt instance on its own port
+first; ``rebuilt`` ends it, and the frame loads the framed page again in place.
 
 ``down`` refuses while a window on the user's desktops still shows one of the
 instance's services, since the teardown would leave it on a dead server;
@@ -1981,12 +1981,6 @@ def refresh(
             f"{_log_excerpt(Path(inner_log))}"
         )
         return 1
-    if end_rebuilding(name, repo_root):
-        sys.stderr.write(
-            f"refresh: inner server for '{name}' rebooted on port {port}; its frame "
-            "loads the rebuilt page in place.\n"
-        )
-        return 0
     sys.stderr.write(
         f"refresh: inner server for '{name}' rebooted on port {port}; reload the "
         "window to see the current build.\n"
@@ -2199,8 +2193,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     rebuilding_parser = subparsers.add_parser(
         "rebuilding",
         help="Show the instance's frame as being rebuilt (the avatar and 'Rebuilding "
-        "based on your feedback' in place of the page and its answers) until 'rebuilt' "
-        "or a 'refresh'.",
+        "based on your feedback' in place of the page and its answers) until 'rebuilt'.",
     )
     rebuilding_parser.add_argument(
         "--name", required=True, help="The name passed to 'up'."

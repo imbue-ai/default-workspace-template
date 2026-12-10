@@ -23,6 +23,7 @@ the root venv):
         [--title <label> | --private] [--repo-root PATH]
     uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py rebuilding --app <name> [--repo-root PATH]
     uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py refresh --app <name> [--repo-root PATH]
+    uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py rebuilt --app <name> [--repo-root PATH]
     uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py down --app <name> [--close-windows] [--repo-root PATH]
 
 ``up`` prints the preview's app name (``<name>-preview``) on stdout; open a window
@@ -36,8 +37,9 @@ re-boots the inner process in place after a rebuild, leaving the ports, the wrap
 the registrations, and the window untouched. ``rebuilding``, run as feedback arrives
 and before the worktree changes, keeps the preview's window up with the workspace's
 avatar and "Rebuilding based on your feedback" in place of the app and its answers
-(or, once the chat that ran it goes idle first, says the rebuild stopped), until the
-next ``refresh`` loads the rebuilt preview in the same window. ``down`` tears the preview down together
+(or, once the chat that ran it goes idle first, says the rebuild stopped); ``refresh``
+leaves that showing, so the round can be checked on the preview's own port first, and
+``rebuilt`` ends it, the same window loading the rebuilt preview. ``down`` tears the preview down together
 with the siblings it booted, and verifies the processes died; while a window still
 shows the preview it refuses, unless ``--close-windows`` closes it first.
 
@@ -326,8 +328,15 @@ def refresh(app_name: str, repo_root: Path, *, instances: Instances) -> int:
 def rebuilding(
     app_name: str, repo_root: Path, *, chat_id: str | None, instances: Instances
 ) -> int:
-    """Show the preview's window as being rebuilt by the chat ``chat_id`` until the next ``refresh``."""
+    """Show the preview's window as being rebuilt by the chat ``chat_id`` until ``rebuilt``."""
     return instances.mark_rebuilding(instance_name(app_name), repo_root, chat_id)
+
+
+def rebuilt(app_name: str, repo_root: Path) -> int:
+    """End the preview's rebuild, so its window loads the rebuilt preview in place."""
+    if not serve_isolated_instance.end_rebuilding(instance_name(app_name), repo_root):
+        sys.stderr.write(f"preview: no rebuild of {app_name!r} was in progress.\n")
+    return 0
 
 
 def _recorded_siblings(repo_root: Path, app_name: str) -> list[str]:
@@ -443,7 +452,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "rebuilding",
         help="Before you change the worktree for the user's feedback: keep the preview's "
         "window up but show the avatar and 'Rebuilding based on your feedback' in place "
-        "of the app and its answers, until the next refresh.",
+        "of the app and its answers, until 'rebuilt'.",
     )
     rebuilding_parser.add_argument(
         "--app", required=True, help="The app's registered name."
@@ -451,14 +460,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     _add_repo_root_arg(rebuilding_parser)
 
     refresh_parser = subparsers.add_parser(
-        "refresh",
-        help="Re-boot the preview's inner process in place after a rebuild; a rebuild "
-        "in progress ends, the window loading the rebuilt preview.",
+        "refresh", help="Re-boot the preview's inner process in place after a rebuild."
     )
     refresh_parser.add_argument(
         "--app", required=True, help="The app's registered name."
     )
     _add_repo_root_arg(refresh_parser)
+
+    rebuilt_parser = subparsers.add_parser(
+        "rebuilt",
+        help="End the rebuild: the preview's window loads the rebuilt preview in place, "
+        "with its answers.",
+    )
+    rebuilt_parser.add_argument(
+        "--app", required=True, help="The app's registered name."
+    )
+    _add_repo_root_arg(rebuilt_parser)
 
     down_parser = subparsers.add_parser(
         "down", help="Tear the preview down, with the siblings it booted. Idempotent."
@@ -498,6 +515,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         if args.command == "refresh":
             return refresh(args.app, repo_root, instances=Instances())
+        if args.command == "rebuilt":
+            return rebuilt(args.app, repo_root)
         if args.command == "down":
             return down(
                 args.app,

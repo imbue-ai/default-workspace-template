@@ -232,17 +232,16 @@ rather than the surface. Keep trying the `open`; the moment one lands, that is
 the delivered preview. Approval given on a screenshot is not approval of the
 live surface; name that gap when you report the pass.
 
-**Each subsequent round: close the window, refresh in place, re-open it.** The
-preview itself stays up the whole pass -- same process record, same ports, same
-registrations, same wrapper page -- and only the window comes and goes. Close it
-first, so the user is not watching a half-built round land:
+**Each subsequent round: show the rebuild, refresh in place, end the rebuild.**
+The preview stays up the whole pass -- same process record, same ports, same
+registrations, same window. Show the rebuild first, so the user is not watching
+a half-built round land: the window keeps its place, with the avatar working in
+the app's place and "Rebuilding based on your feedback" in place of its
+answers.
 
 ```bash
-uv run --no-sync workspace-layout close <name>-preview
+uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py rebuilding --app <name>
 ```
-
-(A `close` with no connected client answers the same `HTTP 412` an `open` does;
-there was no window on screen to take away, so carry on.)
 
 Then edit, and refresh the preview in place:
 
@@ -261,12 +260,20 @@ Then edit, and refresh the preview in place:
   ```
 
   If `refresh` exits non-zero the new build did not boot. Fix it and refresh
-  again; the live app is unaffected either way, and with the window closed the
+  again; the live app is unaffected either way, and with the rebuild showing the
   user never sees the broken round.
 
-Check the round on the preview's own port while the window is still closed, then
-`workspace-layout open <name>-preview` again. That re-open is the round's hand-off,
-exactly as the first one was.
+Check the round on the preview's own port while the rebuild still shows, then
+end it, in the same turn; the window loads the round in place. That is the
+round's hand-off. If your chat goes idle first, the window says the rebuild
+stopped.
+
+```bash
+uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py rebuilt --app <name>
+```
+
+If the user closed the window meanwhile, `workspace-layout open <name>-preview`
+again.
 
 **Commit before each surface**, so branch `HEAD` always equals what the user is
 looking at:

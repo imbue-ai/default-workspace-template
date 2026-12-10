@@ -775,6 +775,7 @@ def test_a_rebuild_is_shown_in_the_previews_own_frame_as_the_chat_doing_it(
     assert instances.rebuilds == [("notes-preview", "chat-a")]
     # With no preview up there is no window to show the rebuild in.
     assert mod.main(["rebuilding", "--app", "notes", "--repo-root", str(tmp_path)]) == 1
+    assert mod.main(["rebuilt", "--app", "notes", "--repo-root", str(tmp_path)]) == 0
 
 
 def test_a_refusal_from_the_script_run_directly_is_a_message_not_a_traceback(
