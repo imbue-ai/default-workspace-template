@@ -8,8 +8,8 @@ rule applies depends on whether the real thing exists yet:
   something else. Nothing real exists, and "the real thing" is what your skill
   builds once the shape is settled.
 - **A change to something the user already has**: a preview of a change to an
-  existing app. The real thing is in use, and the preview is the change
-  already made, on a copy.
+  existing app, a mock page or the changed app on a copy. The real thing is
+  in use, and it changes only when the preview is applied.
 
 ## The first one waits
 
@@ -65,9 +65,9 @@ apply what they see: "go ahead", "looks good", "that works". A yes that comes
 with a change ("looks good, just make it teal") is a yes: apply the preview
 with that change in it.
 
-Building for real after the first reaction saves nothing here: the preview is
-already built, so applying it costs no more than another round of it, and what
-it would replace is something the user relies on.
+Building for real after the first reaction is not the default here: what it
+would replace is something the user relies on, so it changes only on their
+word.
 
 End each round by saying they can ask for more changes or tell you to apply
 it. Do not push for the yes beyond that.
