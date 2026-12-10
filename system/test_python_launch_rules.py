@@ -1602,7 +1602,9 @@ class _OwnPrograms(NamedTuple):
 
 
 def _own_programs(repo_root: Path) -> _OwnPrograms:
-    """A module that never spells ``__main__`` has no main guard, so it is not parsed."""
+    """The workspace's own runnable modules, packages and console-script commands.
+
+    A module that never spells ``__main__`` has no main guard, so it is not parsed."""
     commands: set[str] = set()
     for relative in _tracked_paths(repo_root, "*pyproject.toml"):
         project = tomllib.loads((repo_root / relative).read_text()).get("project", {})
