@@ -10,6 +10,11 @@ from playwright.sync_api import Locator
 from playwright.sync_api import Page
 from playwright.sync_api import Route
 
+from app_manifest.failure_pages import WORKSPACE_FRONTEND_BUILD
+from app_manifest.failure_pages import not_built_page_html
+from style_guide_app.server import APP_DISPLAY_NAME
+from style_guide_app.server import HEALTH_PATH
+
 pytestmark = [pytest.mark.browser, pytest.mark.timeout(120, func_only=False)]
 
 # A page whose only content is the failure state, as a page its server writes only to say what failed: a `<main>`
@@ -120,3 +125,22 @@ def test_a_page_that_is_only_the_failure_state_centres_it_in_the_window(page: Pa
     state = page.locator(".failure-state").bounding_box()
     assert state is not None
     assert abs(state["y"] + state["height"] / 2 - 400) < 2
+
+
+def test_the_not_built_page_centres_its_failure_state_in_the_window(page: Page, style_guide_origin: str) -> None:
+    """Every app's not-built page is only the failure state, so it centres it, as the Style Guide serves it."""
+
+    def not_built(route: Route) -> None:
+        route.fulfill(
+            status=200,
+            content_type="text/html",
+            body=not_built_page_html(APP_DISPLAY_NAME, WORKSPACE_FRONTEND_BUILD, HEALTH_PATH),
+        )
+
+    page.route(f"{style_guide_origin}/not-built-page", not_built)
+    page.goto(f"{style_guide_origin}/not-built-page")
+    page.locator(".failure-state-message").wait_for()
+    state = page.locator(".failure-state").bounding_box()
+    assert state is not None
+    assert abs(state["y"] + state["height"] / 2 - 400) < 2
+    assert abs(state["x"] + state["width"] / 2 - 640) < 2

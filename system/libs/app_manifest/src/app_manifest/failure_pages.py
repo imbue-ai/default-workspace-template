@@ -65,8 +65,8 @@ def not_built_details(build: FrontendBuild) -> str:
 
 @pure
 def not_built_page_html(display_name: str, build: FrontendBuild, health_path: str) -> str:
-    """The page an app serves in place of its own while its frontend is not built: the shared in-page failure state
-    saying what is wrong, with Reload, an agent to rebuild it once a shell greets the page, and the build command
+    """The page an app serves in place of its own while its frontend is not built: the shared in-page failure state,
+    centred in the window, saying what is wrong, with Reload, an agent to rebuild it once a shell greets the page, and the build command
     behind "See details". It asks ``health_path`` (whose answer carries ``is_frontend_built``) every
     ``NOT_BUILT_POLL_SECONDS`` and reloads once the build is there, so a rebuild by any route brings the page back."""
     sentence = not_built_sentence(display_name)
@@ -79,6 +79,7 @@ def not_built_page_html(display_name: str, build: FrontendBuild, health_path: st
         },
         "request": {"whatFailed": sentence, "details": details, "instruction": _REBUILD_INSTRUCTION},
         "askLabel": _REBUILD_ASK_LABEL,
+        "fillsWindow": True,
     }
     root = script_literal(_FAILURE_STATE_ROOT_ID)
     return f"""<!doctype html>
