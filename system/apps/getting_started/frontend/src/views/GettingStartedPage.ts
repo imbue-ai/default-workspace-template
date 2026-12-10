@@ -45,7 +45,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
   let popoverApp: ShowcaseApp | null = null;
 
   function hero(): m.Vnode {
-    return m("header", { class: "getting-started-hero flex flex-col items-center pt-12 text-center" }, [
+    return m("header", { class: "getting-started-hero flex flex-col items-center pt-6 text-center" }, [
       m("h1", { class: "getting-started-title text-content" }, TITLE),
       m("p", { class: "getting-started-subtitle mt-3 text-content-subtle" }, SUBTITLE),
     ]);
