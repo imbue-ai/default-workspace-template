@@ -2462,12 +2462,12 @@ def _run_await(args: argparse.Namespace) -> int:
     # file; let the ValueError raise for a full traceback rather than swallowing
     # it into a terse exit-2 message (matches ``launch``'s handling above).
     report_path = _read_finish_report_path(args.task_file)
+    buffer = io.StringIO()
     # Watch the shed ledger so a worker paused for memory pressure surfaces
     # promptly (and actionably) instead of as a silent 30-minute timeout. The
     # worker name is the same ``--name`` the caller passed to ``launch``, so it
     # is a required argument here rather than something re-derived from the task
     # file or the directory layout.
-    buffer = io.StringIO()
     try:
         await_rc = await_report(
             report_path=report_path,
