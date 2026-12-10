@@ -26,6 +26,7 @@ import {
   pinnedWindowOf,
   reduceDesktopState,
   taskbarEntries,
+  windowSettingsOf,
   windowTitle,
 } from "./desktopState";
 import type { DesktopEvent, DesktopState } from "./desktopState";
@@ -150,6 +151,30 @@ describe("the window verbs", () => {
     expect(placements.map((placement) => placement.window_id)).toEqual(["win-2", "win-1"]);
     expect(placements[0].frame).toEqual(frame);
     expect(placements[1].state).toBe("NORMAL");
+  });
+
+  it("never maximize, snap, or fill the viewport with a window that cannot maximize, which still moves", () => {
+    const noMaximize = { title_bar: "standard", can_maximize: false } as const;
+    const compact = { title_bar: "compact", can_maximize: true } as const;
+    const settled = reduceDesktopState(loaded(), {
+      type: "apps_updated",
+      apps: [appRecord("docs", { window: noMaximize }), appRecord("notes", { window: compact })],
+    });
+    expect(windowSettingsOf(settled, "win-1")).toEqual(noMaximize);
+    expect(windowSettingsOf(settled, "win-2")).toEqual(compact);
+    expect(windowSettingsOf(settled, "win-gone")).toEqual({ title_bar: "standard", can_maximize: true });
+    for (const state of ["MAXIMIZED", "SNAPPED_LEFT", "SNAPPED_RIGHT", "FULLSCREEN"] as const) {
+      expect(reduceDesktopState(settled, { type: "window_state_set", windowId: "win-1", state })).toBe(settled);
+    }
+    const frame = { x: 0.02, y: 0.6, width: 0.22, height: 0.38 };
+    const moved = reduceAll(
+      settled,
+      { type: "window_frame_set", windowId: "win-1", frame },
+      { type: "window_state_set", windowId: "win-2", state: "SNAPPED_RIGHT" },
+    );
+    const placements = activePlacements(moved);
+    expect(placements.find((placement) => placement.window_id === "win-1")?.frame).toEqual(frame);
+    expect(placements.find((placement) => placement.window_id === "win-2")?.state).toBe("SNAPPED_RIGHT");
   });
 });
 
