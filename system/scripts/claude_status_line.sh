@@ -19,17 +19,18 @@ set -euo pipefail
 if [[ -z "${MNGR_AGENT_STATE_DIR:-}" ]]; then
     exit 0
 fi
-RECORDED_SID=""
+MAIN_SID=""
 if [[ -f "$MNGR_AGENT_STATE_DIR/claude_session_id" ]]; then
-    read -r RECORDED_SID < "$MNGR_AGENT_STATE_DIR/claude_session_id" || true
+    read -r MAIN_SID < "$MNGR_AGENT_STATE_DIR/claude_session_id" || true
 fi
-RECORDED_SID="${RECORDED_SID:-${MAIN_CLAUDE_SESSION_ID:-}}"
+MAIN_SID="${MAIN_SID:-${MAIN_CLAUDE_SESSION_ID:-}}"
 
 # Claude Code pipes a JSON payload on stdin (model.id, effort.level, fast_mode,
 # session_id, ...). jq reads it directly: bash's read builtin would take it one
-# byte per syscall. select() drops it when no main session is recorded, when it
-# is from another session, or when it has no model id, yielding empty output.
-STATE=$(jq -c --arg sid "$RECORDED_SID" 'select($sid != "" and .session_id == $sid
+# byte per syscall. select() drops it when the main session's id is unknown,
+# when it is from another session, or when it has no model id, yielding empty
+# output.
+STATE=$(jq -c --arg sid "$MAIN_SID" 'select($sid != "" and .session_id == $sid
         and .model.id != null and .model.id != "")
     | {model: .model.id, effort: (.effort.level // null), fast: (.fast_mode == true)}' \
     2>/dev/null) || true
