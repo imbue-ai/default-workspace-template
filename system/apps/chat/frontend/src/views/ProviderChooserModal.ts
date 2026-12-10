@@ -491,7 +491,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       kind === "pending"
         ? spinnerIcon(24)
         : kind === "success"
-          ? icon("check", { size: 20, strokeWidth: 2.5 })
+          ? icon("check", { size: 20 })
           : warningIcon(20);
     const disc =
       kind === "pending"

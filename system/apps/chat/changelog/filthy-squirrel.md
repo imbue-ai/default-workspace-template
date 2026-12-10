@@ -1,0 +1,1 @@
+The chat draws the shared set's redrawn icons: its ticks, closes, plus, pen, kebab, star and tool-chip glyphs come from the house set, and the pinned account's star is the set's filled star rather than an outline filled in CSS. The chat's own plus and kebab glyphs are gone in favour of the shared ones.

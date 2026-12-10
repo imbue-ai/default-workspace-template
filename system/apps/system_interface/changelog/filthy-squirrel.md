@@ -1,0 +1,1 @@
+The window chrome's minimize, maximize, kebab, speech balloon, the launcher's plus and the phone bar's home are the shared set's redrawn icons, as are Share and the window menu's tick. Restore, fullscreen and its exit, and the app fallback keep their outline drawings.

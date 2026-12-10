@@ -1,6 +1,6 @@
 /**
  * The glyphs the chat app draws that the shared icon set (workspace-ui ``components/icons``) does not carry. Drawn
- * on the shared set's 24px grid with its round-capped stroke, so they sit beside its icons as one family.
+ * on the outline icons' 24px grid with their round-capped stroke.
  */
 
 import m from "mithril";
@@ -21,18 +21,6 @@ function strokeGlyph(size: IconSize, children: m.Children): m.Vnode {
       "aria-hidden": "true",
     },
     children,
-  );
-}
-
-export function plusGlyph(size: IconSize = 16): m.Vnode {
-  return strokeGlyph(size, [m("path", { d: "M12 5v14" }), m("path", { d: "M5 12h14" })]);
-}
-
-/** Three dots, filled rather than stroked: at 16px a stroked ring reads as a smudge. */
-export function kebabGlyph(size: IconSize = 16): m.Vnode {
-  return strokeGlyph(
-    size,
-    [5, 12, 19].map((cy) => m("circle", { cx: 12, cy, r: 2, fill: "currentColor", stroke: "none" })),
   );
 }
 

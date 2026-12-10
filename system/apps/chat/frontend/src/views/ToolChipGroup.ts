@@ -399,7 +399,7 @@ function renderDetailHeader(entry: ChipEntry): m.Vnode {
         title: "Close",
         onclick: () => closeChip(entry),
       },
-      m.trust(icon("close", { size: 16, strokeWidth: 1.75 })),
+      m.trust(icon("close", { size: 16 })),
     ),
   ]);
 }

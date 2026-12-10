@@ -208,15 +208,12 @@ export const ROW_STAR = rowControlClass("right-15");
  *  Its resting lane depends on whether the row also carries a tick: BESIDE the tick, one lane
  *  in, when there is one, and the last lane itself when there is not, so the row's marks always
  *  end flush with it. On hover it steps out to the control lane it shares with the pencil and
- *  the bin either way.
- *
- *  `fill-current` rather than the icon's own `filled`, which drops the stroke and so draws a
- *  star a stroke-width smaller all round than the outline beside it. */
+ *  the bin either way. */
 export function rowStarPinnedClass(hasTick: boolean): string {
   return buttonClass("ghost", {
     icon: true,
     xs: true,
-    extra: `absolute ${hasTick ? "right-9" : "right-3"} group-hover/conn:right-15 top-1.5 [&>svg]:fill-current [&>svg]:text-content`,
+    extra: `absolute ${hasTick ? "right-9" : "right-3"} group-hover/conn:right-15 top-1.5 [&>svg]:text-content`,
   });
 }
 /** The row mid-rename: the field takes the whole row, since every control is hidden while it

@@ -33,7 +33,7 @@ import { describeElement, type ReferenceClick, type ReferenceScope } from "@imbu
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { isHandledByInputMethod } from "@imbue/workspace-ui/src/keybindings";
 import { anchorForPoint } from "@imbue/workspace-ui/src/menu-position";
-import { kebabGlyph, peopleGlyph, plusGlyph } from "../glyphs";
+import { peopleGlyph } from "../glyphs";
 import { isUnread } from "./chatUnread";
 import { dropPendingDelete, showPendingDelete } from "./pendingDeletes";
 import { acceptPendingRename, dropPendingRename, showPendingRename } from "./pendingRenames";
@@ -381,7 +381,7 @@ function statusDot(row: ChatRow, extraClass: string): m.Vnode {
         class: `chat-rail-dot -mx-0.5 flex size-3 items-center text-content-success ${extraClass}`,
         "data-status": status,
       },
-      m.trust(icon("check", { size: 12, strokeWidth: 3 })),
+      m.trust(icon("check", { size: 12 })),
     );
   }
   return m("span", {
@@ -505,7 +505,7 @@ function railHead(attrs: ChatRailAttrs): m.Vnode {
         "aria-label": "New chat",
         onclick: () => attrs.onNew(),
       },
-      [plusGlyph(), m("span", "New chat")],
+      [m.trust(icon("plus", { size: 16 })), m("span", "New chat")],
     ),
   ]);
 }
@@ -533,7 +533,7 @@ function drawerHead(attrs: ChatRailAttrs): m.Vnode {
           "aria-label": "New chat",
           onclick: () => attrs.onNew(),
         },
-        plusGlyph(20),
+        m.trust(icon("plus", { size: 20 })),
       ),
     ],
   );
@@ -707,7 +707,7 @@ function hoverKebab(row: ChatRow): m.Vnode {
         "data-chat-row-menu": row.chatId,
         ...innerButtonAttrs("Chat actions", (kebab) => openRowMenu(row, kebab)),
       },
-      kebabGlyph(14),
+      m.trust(icon("kebab", { size: 14 })),
     ),
   );
 }
@@ -721,7 +721,7 @@ function rowKebab(row: ChatRow): m.Vnode {
       "data-chat-row-menu": row.chatId,
       ...innerButtonAttrs("Chat actions", (kebab) => openRowMenu(row, kebab)),
     },
-    kebabGlyph(),
+    m.trust(icon("kebab", { size: 16 })),
   );
 }
 
