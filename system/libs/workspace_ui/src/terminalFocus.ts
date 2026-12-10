@@ -9,8 +9,7 @@
  * (a tab activation, the chat card flipping to its terminal face) and asks the client
  * to focus via this message. The shell sends it to every pane it activates, knowing
  * nothing about which app is behind it: a page that has somewhere to put the keyboard
- * takes it (the terminal app's page passes it to ttyd, the chat root to its composer,
- * through ``app_contract.ts``'s ``onFocusRequest``), and any other ignores the type.
+ * takes it, and any other ignores the type.
  *
  * The boundary's whole contract: OUTBOUND only (no listener is ever registered here),
  * exactly one payload-free message shape, addressed only to iframes inside a
