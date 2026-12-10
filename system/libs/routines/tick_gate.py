@@ -53,7 +53,7 @@ def is_tick_needed(repo_root: str) -> bool:
         states[os.path.basename(os.path.dirname(state_path))] = state
 
     for pattern in _DEFINITION_PATTERNS:
-        for definition_path in glob.glob(os.path.join(repo_root, pattern)):
+        for definition_path in glob.glob(os.path.join(repo_root, pattern), include_hidden=True):
             routine_id = os.path.splitext(os.path.basename(definition_path))[0]
             switch = states.get(routine_id, {}).get("is_enabled")
             if switch is not None and switch is not False:

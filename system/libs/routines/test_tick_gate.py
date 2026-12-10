@@ -79,6 +79,16 @@ def test_a_routine_an_app_owns_is_read_like_one_under_system_routines(paths: Rou
     assert _gate(paths) == NOTHING_TO_DO_EXIT_CODE
 
 
+def test_a_routine_under_a_dot_named_app_directory_needs_the_tick(paths: RoutinesPaths) -> None:
+    # The tick's listing matches dot-named directories, so the gate has to see them too.
+    _keep_house_on(paths, _today())
+    definitions_dir = paths.app_definitions_dir(".inbox")
+    definitions_dir.mkdir(parents=True)
+    (definitions_dir / "digest.toml").write_text(_definition_text(""))
+
+    assert _gate(paths) == 0
+
+
 def test_the_users_switch_overrides_the_definition(paths: RoutinesPaths, states: FileStateStore) -> None:
     _keep_house_on(paths, _today())
     _define(paths, "digest", "enabled = false")
