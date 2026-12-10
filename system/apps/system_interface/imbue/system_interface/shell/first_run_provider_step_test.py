@@ -140,6 +140,17 @@ def test_no_app_is_asked_for_a_preview_shells_page(tmp_path: Path, broadcaster: 
     assert asked == []
 
 
+def test_no_app_is_asked_for_a_head_of_the_page(tmp_path: Path, broadcaster: WebSocketBroadcaster) -> None:
+    asked: list[str] = []
+    with serve_app(first_run_provider_step_app({"is_pending": True}, asked, _STEP_PATH)) as served:
+        client = _shell_page_client(tmp_path, broadcaster, _owing_row(served.http_url))
+
+        response = client.head("/", headers=OWNER_IDENTITY_HEADERS)
+
+    assert response.status_code == 200
+    assert asked == []
+
+
 def test_a_workspace_whose_apps_declare_no_such_path_owes_no_page(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
