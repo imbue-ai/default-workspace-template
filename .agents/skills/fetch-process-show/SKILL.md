@@ -178,7 +178,9 @@ message that presents the sketch, with everything `build-app` step 4 puts in
 it, as the last thing in the progress step that showed it; close that
 progress step, launch in one of its own, and end the turn with one line. Hold
 the worker back only while you can name a doubt about the data's shape, and
-start it once that is settled.
+start it once that is settled. When the user has ruled a sketch out, the
+working app takes the sketch's place: start the worker in the turn that first
+shows it to them, the same way.
 
 Say what the worker is for in one line of that message, in the terms of the
 ask ("While you look at this, I'm setting up the part that pulls the live

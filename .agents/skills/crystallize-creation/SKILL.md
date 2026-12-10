@@ -285,5 +285,5 @@ go live by the creation's type as it says, with what a new creation adds:
   the ticket.
 - **service**: restart its programs, then close the ticket.
 
-Then tell the user what changed, as `harden-lead.md` ("Telling the user
-what changed") says.
+Read `harden-lead.md` ("Telling the user what changed") before you tell the
+user anything.

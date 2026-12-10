@@ -2465,14 +2465,31 @@ def _run_await(args: argparse.Namespace) -> int:
     # worker name is the same ``--name`` the caller passed to ``launch``, so it
     # is a required argument here rather than something re-derived from the task
     # file or the directory layout.
-    return await_report(
+    buffer = io.StringIO()
+    await_rc = await_report(
         report_path=report_path,
         timeout_seconds=args.timeout,
         poll_interval_seconds=args.poll_interval,
+        out=buffer,
         worker_name=args.name,
         pending_shed_check=_worker_has_pending_shed,
         idle_check=functools.partial(_worker_is_idle, runner=Runner()),
     )
+    text = buffer.getvalue()
+    sys.stdout.write(text)
+    if await_rc == 0 and parse_report(text).report_type == "status":
+        # A lead that merged a milestone earlier tends to handle the terminal
+        # report as one more such merge, and so skips what only it carries.
+        # Flushed first so the note follows the report in a shared log.
+        sys.stdout.flush()
+        print(
+            "create_worker: this is the worker's final report, not a milestone "
+            "or a gate. Before you merge or tell the user anything, read "
+            '.agents/shared/references/lead-proxy.md ("Terminal status: act and '
+            'stop polling") and the step of your skill that handles it.',
+            file=sys.stderr,
+        )
+    return await_rc
 
 
 def _run_launch_sync(args: argparse.Namespace, runner: Runner | None) -> int:

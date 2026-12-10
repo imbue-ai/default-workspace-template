@@ -2264,6 +2264,37 @@ def test_main_await_prints_report(
     assert capsys.readouterr().out == "hello from worker\n"
 
 
+@pytest.mark.parametrize(
+    ("frontmatter", "is_final"),
+    [
+        ("type: status\nname: done", True),
+        ("type: status\nname: stuck", True),
+        ("type: gate\nname: question", False),
+    ],
+)
+def test_main_await_points_only_a_final_report_at_its_handling(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    frontmatter: str,
+    is_final: bool,
+) -> None:
+    """A final report names where a lead reads how to handle it; a gate, which
+    the lead answers and polls past, does not."""
+    report = tmp_path / "reports" / "report.md"
+    report.parent.mkdir(parents=True)
+    text = f"---\n{frontmatter}\n---\n\nbody\n"
+    report.write_text(text)
+    task = tmp_path / "task.md"
+    _write_await_task(task, report)
+
+    rc = create_worker_mod.main(_await_argv(task))
+
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert captured.out == text
+    assert ("Terminal status: act and stop polling" in captured.err) is is_final
+
+
 def test_main_await_missing_finish_report_path_raises(tmp_path: Path) -> None:
     """await raises (full traceback) when the required field is absent, rather
     than swallowing it into a terse exit-2 message."""

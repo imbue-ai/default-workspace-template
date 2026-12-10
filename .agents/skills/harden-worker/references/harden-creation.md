@@ -79,13 +79,15 @@ for someone who has not seen the work:
   you name there.
 - `Retention:` names every limit you added on how much or how long a store
   keeps. The lead checks it against what the store holds now.
-- `Removes existing records:` names content the user already has that is gone
-  or replaced once your work is applied or the next time it runs: a cleanup, a
+- `Removes existing records:` names what the user loses once your work is
+  applied or the next time it runs: content they have now that would be gone
+  or replaced and could not be made again from what is kept. A cleanup, a
   dedup, a migration that drops a field's values, a filter applied to what is
-  stored, a run that overwrites a file or replaces records, including one the
-  user wrote or edited by hand. A rewrite that keeps every value (a renamed
-  field, a new format) loses nothing and is not named. Write the loss alone,
-  or `none`, never what is not lost.
+  stored, a run that overwrites what the user wrote or edited by hand. Two
+  things lose nothing and are not named: a rewrite that keeps every value (a
+  renamed field, a new format), and output the creation makes again from
+  records it keeps (a summary, a preview, a report each run regenerates).
+  Write the loss alone, or `none`, never what is not lost.
 
   The lead asks the user before any merge from your branch that would remove
   their records either way, so a milestone whose commit carries a limit or a

@@ -80,7 +80,8 @@ pipeline, a service that polls on a schedule, anything that appends results, raw
 payloads, logs, caches, or fixtures -- into an ever-growing store that
 eventually fills the disk. The harden pass is where you give every growing store
 a **bounded retention policy**; a creation that can only accrete and never
-evicts is not hardened, no matter how well-tested its happy path is.
+evicts is not hardened, no matter how well-tested its happy path is. The one
+store this leaves whole is the user's only copy of something (below).
 
 - **Find every store the creation writes to and decide, explicitly, what bounds
   each one.** Persisted results, raw-payload archives, on-disk caches, log
@@ -96,6 +97,14 @@ evicts is not hardened, no matter how well-tested its happy path is.
   re-derive and surface them, but cap how far back that retention goes. When a
   record ages out, evict the derived data and its raw payload together so a
   surface never points at a source that has been pruned out from under it.
+- **Never evict the user's only copy.** A store is that when its records
+  cannot be fetched or made again: what the user entered, or readings from a
+  source that keeps no history. Give it no bound that deletes. Bound what
+  surrounds it (caches, logs, copies of records the source still holds), and
+  write how fast it grows in the creation's README. When its growth could fill
+  the disk, use a means that loses nothing: compress what is finished, or stop
+  writing while free space is low and say so. Keeping such a store whole is
+  this rule, not a choice of yours, so it does not go on `Decisions made:`.
 - **Prefer existing rotation/TTL machinery over hand-rolled deletion.** Use log
   rotation, a store's built-in TTL/size cap, or the repo's existing retention
   helpers before writing your own prune loop -- and never delete by a fragile
