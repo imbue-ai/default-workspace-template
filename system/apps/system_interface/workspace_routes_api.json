@@ -1030,6 +1030,45 @@
             "description": "The revision of the grants as stored now",
             "title": "Grants Revision",
             "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The refusal's kind, for a frontend that offers different controls per kind",
+            "title": "Kind"
+          },
+          "routine": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Whether the refusal is ordinary operation that user_facing_message fully explains, so nothing is broken and the person is owed no help beyond that sentence",
+            "title": "Routine"
+          },
+          "user_facing_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A sentence written for the person using the workspace, shown as written in place of detail",
+            "title": "User Facing Message"
           }
         },
         "required": [
