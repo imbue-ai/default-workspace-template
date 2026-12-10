@@ -4977,9 +4977,9 @@ def test_the_onboarding_checklist_lists_the_five_items_and_checks_and_crosses_of
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
 def test_the_launcher_opens_the_onboarding_checklist_at_the_bottom_left(tmp_path: Path, page: Page) -> None:
-    """The checklist's launcher row opens its window where the desktop opens one by itself: at the desktop's
-    bottom-left, 260 pixels wide just above the taskbar, fitted to its list and in front, rather than at the cascade
-    frame, with nothing said about it in a notice."""
+    """The checklist's launcher row opens its window where its manifest says its windows first open: at the
+    desktop's bottom-left, 260 pixels wide just above the taskbar, fitted to its list and in front, rather than at
+    the cascade frame, with nothing said about it in a notice."""
     with _running_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
 
