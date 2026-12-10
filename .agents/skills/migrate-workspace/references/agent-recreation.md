@@ -18,6 +18,7 @@ inventory (the skill's Step 8), not before.
 - Accounts
 - 3. Stage the session files locally
 - 4. Recreate, dormant
+- Chats an app made
 - Chat rooms
 - 5. Why the primary agent is excluded
 
@@ -187,10 +188,10 @@ uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill
 Per agent it runs, then immediately `mngr stop <name>`:
 
 ```bash
-mngr create <name> --id <fresh id> --type <harness> --template chat \
+mngr create <name> --id <fresh id> --type <harness> --template chat [--template <extra> ...] \
     --env MINDS_CHAT_ID=<fresh id> --no-connect --from :<work_dir> \
     --adopt <session-1.jsonl> [--adopt <session-2.jsonl> ...] \
-    --label user_created=true [--label project=<project>] [--label display_name=<title>] \
+    --label user_created=true [--label <source label> ...] [--label display_name=<title>] \
     [<account binding> --label account=<account_id>]
 ```
 
@@ -202,7 +203,8 @@ Each flag is doing a specific job:
 - **`--template chat`** is how the chat app creates a chat agent, so the
   recreated agent gets a tab and the user-facing output style. The template
   also runs it in place (`transfer = none`) rather than cutting a worktree,
-  which would isolate it from the migrated tree.
+  which would isolate it from the migrated tree. The agent's
+  `extra_templates` are stacked after it (see "Chats an app made").
 - **`--from :<work_dir>`** names the folder the chat runs in, and is always
   passed. An agent that worked in the source's checkout gets this workspace's
   checkout (`--local-repo-root`, default `/home/user/workspace`). Without the
@@ -215,10 +217,19 @@ Each flag is doing a specific job:
   it stays the project-folder agent it was rather than becoming a chat in the
   workspace checkout.
 - **`--adopt`** is repeatable; see the ordering note above.
-- **`--label`** carries the source agent's own creation label (`user_created` or
-  `agent_created`), because that distinction drives the OOM shedding bands -- a
-  recreated worker chat should still be shed before a user chat. An agent that had
-  neither label defaults to `user_created=true` rather than being left unbanded.
+- **`--label`** carries the source agent's labels, except the ones recreation
+  sets itself (`display_name`, `account`, and `remote`, which mngr derives from
+  this checkout's git remote), the ones that tie it to the old
+  workspace (`chat_id` and `chat_seq`, its chat's membership by old ids;
+  `is_primary`; `workspace`; `routine` and `automation`, whose runner makes its
+  own agent here; `update_dispatch_attempt`; a background worker's `lead_agent`
+  and `runtime_dir`; `archived_at`, which mngr set when a stop or handoff there
+  retired the agent and cannot take off again), and `auto_open` and `assist`,
+  which would have the chat app open the recreated chat on the user's screen.
+  The creation label (`user_created` or `agent_created`) drives the OOM shedding
+  bands -- a recreated worker chat should still be shed before a user chat -- and
+  an agent that had neither defaults to `user_created=true` rather than being
+  left unbanded. The others are what an app finds its chats by.
   `display_name` is the title the chat app shows the chat under. A chat renamed
   on a collision is titled to match its new name: `Main-2` is "Main 2".
 - **The account binding** is the one the chat app gives a chat it creates
@@ -267,6 +278,26 @@ Every create is recorded in `data/.tasks/migrate-workspace/recreated-agents.json
 keyed by the **source** agent id, and a re-run skips what is already there. That is
 what makes an interrupted pass -- or a deliberate second incremental pass -- safe to
 repeat.
+
+### Chats an app made
+
+mngr records the labels an agent was created with but not its create
+templates. A chat the chat app made needs only `chat`; one an app of the
+user's made (an assistant app's own chat, say) was usually created with a
+template of its own too, which gives it its role and system prompt, and the app
+finds it again by a label of its own. `list-agents` reports each agent's
+`role_labels`: the labels it carries that no chat create of this workspace sets.
+For each agent you recreate (no `excluded_because`) with any, find what
+creates it in the apps and skills you ported, from the label's key (`git grep
+--untracked -n '<key>=' -- system/ .agents/skills/`: you commit them only
+before the update's checks) to the `mngr create` beside it, and write the templates
+that create passes, other than `chat`, into the agent's `extra_templates` in
+`agents.json` before running `recreate-agents`.
+Such a template is the user's, defined in `.mngr/settings.toml`, so port it in
+the settings step first; a create naming a template that is not here fails,
+and the result says so. When nothing in the ported code creates it, leave
+`extra_templates` empty and say so in your report: the chat comes back with its
+labels on the chat template alone.
 
 ### Chat rooms
 
