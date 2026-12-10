@@ -1202,7 +1202,7 @@ def _under_repo_root(directory: Path, repo_root: Path) -> Path:
 
 
 def _workspace_color_path(repo_root: Path) -> Path:
-    """Where the shell keeps the workspace colour: what its keeper writes, and what the avatar catalog paints from."""
+    """Where the shell keeps the workspace colour."""
     return _under_repo_root(Path(WORKSPACE_COLOR_STATE_PATH), repo_root)
 
 
