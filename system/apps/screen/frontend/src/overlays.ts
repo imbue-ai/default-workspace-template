@@ -30,7 +30,7 @@ interface LeadAction {
 
 /** What the main overlay shows: a state with a title (the line under it, what goes behind "See details", and whether
  *  Start is offered), or a failure, drawn as the in-page failure state. */
-export type OverlayView = StateView | FailureView;
+type OverlayView = StateView | FailureView;
 
 interface StateView {
   readonly kind: "state";
@@ -75,7 +75,7 @@ function stateView(
 }
 
 /** What the main overlay shows when the page could not load the Screen's state at all. */
-export function describeLoadFailure(failure: Failure): OverlayView {
+function describeLoadFailure(failure: Failure): OverlayView {
   const told = failureSentence(failure, LOAD_FAILED_STEM);
   // These sentences do not name the Screen, so they follow a stem that does.
   const isUnnamed = failure.cause === "not_answered" || failure.cause === "user_facing";
@@ -120,7 +120,7 @@ function stoppedView(state: ScreenStateDocument): OverlayView {
 }
 
 /** What the main overlay shows for the stack's state and this viewer's connection to it; null hides it. */
-export function describeOverlay(
+function describeOverlay(
   state: ScreenStateDocument,
   streamStatus: StreamStatus,
   session: NekoSessionAnswer | null,
