@@ -21,6 +21,7 @@ import {
   parseRoster,
   parseWallpaperListings,
   shortcutKey,
+  STANDARD_WINDOW_SETTINGS,
 } from "./records";
 
 const DESKTOP_WIRE = {
@@ -239,7 +240,7 @@ describe("parseAppRecord", () => {
     expect(app.uses_microphone).toBe(false);
     expect(app.system).toBe(false);
     expect(app.pin).toBeNull();
-    expect(app.window).toEqual({ title_bar: "standard", can_maximize: true, fits_content_height: false });
+    expect(app.window).toEqual(STANDARD_WINDOW_SETTINGS);
     const bare = parseAppRecord({ name: "docs", url: "http://127.0.0.1:1", stop_when_no_windows: true });
     expect(bare.stop_when_no_windows).toBe(true);
     expect(bare.default_shortcuts).toEqual([]);
@@ -286,20 +287,30 @@ describe("parseAppRecord", () => {
       title_bar: "standard",
       can_maximize: true,
       fits_content_height: false,
+      opens_at: "cascade",
+      open_width: null,
+      open_height: null,
     });
+    const standard = STANDARD_WINDOW_SETTINGS;
     for (const window of [
-      { title_bar: "compact", can_maximize: true, fits_content_height: false },
-      { title_bar: "standard", can_maximize: false, fits_content_height: false },
-      { title_bar: "standard", can_maximize: true, fits_content_height: true },
+      { ...standard, title_bar: "compact" },
+      { ...standard, can_maximize: false },
+      { ...standard, fits_content_height: true },
+      { ...standard, opens_at: "bottom_left" },
+      { ...standard, open_width: 260 },
+      { ...standard, open_height: 220 },
     ]) {
       expect(parseAppRecord({ ...wire, window }).window).toEqual(window);
     }
     for (const window of [
       null,
       "compact",
-      { title_bar: "tall", can_maximize: true, fits_content_height: false },
-      { title_bar: "compact", can_maximize: "no", fits_content_height: false },
-      { title_bar: "compact", can_maximize: true, fits_content_height: "yes" },
+      { ...standard, title_bar: "tall" },
+      { ...standard, can_maximize: "no" },
+      { ...standard, fits_content_height: "yes" },
+      { ...standard, opens_at: "top_right" },
+      { ...standard, open_width: "260" },
+      { ...standard, open_height: true },
       { title_bar: "compact", can_maximize: true },
     ]) {
       expect(() => parseAppRecord({ ...wire, window }), JSON.stringify(window)).toThrow(WireShapeError);

@@ -33,16 +33,18 @@ import type {
   Viewport,
   Wallpaper,
   WindowRecord,
+  WindowSettings,
 } from "../model/records";
 import {
   placementOf,
+  withDeclaredWindowsPlaced,
   withWindowMinimized,
   withWindowPlacedOnOpen,
   withWindowRaised,
   withWindowState,
   withoutPlacement,
 } from "../geometry/stack";
-import { SHOWN_HOME } from "../model/records";
+import { SHOWN_HOME, STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { withShownRecorded } from "../reducers/desktopState";
 import type { ClientStateReport, DesktopSocket, SocketHandlers } from "../store/socket";
 import { clientRecord } from "./records";
@@ -151,10 +153,13 @@ export class FakeDesktopApi implements DesktopApi {
   }
 
   /** The client's stored layout of the desktop, with its paths for the desktop's independent windows, and, as the
-   *  shell answers it, every pinned window the client never placed at the pinned frame, minimized, below the stack. */
+   *  shell answers it, every pinned window the client never placed at the pinned frame, minimized, below the stack,
+   *  and every other window it never placed whose app declares where its windows first show at that frame, for the
+   *  backdrop size the client last reported. */
   layoutOf(desktopId: string, clientId: string): Layout {
     const stored = this.layouts.get(`${desktopId}/${clientId}`) ?? { updated_at: null, placements: [] };
-    const windows = this.desktops.find((desktop) => desktop.id === desktopId)?.windows ?? [];
+    const desktop = this.desktops.find((candidate) => candidate.id === desktopId);
+    const windows = desktop?.windows ?? [];
     const window_paths: Record<string, StoredWindowPath> = {};
     for (const window of windows) {
       const path = this.windowPaths.get(`${clientId}/${window.id}`);
@@ -170,7 +175,14 @@ export class FakeDesktopApi implements DesktopApi {
         is_minimized: true,
         is_detached: false,
       }));
-    return { ...stored, placements: [...pinned, ...stored.placements], window_paths };
+    const layout = { ...stored, placements: [...pinned, ...stored.placements], window_paths };
+    const backdrop = this.viewports.get(clientId);
+    if (desktop === undefined || backdrop === undefined) return layout;
+    return withDeclaredWindowsPlaced(layout, desktop, backdrop, (app) => this.appWindowSettings(app));
+  }
+
+  private appWindowSettings(app: string): WindowSettings | null {
+    return this.apps.find((candidate) => candidate.name === app)?.window ?? null;
   }
 
   writeLayout(desktopId: string, clientId: string, layout: Pick<Layout, "updated_at" | "placements">): Layout {
@@ -347,8 +359,15 @@ export class FakeDesktopApi implements DesktopApi {
       is_pinned: false,
       scope: "linked",
     };
-    this.replace({ ...desktop, windows: [...desktop.windows, window] });
-    const placed = withWindowPlacedOnOpen(this.layoutOf(desktopId, request.clientId), window.id);
+    const withWindow = { ...desktop, windows: [...desktop.windows, window] };
+    this.replace(withWindow);
+    const placed = withWindowPlacedOnOpen(
+      this.layoutOf(desktopId, request.clientId),
+      withWindow,
+      window.id,
+      this.appWindowSettings(request.app) ?? STANDARD_WINDOW_SETTINGS,
+      this.viewports.get(request.clientId) ?? null,
+    );
     this.writeLayout(
       desktopId,
       request.clientId,

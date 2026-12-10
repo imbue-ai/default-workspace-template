@@ -344,9 +344,9 @@ shell only writes them; what reads them is each reader's own business.
 - **The pure editor** (`shell/desktop_document.py`): every verb (open, close,
   focus, minimize, restore, maximize, snap, place, detach, reattach, the
   shortcut edits) and
-  every geometry rule (cascade, fit, snap zones, un-snap, the grid, nearest
-  free cell, reading order, shortcut placement) as pure functions over the
-  records. The rules the frontend also applies pass the shared vectors in
+  every geometry rule (cascade, open frame, fit, snap zones, un-snap, the grid,
+  nearest free cell, reading order, shortcut placement) as pure functions over
+  the records. The rules the frontend also applies pass the shared vectors in
   `docs/system/blueprint/desktop-interface/geometry_vectors.json`. Whose a
   desktop is, and the reorder that moves only the requester's own, are the
   pure functions of `shell/ownership.py`, which the editor stays apart from.
@@ -650,15 +650,19 @@ panel's bar, its icon and title at the left, then the window controls, no window
 menu or Refresh, and under the standard theme no rule under the bar, and lets
 the window shrink below the usual minimum size; `can_maximize = false` leaves
 out the maximize control, and any way to maximize, snap, or go fullscreen;
-`fits_content_height = true` lets the page set the window's height. The
-onboarding checklist declares all three. The taskbar shows the launcher field,
-the overview button, one entry per window of the active desktop, and the tray. A
-pinned window's entry is a plain entry like any other window's, except that its
-Close closes the window for this client alone (minimized, and the entry out of
-this client's bar until something shows the window again); the entry's context
-menu moves the app's creature -- the workspace's avatar, docked in the tray by
-default -- between the tray and a spot floating above the windows, and opens the
-avatar chooser. Shortcuts are added, moved, and removed on the backdrop.
+`fits_content_height = true` lets the page set the window's height; and
+`opens_at`, `open_width` and `open_height` say where (along the cascade, or in
+the backdrop's bottom-left corner) and at what size in pixels a window first
+opens for a client that has not placed it (`open_frame` in
+`shell/desktop_document.py`). The onboarding checklist declares the first three.
+The taskbar shows the launcher field, the overview button, one entry per window
+of the active desktop, and the tray. A pinned window's entry is a plain entry
+like any other window's, except that its Close closes the window for this client
+alone (minimized, and the entry out of this client's bar until something shows
+the window again); the entry's context menu moves the app's creature -- the
+workspace's avatar, docked in the tray by default -- between the tray and a spot
+floating above the windows, and opens the avatar chooser. Shortcuts are added,
+moved, and removed on the backdrop.
 
 **Desktops** (the multiplayer spec, section 8; `frontend/src/views/Overview.ts`,
 `model/Ownership.ts`). The overview button (four squares, "Manage Desktops")
@@ -843,8 +847,8 @@ fresh install lands on its `Home` desktop with the welcome chat in the chat's
 pinned window, which a client that has never placed it first sees centred over
 most of the backdrop, and no larger than 1400 by 1000 pixels on a large one
 (`pinned_window_frame` in `shell/desktop_document.py`, from the backdrop size
-the client last reported). Getting Started opens at the cascade, as any app's
-window does.
+the client last reported). Getting Started opens at the cascade, as the window
+of any app that declares no open frame does.
 
 A refused operation (an open, a close, a shortcut move) says so in a toast at
 the foot of the screen (the shared toasts of `system/libs/workspace_ui`) rather

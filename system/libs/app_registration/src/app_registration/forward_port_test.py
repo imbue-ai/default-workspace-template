@@ -871,6 +871,9 @@ default_mode = "floating"
 title_bar = "compact"
 can_maximize = false
 fits_content_height = true
+opens_at = "bottom_left"
+open_width = 260
+open_height = 220
 
 [[message_handlers]]
 type = "minds:focus-chat"
@@ -927,6 +930,9 @@ def test_manifest_registration_copies_every_field_onto_the_row(tmp_path: Path) -
         "title_bar": "compact",
         "can_maximize": False,
         "fits_content_height": True,
+        "opens_at": "bottom_left",
+        "open_width": 260,
+        "open_height": 220,
     }
     assert row["window_closed_path"] == "/api/window-closed"
     assert row["suggestion_settings_path"] == "/api/settings/suggestions"
@@ -1206,6 +1212,21 @@ def test_manifest_registration_copies_the_theming_mode_and_leaves_it_off_an_app_
             "[window]\nfits_content_height = 1\n",
             "window.fits_content_height must be a boolean",
             id="window-fits-content-height-not-a-boolean",
+        ),
+        pytest.param(
+            "[window]\nopens_at = 1\n",
+            "window.opens_at must be a string",
+            id="window-opens-at-not-a-string",
+        ),
+        pytest.param(
+            "[window]\nopen_width = true\n",
+            "window.open_width must be an integer",
+            id="window-open-width-a-boolean",
+        ),
+        pytest.param(
+            "[window]\nopen_height = 220.5\n",
+            "window.open_height must be an integer",
+            id="window-open-height-not-an-integer",
         ),
     ],
 )

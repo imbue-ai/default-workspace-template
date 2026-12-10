@@ -15,6 +15,7 @@ from typing import assert_never
 
 from app_manifest.manifest import LaunchPathMethod
 from app_manifest.manifest import LocationScope
+from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
 from app_manifest.registry import RegistryLaunchPath
@@ -112,6 +113,7 @@ from imbue.system_interface.shell.desktop_document import pinned_window
 from imbue.system_interface.shell.desktop_document import placement_of
 from imbue.system_interface.shell.desktop_document import require_window
 from imbue.system_interface.shell.desktop_document import seed_desktop_shortcuts
+from imbue.system_interface.shell.desktop_document import with_declared_windows_placed
 from imbue.system_interface.shell.desktop_document import with_pinned_windows_placed
 from imbue.system_interface.shell.desktop_document import with_window_placed_on_open
 from imbue.system_interface.shell.desktop_document import with_window_raised
@@ -675,10 +677,26 @@ class ShellState(MutableModel):
 
     def read_desktop_layout(self, desktop: Desktop, client_id: ClientId) -> DesktopLayout:
         """The client's layout of the desktop as it reads: its own file with stale placements dropped, else empty,
-        and every pinned window it has never placed at the pinned frame for its backdrop (pinned-taskbar-entries plan
-        section 4.3)."""
+        every pinned window it has never placed at the pinned frame for its backdrop (pinned-taskbar-entries plan
+        section 4.3), and every other window it has never placed whose app declares where its windows first show at
+        that frame."""
         stored = self.placements.read_layout(str(desktop.id), client_id, {window.id for window in desktop.windows})
-        return with_pinned_windows_placed(stored, desktop, self._reported_backdrop(client_id))
+        return self._with_unplaced_windows_placed(stored, desktop, self._reported_backdrop(client_id))
+
+    def _with_unplaced_windows_placed(
+        self, layout: DesktopLayout, desktop: Desktop, backdrop: BackdropSize | None
+    ) -> DesktopLayout:
+        with_pinned = with_pinned_windows_placed(layout, desktop, backdrop)
+        return with_declared_windows_placed(with_pinned, desktop, backdrop, self._window_settings_by_app(desktop))
+
+    def _window_settings_by_app(self, desktop: Desktop) -> dict[AppName, WindowSettings]:
+        """The ``[window]`` settings of each registered app with a window on the desktop."""
+        settings_by_app: dict[AppName, WindowSettings] = {}
+        for window in desktop.windows:
+            entry = self.inventory.entry(str(window.app))
+            if entry is not None:
+                settings_by_app[window.app] = entry.row.window
+        return settings_by_app
 
     def _reported_backdrop(self, client_id: ClientId) -> BackdropSize | None:
         """The backdrop size the client's desktop layout last reported; None before it has."""
@@ -707,14 +725,14 @@ class ShellState(MutableModel):
     def _edit_placements(
         self, desktop: Desktop, client_id: ClientId, transform: Callable[[DesktopLayout], DesktopLayout]
     ) -> PlacementsEditOutcome:
-        # The edit starts from the layout as the client reads it, pinned windows placed, so an op's first restore of
-        # a pinned window lands where a click's would.
+        # The edit starts from the layout as the client reads it, pinned windows and those whose app declares where
+        # they first show placed, so an op's first restore of such a window lands where a click's would.
         backdrop = self._reported_backdrop(client_id)
         return self.placements.edit_layout(
             desktop.id,
             client_id,
             {window.id for window in desktop.windows},
-            lambda current: transform(with_pinned_windows_placed(current, desktop, backdrop)),
+            lambda current: transform(self._with_unplaced_windows_placed(current, desktop, backdrop)),
             datetime.now(timezone.utc),
         )
 
@@ -760,7 +778,7 @@ class ShellState(MutableModel):
         asked for minimized, in which case it is left as placed (desktop plan section 4.1). Every answer is recorded
         in the client-activity log as a ``window_opened``, with ``requester`` (an op's, None for a client's own)."""
         desktop = self.get_desktop(desktop_id)
-        self.require_app_entry(str(request.app))
+        settings = self.require_app_entry(str(request.app)).row.window
         is_minimized = request.minimized
         if request.if_present is IfPresent.FOCUS:
             existing = find_window_at(desktop, request.app, request.path)
@@ -772,10 +790,11 @@ class ShellState(MutableModel):
                 self._record_window_opened(request.client_id, desktop.id, existing, is_new=False, requester=requester)
                 return WindowOpenOutcome(window=existing, is_new=False)
         opened_on, window = self._append_window(desktop, request.app, request.path)
+        backdrop = self._reported_backdrop(request.client_id)
         placed = self._edit_placements(
             opened_on,
             request.client_id,
-            lambda layout: with_window_placed_on_open(layout, window.id, is_minimized),
+            lambda layout: with_window_placed_on_open(layout, window.id, is_minimized, settings, backdrop),
         )
         # The window is announced before the placement that arranges it, so no client reads the placement as one of
         # a window its desktop does not hold.

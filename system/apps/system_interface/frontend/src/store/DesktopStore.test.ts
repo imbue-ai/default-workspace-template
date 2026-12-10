@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cascadeFrame } from "../geometry/frames";
+import { OPEN_CORNER_INSET_PX, cascadeFrame, openFrame } from "../geometry/frames";
 import { placementOf } from "../geometry/stack";
 import { getPresentUsers, resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
 import { BUBBLE_LIFETIME_MS } from "../model/Bubbles";
@@ -52,7 +52,12 @@ import { onboardingChecklistFrame } from "./tourActions";
 
 const METRICS = themeMetricsRecord();
 /** The window settings the onboarding checklist's manifest declares. */
-const CHECKLIST_WINDOW: WindowSettings = { title_bar: "compact", can_maximize: false, fits_content_height: true };
+const CHECKLIST_WINDOW: WindowSettings = {
+  ...STANDARD_WINDOW_SETTINGS,
+  title_bar: "compact",
+  can_maximize: false,
+  fits_content_height: true,
+};
 const MODES = { isPhone: false, isTouch: false };
 const CLIENT = "client-1";
 /** The viewer's participant key, as the heartbeat's answer names it. */
@@ -2409,9 +2414,163 @@ describe("the onboarding checklist opened from the launcher or a shortcut", () =
   });
 });
 
+describe("a window whose app declares where its windows first show", () => {
+  /** A small panel's window settings: 260 by 220 pixels in the backdrop's bottom-left corner. */
+  const CORNER_PANEL: WindowSettings = {
+    ...STANDARD_WINDOW_SETTINGS,
+    opens_at: "bottom_left",
+    open_width: 260,
+    open_height: 220,
+  };
+  /** The backdrop every store here is measured at (``makeStore``). */
+  const BACKDROP = { width: 1000, height: 800 };
+
+  beforeEach(() => {
+    api.apps = [appRecord("docs"), appRecord("notes"), appRecord("checklist", { window: CORNER_PANEL })];
+  });
+
+  /** Another client opened the checklist on the home desktop: the desktop gains the window, and this client's layout
+   *  file does not move. */
+  function deliverChecklistOpenedElsewhere(): void {
+    const [home, ...rest] = api.desktops;
+    api.desktops = [{ ...home, windows: [...home.windows, windowRecord("win-3", "checklist", "/")] }, ...rest];
+    socket.deliver().onDesktopsUpdated(api.desktops);
+  }
+
+  /** Hold the shell's answers to layout reads until the returned function is called, so what a window draws at once
+   *  is seen before the refetch after its open lands. */
+  function holdLayoutReads(): () => void {
+    let answer: () => void = () => undefined;
+    api.layoutReadGate = new Promise((resolve) => {
+      answer = resolve;
+    });
+    return answer;
+  }
+
+  it("opens there at once, where the shell places it", async () => {
+    const store = await startedStore();
+    const answerLayout = holdLayoutReads();
+    const windowId = await store.openWindowAt("checklist", "/", "new");
+    const atOnce = last(activePlacements(store.getState()));
+    answerLayout();
+    await settle();
+
+    const expected = { window_id: windowId, frame: openFrame(CORNER_PANEL, BACKDROP, 1), is_minimized: false };
+    expect(atOnce).toMatchObject(expected);
+    expect(last(activePlacements(store.getState()))).toMatchObject(expected);
+    expect(last(api.layoutOf("home", CLIENT).placements)).toMatchObject(expected);
+  });
+
+  it("stays in its corner at its page's height when it is a compact panel fitted to its page, its open frame saved", async () => {
+    const fittedPanel: WindowSettings = {
+      ...CORNER_PANEL,
+      title_bar: "compact",
+      can_maximize: false,
+      fits_content_height: true,
+    };
+    api.apps = [appRecord("docs"), appRecord("notes"), appRecord("checklist", { window: fittedPanel })];
+    const store = await startedStore();
+    const windowId = await store.openWindowAt("checklist", "/", "new");
+    if (windowId === null) throw new Error("the shell did not open the checklist");
+    await settle();
+    const corner = openFrame(fittedPanel, BACKDROP, 1);
+    const cornerBottom = BACKDROP.height - OPEN_CORNER_INSET_PX;
+
+    store.noteWindowChromeHeight(windowId, 30);
+    store.noteContentHeight(windowId, 250, 240);
+
+    const drawn = store.windowRect(windowId);
+    expect(drawn.x).toBeCloseTo(OPEN_CORNER_INSET_PX);
+    expect(drawn.width).toBeCloseTo(CORNER_PANEL.open_width ?? 0);
+    expect(drawn.height).toBeCloseTo(250 + 30);
+    expect(drawn.y + drawn.height).toBeCloseTo(cornerBottom);
+    expect(placementOf(store.getState().layout, windowId).frame).toEqual(corner);
+    expect(last(api.layoutOf("home", CLIENT).placements)).toMatchObject({ window_id: windowId, frame: corner });
+  });
+
+  it("reads there while this client has never placed it, restores there, and is saved there", async () => {
+    const store = await startedStore();
+    deliverChecklistOpenedElsewhere();
+
+    const corner = openFrame(CORNER_PANEL, BACKDROP, 1);
+    expect(placementOf(store.getState().layout, "win-3")).toEqual({
+      window_id: "win-3",
+      frame: corner,
+      state: "NORMAL",
+      is_minimized: true,
+      is_detached: false,
+    });
+    expect(isLayoutDirty(store.getState())).toBe(false);
+
+    store.restoreWindow("win-3");
+    await store.flushPendingSave();
+    expect(last(api.layoutOf("home", CLIENT).placements)).toMatchObject({
+      window_id: "win-3",
+      frame: corner,
+      is_minimized: false,
+    });
+  });
+
+  it("is no longer counted once closed elsewhere, so the next open cascades where the shell puts it", async () => {
+    const store = await startedStore();
+    deliverChecklistOpenedElsewhere();
+    // Closed by another client before this one saved: its layout file never held the window, so only the desktop
+    // moves.
+    const [home, ...rest] = api.desktops;
+    api.desktops = [{ ...home, windows: home.windows.filter((window) => window.id !== "win-3") }, ...rest];
+    socket.deliver().onDesktopsUpdated(api.desktops);
+
+    const answerLayout = holdLayoutReads();
+    const windowId = await store.openWindowAt("docs", "/new", "new");
+    const atOnce = last(activePlacements(store.getState()));
+    answerLayout();
+    await settle();
+
+    const expected = { window_id: windowId, frame: cascadeFrame(1) };
+    expect(atOnce).toMatchObject(expected);
+    expect(last(activePlacements(store.getState()))).toMatchObject(expected);
+  });
+
+  it("waits for the backdrop to be measured, since a size in pixels means nothing without it", async () => {
+    const store = new DesktopStore({
+      clientId: CLIENT,
+      api,
+      socket,
+      metrics: METRICS,
+      modes: MODES,
+      redraw: () => undefined,
+      reloadInterface: () => undefined,
+    });
+    stores.push(store);
+    await store.start(NO_LINK);
+    deliverChecklistOpenedElsewhere();
+    expect(store.getState().layout.placements.map((placement) => placement.window_id)).toEqual(["win-1"]);
+
+    store.setBackdropSize({ width: 1200, height: 700 });
+    expect(placementOf(store.getState().layout, "win-3").frame).toEqual(
+      openFrame(CORNER_PANEL, { width: 1200, height: 700 }, 1),
+    );
+  });
+
+  it("is left to the phone, which places nothing", async () => {
+    const store = await startedStore();
+    store.setThemeMetrics(METRICS, { isPhone: true, isTouch: true });
+    deliverChecklistOpenedElsewhere();
+    expect(store.getState().layout.placements.map((placement) => placement.window_id)).toEqual(["win-1"]);
+  });
+
+  it("is left to the desktop by a pulled-out window's shell, whose measured host is no desktop's backdrop", async () => {
+    const solo = makeStore(() => undefined, { soloWindowId: "win-1" });
+    await solo.start(NO_LINK);
+    deliverChecklistOpenedElsewhere();
+    expect(solo.getState().layout.placements.map((placement) => placement.window_id)).toEqual(["win-1"]);
+  });
+});
+
 describe("a window whose app fits it to its page's height", () => {
   /** A small panel's window settings: the compact title bar, never maximized, as tall as its page. */
   const COMPACT_FITTED_WINDOW: WindowSettings = {
+    ...STANDARD_WINDOW_SETTINGS,
     title_bar: "compact",
     can_maximize: false,
     fits_content_height: true,
@@ -4986,6 +5145,23 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
 
     expect(store.renderedRect(placement)).toMatchObject({ width: 200, height: 120 });
     expect(store.windowRect("win-a")).toMatchObject({ width: 200, height: 120 });
+  });
+
+  it("places none of a viewed desktop's windows whose app declares where they first show", async () => {
+    api.apps = [
+      ...api.apps,
+      appRecord("checklist", { window: { ...STANDARD_WINDOW_SETTINGS, opens_at: "bottom_left" } }),
+    ];
+    const store = await viewerStore();
+    await store.switchDesktop("alice");
+
+    api.desktops = api.desktops.map((desktop) =>
+      desktop.id === "alice" ? { ...desktop, windows: [windowRecord("win-c", "checklist", "/")] } : desktop,
+    );
+    socket.deliver().onDesktopsUpdated(api.desktops);
+
+    expect(store.viewedDesktop()?.id).toBe("alice");
+    expect(store.getState().layout.placements).toEqual([]);
   });
 
   it("draws a viewed desktop's window whose app fits it to its page as tall as its page's content, in its owner's pixels", async () => {

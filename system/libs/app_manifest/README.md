@@ -61,8 +61,11 @@ what this workspace records about an app its agent built or installed, which
   `[window]` table, each key on its own: `title_bar`, a `TitleBarStyle` of
   `standard`, the default, or `compact`, a small panel's bar with a smaller
   minimum size; `can_maximize`, `true` by default, `false` for windows
-  never maximized, snapped, or made fullscreen; and `fits_content_height`,
-  `false` by default, `true` for windows whose height the page sets),
+  never maximized, snapped, or made fullscreen; `fits_content_height`,
+  `false` by default, `true` for windows whose height the page sets; and
+  `opens_at`, a `WindowOpensAt` of `cascade`, the default, or `bottom_left`,
+  with `open_width` and `open_height`, positive whole pixels or absent, for
+  where and at what size a window first opens),
   `AppReference` (`path`, optional `note`),
   `ScopeRules` (`exclude`), `PreviewSpec` (the optional `[preview]` table: how
   a throwaway instance boots, with named free ports, a scratch copy of the
