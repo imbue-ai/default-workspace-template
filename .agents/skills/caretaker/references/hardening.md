@@ -23,10 +23,11 @@ that your `SKILL.md` names.
 
 ## Which skill leads the pass
 
-`caretaker next-pass` prints the pass as JSON: its `creations` (each with its
-`creation` name, `state`, `is_built_in`, `is_critical` and
-`uncommitted_paths`) and the pass's `diff_base`. `$CREATIONS` is every
-`creation` in it, space-separated.
+`caretaker next-pass` prints JSON with two members: `reason`, and `next`, which
+is the pass to start or null when none may start now. The pass has its
+`creations` (each with its `creation` name, `state`, `is_built_in`,
+`is_critical` and `uncommitted_paths`) and its `diff_base`. `$CREATIONS` is
+every `creation` in it, space-separated.
 
 - **One app or service the workspace built that was never hardened** (the
   pass is that one creation, `UNMARKED`, not built-in): the
