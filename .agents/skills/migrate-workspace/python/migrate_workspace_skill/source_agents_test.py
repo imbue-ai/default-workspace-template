@@ -1,6 +1,12 @@
 from __future__ import annotations
 
-from migrate_workspace_skill import source_agents
+import json
+from pathlib import Path
+
+import pytest
+
+from migrate_workspace_skill import migrate_workspace, source_agents
+from migrate_workspace_skill.testing import put_a_local_ssh_on_path
 
 
 def test_is_excluded_agent_excludes_the_source_primary_by_label_or_name() -> None:
@@ -128,3 +134,72 @@ def test_parse_agent_record_reads_a_live_agent_and_a_pre_manifest_archive_from_d
     )
     assert source_agents.parse_agent_record("not json", False, "x") is None
     assert source_agents.parse_agent_record("[1, 2]", False, "x") is None
+
+
+def test_list_agents_names_work_dirs_under_the_sources_home_as_its_agents_see_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # A workspace's home is a link to its volume, and mngr records the folder
+    # an agent worked in by its resolved path.
+    put_a_local_ssh_on_path(tmp_path, monkeypatch)
+    # list-agents loads the chat app, whose import reads mngr's config: there is none here to read.
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path / "mngr-host"))
+    monkeypatch.setenv("MNGR_PROJECT_CONFIG_DIR", str(tmp_path / "mngr-project"))
+    volume_home = tmp_path / "volume" / "home"
+    home = tmp_path / "home"
+    (volume_home / "workspace").mkdir(parents=True)
+    (volume_home / "projects" / "garden").mkdir(parents=True)
+    home.symlink_to(volume_home)
+    resolved_home = home.resolve()
+    for agent_id, name, work_dir in (
+        ("agent-1d8f0e2c4b6a4f1e9d3c5b7a9e1f3d5c", "Main", resolved_home / "workspace"),
+        (
+            "agent-2e9a1f3d5c7b4a2e8f4d6c8b0a2e4f6d",
+            "garden-planner",
+            resolved_home / "projects" / "garden",
+        ),
+        ("agent-3fab2a4e6d8c4b3f9a5e7d9c1b3f5a7e", "elsewhere", tmp_path / "scratch"),
+    ):
+        record = volume_home / ".mngr" / "agents" / agent_id / "data.json"
+        record.parent.mkdir(parents=True)
+        record.write_text(
+            json.dumps(
+                {
+                    "name": name,
+                    "id": agent_id,
+                    "type": "claude",
+                    "work_dir": str(work_dir),
+                }
+            )
+        )
+
+    code = migrate_workspace.main(
+        [
+            "list-agents",
+            "--ssh-host",
+            "source-host",
+            "--ssh-port",
+            "22",
+            "--ssh-user",
+            "root",
+            "--ssh-key",
+            str(tmp_path / "key"),
+            "--host-dir",
+            str(home / ".mngr"),
+            "--accounts-dir",
+            str(home / ".minds" / "accounts"),
+            "--checkpoint-dir",
+            str(tmp_path / "checkpoints"),
+        ]
+    )
+
+    captured = capfd.readouterr()
+    assert code == 0, captured.err
+    work_dir_by_name = {
+        agent["name"]: agent["work_dir"] for agent in json.loads(captured.out)["agents"]
+    }
+    assert work_dir_by_name == {
+        "Main": str(home / "workspace"),
+        "garden-planner": str(home / "projects" / "garden"),
+        "elsewhere": str(tmp_path / "scratch"),
+    }

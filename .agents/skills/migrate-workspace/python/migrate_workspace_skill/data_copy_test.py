@@ -167,7 +167,10 @@ def test_copy_data_brings_a_routines_history_without_the_run_it_had_in_flight(
 
     code = _copy_data(tmp_path, source, checkout)
 
-    assert code == 0, capfd.readouterr().err
+    captured = capfd.readouterr()
+    assert code == 0, captured.err
+    # The routine state the copy brought and then cleared was not here before it.
+    assert json.loads(captured.out)["kept_here"] == []
     brought = ours.read(digest)
     assert brought.is_enabled is False
     assert brought.current_run is None
