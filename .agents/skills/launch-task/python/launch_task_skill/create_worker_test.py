@@ -4089,6 +4089,25 @@ def test_await_returns_a_milestone_when_no_report_exists(
     assert not report.exists()
 
 
+def test_main_await_prints_a_milestone_without_the_final_report_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Through the CLI a milestone reaches stdout like a report, and is not
+    pointed at the handling of a final one: its worker is still running."""
+    report = tmp_path / "reports" / "report.md"
+    report.parent.mkdir(parents=True)
+    text = _write_milestone(report, "abc1234-skill-runs.md", "usable").read_text()
+    task = tmp_path / "task.md"
+    _write_await_task(task, report)
+
+    rc = create_worker_mod.main(_await_argv(task))
+
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert captured.out == text
+    assert "Terminal status: act and stop polling" not in captured.err
+
+
 def test_await_archived_milestone_makes_its_redelivery_inert(tmp_path: Path) -> None:
     """The worker re-pushes every milestone it declared; once one has been
     returned and archived, the same file arriving again does not end a poll."""
