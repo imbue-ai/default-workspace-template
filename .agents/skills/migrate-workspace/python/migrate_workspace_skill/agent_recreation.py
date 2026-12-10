@@ -31,8 +31,8 @@ _AGENT_CREATED_LABEL = "agent_created"
 DISPLAY_NAME_LABEL = "display_name"
 
 # How launch-custom-agent creates a custom coding agent: on the ``custom`` role template
-# rather than ``chat``, whose deliberate replacements of agent-type settings mngr's
-# narrowing guard admits only with this setting on.
+# rather than ``chat``. That template deliberately replaces agent-type settings, which
+# mngr's narrowing guard admits only with this setting on.
 _CHAT_TEMPLATE = "chat"
 _CUSTOM_TEMPLATE = "custom"
 _CUSTOM_CREATE_ENV = {"MNGR__ALLOW_SETTINGS_KEY_ASSIGNMENT_NARROWING": "true"}
