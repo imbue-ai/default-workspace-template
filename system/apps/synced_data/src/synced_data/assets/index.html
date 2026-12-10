@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Synced data</title>
+    <link rel="stylesheet" href="/_static/workspace_theme.css" />
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <main id="synced-data">
+      <header class="top">
+        <div class="top-title">
+          <h1>Synced data</h1>
+        </div>
+        <div class="top-actions">
+          <button type="button" id="add-source" title="Add an account to sync, in a chat">Add a source</button>
+          <a id="open-folder" data-part="button" class="button-link" href="#" title="Open the folder your synced data is kept in" hidden>Open folder</a>
+          <button type="button" id="sync-all" data-variant="primary">Sync all</button>
+        </div>
+      </header>
+      <p id="action-error" class="action-error" role="alert" hidden></p>
+      <section id="view" aria-live="polite"></section>
+      <p id="load-error" class="load-error" role="alert" hidden></p>
+    </main>
+    <dialog id="sync-log" class="sync-log" aria-labelledby="sync-log-title">
+      <header class="sync-log-head">
+        <div>
+          <h2 id="sync-log-title">Sync log</h2>
+          <div id="sync-log-when" class="muted small"></div>
+        </div>
+        <button type="button" id="sync-log-close" class="icon-button" data-variant="ghost" aria-label="Close" title="Close"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3.7 2.6 8 6.9l4.3-4.3 1.1 1.1L9.1 8l4.3 4.3-1.1 1.1L8 9.1l-4.3 4.3-1.1-1.1L6.9 8 2.6 3.7z"/></svg></button>
+      </header>
+      <div id="sync-log-body" class="sync-log-body"></div>
+      <footer class="sync-log-foot">
+        
+        <span id="sync-log-count" class="muted small"></span>
+        <button type="button" id="sync-log-copy">Copy log</button>
+        <button type="button" id="sync-log-download" title="Download this sync's whole log, every level included">Download log</button>
+        <button type="button" id="sync-log-debug" data-variant="primary" hidden>Debug in a chat</button>
+      </footer>
+    </dialog>
+    <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+    <script src="/app.js"></script>
+    <!--SHELL_PAGE_SCRIPT-->
+  </body>
+</html>

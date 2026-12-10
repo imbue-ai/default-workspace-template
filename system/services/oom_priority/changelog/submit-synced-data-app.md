@@ -1,0 +1,1 @@
+- New band `synced-data` (83) for the Synced data app, between the Onboarding checklist and the Style Guide: a small page that stores nothing, so a shed costs one reload.

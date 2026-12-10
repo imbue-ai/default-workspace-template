@@ -1,0 +1,1 @@
+- Adds the Synced data app as a built-in package: a member of the root uv workspace (`system/apps/synced_data`), with its supervisord program (`system/supervisord.conf.d/synced-data.conf`).

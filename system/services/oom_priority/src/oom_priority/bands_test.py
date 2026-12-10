@@ -61,6 +61,7 @@ _BUILTIN_SERVICE_ORDER = (
     "routines",
     "getting-started",
     "onboarding-checklist",
+    "synced-data",
     "style-guide",
     "system-monitor",
     "resource_sampler",
