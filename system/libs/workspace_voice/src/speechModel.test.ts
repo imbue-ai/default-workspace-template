@@ -390,6 +390,16 @@ describe("discovering what the workspace's worker holds", () => {
     expect(loadState()).toMatchObject({ status: "success", data: LOADED });
   });
 
+  it("still connects when another page's answer comes after the wait for one ran out", async () => {
+    const { models, ports, port, channel, loadState } = harness();
+    await discoverUnanswered(models);
+    expect(ports).toEqual([]);
+    channel.hear({ type: "speech-model-loaded", engineId: ENGINE_ID });
+    expect(ports.length).toBe(1);
+    port().say({ type: "hello", loaded: { engineId: ENGINE_ID } });
+    expect(loadState()).toMatchObject({ status: "success", data: LOADED });
+  });
+
   it("answers another page's question with whether the model is loaded here, and only then", async () => {
     const { models, port, channel } = harness();
     const discovered = models.discover(OPTIONS, true);
