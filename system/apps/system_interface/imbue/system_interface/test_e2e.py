@@ -148,6 +148,8 @@ _FIRST_CONTENT_HEIGHT = 180
 _GROWN_CONTENT_HEIGHT = 260
 # How much taller than its page's content a person drags a fitted window.
 _DRAGGED_EXTRA_HEIGHT = 60
+# The window settings of an app whose page sets its window's height: a small panel's, compact and never maximized.
+_FITTED_WINDOW = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
 # imbue/system_interface/test_e2e.py -> the template's root, whose built-in theme folders a themed shell copies.
 _TEMPLATE_ROOT = Path(__file__).resolve().parents[5]
 _BUILTIN_THEMES = ("standard", "mac-classic", "windows-2000")
@@ -810,12 +812,16 @@ def _assert_close(actual: float, expected: float, what: str) -> None:
     assert abs(actual - expected) <= _GEOMETRY_TOLERANCE_PX, f"{what}: {actual} is not within tolerance of {expected}"
 
 
-def _wait_for_box_height(locator: Locator, height: float, what: str) -> None:
+def _fit_page_content(shell_page: Page, window_id: str, height: int) -> None:
+    """Make the block the window's stub page reports ``height`` tall (``__fitContentTo``), and wait until the shell
+    draws the page that tall."""
+    _page_frame(shell_page, window_id).evaluate("(height) => window.__fitContentTo(height)", height)
+    content = shell_page.locator(f'iframe[data-live-page="{window_id}"]')
     wait_for(
-        lambda: abs(_box(locator)["height"] - height) <= _GEOMETRY_TOLERANCE_PX,
+        lambda: abs(_box(content)["height"] - height) <= _GEOMETRY_TOLERANCE_PX,
         timeout=15.0,
         poll_interval=0.1,
-        error_message=f"{what} never became {height}px tall",
+        error_message=f"the page of {window_id} was never drawn {height}px tall",
     )
 
 
@@ -1608,8 +1614,7 @@ def test_a_window_whose_app_fits_its_height_is_as_tall_as_its_page_says_in_every
     content is (``reportContentHeight``): the page gets exactly that height and the window's bottom edge stays where
     it was, in each of the client's shell windows whatever its height, and when the content grows the window follows
     it. The fit is drawn, never saved: the window's stored frame is the one it opened at."""
-    fitted = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
-    with _running_e2e_server(tmp_path, stub_window=fitted) as server:
+    with _running_e2e_server(tmp_path, stub_window=_FITTED_WINDOW) as server:
         _land(page, server)
         window_id = _open_via_shortcut(page, server)
         client_id = _client_id(page)
@@ -1628,9 +1633,7 @@ def test_a_window_whose_app_fits_its_height_is_as_tall_as_its_page_says_in_every
 
         for height in (_FIRST_CONTENT_HEIGHT, _GROWN_CONTENT_HEIGHT):
             for shell_page in (page, shorter):
-                _page_frame(shell_page, window_id).evaluate("(height) => window.__fitContentTo(height)", height)
-                content = shell_page.locator(f'iframe[data-live-page="{window_id}"]')
-                _wait_for_box_height(content, height, "the fitted page")
+                _fit_page_content(shell_page, window_id, height)
                 fitted_box = _box(_window(shell_page, window_id))
                 _assert_close(
                     fitted_box["y"] + fitted_box["height"], bottoms[shell_page], f"the bottom edge fitted to {height}"
@@ -1648,15 +1651,11 @@ def test_a_fitted_window_keeps_the_height_a_person_drags_it_to_until_its_content
     """A person may drag a fitted window taller than its page's content: the window keeps that height once the drag
     ends, and fits its page again when the page's content changes (a new height at the width it measured the last
     one at)."""
-    fitted = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
-    with _running_e2e_server(tmp_path, stub_window=fitted) as server:
+    with _running_e2e_server(tmp_path, stub_window=_FITTED_WINDOW) as server:
         _land(page, server)
         window_id = _open_via_shortcut(page, server)
         window = _window(page, window_id)
-        content = page.locator(f'iframe[data-live-page="{window_id}"]')
-        frame = _page_frame(page, window_id)
-        frame.evaluate("(height) => window.__fitContentTo(height)", _FIRST_CONTENT_HEIGHT)
-        _wait_for_box_height(content, _FIRST_CONTENT_HEIGHT, "the fitted page")
+        _fit_page_content(page, window_id, _FIRST_CONTENT_HEIGHT)
         fitted_box = _box(window)
 
         top = _edge_rim(_box(window.locator('[data-resize-edge="n"]')), "n")
@@ -1666,8 +1665,7 @@ def test_a_fitted_window_keeps_the_height_a_person_drags_it_to_until_its_content
 
         dragged = _box(window)
         _assert_close(dragged["height"], fitted_box["height"] + _DRAGGED_EXTRA_HEIGHT, "the dragged height")
-        frame.evaluate("(height) => window.__fitContentTo(height)", _GROWN_CONTENT_HEIGHT)
-        _wait_for_box_height(content, _GROWN_CONTENT_HEIGHT, "the page fitted again once its content grew")
+        _fit_page_content(page, window_id, _GROWN_CONTENT_HEIGHT)
         refitted = _box(window)
         _assert_close(refitted["y"] + refitted["height"], dragged["y"] + dragged["height"], "the bottom edge")
 
