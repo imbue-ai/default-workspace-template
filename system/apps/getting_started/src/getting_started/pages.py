@@ -42,6 +42,9 @@ from imbue.imbue_common.frozen_model import FrozenModel
 BLUEPRINT_NAME: Final[str] = "getting_started_pages"
 HEALTH_PATH: Final[str] = "/api/health"
 APP_DISPLAY_NAME: Final[str] = "Showcase"
+# Where the Showcase page's media live: the onboarding media bucket (R2), as ``SHOWCASE_MEDIA_BASE`` in the frontend's
+# ``views/showcaseApps.ts`` names it. The page's policy admits images and video from it.
+SHOWCASE_MEDIA_ORIGIN: Final[str] = "https://onboarding-media.imbueminds.com"
 APP_DESCRIPTION: Final[str] = "The ways into the workspace: things to start, and the published templates to adapt."
 TEMPLATES_CATALOG_PATH: Final[str] = "/api/templates-catalog"
 PAGE_DOCUMENT_FILENAME: Final[str] = "index.html"
@@ -105,10 +108,12 @@ def build_pages_blueprint(static_directory: Path, catalog: TemplateCatalogStore,
     register_workspace_theme_route(blueprint)
     # The template drawings live beside the catalog (catalog/README.md), so the page admits images from the
     # catalog's origin besides its own; with no catalog there is no templates section and nothing to admit.
-    image_sources = "'self' data: blob:"
+    # The Showcase media (each app's demo, screenshots and reel) are served from the onboarding media bucket, so
+    # the page admits images and video from that origin too.
+    image_sources = f"'self' data: blob: {SHOWCASE_MEDIA_ORIGIN}"
     if catalog.catalog_url != "":
         image_sources = f"{image_sources} {url_origin(catalog.catalog_url)}"
-    attach_document_policy(blueprint, {"img-src": image_sources})
+    attach_document_policy(blueprint, {"img-src": image_sources, "media-src": f"'self' {SHOWCASE_MEDIA_ORIGIN}"})
 
     @blueprint.get("/")
     def page() -> ResponseReturnValue:

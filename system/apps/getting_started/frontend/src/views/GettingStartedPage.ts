@@ -1,19 +1,23 @@
 /**
  * The Getting Started page, shown to people as "Showcase" (launcher-and-getting-started plan
- * section 3.6), top to bottom: a heading and its lead line, "See it in use" (a carousel of short
- * videos), then "Featured", one grid of cards for every template and published app the catalog
- * carries, with "See more" under it linking to the Inspirations page. The page is its own scroller,
- * since the shared base styles pin the body to the viewport. A card pops its listing's details over
- * the page. Every action starts a chat with a seeded text through the one callback the page is
- * given (``shell:start-with-text``); the page names no app.
+ * section 3.6), top to bottom: a heading and its lead line, "See it in use" (a carousel of the apps'
+ * vertical reels), then "Featured", one grid of the apps Showcase presents (``SHOWCASE_APPS``), with
+ * "See more" under it linking to the Inspirations page. Every picture and video comes from the
+ * onboarding media bucket and shows a placeholder until it is uploaded. The page is its own
+ * scroller, since the shared base styles pin the body to the viewport. A card pops the app's details
+ * over the page. Every action starts a chat with a seeded text through the one callback the page is
+ * given (``shell:start-with-text``); the page names no app. The template catalog is read only for
+ * what a template needs, which the pop-over lists.
  */
 
 import m from "mithril";
-import type { CatalogListing, TemplateCatalogState } from "../models/TemplateCatalog";
-import { appListing, listingKey, templateListing } from "../models/TemplateCatalog";
+import type { TemplateCatalogState } from "../models/TemplateCatalog";
+import type { ShowcaseApp } from "./showcaseApps";
+import { SHOWCASE_APPS } from "./showcaseApps";
+import { requirementsForRepository } from "./TemplateDetail";
 import { TemplatePopover } from "./TemplatePopover";
-import { ShowcaseSection, listingCategory, showcaseOrder } from "./TemplateShowcase";
-import { SHOWCASE_VIDEOS, VideoShowcase } from "./VideoShowcase";
+import { ShowcaseSection } from "./TemplateShowcase";
+import { VideoShowcase, appsWithReels } from "./VideoShowcase";
 
 const TITLE = "What will you make?";
 const SUBTITLE = "See how people use Studio, then start from something someone already built.";
@@ -24,8 +28,6 @@ const VIDEOS_CAPTION = "Short videos of people using what they built.";
 const SEE_MORE_LABEL = "See more";
 /** Where "See more" under Featured goes: the brand's full gallery of what people have built. */
 export const INSPIRATIONS_URL = "https://imbue.com/inspirations";
-const TEMPLATES_LOADING_MESSAGE = "Loading templates…";
-const TEMPLATES_FAILED_MESSAGE = "Failed to load templates.";
 
 // The brand's Energy band across the top of the page, as the Inspirations page hangs its header: a solid fill
 // whose foot runs down in rounded drips that meet at upward points. Drawn on a 1440-wide box and stretched to the
@@ -37,14 +39,17 @@ const ENERGY_BAND_PATH =
   "0 180Z";
 
 export interface GettingStartedPageAttrs {
+  /** The template catalog, read only for what each app's template needs. */
   readonly catalog: TemplateCatalogState;
   /** Start a chat whose first message is ``text``. */
   readonly onStartWithText: (text: string) => void;
+  /** The apps to present; Showcase's own list unless a test passes another. */
+  readonly apps?: readonly ShowcaseApp[];
 }
 
 export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
-  // A featured listing opens over the page instead of replacing it.
-  let popoverListing: CatalogListing | null = null;
+  // The app whose details are popped over the page, or null.
+  let popoverApp: ShowcaseApp | null = null;
 
   function hero(): m.Vnode {
     return m("header", { class: "getting-started-hero flex flex-col items-center pt-6 text-center" }, [
@@ -64,71 +69,27 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
     );
   }
 
-  function templatesStatus(message: string): m.Vnode {
-    return m(
-      "p",
-      { class: "getting-started-templates-status getting-started-body mt-12 text-center text-content-subtlest" },
-      message,
-    );
+  function pick(app: ShowcaseApp): void {
+    popoverApp = app;
   }
 
-  function showcase(catalog: TemplateCatalogState): m.Children {
-    switch (catalog.kind) {
-      case "disabled":
-        return null;
-      case "loading":
-        return templatesStatus(TEMPLATES_LOADING_MESSAGE);
-      case "failed":
-        return templatesStatus(TEMPLATES_FAILED_MESSAGE);
-      case "loaded": {
-        const { listings, leadShelfKey } = showcaseOrder(catalog.catalog);
-        return m("div", { "data-section": "templates" }, [
-          listings.length === 0
-            ? null
-            : m(ShowcaseSection, {
-                sectionKey: "featured",
-                title: FEATURED_TITLE,
-                caption: FEATURED_CAPTION,
-                entries: listings.map((listing) => ({
-                  listing,
-                  category: listingCategory(catalog.catalog, listing, leadShelfKey),
-                })),
-                onPick: (listing) => {
-                  popoverListing = listing;
-                },
-                seeMore: { label: SEE_MORE_LABEL, url: INSPIRATIONS_URL },
-              }),
-        ]);
-      }
-    }
-  }
-
-  /** "See it in use": the videos, above Featured. A slide's button opens its listing's pop-over once the catalog
-   *  has loaded and carries it. */
-  function videos(catalog: TemplateCatalogState): m.Vnode {
-    const listings =
-      catalog.kind === "loaded"
-        ? [...catalog.catalog.apps.map(appListing), ...catalog.catalog.templates.map(templateListing)]
-        : [];
+  /** "See it in use": the reels, above Featured; left out while no app has one. */
+  function videos(apps: readonly ShowcaseApp[]): m.Vnode | null {
+    if (appsWithReels(apps).length === 0) return null;
     return m("section", { class: "getting-started-showcase mt-10", "data-showcase": "videos" }, [
       m("div", { class: "mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1" }, [
         m("h2", { class: "getting-started-overline text-content-subtle" }, VIDEOS_TITLE),
         m("p", { class: "getting-started-body text-content-subtlest" }, VIDEOS_CAPTION),
       ]),
-      m(VideoShowcase, {
-        videos: SHOWCASE_VIDEOS,
-        findListing: (key) => listings.find((listing) => listingKey(listing) === key) ?? null,
-        onPick: (listing) => {
-          popoverListing = listing;
-        },
-      }),
+      m(VideoShowcase, { apps, onPick: pick }),
     ]);
   }
 
   return {
     view(vnode) {
       const attrs = vnode.attrs;
-      const body: m.Children = [hero(), videos(attrs.catalog), showcase(attrs.catalog)];
+      const apps = attrs.apps ?? SHOWCASE_APPS;
+      const templates = attrs.catalog.kind === "loaded" ? attrs.catalog.catalog.templates : [];
       return m(
         "main",
         {
@@ -137,13 +98,25 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
         },
         [
           energyBand(),
-          m("div", { class: "@container mx-auto w-full max-w-5xl" }, body),
-          popoverListing === null
+          m("div", { class: "@container mx-auto w-full max-w-5xl" }, [
+            hero(),
+            videos(apps),
+            m(ShowcaseSection, {
+              sectionKey: "featured",
+              title: FEATURED_TITLE,
+              caption: FEATURED_CAPTION,
+              apps,
+              onPick: pick,
+              seeMore: { label: SEE_MORE_LABEL, url: INSPIRATIONS_URL },
+            }),
+          ]),
+          popoverApp === null
             ? null
             : m(TemplatePopover, {
-                listing: popoverListing,
+                app: popoverApp,
+                requirements: requirementsForRepository(templates, popoverApp.repositoryUrl),
                 onClose: () => {
-                  popoverListing = null;
+                  popoverApp = null;
                 },
                 onStartWithText: attrs.onStartWithText,
               }),

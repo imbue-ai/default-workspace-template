@@ -4,20 +4,23 @@ The Getting Started app, shown to people as "Showcase" (its `display_name`; the 
 `getting-started`): the ways into the workspace, on one page a window of the desktop
 frames at the app's own origin (`docs/system/blueprint/launcher-and-getting-started/`).
 Top to bottom: a heading ("What will you make?") with its lead line; "See it in use", a carousel
-of short videos of people using what they built (`VideoShowcase`; the three slides are placeholders
-until the videos are hosted, and a slide's button opens its listing when the catalog carries it);
-and "Featured", one grid of every template and published app the catalog carries, drawn as the
-brand's Inspirations page draws them (the picture alone, a serif title, a category tag naming the
-first shelf that lists it other than the one that orders the grid, and the description), with the
-catalog's first shelf leading and a "See more" link under it to https://imbue.com/inspirations.
-Any card pops its details over the page (`TemplatePopover`, on the shared modal: the picture on
-the left; the title, write-up, needs, a link to its repository and two actions on the right;
-closed by its X, Escape or the backdrop). A template is adopted into this workspace ("Make it
-mine") or a new workspace is made from it; a published app's are "Add to this workspace", which
-starts a chat on `/install-app <repository_url>`, and "Create a new workspace with this", which
-asks the agent to create a workspace with the app installed (through the `imbue-studio` skill).
-A shelf entry that names no template and no app the catalog carries is dropped, so the page never
-shows a card it cannot act on. Every action starts a chat through one contract
+of the apps' vertical reels (`VideoShowcase`, left out while no app has one); and "Featured", one
+grid of the apps Showcase presents, drawn as the brand's Inspirations page draws them (the looping
+16:9 demo alone, a serif title, who made it, and a one-line description), with a "See more" link
+under it to https://imbue.com/inspirations. Any card pops the app's details over the page
+(`TemplatePopover`, on the shared modal: the demo and screenshots on the left with a strip of
+thumbnails; the title, descriptions, what it needs, "Make it mine" (`/use-template <repository>`),
+"Create a new workspace from this" and its repository on the right; an app not published yet says
+it is coming). It closes by its X, Escape or the backdrop.
+
+The apps, their text and their reels are listed in `frontend/src/views/showcaseApps.ts`. Their media
+live in the onboarding media bucket (R2), one folder per app named by its slug, with fixed file
+names, so an upload appears on the next load and a placeholder stands in until then:
+`https://onboarding-media.imbueminds.com/showcase/<slug>/` holds `demo.gif` (16:9, looping, no
+sound), `screenshot-1.png` to `screenshot-3.png` (any not uploaded are left out), and, for an app
+whose entry has a `reel`, `reel.mp4` (vertical) and `reel-poster.jpg`. The page's server admits
+images and video from that origin (`SHOWCASE_MEDIA_ORIGIN` in `pages.py`). The template catalog is
+read only for what each app's template needs. Every action starts a chat through one contract
 message, `shell:start-with-text`, which the desktop runs as its launcher's primary text action;
 the page names no app, and the Getting Started window stays where it is while the chat comes up
 beside it. The page wears the workspace's theme: it is built only from the shared components and

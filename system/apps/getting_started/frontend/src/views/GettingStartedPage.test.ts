@@ -4,164 +4,135 @@ import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it } from "vitest";
 import type { TemplateCatalogState } from "../models/TemplateCatalog";
-import { catalogAppRecord, catalogTemplateRecord } from "../testing/records";
+import { catalogTemplateRecord, showcaseAppRecord } from "../testing/records";
+import type { ShowcaseApp } from "./showcaseApps";
+import { SHOWCASE_APPS } from "./showcaseApps";
 import { GettingStartedPage } from "./GettingStartedPage";
 
 afterEach(() => {
   unmountViews();
 });
 
-const LOADED: TemplateCatalogState = {
+const APPS: readonly ShowcaseApp[] = [
+  showcaseAppRecord("relay", {
+    title: "Relay",
+    reel: { title: "Answering every message in one place", description: "Rose clears her inbox by keyboard." },
+  }),
+  showcaseAppRecord("zenbox", { repositoryUrl: "https://github.com/someone/zenbox" }),
+  showcaseAppRecord("invoice-app", { repositoryUrl: "" }),
+];
+
+// The catalog lists Zenbox's template, so its pop-over can say what it needs.
+const CATALOG: TemplateCatalogState = {
   kind: "loaded",
   isStale: false,
   catalog: {
     generated_at: "",
-    templates: ["inbox", "orchard", "zenbox", "calm-waves", "topic-graph"].map((slug) =>
-      catalogTemplateRecord(slug, slug === "inbox" ? { description: "Triage your mail.", author: "kanjun" } : {}),
-    ),
-    apps: [],
-    shelves: [
-      { key: "popular", title: "Most popular", slugs: ["zenbox", "inbox", "calm-waves", "orchard"] },
-      { key: "inbox", title: "Rethink your inbox", slugs: ["inbox", "orchard"] },
+    templates: [
+      catalogTemplateRecord("zenbox", { repository_url: "https://github.com/someone/zenbox", needs_ai: true }),
     ],
+    apps: [],
+    shelves: [],
   },
 };
 
-// The same catalog once it lists a published app, named on the shelf beside the templates.
-const LOADED_WITH_APPS: TemplateCatalogState = {
-  kind: "loaded",
-  isStale: false,
-  catalog: {
-    ...LOADED.catalog,
-    apps: [catalogAppRecord("weather-desk", { title: "Weather Desk", description: "Forecasts.", author: "sky" })],
-    shelves: [{ key: "popular", title: "Most popular", slugs: ["app:weather-desk", "inbox"] }],
-  },
-};
-
-function render(catalog: TemplateCatalogState = LOADED): { root: HTMLElement; started: string[] } {
+function render(
+  apps: readonly ShowcaseApp[] = APPS,
+  catalog: TemplateCatalogState = CATALOG,
+): { root: HTMLElement; started: string[] } {
   const started: string[] = [];
-  const root = mountView(() => m(GettingStartedPage, { catalog, onStartWithText: (text) => started.push(text) }));
+  const root = mountView(() =>
+    m(GettingStartedPage, { catalog, apps, onStartWithText: (text) => started.push(text) }),
+  );
   return { root, started };
 }
 
-function cardsIn(root: HTMLElement, section: string): string[] {
-  return Array.from(root.querySelectorAll(`[data-showcase="${section}"] .getting-started-featured-card`)).map(
-    (card) => card.getAttribute("data-template") ?? card.getAttribute("data-app") ?? "",
-  );
+function sections(root: HTMLElement): (string | null)[] {
+  return Array.from(root.querySelectorAll("[data-showcase]")).map((section) => section.getAttribute("data-showcase"));
 }
 
-describe("the Getting Started page", () => {
-  it("leads with the heading and the line under it, and offers no composer", () => {
+describe("the Showcase page", () => {
+  it("leads with the heading and its line, then the reels, then every app under Featured", () => {
     const { root } = render();
     expect(root.querySelector("h1")!.textContent).toBe("What will you make?");
     expect(root.querySelector(".getting-started-subtitle")!.textContent).toBe(
       "See how people use Studio, then start from something someone already built.",
     );
-    expect(root.querySelector(".getting-started-hero .getting-started-overline")).toBeNull();
-    expect(root.querySelector("textarea, form")).toBeNull();
-  });
-
-  it("puts the videos above Featured", () => {
-    const { root } = render();
-    const sections = Array.from(root.querySelectorAll("[data-showcase]")).map((section) =>
-      section.getAttribute("data-showcase"),
-    );
-    expect(sections.slice(0, 2)).toEqual(["videos", "featured"]);
+    expect(sections(root)).toEqual(["videos", "featured"]);
     expect(root.querySelector('[data-showcase="videos"] h2')!.textContent).toBe("See it in use");
+    expect(
+      Array.from(root.querySelectorAll('[data-showcase="featured"] .getting-started-featured-card')).map((card) =>
+        card.getAttribute("data-app"),
+      ),
+    ).toEqual(["relay", "zenbox", "invoice-app"]);
+    expect(root.querySelector(".getting-started-energy")).not.toBeNull();
   });
 
-  it("shows every listing under Featured, the first shelf leading in its order, Inspirations-style", () => {
-    const { root } = render();
-    expect(cardsIn(root, "featured")).toEqual(["zenbox", "inbox", "calm-waves", "orchard", "topic-graph"]);
-    expect(root.querySelector('[data-showcase="more"]')).toBeNull();
-    expect(root.querySelectorAll('[data-showcase="featured"] .getting-started-featured-card')).toHaveLength(5);
-    const inbox = root.querySelector<HTMLElement>('[data-showcase="featured"] [data-template="inbox"]')!;
-    expect(inbox.textContent).toContain("Inbox");
-    expect(inbox.textContent).toContain("Triage your mail.");
-    // No byline, as on the Inspirations page; the category is the first shelf naming it other than the lead one.
-    expect(inbox.textContent).not.toContain("by kanjun");
-    expect(inbox.querySelector(".getting-started-tag")!.textContent).toBe("Rethink your inbox");
-    expect(root.querySelector('[data-template="orchard"] .getting-started-tag')!.textContent).toBe(
-      "Rethink your inbox",
-    );
-    expect(root.querySelector('[data-template="zenbox"] .getting-started-tag')).toBeNull();
+  it("presents Showcase's own fourteen apps by default", () => {
+    const root = mountView(() => m(GettingStartedPage, { catalog: CATALOG, onStartWithText: () => undefined }));
+    expect(root.querySelectorAll(".getting-started-featured-card")).toHaveLength(SHOWCASE_APPS.length);
   });
 
-  it("a featured card pops its details over the page, whose actions start chats and which closes three ways", () => {
+  it("leaves out See it in use while no app has a reel", () => {
+    const { root } = render([showcaseAppRecord("zenbox")]);
+    expect(sections(root)).toEqual(["featured"]);
+  });
+
+  it("a card pops the app's details over the page, with what the catalog says it needs, and closes three ways", () => {
     const { root, started } = render();
-    root.querySelector<HTMLElement>('[data-showcase="featured"] [data-template="inbox"]')!.click();
-    m.redraw.sync();
-    const popover = root.querySelector<HTMLElement>('.modal-card[data-template="inbox"]')!;
+    const open = (): void => {
+      root.querySelector<HTMLElement>('[data-showcase="featured"] [data-app="zenbox"]')!.click();
+      m.redraw.sync();
+    };
+    open();
+    const popover = root.querySelector<HTMLElement>('.modal-card[data-app="zenbox"]')!;
     expect(popover.getAttribute("role")).toBe("dialog");
-    expect(popover.textContent).toContain("Triage your mail.");
+    expect(Array.from(popover.querySelectorAll(".getting-started-need")).map((need) => need.textContent)).toEqual([
+      "An AI model",
+    ]);
     // The page stays underneath.
     expect(root.querySelector("h1")).not.toBeNull();
-    expect(root.querySelector(".getting-started-energy")).not.toBeNull();
-
     popover.querySelector<HTMLElement>(".new-tab-template-adopt")!.click();
-    popover.querySelector<HTMLElement>(".new-tab-template-create-machine")!.click();
-    expect(started[0]).toBe("/use-template https://github.com/someone/inbox");
-    expect(started[1]).toContain("https://github.com/someone/inbox");
-    expect(popover.querySelector<HTMLAnchorElement>('a[href="https://github.com/someone/inbox"]')).not.toBeNull();
+    expect(started).toEqual(["/use-template https://github.com/someone/zenbox"]);
 
     root.querySelector<HTMLElement>(".getting-started-popover-close")!.click();
     m.redraw.sync();
     expect(root.querySelector(".modal-card")).toBeNull();
 
-    root.querySelector<HTMLElement>('[data-showcase="featured"] [data-template="inbox"]')!.click();
-    m.redraw.sync();
+    open();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     m.redraw.sync();
     expect(root.querySelector(".modal-card")).toBeNull();
 
-    root.querySelector<HTMLElement>('[data-showcase="featured"] [data-template="inbox"]')!.click();
-    m.redraw.sync();
-    const overlay = root.querySelector<HTMLElement>(".modal-overlay")!;
-    overlay.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
+    open();
+    root
+      .querySelector<HTMLElement>(".modal-overlay")!
+      .dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
     m.redraw.sync();
     expect(root.querySelector(".modal-card")).toBeNull();
   });
 
-  it("every card opens the pop-over, including one past the first shelf", () => {
+  it("a reel's button opens its app's details, and an unpublished app's say it is coming", () => {
     const { root } = render();
-    root.querySelector<HTMLElement>('[data-showcase="featured"] [data-template="orchard"]')!.click();
+    root.querySelector<HTMLElement>(".getting-started-video-cta")!.click();
     m.redraw.sync();
-    expect(root.querySelector('.modal-card[data-template="orchard"]')).not.toBeNull();
-    expect(root.querySelector(".new-tab-template-detail")).toBeNull();
-  });
-
-  it("links See more under Featured to the Inspirations page, in a new tab", () => {
-    const { root } = render();
-    const links = root.querySelectorAll<HTMLAnchorElement>(".getting-started-see-more");
-    expect(links).toHaveLength(1);
-    expect(links[0].closest('[data-showcase="featured"]')).not.toBeNull();
-    expect(links[0].getAttribute("href")).toBe("https://imbue.com/inspirations");
-    expect(links[0].getAttribute("target")).toBe("_blank");
-    expect(links[0].textContent).toBe("See more");
-  });
-
-  it("says when the templates are loading or failed, and omits the showcase with no catalog", () => {
-    const loading = render({ kind: "loading" });
-    expect(loading.root.querySelector(".getting-started-templates-status")!.textContent).toContain("Loading");
-    unmountViews();
-    const failed = render({ kind: "failed" });
-    expect(failed.root.querySelector(".getting-started-templates-status")!.textContent).toContain("Failed");
-    unmountViews();
-    const disabled = render({ kind: "disabled" });
-    expect(disabled.root.querySelector('[data-section="templates"]')).toBeNull();
-    expect(disabled.root.querySelector(".getting-started-templates-status")).toBeNull();
-    expect(disabled.root.querySelector("h1")).not.toBeNull();
-  });
-
-  it("shows a published app as a card, and its pop-over starts the install chat", () => {
-    const { root, started } = render(LOADED_WITH_APPS);
-    expect(cardsIn(root, "featured").slice(0, 2)).toEqual(["weather-desk", "inbox"]);
-    expect(cardsIn(root, "featured").filter((key) => key === "weather-desk")).toHaveLength(1);
-
-    root.querySelector<HTMLElement>('[data-app="weather-desk"]')!.click();
+    expect(root.querySelector('.modal-card[data-app="relay"]')).not.toBeNull();
+    root.querySelector<HTMLElement>(".getting-started-popover-close")!.click();
     m.redraw.sync();
-    expect(root.querySelector('.modal-card[data-app="weather-desk"]')).not.toBeNull();
-    root.querySelector<HTMLElement>(".new-tab-app-install")!.click();
-    expect(started).toEqual(["/install-app https://github.com/someone/weather-desk"]);
+
+    root.querySelector<HTMLElement>('[data-showcase="featured"] [data-app="invoice-app"]')!.click();
+    m.redraw.sync();
+    expect(root.querySelector(".getting-started-coming-soon")).not.toBeNull();
+  });
+
+  it("shows the apps whether or not the catalog loaded, listing needs only when it did", () => {
+    for (const catalog of [{ kind: "loading" }, { kind: "failed" }, { kind: "disabled" }] as TemplateCatalogState[]) {
+      const { root } = render(APPS, catalog);
+      expect(root.querySelectorAll(".getting-started-featured-card")).toHaveLength(3);
+      root.querySelector<HTMLElement>('[data-app="zenbox"]')!.click();
+      m.redraw.sync();
+      expect(root.querySelector(".getting-started-need")).toBeNull();
+      unmountViews();
+    }
   });
 });

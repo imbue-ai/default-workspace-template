@@ -2,7 +2,7 @@
 /* The design system: colour and type tokens, the typography roles, the base layer and the
    component keyframes, shared with every other frontend of the workspace (see
    system/libs/workspace_ui). What follows is this page's own: the brand typefaces and the text
-   roles built on them, and the showcase's frame tint and category tag, which no utility or token
+   roles built on them, and the showcase's brand greens, which no utility or token
    expresses. */
 @import "@imbue/workspace-ui/src/base.css";
 
@@ -13,7 +13,7 @@
 @source "./**/*.ts";
 
 /* The brand typefaces (Imbue brand guidelines, Typography): Caslon Ionic for the largest headings, ABC Diatype
-   Semi-Mono for overlines and tags, ABC Diatype for body and UI text (the hero's lead line included).
+   Semi-Mono for overlines, chips and links, ABC Diatype for body and UI text (the hero's lead line included).
 
    Diatype and Semi-Mono are the workspace's own type: the shared library declares them, the shell fetches them
    from imbue.com and every app serves them (workspace_themes.fonts), so this page only names them. Caslon Ionic is
@@ -47,8 +47,10 @@
   --gs-text-14: 14px;
   --gs-text-14-leading: 18px;
   --gs-button-leading: 18px;
-  /* Inspiration, from the brand palette: the chip behind a featured card's category. */
+  /* Inspiration, from the brand palette: the pale green behind the chips and the video panel. */
   --gs-chip: #e9ecd9;
+  /* Confusion, from the brand palette: the dark green of the flag in Showcase's icon, on the carousel's arrows. */
+  --gs-arrow: #0b292b;
 }
 
 /* Body: ABC Diatype Regular 16/24, tracking 0. */
@@ -123,10 +125,9 @@
   letter-spacing: 0;
 }
 
-/* Chips: the featured category tag and the pop-over's needs, Semi-Mono Medium 16/24, +4%, 24px tall with 8px
+/* Chips: the pop-over's needs, Semi-Mono Medium 16/24, +4%, 24px tall with 8px
    sides and a 4px corner (the website's chip). The category chip is Inspiration with black text: text on a light
    background is black. */
-.getting-started-tag,
 .getting-started-need {
   display: inline-block;
   padding: 0 8px;
@@ -138,19 +139,10 @@
   letter-spacing: 0.04em;
 }
 
-.getting-started-tag {
-  background-color: var(--gs-chip);
-  color: var(--color-content);
-}
-
-/* The pop-over's picture panel and the video panel are set in a warm sand tint. The theme's strong border and page colours carry
-   it, so its lightness follows the theme (a dark theme gets a dark frame); the one literal only warms the hue. */
+/* The media frames (a demo or screenshot, and its placeholder until it is uploaded) and the pop-over's picture
+   panel sit on the same pale green as the video panel and the chips: Inspiration. */
 .getting-started-card-frame {
-  background-color: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--color-border-strong) 60%, #a88f6c) 45%,
-    var(--color-surface)
-  );
+  background-color: var(--gs-chip);
 }
 
 /* The pop-over's lead line: the listing's description as body copy, ahead of the quieter write-up. */
@@ -169,4 +161,18 @@
   line-height: var(--gs-button-leading);
   letter-spacing: 0.12em;
   text-transform: uppercase;
+}
+
+/* The "See it in use" panel sits on the same pale green as the chips: Inspiration. */
+.getting-started-video-panel {
+  background-color: var(--gs-chip);
+}
+
+/* The carousel's arrows: the dark green of Showcase's flag, with white chevrons; a hover lifts it a touch. */
+.getting-started-video-arrow {
+  background-color: var(--gs-arrow);
+}
+
+.getting-started-video-arrow:hover {
+  background-color: color-mix(in srgb, var(--gs-arrow) 85%, var(--color-content-inverse));
 }

@@ -1,12 +1,10 @@
 /**
- * What a catalog listing's details say and do, for the pop-over a Showcase card opens: what the listing needs
- * connected before it runs, its write-up as paragraphs, and the two ways to take it on. A template is adopted into
- * this workspace, or a new workspace is made from it; a published app is added to this workspace, or a new
- * workspace is made with it installed. All four start a chat; these helpers own what the chat is told.
+ * What a Showcase app's pop-over says and does: what the template needs before it runs (read from the template
+ * catalog's entry for its repository, when there is one), and the first message of the chat each of its two
+ * actions starts -- adopting the template into this workspace, or having a new workspace made from it.
  */
 
-import type { CatalogApp, CatalogListing, CatalogRequiredAccount, CatalogTemplate } from "../models/TemplateCatalog";
-import { writeUpParagraphs } from "../models/TemplateCatalog";
+import type { CatalogRequiredAccount, CatalogTemplate } from "../models/TemplateCatalog";
 
 /** One line of the "Needs" list: what the adopter has to have in hand before the template or app runs. */
 export interface TemplateRequirement {
@@ -50,73 +48,36 @@ export function templateRequirements(template: CatalogNeeds): TemplateRequiremen
 }
 
 /** Adopt a template into this workspace: the first message of the chat "Make it mine" starts. */
-export function adoptTemplateMessage(template: CatalogTemplate): string {
-  return `/use-template ${template.repository_url}`;
+export function adoptTemplateUrlMessage(repositoryUrl: string): string {
+  return `/use-template ${repositoryUrl}`;
 }
-
-// What both create-a-workspace requests end on: where the agent finds how, and what the user is owed.
-const CREATE_WORKSPACE_REQUEST_TAIL =
-  "(the imbue-studio skill can create one). Walk me through anything it needs from me, like permissions " +
-  "or accounts, and tell me when it is ready.";
 
 /** Have a new workspace made from a template: the first message of the chat that action starts. */
-export function createMachineFromTemplateMessage(template: CatalogTemplate): string {
+export function createWorkspaceFromTemplateUrlMessage(repositoryUrl: string): string {
   return (
-    `Please create a new Imbue Studio workspace for me from the template at ${template.repository_url} ` +
-    CREATE_WORKSPACE_REQUEST_TAIL
+    `Please create a new Imbue Studio workspace for me from the template at ${repositoryUrl} ` +
+    "(the imbue-studio skill can create one). Walk me through anything it needs from me, like permissions " +
+    "or accounts, and tell me when it is ready."
   );
 }
 
-/** Add a published app to this workspace: the first message of the chat "Add to this workspace" starts. */
-export function installAppMessage(app: CatalogApp): string {
-  return `/install-app ${app.repository_url}`;
+/** The repository URL as the page compares it: lowercased, without a trailing slash or ``.git``. */
+export function normalizedRepositoryUrl(url: string): string {
+  return url
+    .trim()
+    .toLowerCase()
+    .replace(/\/+$/, "")
+    .replace(/\.git$/, "");
 }
 
-/**
- * Have a new workspace made with a published app installed: the template request above with the
- * app's repository in the template's place, and worded so the agent does not take it for one (a
- * workspace is never created from an app's repository; the app is installed into a new one).
- */
-export function createWorkspaceWithAppMessage(app: CatalogApp): string {
-  return (
-    `Please create a new Imbue Studio workspace for me with the app at ${app.repository_url} installed in it ` +
-    CREATE_WORKSPACE_REQUEST_TAIL
-  );
-}
-
-/** One of the two ways to take a listing on: a button and the first message of the chat it starts. */
-export interface ListingAction {
-  label: string;
-  /** The button's marker class. */
-  marker: string;
-  message: string;
-}
-
-/** The two actions of a detail page, the primary one first. */
-export function listingActions(listing: CatalogListing): [ListingAction, ListingAction] {
-  if (listing.kind === "template") {
-    return [
-      { label: "Make it mine", marker: "new-tab-template-adopt", message: adoptTemplateMessage(listing.template) },
-      {
-        label: "Create a new workspace from this",
-        marker: "new-tab-template-create-machine",
-        message: createMachineFromTemplateMessage(listing.template),
-      },
-    ];
-  }
-  return [
-    { label: "Add to this workspace", marker: "new-tab-app-install", message: installAppMessage(listing.app) },
-    {
-      label: "Create a new workspace with this",
-      marker: "new-tab-app-create-workspace",
-      message: createWorkspaceWithAppMessage(listing.app),
-    },
-  ];
-}
-
-/** A listing's write-up: a template's paragraphs, falling back to its description; an app has only a description. */
-export function listingParagraphs(listing: CatalogListing): string[] {
-  if (listing.kind === "app") return listing.app.description === "" ? [] : [listing.app.description];
-  const paragraphs = writeUpParagraphs(listing.template.what_it_is);
-  return paragraphs.length > 0 ? paragraphs : [listing.template.description];
+/** What the template at ``repositoryUrl`` needs, read from the catalog's entry for it; empty when the catalog has
+ *  none. */
+export function requirementsForRepository(
+  templates: readonly CatalogTemplate[],
+  repositoryUrl: string,
+): TemplateRequirement[] {
+  if (repositoryUrl === "") return [];
+  const wanted = normalizedRepositoryUrl(repositoryUrl);
+  const template = templates.find((each) => normalizedRepositoryUrl(each.repository_url) === wanted);
+  return template === undefined ? [] : templateRequirements(template);
 }

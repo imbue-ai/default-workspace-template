@@ -4,6 +4,7 @@
  */
 
 import type { CatalogApp, CatalogTemplate } from "../models/TemplateCatalog";
+import type { ShowcaseApp } from "../views/showcaseApps";
 
 function capitalized(name: string): string {
   return name.charAt(0).toUpperCase() + name.slice(1);
@@ -44,6 +45,20 @@ export function catalogAppRecord(name: string, overrides: Partial<CatalogApp> = 
     required_secrets: [],
     needs_ai: false,
     apt_packages: [],
+    ...overrides,
+  };
+}
+
+/** A published Showcase app titled after its slug, by "someone", with a one-line summary and no reel. */
+export function showcaseAppRecord(slug: string, overrides: Partial<ShowcaseApp> = {}): ShowcaseApp {
+  return {
+    slug,
+    title: capitalized(slug),
+    author: "someone",
+    repositoryUrl: `https://github.com/someone/${slug}`,
+    summary: `What ${slug} does.`,
+    description: "",
+    reel: null,
     ...overrides,
   };
 }
