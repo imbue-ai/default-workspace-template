@@ -29,15 +29,6 @@ const SEE_MORE_LABEL = "See more";
 /** Where "See more" under Featured goes: the brand's full gallery of what people have built. */
 export const INSPIRATIONS_URL = "https://imbue.com/inspirations";
 
-// The brand's Energy band across the top of the page, as the Inspirations page hangs its header: a solid fill
-// whose foot runs down in rounded drips that meet at upward points. Drawn on a 1440-wide box and stretched to the
-// page, which only widens or narrows the drips.
-const ENERGY_BAND_PATH =
-  "M0 0H1440V150C1440 200 1340 225 1250 222C1150 219 1060 170 1030 110C1015 80 1008 70 1000 68C992 70 985 80 975 " +
-  "105C930 200 850 232 760 232C670 232 590 180 552 110C538 82 528 62 520 60C512 62 503 80 492 105C450 190 400 212 " +
-  "330 212C260 212 215 160 198 110C190 88 186 72 180 70C174 72 168 88 160 112C140 170 110 200 60 200C30 200 10 190 " +
-  "0 180Z";
-
 export interface GettingStartedPageAttrs {
   /** The template catalog, read only for what each app's template needs. */
   readonly catalog: TemplateCatalogState;
@@ -54,21 +45,10 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
   let popoverApp: ShowcaseApp | null = null;
 
   function hero(): m.Vnode {
-    return m("header", { class: "getting-started-hero flex flex-col items-center pt-6 text-center" }, [
+    return m("header", { class: "getting-started-hero flex flex-col items-center pt-12 text-center" }, [
       m("h1", { class: "getting-started-title text-content" }, TITLE),
       m("p", { class: "getting-started-subtitle mt-3 text-content-subtle" }, SUBTITLE),
     ]);
-  }
-
-  function energyBand(): m.Vnode {
-    return m(
-      "div",
-      { class: "getting-started-energy pointer-events-none -mx-6 -mt-5 select-none", "aria-hidden": "true" },
-      m.trust(
-        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 240" preserveAspectRatio="none" ` +
-          `class="block h-full w-full"><path d="${ENERGY_BAND_PATH}" fill="currentColor"/></svg>`,
-      ),
-    );
   }
 
   function pick(app: ShowcaseApp): void {
@@ -100,7 +80,6 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
             "getting-started-page getting-started-body h-svh w-full overflow-y-auto bg-surface px-6 pt-5 pb-16 text-content",
         },
         [
-          energyBand(),
           m("div", { class: "@container mx-auto w-full max-w-5xl" }, [
             hero(),
             videos(reels, apps),
