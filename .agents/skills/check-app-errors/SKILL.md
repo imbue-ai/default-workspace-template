@@ -75,13 +75,8 @@ unreadable). The other parts' results above it still stand. A wrong
   `tail -n 200 /var/log/supervisor/<name>-stderr.log`, or follow it live while
   you reproduce the problem with `supervisorctl tail -f <name> stderr`.
 - **More lines than the report shows.** Each kind is capped per log ("N more
-  distinct matching lines not shown"). To see them all:
-
-  ```bash
-  grep -nE 'Traceback|ERROR|Exception|CRITICAL|Fatal' <log>
-  grep -niE 'failed|failure|no such file or directory|command not found|refused|timed out|keep(ing)? last|skipp(ed|ing)' <log>
-  ```
-
+  distinct matching lines not shown"), followed by the `grep` commands that
+  list every matching line of that log.
 - **A soft failure** is a step that reports failing in prose, exits 0 and
   carries on. A pipeline that keeps its last good copy when a fetch fails is
   correct on its own, but it makes a dead integration look exactly like

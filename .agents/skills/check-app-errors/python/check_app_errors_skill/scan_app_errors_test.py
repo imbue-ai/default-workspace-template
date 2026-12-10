@@ -1,6 +1,7 @@
 """The services part of the survey, against a stand-in for supervisord's control socket, and how a part that
 cannot run shapes the result."""
 
+import subprocess
 import time
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from check_app_errors_skill.data_types import (
     ProgramProblem,
     RoutineSurvey,
 )
+from check_app_errors_skill.log_scan import MAX_GROUPS_PER_KIND, survey_logs
 from check_app_errors_skill.scan_app_errors import (
     EXIT_INCOMPLETE,
     SUPERVISOR_CONF_DIR,
@@ -227,3 +229,42 @@ def test_line_numbers_print_bare_so_they_paste_into_sed_as_addresses(
     assert f"  {log} (25,000 lines)" in report
     assert "    soft   x12,000  lines 2-24001  fetch failed" in report
     assert "    error  x1  line 24500  Traceback" in report
+
+
+def test_a_log_with_lines_not_shown_prints_grep_commands_that_list_every_matching_line(
+    log_dir: Path,
+) -> None:
+    errors = [f"ERROR: job {index} aborted" for index in range(MAX_GROUPS_PER_KIND + 2)]
+    write_log(
+        log_dir,
+        "importer-stdout.log",
+        ["item 7 skipped", "imported 3 items", *errors],
+        age_seconds=60,
+    )
+    logs = survey_logs(
+        log_dir, is_rotated_included=False, program_name=None, now_epoch=time.time()
+    )
+
+    report = format_report(
+        Survey(programs=None, logs=logs, routines=None, failures=()),
+        log_dir,
+        is_rotated_included=False,
+    )
+
+    report_lines = report.splitlines()
+    notice_index = next(
+        index
+        for index, line in enumerate(report_lines)
+        if "2 more distinct matching lines not shown; every matching line:" in line
+    )
+    error_command, soft_command = (
+        line.strip() for line in report_lines[notice_index + 1 : notice_index + 3]
+    )
+    error_lines = subprocess.run(
+        ["sh", "-c", error_command], capture_output=True, text=True, check=True
+    ).stdout.splitlines()
+    soft_lines = subprocess.run(
+        ["sh", "-c", soft_command], capture_output=True, text=True, check=True
+    ).stdout.splitlines()
+    assert error_lines == [f"{index + 3}:{line}" for index, line in enumerate(errors)]
+    assert soft_lines == ["1:item 7 skipped"]

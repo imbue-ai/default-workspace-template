@@ -4,6 +4,7 @@ once, and read the end of each log that changed recently."""
 from __future__ import annotations
 
 import re
+import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -102,6 +103,15 @@ def classify_line(line: str) -> LineKind | None:
     if SOFT_FAILURE_PATTERN.search(line):
         return LineKind.SOFT
     return None
+
+
+def grep_commands(path: Path) -> tuple[str, str]:
+    """The grep commands that list every line of the log matching the error and the soft-failure patterns."""
+    quoted_path = shlex.quote(str(path))
+    return (
+        f"grep -nE {shlex.quote(ERROR_PATTERN.pattern)} {quoted_path}",
+        f"grep -niE {shlex.quote(SOFT_FAILURE_PATTERN.pattern)} {quoted_path}",
+    )
 
 
 def _is_traceback_body(line: str) -> bool:

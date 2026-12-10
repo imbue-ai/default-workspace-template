@@ -73,6 +73,7 @@ from check_app_errors_skill.errors import SurveyPartError
 from check_app_errors_skill.log_scan import (
     TAIL_LINE_COUNT,
     TAIL_WINDOW_SECONDS,
+    grep_commands,
     survey_logs,
 )
 
@@ -330,7 +331,10 @@ def _format_error_lines(
             )
         if log_errors.hidden_group_count:
             lines.append(
-                f"    ... {log_errors.hidden_group_count} more distinct matching lines not shown"
+                f"    ... {log_errors.hidden_group_count} more distinct matching lines not shown; every matching line:"
+            )
+            lines.extend(
+                f"      {command}" for command in grep_commands(log_errors.path)
             )
     return lines
 
