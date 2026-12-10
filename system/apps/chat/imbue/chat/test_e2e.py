@@ -1158,10 +1158,7 @@ def _leave_the_provider_page_over_the_first_run_chat(
 ) -> float:
     """With the first-run chat on screen under the provider page, press Next, and see the chat dock its pills,
     rising, with the keyboard in the composer, no sooner than the page leaves the shell's document. Returns when it
-    left, in epoch milliseconds.
-
-    The caller holds the create that Next starts (``FAKE_MNGR_CREATE_RELEASE_FILE``): the fake agent it makes reports
-    no activity, and a chat listed on one never reads as waiting on its user, which takes the pills away."""
+    left, in epoch milliseconds."""
     client_id = shell.evaluate("() => localStorage.getItem('si-client-id')")
     _post_chat_json(server, "/api/focus-chat", {"type": "minds:focus-chat", "client_id": client_id})
     cover = shell.locator("#first-run-cover")
@@ -1192,46 +1189,60 @@ def _leave_the_provider_page_over_the_first_run_chat(
 
 @pytest.mark.timeout(120, func_only=False)
 def test_the_first_run_chat_docks_its_suggestions_once_the_provider_page_over_it_is_left(
-    tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, page: Page
 ) -> None:
     """The first-run chat is on screen under the first run's provider page: it draws no start suggestions while the
     page is up, and docks them as the owner leaves the page and the shell takes it down."""
-    release_create = tmp_path / "release-create"
-    monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
     with running_workspace(tmp_path, is_chat_pinned=True) as server:
         manager = server.chat_state.agent_manager
         main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
-        try:
-            _land(page, server)
-            _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
-        finally:
-            release_create.touch()
+        _land(page, server)
+        _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
 
 
 @pytest.mark.timeout(120, func_only=False)
 def test_the_first_run_chats_suggestions_wait_out_a_chrome_washing_the_provider_pages_exit(
-    tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, page: Page
 ) -> None:
     """Under a chrome that washes the provider page's exit, the shell keeps the page up after the owner leaves it,
     for the chrome's colour to cover the window, and the first-run chat under it draws its start suggestions only
     once the page is down."""
-    release_create = tmp_path / "release-create"
-    monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
     with running_workspace(tmp_path, is_chat_pinned=True) as server, serve_app(_washing_chrome_app()) as chrome:
         manager = server.chat_state.agent_manager
         main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
-        try:
-            page.goto(f"{chrome.http_url}/?" + urllib.parse.urlencode({"workspace": f"{server.shell_url}/"}))
-            shell = page.frame_locator("#workspace")
-            expect(shell.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=15000)
-            shell_frame = next(frame for frame in page.frames if frame.url.startswith(f"{server.shell_url}/"))
+        page.goto(f"{chrome.http_url}/?" + urllib.parse.urlencode({"workspace": f"{server.shell_url}/"}))
+        shell = page.frame_locator("#workspace")
+        expect(shell.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=15000)
+        shell_frame = next(frame for frame in page.frames if frame.url.startswith(f"{server.shell_url}/"))
 
-            cover_left_at = _leave_the_provider_page_over_the_first_run_chat(page, server, shell_frame, main_chat_id)
+        cover_left_at = _leave_the_provider_page_over_the_first_run_chat(page, server, shell_frame, main_chat_id)
 
-            step_ended_at = page.evaluate("() => window.__providerStepEndedAt")
-            assert cover_left_at - step_ended_at > _HEARD_APART_MS, "the wash kept the page up"
-        finally:
-            release_create.touch()
+        step_ended_at = page.evaluate("() => window.__providerStepEndedAt")
+        assert cover_left_at - step_ended_at > _HEARD_APART_MS, "the wash kept the page up"
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_chats_docked_suggestions_stay_once_its_first_agent_is_created(
+    tmp_path: Path, page: Page
+) -> None:
+    """Leaving the provider page creates the first-run chat's agent. Once the create is done and the chat lists the
+    agent, idle with no turn taken, the start suggestions are still docked and the composer still offers something
+    else."""
+    with running_workspace(tmp_path, is_chat_pinned=True) as server:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        _land(page, server)
+        _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
+        chat = _chat_frame(page, main_chat_id)
+
+        # The composer offers the source view once the chat lists its agent, in the same update that would take the
+        # pills away.
+        expect(chat.get_by_role("switch", name="Source view")).to_be_visible(timeout=15000)
+
+        expect(chat.locator(".app-footer .opening-suggestions .suggestion-pill")).to_have_text(_START_LABELS)
+        textarea = chat.locator(".message-input-textbox")
+        expect(textarea).to_have_attribute("placeholder", "Or something else...")
+        expect(textarea).to_be_focused()
 
 
 @pytest.mark.timeout(90, func_only=False)
