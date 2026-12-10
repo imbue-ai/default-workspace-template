@@ -311,7 +311,12 @@ def test_every_non_documentation_change_runs_the_always_run_set(workspace: Path)
         ("system/libs/corelib/src/corelib/core.py", False),
         ("system/test_layout.py", False),
     ],
-    ids=["a-studio-run-script", "the-update-self-skill", "a-library-nothing-in-the-contract-uses", "another-repo-wide-guard"],
+    ids=[
+        "a-studio-run-script",
+        "the-update-self-skill",
+        "a-library-nothing-in-the-contract-uses",
+        "another-repo-wide-guard",
+    ],
 )
 def test_the_studio_command_contract_guard_runs_only_when_a_path_it_covers_changes(
     workspace: Path, changed_path: str, is_guard_run: bool

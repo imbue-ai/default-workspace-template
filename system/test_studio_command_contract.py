@@ -302,12 +302,16 @@ def test_every_path_the_app_checks_for_is_here() -> None:
 
 def _entry_point_module_path(command: dict[str, Any]) -> str | None:
     """The repo-relative source file a root-venv console script runs; None when none is registered."""
-    entry_points = list(importlib.metadata.entry_points(group="console_scripts", name=command["target"]))
+    entry_points = list(
+        importlib.metadata.entry_points(group="console_scripts", name=command["target"])
+    )
     if not entry_points:
         return None
     (entry_point,) = entry_points
     spec = importlib.util.find_spec(entry_point.module)
-    assert spec is not None and spec.origin is not None, f"{command['target']} names no importable module"
+    assert spec is not None and spec.origin is not None, (
+        f"{command['target']} names no importable module"
+    )
     return Path(spec.origin).resolve().relative_to(REPO_ROOT).as_posix()
 
 
@@ -323,17 +327,23 @@ def test_every_path_the_contract_names_selects_these_checks() -> None:
             if module_path is None:
                 unregistered.append(
                     _broken_contract_message(
-                        command, "no package of the root venv registers it as a console script"
+                        command,
+                        "no package of the root venv registers it as a console script",
                     )
                 )
             else:
                 named.append(module_path)
     assert not unregistered, "\n\n".join(unregistered)
     uncovered = sorted(
-        path for path in named if not any(is_path_covered_by(entry, path) for entry in STUDIO_COMMAND_CONTRACT_PATHS)
+        path
+        for path in named
+        if not any(
+            is_path_covered_by(entry, path) for entry in STUDIO_COMMAND_CONTRACT_PATHS
+        )
     )
 
     assert not uncovered, (
         "A change to these paths could break a command Imbue Studio runs here, but would not run "
-        "these checks: add them to STUDIO_COMMAND_CONTRACT_PATHS in app_manifest.selection:\n" + "\n".join(uncovered)
+        "these checks: add them to STUDIO_COMMAND_CONTRACT_PATHS in app_manifest.selection:\n"
+        + "\n".join(uncovered)
     )
