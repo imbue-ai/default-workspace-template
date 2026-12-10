@@ -23,7 +23,7 @@ export interface DiskFigures {
   free: number;
 }
 
-export type StopKind = "chat" | "checkers" | "app";
+export type StopKind = "chat" | "code-helpers" | "app";
 
 export interface StopTarget {
   kind: StopKind;
