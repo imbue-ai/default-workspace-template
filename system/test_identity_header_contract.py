@@ -2,6 +2,8 @@
 
 The gateway keeps its own name for the header and its own renderer, since it is a small service
 that loads neither pydantic nor the SDK; these tests are what hold the two sides to one contract.
+``message_chat``, which passes the header on to the chat app and runs with no venv, keeps its own
+name for it too.
 """
 
 from imbue.app_sdk import identity as sdk_identity
@@ -13,10 +15,15 @@ from share_gateway.identity import (
     render_agent_identity_header,
     render_identity_header,
 )
+from workspace_bare_scripts import message_chat
 
 
 def test_the_gateway_and_the_apps_name_the_header_the_same() -> None:
     assert gateway_identity.IDENTITY_HEADER == sdk_identity.IDENTITY_HEADER
+
+
+def test_message_chat_passes_on_the_header_the_apps_read() -> None:
+    assert message_chat.IDENTITY_HEADER == sdk_identity.IDENTITY_HEADER
 
 
 def test_a_person_the_gateway_vouches_for_reads_as_that_person_in_an_app() -> None:
