@@ -22,6 +22,9 @@ from imbue.chat.harnesses.model import match_option
 from imbue.chat.harnesses.model import read_model_identity
 
 _PAYLOAD_FIXTURE = Path(__file__).parent / "statusline_payload_v2_1_207.json"
+_PAYLOAD_SESSION_ID = json.loads(_PAYLOAD_FIXTURE.read_text())["session_id"]
+
+pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="jq is required by the statusline script")
 
 
 def _find_statusline_script() -> Path:
@@ -56,15 +59,12 @@ def _run_statusline(
 
 
 def test_statusline_writes_state_the_shared_reader_matches(tmp_path: Path) -> None:
-    if shutil.which("jq") is None:
-        pytest.skip("jq is required by the statusline script")
     payload = _PAYLOAD_FIXTURE.read_text()
-    session_id = json.loads(payload)["session_id"]
 
     # The script writes only for the agent's MAIN session: its recorded session id must match
     # the payload's, so seed claude_session_id (mngr's SessionStart hook writes it live).
     state_dir = tmp_path
-    (state_dir / "claude_session_id").write_text(session_id)
+    (state_dir / "claude_session_id").write_text(_PAYLOAD_SESSION_ID)
 
     result = _run_statusline(state_dir, payload, "/usr/bin:/bin")
     # The status line row is deliberately blank.
@@ -104,8 +104,6 @@ def test_statusline_spawns_nothing_but_jq_and_rewrites_only_on_change(tmp_path: 
     # Every claude session re-runs the script after each assistant message, so it must not
     # spawn anything beyond the one jq (and the mv of a changed state), and must leave an
     # unchanged state file alone: the chat app reacts to every rewrite of it.
-    if shutil.which("jq") is None:
-        pytest.skip("jq is required by the statusline script")
     payload = json.loads(_PAYLOAD_FIXTURE.read_text())
     state_dir = tmp_path / "state"
     state_dir.mkdir()
@@ -125,51 +123,32 @@ def test_statusline_spawns_nothing_but_jq_and_rewrites_only_on_change(tmp_path: 
     assert read_model_identity(written) == ModelIdentity(model_id="claude-fable-5", effort="low", fast=False)
 
 
-def test_statusline_skips_a_nested_session(tmp_path: Path) -> None:
-    # A payload whose session id does NOT match the agent's recorded main-session id (a nested
-    # interactive claude in the same pane) must not write the file -- it would oscillate it.
-    if shutil.which("jq") is None:
-        pytest.skip("jq is required by the statusline script")
-    payload = _PAYLOAD_FIXTURE.read_text()
-    state_dir = tmp_path
-    (state_dir / "claude_session_id").write_text("some-other-session-id")
-
-    _run_statusline(state_dir, payload, "/usr/bin:/bin")
-    assert not (state_dir / "model_state.json").exists()
-
-
 def test_statusline_writes_before_the_session_id_is_recorded(tmp_path: Path) -> None:
     # Claude Code's session-start run can come before mngr's SessionStart hook has written
     # claude_session_id, and nothing re-runs the script until the first turn. The script
     # then matches the session id mngr launched claude with, so a new chat's bar is filled.
-    if shutil.which("jq") is None:
-        pytest.skip("jq is required by the statusline script")
-    payload = _PAYLOAD_FIXTURE.read_text()
-    session_id = json.loads(payload)["session_id"]
-
-    _run_statusline(tmp_path, payload, "/usr/bin:/bin", main_session_id=session_id)
+    _run_statusline(tmp_path, _PAYLOAD_FIXTURE.read_text(), "/usr/bin:/bin", main_session_id=_PAYLOAD_SESSION_ID)
     assert read_model_identity(tmp_path / "model_state.json") == ModelIdentity(
         model_id="claude-fable-5", effort="high", fast=False
     )
 
 
-def test_statusline_skips_a_nested_session_before_the_session_id_is_recorded(tmp_path: Path) -> None:
-    if shutil.which("jq") is None:
-        pytest.skip("jq is required by the statusline script")
-    payload = _PAYLOAD_FIXTURE.read_text()
+@pytest.mark.parametrize(
+    ("recorded_session_id", "main_session_id"),
+    [
+        # A nested interactive claude in the same pane: writing for it would oscillate the file.
+        pytest.param("some-other-session-id", None, id="nested_session"),
+        pytest.param(None, "some-other-session-id", id="nested_session_before_the_session_id_is_recorded"),
+        # After /clear the main session has a new id: the SessionStart hook records it, while the
+        # launch-time MAIN_CLAUDE_SESSION_ID still names the old one. The recorded id wins.
+        pytest.param("cleared-session-id", _PAYLOAD_SESSION_ID, id="recorded_session_id_wins"),
+    ],
+)
+def test_statusline_skips_a_payload_from_another_session(
+    tmp_path: Path, recorded_session_id: str | None, main_session_id: str | None
+) -> None:
+    if recorded_session_id is not None:
+        (tmp_path / "claude_session_id").write_text(recorded_session_id + "\n")
 
-    _run_statusline(tmp_path, payload, "/usr/bin:/bin", main_session_id="some-other-session-id")
-    assert not (tmp_path / "model_state.json").exists()
-
-
-def test_statusline_prefers_the_recorded_session_id(tmp_path: Path) -> None:
-    # After /clear the main session has a new id: the SessionStart hook records it, while the
-    # launch-time MAIN_CLAUDE_SESSION_ID still names the old one. The recorded id wins.
-    if shutil.which("jq") is None:
-        pytest.skip("jq is required by the statusline script")
-    payload = _PAYLOAD_FIXTURE.read_text()
-    session_id = json.loads(payload)["session_id"]
-    (tmp_path / "claude_session_id").write_text("cleared-session-id\n")
-
-    _run_statusline(tmp_path, payload, "/usr/bin:/bin", main_session_id=session_id)
+    _run_statusline(tmp_path, _PAYLOAD_FIXTURE.read_text(), "/usr/bin:/bin", main_session_id=main_session_id)
     assert not (tmp_path / "model_state.json").exists()
