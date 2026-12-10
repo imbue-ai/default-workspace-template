@@ -73,6 +73,12 @@ function backdropMenuRow(key: string): HTMLElement | null {
   return document.querySelector(`.backdrop-menu [data-menu-row="${key}"]`);
 }
 
+/** Long enough for a rest on a hover trigger to have opened its menu. */
+async function waitOutTheRest(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  m.redraw.sync();
+}
+
 /** A fresh fake shell whose home desktop holds win-1 (pulled out when ``isDetached``) and any ``laterWindowIds``
  *  stacked in front of it, a store started over it (opened to show ``soloWindowId`` alone when given), and the
  *  App mounted over the store. */
@@ -1527,8 +1533,7 @@ describe("a tray entry's card", () => {
   it("opens as the desktop's menu while the pointer rests on the entry, and its rows act and close it", async () => {
     const entry = document.querySelector("[data-tray-agent]") as HTMLElement;
     entry.dispatchEvent(new MouseEvent("mouseenter"));
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    m.redraw.sync();
+    await waitOutTheRest();
     const card = document.querySelector('.tray-card-menu[data-menu-part="menu"]') as HTMLElement;
     expect(card).not.toBeNull();
     expect(card.querySelector("[data-tray-card-name]")).not.toBeNull();
@@ -1546,12 +1551,6 @@ describe("a window's size menu", () => {
 
   function control(name: string): HTMLElement {
     return document.querySelector(`[data-window-id="win-1"] [data-window-control="${name}"]`) as HTMLElement;
-  }
-
-  /** Long enough for a rest on the control to have opened the menu. */
-  async function waitOutTheRest(): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    m.redraw.sync();
   }
 
   beforeEach(() => {
