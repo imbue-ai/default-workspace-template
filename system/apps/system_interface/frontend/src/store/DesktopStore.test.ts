@@ -2544,6 +2544,19 @@ describe("a window whose app fits it to its page's height", () => {
     expect(drawnRect(store).height).toBeCloseTo(frameHeight * 600);
   });
 
+  it("carries a height a person set through a drag that un-snaps it, and keeps it where the drag drops it", async () => {
+    const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
+    const setByHand = drawnRect(store).height;
+    store.setWindowState("win-2", "MAXIMIZED");
+
+    store.beginWindowMove("win-2", { x: 500, y: 18 });
+    store.updateWindowMove({ x: 500, y: 300 });
+    expect(drawnRect(store).height).toBeCloseTo(setByHand);
+
+    store.endWindowMove({ x: 500, y: 300 });
+    expect(drawnRect(store).height).toBeCloseTo(setByHand);
+  });
+
   it("is drawn as a frame a layout read from the shell gives it once a person has set its height", async () => {
     const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
     await store.flushPendingSave();
