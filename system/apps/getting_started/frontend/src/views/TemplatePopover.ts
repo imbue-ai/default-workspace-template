@@ -1,6 +1,7 @@
 /**
  * An app's details as a pop-over above the Showcase page. On the left, on the pale green, the app's media: the
- * looping demo first, then its screenshots, one large at a time with a strip of thumbnails under it to switch
+ * demo first (a still with a play button, which plays the demo while the pointer is over the panel), then its
+ * screenshots, one large at a time with a strip of thumbnails under it to switch
  * between them (a screenshot not uploaded is left out of the strip; the demo shows its placeholder until it is
  * uploaded). On the right, the title, its category tags, the one-line description, the longer one when there is
  * one, the services it connects to, what it needs (when the template catalog lists it), and "Make it mine" as a split button whose chevron opens
@@ -14,10 +15,10 @@ import { Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { createMenu } from "@imbue/workspace-ui/src/components/menu";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ShowcaseApp } from "./showcaseApps";
-import { demoUrl, isPublished, screenshotUrls } from "./showcaseApps";
+import { demoPosterUrl, demoUrl, isPublished, screenshotUrls } from "./showcaseApps";
 import type { TemplateRequirement } from "./TemplateDetail";
 import { adoptTemplateUrlMessage, createWorkspaceFromTemplateUrlMessage } from "./TemplateDetail";
-import { ShowcasePicture } from "./ShowcaseMedia";
+import { ShowcaseDemo, ShowcasePicture } from "./ShowcaseMedia";
 import { DEMO_PLACEHOLDER_LABEL, tagChips } from "./TemplateShowcase";
 
 const POPOVER_WIDTH = 1040;
@@ -38,6 +39,8 @@ export interface TemplatePopoverAttrs {
 
 export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
   let shownUrl: string | null = null;
+  // The demo plays while the pointer is over the picture panel.
+  let isMediaHovered = false;
   // The menu under the split button's chevron.
   const moreMenu = createMenu({
     placement: "below",
@@ -151,7 +154,8 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
     },
     view(vnode) {
       const { app, requirements, onClose, onStartWithText } = vnode.attrs;
-      const demo = demoUrl(app);
+      // The strip and the shown item name the demo by its still.
+      const demo = demoPosterUrl(app);
       const media = [demo, ...screenshotUrls(app).filter((url) => !missingScreenshots.has(url))];
       const current = shownUrl !== null && media.includes(shownUrl) ? shownUrl : demo;
       return m(
@@ -172,15 +176,32 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
           [
             m(
               "div",
-              { class: "getting-started-card-frame flex min-w-0 flex-[3] flex-col justify-center p-8 max-md:p-5" },
+              {
+                class: "getting-started-card-frame flex min-w-0 flex-[3] flex-col justify-center p-8 max-md:p-5",
+                onmouseenter: () => {
+                  isMediaHovered = true;
+                },
+                onmouseleave: () => {
+                  isMediaHovered = false;
+                },
+              },
               [
-                m(ShowcasePicture, {
-                  src: current,
-                  alt: current === demo ? `${app.title} in use` : `A screenshot of ${app.title}`,
-                  aspect: "landscape",
-                  placeholderLabel: DEMO_PLACEHOLDER_LABEL,
-                  frameClass: "rounded-lg border border-border shadow-raised",
-                }),
+                current === demo
+                  ? m(ShowcaseDemo, {
+                      posterSrc: demo,
+                      videoSrc: demoUrl(app),
+                      alt: `${app.title} in use`,
+                      placeholderLabel: DEMO_PLACEHOLDER_LABEL,
+                      isActive: isMediaHovered,
+                      frameClass: "rounded-lg border border-border shadow-raised",
+                    })
+                  : m(ShowcasePicture, {
+                      src: current,
+                      alt: `A screenshot of ${app.title}`,
+                      aspect: "landscape",
+                      placeholderLabel: DEMO_PLACEHOLDER_LABEL,
+                      frameClass: "rounded-lg border border-border shadow-raised",
+                    }),
                 media.length > 1 ? thumbnails(media, current) : null,
               ],
             ),

@@ -254,3 +254,9 @@
   line-height: var(--gs-text-16-leading);
   letter-spacing: 0.04em;
 }
+
+/* The play button over a demo's still: the dark green of Showcase's flag with a white triangle, like the carousel's
+   arrows. */
+.getting-started-play {
+  background-color: var(--gs-arrow);
+}

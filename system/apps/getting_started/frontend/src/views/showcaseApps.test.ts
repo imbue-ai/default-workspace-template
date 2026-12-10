@@ -5,6 +5,8 @@ import {
   SHOWCASE_APPS,
   SHOWCASE_REELS,
   SHOWCASE_TAGS,
+  SUMMARY_MAX_LENGTH,
+  demoPosterUrl,
   appsWithTag,
   demoUrl,
   isPublished,
@@ -21,6 +23,7 @@ describe("the Showcase apps", () => {
       expect(app.slug).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
       expect(app.author).not.toBe("");
       expect(app.summary).not.toBe("");
+      expect(app.summary.length).toBeLessThanOrEqual(SUMMARY_MAX_LENGTH);
       expect(app.tags.length).toBeGreaterThan(0);
       expect(new Set(app.tags).size).toBe(app.tags.length);
       expect(new Set(app.connectsTo).size).toBe(app.connectsTo.length);
@@ -40,7 +43,8 @@ describe("where an app's media lives", () => {
   it("is a folder per app in the onboarding media bucket, with fixed file names", () => {
     const app = showcaseAppRecord("relay");
     const folder = "https://onboarding-media.imbueminds.com/showcase/relay";
-    expect(demoUrl(app)).toBe(`${folder}/demo.gif`);
+    expect(demoUrl(app)).toBe(`${folder}/demo.mp4`);
+    expect(demoPosterUrl(app)).toBe(`${folder}/demo-poster.jpg`);
     expect(screenshotUrls(app)).toEqual([
       `${folder}/screenshot-1.png`,
       `${folder}/screenshot-2.png`,

@@ -59,3 +59,96 @@ export function ShowcasePicture(): m.Component<ShowcasePictureAttrs> {
     },
   };
 }
+
+/** Whether the person asked their system for less motion, in which case a demo never plays by itself. */
+export function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+const PLAY_GLYPH =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" ' +
+  'aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+
+export interface ShowcaseDemoAttrs {
+  posterSrc: string;
+  videoSrc: string;
+  alt: string;
+  placeholderLabel: string;
+  /** Whether the demo should be playing: the caller sets it while the pointer is over (or focus is on) its card. */
+  isActive: boolean;
+  frameClass: string;
+}
+
+/**
+ * An app's 16:9 demo: a still with a play button over it, which swaps for the looping, muted demo while the caller
+ * says it is active (the pointer is over the card), and back to the still when it is not. The still shows the
+ * placeholder until it is uploaded; a demo that is not uploaded yet, or that fails to load, leaves the still in
+ * place. Someone who asked for less motion keeps the still.
+ */
+export function ShowcaseDemo(): m.Component<ShowcaseDemoAttrs> {
+  let brokenPoster: string | null = null;
+  let brokenVideo: string | null = null;
+
+  return {
+    view(vnode) {
+      const { posterSrc, videoSrc, alt, placeholderLabel, isActive, frameClass } = vnode.attrs;
+      const isPosterMissing = brokenPoster === posterSrc;
+      const isPlaying = isActive && brokenVideo !== videoSrc && !prefersReducedMotion();
+      return m(
+        "span",
+        {
+          class: `getting-started-media getting-started-demo getting-started-card-frame relative block aspect-video overflow-hidden ${frameClass}`,
+          "data-media-missing": isPosterMissing && !isPlaying ? "" : undefined,
+          "data-demo-playing": isPlaying ? "" : undefined,
+        },
+        [
+          isPosterMissing
+            ? m(
+                "span",
+                { class: "getting-started-meta flex h-full w-full items-end justify-center pb-4 text-content-subtle" },
+                placeholderLabel,
+              )
+            : m("img", {
+                src: posterSrc,
+                alt,
+                loading: "lazy",
+                class: "h-full w-full object-cover",
+                onerror: () => {
+                  brokenPoster = posterSrc;
+                },
+              }),
+          isPlaying
+            ? m("video", {
+                class: "absolute inset-0 h-full w-full object-cover",
+                src: videoSrc,
+                autoplay: true,
+                muted: true,
+                loop: true,
+                playsinline: true,
+                preload: "auto",
+                "aria-hidden": "true",
+                oncreate: (created: m.VnodeDOM) => {
+                  // Muted must be set on the element itself for a browser to allow it to play without a click.
+                  const video = created.dom as HTMLVideoElement;
+                  video.muted = true;
+                  void video.play?.()?.catch(() => undefined);
+                },
+                onerror: () => {
+                  brokenVideo = videoSrc;
+                },
+              })
+            : m(
+                "span",
+                {
+                  class:
+                    "getting-started-play pointer-events-none absolute top-1/2 left-1/2 flex size-14 -translate-x-1/2 " +
+                    "-translate-y-1/2 items-center justify-center rounded-full text-content-inverse shadow-overlay",
+                  "aria-hidden": "true",
+                },
+                m.trust(PLAY_GLYPH),
+              ),
+        ],
+      );
+    },
+  };
+}

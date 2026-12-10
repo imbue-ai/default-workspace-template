@@ -1,8 +1,8 @@
 /**
  * "Featured" on the Showcase page: a row of category filters over a grid of the apps Showcase presents
  * (``SHOWCASE_APPS``). The filters are "Everything" with the count of apps, then each category in ``SHOWCASE_TAGS``;
- * picking one narrows the grid to the apps tagged with it. Each card is a pale green tile: the app's 16:9 demo
- * across its top, then the title in the display serif, its category tags, and its one-line description. A demo not
+ * picking one narrows the grid to the apps tagged with it. Each card is a pale green tile: a still of the app's 16:9
+ * demo with a play button across its top (the demo plays, muted and looping, while the pointer is over the card), then the title in the display serif, its category tags, and its one-line description. A demo not
  * uploaded yet shows a placeholder in its place. Picking a card is the page's business (it pops the app's details
  * over the page), so the components here only report the pick.
  */
@@ -10,8 +10,8 @@
 import m from "mithril";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ShowcaseApp, ShowcaseTag } from "./showcaseApps";
-import { SHOWCASE_TAGS, appsWithTag, demoUrl } from "./showcaseApps";
-import { ShowcasePicture } from "./ShowcaseMedia";
+import { SHOWCASE_TAGS, appsWithTag, demoPosterUrl, demoUrl } from "./showcaseApps";
+import { ShowcaseDemo } from "./ShowcaseMedia";
 
 /** What the demo's placeholder says until the file is uploaded. */
 export const DEMO_PLACEHOLDER_LABEL = "Demo coming soon";
@@ -35,6 +35,10 @@ export interface FeaturedCardAttrs {
 
 /** One app as a pale green tile: the demo across the top, then the serif title, its tags, and its description. */
 export function FeaturedCard(): m.Component<FeaturedCardAttrs> {
+  // The demo plays while the pointer is over the card or focus is on it.
+  let isHovered = false;
+  let isFocused = false;
+
   return {
     view(vnode) {
       const { app, onPick } = vnode.attrs;
@@ -47,17 +51,30 @@ export function FeaturedCard(): m.Component<FeaturedCardAttrs> {
             "getting-started-featured-card group flex h-full w-full cursor-pointer flex-col overflow-hidden rounded-xl " +
             "text-left transition-[box-shadow] duration-gesture ease-out hover:shadow-overlay focus-ring-gap",
           onclick: () => onPick(app),
+          onmouseenter: () => {
+            isHovered = true;
+          },
+          onmouseleave: () => {
+            isHovered = false;
+          },
+          onfocus: () => {
+            isFocused = true;
+          },
+          onblur: () => {
+            isFocused = false;
+          },
         },
         [
           m(
             "span",
             { class: "getting-started-featured-art block overflow-hidden" },
-            m(ShowcasePicture, {
-              src: demoUrl(app),
+            m(ShowcaseDemo, {
+              posterSrc: demoPosterUrl(app),
+              videoSrc: demoUrl(app),
               alt: `${app.title} in use`,
-              aspect: "landscape",
               placeholderLabel: DEMO_PLACEHOLDER_LABEL,
-              frameClass: "transition-[scale] duration-gesture ease-out group-hover:scale-102",
+              isActive: isHovered || isFocused,
+              frameClass: "",
             }),
           ),
           m("span", { class: "flex flex-1 flex-col px-6 pt-6 pb-8" }, [
