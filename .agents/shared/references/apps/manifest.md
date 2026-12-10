@@ -205,11 +205,11 @@ do with them. Each key is optional and stands on its own:
   kept where it is, and follows the element as it grows or shrinks. Name an
   element whose height is its content's, never one sized to the window (a
   `height: 100%` body, a full-height flex column): its height would follow the
-  window's, so the window would grow but never shrink. Margins around the
-  element are not counted. The user may still resize the window: a height they
-  set is kept until the content changes. `workspace-layout place --frame` still
-  moves such a window, but it is drawn at its page's height, the frame's bottom
-  edge kept, unless the user has resized it.
+  window's, so the window would never shrink to its content. Margins around
+  the element are not counted. The user may still resize the window: a height
+  they set is kept until the content changes. `workspace-layout place --frame`
+  still moves such a window, but it is drawn at its page's height, the frame's
+  bottom edge kept, unless the user has resized it.
 
 The three together suit a compact companion that sits beside the user's work (a
 checklist, a status panel); declare them only when the user asked for one, and
