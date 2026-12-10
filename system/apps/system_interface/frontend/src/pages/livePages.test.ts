@@ -1655,11 +1655,13 @@ describe("the contract", () => {
   /** The app of win-1 with ``fits_content_height`` alone: the standard title bar, and maximizable. */
   const fittedDocs = { ...docs, window: { ...STANDARD_WINDOW_SETTINGS, fits_content_height: true } };
 
+  /** win-1's chrome drawn around the 400-high content box ``renderChrome`` stands in: 36 taller. */
+  const FITTED_CHROME_RECT = { left: 100, top: 24, width: 500, height: 436 };
+
   it("fits a window whose app asks to the height its page's content needs, its chrome added as drawn, its bottom kept", () => {
     socket.deliver().onAppsUpdated([fittedDocs, notes]);
     const before = firstWindowRect();
-    // The content box is 400 high; the chrome around it adds 36.
-    drawChromeAt("win-1", { left: 100, top: 24, width: 500, height: 436 });
+    drawChromeAt("win-1", FITTED_CHROME_RECT);
 
     messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250.4, width: 480 });
 
@@ -1675,7 +1677,7 @@ describe("the contract", () => {
     messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
     expect(firstWindowRect()).toEqual(before);
 
-    drawChromeAt("win-1", { left: 100, top: 24, width: 500, height: 436 });
+    drawChromeAt("win-1", FITTED_CHROME_RECT);
     layer.reconcile();
 
     const after = firstWindowRect();
@@ -1684,7 +1686,7 @@ describe("the contract", () => {
   });
 
   it("leaves the size of a window whose app does not ask alone, a compact one too, and drops a report whose height or width is not a positive number", () => {
-    drawChromeAt("win-1", { left: 100, top: 24, width: 500, height: 436 });
+    drawChromeAt("win-1", FITTED_CHROME_RECT);
     const before = firstWindowRect();
     messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
     expect(firstWindowRect()).toEqual(before);
@@ -1708,7 +1710,7 @@ describe("the contract", () => {
 
   it("hands the store the width the page measured at, so a height a person set holds until the content changes", () => {
     socket.deliver().onAppsUpdated([fittedDocs, notes]);
-    drawChromeAt("win-1", { left: 100, top: 24, width: 500, height: 436 });
+    drawChromeAt("win-1", FITTED_CHROME_RECT);
     messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
     store.beginWindowResize("win-1", "s");
     store.endWindowResize({ x: 0, y: 60 });

@@ -854,11 +854,7 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     # The onboarding checklist is the one built-in drawn as a small panel: the compact title bar, never maximized,
     # and as tall as its list.
     assert {
-        name: (
-            manifest.window.title_bar,
-            manifest.window.can_maximize,
-            manifest.window.fits_content_height,
-        )
+        name: (manifest.window.title_bar, manifest.window.can_maximize, manifest.window.fits_content_height)
         for name, manifest in by_name.items()
         if manifest.window != WindowSettings()
     } == {"onboarding-checklist": (TitleBarStyle.COMPACT, False, True)}
