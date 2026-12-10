@@ -37,7 +37,6 @@ import {
   draftRowsOf,
   freeTextParams,
   freeTextRowsOf,
-  isLaunchOfPageShownFor,
   launchPathOf,
   launchRowKindOf,
   mentionParams,
@@ -173,7 +172,6 @@ import {
   nextDesktopName,
   resolveLaunchRun,
 } from "../reducers/shortcuts";
-import { ONBOARDING_CHECKLIST_MESSAGE_TYPE } from "../model/tourCards";
 import type { ThemeMetrics, RenderModes } from "../theme/metrics";
 import { ReconnectBackoff } from "@imbue/workspace-ui/src/models/backoff";
 import type {
@@ -183,7 +181,6 @@ import type {
   LayoutOpEvent,
   PlacementsUpdatedEvent,
 } from "./socket";
-import { onboardingChecklistFrame } from "./tourActions";
 
 // A gesture's save lands shortly after it ends; the shell edits the saved layout for agent ops, and
 // an op that follows a gesture has to see the gesture in the file.
@@ -215,11 +212,10 @@ export const LAUNCHER_SEND_BUDGET_MS = 60_000;
 const LAUNCHER_SEND_FIRST_WAIT_MS = 1_000;
 const LAUNCHER_SEND_LONGEST_WAIT_MS = 5_000;
 
-/** What one ask of the shell's launch route came to: a window showing the page (``isNew`` when the shell opened it
- *  for the page), a failure of the ask, or a launch that stood down before the shell was asked (the user already
- *  told why, when there is a why). */
+/** What one ask of the shell's launch route came to: a window showing the page, a failure of the ask, or a launch
+ *  that stood down before the shell was asked (the user already told why, when there is a why). */
 type LaunchAttempt =
-  | { readonly kind: "launched"; readonly windowId: string; readonly isNew: boolean }
+  | { readonly kind: "launched"; readonly windowId: string }
   | { readonly kind: "stood-down" }
   | { readonly kind: "failed"; readonly error: Error };
 
@@ -2885,7 +2881,7 @@ export class DesktopStore {
       case "open":
         // A focus shortcut whose window this client has never placed still has one on the desktop when another
         // client opened it: the shell finds it at the launch path and raises it here rather than opening a second.
-        await this.launchByHand(run.app, run.launch, { kind: mode === "focus" ? "focus" : "new" });
+        await this.launchAt(run.app, run.launch, {}, { kind: mode === "focus" ? "focus" : "new" });
         return;
       case "connecting":
         this.toast(STILL_CONNECTING_NOTICE);
@@ -2927,25 +2923,7 @@ export class DesktopStore {
         return;
       }
     }
-    await this.launchByHand(found.app.name, found.launchPath.id, { kind: kind === "one" ? "focus" : "new" });
-  }
-
-  /** Run a launch path with no params for a launcher row or a shortcut. */
-  private async launchByHand(appName: string, launchId: string, target: LaunchTarget): Promise<void> {
-    const placedBefore = this.placedWindowIds();
-    const attempt = await this.attemptLaunch(appName, launchId, {}, target);
-    this.settleLaunch(appName, attempt);
-    if (attempt.kind !== "launched" || this.isPhoneLayout()) return;
-    // CLEANUP: drop the rest of this method, ``isLaunchOfPageShownFor`` and ``placedWindowIds``'s use here once an
-    // app's ``[window]`` table can declare the size and position its windows open at. Until then this stands in for
-    // that setting for the one page that needs it: the page shown for the onboarding checklist's message opens
-    // from the launcher where the desktop puts it when it opens it itself (``onboardingChecklistFrame``), in the
-    // desktop layout, as does a window of it the launch found that this client holds no placement for. One this
-    // client has placed stays where it is.
-    if (!attempt.isNew && placedBefore?.has(attempt.windowId) !== false) return;
-    const app = appByName(this.state, appName);
-    if (app === undefined || !isLaunchOfPageShownFor(app, launchId, ONBOARDING_CHECKLIST_MESSAGE_TYPE)) return;
-    await this.placeShownWindow(attempt.windowId, onboardingChecklistFrame(this.backdrop));
+    await this.launchAt(found.app.name, found.launchPath.id, {}, { kind: kind === "one" ? "focus" : "new" });
   }
 
   /** Run a free-text row with ``text`` (launcher plan section 3.2, post-launch-paths plan section 4.1),
@@ -3155,14 +3133,14 @@ export class DesktopStore {
     }
     if (target.kind === "window") {
       if (named !== null) this.applyOwnNavigation(named, outcome.window);
-      return { kind: "launched", windowId: outcome.window.id, isNew: outcome.isNew };
+      return { kind: "launched", windowId: outcome.window.id };
     }
     if (target.kind === "show") {
       const shown = findWindow(this.state, outcome.window.id);
       if (shown !== null && shown.window.path !== outcome.window.path) this.applyOwnNavigation(shown, outcome.window);
     }
     this.takeOpened(desktopId, outcome.window, outcome.isNew, isMinimized);
-    return { kind: "launched", windowId: outcome.window.id, isNew: outcome.isNew };
+    return { kind: "launched", windowId: outcome.window.id };
   }
 
   /** ``shell:open {path, ifPresent}`` from a page: a window of the posting window's own app, on its desktop. */

@@ -8,7 +8,6 @@ import { currentResourceGauge, resetResourceGaugeForTesting } from "../model/res
 import { getRoster, resetRosterForTesting } from "../model/Roster";
 import { activeFocusedWindowId, activePlacements, barEntries, isLayoutDirty } from "../reducers/desktopState";
 import { STILL_CONNECTING_NOTICE, resolveLaunchRun } from "../reducers/shortcuts";
-import { ONBOARDING_CHECKLIST_MESSAGE_TYPE } from "../model/tourCards";
 import { FakeDesktopApi, FakeDesktopSocket, PINNED_WINDOW_FRAME, offerApps, settle } from "../testing/fakeShell";
 import {
   appRecord,
@@ -48,16 +47,8 @@ import {
 } from "./DesktopStore";
 import type { ImmersiveBridge, PopOutBridge, StoreDependencies } from "./DesktopStore";
 import type { ClientStateReport } from "./socket";
-import { onboardingChecklistFrame } from "./tourActions";
 
 const METRICS = themeMetricsRecord();
-/** The window settings the onboarding checklist's manifest declares. */
-const CHECKLIST_WINDOW: WindowSettings = {
-  ...STANDARD_WINDOW_SETTINGS,
-  title_bar: "compact",
-  can_maximize: false,
-  fits_content_height: true,
-};
 const MODES = { isPhone: false, isTouch: false };
 const CLIENT = "client-1";
 /** The viewer's participant key, as the heartbeat's answer names it. */
@@ -2247,170 +2238,6 @@ describe("a page the shell asks for by a message's type, and places", () => {
     expect(notices()).toEqual([]);
     expect(warn).toHaveBeenCalledWith(`[si] could not show the page registered for ${SHOW_TYPE}`, expect.any(Error));
     warn.mockRestore();
-  });
-});
-
-describe("the onboarding checklist opened from the launcher or a shortcut", () => {
-  /** The app registered for the checklist's message, a one-window app with the window settings the checklist's
-   *  manifest declares. */
-  const CHECKLIST = appRecord("checklist", {
-    window: CHECKLIST_WINDOW,
-    default_shortcuts: [{ launch: "open", mode: "focus" }],
-    launch_paths: [launchPathRecord({ id: "open", label: "Open Checklist", path: "/" })],
-    message_handlers: [{ type: ONBOARDING_CHECKLIST_MESSAGE_TYPE, path: null, show: "/" }],
-  });
-  /** Where the desktop puts a checklist it opens, over the backdrop every store here is measured at. */
-  const CHECKLIST_FRAME = onboardingChecklistFrame({ width: 1000, height: 800 });
-
-  /** The window of ``app`` that the home desktop holds. */
-  function homeWindowOf(app: string): string {
-    const found = api.desktops[0].windows.filter((window) => window.app === app);
-    expect(found).toHaveLength(1);
-    return found[0].id;
-  }
-
-  it("a launcher row opens the app's window at the checklist's frame, in front, with no other window moved", async () => {
-    api.apps = [appRecord("docs"), appRecord("notes"), CHECKLIST];
-    const store = await startedStore();
-    const before = placementOf(store.getState().layout, "win-1");
-
-    await store.runLaunchRow("checklist", "open");
-
-    expect(api.calls).toContain("launch:home:checklist:open:{}:focus");
-    const opened = homeWindowOf("checklist");
-    expect(placementOf(store.getState().layout, opened)).toEqual({
-      window_id: opened,
-      frame: CHECKLIST_FRAME,
-      state: "NORMAL",
-      is_minimized: false,
-      is_detached: false,
-    });
-    expect(activeFocusedWindowId(store.getState())).toBe(opened);
-    expect(placementOf(store.getState().layout, "win-1")).toEqual(before);
-    await store.flushPendingSave();
-    expect(placementOf(api.layoutOf("home", CLIENT), opened).frame).toEqual(CHECKLIST_FRAME);
-    expect(notices()).toEqual([]);
-  });
-
-  it("a shortcut of it opens its window at the checklist's frame too", async () => {
-    api.apps = [appRecord("docs"), appRecord("notes"), CHECKLIST];
-    const store = await startedStore();
-
-    await store.runShortcut(shortcutRecord("checklist", { column: 0, row: 0 }, "open"));
-
-    const opened = homeWindowOf("checklist");
-    expect(placementOf(store.getState().layout, opened).frame).toEqual(CHECKLIST_FRAME);
-    expect(activeFocusedWindowId(store.getState())).toBe(opened);
-  });
-
-  it("focuses a window of it the desktop already holds, where it is, and opens none", async () => {
-    const placed = { x: 0.4, y: 0.1, width: 0.3, height: 0.3 };
-    api.apps = [appRecord("docs"), CHECKLIST];
-    api.desktops = [
-      desktopRecord("home", {
-        windows: [windowRecord("win-1", "docs", "/a"), windowRecord("win-5", "checklist", "/")],
-      }),
-    ];
-    api.writeLayout("home", CLIENT, {
-      updated_at: null,
-      placements: [placementRecord("win-5", { frame: placed }), placementRecord("win-1")],
-    });
-    const store = await startedStore();
-
-    await store.runLaunchRow("checklist", "open");
-    expect(activeFocusedWindowId(store.getState())).toBe("win-5");
-    expect(placementOf(store.getState().layout, "win-5").frame).toEqual(placed);
-
-    store.raiseWindow("win-1");
-    await store.runShortcut(shortcutRecord("checklist", { column: 0, row: 0 }, "open"));
-    expect(activeFocusedWindowId(store.getState())).toBe("win-5");
-    expect(placementOf(store.getState().layout, "win-5").frame).toEqual(placed);
-    expect(homeWindowOf("checklist")).toBe("win-5");
-  });
-
-  it("puts a window of it the launch found that this client holds no placement for at the checklist's frame", async () => {
-    api.apps = [appRecord("docs"), CHECKLIST];
-    api.desktops = [
-      desktopRecord("home", {
-        windows: [windowRecord("win-1", "docs", "/a"), windowRecord("win-5", "checklist", "/")],
-      }),
-    ];
-    // Another client opened win-5: this one's layout holds win-1 alone.
-    const store = await startedStore();
-
-    await store.runLaunchRow("checklist", "open");
-
-    expect(homeWindowOf("checklist")).toBe("win-5");
-    expect(placementOf(store.getState().layout, "win-5")).toMatchObject({
-      frame: CHECKLIST_FRAME,
-      state: "NORMAL",
-      is_minimized: false,
-    });
-    expect(activeFocusedWindowId(store.getState())).toBe("win-5");
-  });
-
-  it("opens the app's other launch paths, and a launch of an app that takes the message at a route, at the cascade frame", async () => {
-    const manyPaged = appRecord("checklist", {
-      window: CHECKLIST_WINDOW,
-      launch_paths: [
-        launchPathRecord({ id: "open", label: "Open Checklist", path: "/" }),
-        launchPathRecord({ id: "history", label: "History", path: "/history" }),
-        launchPathRecord({ id: "filtered", label: "Filtered", path: "/", presets: { only: "open" } }),
-      ],
-      message_handlers: [{ type: ONBOARDING_CHECKLIST_MESSAGE_TYPE, path: null, show: "/" }],
-    });
-    const routed = appRecord("routed", {
-      launch_paths: [launchPathRecord({ id: "open", label: "Open Routed", path: "/hook" })],
-      message_handlers: [{ type: ONBOARDING_CHECKLIST_MESSAGE_TYPE, path: "/hook", show: null }],
-    });
-    api.apps = [appRecord("docs"), manyPaged, routed];
-    const store = await startedStore();
-
-    await store.runLaunch("checklist", "history", "new");
-    await store.runLaunch("checklist", "filtered", "new");
-    await store.runLaunch("routed", "open", "new");
-
-    const opened = api.desktops[0].windows.filter((window) => window.app !== "docs" && window.app !== "notes");
-    expect(opened.map((window) => [window.app, window.path])).toEqual([
-      ["checklist", "/history"],
-      ["checklist", "/?only=open"],
-      ["routed", "/hook"],
-    ]);
-    expect(opened.map((window) => placementOf(store.getState().layout, window.id).frame)).toEqual([
-      cascadeFrame(1),
-      cascadeFrame(2),
-      cascadeFrame(3),
-    ]);
-  });
-
-  it("leaves the phone layout as it is: a launch there places nothing", async () => {
-    api.apps = [appRecord("docs"), appRecord("notes"), CHECKLIST];
-    const store = await startedStore();
-    store.setThemeMetrics(METRICS, { isPhone: true, isTouch: false });
-
-    await store.runLaunchRow("checklist", "open");
-
-    const opened = homeWindowOf("checklist");
-    expect(placementOf(store.getState().layout, opened).frame).not.toEqual(CHECKLIST_FRAME);
-  });
-
-  it("opens any other app's window at the cascade frame, one with the checklist's window settings and a message of its own included", async () => {
-    const screen = appRecord("screen", {
-      window: CHECKLIST_WINDOW,
-      default_shortcuts: [{ launch: "screen", mode: "focus" }],
-      launch_paths: [launchPathRecord({ id: "screen", label: "Screen", path: "/" })],
-      message_handlers: [{ type: "minds:show-routine", path: null, show: "/" }],
-    });
-    api.apps = [appRecord("docs"), appRecord("notes"), screen, CHECKLIST];
-    const store = await startedStore();
-
-    await store.runLaunchRow("screen", "screen");
-    expect(placementOf(store.getState().layout, homeWindowOf("screen")).frame).toEqual(cascadeFrame(1));
-
-    await store.runLaunch("notes", "new", "new");
-    const notes = last(api.desktops[0].windows);
-    expect(notes?.app).toBe("notes");
-    expect(placementOf(store.getState().layout, notes?.id ?? "").frame).toEqual(cascadeFrame(2));
   });
 });
 
