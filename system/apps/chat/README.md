@@ -496,8 +496,9 @@ created with a pick (`POST /api/chats/create` takes `model` too) is set up the
 same way. `GET /api/accounts/<account-id>/model-options` is where the dialog
 gets the target account's models, for a handoff's successor and a rebound agent
 alike: the catalog for a static harness, for codex the options an agent of
-the account was last offered, and for Grok Build the Grok models of the list
-`grok models` leaves in the account folder. An antigravity pick is typed into the agent as
+the account was last offered, for antigravity the models the account's own
+agy lists, and for Grok Build the Grok models of the list `grok models` leaves in
+the account folder. An antigravity pick is typed into the agent as
 `/model <slug>` by the same worker that delivers its held messages, once no turn
 is open, so a pick made mid-turn takes effect when that turn ends. A Grok Build
 pick works the same way as `/model <id>` and `/effort <level>`, each typed alone

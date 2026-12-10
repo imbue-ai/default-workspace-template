@@ -4817,8 +4817,10 @@ class AgentManager:
         file watcher only fires when the harness rewrites its state file, so options arriving
         afterwards would otherwise sit unused until something unrelated moved.
 
-        Both calls are idempotent -- `ensure_live` is a no-op for the file harnesses, and the
-        recompute suppresses an unchanged broadcast -- so a settled agent costs nothing.
+        Both calls are idempotent -- `ensure_live` is a no-op for most file harnesses (antigravity's
+        only starts a background model-list fetch when its account's list is missing or lacks the
+        live model), and the recompute suppresses an unchanged broadcast -- so a settled agent costs
+        nothing.
         """
         with self._lock:
             tracked = list(self._activity_tracked_agents)
@@ -6640,8 +6642,9 @@ class AgentManager:
                 self._activity_tracker_by_agent[agent_id] = build_tracker(harness)
         session = self._get_or_heal_session(agent_id, harness)
         # Bring up whatever live backend the harness needs (codex's app-server connection;
-        # a no-op for file harnesses). Blocking I/O, so outside the lock; idempotent, so the
-        # observe tick re-invoking it is the self-healing retry path.
+        # antigravity's background model-list fetch; a no-op for the other file harnesses).
+        # Blocking I/O, so outside the lock; idempotent, so the observe tick re-invoking it is
+        # the self-healing retry path.
         session.ensure_live()
         self._recompute_activity_state(agent_id, broadcast_on_change=False)
 
@@ -6825,12 +6828,13 @@ class AgentManager:
     def _model_options_for(self, agent_state: AgentStateItem) -> tuple[ModelOption, ...]:
         """The option set an agent's live identity matches against (chip-match + switch-validation).
 
-        The session answers: the static harness catalog for file harnesses, the ONE reconciled
-        per-agent set for codex (seeded on connect, refreshed by each picker-open, falling back
-        to the persisted sidecar -- see ``CodexHarnessSession.switch_options``), and for grok the
-        model list its agent's grok caches. Never holds ``_lock`` while asking (a codex fallback
-        reads the sidecar off disk, and grok reads its model list), so callers must not invoke it
-        while holding the lock. No session yet falls back to the static catalog.
+        The session answers: the static harness catalog for file harnesses, the models the agent's
+        account last listed for antigravity (see ``AntigravityHarnessSession.switch_options``), the
+        ONE reconciled per-agent set for codex (seeded on connect, refreshed by each picker-open,
+        falling back to the persisted sidecar -- see ``CodexHarnessSession.switch_options``), and for
+        grok the model list its agent's grok caches. Never holds ``_lock`` while asking (a codex
+        fallback reads the sidecar off disk, and grok reads its model list), so callers must not
+        invoke it while holding the lock. No session yet falls back to the static catalog.
         """
         with self._lock:
             session = self._session_by_agent.get(agent_state.id)
