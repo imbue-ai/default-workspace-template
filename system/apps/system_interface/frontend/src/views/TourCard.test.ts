@@ -4,11 +4,11 @@ import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TourController } from "../model/tour";
-import type { PageTourTarget, TourCard as TourCardRecord } from "../model/tourCards";
+import type { ChromeAnchor, PageTourTarget, TourCard as TourCardRecord } from "../model/tourCards";
 import { TOUR_PAUSED_TEXT } from "../model/tourCards";
 import type { Box } from "../model/tourPlacement";
 import { FAKE_TOUR_CARDS as CARDS, FakeTourApi } from "../testing/fakeTour";
-import type { PageTargets } from "./TourCard";
+import type { ChromeTargets, PageTargets } from "./TourCard";
 import { TourCard, TourRing, placeCard } from "./TourCard";
 
 afterEach(() => {
@@ -49,6 +49,17 @@ function fakePageTargets(): PageTargets & {
   return { boxes, asked, boxOf: (target) => boxes.get(target) ?? null, locate: (target) => asked.push(target) };
 }
 
+/** The Imbue Studio chrome as the card sees it: where it last said each of its controls is, every ask, in order, and
+ *  whether it runs on a Mac. */
+function fakeChrome(isMac = true): ChromeTargets & {
+  readonly boxes: Map<ChromeAnchor, Box | null>;
+  readonly asked: ChromeAnchor[];
+} {
+  const boxes = new Map<ChromeAnchor, Box | null>();
+  const asked: ChromeAnchor[] = [];
+  return { boxes, asked, boxOf: (anchor) => boxes.get(anchor), locate: (anchor) => asked.push(anchor), isMac };
+}
+
 /** Where the chat's page says its model picker is, under the composer of the chat's window below. */
 const MODEL_PICKER_BOX = { left: 300, top: 440, width: 120, height: 24 };
 const CHAT_WINDOW_BOX = { left: 100, top: 100, width: 500, height: 400 };
@@ -70,6 +81,7 @@ interface MountOptions {
   readonly root?: ParentNode;
   readonly avatarWindowId?: string | null;
   readonly pageTargets?: PageTargets;
+  readonly chrome?: ChromeTargets;
 }
 
 /** Mount the ring and the card over the tour, which draw nothing once the tour is idle. */
@@ -79,13 +91,14 @@ function mountCard(tour: TourController, options: MountOptions = {}): void {
     root = document,
     avatarWindowId = null,
     pageTargets = fakePageTargets(),
+    chrome = fakeChrome(),
   } = options;
   mountView(() =>
     tour.getState().phase === "idle"
       ? null
       : [
-          m(TourRing, { tour, avatarWindowId, pageTargets, isMac: true, root }),
-          m(TourCard, { tour, avatarWindowId, pageTargets, isMac: true, openLink, root, viewport: VIEWPORT }),
+          m(TourRing, { tour, avatarWindowId, pageTargets, root }),
+          m(TourCard, { tour, avatarWindowId, pageTargets, chrome, openLink, root, viewport: VIEWPORT }),
         ],
   );
 }
@@ -262,6 +275,39 @@ describe("TourCard", () => {
     expect(pageTargets.asked).toHaveLength(asked);
   });
 
+  it("asks the chrome where each of its controls is as the card comes up and on every follow tick", () => {
+    vi.useFakeTimers();
+    const { tour } = controller();
+    const chrome = fakeChrome();
+    tour.start();
+    mountCard(tour, { chrome });
+    // Every control, though the first card is about none, so that a card about one knows where it is when it comes.
+    const everyControl = ["workspace-switcher", "permissions", "settings", "share", "help"];
+    expect(chrome.asked).toEqual(everyControl);
+    vi.advanceTimersByTime(400);
+    expect(chrome.asked).toEqual([...everyControl, ...everyControl]);
+    // The chrome's window resized moves the controls at its bar's right end.
+    window.dispatchEvent(new Event("resize"));
+    expect(chrome.asked).toHaveLength(3 * everyControl.length);
+  });
+
+  it("stands a card about a control of the chrome under it, where the chrome says it is once it has said", () => {
+    const { tour } = controller();
+    const chrome = fakeChrome();
+    tour.start();
+    tour.next();
+    mountCard(tour, { chrome });
+    // The fake tour's chrome card is about Share: until the chrome says, where a Mac's title bar puts it.
+    expect(card()?.getAttribute("data-tour-card")).toBe("b");
+    expect(card()?.style.left).toBe(`${1200 - 360 - 12}px`);
+
+    chrome.boxes.set("share", { left: 900, top: -36, width: 72, height: 28 });
+    m.redraw.sync();
+    expect(card()?.style.left).toBe(`${936 - 180}px`);
+    expect(card()?.style.top).toBe("12px");
+    expect(card()?.querySelector("[data-tour-arrow]")?.getAttribute("data-tour-arrow")).toBe("below");
+  });
+
   it("draws no ring while neither the chat's control nor its window is on screen", () => {
     const { tour } = controller(CARDS_ABOUT_THE_CHAT);
     tour.start();
@@ -395,7 +441,7 @@ describe("placeCard", () => {
     const root = rootWithTheAvatar(
       shellElement("data-launcher-field", "", { left: 100, top: 760, width: 300, height: 32 }),
     );
-    const lookup = { root, avatarWindowId: null, pageTargets: fakePageTargets(), isMac: true };
+    const lookup = { root, avatarWindowId: null, pageTargets: fakePageTargets(), chrome: fakeChrome() };
 
     // A card at the launcher stands above the field, centred on it, its arrow down at it.
     expect(placeCard(CARDS[2], CARD_SIZE, lookup, VIEWPORT)).toEqual({
@@ -411,7 +457,7 @@ describe("placeCard", () => {
       arrow: { side: "below", offset: 1200 - 47 - (1200 - 360 - 12) },
     });
     // Off a Mac, the chrome's own window buttons stand at the right of Share.
-    expect(placeCard(CARDS[1], CARD_SIZE, { ...lookup, isMac: false }, VIEWPORT)).toEqual({
+    expect(placeCard(CARDS[1], CARD_SIZE, { ...lookup, chrome: fakeChrome(false) }, VIEWPORT)).toEqual({
       left: 1200 - 360 - 12,
       top: 12,
       arrow: { side: "below", offset: 1200 - 47 - 112 - (1200 - 360 - 12) },
@@ -421,7 +467,8 @@ describe("placeCard", () => {
     expect(placeCard("badge", CARD_SIZE, lookup, VIEWPORT)).toEqual(placeCard(CARDS[2], CARD_SIZE, lookup, VIEWPORT));
     expect(placeCard("paused", CARD_SIZE, lookup, VIEWPORT)).toEqual(BY_THE_AVATAR);
     // A coach card sits under the control of the title bar it names, wherever the shell's own markers are: in the
-    // top-left corner, with no arrow, for the workspace switcher, whose place follows the account's name.
+    // top-left corner, with no arrow, for the workspace switcher of a chrome that has not said where it is, since its
+    // place follows the account's name.
     expect(placeCard({ coachPlace: { chromeAnchor: "workspace-switcher" } }, CARD_SIZE, lookup, VIEWPORT)).toEqual({
       left: 12,
       top: 12,
@@ -436,10 +483,31 @@ describe("placeCard", () => {
     expect(placeCard({ coachPlace: { target: "avatar" } }, CARD_SIZE, lookup, VIEWPORT)).toEqual(BY_THE_AVATAR);
   });
 
+  it("stands under a control of the chrome where the chrome says it is, and in the corner when it shows none", () => {
+    const chrome = fakeChrome();
+    const lookup = { root: rootWithTheAvatar(), avatarWindowId: null, pageTargets: fakePageTargets(), chrome };
+
+    chrome.boxes.set("workspace-switcher", { left: 150, top: -36, width: 150, height: 28 });
+    expect(placeCard({ coachPlace: { chromeAnchor: "workspace-switcher" } }, CARD_SIZE, lookup, VIEWPORT)).toEqual({
+      left: 225 - 180,
+      top: 12,
+      arrow: { side: "below", offset: 180 },
+    });
+    // What the chrome says wins over where its layout would put the control.
+    chrome.boxes.set("share", { left: 900, top: -36, width: 72, height: 28 });
+    expect(placeCard(CARDS[1], CARD_SIZE, lookup, VIEWPORT)).toEqual({
+      left: 936 - 180,
+      top: 12,
+      arrow: { side: "below", offset: 180 },
+    });
+    chrome.boxes.set("share", null);
+    expect(placeCard(CARDS[1], CARD_SIZE, lookup, VIEWPORT)).toEqual({ left: 12, top: 12, arrow: null });
+  });
+
   it("sits beside a control of the chat where its page says it is, beside the chat's window until it says", () => {
     const root = rootWithTheAvatar(shellElement("data-window-id", "chat-window", CHAT_WINDOW_BOX));
     const pageTargets = fakePageTargets();
-    const lookup = { root, avatarWindowId: "chat-window", pageTargets, isMac: true };
+    const lookup = { root, avatarWindowId: "chat-window", pageTargets, chrome: fakeChrome() };
     const modelsCard = CARDS_ABOUT_THE_CHAT[0];
 
     expect(placeCard(modelsCard, CARD_SIZE, lookup, VIEWPORT)).toEqual({

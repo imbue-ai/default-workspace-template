@@ -179,7 +179,8 @@ export function tourTargetBox(doc: Document, target: ShellTourTarget): PageBox |
   return null;
 }
 
-/** The box a ``shell:tour-target`` payload carries, or null when it carries none or one that is not a box. */
+/** The box a ``shell:tour-target`` payload carries (or the embedder's ``minds:chrome-anchor-box``), or null when it
+ *  carries none or one that is not a box. */
 export function pageBoxOf(value: unknown): PageBox | null {
   if (value === null || typeof value !== "object") return null;
   const { left, top, width, height } = value as Record<string, unknown>;

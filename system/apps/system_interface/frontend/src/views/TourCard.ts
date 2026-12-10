@@ -8,10 +8,11 @@
  * from ``model/tourPlacement``: beside the avatar as a speech bubble; beside the launcher's field; beside a control
  * in the agent's chat where the chat's page says it is
  * (``shell:tour-target``), and beside the chat's window, or over its right edge, until it says; and under the Imbue
- * Studio chrome's control for a card about one. Targets move (a window opens, the avatar is dragged), so the card
- * measures again on every redraw, on resize, and on a short interval, asking the chat's page again each time, and
- * slides from one place to the next where motion is welcome. ``TourRing`` rings the chat's control, or its window
- * until the page has said where the control is.
+ * Studio chrome's control for a card about one, where the chrome says it is (``minds:chrome-anchor-box``), or where
+ * the chrome's layout puts it while it has not said. Targets move (a window opens, the avatar is dragged), so the card
+ * measures again on every redraw, on resize, and on a short interval, asking the chat's page and the chrome again
+ * each time, and slides from one place to the next where motion is welcome. ``TourRing`` rings the chat's control,
+ * or its window until the page has said where the control is.
  * Markers the tests use: ``data-tour-card``, ``data-tour-badge``, ``data-tour-paused``, ``data-tour-coach``,
  * ``data-tour-exit``, ``data-tour-back``, ``data-tour-count``, ``data-tour-next``, ``data-tour-link``,
  * ``data-tour-arrow``, ``data-tour-ring``.
@@ -19,9 +20,16 @@
 
 import m from "mithril";
 import { Button, buttonClass } from "@imbue/workspace-ui/src/components/Button";
+import { SHELL_CHROME_ANCHORS } from "@imbue/workspace-ui/src/app_contract";
 import type { PopoverSide } from "@imbue/workspace-ui/src/components/popover";
 import type { TourController, TourState } from "../model/tour";
-import type { CoachPlace, PageTourTarget, TourCard as TourCardRecord, TourTarget } from "../model/tourCards";
+import type {
+  ChromeAnchor,
+  CoachPlace,
+  PageTourTarget,
+  TourCard as TourCardRecord,
+  TourTarget,
+} from "../model/tourCards";
 import {
   COACH_CARD_BUTTON_LABEL,
   TOUR_EXIT_BADGE_BUTTON_LABEL,
@@ -33,7 +41,13 @@ import {
   tourTargetSelectors,
 } from "../model/tourCards";
 import type { Box, Size, TourPlacement } from "../model/tourPlacement";
-import { placeAtAvatar, placeBeside, placeBesideOrOver, placeUnderChrome } from "../model/tourPlacement";
+import {
+  guessChromeControl,
+  placeAtAvatar,
+  placeBeside,
+  placeBesideOrOver,
+  placeUnderChrome,
+} from "../model/tourPlacement";
 
 const CARD_WIDTH_PX = 360;
 const IMAGE_CARD_WIDTH_PX = 440;
@@ -61,21 +75,30 @@ export interface PageTargets {
   readonly locate: (target: PageTourTarget) => void;
 }
 
+/** The Imbue Studio chrome's own controls a card can stand under: where the chrome last said one is, on this
+ *  document's viewport (null when it shows none, undefined until it says), how to ask it again (its answer redraws;
+ *  a chrome that does not say is not asked), and whether it runs on a Mac, which decides where a control is taken to
+ *  be until it says. */
+export interface ChromeTargets {
+  readonly boxOf: (anchor: ChromeAnchor) => Box | null | undefined;
+  readonly locate: (anchor: ChromeAnchor) => void;
+  readonly isMac: boolean;
+}
+
 /** Where the card's targets are looked up: the root the shell's markers are under, the window the avatar's pinned
- *  entry stands for (null when there is none), the controls of that window's page, and whether the Imbue Studio
- *  chrome runs on a Mac, which decides where its controls are along its title bar. */
+ *  entry stands for (null when there is none), the controls of that window's page, and the chrome's own. */
 export interface TourTargetLookup {
   readonly root: ParentNode;
   readonly avatarWindowId: string | null;
   readonly pageTargets: PageTargets;
-  readonly isMac: boolean;
+  readonly chrome: ChromeTargets;
 }
 
 export interface TourCardAttrs {
   readonly tour: TourController;
   readonly avatarWindowId: string | null;
   readonly pageTargets: PageTargets;
-  readonly isMac: boolean;
+  readonly chrome: ChromeTargets;
   /** Opens the card's link where a link of the shell's own chrome opens (the store's link routing). */
   readonly openLink: (url: string) => void;
   /** Where the shell's markers are looked up; the document by default. */
@@ -103,9 +126,20 @@ function findShellTarget(lookup: TourTargetLookup, target: Exclude<TourTarget, P
   return findTargetBox(lookup.root, tourTargetSelectors(target));
 }
 
-function findAvatarWindow(lookup: TourTargetLookup): Box | null {
-  const id = lookup.avatarWindowId;
-  return id === null ? null : findTargetBox(lookup.root, [avatarWindowSelector(id)]);
+function findAvatarWindow(root: ParentNode, avatarWindowId: string | null): Box | null {
+  return avatarWindowId === null ? null : findTargetBox(root, [avatarWindowSelector(avatarWindowId)]);
+}
+
+/** Under the chrome's control ``anchor``: where the chrome said it is, or until it says, where its layout puts it. */
+function placeUnderChromeControl(
+  anchor: ChromeAnchor,
+  cardSize: Size,
+  chrome: ChromeTargets,
+  viewport: Size,
+): TourPlacement {
+  const said = chrome.boxOf(anchor);
+  const control = said === undefined ? guessChromeControl(anchor, chrome.isMac, viewport.width) : said;
+  return placeUnderChrome(control, cardSize, viewport);
 }
 
 /** A paragraph's words, each run between a pair of ``**`` in bold. */
@@ -138,14 +172,14 @@ export function placeCard(
   viewport: Size,
 ): TourPlacement {
   if (typeof subject === "object" && "coachPlace" in subject && "chromeAnchor" in subject.coachPlace) {
-    return placeUnderChrome(subject.coachPlace.chromeAnchor, lookup.isMac, cardSize, viewport);
+    return placeUnderChromeControl(subject.coachPlace.chromeAnchor, cardSize, lookup.chrome, viewport);
   }
   const avatar = findShellTarget(lookup, "avatar");
   if (typeof subject === "object" && "coachPlace" in subject) return placeAtAvatar(avatar, cardSize, viewport);
   if (subject === "paused") return placeAtAvatar(avatar, cardSize, viewport);
   if (subject === "badge") return placeAtTarget("launcher", avatar, cardSize, lookup, viewport);
   const card = subject;
-  if (card.chromeAnchor !== null) return placeUnderChrome(card.chromeAnchor, lookup.isMac, cardSize, viewport);
+  if (card.chromeAnchor !== null) return placeUnderChromeControl(card.chromeAnchor, cardSize, lookup.chrome, viewport);
   if (card.target === null || card.target === "avatar") return placeAtAvatar(avatar, cardSize, viewport);
   return placeAtTarget(card.target, avatar, cardSize, lookup, viewport);
 }
@@ -165,7 +199,7 @@ function placeAtTarget(
   }
   const control = lookup.pageTargets.boxOf(target);
   if (control !== null) return placeBeside(control, cardSize, viewport);
-  const chatWindow = findAvatarWindow(lookup);
+  const chatWindow = findAvatarWindow(lookup.root, lookup.avatarWindowId);
   return chatWindow === null
     ? placeAtAvatar(avatar, cardSize, viewport)
     : placeBesideOrOver(chatWindow, cardSize, viewport);
@@ -253,12 +287,12 @@ function cardFooter(tour: TourController, state: TourState): m.Children {
   ]);
 }
 
-function lookupOf(attrs: TourCardAttrs | TourRingAttrs): TourTargetLookup {
+function lookupOf(attrs: TourCardAttrs): TourTargetLookup {
   return {
     root: attrs.root ?? document,
     avatarWindowId: attrs.avatarWindowId,
     pageTargets: attrs.pageTargets,
-    isMac: attrs.isMac,
+    chrome: attrs.chrome,
   };
 }
 
@@ -293,7 +327,10 @@ export function TourCard(): m.Component<TourCardAttrs> {
   let latest: TourCardAttrs | null = null;
   /** The control of the chat's last asked about, so a card that comes up about another one asks at once. */
   let askedTarget: PageTourTarget | null = null;
-  const onResize = (): void => m.redraw();
+  const onResize = (): void => {
+    if (latest !== null) askForChromeControls(latest);
+    m.redraw();
+  };
 
   /** Ask the chat's page where the control the card is about is: on every follow tick, and at once when the card
    *  on screen comes to be about another one. */
@@ -301,6 +338,12 @@ export function TourCard(): m.Component<TourCardAttrs> {
     const target = shownPageTarget(attrs.tour);
     if (target !== null && (isTick || target !== askedTarget)) attrs.pageTargets.locate(target);
     askedTarget = target;
+  }
+
+  /** Ask the chrome where each of its controls is: every one, not the shown card's alone, so that a card coming up
+   *  about one already knows where it is. */
+  function askForChromeControls(attrs: TourCardAttrs): void {
+    for (const anchor of SHELL_CHROME_ANCHORS) attrs.chrome.locate(anchor);
   }
 
   /** Measure the box and put it where that size places it before the frame is painted, so it never shows at, or
@@ -321,9 +364,13 @@ export function TourCard(): m.Component<TourCardAttrs> {
     oncreate(vnode) {
       latest = vnode.attrs;
       askForPageTarget(vnode.attrs, false);
+      askForChromeControls(vnode.attrs);
       place(vnode);
       followTimer = setInterval(() => {
-        if (latest !== null) askForPageTarget(latest, true);
+        if (latest !== null) {
+          askForPageTarget(latest, true);
+          askForChromeControls(latest);
+        }
         m.redraw();
       }, FOLLOW_INTERVAL_MS);
       window.addEventListener("resize", onResize);
@@ -441,7 +488,6 @@ export interface TourRingAttrs {
   readonly tour: TourController;
   readonly avatarWindowId: string | null;
   readonly pageTargets: PageTargets;
-  readonly isMac: boolean;
   /** Where the shell's markers are looked up; the document by default. */
   readonly root?: ParentNode;
 }
@@ -455,13 +501,13 @@ export interface TourRingAttrs {
 export function TourRing(): m.Component<TourRingAttrs> {
   return {
     view(vnode) {
-      const target = shownPageTarget(vnode.attrs.tour);
+      const { tour, avatarWindowId, pageTargets, root = document } = vnode.attrs;
+      const target = shownPageTarget(tour);
       if (target === null) return null;
-      const lookup = lookupOf(vnode.attrs);
-      const control = lookup.pageTargets.boxOf(target);
+      const control = pageTargets.boxOf(target);
       const box =
         control === null
-          ? findAvatarWindow(lookup)
+          ? findAvatarWindow(root, avatarWindowId)
           : {
               left: control.left - CONTROL_RING_GAP_PX,
               top: control.top - CONTROL_RING_GAP_PX,

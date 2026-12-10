@@ -88,6 +88,8 @@ import type { PageTourTarget } from "../model/tourCards";
 import { firstRunCoverView } from "./FirstRunCover";
 import type { MountPolicy } from "../pages/livePages";
 import type { DesktopStore } from "../store/DesktopStore";
+import { locateChromeAnchor } from "../store/embedderBridge";
+import { isSameBox } from "../model/tourPlacement";
 import type { TourController } from "../model/tour";
 import { AVATAR_DESIGN_PROMPT, AvatarChooserDialog } from "./AvatarChooserDialog";
 import { Backdrop } from "./Backdrop";
@@ -107,7 +109,7 @@ import { PhoneLayout, phoneMountPolicy } from "./phone/PhoneLayout";
 import { SoloView } from "./SoloView";
 import { Taskbar } from "./Taskbar";
 import { TourCard, TourRing } from "./TourCard";
-import type { PageTargets } from "./TourCard";
+import type { ChromeTargets, PageTargets } from "./TourCard";
 import type { WindowControl } from "./TitleBar";
 import { UpdateNoticeBanner } from "./UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "./UpdateStalenessBanner";
@@ -229,11 +231,6 @@ export interface AppAttrs {
 /** Whether the browser runs on an Apple platform. */
 function isApplePlatform(): boolean {
   return /Mac|iPhone|iPad|iPod/.test(navigator.platform) || /Mac OS/.test(navigator.userAgent);
-}
-
-function isSameBox(a: PageBox | null, b: PageBox | null): boolean {
-  if (a === null || b === null) return a === b;
-  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
 }
 
 export function App(): m.Component<AppAttrs> {
@@ -1388,14 +1385,18 @@ export function App(): m.Component<AppAttrs> {
         if (avatarWindowId !== null) pages?.locateTourTarget(avatarWindowId, target);
       },
     };
-    const isMac = isApplePlatform();
+    const chrome: ChromeTargets = {
+      boxOf: (anchor) => current.getChromeAnchorBox(anchor),
+      locate: (anchor) => locateChromeAnchor(current, anchor),
+      isMac: isApplePlatform(),
+    };
     return [
-      m(TourRing, { tour: shownTour, avatarWindowId, pageTargets, isMac }),
+      m(TourRing, { tour: shownTour, avatarWindowId, pageTargets }),
       m(TourCard, {
         tour: shownTour,
         avatarWindowId,
         pageTargets,
-        isMac,
+        chrome,
         openLink: (url) => void current.openLink(url, window.location.host, SHELL_APP_NAME),
       }),
     ];

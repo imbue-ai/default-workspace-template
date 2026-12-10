@@ -96,11 +96,17 @@ export function placeBesideOrOver(target: Box, card: Size, viewport: Size): Tour
   };
 }
 
+/** Whether two boxes, either null for none, are the same. */
+export function isSameBox(a: Box | null, b: Box | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
+}
+
 /** Where the middle of each control at the right end of the Imbue Studio chrome's title bar is, in pixels from that
- *  end, as the chrome lays the bar out on a Mac (apps/minds ``views/shell/Titlebar.ts``); a workspace's permissions
- *  are under Settings. The chrome does not say where its controls are; these are where it draws them in a workspace
- *  of the user's own (it has Share). The workspace switcher has no such place: it follows the account's name, whose
- *  width the workspace cannot know. */
+ *  end, as the chrome lays the bar out on a Mac (apps/minds ``views/shell/Titlebar.ts``) in a workspace of the user's
+ *  own (it has Share); a workspace's permissions are under Settings. Only for a chrome that does not say where its
+ *  controls are (``minds:locate-chrome-anchor`` came with contract v21). The workspace switcher has no such place: it
+ *  follows the account's name, whose width the workspace cannot know. */
 const CHROME_CONTROL_INSETS: Partial<Record<ShellChromeAnchor, number>> = {
   share: 47,
   settings: 108,
@@ -110,34 +116,32 @@ const CHROME_CONTROL_INSETS: Partial<Record<ShellChromeAnchor, number>> = {
 /** How far left the chrome's own minimize, maximize and close move the controls at the right end of its bar, on
  *  every platform but a Mac. */
 const CHROME_WINDOW_BUTTONS_SHIFT = 112;
-/** The box a chrome control is taken as: this wide, standing on the top edge of the workspace's frame. */
+/** The width a guessed chrome control is taken as. */
 const CHROME_CONTROL_WIDTH = 28;
 const CHROME_BAR_HEIGHT = 44;
 
-/** How far from the left edge of the workspace's frame the middle of the chrome's ``anchor`` control is, the frame
- *  being ``viewportWidth`` wide and spanning the chrome's window; ``isMac`` is whether the chrome runs on a Mac. Null
- *  for a control with no known place. */
-export function chromeControlCentre(anchor: ShellChromeAnchor, isMac: boolean, viewportWidth: number): number | null {
+/** Where the chrome's ``anchor`` control is taken to be when the chrome does not say: ``CHROME_CONTROL_WIDTH`` wide,
+ *  spanning the bar above the top edge of the workspace's frame, the frame being ``viewportWidth`` wide and spanning
+ *  the chrome's window; ``isMac`` is whether the chrome runs on a Mac. Null for a control with no known place. */
+export function guessChromeControl(anchor: ShellChromeAnchor, isMac: boolean, viewportWidth: number): Box | null {
   const inset = CHROME_CONTROL_INSETS[anchor];
   if (inset === undefined) return null;
-  return viewportWidth - inset - (isMac ? 0 : CHROME_WINDOW_BUTTONS_SHIFT);
-}
-
-/** Under the chrome's ``anchor`` control: at the top edge, as near under the control as the viewport allows, arrow
- *  up at it. A control with no known place gets the top-left corner and no arrow; the chrome's ring shows it. */
-export function placeUnderChrome(
-  anchor: ShellChromeAnchor,
-  isMac: boolean,
-  card: Size,
-  viewport: Size,
-): TourPlacement {
-  const centre = chromeControlCentre(anchor, isMac, viewport.width);
-  if (centre === null) return { left: TOUR_EDGE, top: TOUR_EDGE, arrow: null };
-  const control: Box = {
+  const centre = viewportWidth - inset - (isMac ? 0 : CHROME_WINDOW_BUTTONS_SHIFT);
+  return {
     left: centre - CHROME_CONTROL_WIDTH / 2,
     top: -CHROME_BAR_HEIGHT,
     width: CHROME_CONTROL_WIDTH,
     height: CHROME_BAR_HEIGHT,
   };
-  return placeBeside(control, card, viewport);
+}
+
+/** Under the chrome's control ``control``, a box above the workspace frame's top edge: at that edge, as near under
+ *  the control as the viewport allows, arrow up at its middle. With no control, the top-left corner and no arrow;
+ *  the chrome's ring shows it. */
+export function placeUnderChrome(control: Box | null, card: Size, viewport: Size): TourPlacement {
+  if (control === null) return { left: TOUR_EDGE, top: TOUR_EDGE, arrow: null };
+  // Under the bar's whole height, not the control's own: the control stops short of the frame's top edge, and the gap
+  // under it would leave the card short of the viewport's margin, which sends it beside the control instead.
+  const column: Box = { left: control.left, top: -CHROME_BAR_HEIGHT, width: control.width, height: CHROME_BAR_HEIGHT };
+  return placeBeside(column, card, viewport);
 }

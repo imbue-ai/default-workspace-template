@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IS_WORKSPACE_COLOR_DELIVERED, resetEmbedEndpointForTesting } from "@imbue/workspace-ui/src/embed";
+import {
+  IS_CHROME_ANCHOR_BOX_DELIVERED,
+  IS_WORKSPACE_COLOR_DELIVERED,
+  resetEmbedEndpointForTesting,
+} from "@imbue/workspace-ui/src/embed";
 import { FakeDesktopApi, FakeDesktopSocket } from "../testing/fakeShell";
 import { themeMetricsRecord } from "../testing/records";
 import { DesktopStore } from "./DesktopStore";
-import { connectEmbedderToStore, immersiveBridge } from "./embedderBridge";
+import { connectEmbedderToStore, immersiveBridge, locateChromeAnchor } from "./embedderBridge";
 
 /** What the fake embedder says: a message from this page's parent, which at the top level is the page itself. */
 function embedderSays(data: Record<string, unknown>): void {
@@ -19,6 +23,7 @@ async function postedToEmbedder(): Promise<unknown[]> {
 
 let posted: unknown[];
 let store: DesktopStore;
+let redraws: number;
 const record = (event: MessageEvent): void => {
   if (event.source !== window) posted.push(event.data);
 };
@@ -26,13 +31,16 @@ const record = (event: MessageEvent): void => {
 beforeEach(() => {
   resetEmbedEndpointForTesting();
   posted = [];
+  redraws = 0;
   store = new DesktopStore({
     clientId: "client-1",
     api: new FakeDesktopApi(),
     socket: new FakeDesktopSocket(),
     metrics: themeMetricsRecord(),
     modes: { isPhone: false, isTouch: false },
-    redraw: () => undefined,
+    redraw: () => {
+      redraws += 1;
+    },
     reloadInterface: () => undefined,
     immersive: immersiveBridge,
   });
@@ -98,6 +106,44 @@ describe("connectEmbedderToStore", () => {
     embedderSays({ type: "minds:embedder-capabilities", canPopOut: false });
     expect(store.getDeclinesProviderRelay()).toBe(false);
   });
+
+  // An older vendored contract drops the chrome's answers, so the shell asks nothing of the chrome then.
+  it.runIf(IS_CHROME_ANCHOR_BOX_DELIVERED)(
+    "asks where the chrome's controls are only of a chrome that says it answers, and keeps each answer",
+    async () => {
+      locateChromeAnchor(store, "help");
+      embedderSays({ type: "minds:embedder-capabilities", canPopOut: false, locatesChromeAnchors: true });
+      expect(store.getLocatesChromeAnchors()).toBe(true);
+      locateChromeAnchor(store, "share");
+      expect(await postedToEmbedder()).toEqual([{ type: "minds:locate-chrome-anchor", anchor: "share" }]);
+
+      expect(store.getChromeAnchorBox("share")).toBeUndefined();
+      const box = { left: 1180, top: -36, width: 72, height: 28 };
+      embedderSays({ type: "minds:chrome-anchor-box", anchor: "share", box });
+      expect(store.getChromeAnchorBox("share")).toEqual(box);
+      // The same answer again draws nothing new; a control the chrome does not show is kept as none.
+      const before = redraws;
+      embedderSays({ type: "minds:chrome-anchor-box", anchor: "share", box: { ...box } });
+      expect(redraws).toBe(before);
+      embedderSays({ type: "minds:chrome-anchor-box", anchor: "help", box: null });
+      expect(store.getChromeAnchorBox("help")).toBeNull();
+      expect(redraws).toBe(before + 1);
+    },
+  );
+
+  it.runIf(!IS_CHROME_ANCHOR_BOX_DELIVERED)(
+    "asks nothing of a chrome whose answers the vendored contract would drop",
+    async () => {
+      embedderSays({ type: "minds:embedder-capabilities", canPopOut: false, locatesChromeAnchors: true });
+      expect(store.getLocatesChromeAnchors()).toBe(false);
+      locateChromeAnchor(store, "share");
+      immersiveBridge.requestImmersive("win-0123456789abcdef", false);
+      // Posted in order: had the ask gone out, it would be first.
+      expect(await postedToEmbedder()).toEqual([
+        { type: "minds:immersive-request", windowId: "win-0123456789abcdef", on: false },
+      ]);
+    },
+  );
 
   it("lands the chrome's immersive changes in the store, an error as a notice, and drops a malformed one", () => {
     embedderSays({ type: "minds:immersive-changed", on: true, keyboardLocked: true });

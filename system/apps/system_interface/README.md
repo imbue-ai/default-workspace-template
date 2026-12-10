@@ -210,11 +210,14 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   card the avatar says stands beside the avatar, as a speech bubble. A card
   about a control of the Imbue Studio chrome asks the chrome to ring it
   (`minds:highlight-chrome`) and stands under it, its arrow at where the
-  chrome draws the control (`chromeControlCentre` in
-  `frontend/src/model/tourPlacement.ts`: the chrome does not say where its
-  controls are, so the places are its title bar's on a Mac, moved left by its
-  own window buttons elsewhere; the workspace switcher, which follows the
-  account's name, gets the top-left corner and no arrow). A card about a
+  chrome says the control is (`minds:locate-chrome-anchor`, answered with
+  `minds:chrome-anchor-box`; the shell asks about every control as the
+  tour's box comes up and every 400 ms while it is up). A chrome that does
+  not say, or has not said yet, gets the places of its title bar on a Mac,
+  moved left by its own window buttons elsewhere (`guessChromeControl` in
+  `frontend/src/model/tourPlacement.ts`); the workspace switcher, which
+  follows the account's name, then gets the top-left corner and no arrow, as
+  does a control the chrome says it does not show. A card about a
   control in the agent's chat (the model under the composer, the composer's
   "+") has the shell put the window the avatar stands for on screen, in
   front, as it shows, and ask that window's page where the control is

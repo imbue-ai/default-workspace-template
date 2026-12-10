@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   TOUR_EDGE,
   TOUR_GAP,
-  chromeControlCentre,
+  guessChromeControl,
+  isSameBox,
   placeAtAvatar,
   placeBeside,
   placeBesideOrOver,
@@ -104,46 +105,60 @@ describe("placeBesideOrOver", () => {
   });
 });
 
-describe("chromeControlCentre", () => {
-  it("measures each control at the right end of the Studio title bar from that end, as a Mac lays the bar out", () => {
-    expect(chromeControlCentre("share", true, 1200)).toBe(1200 - 47);
-    expect(chromeControlCentre("settings", true, 1200)).toBe(1200 - 108);
-    expect(chromeControlCentre("permissions", true, 1200)).toBe(1200 - 108);
-    expect(chromeControlCentre("help", true, 1200)).toBe(1200 - 140);
+describe("isSameBox", () => {
+  it("holds for two boxes alike in every edge, and for none twice", () => {
+    const box = { left: 1, top: 2, width: 3, height: 4 };
+    expect(isSameBox(box, { ...box })).toBe(true);
+    expect(isSameBox(box, { ...box, height: 5 })).toBe(false);
+    expect(isSameBox(null, null)).toBe(true);
+    expect(isSameBox(box, null)).toBe(false);
+  });
+});
+
+/** A guessed chrome control: 28 px wide around ``centre``, spanning the 44 px bar above the frame. */
+function guessedAt(centre: number): { left: number; top: number; width: number; height: number } {
+  return { left: centre - 14, top: -44, width: 28, height: 44 };
+}
+
+describe("guessChromeControl", () => {
+  it("takes each control at the right end of the Studio title bar where a Mac lays it out, from that end", () => {
+    expect(guessChromeControl("share", true, 1200)).toEqual(guessedAt(1200 - 47));
+    expect(guessChromeControl("settings", true, 1200)).toEqual(guessedAt(1200 - 108));
+    expect(guessChromeControl("permissions", true, 1200)).toEqual(guessedAt(1200 - 108));
+    expect(guessChromeControl("help", true, 1200)).toEqual(guessedAt(1200 - 140));
   });
 
   it("moves those controls left of the window buttons the chrome draws off a Mac", () => {
-    expect(chromeControlCentre("share", false, 1200)).toBe(1200 - 47 - 112);
-    expect(chromeControlCentre("help", false, 1200)).toBe(1200 - 140 - 112);
+    expect(guessChromeControl("share", false, 1200)).toEqual(guessedAt(1200 - 47 - 112));
+    expect(guessChromeControl("help", false, 1200)).toEqual(guessedAt(1200 - 140 - 112));
   });
 
   it("knows no place for the workspace switcher, which follows the account's name", () => {
-    expect(chromeControlCentre("workspace-switcher", true, 1200)).toBeNull();
-    expect(chromeControlCentre("workspace-switcher", false, 1200)).toBeNull();
+    expect(guessChromeControl("workspace-switcher", true, 1200)).toBeNull();
+    expect(guessChromeControl("workspace-switcher", false, 1200)).toBeNull();
   });
 });
 
 describe("placeUnderChrome", () => {
   it("sits at the top edge under the control, its arrow pointing up at the control's middle", () => {
-    // Report a bug on a Mac: far enough right that the card is held inside the viewport, the arrow still under it.
-    expect(placeUnderChrome("help", true, CARD, VIEWPORT)).toEqual({
+    // The workspace switcher where the chrome says it is, a button standing in the bar above the frame: the card is
+    // centred under it at the frame's top edge, not beside it.
+    const switcher = { left: 150, top: -36, width: 150, height: 28 };
+    expect(placeUnderChrome(switcher, CARD, VIEWPORT)).toEqual({
+      left: 225 - 180,
+      top: TOUR_EDGE,
+      arrow: { side: "below", offset: 180 },
+    });
+    // Report a bug, guessed on a Mac: far enough right that the card is held inside the viewport, its arrow still
+    // under the control.
+    expect(placeUnderChrome(guessChromeControl("help", true, 1200), CARD, VIEWPORT)).toEqual({
       left: 1200 - 360 - TOUR_EDGE,
       top: TOUR_EDGE,
       arrow: { side: "below", offset: 1200 - 140 - (1200 - 360 - TOUR_EDGE) },
     });
-    // The same control elsewhere, left of the window buttons: centred under it.
-    expect(placeUnderChrome("help", false, CARD, VIEWPORT)).toEqual({
-      left: 1200 - 140 - 112 - 180,
-      top: TOUR_EDGE,
-      arrow: { side: "below", offset: 180 },
-    });
   });
 
-  it("stands in the top-left corner with no arrow under the workspace switcher, which the chrome's ring shows", () => {
-    expect(placeUnderChrome("workspace-switcher", true, CARD, VIEWPORT)).toEqual({
-      left: TOUR_EDGE,
-      top: TOUR_EDGE,
-      arrow: null,
-    });
+  it("stands in the top-left corner with no arrow with no control to stand under, which the chrome's ring shows", () => {
+    expect(placeUnderChrome(null, CARD, VIEWPORT)).toEqual({ left: TOUR_EDGE, top: TOUR_EDGE, arrow: null });
   });
 });
