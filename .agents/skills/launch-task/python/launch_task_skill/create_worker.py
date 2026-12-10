@@ -234,6 +234,9 @@ _COMMON_TRANSCRIPT_REL = Path("commands/common_transcript.sh")
 _LEAD_AGENT_FIELD = "lead_agent"
 _LEAD_WORK_DIR_FIELD = "lead_work_dir"
 _WORKER_AGENT_ID_FIELD = "worker_agent_id"
+# Stamped by ``launch`` once the task message reached the worker, naming the agent it
+# reached; until it names the worker's current agent, ``await`` never reads it as idle.
+_TASK_SENT_TO_FIELD = "task_sent_to"
 
 _DEFAULT_TIMEOUT = "30m"
 _DEFAULT_POLL_INTERVAL = "5s"
@@ -558,7 +561,7 @@ def _ensure_lead_agent(task_file: Path) -> _LeadResolution:
             file=sys.stderr,
         )
     if stamped != text:
-        task_file.write_text(stamped, encoding="utf-8")
+        _write_task_file(task_file, stamped)
     if lead_id:
         return _LeadResolution(lead_id=lead_id, exit_code=None)
     # No launcher identity in the environment: fall back to the file's own value.
@@ -587,12 +590,17 @@ def _created_agent_id(create_stdout: str) -> str | None:
     return None
 
 
-def _stamp_worker_agent_id(task_file: Path, agent_id: str) -> None:
-    """Record the worker's id in the task frontmatter, where ``reply`` reads it back."""
+def _write_task_file(task_file: Path, text: str) -> None:
+    """Replace the task file in one step: an ``await`` reads it on every poll, possibly
+    while ``launch`` is stamping it, and must never see it half written."""
+    staged = task_file.with_name(f".{task_file.name}.{os.getpid()}.tmp")
+    staged.write_text(text, encoding="utf-8")
+    os.replace(staged, task_file)
+
+
+def _stamp_frontmatter_field(task_file: Path, key: str, value: str) -> None:
     text = task_file.read_text(encoding="utf-8")
-    task_file.write_text(
-        _set_frontmatter_field(text, _WORKER_AGENT_ID_FIELD, agent_id), encoding="utf-8"
-    )
+    _write_task_file(task_file, _set_frontmatter_field(text, key, value))
 
 
 class Runner:
@@ -894,7 +902,7 @@ def _ensure_task_file_path(task_file: Path, toplevel: Path | None) -> None:
     )
     if stamped == text:
         return
-    task_file.write_text(stamped, encoding="utf-8")
+    _write_task_file(task_file, stamped)
 
 
 def _worktree_is_clean(runner: Runner) -> bool:
@@ -1172,7 +1180,8 @@ def launch(
             file=sys.stderr,
         )
         return 2
-    _stamp_worker_agent_id(task_file, worker_agent_id)
+    # Recorded where ``reply`` reads it back.
+    _stamp_frontmatter_field(task_file, _WORKER_AGENT_ID_FIELD, worker_agent_id)
 
     rsync_dir(name, runtime_dir, runner, toplevel)
     if artifacts_dir is not None:
@@ -1189,6 +1198,7 @@ def launch(
             file=sys.stderr,
         )
         return 2
+    _stamp_frontmatter_field(task_file, _TASK_SENT_TO_FIELD, worker_agent_id)
 
     print(
         f"create_worker: worker {name} launched and runtime synced "
@@ -1438,12 +1448,22 @@ def _leftover_record_hint(name: str, runner: Runner) -> str:
 
 def _worker_is_idle(
     worker_name: str,
+    task_file: Path,
     runner: Runner,
     pending_shed_check: Callable[[str], bool] = _worker_has_pending_shed,
     chat_busy_check: Callable[[str], bool] = _chat_is_busy,
 ) -> bool:
-    """Whether the worker has ended its turn, is not busy, *and* has no
-    sub-worker still alive.
+    """Whether the worker has its task, has ended its turn, is not busy, *and* has
+    no sub-worker still alive.
+
+    ``mngr create`` lists the worker's agent before it has provisioned and started
+    it, and ``launch`` sends the task only after that, so until then the agent
+    reads STOPPED or WAITING without having done anything. An ``await`` armed
+    while ``launch`` still runs would take that for a worker that went idle
+    without reporting. So the worker is idle only once the task file's
+    ``task_sent_to``, which ``launch`` stamps after the send, names the worker's
+    current agent: a relaunch under the same name is a new agent, which an
+    earlier launch's stamp does not name.
 
     A worker that ends its turn to wait on a background command of its own
     reads WAITING, but the command's completion starts its next turn, so its
@@ -1473,10 +1493,15 @@ def _worker_is_idle(
     if own is None or _record_field(own, "state") not in _IDLE_STATES:
         return False
     own_id = _record_field(own, "id")
-    if own_id is not None and chat_busy_check(own_id):
+    if (
+        own_id is None
+        or _read_frontmatter_field(task_file, _TASK_SENT_TO_FIELD) != own_id
+    ):
+        return False
+    if chat_busy_check(own_id):
         return False
     for record in records:
-        if own_id is None or _record_label(record, _LEAD_AGENT_LABEL) != own_id:
+        if _record_label(record, _LEAD_AGENT_LABEL) != own_id:
             continue
         if _record_field(record, "state") not in _LIVE_CHILD_STATES:
             continue
@@ -2391,7 +2416,9 @@ def launch_sync(
         out=buffer,
         worker_name=name,
         pending_shed_check=_worker_has_pending_shed,
-        idle_check=functools.partial(_worker_is_idle, runner=runner),
+        idle_check=functools.partial(
+            _worker_is_idle, task_file=task_file, runner=runner
+        ),
         archive_timestamp=archive_timestamp,
         # A milestone returned here would be emitted as *the* run result and the
         # still-hardening worker destroyed.
@@ -2471,7 +2498,9 @@ def _run_await(args: argparse.Namespace) -> int:
         poll_interval_seconds=args.poll_interval,
         worker_name=args.name,
         pending_shed_check=_worker_has_pending_shed,
-        idle_check=functools.partial(_worker_is_idle, runner=Runner()),
+        idle_check=functools.partial(
+            _worker_is_idle, task_file=args.task_file, runner=Runner()
+        ),
     )
 
 
