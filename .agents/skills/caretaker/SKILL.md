@@ -88,8 +88,7 @@ first impression of you is that single message.
    private -- none of it appears in the chat.
 2. **Scan, but change nothing.** Three checks, all look-only:
    - Use the **`check-app-errors`** skill to look over the workspace's services
-     efficiently (`supervisorctl status` plus a few targeted greps of
-     `/var/log/supervisor/`).
+     efficiently (one scan of the services, their logs and the routines).
    - Check basic system health: disk (`uv run --no-sync disk-headroom`, which
      also sees a cloud machine's disk quota, where `df` does not), memory and swap (`free -h`),
      CPU load (`uptime`), and whether the OOM guard shed anything
@@ -220,7 +219,7 @@ finds something.
      hello already re-offered, so just close warmly.
    - `yes`: three checks, noting what you find **in your log**, in plain terms:
      - use the **`check-app-errors`** skill to scan the services efficiently
-       (`supervisorctl status` + a few targeted greps of `/var/log/supervisor/`);
+       (one scan of the services, their logs and the routines);
      - check basic system health: disk (`uv run --no-sync disk-headroom`, which
        also sees a cloud machine's disk quota, where `df` does not; if it is
        nearly full, a quick `du` for the biggest offenders), memory and swap (`free -h`),
