@@ -18,6 +18,7 @@ import { startDownload } from "@imbue/workspace-ui/src/download";
 import { TILE_PART, partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import { avatarImageUrl, avatarSourceUrl } from "../model/api";
 import type { AvatarDesign } from "../model/records";
+import { STILL_BODY_SPAN } from "@imbue/workspace-ui/src/character/appearance";
 import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 
 /** The disabled "Design your own..." button's tooltip. */
@@ -30,8 +31,11 @@ export const AVATAR_DESIGN_PROMPT =
   "Here's how I'd like it to look: ";
 
 const CHOOSER_WIDTH_PX = 460;
-/** The character's width in its 56 px tile: the still every other design is previewed as fills 0.8 of its box. */
-const CHARACTER_PREVIEW_SIZE_PX = 45;
+/** The box a design's preview fills, `size-14`. */
+const PREVIEW_PX = 56;
+/** The character's width in that box: as much of it as a still's body spans of the stills every other design is
+ *  previewed as. */
+const CHARACTER_PREVIEW_SIZE_PX = PREVIEW_PX * STILL_BODY_SPAN;
 
 export interface AvatarChooserDialogAttrs {
   /** The designs on offer; null while they load. */

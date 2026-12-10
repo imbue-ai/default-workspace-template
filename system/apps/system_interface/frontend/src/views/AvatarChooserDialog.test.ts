@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "../testing/dom";
+import { STILL_BODY_SPAN } from "@imbue/workspace-ui/src/character/appearance";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -61,6 +62,8 @@ describe("AvatarChooserDialog", () => {
       "image",
     ]);
     expect(cells[0].querySelector("img")).toBeNull();
+    // Drawn live, the character spans as much of its 56 px box as a still's body does of the stills beside it.
+    expect(Number(pictures[0].getAttribute("width"))).toBeCloseTo(56 * STILL_BODY_SPAN);
     cells[1].click();
     expect(onSelect).toHaveBeenCalledWith("gummy-seal");
     const source = dialog.querySelector("[data-avatar-source]") as HTMLAnchorElement;
