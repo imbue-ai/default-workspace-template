@@ -46,6 +46,9 @@ FRAME_COPY_BY_KIND: Final[dict[FrameKind, FrameCopy]] = {
     ),
 }
 
+# The message a sketch's page posts to its frame when a control that is not built is used.
+NOT_BUILT_MESSAGE_TYPE: Final[str] = "sketch:not-built"
+
 _TITLE_SEPARATOR: Final[str] = " · "
 
 

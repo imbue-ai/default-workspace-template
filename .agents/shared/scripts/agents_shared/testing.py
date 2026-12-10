@@ -13,7 +13,7 @@ from pathlib import Path
 
 from werkzeug.serving import make_server
 
-from agents_shared import preview_wrapper_server
+from agents_shared import preview_wrapper_app
 from agents_shared.preview_frame import FrameKind
 from agents_shared.preview_wrapper_server import ChatSender, ChatSendResult
 
@@ -79,7 +79,7 @@ def running_wrapper(
     send_to_chat: ChatSender | None = None,
 ) -> Generator[str]:
     """A frame's wrapper server showing "Inbox" on a free loopback port, yielding its URL; shut down on exit."""
-    app = preview_wrapper_server.create_app(
+    app = preview_wrapper_app.create_app(
         apps_file=apps_file,
         inner_service=inner_service,
         title="Inbox",

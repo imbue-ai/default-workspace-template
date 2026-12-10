@@ -38,9 +38,10 @@ from workspace_layout.records import DesktopView
 from workspace_layout.shell_url import DESKTOPS_ROUTE, ENV_SHELL_URL
 from workspace_layout.testing import LoopbackShell, fake_desktop, fake_window
 
+from agents_shared import preview_wrapper_app
 from agents_shared import preview_wrapper_server as wrapper_mod
 from agents_shared import serve_isolated_instance as mod
-from agents_shared.preview_frame import FrameKind
+from agents_shared.preview_frame import FrameKind, frame_window_title
 from agents_shared.testing import (
     RecordingChatSender,
     add_linked_worktree,
@@ -620,6 +621,14 @@ def test_up_preview_labels_the_frame_as_a_change_unless_told_it_is_a_mock(
         mock_registry.by_name()["demo-preview"].display_name
         == "UI Preview \u00b7 my change"
     )
+
+
+@pytest.mark.parametrize("kind", list(FrameKind))
+def test_a_frames_window_title_stays_within_the_registry_cap(kind: FrameKind) -> None:
+    title = frame_window_title(kind, "x" * forward_port.MAX_DISPLAY_NAME_LENGTH)
+
+    assert len(title) == forward_port.MAX_DISPLAY_NAME_LENGTH
+    assert forward_port.validate_display_name(title) is None
 
 
 def test_up_preview_gives_its_answer_buttons_the_callers_chat(tmp_path: Path) -> None:
@@ -1741,7 +1750,7 @@ def test_the_frame_serves_the_design_systems_files_from_its_own_origin(
 ) -> None:
     """The page wears the workspace's look, so its origin must answer for the page kit
     the shell built, the workspace colour's keys and the themes, read from the repo root."""
-    kit = tmp_path / wrapper_mod.PAGE_KIT_DIRECTORY
+    kit = tmp_path / preview_wrapper_app.PAGE_KIT_DIRECTORY
     kit.mkdir(parents=True)
     (kit / "workspace_theme.css").write_text(":root { --color-surface: white; }")
     (kit / "app_contract.js").write_text("export {};")

@@ -39,7 +39,8 @@ A share routes only registered labels, never a bare service name.
 
 It runs from the root venv, from the repo root (where the page kit and the
 themes are read from); ``serve_isolated_instance`` launches it by its path under
-its own interpreter. To run it by hand:
+its own interpreter. The Flask server itself is ``preview_wrapper_app``. To run
+it by hand:
 
     uv run --no-sync .agents/shared/scripts/agents_shared/preview_wrapper_server.py --port 8200 \\
         --apps-file data/.state/apps.toml --inner-service chat-preview-app --title "Chat"
@@ -48,7 +49,6 @@ its own interpreter. To run it by hand:
 import argparse
 import html
 import json
-import logging
 import re
 import sys
 import time
@@ -58,30 +58,16 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Final, NamedTuple
 
-from flask import Flask, Response, abort, request, send_file
-from werkzeug.serving import run_simple
 from workspace_bare_scripts import message_chat
-from workspace_themes.flask_routes import register_workspace_theme_route
 
 from agents_shared.preview_frame import (
     FRAME_COPY_BY_KIND,
+    NOT_BUILT_MESSAGE_TYPE,
     FrameKind,
     frame_window_title,
 )
 
 CONFIRM_PATH: Final[str] = "/api/confirm"
-# The message a sketch's page posts to this one when a control that is not built is used.
-NOT_BUILT_MESSAGE_TYPE: Final[str] = "sketch:not-built"
-# The page kit (docs/system/design-system.md, "Plain-HTML apps"), where the shell's build writes it, relative to
-# the repo root this server runs from.
-PAGE_KIT_DIRECTORY: Final[Path] = Path(
-    "system/apps/system_interface/imbue/system_interface/static/_static"
-)
-PAGE_KIT_MIMETYPES: Final[dict[str, str]] = {
-    "workspace_theme.css": "text/css",
-    "workspace_theme.js": "text/javascript",
-}
-HTTP_NOT_FOUND: Final[int] = 404
 
 
 class ChatSendResult(NamedTuple):
@@ -357,88 +343,6 @@ def build_wrapper_html(
 </html>"""
 
 
-def create_app(
-    apps_file: Path,
-    inner_service: str,
-    title: str,
-    inner_path: str = "/",
-    kind: FrameKind = FrameKind.CHANGE,
-    chat_id: str | None = None,
-    send_to_chat: ChatSender | None = None,
-) -> Flask:
-    """The frame's server: its page, its confirming answer, and the design system's files from its own origin.
-
-    ``send_to_chat`` defaults to a send through the chat app registered in ``apps_file``.
-    The page kit and the themes are read relative to the working directory, the repo root.
-    """
-    sender = (
-        send_to_chat
-        if send_to_chat is not None
-        else chat_sender_through_chat_app(apps_file)
-    )
-    confirm_message = FRAME_COPY_BY_KIND[kind].confirm_message
-    app = Flask("preview_wrapper_server", static_folder=None)
-    register_workspace_theme_route(app)
-
-    def refuse(message: str) -> Response:
-        # The detached server's stderr is its log file, where a broken frame is investigated.
-        sys.stderr.write(message)
-        return Response(message, status=503, mimetype="text/plain")
-
-    @app.get("/")
-    def page() -> Response:
-        """The frame page. The inner iframe is loaded by the browser directly from the inner service's own
-        origin and never reaches this server."""
-        try:
-            inner_label = registered_origin_label(apps_file, inner_service)
-        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-            return refuse(f"The app registry {apps_file} could not be read: {exc}\n")
-        if inner_label is None:
-            return refuse(
-                f"The framed service {inner_service!r} has no valid origin label in {apps_file}.\n"
-            )
-        page_html = build_wrapper_html(
-            inner_label=inner_label,
-            title=title,
-            inner_path=inner_path,
-            kind=kind,
-            chat_id=chat_id,
-        )
-        return Response(page_html, mimetype="text/html")
-
-    @app.post(CONFIRM_PATH)
-    def confirm() -> tuple[dict[str, str], int]:
-        """The frame's confirming answer, sent to the chat that put the frame up."""
-        if chat_id is None:
-            return {"detail": "This frame takes no answer here."}, 404
-        # The frame page's own button is the only caller; a page of any other site, or an
-        # agent's request with no browser behind it, must not answer for the user.
-        if request.headers.get("Sec-Fetch-Site") != "same-origin":
-            return {"detail": "Only the frame's own page can answer it."}, 403
-        result = sender(
-            chat_id, confirm_message, request.headers.get(message_chat.IDENTITY_HEADER)
-        )
-        if not result.is_delivered:
-            sys.stderr.write(
-                f"confirm: chat {chat_id} did not take the message: {result.detail}\n"
-            )
-            return {"detail": result.detail or "the chat refused it"}, 502
-        return {"detail": "sent"}, 200
-
-    @app.get("/_static/<filename>")
-    def page_kit_file(filename: str) -> Response:
-        """The page kit's script or stylesheet, as the shell's build wrote it."""
-        mimetype = PAGE_KIT_MIMETYPES.get(filename)
-        path = PAGE_KIT_DIRECTORY / filename
-        if mimetype is None or not path.is_file():
-            abort(HTTP_NOT_FOUND)
-        response = send_file(path.absolute(), mimetype=mimetype)
-        response.headers["Cache-Control"] = "no-cache"
-        return response
-
-    return app
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -483,23 +387,18 @@ def main(argv: list[str] | None = None) -> int:
         "forward. Without it the frame carries no answers.",
     )
     args = parser.parse_args(argv)
-    # The detached server's stderr is its log file; a line per request is noise there.
-    logging.getLogger("werkzeug").setLevel(logging.WARNING)
-    app = create_app(
+    # The server's own module loads Flask and the theme library, which a caller that only
+    # builds the page or names a constant here does not need.
+    from agents_shared.preview_wrapper_app import serve
+
+    serve(
+        args.port,
         apps_file=args.apps_file,
         inner_service=args.inner_service,
         title=args.title,
         inner_path=args.inner_path,
         kind=args.kind,
         chat_id=args.chat_id,
-    )
-    run_simple(
-        "127.0.0.1",
-        args.port,
-        app,
-        threaded=True,
-        use_reloader=False,
-        use_debugger=False,
     )
     return 0
 
