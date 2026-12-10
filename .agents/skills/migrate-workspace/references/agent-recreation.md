@@ -286,10 +286,11 @@ user's made (an assistant app's own chat, say) was usually created with a
 template of its own too, which gives it its role and system prompt, and the app
 finds it again by a label of its own. `list-agents` reports each agent's
 `role_labels`: the labels it carries that no chat create of this workspace sets.
-For each agent with any, find what creates it in the code you ported, from the
-label's key (`git grep -n '<key>=' -- system/`) to the `mngr create` beside it,
-and write the templates that create passes, other than `chat`, into the
-agent's `extra_templates` in `agents.json` before running `recreate-agents`.
+For each agent you recreate (no `excluded_because`) with any, find what
+creates it in the code you ported, from the label's key (`git grep -n
+'<key>=' -- system/`) to the `mngr create` beside it, and write the templates
+that create passes, other than `chat`, into the agent's `extra_templates` in
+`agents.json` before running `recreate-agents`.
 Such a template is the user's, defined in `.mngr/settings.toml`, so port it in
 the settings step first; a create naming a template that is not here fails,
 and the result says so. When nothing in the ported code creates it, leave

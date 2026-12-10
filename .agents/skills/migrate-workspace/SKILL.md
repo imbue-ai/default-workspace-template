@@ -585,9 +585,9 @@ name a script that was never migrated.
 except the source's primary -- dormant, under its old name and title, on its
 original harness and account, in its original folder, with its labels and its
 chat records. A chat room comes back running, with its transcript. First, for
-each agent with `role_labels` in the inventory, write the create templates its
-creator passes into its `extra_templates` ("Chats an app made" in the
-reference):
+each agent with `role_labels` and no `excluded_because` in the inventory, write
+the create templates its creator passes into its `extra_templates` ("Chats an
+app made" in the reference):
 
 ```bash
 uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py recreate-agents \
