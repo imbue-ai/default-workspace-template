@@ -1,6 +1,7 @@
 """Find the error lines in the supervisord logs, grouped so a line repeated a quarter of a million times prints
 once, and read the end of each log that changed recently."""
 
+import os
 import re
 import shlex
 from collections.abc import Sequence
@@ -15,6 +16,7 @@ from app_error_scan.data_types import (
     ErrorLineGroup,
     LineKind,
     LogErrors,
+    LogPosition,
     LogSurvey,
     LogTail,
 )
@@ -229,11 +231,41 @@ def scan_log_for_errors(path: Path) -> LogErrors | None:
 
     A traceback is one entry, at its header's line, named by its exception line: so different exceptions stay
     apart, and the frames between are not scanned on their own."""
+    return scan_log_from(path, None)[0]
+
+
+def resume_offset(path: Path, earlier: LogPosition | None) -> int:
+    """Where a scan of the log picks up from an earlier one: where it stopped, when the file at the path is
+    still the one it read and has not shrunk below that point; otherwise the start (the log was rotated or
+    truncated, or there was no earlier scan). Raises OSError when the log cannot be read."""
+    if earlier is None:
+        return 0
+    stat = path.stat()
+    if (stat.st_dev, stat.st_ino) != (
+        earlier.device,
+        earlier.inode,
+    ) or stat.st_size < earlier.offset:
+        return 0
+    return earlier.offset
+
+
+def scan_log_from(
+    path: Path, earlier: LogPosition | None
+) -> tuple[LogErrors | None, LogPosition]:
+    """The log's matching lines grouped, from where ``earlier`` stopped (``resume_offset``), or None when it
+    has none; and how far this scan read, for the next one. Raises OSError when the log cannot be read."""
+    start_offset = resume_offset(path, earlier)
     tally = _LogTally(tally_by_key={})
     open_traceback: _OpenTraceback | None = None
     line_count = 0
     with path.open("rb") as log:
+        stat = os.fstat(log.fileno())
+        log.seek(start_offset)
+        # Up to the end of the last whole line: a line still being written is read whole next time.
+        end_offset = start_offset
         for line_count, raw_line in enumerate(log, start=1):
+            if raw_line.endswith(b"\n"):
+                end_offset += len(raw_line)
             line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
             if open_traceback is not None:
                 if open_traceback.is_body(line):
@@ -285,14 +317,21 @@ def scan_log_for_errors(path: Path) -> LogErrors | None:
             open_traceback.entry_text(),
             open_traceback.header_line,
         )
+    position = LogPosition(
+        path=path, device=stat.st_dev, inode=stat.st_ino, offset=end_offset
+    )
     if not tally.tally_by_key:
-        return None
+        return None, position
     groups, hidden_count = _visible_groups(tally)
-    return LogErrors(
-        path=path,
-        total_lines=line_count,
-        groups=tuple(groups),
-        hidden_group_count=hidden_count,
+    return (
+        LogErrors(
+            path=path,
+            total_lines=line_count,
+            groups=tuple(groups),
+            hidden_group_count=hidden_count,
+            is_resumed=start_offset > 0,
+        ),
+        position,
     )
 
 
@@ -337,10 +376,18 @@ def _recent_tails(
 
 
 def survey_logs(
-    log_dir: Path, is_rotated_included: bool, program_name: str | None, now_epoch: float
+    log_dir: Path,
+    is_rotated_included: bool,
+    program_name: str | None,
+    now_epoch: float,
+    resume_from: Sequence[LogPosition] = (),
 ) -> LogSurvey:
     """Scan the logs for error lines and read the recent ones' tails; raises SurveyPartError when the directory
-    cannot be listed, or holds no log of the program asked for."""
+    cannot be listed, or holds no log of the program asked for.
+
+    A live log ``resume_from`` has a position for is scanned only from where that scan stopped, so what it
+    read then is not read again; the survey's ``positions`` are where this one stopped. A rotated backup is
+    always scanned whole."""
     try:
         logs = select_logs(log_dir, is_rotated_included, program_name)
     except OSError as error:
@@ -349,14 +396,20 @@ def survey_logs(
         raise SurveyPartError(
             f"{log_dir} holds no log of a program named {program_name!r}"
         )
+    earlier_by_path = {position.path: position for position in resume_from}
     unreadable: list[str] = []
     errors: list[LogErrors] = []
+    positions: list[LogPosition] = []
     for path in logs:
         try:
-            found = scan_log_for_errors(path)
+            found, position = scan_log_from(
+                path, None if _is_rotated(path) else earlier_by_path.get(path)
+            )
         except OSError as error:
             unreadable.append(f"{path}: {error}")
             continue
+        if not _is_rotated(path):
+            positions.append(position)
         if found is not None:
             errors.append(found)
     tails = _recent_tails(logs, now_epoch, unreadable)
@@ -365,4 +418,5 @@ def survey_logs(
         errors=tuple(errors),
         tails=tuple(tails),
         unreadable=tuple(dict.fromkeys(unreadable)),
+        positions=tuple(positions),
     )

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from app_error_scan.data_types import LineKind
+from app_error_scan.data_types import LineKind, LogPosition, LogSurvey
 from app_error_scan.errors import SurveyPartError
 from app_error_scan.log_scan import (
     _TAIL_READ_BYTES,
@@ -377,3 +377,69 @@ def test_a_log_directory_that_cannot_be_listed_is_a_part_that_could_not_run(
             program_name=None,
             now_epoch=time.time(),
         )
+
+
+def _survey_resuming(log_dir: Path, earlier: tuple[LogPosition, ...]) -> LogSurvey:
+    return survey_logs(log_dir, False, None, time.time(), earlier)
+
+
+def _error_texts(survey: LogSurvey) -> list[str]:
+    return [
+        group.text
+        for errors in survey.errors
+        for group in errors.groups
+        if group.kind is LineKind.ERROR
+    ]
+
+
+def test_a_survey_resumed_from_an_earlier_one_reads_only_what_was_written_since(
+    log_dir: Path,
+) -> None:
+    log = write_log(
+        log_dir, "news-stderr.log", [*TRACEBACK_LINES, "listening"], age_seconds=60
+    )
+    first = _survey_resuming(log_dir, ())
+    assert _error_texts(first) == ["Traceback ending in: KeyError: 'BUDGET_TOKEN'"]
+
+    # Nothing new: the old traceback is not read again.
+    assert _survey_resuming(log_dir, first.positions).errors == ()
+
+    with log.open("a") as handle:
+        handle.write("ERROR could not reach the feed\n")
+    resumed = _survey_resuming(log_dir, first.positions)
+
+    assert _error_texts(resumed) == ["ERROR could not reach the feed"]
+    (errors,) = resumed.errors
+    assert (errors.is_resumed, errors.total_lines) == (True, 1)
+
+
+def test_a_rotated_or_truncated_log_is_read_from_its_start_again(log_dir: Path) -> None:
+    log = write_log(log_dir, "news-stderr.log", ["ERROR the first one"], age_seconds=60)
+    earlier = _survey_resuming(log_dir, ()).positions
+
+    # supervisord's rotation renames the file and opens a new one at the same path.
+    log.rename(log_dir / "news-stderr.log.1")
+    write_log(log_dir, "news-stderr.log", ["ERROR after rotation"], age_seconds=60)
+    assert _error_texts(_survey_resuming(log_dir, earlier)) == ["ERROR after rotation"]
+
+    rotated_positions = _survey_resuming(log_dir, ()).positions
+    log_dir.joinpath("news-stderr.log").write_text("ERROR\n")
+    assert _error_texts(_survey_resuming(log_dir, rotated_positions)) == ["ERROR"]
+
+
+def test_a_line_still_being_written_is_read_whole_by_the_next_survey(
+    log_dir: Path,
+) -> None:
+    log = write_log(log_dir, "news-stderr.log", ["ok"], age_seconds=60)
+    with log.open("a") as handle:
+        handle.write("ERROR could not")
+    first = _survey_resuming(log_dir, ())
+    (position,) = first.positions
+    assert position.offset == len("ok\n")
+
+    with log.open("a") as handle:
+        handle.write(" reach the feed\n")
+
+    assert _error_texts(_survey_resuming(log_dir, first.positions)) == [
+        "ERROR could not reach the feed"
+    ]
