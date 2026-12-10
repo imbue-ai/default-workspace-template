@@ -11,7 +11,7 @@ import base64
 import gzip
 import json
 from collections.abc import Iterator
-from typing import Final
+from typing import Final, Literal
 
 import pytest
 from app_manifest.registry import SHELL_APP_CONTRACT_PATH
@@ -81,11 +81,11 @@ def _serve(
     context: BrowserContext,
     wrapper_html: str,
     can_report_bug: bool = False,
-    is_new_refused: bool = False,
+    new_outcome: Literal["opened", "refused", "unanswered"] = "opened",
 ) -> list[str]:
     """Serve a shell stand-in saying ``can_report_bug`` and framing ``wrapper_html``, the real ttyd client, the shell's
-    built contract and page kit, and the wrapper's ``new`` (refused with a 500 when ``is_new_refused``) and session
-    routes; answers the methods ``new`` was asked with."""
+    built contract and page kit, and the wrapper's ``new`` (opened, refused with a 500, or dropped unanswered, by
+    ``new_outcome``) and session routes; answers the methods ``new`` was asked with."""
     client = add_pty_page_script(gzip.decompress(load_ttyd_web_client(None) or b""))
     contract_source = built_app_contract_source()
     page_kit = (SHELL_APP_CONTRACT_PATH.parent / PAGE_KIT_STYLESHEET_NAME).read_text()
@@ -106,12 +106,14 @@ def _serve(
             route.fulfill(content_type="text/css", body=page_kit)
         elif url == f"http://{_WRAPPER_HOST}/new":
             launched.append(route.request.method)
-            if is_new_refused:
+            if new_outcome == "refused":
                 route.fulfill(
                     status=500,
                     content_type="text/plain",
                     body="tmux refused new-session",
                 )
+            elif new_outcome == "unanswered":
+                route.abort()
             else:
                 route.fulfill(
                     content_type="application/json",
@@ -299,33 +301,81 @@ def test_a_terminal_whose_folder_is_gone_says_so_and_starts_a_new_one_in_the_sam
     }
 
 
-def test_a_new_terminal_that_could_not_be_opened_offers_an_agent_and_no_bug_report_beside_it(
-    desktop_context: BrowserContext,
-) -> None:
+def _press_start_a_new_terminal_on_a_gone_folder(
+    context: BrowserContext, new_outcome: Literal["refused", "unanswered"]
+) -> tuple[Page, Frame, Locator]:
+    """A terminal whose folder is gone, its "Start a new terminal" pressed and answered by ``new_outcome``: the page,
+    the wrapper, and the toast that tells it."""
     _serve(
-        desktop_context,
+        context,
         _wrapper_html("terminal-1"),
         can_report_bug=True,
-        is_new_refused=True,
+        new_outcome=new_outcome,
     )
-    page, wrapper, pty = _open(desktop_context)
+    page, wrapper, pty = _open(context)
     _print_end(pty, ENDED_MISSING_FOLDER, "/data/gone")
+    _ending(wrapper).get_by_role("button", name="Start a new terminal").click()
+    toast = wrapper.locator("#toasts .toast")
+    expect(toast).to_be_visible()
+    return page, wrapper, toast
+
+
+def _expect_folder_ending_as_it_was(wrapper: Frame) -> None:
     ending = _ending(wrapper)
-
-    ending.get_by_role("button", name="Start a new terminal").click()
-
     expect(ending.locator(".failure-state-message")).to_have_text(
+        "This terminal couldn't open because its folder no longer exists."
+    )
+    expect(ending.locator("button")).to_have_text(["Start a new terminal"])
+
+
+def test_a_new_terminal_that_could_not_be_opened_raises_a_toast_with_an_agent_and_leaves_the_ending_as_it_was(
+    desktop_context: BrowserContext,
+) -> None:
+    page, wrapper, toast = _press_start_a_new_terminal_on_a_gone_folder(
+        desktop_context, "refused"
+    )
+
+    expect(toast.locator(".toast-message")).to_have_text(
         "A new terminal couldn't be opened. Try again."
     )
-    expect(ending.locator("button")).to_have_text(
-        ["Start a new terminal", "Ask an agent to fix this"]
+    toast.get_by_text("See details").click()
+    expect(toast.locator(".see-details-text")).to_have_text(
+        "HTTP 500 tmux refused new-session"
     )
-    ending.get_by_role("button", name="Ask an agent to fix this").click()
+    # Start a new terminal is still on the page, so the toast carries no Try again of its own; the agent is the
+    # remedy, with no Report a bug beside it.
+    expect(toast.locator(".toast-actions button")).to_have_text(
+        ["Ask an agent to fix this"]
+    )
+    _expect_folder_ending_as_it_was(wrapper)
+
+    toast.get_by_role("button", name="Ask an agent to fix this").click()
     task = str(_expect_asked(page, 1)["text"])
     assert task.startswith(
         "Imbue Studio showed the user this failure: A new terminal couldn't be opened.\n\n"
     )
     assert "HTTP 500 tmux refused new-session" in task
+    expect(toast.get_by_role("button", name="Asking an agent…")).to_be_disabled()
+    _refuse_ask(page)
+    # The ask hands the failure on and leaves the toast up; its close button takes it down.
+    expect(toast.get_by_role("button", name="Ask an agent to fix this")).to_be_enabled()
+    toast.get_by_role("button", name="Dismiss").click()
+    expect(wrapper.locator("#toasts .toast")).to_have_count(0)
+    _expect_folder_ending_as_it_was(wrapper)
+
+
+def test_a_new_terminal_nothing_answered_raises_a_toast_saying_so_with_no_agent(
+    desktop_context: BrowserContext,
+) -> None:
+    _page, wrapper, toast = _press_start_a_new_terminal_on_a_gone_folder(
+        desktop_context, "unanswered"
+    )
+
+    expect(toast.locator(".toast-message")).to_have_text(
+        "The workspace didn't answer. This may not have gone through."
+    )
+    expect(toast.locator(".toast-actions button")).to_have_count(0)
+    _expect_folder_ending_as_it_was(wrapper)
 
 
 def test_an_unknown_kind_from_the_pty_reads_as_a_terminal_that_closed(

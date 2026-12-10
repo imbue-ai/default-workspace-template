@@ -166,6 +166,7 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
 <iframe id="pty" title="Terminal" hidden sandbox="allow-scripts allow-same-origin allow-forms allow-popups" allow="clipboard-read; clipboard-write"></iframe>
 <div id="empty" class="type-body" hidden></div>
 <div id="ended" hidden></div>
+<div id="toasts"></div>
 <div id="keys" role="toolbar" aria-label="Terminal keys" hidden>
   <button type="button" data-variant="ghost-inverse" data-key="Escape">Esc</button>
   <button type="button" data-variant="ghost-inverse" data-key="Tab">Tab</button>
@@ -262,6 +263,8 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
   // The ending on screen, drawn with the contract's shared failure state once the contract has loaded.
   let shownEnding = null;
   let endedState = null;
+  // Where a failed press is told, once the contract has loaded.
+  let toast = null;
 
   function showEnding(ending, detail) {
     frame.hidden = true;
@@ -300,24 +303,40 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
     frame.src = frame.src;
   }
 
+  // A press that failed is told in a toast; the ending it was pressed on stays, its button there to press again.
+  function raiseNewTerminalFailure(failure) {
+    toast?.show({
+      failure,
+      request: failure.isHelpOwed ? { whatFailed: "A new terminal couldn't be opened", details: failure.details } : undefined,
+    });
+  }
+
   let isStartingNew = false;
   async function startNewTerminal() {
     if (isStartingNew) return;
     isStartingNew = true;
     try {
-      const response = await fetch("new", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-      if (!response.ok) throw new Error(`HTTP ${response.status} ${(await response.text()).trim()}`);
-      navigate((await response.json()).path);
-    } catch (error) {
-      showEnding(
-        {
+      let response;
+      try {
+        response = await fetch("new", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      } catch (error) {
+        raiseNewTerminalFailure({
+          message: contract.CHANGE_NOT_ANSWERED_SENTENCE,
+          details: String(error?.message ?? error),
+          isHelpOwed: false,
+        });
+        return;
+      }
+      if (!response.ok) {
+        raiseNewTerminalFailure({
           message: "A new terminal couldn't be opened. Try again.",
-          action: "new",
+          details: `HTTP ${response.status} ${(await response.text()).trim()}`,
           isHelpOwed: true,
-          whatFailed: () => "A new terminal couldn't be opened",
-        },
-        String(error?.message ?? error),
-      );
+        });
+        return;
+      }
+      toast?.dismiss();
+      navigate((await response.json()).path);
     } finally {
       isStartingNew = false;
     }
@@ -576,11 +595,13 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
         onHandshake: (handshake) => {
           takeViewing(handshake.isViewing);
           endedState?.redraw();
+          toast?.redraw();
         },
         onNavigate: navigate,
         onShown: focusPty,
         onTheme: wearTheme,
       });
+      toast = contract.mountToast(document.getElementById("toasts"), connection);
       if (current !== null) connection.location(pathFor(current), document.title);
       drawEnding();
     })
