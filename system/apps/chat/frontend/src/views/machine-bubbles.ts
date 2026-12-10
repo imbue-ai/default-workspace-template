@@ -106,8 +106,8 @@ export interface StretchStaging {
 }
 
 /** How the name, and the picture and line, fade in once a staging shows them. */
-const STAGED_NAME_CLASS = "transition-opacity duration-150";
-const STAGED_FACE_CLASS = "transition-opacity duration-200 ease-out";
+const STAGED_NAME_CLASS = "transition-opacity duration-slow";
+const STAGED_FACE_CLASS = "transition-opacity duration-slow ease-out";
 
 /** The transition rides on the shown state alone: a browser reads it off the style being entered, so a part fades in
  *  when it is shown and is gone at once when it is held back. */

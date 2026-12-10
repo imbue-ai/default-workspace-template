@@ -969,7 +969,7 @@
 }
 
 .welcome-message--arriving {
-  animation: welcome-message-in 260ms ease-out both;
+  animation: welcome-message-in var(--duration-slow) var(--ease-out) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

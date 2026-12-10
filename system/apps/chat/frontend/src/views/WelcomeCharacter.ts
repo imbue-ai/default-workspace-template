@@ -131,7 +131,7 @@ export function WelcomeCharacter(): m.Component<WelcomeCharacterAttrs> {
         "div",
         {
           class:
-            "welcome-character pointer-events-none absolute top-0 left-0 transition-opacity duration-200 ease-out" +
+            "welcome-character pointer-events-none absolute top-0 left-0 transition-opacity duration-slow ease-out" +
             (stage.isHandedOver ? " opacity-0" : ""),
           style: {
             width: `${DRAWN_PX}px`,
