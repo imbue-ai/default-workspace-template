@@ -111,6 +111,10 @@ class GridSearchExhaustedError(ShellError, AssertionError):
     """The unbounded nearest-free-cell search ran out of rings without finding a free cell, which cannot happen."""
 
 
+class CharacterStillError(ShellError, AssertionError):
+    """The character's bundled still does not hold the one body fill the shell repaints, which a shipped asset must."""
+
+
 class UpdateNoticeRecordError(ShellError, ValueError):
     """The kept rollback point's file does not hold a record."""
 

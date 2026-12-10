@@ -28,6 +28,7 @@ from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 from imbue.system_interface.avatar.primitives import DesignId
+from imbue.system_interface.shell.errors import CharacterStillError
 from imbue.system_interface.shell.errors import InvalidShellValueError
 
 ASSET_DIRECTORY: Final[Path] = Path(__file__).parent / "assets"
@@ -152,7 +153,7 @@ def live_design_source(body_color: HexColor) -> str:
     """The still the shell serves for the character, its body painted ``body_color``."""
     still = (ASSET_DIRECTORY / _LIVE_DESIGN_FILENAME).read_text(encoding="utf-8")
     if still.count(_LIVE_DESIGN_GENERATED_FILL) != 1:
-        raise InvalidShellValueError(
+        raise CharacterStillError(
             f"the character's still {_LIVE_DESIGN_FILENAME} has no single body {_LIVE_DESIGN_GENERATED_FILL} to repaint"
         )
     return still.replace(_LIVE_DESIGN_GENERATED_FILL, f'fill="{body_color}"')
