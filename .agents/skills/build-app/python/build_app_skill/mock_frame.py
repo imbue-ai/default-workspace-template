@@ -177,14 +177,15 @@ class Layout:
         except SystemExit as exc:
             return exc.code if isinstance(exc.code, int) else 1
 
-    def window_ids_of(self, app_name: str) -> list[str] | None:
-        """The ids of the windows showing ``app_name`` on any desktop; None when the shell cannot be read."""
+    def windows_of(
+        self, app_name: str
+    ) -> list[serve_isolated_instance.OpenWindow] | None:
+        """The windows showing ``app_name`` on any desktop; None when the shell cannot be read."""
         try:
-            windows = serve_isolated_instance.Desktops().windows_of([app_name])
+            return serve_isolated_instance.Desktops().windows_of([app_name])
         except serve_isolated_instance.InstanceError as exc:
             sys.stderr.write(f"mock frame: could not read the open windows: {exc}\n")
             return None
-        return [window.window_id for window in windows]
 
 
 def frame_name(app_name: str) -> str:
@@ -330,9 +331,13 @@ def up(
         return 0
     if surface == "refresh":
         return _run_layout(layout, ["refresh", "--app", frame_name(app_name)])
-    window_ids = layout.window_ids_of(frame_name(app_name))
-    if window_ids:
-        return _run_layout(layout, ["focus", window_ids[0]])
+    windows = layout.windows_of(frame_name(app_name))
+    if windows:
+        # A window id is looked up on the desktop the op names (else the user's current one), and the user is
+        # brought to that desktop: the frame's window may be on a desktop they have since left.
+        return _run_layout(
+            layout, ["focus", windows[0].window_id, "--desktop", windows[0].desktop_id]
+        )
     return _run_layout(layout, ["open", frame_name(app_name), "--beside"])
 
 

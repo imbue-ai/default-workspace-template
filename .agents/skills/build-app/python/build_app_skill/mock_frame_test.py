@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from agents_shared.serve_isolated_instance import OpenWindow
 from agents_shared.testing import add_linked_worktree
 from app_registration import forward_port
 
@@ -94,19 +95,20 @@ class _RecordingLayout(mock_frame.Layout):
     repo_root: Path = Path(".")
     codes_by_verb: dict[str, int] = field(default_factory=dict)
     ops: list[list[str]] = field(default_factory=list)
-    # The windows on the desktops, by the app they show; an op that opens one adds it.
-    window_ids_by_app: dict[str, list[str]] = field(default_factory=dict)
+    # The windows on the desktops, by the app they show; an op that opens one adds it, on ``desktop_id``.
+    windows_by_app: dict[str, list[OpenWindow]] = field(default_factory=dict)
+    desktop_id: str = "desk-1"
 
     def run(self, argv: Sequence[str]) -> int:
         self.ops.append(list(argv))
         if argv[0] == "open":
-            self.window_ids_by_app.setdefault(argv[1], []).append(
-                f"win-{len(self.ops)}"
+            self.windows_by_app.setdefault(argv[1], []).append(
+                OpenWindow(f"win-{len(self.ops)}", argv[1], self.desktop_id)
             )
         return self.codes_by_verb.get(argv[0], 0)
 
-    def window_ids_of(self, app_name: str) -> list[str] | None:
-        return list(self.window_ids_by_app.get(app_name, []))
+    def windows_of(self, app_name: str) -> list[OpenWindow] | None:
+        return list(self.windows_by_app.get(app_name, []))
 
 
 def _scaffolded_app(
@@ -433,11 +435,13 @@ def test_a_rebuild_keeps_the_window_up_and_the_next_round_loads_in_it(
     assert layout.ops == [["open", "inbox-status-sketch", "--beside"]]
     assert frames.downs == []
 
+    # The user moved to another desktop meanwhile: the window is raised on its own one.
+    layout.desktop_id = "desk-2"
     assert (
         mock_frame.up(_APP, tmp_path, surface="open", frames=frames, layout=layout) == 0
     )
     assert frames.rebuilding_chat_ids == []
-    assert layout.ops[-1] == ["focus", "win-1"]
+    assert layout.ops[-1] == ["focus", "win-1", "--desktop", "desk-1"]
     assert len(layout.ops) == 2
     assert frames.ups[-1].inner_path == "/inbox"
     assert frames.ups[-1].chat_id == "chat-a"
@@ -455,7 +459,7 @@ def test_the_next_round_opens_a_window_again_when_the_user_closed_it_during_the_
     assert (
         mock_frame.rebuilding(_APP, tmp_path, caller_chat_id=None, frames=frames) == 0
     )
-    layout.window_ids_by_app.clear()
+    layout.windows_by_app.clear()
 
     assert (
         mock_frame.up(_APP, tmp_path, surface="open", frames=frames, layout=layout) == 0
