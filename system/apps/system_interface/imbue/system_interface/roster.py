@@ -479,12 +479,11 @@ def build_roster_announcer(
 class RosterWatch(MutableModel):
     """Announces the roster whenever one of the files it is computed from changes: the two grants documents, the
     desktop's identities sidecar beside the people's grants, the gateway's last-seen record, and the kept workspace
-    colour the agent's picture is painted in. The gateway creates
-    the agent-access directories when the workspace is first shared, which is after the shell started on a fresh
-    workspace, so a file whose directory does not exist yet is tried again every ``retry_interval_seconds`` until it
-    is watched, and a watch that starts late announces the roster once, since the file may have been written before
-    it began. A burst of events (an atomic replace fires twice) is announced once, ``coalesce_seconds`` after its
-    first event."""
+    colour the agent's picture is painted in. The gateway creates the agent-access directories when the workspace is
+    first shared, which is after the shell started on a fresh workspace, so a file whose directory does not exist yet is
+    tried again every ``retry_interval_seconds`` until it is watched, and a watch that starts late announces the roster
+    once, since the file may have been written before it began. A burst of events (an atomic replace fires twice) is
+    announced once, ``coalesce_seconds`` after its first event."""
 
     model_config = {"arbitrary_types_allowed": True, "extra": "forbid", "frozen": False}
 
