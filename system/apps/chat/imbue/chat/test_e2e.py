@@ -4971,9 +4971,6 @@ def test_the_onboarding_checklist_lists_the_five_items_and_checks_and_crosses_of
         expect(pop).to_have_css("animation-name", "none")
 
 
-# Flaky: in CI the chat window is sometimes not back in front 15 s after a checklist entry's click, with the cause
-# not yet found (MIND-950).
-@pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
 def test_the_launcher_opens_the_onboarding_checklist_at_the_bottom_left(tmp_path: Path, page: Page) -> None:
