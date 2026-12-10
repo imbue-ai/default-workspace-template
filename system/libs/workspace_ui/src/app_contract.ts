@@ -871,14 +871,44 @@ export interface MountedFailureState {
   redraw(): void;
 }
 
-function failureStateButton(document: Document, className: string, label: string): HTMLButtonElement {
+function failureStateButton(
+  document: Document,
+  className: string,
+  label: string,
+  variant: "secondary" | "ghost-inverse" = "secondary",
+): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className = className;
-  button.dataset.variant = "secondary";
+  button.dataset.variant = variant;
   button.dataset.size = "sm";
   button.textContent = label;
   return button;
+}
+
+/** The page kit's "See details" holding ``details``, or null when there is nothing to show. */
+function seeDetailsElement(document: Document, details: string | null): HTMLDetailsElement | null {
+  if (details === null || details.trim() === "") return null;
+  const element = document.createElement("details");
+  element.className = "see-details";
+  const summary = document.createElement("summary");
+  summary.textContent = "See details";
+  const text = document.createElement("pre");
+  text.className = "see-details-text";
+  text.textContent = details;
+  element.append(summary, text);
+  return element;
+}
+
+/** The remedies of a failure that owes help, by the rule the library's ``FailureRemedies`` and ``Toasts`` follow: the
+ *  agent while a shell frames the page, else "Report a bug" where the shell's latest handshake says one can open. */
+function offeredRemedies(
+  connection: Pick<ShellConnection, "hasShell" | "canReportBug">,
+  failure: ShownFailure,
+  isAgentWithheld: boolean,
+): { readonly canAsk: boolean; readonly canReport: boolean } {
+  const canAsk = failure.isHelpOwed && !isAgentWithheld && connection.hasShell();
+  return { canAsk, canReport: failure.isHelpOwed && !canAsk && connection.canReportBug() };
 }
 
 /**
@@ -904,17 +934,8 @@ export function mountFailureState(
   message.className = `failure-state-message ${inline ? "type-caption" : "type-body"}`;
   message.textContent = failure.message;
   container.append(message);
-  if (failure.details !== null && failure.details.trim() !== "") {
-    const details = document.createElement("details");
-    details.className = "see-details";
-    const summary = document.createElement("summary");
-    summary.textContent = "See details";
-    const text = document.createElement("pre");
-    text.className = "see-details-text";
-    text.textContent = failure.details;
-    details.append(summary, text);
-    container.append(details);
-  }
+  const details = seeDetailsElement(document, failure.details);
+  if (details !== null) container.append(details);
   const actions = document.createElement("div");
   actions.className = "failure-state-actions";
 
@@ -926,8 +947,7 @@ export function mountFailureState(
   let isAsking = false;
 
   function redraw(): void {
-    const canAsk = failure.isHelpOwed && !isAgentWithheld && connection.hasShell();
-    const canReport = failure.isHelpOwed && !canAsk && connection.canReportBug();
+    const { canAsk, canReport } = offeredRemedies(connection, failure, isAgentWithheld);
     ask.disabled = isAsking;
     ask.textContent = isAsking ? ASKING_AN_AGENT_LABEL : askLabel;
     const shown = [lead, canAsk ? ask : null, canReport ? report : null].filter(
@@ -951,4 +971,114 @@ export function mountFailureState(
   root.replaceChildren(container);
   redraw();
   return { redraw };
+}
+
+/** A failed action a page without Mithril tells in a lasting toast (``mountToast``). */
+export interface PageToast {
+  /** The failure: its one sentence, what goes behind "See details", and whether it owes help (the remedies). */
+  readonly failure: ShownFailure;
+  /** What the agent is asked, where that is more than the failure's own sentence and details. */
+  readonly request?: AgentFixRequest;
+  /** A way out offered first; pressing it dismisses the toast. Leave it out where the control that failed is still on
+   *  the page to press again. */
+  readonly action?: FailureStateAction | null;
+  /** Offer no agent: the ask would go through what failed. */
+  readonly isAgentWithheld?: boolean;
+}
+
+export interface MountedToast {
+  /** Raise ``toast`` in place of the one up, if any. */
+  show(toast: PageToast): void;
+  /** Take the toast down: what it reported is over. */
+  dismiss(): void;
+  /** Show what the connection allows now: a page calls it on each handshake. */
+  redraw(): void;
+}
+
+/**
+ * The lasting toast of a page without Mithril, the plain-DOM sibling of the library's ``Toasts``, drawn in ``root`` (a
+ * live region at the foot of the page, kept mounted while empty) as the page kit's ``.toasts`` and ``.toast``: one
+ * toast at a time, its sentence beside a close button, its "See details", the page's action, and the remedies of a
+ * failure that owes help, by ``mountFailureState``'s rule. The ask reads "Asking an agent…", disabled, until the shell
+ * answers, and leaves the toast up; the shell toasts a refused ask.
+ */
+export function mountToast(
+  root: HTMLElement,
+  connection: Pick<ShellConnection, "hasShell" | "askAgent" | "canReportBug" | "reportBug">,
+): MountedToast {
+  const document = root.ownerDocument;
+  root.classList.add("toasts");
+  root.setAttribute("role", "status");
+  root.setAttribute("aria-live", "polite");
+  let redrawShown: (() => void) | null = null;
+
+  function dismiss(): void {
+    redrawShown = null;
+    root.replaceChildren();
+  }
+
+  function show(toast: PageToast): void {
+    const { failure, action = null, isAgentWithheld = false } = toast;
+    const request = toast.request ?? { whatFailed: failure.message, details: failure.details };
+
+    const element = document.createElement("div");
+    element.className = "toast toast--lasting";
+    const head = document.createElement("div");
+    head.className = "toast-head";
+    const message = document.createElement("span");
+    message.className = "toast-message";
+    message.textContent = failure.message;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "toast-close";
+    close.dataset.variant = "ghost-inverse";
+    close.dataset.shape = "icon";
+    close.setAttribute("aria-label", "Dismiss");
+    close.insertAdjacentHTML("afterbegin", icon("close", { size: 16 }));
+    close.addEventListener("click", dismiss);
+    head.append(message, close);
+    element.append(head);
+    const details = seeDetailsElement(document, failure.details);
+    if (details !== null) element.append(details);
+    const actions = document.createElement("div");
+    actions.className = "toast-actions";
+
+    const lead = action === null ? null : failureStateButton(document, "toast-action", action.label, "ghost-inverse");
+    lead?.addEventListener("click", () => {
+      dismiss();
+      action?.onclick();
+    });
+    const ask = failureStateButton(document, "toast-action ask-agent-to-fix", ASK_AGENT_TO_FIX_LABEL, "ghost-inverse");
+    const report = failureStateButton(document, "toast-action report-bug", REPORT_A_BUG_LABEL, "ghost-inverse");
+    report.insertAdjacentHTML("afterbegin", icon("bug", { size: 16 }));
+    let isAsking = false;
+
+    function redraw(): void {
+      const { canAsk, canReport } = offeredRemedies(connection, failure, isAgentWithheld);
+      ask.disabled = isAsking;
+      ask.textContent = isAsking ? ASKING_AN_AGENT_LABEL : ASK_AGENT_TO_FIX_LABEL;
+      const shown = [lead, canAsk ? ask : null, canReport ? report : null].filter(
+        (button): button is HTMLButtonElement => button !== null,
+      );
+      actions.replaceChildren(...shown);
+      if (shown.length === 0) actions.remove();
+      else if (actions.parentNode !== element) element.append(actions);
+    }
+
+    ask.addEventListener("click", () => {
+      if (isAsking || !connection.hasShell()) return;
+      isAsking = true;
+      redraw();
+      void askAgentToFix(connection, request).then(() => {
+        isAsking = false;
+        redraw();
+      });
+    });
+    report.addEventListener("click", () => connection.reportBug({ message: failure.message, details: failure.details }));
+    root.replaceChildren(element);
+    redrawShown = redraw;
+    redraw();
+  }
+
+  return { show, dismiss, redraw: () => redrawShown?.() };
 }

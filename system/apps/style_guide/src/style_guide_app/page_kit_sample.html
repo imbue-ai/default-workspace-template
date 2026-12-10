@@ -63,6 +63,22 @@
           <span style="flex: 1">A toast floats on the inverse surface.</span>
           <button type="button" data-variant="ghost-inverse">Ghost inverse</button>
         </div>
+        <!-- What the app contract's mountToast draws for a failed action: a lasting toast. -->
+        <div class="toast toast--lasting">
+          <div class="toast-head">
+            <span class="toast-message">A lasting toast stays until it is dismissed.</span>
+            <button type="button" class="toast-close" data-variant="ghost-inverse" data-shape="icon" aria-label="Dismiss">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18"/><path d="M6 6l12 12"/></svg>
+            </button>
+          </div>
+          <details class="see-details">
+            <summary>See details</summary>
+            <pre class="see-details-text">HTTP 500 what the server said</pre>
+          </details>
+          <div class="toast-actions">
+            <button type="button" class="toast-action" data-variant="ghost-inverse" data-size="sm">Ask an agent to fix this</button>
+          </div>
+        </div>
       </div>
     </main>
   </body>
