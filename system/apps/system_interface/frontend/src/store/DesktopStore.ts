@@ -552,7 +552,7 @@ export class DesktopStore {
   private readonly contentSizeByWindowId = new Map<string, PixelSize>();
   private readonly chromeHeightByWindowId = new Map<string, number>();
   /** The fitted windows whose height a person set (``keepHeightSetByHand``): drawn at their frame's height until
-   *  their page's content changes or the shell places them afresh. */
+   *  their page's content changes. */
   private readonly heightsSetByHand = new Set<string>();
   private releasedWatchedDrag: ReleasedWatchedDrag | null = null;
   private isLauncherOpenNow = false;
