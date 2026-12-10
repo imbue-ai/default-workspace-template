@@ -31,7 +31,7 @@ export function KeyboardShortcutsDialog(): m.Component<KeyboardShortcutsDialogAt
           card: { "data-keyboard-shortcuts-dialog": true },
           actions: [m(Button, { extra: "keyboard-shortcuts-close", onclick: attrs.onClose }, "Close")],
         },
-        [m(KeyboardSettingsSection, { wordFailure: attrs.wordFailure, onReportBug: attrs.onReportBug })],
+        [m(KeyboardSettingsSection, { failureConnection: attrs.failureConnection, onFailure: attrs.onFailure })],
       );
     },
   };

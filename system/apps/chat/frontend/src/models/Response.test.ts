@@ -39,6 +39,7 @@ import {
   hasMoreBefore,
   hasMoreAfter,
   isConversationNotFound,
+  isHistoryMissing,
   isMessageCarriedBySwitch,
   noteLoadedArrivals,
   sentUserTurnIds,
@@ -472,6 +473,23 @@ describe("window position (offset / total)", () => {
     mockRequest.mockClear();
     await fetchBackfillEvents(agent, 50);
     expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  it("a page that reaches an earlier agent's deleted history reports it, as a snapshot would", async () => {
+    // The tail read only loads the live agent's segment, so only the page reaching the earlier one can know.
+    const agent = freshChat();
+    mockRequest.mockResolvedValueOnce({ events: [makeEvent("b")], offset: 1, total: 2, history_missing: false });
+    await fetchEvents(agent);
+    expect(isHistoryMissing(agent)).toBe(false);
+
+    mockRequest.mockResolvedValueOnce({ events: [makeEvent("a")], offset: 0, total: 2, history_missing: true });
+    await fetchBackfillEvents(agent, 50);
+    expect(isHistoryMissing(agent)).toBe(true);
+
+    // Restored: the next read says so and the notice goes.
+    mockRequest.mockResolvedValueOnce({ events: [makeEvent("a"), makeEvent("b")], offset: 0, total: 2 });
+    await fetchEvents(agent);
+    expect(isHistoryMissing(agent)).toBe(false);
   });
 
   it("backfill pages before the first held event", async () => {

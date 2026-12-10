@@ -23,13 +23,10 @@ import {
   menuCardClass,
   menuDividerClass,
 } from "@imbue/workspace-ui/src/components/menu";
-import type { FailureNotice } from "../model/failures";
 import { appShortcutsOf } from "../model/launch";
 import { shortcutKey } from "../model/records";
 import type { LauncherMenuRows, LauncherRow, TextRow } from "../reducers/launcherRows";
 import { isRowEnabled } from "../reducers/launcherRows";
-import { FailureLine } from "./FailureLine";
-import type { ReportBug } from "./FailureLine";
 import { appGlyph, glyph } from "./glyphs";
 import { MENU_ITEM_PART, MENU_PART, MENU_SEPARATOR_PART } from "@imbue/workspace-ui/src/themes/parts";
 
@@ -41,7 +38,7 @@ const APP_GLYPH_SIZE = 24;
 const MARK_GLYPH_SIZE = 20;
 /** The same two in a sheet's taller row. */
 const SHEET_APP_GLYPH_SIZE = 32;
-const SHEET_MARK_GLYPH_SIZE = 22;
+const SHEET_MARK_GLYPH_SIZE = 20;
 const NO_MATCH_MESSAGE = "No apps or windows match";
 export const NOTHING_TO_OPEN_MESSAGE = "Nothing in this workspace can be opened yet.";
 /** How many words of the typed text a free-text row's caption repeats. */
@@ -65,10 +62,6 @@ export interface LauncherSectionsAttrs {
 export interface LauncherMenuAttrs extends Omit<LauncherSectionsAttrs, "isSheet"> {
   /** How far above the backdrop's foot the card's foot sits, in px: the field's rise above its one row. */
   readonly bottomOffsetPx: number;
-  /** Why the last row the launcher ran failed, shown at the card's foot, by the field that still holds its text. */
-  readonly failure: FailureNotice | null;
-  /** Report a bug about that failure where it offers one; null where no bug report can be opened. */
-  readonly onReportBug: ReportBug;
 }
 
 /** The key that runs the secondary text action, as the platform spells it. */
@@ -85,17 +78,16 @@ export function textPreview(text: string): string {
 }
 
 // The shared menu's own row recipe, taken rather than copied so the two cannot drift: an inset slab
-// with the menu's corner, and its focus ring. The height is this menu's -- its rows carry an app's
+// with the menu's corner, and its focus ring. The height is the launcher field's: its rows carry an app's
 // tile, where a menu row carries a glyph.
 const ROW_CLASS =
-  `launcher-row flex h-10 items-center gap-2 text-left text-(length:--font-size-body) ` +
-  `${MENU_ROW_SLAB} ${MENU_ROW_FOCUS} `;
+  `launcher-row flex h-control-md items-center gap-2 text-left type-body ` + `${MENU_ROW_SLAB} ${MENU_ROW_FOCUS} `;
 const SHEET_ROW_CLASS =
-  `launcher-row flex h-(--desk-phone-row-height) items-center gap-3 text-left text-(length:--font-size-body) ` +
+  `launcher-row flex h-(--desk-phone-row-height) items-center gap-3 text-left type-body ` +
   `${MENU_ROW_SLAB} ${MENU_ROW_FOCUS} `;
-const CAPTION_CLASS = "type-helper shrink-0 truncate text-faint";
+const CAPTION_CLASS = "type-caption shrink-0 truncate text-content-subtlest";
 const ENTER_KEY_LABEL = "Enter";
-const NO_MATCH_CLASS = "launcher-no-matches my-0 mx-3 py-1 text-(length:--font-size-body) text-faint";
+const NO_MATCH_CLASS = "launcher-no-matches my-0 mx-3 py-1 type-body text-content-subtlest";
 
 function rowAttrs(row: LauncherRow, index: number, attrs: LauncherSectionsAttrs): m.Attributes {
   const isEnabled = isRowEnabled(row);
@@ -110,9 +102,11 @@ function rowAttrs(row: LauncherRow, index: number, attrs: LauncherSectionsAttrs)
     "aria-disabled": isEnabled ? undefined : "true",
     class:
       (attrs.isSheet ? SHEET_ROW_CLASS : ROW_CLASS) +
-      (isEnabled ? "cursor-pointer text-primary " : "cursor-default text-faint ") +
+      (isEnabled
+        ? "cursor-pointer text-content active:bg-neutral-pressed "
+        : "cursor-default text-content-subtlest ") +
       // The highlight is the menu's hover tint: the arrow keys move the same mark the pointer does.
-      (isHighlighted ? "bg-fill-hover" : ""),
+      (isHighlighted ? "bg-neutral-hover" : ""),
     onpointerenter: isEnabled ? () => attrs.onHighlight(index) : undefined,
     onclick: isEnabled ? () => attrs.onRun(row) : undefined,
   };
@@ -121,7 +115,7 @@ function rowAttrs(row: LauncherRow, index: number, attrs: LauncherSectionsAttrs)
 function glyphCell(markup: string, isSheet: boolean): m.Vnode {
   return m(
     "span",
-    { class: `flex shrink-0 items-center justify-center text-faint ${isSheet ? "size-8" : "size-6"}` },
+    { class: `flex shrink-0 items-center justify-center text-content-subtlest ${isSheet ? "size-8" : "size-6"}` },
     m.trust(markup),
   );
 }
@@ -192,7 +186,7 @@ function rowView(row: LauncherRow, index: number, attrs: LauncherSectionsAttrs):
           // A phone names no desktop and places what it shows minimized, so the sheet carries neither mark.
           m(
             "span",
-            { class: "min-w-0 flex-1 truncate" + (row.isMinimized && !attrs.isSheet ? " text-faint" : "") },
+            { class: "min-w-0 flex-1 truncate" + (row.isMinimized && !attrs.isSheet ? " text-content-subtlest" : "") },
             row.title,
           ),
           m("span", { class: CAPTION_CLASS }, row.app?.display_name ?? row.window.app),
@@ -260,21 +254,6 @@ function launcherSections(attrs: LauncherSectionsAttrs): m.Children {
   ];
 }
 
-/** Why a run of the launcher (or the phone's start sheet) failed, beside its field. */
-export function launcherFailureLine(failure: FailureNotice | null, onReportBug: ReportBug): m.Children {
-  if (failure === null) return null;
-  return m(
-    "div",
-    { class: "mx-3 my-1.5" },
-    m(FailureLine, {
-      notice: failure,
-      onReportBug,
-      marker: "launcher-failure",
-      messageClass: "type-helper text-danger",
-    }),
-  );
-}
-
 /** The sections alone, for a surface that frames them itself. */
 export const LauncherSections: m.Component<LauncherSectionsAttrs> = {
   view: (vnode) => launcherSections(vnode.attrs),
@@ -296,7 +275,7 @@ export function LauncherMenu(): m.Component<LauncherMenuAttrs> {
           // Anchored above the field (plan section 4.2): the card rises with a field that grew past one row.
           style: { bottom: `${attrs.bottomOffsetPx}px` },
         },
-        [launcherSections({ ...attrs, isSheet: false }), launcherFailureLine(attrs.failure, attrs.onReportBug)],
+        launcherSections({ ...attrs, isSheet: false }),
       );
     },
   };

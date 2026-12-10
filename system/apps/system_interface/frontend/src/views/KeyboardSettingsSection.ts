@@ -8,8 +8,15 @@
  */
 
 import m from "mithril";
+import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { FIELD_ERROR_CLASS, FIELD_HELP_CLASS, inputClass } from "@imbue/workspace-ui/src/components/Input";
+import { SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { chordFromKeydown } from "@imbue/workspace-ui/src/keybindings";
+import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
+import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import {
   type KeybindingActionView,
   type KeybindingAppView,
@@ -21,16 +28,15 @@ import {
   resetKeybinding,
   saveKeybinding,
 } from "../model/api";
-import type { FailureNotice } from "../model/failures";
-import { FailureLine } from "./FailureLine";
-import type { ReportBug } from "./FailureLine";
+import type { FailureConnection } from "../store/DesktopStore";
 
 export interface KeyboardSettingsSectionAttrs {
-  /** A failed read or change as the section's line says it, from what failed (a sentence stem) and the error, with
-   *  ``retry`` where the failure is one to try again. */
-  readonly wordFailure: (whatFailed: string, error: unknown, retry: () => void) => FailureNotice;
-  /** Report a bug about a failure where it offers one; null where no bug report can be opened. */
-  readonly onReportBug: ReportBug;
+  /** What the failure state of a catalog that could not load asks its remedies through (the store's
+   *  ``failureConnection``). */
+  readonly failureConnection: FailureConnection;
+  /** Tell a change that failed (a save, reset, discard or delivery), named by what failed (a sentence stem): the
+   *  shell toasts it. */
+  readonly onFailure: (whatFailed: string, error: unknown) => void;
 }
 
 /** What a chord list reads as on screen. */
@@ -54,15 +60,6 @@ const SHORTCUT_NOT_RESET = "This shortcut couldn't be reset";
 const UNSENT_NOT_DISCARDED = "This change couldn't be discarded";
 const UNSENT_NOT_DELIVERED = "Your shortcuts couldn't be saved to your account";
 
-function failureLine(attrs: KeyboardSettingsSectionAttrs, notice: FailureNotice): m.Children {
-  return m(FailureLine, {
-    notice,
-    onReportBug: attrs.onReportBug,
-    marker: "keyboard-settings-failure",
-    messageClass: "type-helper text-danger",
-  });
-}
-
 const SOURCE_BADGES: Record<string, string> = {
   workspace: "this workspace",
   unsent: "waiting to reach your account",
@@ -71,23 +68,21 @@ const SOURCE_BADGES: Record<string, string> = {
 
 export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAttrs> {
   let catalog: KeybindingsCatalog | null = null;
-  let loadError: FailureNotice | null = null;
+  let loadError: ShownFailure | null = null;
   // The one action being re-bound, and the chord its recorder captured so far.
   let recording: { app: string; action: string } | null = null;
   let recordedChord: string | null = null;
   let conflict: string | null = null;
   // What the last delivery attempt said of why the saves did not reach the account.
   let notice: string | null = null;
-  // Why the last save, reset, discard or delivery retry failed.
-  let failure: FailureNotice | null = null;
   let isBusy = false;
 
-  async function load(attrs: KeyboardSettingsSectionAttrs): Promise<void> {
+  async function load(): Promise<void> {
     try {
       catalog = await fetchKeybindingsCatalog();
       loadError = null;
     } catch (error) {
-      loadError = attrs.wordFailure(SHORTCUTS_NOT_LOADED, error, () => void load(attrs));
+      loadError = failureSentence(describeRequestFailure(error, "read"), SHORTCUTS_NOT_LOADED);
     }
     m.redraw();
   }
@@ -97,7 +92,6 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
     recordedChord = null;
     conflict = null;
     notice = null;
-    failure = null;
   }
 
   function stopRecording(): void {
@@ -130,14 +124,13 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
   ): Promise<void> {
     if (recordedChord === null || conflict !== null) return;
     isBusy = true;
-    failure = null;
     try {
       const saved = await saveKeybinding(app, action, [recordedChord], scope);
       notice = noticeOfDelivery(saved.delivery);
       stopRecording();
-      await load(attrs);
+      await load();
     } catch (error) {
-      failure = attrs.wordFailure(SHORTCUT_NOT_SAVED, error, () => void save(attrs, app, action, scope));
+      attrs.onFailure(SHORTCUT_NOT_SAVED, error);
     }
     isBusy = false;
     m.redraw();
@@ -150,12 +143,11 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
     run: () => Promise<unknown>,
   ): Promise<void> {
     isBusy = true;
-    failure = null;
     try {
       await run();
-      await load(attrs);
+      await load();
     } catch (error) {
-      failure = attrs.wordFailure(whatFailed, error, () => void act(attrs, whatFailed, run));
+      attrs.onFailure(whatFailed, error);
     }
     isBusy = false;
     m.redraw();
@@ -168,16 +160,16 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
   ): m.Children {
     const isOwner = catalog?.is_owner === true;
     const canEverywhere = catalog?.can_save_everywhere === true;
-    return m("div", { class: "mb-2 rounded border border-default p-2", "data-keybinding-recorder": action.id }, [
+    return m("div", { class: "mt-1 mb-2", "data-keybinding-recorder": action.id }, [
       m("input", {
-        class: "type-body w-full bg-transparent outline-none",
+        class: inputClass({ mono: true }),
         readonly: true,
         placeholder: "Press the new shortcut...",
         value: recordedChord ?? "",
         oncreate: (created: m.VnodeDOM) => (created.dom as HTMLInputElement).focus(),
         onkeydown: (event: KeyboardEvent) => onRecorderKeydown(appView, action, event),
       }),
-      conflict !== null ? m("p", { class: "type-helper mt-1 text-danger" }, conflict) : null,
+      conflict !== null ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, conflict) : null,
       m("div", { class: "mt-2 flex flex-wrap gap-2" }, [
         m(
           Button,
@@ -207,7 +199,7 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
       isOwner && !canEverywhere
         ? m(
             "p",
-            { class: "type-helper mt-1 text-secondary" },
+            { class: FIELD_HELP_CLASS },
             "Shortcuts saved here apply only in this workspace: saving to your account needs Imbue Studio.",
           )
         : null,
@@ -225,8 +217,8 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
       m("div", { class: "flex items-center justify-between gap-2" }, [
         m("span", { class: "type-body min-w-0 truncate" }, action.label),
         m("span", { class: "flex shrink-0 items-center gap-2" }, [
-          m("span", { class: "type-helper text-secondary" }, chordsLabel(action.chords)),
-          badge !== undefined ? m("span", { class: "type-helper text-secondary" }, `(${badge})`) : null,
+          m("span", { class: "type-caption text-content-subtle" }, chordsLabel(action.chords)),
+          badge !== undefined ? m("span", { class: badgeClass("neutral") }, badge) : null,
           action.source === "workspace"
             ? m(
                 Button,
@@ -255,7 +247,7 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
     return m("div", { class: "mt-2", "data-keybinding-unsent": true }, [
       m(
         "p",
-        { class: "type-helper text-secondary" },
+        { class: "type-caption text-content-subtle" },
         loaded.has_pending_permission
           ? "Waiting for your approval in Imbue Studio; these apply in this workspace meanwhile."
           : "Not yet saved to your account; these apply in this workspace meanwhile.",
@@ -264,7 +256,7 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
         m("div", { class: "flex items-center justify-between gap-2" }, [
           m(
             "span",
-            { class: "type-helper min-w-0 truncate" },
+            { class: "type-caption min-w-0 truncate" },
             `${entry.app}: ${entry.action} = ${chordsLabel(entry.chords)}`,
           ),
           m(
@@ -295,25 +287,32 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
   }
 
   return {
-    oninit(vnode) {
-      void load(vnode.attrs);
+    oninit() {
+      void load();
     },
     view(vnode) {
       const attrs = vnode.attrs;
-      if (loadError !== null) return failureLine(attrs, loadError);
-      if (catalog === null) return m("p", { class: "type-helper text-secondary" }, "Loading the shortcuts...");
+      if (loadError !== null) {
+        return m(FailureState, {
+          connection: attrs.failureConnection,
+          failure: loadError,
+          action: { label: "Try again", onclick: () => void load() },
+          inline: true,
+          extra: "keyboard-settings-failure",
+        });
+      }
+      if (catalog === null) return m("p", { class: "type-caption text-content-subtle" }, "Loading the shortcuts...");
       const loaded = catalog;
       return m("div", { class: "mb-3", "data-keyboard-settings": true }, [
         ...loaded.apps
           .filter((appView) => appView.actions.length > 0)
           .map((appView) =>
             m("div", { class: "mb-2" }, [
-              m("p", { class: "type-label text-primary" }, appView.display_name),
+              m("p", { class: SECTION_HEADING_CLASS }, appView.display_name),
               ...appView.actions.map((action) => actionRow(attrs, appView, action)),
             ]),
           ),
-        notice !== null ? m("p", { class: "type-helper mt-1 text-secondary" }, notice) : null,
-        failure !== null ? m("div", { class: "mt-1" }, failureLine(attrs, failure)) : null,
+        notice !== null ? m("p", { class: FIELD_HELP_CLASS }, notice) : null,
         unsentRows(attrs, loaded),
       ]);
     },

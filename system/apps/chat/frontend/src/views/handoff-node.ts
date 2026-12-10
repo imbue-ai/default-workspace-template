@@ -22,12 +22,12 @@ import { isLiveHandoffRequest } from "./turn-grouping";
 import type { HandoffNode } from "./turn-grouping";
 import {
   TIMELINE_BODY_CLASS,
-  TIMELINE_CHEVRON_CLASS,
   TIMELINE_NODE_CLASS,
   TIMELINE_STEPS_CLASS,
   renderTimelineBullet,
   renderTimelineTitleText,
-  timelineChevronStateClass,
+  renderTimelineChevron,
+  TIMELINE_NODE_SPACING_CLASS,
   timelineSpinnerBullet,
   timelineTitleClass,
   type TimelineTone,
@@ -115,7 +115,7 @@ export function renderHandoffNode(
     "pv-tl-node",
     "pv-tl-node--handoff",
     `pv-tl-node--handoff-${status}`,
-    options.isLast ? "pv-tl-node--last pb-0" : "pb-[18px]",
+    options.isLast ? "pv-tl-node--last pb-0" : TIMELINE_NODE_SPACING_CLASS,
     TIMELINE_NODE_CLASS,
   ].join(" ");
   return m("div", { class: classes, key: `handoff-${node.key}`, "data-handoff-status": status }, [
@@ -129,23 +129,14 @@ export function renderHandoffNode(
           disabled: !canExpand,
           onclick: canExpand ? () => toggleBlockExpanded(options.expansionKey) : undefined,
         },
-        [
-          renderTimelineTitleText(title),
-          canExpand
-            ? m(
-                "span",
-                { class: `${TIMELINE_CHEVRON_CLASS} ${timelineChevronStateClass(isExpanded)}` },
-                m.trust("&rsaquo;"),
-              )
-            : null,
-        ],
+        [renderTimelineTitleText(title), canExpand ? renderTimelineChevron(isExpanded) : null],
       ),
       isExpanded
         ? m(
             "div",
             // Flush under the title, no indent or left rule -- see the same
             // panel in ProgressBlock.
-            { class: "pv-tl-expanded pv-expanded markdown-content mt-2.5 text-(length:--font-size-body)" },
+            { class: "pv-tl-expanded pv-expanded markdown-content mt-2.5 type-body" },
             [
               node.request === null
                 ? null
@@ -168,7 +159,10 @@ export function renderHandoffNode(
       // The boundary between the two agents' segments, once the switch has landed, pulled left under the bullet
       // so it spans the row.
       status === "done"
-        ? m("div", { class: "pv-handoff-rule mt-3.5 -ml-[30px] h-2 border-t border-subtle", "aria-hidden": "true" })
+        ? m("div", {
+            class: "pv-handoff-rule mt-3.5 -ml-7.5 h-2 border-t border-border-subtle",
+            "aria-hidden": "true",
+          })
         : null,
     ]),
   ]);
@@ -207,9 +201,7 @@ export function renderFramedHandoffNode(
     "div",
     {
       key: frame.key,
-      class:
-        (frame.extraClass === undefined ? "" : `${frame.extraClass} `) +
-        "progress-block text-(length:--font-size-body) leading-normal",
+      class: (frame.extraClass === undefined ? "" : `${frame.extraClass} `) + "progress-block type-body",
     },
     m(
       "div",

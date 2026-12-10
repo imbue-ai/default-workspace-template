@@ -264,12 +264,12 @@ export const App: m.Component<AppAttrs> = {
     let body: m.Children;
     switch (loaded.kind) {
       case "loading":
-        body = m("p", { class: "type-body p-6 text-faint", "data-loading": "" }, "Loading.");
+        body = m("p", { class: "type-body p-6 text-content-subtlest", "data-loading": "" }, "Loading.");
         break;
       case "error":
         body = m(
           "p",
-          { class: "type-body p-6 text-danger", "data-error": "" },
+          { class: "type-body p-6 text-content-danger", "data-error": "" },
           `Couldn't read your routines: ${loaded.message}`,
         );
         break;
@@ -300,7 +300,7 @@ export const App: m.Component<AppAttrs> = {
     }
     return [
       // The shared base style pins the body to the window with its overflow hidden, so the page scrolls here.
-      m("main", { class: "h-screen overflow-y-auto", "data-scroller": "" }, body),
+      m("main", { class: "h-svh overflow-y-auto", "data-scroller": "" }, body),
       model.scheduleForm === null
         ? null
         : m(ScheduleDialog, {

@@ -34,6 +34,7 @@ from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
 from workspace_layout.shell_url import ROSTER_ROUTE
 from workspace_profile.manifest import KeybindingsMeResponse
+from workspace_themes.desktop_wallpaper import DESKTOP_WALLPAPER_ROUTE_TABLE
 from workspace_themes.flask_routes import THEME_STATIC_ROUTE_TABLE
 
 from imbue.app_sdk.api_schema import AlternateResponse
@@ -54,6 +55,7 @@ from imbue.system_interface.documents import THEME_GALLERY_ROUTE
 from imbue.system_interface.documents import TOUCH_ICON_PATH
 from imbue.system_interface.recovery_page import DESKTOPS_RECOVERY_PATH
 from imbue.system_interface.shell.api_models import AppRunningState
+from imbue.system_interface.shell.api_models import BrowserClientResponse
 from imbue.system_interface.shell.api_models import ClientArrivalResponse
 from imbue.system_interface.shell.api_models import DesktopDeletedResponse
 from imbue.system_interface.shell.api_models import EmbedderMessageRelayResponse
@@ -105,6 +107,8 @@ from imbue.system_interface.shell.theme_routes import AppThemingRequest
 from imbue.system_interface.shell.theme_routes import AppThemingResponse
 from imbue.system_interface.shell.theme_routes import DefaultThemeResponse
 from imbue.system_interface.shell.theme_routes import ThemeChoiceRequest
+from imbue.system_interface.shell.theme_routes import WorkspaceColorRefreshRequest
+from imbue.system_interface.shell.theme_routes import WorkspaceColorRefreshResponse
 from imbue.system_interface.shell.theme_wire import THEME_ICON_ROUTE
 from imbue.system_interface.shell.theme_wire import ThemeCatalogWire
 from imbue.system_interface.shell.tour import TOUR_ROUTE
@@ -195,7 +199,8 @@ SHELL_ROUTE_TABLE: RouteTable = {
         request_model=PlacementsSaveRequest, response_model=PlacementsSavedResponse
     ),
     # Section 5.5: the arrival, the clients, wallpapers, and the inventory document
-    ("POST", "/api/clients/{client_id}/arrive"): RouteModels(response_model=ClientArrivalResponse),
+    ("POST", "/api/browsers/{browser_id}/arrive"): RouteModels(response_model=ClientArrivalResponse),
+    ("GET", "/api/browsers/{browser_id}/client"): RouteModels(response_model=BrowserClientResponse),
     ("GET", CLIENTS_ROUTE): RouteModels(response_model=ClientsListing),
     ("POST", "/api/clients/{client_id}/entries/{app}"): RouteModels(
         request_model=EntryPresentation, response_model=ClientView
@@ -218,8 +223,13 @@ SHELL_ROUTE_TABLE: RouteTable = {
     ("POST", "/api/desktops/{desktop_id}/theme"): _edits_desktop(ThemeChoiceRequest),
     ("GET", THEME_ICON_ROUTE): _IMAGE,
     **THEME_STATIC_ROUTE_TABLE,
+    **DESKTOP_WALLPAPER_ROUTE_TABLE,
     ("POST", "/api/apps/{app_name}/theming"): RouteModels(
         request_model=AppThemingRequest, response_model=AppThemingResponse
+    ),
+    # The design system: Imbue Studio says the workspace colour changed
+    ("POST", "/api/workspace-color/refresh"): RouteModels(
+        request_model=WorkspaceColorRefreshRequest, response_model=WorkspaceColorRefreshResponse
     ),
     # Section 5.6: the embedder-message relay
     ("POST", "/api/embedder-messages"): RouteModels(

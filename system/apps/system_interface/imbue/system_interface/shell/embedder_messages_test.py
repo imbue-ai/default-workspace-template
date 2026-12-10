@@ -163,7 +163,7 @@ def _viewer_row(is_reloaded_when_raised: bool) -> str:
 def _arrived_client(tmp_path: Path, broadcaster: WebSocketBroadcaster, *rows: str) -> FlaskClient:
     """A relay client over ``rows`` whose client ``_CLIENT_ID`` has arrived, so the shell knows its desktop."""
     client = _relay_client(tmp_path, broadcaster, *rows)
-    assert client.post(f"/api/clients/{_CLIENT_ID}/arrive").status_code == 200
+    assert client.post(f"/api/browsers/{_CLIENT_ID}/arrive").status_code == 200
     return client
 
 
@@ -239,7 +239,7 @@ def test_a_files_link_reloads_the_file_window_it_raises_and_only_raises_a_folder
     ``show`` page) and only raises a folder window (at one of its ``showing`` pages)."""
     registry = write_registry(tmp_path / "apps.toml", files_registry_row(TEST_FILES_URL))
     client = shell_application(tmp_path, build_inventory(registry, broadcaster), broadcaster).test_client()
-    assert client.post(f"/api/clients/{_CLIENT_ID}/arrive").status_code == 200
+    assert client.post(f"/api/browsers/{_CLIENT_ID}/arrive").status_code == 200
     page_queue = broadcaster.register()
     broadcaster.set_client_info(page_queue, _CLIENT_ID, "home")
     opened_folder = client.post(

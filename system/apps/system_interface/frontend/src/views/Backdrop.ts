@@ -128,7 +128,9 @@ export function Backdrop(): m.Component<BackdropAttrs> {
           style:
             letterbox === null
               ? {}
-              : { backgroundColor: `color-mix(in srgb, ${letterbox.color} ${LETTERBOX_BAND_TINT}, var(--c-bg))` },
+              : {
+                  backgroundColor: `color-mix(in srgb, ${letterbox.color} ${LETTERBOX_BAND_TINT}, var(--color-surface))`,
+                },
         },
         [
           m(
@@ -231,14 +233,9 @@ export function Backdrop(): m.Component<BackdropAttrs> {
                           sizeMenuTrigger: attrs.sizeMenuTrigger(window.id),
                           isShielded: attrs.isOverlayOpen || (state.modes.isTouch && window.id !== focusedWindowId),
                           stopped:
-                            app !== undefined && isAppShownStopped(state, app)
-                              ? store.stoppedNotice(app, window.id)
-                              : null,
-                          onReportBug: store.reportBugAction(),
-                          gone:
-                            app === undefined && state.isAppsLoaded
-                              ? store.goneAppNotice(window.app, () => void store.closeOrMinimizeWindow(window.id))
-                              : null,
+                            app !== undefined && isAppShownStopped(state, app) ? store.stoppedFailureState(app) : null,
+                          failureConnection: store.windowFailureConnection(window.id),
+                          gone: app === undefined && state.isAppsLoaded ? store.goneAppFailure(window.app) : null,
                           immersive: store.getCanImmerse()
                             ? {
                                 isOn: immersive !== null,

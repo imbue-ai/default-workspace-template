@@ -7,17 +7,20 @@
  * workspace's selection; every window, this one included, follows the shell's broadcast.
  */
 
+import { LINK_IN_TEXT_CLASS } from "@imbue/workspace-ui/src/components/page";
 import m from "mithril";
+import { tileClass } from "@imbue/workspace-ui/src/components/Card";
+import { FIELD_HELP_CLASS } from "@imbue/workspace-ui/src/components/Input";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { startDownload } from "@imbue/workspace-ui/src/download";
 import { TILE_PART, partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import { avatarImageUrl, avatarSourceUrl } from "../model/api";
-import type { FailureNotice } from "../model/failures";
+import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import type { AvatarDesign } from "../model/records";
-import { FailureLine } from "./FailureLine";
-import type { ReportBug } from "./FailureLine";
+import type { FailureConnection } from "../store/DesktopStore";
 import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "./character/ImbueCharacter";
 
 /** The disabled "Design your own..." button's tooltip: the request goes into the pinned window of the app that takes
@@ -40,9 +43,9 @@ export interface AvatarChooserDialogAttrs {
   /** The designs on offer; null while they load. */
   readonly designs: readonly AvatarDesign[] | null;
   /** Why the designs could not be read, in place of the grid; null while they load or once they have. */
-  readonly loadError: FailureNotice | null;
-  /** Report a bug about that failure where it offers one; null where no bug report can be opened. */
-  readonly onReportBug: ReportBug;
+  readonly loadError: ShownFailure | null;
+  /** What that failure's remedies ask through (the store's ``failureConnection``). */
+  readonly failureConnection: FailureConnection;
   /** Read the designs again. */
   readonly onRetry: () => void;
   /** The workspace's current design. */
@@ -87,27 +90,28 @@ function designCell(design: AvatarDesign, attrs: AvatarChooserDialogAttrs): m.Vn
       "data-avatar-design": design.id,
       ...TILE_PART,
       "aria-pressed": isSelected ? "true" : "false",
-      class:
-        "flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-md border p-2 text-center type-helper " +
-        "hover:bg-fill-hover focus-visible:outline-accent " +
-        (isSelected ? "border-accent bg-fill-active text-primary" : "border-transparent text-secondary"),
+      class: tileClass({
+        selected: isSelected,
+        extra: `flex min-w-0 flex-col items-center gap-1 p-2 type-caption ${isSelected ? "text-content" : "text-content-subtle"}`,
+      }),
       onclick: () => attrs.onSelect(design.id),
     },
-    [designPicture(design), m("span", { class: "w-full truncate" }, design.label)],
+    [designPicture(design), m("span", { class: "w-full truncate text-center" }, design.label)],
   );
 }
 
 function designGrid(attrs: AvatarChooserDialogAttrs): m.Children {
   if (attrs.loadError !== null) {
-    const retry = { label: "Try again", run: attrs.onRetry };
-    return m(FailureLine, {
-      notice: { ...attrs.loadError, actions: [retry, ...attrs.loadError.actions] },
-      onReportBug: attrs.onReportBug,
-      marker: "avatar-designs-failure",
-      messageClass: "type-helper text-danger",
+    return m(FailureState, {
+      connection: attrs.failureConnection,
+      failure: attrs.loadError,
+      action: { label: "Try again", onclick: attrs.onRetry },
+      inline: true,
+      extra: "avatar-designs-failure",
     });
   }
-  if (attrs.designs === null) return m("p", { class: "type-helper text-faint", role: "status" }, "Loading designs…");
+  if (attrs.designs === null)
+    return m("p", { class: "type-caption text-content-subtlest", role: "status" }, "Loading designs…");
   return m(
     "div",
     { class: "grid grid-cols-4 gap-1" },
@@ -117,7 +121,7 @@ function designGrid(attrs: AvatarChooserDialogAttrs): m.Children {
 
 function designOwnRow(attrs: AvatarChooserDialogAttrs): m.Children {
   const isDisabled = attrs.onDesignOwn === null;
-  return m("div", { class: "mt-4 border-t border-default pt-3" }, [
+  return m("div", { class: "mt-4 border-t border-border pt-3" }, [
     m(
       "span",
       { class: "inline-block", ...hoverTooltipAttrs(isDisabled ? attrs.designOwnDisabledReason : null) },
@@ -133,7 +137,7 @@ function designOwnRow(attrs: AvatarChooserDialogAttrs): m.Children {
     ),
     m(
       "p",
-      { class: "type-helper mt-1 text-secondary" },
+      { class: FIELD_HELP_CLASS },
       "Puts a request to draw your avatar into your chat, for you to edit and send.",
     ),
   ]);
@@ -171,7 +175,7 @@ export const AvatarChooserDialog: m.Component<AvatarChooserDialogAttrs> = {
           : m(
               "a",
               {
-                class: "type-helper mt-2 inline-block text-secondary underline",
+                class: `type-caption mt-2 inline-block ${LINK_IN_TEXT_CLASS}`,
                 "data-avatar-source": "",
                 href: avatarSourceUrl(selected.id),
                 ...hoverTooltipAttrs(selected.source_path),

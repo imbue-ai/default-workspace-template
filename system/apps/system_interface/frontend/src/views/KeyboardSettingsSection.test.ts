@@ -4,7 +4,8 @@ import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KeybindingAppView, KeybindingsCatalog, KeybindingsDeliveryOutcome } from "../model/api";
-import { wordFailureAsTheStoreDoes } from "../testing/failures";
+import type { HttpError } from "@imbue/workspace-ui/src/models/http";
+import { recordingFailureConnection } from "../testing/failures";
 import { settle } from "../testing/fakeShell";
 import { KeyboardSettingsSection, chordsLabel, conflictingAction } from "./KeyboardSettingsSection";
 
@@ -66,10 +67,11 @@ function stubFetch(delivery: KeybindingsDeliveryOutcome): void {
 }
 
 /** Mount the section and let its catalog read land. */
-async function mountSection(): Promise<HTMLElement> {
-  const root = mountView(() =>
-    m(KeyboardSettingsSection, { wordFailure: wordFailureAsTheStoreDoes, onReportBug: null }),
-  );
+async function mountSection(
+  onFailure: (whatFailed: string, error: unknown) => void = vi.fn(),
+  failureConnection = recordingFailureConnection(),
+): Promise<HTMLElement> {
+  const root = mountView(() => m(KeyboardSettingsSection, { failureConnection, onFailure }));
   await settle();
   m.redraw.sync();
   return root;
@@ -127,19 +129,26 @@ describe("the section's failures", () => {
     vi.unstubAllGlobals();
   });
 
-  it("says the shortcuts couldn't be loaded, with the shell's reason behind See details, and reads them again on Try again", async () => {
+  it("shows the shared failure state for a catalog that couldn't load, with the agent, and reads it again on Try again", async () => {
     stubFetchAnswers([
       { status: 500, body: { detail: "the registry could not be read" } },
       { status: 200, body: CATALOG_WITH_UNSENT },
     ]);
-    const root = await mountSection();
+    const failureConnection = recordingFailureConnection();
+    const root = await mountSection(vi.fn(), failureConnection);
 
-    expect(root.querySelector(".keyboard-settings-failure-message")?.textContent).toBe(
+    const state = root.querySelector(".keyboard-settings-failure.failure-state") as HTMLElement;
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe(
       "Your keyboard shortcuts couldn't be loaded. Try again.",
     );
-    expect(root.querySelector(".see-details pre")?.textContent).toBe("HTTP 500\nthe registry could not be read");
+    expect(state.querySelector(".see-details pre")?.textContent).toBe("HTTP 500\nthe registry could not be read");
+    const buttons = [...state.querySelectorAll("button")];
+    expect(buttons.map((button) => button.textContent)).toEqual(["Try again", "Ask an agent to fix this"]);
+    buttons[1].click();
+    await settle();
+    expect(failureConnection.asks[0]).toContain("Your keyboard shortcuts couldn't be loaded.");
 
-    (root.querySelector(".keyboard-settings-failure-action") as HTMLButtonElement).click();
+    (state.querySelector(".failure-state-action") as HTMLButtonElement).click();
     await settle();
     m.redraw.sync();
 
@@ -147,12 +156,13 @@ describe("the section's failures", () => {
     expect(root.querySelector('[data-keybinding-action="files.rename"]')).not.toBeNull();
   });
 
-  it("says which change failed, keeping the shortcuts listed, with the shell's refusal behind See details", async () => {
+  it("hands a failed change to the shell to toast, named by what failed, and draws nothing of it", async () => {
     stubFetchAnswers([
       { status: 200, body: CATALOG_WITH_UNSENT },
       { status: 400, body: { detail: "no override of files.delete to reset" } },
     ]);
-    const root = await mountSection();
+    const onFailure = vi.fn();
+    const root = await mountSection(onFailure);
     const reset = Array.from(root.querySelectorAll('[data-keybinding-action="files.delete"] button')).find(
       (button) => button.textContent === "Reset",
     ) as HTMLButtonElement;
@@ -161,10 +171,11 @@ describe("the section's failures", () => {
     await settle();
     m.redraw.sync();
 
-    expect(root.querySelector(".keyboard-settings-failure-message")?.textContent).toBe(
-      "This shortcut couldn't be reset.",
-    );
-    expect(root.querySelector(".see-details pre")?.textContent).toBe("HTTP 400\nno override of files.delete to reset");
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    const [whatFailed, error] = onFailure.mock.calls[0] as [string, HttpError];
+    expect(whatFailed).toBe("This shortcut couldn't be reset");
+    expect(error.failure.details).toBe("HTTP 400\nno override of files.delete to reset");
+    expect(root.querySelector(".keyboard-settings-failure, .see-details, [role=alert]")).toBeNull();
     expect(root.querySelector('[data-keybinding-action="files.rename"]')).not.toBeNull();
   });
 });
