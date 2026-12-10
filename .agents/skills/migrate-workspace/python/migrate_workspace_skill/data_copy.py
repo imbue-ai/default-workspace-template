@@ -15,6 +15,8 @@ from migrate_workspace_skill.machine_state import STATE_DIR, state_rsync_filter_
 from migrate_workspace_skill.source_layout import SOURCE_DATA_DIR
 from migrate_workspace_skill.source_ssh import (
     SshError,
+    SshTarget,
+    run_remote,
     shell_quote,
     ssh_command_prefix,
     ssh_target,
@@ -94,7 +96,9 @@ class DataCopyError(Exception):
 _RSYNC_EXIT_VANISHED = 24
 
 
-def _run_data_rsync(arguments: Sequence[str], files_from: Sequence[str] = ()) -> str:
+def _run_data_rsync(
+    target: SshTarget, arguments: Sequence[str], files_from: Sequence[str] = ()
+) -> str:
     """Run one rsync of the data copy and return its stdout.
 
     ``files_from`` narrows it to those paths, relative to the source's data root;
@@ -121,6 +125,9 @@ def _run_data_rsync(arguments: Sequence[str], files_from: Sequence[str] = ()) ->
     if result.returncode == _RSYNC_EXIT_VANISHED:
         sys.stderr.write(result.stderr)
     elif result.returncode != 0:
+        # When ssh fails, rsync exits with its own stream error instead of ssh's
+        # 255 if it sees the closed connection first, so ssh itself is asked.
+        run_remote(target, "true")
         raise DataCopyError(
             f"rsync exited {result.returncode}: {result.stderr.strip()}"
         )
@@ -164,7 +171,7 @@ def cmd_copy_data(args: argparse.Namespace) -> int:
     endpoints = [source, f"{destination}/"]
     with routine_ticks_held_off(local_repo_root):
         copied = _itemized_files_to_transfer(
-            _run_data_rsync([*shared, "--ignore-existing", *endpoints])
+            _run_data_rsync(target, [*shared, "--ignore-existing", *endpoints])
         )
         clear_runs_in_flight(local_repo_root, copied)
     # A file kept here differs from the source's by more than its timestamp only
@@ -176,12 +183,14 @@ def cmd_copy_data(args: argparse.Namespace) -> int:
     brought = set(copied)
     candidates = [
         path
-        for path in _itemized_files_to_transfer(_run_data_rsync([*compare, *endpoints]))
+        for path in _itemized_files_to_transfer(
+            _run_data_rsync(target, [*compare, *endpoints])
+        )
         if path not in brought
     ]
     kept_here = (
         _itemized_files_to_transfer(
-            _run_data_rsync([*compare, "--checksum", *endpoints], candidates)
+            _run_data_rsync(target, [*compare, "--checksum", *endpoints], candidates)
         )
         if candidates
         else []

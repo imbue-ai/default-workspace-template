@@ -243,6 +243,31 @@ def test_copy_data_reports_an_unreachable_source_as_a_lapsed_grant(
     assert json.loads(capfd.readouterr().err)["error"] == "ssh_unreachable"
 
 
+def test_copy_data_reports_a_lapsed_grant_when_rsync_exits_with_its_own_stream_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """rsync exits 12, not ssh's 255, when it sees the closed connection before ssh's exit."""
+    put_executable_on_path(
+        tmp_path,
+        monkeypatch,
+        "ssh",
+        "#!/bin/sh\necho 'Permission denied (publickey).' >&2\nexit 255\n",
+    )
+    put_executable_on_path(
+        tmp_path,
+        monkeypatch,
+        "rsync",
+        "#!/bin/sh\necho 'rsync error: error in rsync protocol data stream (code 12)' >&2\nexit 12\n",
+    )
+    checkout = tmp_path / "workspace"
+    checkout.mkdir()
+
+    code = _copy_data(tmp_path, tmp_path / "source" / "workspace", checkout)
+
+    assert code == source_ssh.EXIT_SSH_UNREACHABLE
+    assert json.loads(capfd.readouterr().err)["error"] == "ssh_unreachable"
+
+
 def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlog(
     tmp_path: Path,
 ) -> None:
