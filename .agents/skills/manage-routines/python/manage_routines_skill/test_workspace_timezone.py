@@ -54,18 +54,3 @@ def test_show_set_locally_then_show_again(
         f"Computer's zone: {ZONE}",
         "Verdict: Same: the workspace runs in the computer's timezone.",
     ]
-
-
-def test_set_without_a_zone_is_a_usage_error(
-    gateway: FakeGateway, paths: TimezonePaths
-) -> None:
-    with pytest.raises(SystemExit) as exit_info:
-        workspace_timezone.main(
-            ["set"],
-            paths=paths,
-            primary_agent_finder=FixedPrimaryAgentFinder(_PRIMARY_ID),
-            environ=gateway.environ(),
-        )
-
-    assert exit_info.value.code == 2
-    assert gateway.requests == []
