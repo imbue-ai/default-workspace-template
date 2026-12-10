@@ -513,6 +513,14 @@ describe("the combo card", () => {
     expect(screenText()).toContain("No account");
   });
 
+  it("marks the chip, in each of its states, as the control the tour's providers card points at", () => {
+    render();
+    expect(ROOT().querySelector(".model-selector-trigger")?.getAttribute("data-tour-target")).toBe("model-picker");
+    agentState.agent = null;
+    render();
+    expect(ROOT().querySelector(".model-selector-loading")?.getAttribute("data-tour-target")).toBe("model-picker");
+  });
+
   it("shows the model on the trigger, and opens the card on click", () => {
     render();
     expect(screenText()).toContain("Opus");
