@@ -2433,15 +2433,6 @@ describe("a window whose app fits it to its page's height", () => {
     expect(drawnBottom(store)).toBeCloseTo(0.8 * BACKDROP.height);
   });
 
-  it("is drawn at its page's height where the shell opens and places it", async () => {
-    const store = await storeFittedTo(250);
-
-    const placed = await showAtBottomLeft(store);
-
-    expect(placed.height).toBeCloseTo(250 + CHROME);
-    expect(placed.y + placed.height).toBeCloseTo(BACKDROP.height);
-  });
-
   it("keeps its height in pixels when the backdrop changes size, its bottom edge where the frame has it", async () => {
     const store = await storeFittedTo(370);
 
@@ -2590,8 +2581,11 @@ describe("a window whose app fits it to its page's height", () => {
     expect(drawnRect(store).height).toBeCloseTo(300 + CHROME);
   });
 
-  it("is drawn at its page's height again when the shell places it afresh after a person set its height", async () => {
-    const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
+  it.each<[string, () => Promise<DesktopStore>]>([
+    ["its page's height", () => storeFittedTo(250)],
+    ["a height a person set", () => storeWithHeightSetByHand({ x: 0, y: 120 })],
+  ])("is drawn at its page's height where the shell opens and places it, from %s", async (_, storeDrawnAt) => {
+    const store = await storeDrawnAt();
 
     const placed = await showAtBottomLeft(store);
 
