@@ -30,8 +30,9 @@ The server is `datalib-http` from the datalib release pinned in
 `.agents/skills/datalib/scripts/install_datalib.sh` (the same pin as the
 skill; `test_datalib_pin.py` checks the two agree). That script installs the
 release into `~/.local/share/datalib/<version>/` and links it into
-`~/.local/bin`. Nothing runs it at boot: the skill runs it the first time it
-is used, so a workspace that never uses datalib downloads nothing. The launcher does four things, in order:
+`~/.local/bin`. The skill runs it the first time it is used, so a workspace
+that never uses datalib downloads nothing; "Moving to a new release" below
+says what runs it after that. The launcher does four things, in order:
 
 1. Reads the API token (see below).
 2. Registers the app and the datalib-http port 8731 through the
@@ -49,6 +50,31 @@ is used, so a workspace that never uses datalib downloads nothing. The launcher 
 If it is started before that script has installed the binary, the launcher
 exits without registering anything and supervisord retries it with its
 backoff, so the app never appears with nothing behind it.
+
+## Moving to a new release
+
+A pin bump reaches a workspace as a change to the install script; the
+installed release and the running `datalib-http` do not move with it. The
+install script moves them, on a later run: it installs the pinned release
+beside the old one, relinks `~/.local/bin`, restarts this program with
+`verify_app.py datalib --restart --path /agent.md` (the one way an app is
+restarted here; `/agent.md` is the route `datalib-http` answers without its
+token), writes the release the app now runs to
+`~/.local/share/datalib/serving`, and removes every other release. The
+restart comes first because `datalib-http` finds its sibling binaries through
+its own resolved path, so until it restarts, the app and every sync it runs
+are the old release, while a newer datalib upgrades the store on its first
+open and an older one cannot read it afterwards.
+
+A switch waits while a sync is running: before anything moves, the script
+asks `datalib-pipeline status` of the release in use, which lists the open
+requests and the running steps from the store's own record, and a run that
+finds any leaves everything as it is and says so. The skill runs the script at
+the start of every datalib session, and `env.d/2100-datalib-pin.sh` runs it at
+boot when the `serving` record does not name the pin, so a workspace that
+uses datalib moves to a new pin at its next boot or next datalib session,
+whichever comes first, once its syncs are over. In a workspace that never
+used datalib the unit finds no installed program and does nothing.
 
 ## The data root
 
@@ -118,4 +144,7 @@ manifest copy;
 the real `app_registration` library and around a fake `datalib-http`
 (`datalib_launcher_testing.py`); `test_datalib_pin.py` holds the skill to the
 version the install script installs and to the data root the app serves, and
-keeps the program out of `system/supervisord.conf.d/`.
+keeps the program out of `system/supervisord.conf.d/`;
+`test_datalib_env_unit.py` runs the env.d unit against a fake workspace. The
+install script's own tests, the switch to a new release included, are
+`.agents/skills/datalib/python/datalib_skill/install_datalib_test.py`.
