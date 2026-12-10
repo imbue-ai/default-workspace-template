@@ -509,7 +509,7 @@ def test_a_memory_stretch_whose_peak_came_before_it_opened_reports_that_peak_in_
 def _write_smaps_rollup(proc: Path, anonymous_kib_by_pid: dict[int, int]) -> None:
     for pid, kib in anonymous_kib_by_pid.items():
         (proc / str(pid) / "smaps_rollup").write_text(
-            f"Rss: {kib * 2} kB\nAnonymous: {kib} kB\n"
+            f"Rss: {kib * 2} kB\nPss: {kib * 2} kB\nAnonymous: {kib} kB\n"
         )
 
 
