@@ -12,6 +12,8 @@ dependencies = [
     "app-registration",
     # scaffold_flask_lib records that a build started.
     "onboarding-activity",
+    # The scaffold's --start has supervisord pick up the new program and reads its state.
+    "supervisord-client",
     "workspace-layout",
     "workspace-scripts",
 ]

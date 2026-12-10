@@ -51,6 +51,8 @@ from imbue.app_sdk.api_schema import NO_SCHEMA_KEY
 from imbue.app_sdk.shell_client import SHELL_URL_ENVIRONMENT_VARIABLE
 from loguru import logger
 from onboarding_activity.markers import MARKER_DIR_ENV, Marker, marked_at
+from supervisord_client.rpc import SUPERVISOR_SOCKET_ENV
+from supervisord_client.testing import fake_supervisord
 from workspace_bare_scripts import venv_links
 
 from build_app_skill import scaffold_flask_lib
@@ -1489,3 +1491,32 @@ def _scaffold_for_real(
         capture_output=True,
         text=True,
     )
+
+
+def test_a_started_app_that_never_answers_exits_with_the_state_supervisord_reports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    added: list[str] = []
+
+    def add_group(name: str) -> bool:
+        added.append(name)
+        return True
+
+    with socket.socket() as unused:
+        unused.bind(("127.0.0.1", 0))
+        port = unused.getsockname()[1]
+    with fake_supervisord(
+        reloadConfig=lambda: [[["inbox-status"], [], []]],
+        addProcessGroup=add_group,
+        getProcessInfo=lambda name: {
+            "name": name,
+            "statename": "BACKOFF",
+            "description": "Exited too quickly",
+        },
+    ) as sock:
+        monkeypatch.setenv(SUPERVISOR_SOCKET_ENV, str(sock))
+        with pytest.raises(SystemExit) as exited:
+            scaffold_flask_lib._start_and_wait("inbox-status", port, timeout=0.2)
+
+    assert added == ["inbox-status"]
+    assert str(exited.value).endswith("status: BACKOFF Exited too quickly")

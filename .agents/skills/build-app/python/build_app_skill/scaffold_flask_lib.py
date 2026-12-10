@@ -67,6 +67,8 @@ from onboarding_activity.markers import (
     mark,
     marker_dir,
 )
+from supervisord_client.errors import SupervisorError
+from supervisord_client.rpc import process_info, supervisor_socket_path, update_programs
 from workspace_bare_scripts import venv_links
 
 # The template's own app and service names, which forward_port.py has no reason
@@ -1025,11 +1027,12 @@ def _create_project_env(repo_root: Path, package: str) -> None:
     )
 
 
-def _start_and_wait(
-    repo_root: Path, name: str, port: int, timeout: float = 10.0
-) -> None:
-    _run_checked(["supervisorctl", "reread"], repo_root, "supervisorctl reread")
-    _run_checked(["supervisorctl", "update"], repo_root, "supervisorctl update")
+def _start_and_wait(name: str, port: int, timeout: float = 10.0) -> None:
+    socket_path = supervisor_socket_path()
+    try:
+        update_programs(socket_path)
+    except SupervisorError as e:
+        sys.exit(f"error: supervisord did not pick up the new program: {e}")
 
     url = f"http://127.0.0.1:{port}/health"
     deadline = time.time() + timeout
@@ -1044,12 +1047,14 @@ def _start_and_wait(
             last_err = e
             time.sleep(0.05)
 
-    status_res = subprocess.run(
-        ["supervisorctl", "status", name], cwd=repo_root, capture_output=True, text=True
-    )
+    try:
+        info = process_info(name, socket_path)
+        status = f"{info['statename']} {info['description']}".strip()
+    except SupervisorError as e:
+        status = f"unknown ({e})"
     sys.exit(
         f"error: service {name} failed to become healthy at {url} within {timeout}s (last error: {last_err})\n"
-        f"status: {status_res.stdout.strip()}"
+        f"status: {status}"
     )
 
 
@@ -1161,7 +1166,7 @@ def main() -> None:
         _create_project_env(repo_root, package)
 
     if args.start:
-        _start_and_wait(repo_root, args.name, port)
+        _start_and_wait(args.name, port)
 
     start_msg = (
         f"Service `{args.name}` started and healthy on http://127.0.0.1:{port}/.\n"
