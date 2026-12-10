@@ -237,8 +237,8 @@ export interface LivePagesOptions {
   /** The shell document's host and protocol, which every page URL derives from. */
   readonly host: string;
   readonly protocol: string;
-  /** Shows a page's coach card: its words under a control of the Imbue Studio chrome, or popping out of the agent's
-   *  avatar (``shell:show-coach-card``). */
+  /** Shows a page's coach card: its words under a control of the Imbue Studio chrome, or said by the agent's avatar
+   *  (``shell:show-coach-card``). */
   readonly showCoachCard: (text: string, place: ShellCoachCardPlace) => void;
   /** Told whether the last ``shell:agent-working`` of any page the layer holds says an agent is working: when a
    *  page's report changes, when a page that said so loads again or goes away, and when the layer starts or stops. */
@@ -1305,7 +1305,7 @@ export class LivePagesLayer implements PageDriver {
   }
 
   /** ``shell:show-coach-card {text, chromeAnchor}`` or ``{text, target}`` from a page: the page's words as a
-   *  one-button card under a control of the Imbue Studio chrome, or popping out of the agent's avatar. The frame
+   *  one-button card under a control of the Imbue Studio chrome, or said by the agent's avatar. The frame
    *  has to be one the shell created; a text that is empty or too long, or a payload that does not name exactly
    *  one place this shell knows, is dropped without a word, since the page that sent it may be newer than this
    *  shell. */

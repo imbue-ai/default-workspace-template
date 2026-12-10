@@ -7,8 +7,8 @@
 import type { TourApi, TourRecord } from "../model/tour";
 import type { TourCard } from "../model/tourCards";
 
-/** Three cards: one popped out of the avatar, one about a chrome control with a link, one at the launcher with a
- *  picture, bullets, and the Done label. */
+/** Three cards: one the avatar says, one about a chrome control with a link, one at the launcher with a picture,
+ *  bullets, and the Done label. */
 export const FAKE_TOUR_CARDS: readonly TourCard[] = [
   {
     id: "a",

@@ -26,13 +26,13 @@ export function isPageTarget(target: TourTarget): target is PageTourTarget {
 /** A control of the Imbue Studio chrome a card talks about, as the embed contract names it (minds:highlight-chrome). */
 export type ChromeAnchor = ShellChromeAnchor;
 
-/** Where a page's coach card goes, as the app contract spells it: under a control of the chrome, or popping out
- *  of the agent's avatar. */
+/** Where a page's coach card goes, as the app contract spells it: under a control of the chrome, or said by the
+ *  agent's avatar. */
 export type CoachPlace = ShellCoachCardPlace;
 
-/** What the shell does for the tour, naming no app. ``show-avatar-window``, as a coach card pops out of the
- *  avatar and as a card about a control in the avatar's window shows: put the window the avatar's pinned entry stands
- *  for on screen, in front (the avatar's window is the pinned one whose pin declares the avatar style,
+/** What the shell does for the tour, naming no app. ``show-avatar-window``, as the avatar says a coach card and as a
+ *  card about a control in the avatar's window shows: put the window the avatar's pinned entry stands for on screen,
+ *  in front (the avatar's window is the pinned one whose pin declares the avatar style,
  *  ``reducers/desktopState.ts`` ``avatarPinnedWindow``). ``show-onboarding-checklist``, as the agent first works and
  *  as the tour ends: send ``ONBOARDING_CHECKLIST_MESSAGE_TYPE`` to whichever app registered it, whose window shows
  *  where its app says its windows first open (``store/tourActions.ts``). */

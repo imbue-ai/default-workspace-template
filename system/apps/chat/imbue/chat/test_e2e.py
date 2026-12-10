@@ -5062,7 +5062,7 @@ def test_the_checklist_dragged_narrower_until_a_label_wraps_shows_its_whole_list
 def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is_done(
     tmp_path: Path, page: Page
 ) -> None:
-    """Once the tour's last card is done, a click on "Build an app" pops a card out of the avatar with the avatar's
+    """Once the tour's last card is done, a click on "Build an app" has the avatar say a card, with the avatar's
     window in front; Got it removes it, and a second click shows it again. A click on "Work in parallel" then has
     the chat list point at its New chat button, with the chat's window in front again although the click raised the
     checklist's, and does so again once that mark is dismissed. The last card stands over the checklist, so its
@@ -5165,8 +5165,8 @@ def test_leaving_the_tour_on_its_first_card_opens_the_onboarding_checklist_at_th
     """Exit on the tour's first card leaves the badge pointing at the launcher's field and opens the checklist's
     window at the desktop's bottom-left, in front, the badge over it and clear of the taskbar. Once Got it puts the
     badge away, the checklist's new-chat entry brings up the chat list, which nothing had shown yet, pointing at its
-    New chat button; the checklist's taskbar entry brings it back, and its build-an-app entry pops a card out of the
-    avatar."""
+    New chat button; the checklist's taskbar entry brings it back, and its build-an-app entry has the avatar say a
+    card."""
     with _running_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
         card = _start_the_tour(page)

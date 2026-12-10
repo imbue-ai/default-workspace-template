@@ -112,7 +112,7 @@ export const SHELL_START_TOUR = "shell:start-tour";
 export const SHELL_CONTENT_HEIGHT = "shell:content-height";
 
 /** App to shell: show a one-button card with the page's words in one place (``ShellCoachCardPlace``): under a
- *  control of the Imbue Studio chrome, which is ringed while the card is up, or popping out of the agent's avatar,
+ *  control of the Imbue Studio chrome, which is ringed while the card is up, or said by the agent's avatar,
  *  whose window the shell brings forward. The shell shows it while its tour shows nothing, in place of a coach card
  *  that is up, and in place of the end of its tour (the last card, or the badge an early exit leaves); during any
  *  other tour card, or the tour's pause notice, the request is dropped. It also drops a text that is empty or
@@ -193,7 +193,7 @@ export function pageBoxOf(value: unknown): PageBox | null {
 export const SHELL_CHROME_ANCHORS = ["workspace-switcher", "permissions", "settings", "share", "help"] as const;
 export type ShellChromeAnchor = (typeof SHELL_CHROME_ANCHORS)[number];
 
-/** What the shell draws that a coach card can pop out of: the agent's avatar. */
+/** What the shell draws that can say a coach card: the agent's avatar. */
 export const SHELL_COACH_CARD_TARGETS = ["avatar"] as const;
 export type ShellCoachCardTarget = (typeof SHELL_COACH_CARD_TARGETS)[number];
 
@@ -358,7 +358,7 @@ export interface ShellConnection {
   /** Ask the shell to draft ``text`` into a chat's composer, unsent (the chat on screen on a stock machine). */
   draftText(text: string): void;
   /** Ask the shell to show ``text`` as a one-button card at ``place``: under a control of the Imbue Studio chrome,
-   *  ringed while the card is up, or popping out of the agent's avatar. */
+   *  ringed while the card is up, or said by the agent's avatar. */
   showCoachCard(text: string, place: ShellCoachCardPlace): void;
   /** Say whether an agent is working in what this page shows. */
   agentWorking(isWorking: boolean): void;
