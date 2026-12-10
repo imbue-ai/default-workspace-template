@@ -7,7 +7,12 @@ import pytest
 
 from check_app_errors_skill.data_types import LineKind
 from check_app_errors_skill.errors import SurveyPartError
-from check_app_errors_skill.log_scan import MAX_GROUPS_PER_KIND, survey_logs
+from check_app_errors_skill.log_scan import (
+    MAX_GROUPS_PER_KIND,
+    MAX_LINE_CHARS,
+    TAIL_LINE_COUNT,
+    survey_logs,
+)
 from check_app_errors_skill.testing import TRACEBACK_LINES, write_log
 
 _HOUR = 3600.0
@@ -127,6 +132,24 @@ def test_only_logs_changed_in_the_last_day_have_their_tails_read_newest_first(
         ("older-stdout.log", ("line 15", "line 16", "line 17", "line 18", "line 19")),
     ]
     assert 2 * _HOUR - 5 <= survey.tails[1].seconds_since_change <= 2 * _HOUR + 5
+
+
+def test_a_log_of_huge_lines_tails_only_whole_lines_never_one_cut_by_the_read(
+    log_dir: Path,
+) -> None:
+    # Lines so long that the read from the end starts inside one and holds fewer than the tail's count.
+    lines = [f"entry {index:02d} {'x' * 20_000}" for index in range(20)]
+    write_log(log_dir, "importer-stdout.log", lines, age_seconds=60)
+
+    survey = survey_logs(
+        log_dir, is_rotated_included=False, program_name=None, now_epoch=time.time()
+    )
+
+    (tail,) = survey.tails
+    assert 0 < len(tail.lines) < TAIL_LINE_COUNT
+    assert tail.lines == tuple(
+        f"{line[:MAX_LINE_CHARS]}..." for line in lines[-len(tail.lines) :]
+    )
 
 
 def test_a_program_filter_keeps_only_that_programs_logs(log_dir: Path) -> None:
