@@ -84,16 +84,31 @@ class ErrorLineGroup(FrozenModel):
     )
 
 
+class LogPosition(FrozenModel):
+    """How far a scan read one log: the file, told apart from a later one at the same path by its device and
+    inode, and the byte offset the scan reached."""
+
+    path: Path = Field(description="The log")
+    device: int = Field(description="The file's device number when it was read")
+    inode: int = Field(description="The file's inode number when it was read")
+    offset: int = Field(ge=0, description="How many bytes of the file the scan read")
+
+
 class LogErrors(FrozenModel):
     """The matching lines of one log, grouped; only the newest groups of each kind are kept."""
 
     path: Path = Field(description="The log")
-    total_lines: int = Field(description="How many lines the log has")
+    total_lines: int = Field(description="How many lines were scanned")
     groups: tuple[ErrorLineGroup, ...] = Field(
         description="The groups kept: hard errors first, each kind newest first"
     )
     hidden_group_count: int = Field(
         description="How many groups past each kind's cap were left out"
+    )
+    is_resumed: bool = Field(
+        default=False,
+        description="Whether the scan started where an earlier one stopped rather than at the start of the "
+        "log; line numbers then count from that point",
     )
 
 
@@ -117,6 +132,10 @@ class LogSurvey(FrozenModel):
     )
     unreadable: tuple[str, ...] = Field(
         description="The logs that could not be read, each with why"
+    )
+    positions: tuple[LogPosition, ...] = Field(
+        default=(),
+        description="How far each live log was scanned, for a later survey to resume from",
     )
 
 
