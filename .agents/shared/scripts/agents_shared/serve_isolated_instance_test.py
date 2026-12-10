@@ -53,6 +53,7 @@ from agents_shared.testing import (
     StubAvatars,
     StubChatActivity,
     add_linked_worktree,
+    answering_gets_on_loopback,
     running_wrapper,
     serving_on_loopback,
 )
@@ -2647,24 +2648,14 @@ def test_the_busy_reader_asks_the_registered_chat_app_about_that_chat(
 ) -> None:
     """The real reader: found through the frame's registry, the chat app's own agent list
     decides, and a chat app that cannot answer leaves the reader unable to say."""
-    requested_paths: list[str] = []
     payload = json.dumps(_agents_payload({"chat-a": True, "chat-b": False})).encode()
-
-    class _ChatApp(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            requested_paths.append(self.path)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-
-        def log_message(self, format: str, *args: object) -> None:
-            pass
 
     apps_file = tmp_path / "apps.toml"
     is_busy = wrapper_mod.chat_busy_reader_through_chat_app(apps_file)
-    with serving_on_loopback(_ChatApp) as chat_app_url:
+    with answering_gets_on_loopback(lambda _path: (payload, "application/json")) as (
+        chat_app_url,
+        requested_paths,
+    ):
         forward_port.register(apps_file, "chat", chat_app_url, is_icon_declined=True)
         answers = (is_busy("chat-a"), is_busy("chat-b"), is_busy("chat-gone"))
     forward_port.remove(apps_file, "chat")
@@ -2680,7 +2671,6 @@ def test_the_busy_reader_asks_the_registered_chat_app_about_that_chat(
 def test_the_avatar_comes_from_the_shell_and_only_a_design_id_reaches_it(
     tmp_path: Path,
 ) -> None:
-    requested_paths: list[str] = []
     svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"/>'
     listing: dict[str, object] = {
         "designs": [{"id": "imbue-character"}, {"id": "jelly-cat"}, {"id": "owl"}],
@@ -2688,30 +2678,16 @@ def test_the_avatar_comes_from_the_shell_and_only_a_design_id_reaches_it(
         "default": "owl",
     }
 
-    class _Shell(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            requested_paths.append(self.path)
-            if self.path == "/api/avatars":
-                body, content_type = (
-                    json.dumps(listing).encode(),
-                    "application/json",
-                )
-            else:
-                body, content_type = svg.encode(), "image/svg+xml"
-            self.send_response(200)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, format: str, *args: object) -> None:
-            pass
+    def shell_answer(path: str) -> tuple[bytes, str]:
+        if path == "/api/avatars":
+            return json.dumps(listing).encode(), "application/json"
+        return svg.encode(), "image/svg+xml"
 
     apps_file = tmp_path / "apps.toml"
     forward_port.register(
         apps_file, "inbox", "http://localhost:8301", is_icon_declined=True
     )
-    with serving_on_loopback(_Shell) as shell_url:
+    with answering_gets_on_loopback(shell_answer) as (shell_url, requested_paths):
         avatars = wrapper_mod.ShellAvatars(shell_url)
         selected = avatars.selected_design()
         with running_wrapper(apps_file, "inbox", avatars=avatars) as url:

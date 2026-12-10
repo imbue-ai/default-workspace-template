@@ -199,6 +199,31 @@ def serving_on_loopback(handler: type[BaseHTTPRequestHandler]) -> Generator[str]
         thread.join()
 
 
+@contextlib.contextmanager
+def answering_gets_on_loopback(
+    answer: Callable[[str], tuple[bytes, str]],
+) -> Generator[tuple[str, list[str]]]:
+    """A server on a free loopback port answering every GET with 200 and ``answer``'s body and content type for its
+    path, yielding its base URL and the paths asked for, in order; shut down on exit."""
+    requested_paths: list[str] = []
+
+    class _Answering(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requested_paths.append(self.path)
+            body, content_type = answer(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    with serving_on_loopback(_Answering) as url:
+        yield url, requested_paths
+
+
 def box_of(locator: Locator) -> FloatRect:
     """Where ``locator``'s element is drawn; it must be."""
     box = locator.bounding_box()
