@@ -8,14 +8,14 @@ the frame serves from the repo root.
 """
 
 import contextlib
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
 from pathlib import Path
 from typing import Final
 from urllib.parse import urlsplit
 
 import pytest
 from app_registration import forward_port
-from playwright.sync_api import Browser, Page, Route, expect
+from playwright.sync_api import Browser, BrowserContext, Page, Route, expect
 
 from agents_shared import preview_wrapper_server
 from agents_shared.preview_frame import FrameKind
@@ -24,7 +24,6 @@ from agents_shared.testing import RecordingChatSender, running_wrapper
 pytestmark = [pytest.mark.browser, pytest.mark.timeout(30)]
 
 _CHAT_ID: Final[str] = "chat-a"
-_PHONE_WIDTH: Final[int] = 390
 _NOT_BUILT: Final[str] = "Not built yet: this sketch only shows how the app will look."
 _REFUSAL: Final[str] = (
     "Could not reach the chat (the chat is being handed off). Say it in the chat instead."
@@ -46,17 +45,26 @@ def _refusing_sender() -> RecordingChatSender:
     )
 
 
+@pytest.fixture
+def desktop_context(module_browser: Browser) -> Iterator[BrowserContext]:
+    """A browser context the size of a desktop window."""
+    context = module_browser.new_context(viewport={"width": 900, "height": 700})
+    try:
+        yield context
+    finally:
+        context.close()
+
+
 @contextlib.contextmanager
 def _frame_page(
-    browser: Browser,
+    context: BrowserContext,
     tmp_path: Path,
     sender: RecordingChatSender,
     *,
     kind: FrameKind = FrameKind.MOCK,
-    is_phone: bool = False,
 ) -> Generator[Page]:
-    """The frame page of a frame of ``kind`` put up by ``_CHAT_ID``, loaded and framing the stub page; with
-    ``is_phone``, opened on its own in a phone's browser."""
+    """The frame page of a frame of ``kind`` put up by ``_CHAT_ID``, opened in ``context`` and framing the stub
+    page."""
     apps_file = tmp_path / "apps.toml"
     forward_port.register(
         apps_file, "inbox", "http://localhost:8301", is_icon_declined=True
@@ -72,30 +80,16 @@ def _frame_page(
         def serve_sketch_page(route: Route) -> None:
             route.fulfill(status=200, content_type="text/html", body=_SKETCH_PAGE)
 
-        context = (
-            browser.new_context(
-                viewport={"width": _PHONE_WIDTH, "height": 844},
-                is_mobile=True,
-                has_touch=True,
-            )
-            if is_phone
-            else browser.new_context(viewport={"width": 900, "height": 700})
-        )
-        try:
-            page = context.new_page()
-            page.route(
-                lambda target: target.startswith(inner_origin), serve_sketch_page
-            )
-            page.goto(f"http://sketch.localhost:{port}/")
-            yield page
-        finally:
-            context.close()
+        page = context.new_page()
+        page.route(lambda target: target.startswith(inner_origin), serve_sketch_page)
+        page.goto(f"http://sketch.localhost:{port}/")
+        yield page
 
 
 def test_the_frame_holds_the_app_with_no_text_but_its_answers_under_it(
-    module_browser: Browser, tmp_path: Path
+    desktop_context: BrowserContext, tmp_path: Path
 ) -> None:
-    with _frame_page(module_browser, tmp_path, RecordingChatSender()) as page:
+    with _frame_page(desktop_context, tmp_path, RecordingChatSender()) as page:
         expect(page.locator("#confirm")).to_have_text("Looks good, build it")
         # The kit's stylesheet loaded: the confirming answer is the workspace's primary button.
         expect(page.locator("#confirm")).to_have_css(
@@ -120,9 +114,9 @@ def test_the_frame_holds_the_app_with_no_text_but_its_answers_under_it(
 
 
 def test_using_a_control_that_is_not_built_says_so_and_the_notice_passes(
-    module_browser: Browser, tmp_path: Path
+    desktop_context: BrowserContext, tmp_path: Path
 ) -> None:
-    with _frame_page(module_browser, tmp_path, RecordingChatSender()) as page:
+    with _frame_page(desktop_context, tmp_path, RecordingChatSender()) as page:
         page.frame_locator("#preview-frame").locator("#archive").click()
 
         expect(page.locator("#frame-toast")).to_have_text(_NOT_BUILT)
@@ -148,7 +142,7 @@ def test_using_a_control_that_is_not_built_says_so_and_the_notice_passes(
     ids=["sketch", "change-preview"],
 )
 def test_looks_good_sends_the_confirmation_to_the_chat_that_put_the_frame_up(
-    module_browser: Browser,
+    desktop_context: BrowserContext,
     tmp_path: Path,
     kind: FrameKind,
     label: str,
@@ -157,7 +151,7 @@ def test_looks_good_sends_the_confirmation_to_the_chat_that_put_the_frame_up(
 ) -> None:
     sender = RecordingChatSender()
 
-    with _frame_page(module_browser, tmp_path, sender, kind=kind) as page:
+    with _frame_page(desktop_context, tmp_path, sender, kind=kind) as page:
         expect(page.locator("#confirm")).to_have_text(label)
         page.locator("#confirm").click()
 
@@ -171,9 +165,9 @@ def test_looks_good_sends_the_confirmation_to_the_chat_that_put_the_frame_up(
 
 
 def test_a_send_the_chat_refused_stays_up_until_the_next_press_and_can_be_retried(
-    module_browser: Browser, tmp_path: Path
+    desktop_context: BrowserContext, tmp_path: Path
 ) -> None:
-    with _frame_page(module_browser, tmp_path, _refusing_sender()) as page:
+    with _frame_page(desktop_context, tmp_path, _refusing_sender()) as page:
         page.locator("#confirm").click()
 
         expect(page.locator("#frame-toast")).to_have_text(_REFUSAL)
@@ -189,10 +183,10 @@ def test_a_send_the_chat_refused_stays_up_until_the_next_press_and_can_be_retrie
 
 
 def test_a_passing_notice_gives_way_to_what_the_send_last_said(
-    module_browser: Browser, tmp_path: Path
+    desktop_context: BrowserContext, tmp_path: Path
 ) -> None:
     """A "Not built yet" notice after a refused send must not erase the instruction to answer in the chat."""
-    with _frame_page(module_browser, tmp_path, _refusing_sender()) as page:
+    with _frame_page(desktop_context, tmp_path, _refusing_sender()) as page:
         page.locator("#confirm").click()
         expect(page.locator("#frame-toast")).to_have_text(_REFUSAL)
 
@@ -204,9 +198,9 @@ def test_a_passing_notice_gives_way_to_what_the_send_last_said(
 
 
 def test_someone_viewing_the_desktop_cannot_answer(
-    module_browser: Browser, tmp_path: Path
+    desktop_context: BrowserContext, tmp_path: Path
 ) -> None:
-    with _frame_page(module_browser, tmp_path, RecordingChatSender()) as page:
+    with _frame_page(desktop_context, tmp_path, RecordingChatSender()) as page:
         # At the top level the page is its own parent, so it stands in for the shell.
         page.evaluate(
             "window.postMessage({ type: 'shell:handshake', isViewing: true }, '*')"
@@ -222,13 +216,13 @@ def test_someone_viewing_the_desktop_cannot_answer(
 
 
 def test_on_a_phone_the_frame_takes_the_phones_width_with_touch_sized_answers(
-    module_browser: Browser, tmp_path: Path
+    phone_context: BrowserContext, tmp_path: Path
 ) -> None:
-    with _frame_page(
-        module_browser, tmp_path, RecordingChatSender(), is_phone=True
-    ) as page:
-        assert page.evaluate("innerWidth") == _PHONE_WIDTH
-        assert page.evaluate("document.documentElement.scrollWidth") <= _PHONE_WIDTH
+    with _frame_page(phone_context, tmp_path, RecordingChatSender()) as page:
+        assert page.viewport_size is not None
+        phone_width = page.viewport_size["width"]
+        assert page.evaluate("innerWidth") == phone_width
+        assert page.evaluate("document.documentElement.scrollWidth") <= phone_width
         stage_width = page.locator("#preview-frame").evaluate(
             "frame => frame.clientWidth"
         )
@@ -244,5 +238,5 @@ def test_on_a_phone_the_frame_takes_the_phones_width_with_touch_sized_answers(
         for answer in ("#request-changes", "#confirm"):
             box = page.locator(answer).bounding_box()
             assert box is not None
-            assert box["x"] >= 0 and box["x"] + box["width"] <= _PHONE_WIDTH
+            assert box["x"] >= 0 and box["x"] + box["width"] <= phone_width
             assert box["height"] == touch_height
