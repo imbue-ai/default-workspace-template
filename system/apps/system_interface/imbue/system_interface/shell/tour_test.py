@@ -46,7 +46,7 @@ def test_a_record_written_before_the_resume_card_reads_with_nothing_to_resume(tm
 @pytest.mark.parametrize(
     ("resume_index", "resume_card_id"),
     [
-        # The opening card's words are the agent card's now.
+        # The opening card was folded into the agent card.
         (0, "agent"),
         (1, "agent"),
         # The chat window's and the apps' cards, since dropped, resume at the next card the tour still has.

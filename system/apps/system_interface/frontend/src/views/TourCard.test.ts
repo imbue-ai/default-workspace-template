@@ -82,7 +82,6 @@ describe("TourCard", () => {
     mountCard(tour, { openLink: (url) => opened.push(url) });
     expect(card()?.getAttribute("data-tour-card")).toBe("a");
     expect(card()?.textContent).toContain("Hello there.");
-    // The words alone: no picture of the avatar beside them.
     expect(card()?.querySelector("img")).toBeNull();
     expect(document.querySelector("[data-tour-exit]")?.textContent).toBe("Exit");
     expect(document.querySelector("[data-tour-back]")).toBeNull();
