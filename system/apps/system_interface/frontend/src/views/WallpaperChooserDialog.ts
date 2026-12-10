@@ -7,15 +7,18 @@
 
 import m from "mithril";
 import { tileClass } from "@imbue/workspace-ui/src/components/Card";
-import { FIELD_ERROR_CLASS } from "@imbue/workspace-ui/src/components/Input";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { MODAL_LABEL_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
 import type { Desktop, Wallpaper, WallpaperListing } from "../model/records";
+
+const WALLPAPER_NOT_SAVED = "The wallpaper couldn't be changed";
 
 export interface WallpaperChooserDialogAttrs {
   readonly desktop: Desktop;
   /** The wallpapers on offer, bundled first; null while they load. */
   readonly wallpapers: readonly WallpaperListing[] | null;
+  /** Tell a save that failed, named by what failed (a sentence stem): the shell toasts it. */
+  readonly onFailure: (whatFailed: string, error: unknown) => void;
   readonly onSave: (wallpaper: Wallpaper | null) => Promise<void>;
   readonly onCancel: () => void;
 }
@@ -28,17 +31,15 @@ export function isSameWallpaper(first: Wallpaper | null, second: Wallpaper | nul
 export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttrs> {
   let wallpaper: Wallpaper | null = null;
   let isSaving = false;
-  let error: string | null = null;
 
   async function save(attrs: WallpaperChooserDialogAttrs): Promise<void> {
     if (isSaving) return;
     isSaving = true;
-    error = null;
     m.redraw();
     try {
       await attrs.onSave(resolvedWallpaper(attrs.wallpapers));
     } catch (e) {
-      error = (e as Error).message;
+      attrs.onFailure(WALLPAPER_NOT_SAVED, e);
       isSaving = false;
     }
     m.redraw();
@@ -133,7 +134,6 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
         [
           m("label", { class: MODAL_LABEL_CLASS }, `Wallpaper of ${attrs.desktop.name}`),
           m("div", { class: "mb-3" }, wallpaperPicker(attrs)),
-          error ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, error) : null,
         ],
       );
     },

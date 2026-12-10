@@ -3,6 +3,7 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { recordingFailureConnection } from "../testing/failures";
 import { appRecord, windowRecord } from "../testing/records";
 import { Window } from "./Window";
 import type { WindowAttrs } from "./Window";
@@ -27,10 +28,13 @@ function render(overrides: Partial<WindowAttrs> = {}): HTMLElement {
     sizeMenuTrigger: {},
     isShielded: false,
     isStopped: false,
+    failureConnection: recordingFailureConnection(),
+    gone: null,
     immersive: null,
     onRaise: vi.fn(),
     onControl: vi.fn(),
     onToggleMaximize: vi.fn(),
+    onClose: vi.fn(),
     chrome: STANDARD_CHROME,
     ...overrides,
   };
@@ -243,6 +247,31 @@ describe("Window", () => {
     expect(
       render({ app: appRecord("docs", { is_running: false }), isStopped: false }).querySelector("[data-stopped-app]"),
     ).toBeNull();
+  });
+
+  it("shows the shared failure state in place of the page of an app that couldn't be found, and drops Refresh", async () => {
+    const onClose = vi.fn();
+    const failureConnection = recordingFailureConnection();
+    const gone = {
+      message: "This app couldn't be found in this workspace.",
+      details: 'The window shows the app registered as "docs", which the workspace\'s app list does not have.',
+      isHelpOwed: true,
+    };
+    const element = render({ app: undefined, gone, onClose, failureConnection });
+    const state = element.querySelector("[data-gone-app] .failure-state") as HTMLElement;
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe(gone.message);
+    expect(state.querySelector(".see-details pre")?.textContent).toBe(gone.details);
+    const buttons = [...state.querySelectorAll("button")];
+    expect(buttons.map((button) => button.textContent)).toEqual(["Close window", "Ask an agent to fix this"]);
+    buttons[0].click();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    buttons[1].click();
+    await Promise.resolve();
+    expect(failureConnection.asks[0]).toContain(gone.message);
+    const controls = [...element.querySelectorAll("[data-window-control]")].map((control) =>
+      control.getAttribute("data-window-control"),
+    );
+    expect(controls).toEqual(["menu", "minimize", "maximize", "close"]);
   });
 
   it("a double click on the title bar toggles maximize, a click on a control does not", () => {

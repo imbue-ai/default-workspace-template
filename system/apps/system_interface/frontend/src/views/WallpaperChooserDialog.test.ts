@@ -3,6 +3,7 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { refusedWith } from "../testing/failures";
 import { desktopRecord } from "../testing/records";
 import { WallpaperChooserDialog, isSameWallpaper } from "./WallpaperChooserDialog";
 import type { WallpaperChooserDialogAttrs } from "./WallpaperChooserDialog";
@@ -16,6 +17,7 @@ function render(overrides: Partial<WallpaperChooserDialogAttrs> = {}): Wallpaper
   const attrs: WallpaperChooserDialogAttrs = {
     desktop: desktopRecord("home", { name: "Home" }),
     wallpapers: [HARBOUR, DAWN],
+    onFailure: vi.fn(),
     onSave: vi.fn(async () => undefined),
     onCancel: vi.fn(),
     ...overrides,
@@ -60,13 +62,19 @@ describe("WallpaperChooserDialog", () => {
     expect(attrs.onSave).toHaveBeenCalledWith({ kind: "bundled", name: "dawn" });
   });
 
-  it("shows the shell's refusal of a save and lets the user try again", async () => {
-    const attrs = render({ onSave: vi.fn(async () => Promise.reject(new Error("no such wallpaper"))) });
+  it("hands a failed save to the shell to toast, draws nothing of it, and stays open to save again", async () => {
+    const refusal = refusedWith(500, null, "boom");
+    const attrs = render({ onSave: vi.fn(async () => Promise.reject(refusal)) });
     save();
     await settled();
-    expect(card().textContent).toContain("no such wallpaper");
-    expect((card().querySelector(".wallpaper-chooser-save") as HTMLButtonElement).disabled).toBe(false);
-    expect(attrs.onSave).toHaveBeenCalledTimes(1);
+    expect(attrs.onFailure).toHaveBeenCalledWith("The wallpaper couldn't be changed", refusal);
+    expect(card().querySelector("[role=alert], .see-details")).toBeNull();
+    expect(card().textContent).not.toContain("couldn't");
+    const saveButton = card().querySelector(".wallpaper-chooser-save") as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(false);
+    save();
+    await settled();
+    expect(attrs.onSave).toHaveBeenCalledTimes(2);
   });
 
   it("Escape cancels", () => {

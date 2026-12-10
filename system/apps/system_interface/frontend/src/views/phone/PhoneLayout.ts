@@ -29,7 +29,8 @@ import type { DesktopStore } from "../../store/DesktopStore";
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
 import { UpdateNoticeBanner } from "../UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "../UpdateStalenessBanner";
-import { stoppedPlaceholder } from "../Window";
+import { bootNotice, bootSpinner } from "../BootNotice";
+import { stoppedPlaceholder, windowPlaceholder } from "../Window";
 import { isAppShareable, MENU_MIN_WIDTH, openShareSettings, phoneWindowMenuRows } from "../WindowMenu";
 import { HomeGrid } from "./HomeGrid";
 import { PhoneBar } from "./PhoneBar";
@@ -102,11 +103,13 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
     const found = findWindow(state, windowId);
     if (found === null) return null;
     const app = appByName(state, found.window.app);
-    return phoneWindowMenuRows(app, {
-      refresh: () => store.refreshWindow(windowId),
+    const rows = phoneWindowMenuRows(app, {
+      // A window whose app is gone shows a placeholder, not a page.
+      refresh: app === undefined && state.isAppsLoaded ? null : () => store.refreshWindow(windowId),
       share: isAppShareable(app) && isEmbedded() ? () => openShareSettings(app) : null,
       quit: app !== undefined && store.canStopApp(app) ? () => void store.quitApp(app.name) : null,
     });
+    return rows.length === 0 ? null : rows;
   }
 
   /** An app's launch rows, each opening a new window (the focus row of a pinned app shows its window). */
@@ -133,20 +136,28 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
     return defaultHighlightIndex(rows);
   }
 
-  /** Run a start-sheet row: the sheet closes and its text clears first, whatever the row does. */
+  /** Run a start-sheet row: the sheet closes first, whatever the row does, and a row that failed is toasted. A
+   *  free-text row's text stays for the sheet's next opening until the shell has taken it; any other row clears
+   *  it first. */
   function runStartRow(store: DesktopStore, row: LauncherRow): void {
     store.openPhoneSheet(null);
-    startQuery = "";
     startHighlight = null;
+    if (row.kind === "text") {
+      const text = startQuery;
+      void store.sendStartSheetText(row.app.name, row.launchPath.id, row.text).then((isSent) => {
+        if (!isSent || startQuery !== text) return;
+        startQuery = "";
+        m.redraw();
+      });
+      return;
+    }
+    startQuery = "";
     switch (row.kind) {
       case "launch":
         void store.runLaunchRow(row.app.name, row.launchPath.id);
         return;
       case "window":
         store.showOnPhone({ kind: "window", windowId: row.window.id });
-        return;
-      case "text":
-        void store.runFreeText(row.app.name, row.launchPath.id, row.text);
         return;
     }
   }
@@ -220,6 +231,7 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
       // Nothing shown yet is the page before it lands, not home: drawing the home grid then would flash it before
       // the window the phone lands on.
       const isHome = state.phone.shown?.kind === "home";
+      const bootFailure = store.getBootFailure();
       const thresholdPx = store.getMetrics().dragThreshold;
       const menuRows =
         openMenu === null
@@ -255,6 +267,32 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
               shownWindow !== null && isAppShownStopped(state, shownApp)
                 ? m("div", { class: "absolute inset-0" }, stoppedPlaceholder(shownApp))
                 : null,
+              shownWindow !== null && shownApp === undefined && state.isAppsLoaded
+                ? m(
+                    "div",
+                    { class: "absolute inset-0" },
+                    windowPlaceholder(
+                      "gone-app",
+                      {
+                        failure: store.goneAppFailure(shownWindow.app),
+                        action: {
+                          label: "Close window",
+                          onclick: () => void store.closeOrMinimizeWindow(shownWindow.id),
+                        },
+                      },
+                      store.failureConnection,
+                    ),
+                  )
+                : null,
+              bootFailure !== null
+                ? m(
+                    "div",
+                    { class: "absolute inset-0 flex items-center justify-center bg-surface" },
+                    bootNotice(bootFailure, store.failureConnection),
+                  )
+                : !store.hasBootAnswered()
+                  ? m("div", { class: "absolute inset-0 flex items-center justify-center bg-surface" }, bootSpinner())
+                  : null,
               isHome
                 ? m(HomeGrid, {
                     apps: homeGridApps(state),
@@ -282,7 +320,7 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
                   if (shownWindow !== null) openMenuAt({ kind: "window", windowId: shownWindow.id }, target);
                 },
                 onNew: () => {
-                  startQuery = "";
+                  // The text of a send that did not go through waits in the field, to be sent again.
                   startHighlight = null;
                   store.openPhoneSheet("start");
                 },

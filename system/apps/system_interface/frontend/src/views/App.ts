@@ -22,7 +22,11 @@ import { elementReferenceRows } from "@imbue/workspace-ui/src/context_menu_rows"
 import { describeElement } from "@imbue/workspace-ui/src/element_reference";
 import type { ReferenceScope } from "@imbue/workspace-ui/src/element_reference";
 import { fetchWallpapers, wallpaperBackgroundImage } from "../model/api";
-import { appShortcutsOf, launchPathOf } from "../model/launch";
+import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
+import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
+import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
+import { ONLY_DESKTOP_REASON } from "../model/failures";
+import { appShortcutsOf, draftRowsOf, launchPathOf } from "../model/launch";
 import { SHELL_APP_NAME } from "../model/UpdateNotice";
 import {
   SYSTEM_MONITOR_APP_NAME,
@@ -66,6 +70,7 @@ import {
   effectiveWindowTitle,
   entryLook,
   floatingEntries,
+  openableApps,
   isEntryFloating,
   pinnedWindowOf,
   windowSettingsOf,
@@ -86,8 +91,9 @@ import { firstRunCoverView } from "./FirstRunCover";
 import type { MountPolicy } from "../pages/livePages";
 import type { DesktopStore } from "../store/DesktopStore";
 import type { TourController } from "../model/tour";
-import { AVATAR_DESIGN_PROMPT, AvatarChooserDialog } from "./AvatarChooserDialog";
+import { AVATAR_DESIGN_PROMPT, AvatarChooserDialog, designOwnDisabledReason } from "./AvatarChooserDialog";
 import { Backdrop } from "./Backdrop";
+import { bootNotice, bootSpinner } from "./BootNotice";
 import type { BackdropLetterbox } from "./Backdrop";
 import { THEME_DESIGN_PROMPT, THEME_PREVIEW_APP, ThemeChooserDialog } from "./ThemeChooserDialog";
 import { KeyboardShortcutsDialog } from "./KeyboardShortcutsDialog";
@@ -207,8 +213,11 @@ interface OverviewTiling {
 interface AvatarChooserState {
   /** The designs the chooser lists; null until the catalog answers. */
   readonly designs: readonly AvatarDesign[] | null;
-  readonly loadError: string | null;
+  readonly loadError: ShownFailure | null;
 }
+
+/** What failed when the avatar chooser could not read its designs, which it says in place of them. */
+const DESIGNS_NOT_LOADED = "Avatar designs couldn't be loaded";
 
 export interface AppAttrs {
   readonly store: DesktopStore;
@@ -942,11 +951,14 @@ export function App(): m.Component<AppAttrs> {
           },
         ]
       : [];
+    const isOnlyDesktop = current.getState().desktops.length <= 1;
     rows.push({
       kind: "action",
       key: "delete",
       label: "Delete desktop...",
       tone: "danger",
+      isDisabled: isOnlyDesktop,
+      tooltip: isOnlyDesktop ? ONLY_DESKTOP_REASON : undefined,
       onSelect: () => current.setOverviewDeletingId(desktopId),
     });
     return rows;
@@ -1159,7 +1171,8 @@ export function App(): m.Component<AppAttrs> {
       .catch((error: unknown) => {
         console.warn("[si] could not list the avatar designs", error);
         if (avatarChooser === opened) {
-          avatarChooser = { designs: null, loadError: `Could not list the designs: ${(error as Error).message}` };
+          const loadError = failureSentence(describeRequestFailure(error, "read"), DESIGNS_NOT_LOADED);
+          avatarChooser = { designs: null, loadError };
         }
       })
       .finally(() => m.redraw());
@@ -1171,14 +1184,17 @@ export function App(): m.Component<AppAttrs> {
     return m(AvatarChooserDialog, {
       designs: chooser.designs,
       loadError: chooser.loadError,
+      failureConnection: current.failureConnection,
+      onRetry: () => openAvatarChooser(current),
       selected: state.avatar.design,
       onSelect: (design) => void current.selectAvatar(design),
+      designOwnDisabledReason: designOwnDisabledReason(draftRowsOf(openableApps(state))[0]?.app.display_name ?? null),
       onDesignOwn:
         target === null
           ? null
           : () => {
               avatarChooser = null;
-              void current.draftIntoPinnedWindow(AVATAR_DESIGN_PROMPT, false);
+              void current.draftIntoPinnedWindow(AVATAR_DESIGN_PROMPT, false, "avatar-request");
             },
       onClose: () => {
         avatarChooser = null;
@@ -1193,6 +1209,7 @@ export function App(): m.Component<AppAttrs> {
     return m(WallpaperChooserDialog, {
       desktop,
       wallpapers,
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error),
       onSave: async (wallpaper) => {
         if (!isSameWallpaper(wallpaper, desktop.wallpaper)) await current.setDesktopWallpaper(desktop.id, wallpaper);
         wallpaperDialogDesktopId = null;
@@ -1235,11 +1252,12 @@ export function App(): m.Component<AppAttrs> {
     void current.showAppPage(SYSTEM_MONITOR_APP_NAME, systemMonitorPathOf(resource), SYSTEM_MONITOR_PAGES);
   }
 
-  function resourceGaugeDialogView(): m.Children {
+  function resourceGaugeDialogView(current: DesktopStore): m.Children {
     const view = currentResourceGauge();
     if (view === null) return null;
     return m(ResourceGaugeDialog, {
       settings: view.settings,
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error),
       onSave: (settings) => saveResourceGaugeSettings(settings, () => m.redraw()),
       onClose: () => {
         isResourceGaugeDialogOpen = false;
@@ -1247,8 +1265,10 @@ export function App(): m.Component<AppAttrs> {
     });
   }
 
-  function keyboardShortcutsDialogView(): m.Children {
+  function keyboardShortcutsDialogView(current: DesktopStore): m.Children {
     return m(KeyboardShortcutsDialog, {
+      failureConnection: current.failureConnection,
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error),
       onClose: () => {
         isKeyboardShortcutsDialogOpen = false;
       },
@@ -1260,6 +1280,7 @@ export function App(): m.Component<AppAttrs> {
     if (desktop === null) return null;
     return m(ThemeChooserDialog, {
       desktop,
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error),
       onSave: async (themeChoice) => {
         // A theme made the workspace's default is worn by this desktop as the default, not as its own.
         if (themeChoice.isWorkspaceDefault) await current.setDefaultTheme(themeChoice.theme);
@@ -1277,12 +1298,27 @@ export function App(): m.Component<AppAttrs> {
           ? null
           : () => {
               themeDialogDesktopId = null;
-              void current.draftIntoPinnedWindow(THEME_DESIGN_PROMPT);
+              void current.draftIntoPinnedWindow(THEME_DESIGN_PROMPT, true, "theme-request");
             },
       onPreviewTheme: (choice) => current.previewDesktopTheme(desktop.id, choice),
       isDesktopShown: activeDesktop(current.getState())?.id === desktop.id,
       onClearPreview: () => current.clearThemePreview(),
     });
+  }
+
+  /** The backdrop with no desktop to draw: why nothing has answered the startup read (until a read does), else a
+   *  spinner while the desktops are loading, or that there is none. */
+  function emptyBackdrop(current: DesktopStore): m.Vnode {
+    const bootFailure = current.getBootFailure();
+    return m(
+      "div",
+      { class: "flex h-full items-center justify-center type-body text-content-subtlest" },
+      bootFailure !== null
+        ? bootNotice(bootFailure, current.failureConnection)
+        : current.hasBootAnswered()
+          ? "No desktop yet."
+          : bootSpinner(),
+    );
   }
 
   function replacedDesktopNotice(current: DesktopStore): m.Children {
@@ -1578,11 +1614,7 @@ export function App(): m.Component<AppAttrs> {
             },
             [
               desktop === null
-                ? m(
-                    "div",
-                    { class: "flex h-full items-center justify-center type-body text-content-subtlest" },
-                    state.isDesktopsLoaded ? "No desktop yet." : "Loading…",
-                  )
+                ? emptyBackdrop(current)
                 : m(Backdrop, {
                     store: current,
                     desktop,
@@ -1734,8 +1766,8 @@ export function App(): m.Component<AppAttrs> {
           menuRows === null ? null : menu.view(menuRows),
           wallpaperDialogDesktopId === null ? null : wallpaperDialogView(current, wallpaperDialogDesktopId),
           themeDialogDesktopId === null ? null : themeDialogView(current, themeDialogDesktopId),
-          isKeyboardShortcutsDialogOpen ? keyboardShortcutsDialogView() : null,
-          isResourceGaugeDialogOpen ? resourceGaugeDialogView() : null,
+          isKeyboardShortcutsDialogOpen ? keyboardShortcutsDialogView(current) : null,
+          isResourceGaugeDialogOpen ? resourceGaugeDialogView(current) : null,
           replacedDesktopNotice(current),
           avatarChooser === null ? null : avatarChooserView(current, avatarChooser),
           tourCardView(current, vnode.attrs.tour),

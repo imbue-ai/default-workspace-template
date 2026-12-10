@@ -8,7 +8,6 @@
 
 import m from "mithril";
 import { tileClass } from "@imbue/workspace-ui/src/components/Card";
-import { FIELD_ERROR_CLASS } from "@imbue/workspace-ui/src/components/Input";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { MODAL_LABEL_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
@@ -23,6 +22,8 @@ const THEME_TILE_LAYOUT = "flex w-28 shrink-0 flex-col items-center gap-1 p-2";
 
 export interface ThemeChooserDialogAttrs {
   readonly desktop: Desktop;
+  /** Tell a save that failed, named by what failed (a sentence stem): the shell toasts it. */
+  readonly onFailure: (whatFailed: string, error: unknown) => void;
   readonly onSave: (themeChoice: ThemeChoice) => Promise<void>;
   readonly onCancel: () => void;
   /** The workspace's themes; null until they have been read. */
@@ -48,6 +49,8 @@ export interface ThemeChoice {
 
 export const THEME_PREVIEW_APP = "files";
 
+const THEME_NOT_SAVED = "The theme couldn't be changed";
+
 /** The prompt "Make your own..." drafts, unsent, into the pinned window's chat. */
 export const THEME_DESIGN_PROMPT =
   "I'd like to make my own workspace theme. Design it, show me how it looks, and let me try it " +
@@ -63,12 +66,10 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
   let theme: string | null = null;
   let isWorkspaceDefault = false;
   let isSaving = false;
-  let error: string | null = null;
 
   async function save(attrs: ThemeChooserDialogAttrs): Promise<void> {
     if (isSaving) return;
     isSaving = true;
-    error = null;
     m.redraw();
     try {
       await attrs.onSave({
@@ -77,7 +78,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
           isWorkspaceDefault && attrs.themes !== null && availableTheme(attrs.themes, theme) !== null,
       });
     } catch (e) {
-      error = (e as Error).message;
+      attrs.onFailure(THEME_NOT_SAVED, e);
       isSaving = false;
     }
     m.redraw();
@@ -272,11 +273,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
             ),
           ],
         },
-        [
-          m("label", { class: MODAL_LABEL_CLASS }, `Theme of ${attrs.desktop.name}`),
-          themeRow(attrs),
-          error ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, error) : null,
-        ],
+        [m("label", { class: MODAL_LABEL_CLASS }, `Theme of ${attrs.desktop.name}`), themeRow(attrs)],
       );
     },
   };

@@ -9,6 +9,7 @@ import { tap } from "@imbue/workspace-ui/src/testing/tap";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
+import { ONLY_DESKTOP_REASON } from "../model/failures";
 import type { Desktop, DesktopShortcut } from "../model/records";
 import {
   SHELL_AGENT_WORKING,
@@ -24,6 +25,7 @@ import { FakeDesktopApi, FakeDesktopSocket, launchNotTaken, offerApps, settle } 
 import { FakeTourApi } from "../testing/fakeTour";
 import {
   appRecord,
+  chatLikeAppRecord,
   desktopRecord,
   launchPathRecord,
   placementRecord,
@@ -33,7 +35,6 @@ import {
   themeRecord,
   windowRecord,
 } from "../testing/records";
-import type { ReportedFailure } from "@imbue/workspace-ui/src/app_contract";
 import { readFailure } from "@imbue/workspace-ui/src/models/failure";
 import { HttpError } from "@imbue/workspace-ui/src/models/http";
 import { AVATAR_DESIGN_PROMPT } from "./AvatarChooserDialog";
@@ -95,9 +96,6 @@ async function mountApp(
     isDetached?: boolean;
     soloWindowId?: string;
     laterWindowIds?: readonly string[];
-    /** What every route raises while the store starts (cleared once it has). */
-    startRefusal?: Error;
-    reportBug?: (failure: ReportedFailure | null) => void;
   } = {},
 ): Promise<void> {
   api = new FakeDesktopApi();
@@ -134,11 +132,8 @@ async function mountApp(
       openInBrowser: (url) => openedOutside.push(`browser:${url}`),
       launchInSystemApp: (url) => openedOutside.push(`app:${url}`),
     },
-    reportBug: options.reportBug,
   });
-  api.refusal = options.startRefusal ?? null;
   await store.start(NO_LINK);
-  api.refusal = null;
   socket.deliver().onAppsUpdated([appRecord("docs")]);
   tour = new TourController({
     api: new FakeTourApi({ isSeen: true }),
@@ -161,36 +156,103 @@ afterEach(() => {
   gestureListener = null;
 });
 
-describe("a failure toast's Report a bug", () => {
-  it("appears on a toast shown before the embedder said it opens a bug report, and files that toast's failure", async () => {
+describe("the startup read", () => {
+  /** A store over a fake shell whose startup read is held open (or refused with ``refusal``), with the App mounted
+   *  over it before it answers. */
+  async function mountBeforeTheRead(refusal: Error | null): Promise<() => void> {
     unmountViews();
-    // A failed start leaves the default avatar, the animated character, which reads the reduced-motion setting.
     vi.stubGlobal(
       "matchMedia",
       vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
     );
-    const reportBug = vi.fn();
-    const startRefusal = new HttpError(
-      readFailure({ status: 500, body: { detail: "inventory unreadable" }, rawText: null, requestKind: "read" }),
-    );
-    await mountApp({ startRefusal, reportBug });
-    m.redraw.sync();
-    const toast = (): HTMLElement => document.querySelector("[data-toast]") as HTMLElement;
-    expect(toast().querySelector(".toast-message")?.textContent).toBe(
-      "Could not read the desktops and apps. Try again.",
-    );
-    expect(toast().querySelector(".report-bug")).toBeNull();
-
-    store.setCanReportBug(true);
-    m.redraw.sync();
-    const button = toast().querySelector<HTMLButtonElement>(".report-bug");
-    expect(button?.textContent).toBe("Report a bug");
-    button?.click();
-    expect(reportBug).toHaveBeenCalledWith({
-      message: "Could not read the desktops and apps. Try again.",
-      details: "HTTP 500\ninventory unreadable",
+    api = new FakeDesktopApi();
+    socket = new FakeDesktopSocket();
+    api.desktops = [desktopRecord("home")];
+    store = new DesktopStore({
+      clientId: CLIENT,
+      api,
+      socket,
+      metrics: themeMetricsRecord(),
+      modes: { isPhone: false, isTouch: false },
+      redraw: () => m.redraw(),
+      reloadInterface: () => undefined,
     });
-    expect(document.querySelector("[data-toast]")).not.toBeNull();
+    const answer = refusal === null ? api.holdReads() : () => undefined;
+    api.refusal = refusal;
+    void store.start(NO_LINK);
+    mountView(() =>
+      m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+    );
+    await settle();
+    m.redraw.sync();
+    return answer;
+  }
+
+  it("shows a spinner in the backdrop until it answers", async () => {
+    const answer = await mountBeforeTheRead(null);
+    expect(document.querySelector("[data-boot-spinner]")).not.toBeNull();
+    expect(document.querySelector("[data-boot-notice]")).toBeNull();
+    // The socket's desktops arriving first land nothing, so the spinner stays.
+    socket.deliver().onDesktopsUpdated(api.desktops);
+    m.redraw.sync();
+    expect(document.querySelector("[data-boot-spinner]")).not.toBeNull();
+    answer();
+    await settle();
+    m.redraw.sync();
+    expect(document.querySelector("[data-boot-spinner]")).toBeNull();
+    expect(store.getState().activeDesktopId).toBe("home");
+  });
+
+  it("shows the spinner over the shared failure state, with no button, while nothing answers it, and lands once a try does", async () => {
+    await mountBeforeTheRead(
+      new HttpError(readFailure({ status: 504, body: null, rawText: "Gateway Timeout", requestKind: "read" })),
+    );
+    const notice = document.querySelector("[data-boot-notice]") as HTMLElement;
+    expect(notice.querySelector("[data-boot-spinner]")).not.toBeNull();
+    expect(notice.querySelector(".failure-state-message")?.textContent).toBe(
+      "The workspace is not responding right now. Trying again\u2026",
+    );
+    expect(notice.querySelector(".see-details pre")?.textContent).toBe("HTTP 504\nGateway Timeout");
+    expect(notice.querySelectorAll("button")).toHaveLength(0);
+
+    // The socket connecting is the workspace answering again: the read is tried at once.
+    api.refusal = null;
+    socket.deliver().onConnected();
+    await settle();
+    m.redraw.sync();
+    expect(document.querySelector("[data-boot-notice]")).toBeNull();
+    expect(store.getState().activeDesktopId).toBe("home");
+  });
+});
+
+describe("an overview thumbnail's Delete", () => {
+  function deleteRow(): HTMLElement {
+    store.openOverview();
+    m.redraw.sync();
+    const thumbnail = document.querySelector('[data-overview-desktop="home"]') as HTMLElement;
+    thumbnail.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 30, clientY: 40 }),
+    );
+    m.redraw.sync();
+    return document.body.querySelector('[data-menu-part="menu"] [data-menu-row="delete"]') as HTMLElement;
+  }
+
+  it("is disabled on the only desktop, saying why on hover, and asks nothing when pressed", () => {
+    const row = deleteRow();
+    expect(row.textContent).toBe("Delete desktop...");
+    expect(row.getAttribute("aria-disabled")).toBe("true");
+    expect(row.getAttribute("data-hover-tooltip")).toBe(ONLY_DESKTOP_REASON);
+    row.click();
+    expect(store.getOverviewDeletingId()).toBeNull();
+  });
+
+  it("asks to delete a desktop once there is another", () => {
+    socket.deliver().onDesktopsUpdated([...api.desktops, desktopRecord("work")]);
+    const row = deleteRow();
+    expect(row.getAttribute("aria-disabled")).toBeNull();
+    expect(row.getAttribute("data-hover-tooltip")).toBeNull();
+    row.click();
+    expect(store.getOverviewDeletingId()).toBe("home");
   });
 });
 
@@ -1194,13 +1256,16 @@ describe("the desktop shortcut rows", () => {
     await settle();
     expect(shownApps()).toEqual(["docs"]);
     const toastMessages = (): string[] => store.toasts.current().map((toast) => toast.message);
-    expect(toastMessages()).toEqual(["Could not remove the shortcut."]);
+    expect(toastMessages()).toEqual(["Couldn't remove this shortcut, so it's back."]);
 
     void store.addShortcut("docs", "other", "focus");
     expect(shownApps()).toEqual(["docs", "docs"]);
     await settle();
     expect(shownApps()).toEqual(["docs"]);
-    expect(toastMessages()).toEqual(["Could not remove the shortcut.", "Could not add the shortcut."]);
+    expect(toastMessages()).toEqual([
+      "Couldn't remove this shortcut, so it's back.",
+      "Couldn't add this shortcut, so it's been taken off again.",
+    ]);
   });
 
   it("keeps a shortcut a broadcast put on the desktop while a refused add was in flight", async () => {
@@ -1273,6 +1338,23 @@ describe("the desktop shortcut rows", () => {
     expect(api.desktops[0].shortcuts.map((shortcut) => [shortcut.target.launch, shortcut.mode])).toEqual([
       ["browse", "focus"],
     ]);
+  });
+});
+
+describe("the launcher field", () => {
+  it("lets go of a search once the tour row it found has run", () => {
+    store.openLauncher();
+    m.redraw.sync();
+    const field = (): HTMLTextAreaElement =>
+      document.querySelector("[data-launcher-field] textarea") as HTMLTextAreaElement;
+    field().value = "tour";
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+    m.redraw.sync();
+
+    (document.querySelector("[data-launcher-overlay] [data-tour-row]") as HTMLElement).click();
+    m.redraw.sync();
+
+    expect(field().value).toBe("");
   });
 });
 
@@ -1475,6 +1557,66 @@ describe("the desktop's wallpaper", () => {
   });
 });
 
+describe("a dialog's failed save", () => {
+  /** Answer the backdrop menu row ``key`` and let the dialog it opens settle. */
+  async function openFromBackdrop(key: string): Promise<void> {
+    const row = backdropMenuRow(key) as HTMLElement;
+    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    row.click();
+    await settle();
+    m.redraw.sync();
+  }
+
+  async function press(selector: string): Promise<void> {
+    (document.querySelector(selector) as HTMLButtonElement).click();
+    await settle();
+    m.redraw.sync();
+  }
+
+  /** A save nothing explained, which owes help, with an app an agent can be asked through. */
+  function refuseTheNextSave(): void {
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    api.nextRefusal = new HttpError(readFailure({ status: 500, body: null, rawText: "boom", requestKind: "change" }));
+  }
+
+  function expectToastedAndNotDrawn(message: string, dialog: string): void {
+    const [toast] = store.toasts.current();
+    expect(toast).toMatchObject({ message, details: "HTTP 500\nboom", isLasting: true });
+    expect(toast.actions.map((action) => action.label)).toEqual(["Ask an agent to fix this"]);
+    const card = document.querySelector(dialog) as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card.querySelector(".see-details, [role=alert]")).toBeNull();
+    expect(card.textContent).not.toContain(message);
+    expect(document.querySelector(".toast")?.textContent).toContain("See details");
+  }
+
+  it("toasts a refused wallpaper save to stay, with See details and the agent and no Try again, drawing nothing in the dialog", async () => {
+    socket.deliver().onDesktopsUpdated([
+      desktopRecord("home", {
+        windows: [windowRecord("win-1", "docs", "/a")],
+        wallpaper: { kind: "bundled", name: "retired" },
+      }),
+    ]);
+    refuseTheNextSave();
+    await openFromBackdrop("change-wallpaper");
+    // The wallpaper the desktop names is no longer on offer, so Save writes the default over it.
+    await press(".wallpaper-chooser-save");
+    expect(api.calls).toContain("setDesktopWallpaper:home:null");
+    expectToastedAndNotDrawn("The wallpaper couldn't be changed. Try again.", "[data-wallpaper-chooser]");
+  });
+
+  it("toasts a refused theme save the same way, drawing nothing in the dialog", async () => {
+    api.themeCatalog = themeCatalog(themeRecord("paper"), themeRecord("ink"));
+    socket.deliver().onThemesChanged(api.themeCatalog);
+    refuseTheNextSave();
+    await openFromBackdrop("change-theme");
+    (document.querySelector('[data-theme="ink"]') as HTMLButtonElement).click();
+    m.redraw.sync();
+    await press(".theme-chooser-save");
+    expectToastedAndNotDrawn("The theme couldn't be changed. Try again.", "[data-theme-chooser]");
+  });
+});
+
 describe("the switch to the phone layout", () => {
   recordResizeObservers();
 
@@ -1508,6 +1650,44 @@ describe("the switch to the phone layout", () => {
     store.setThemeMetrics(themeMetricsRecord(), { isPhone: false, isTouch: false });
     m.redraw.sync();
     expect(rightClick().defaultPrevented).toBe(true);
+  });
+
+  it("toasts a failed start-sheet run, drawing nothing in the sheet, and keeps a text that did not go for its next opening", async () => {
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
+    m.redraw.sync();
+    const openStartSheet = (): HTMLTextAreaElement => {
+      (document.querySelector("[data-phone-new]") as HTMLElement).click();
+      m.redraw.sync();
+      return document.querySelector("[data-phone-start-field]") as HTMLTextAreaElement;
+    };
+    openStartSheet();
+    api.refusal = "the shell is restarting";
+    (document.querySelector('[data-launch="docs:new"]') as HTMLElement).click();
+    await settle();
+    m.redraw.sync();
+    expect(store.toasts.current().map((toast) => [toast.message, toast.isLasting])).toEqual([
+      ["Docs couldn't open that.", true],
+    ]);
+
+    const field = openStartSheet();
+    const sheet = field.closest("[role=dialog], .phone-sheet") ?? document.body;
+    expect(sheet.querySelector(".launcher-failure, [role=alert]")).toBeNull();
+    field.value = "hello there";
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    m.redraw.sync();
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await settle();
+    m.redraw.sync();
+    expect(store.toasts.current().map((toast) => toast.message)).toContain("Chat couldn't open that.");
+    expect(openStartSheet().value).toBe("hello there");
+
+    api.refusal = null;
+    const again = document.querySelector("[data-phone-start-field]") as HTMLTextAreaElement;
+    again.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await settle();
+    m.redraw.sync();
+    expect(openStartSheet().value).toBe("");
   });
 
   it("draws no home grid before the phone lands, so the window it lands on is not preceded by home", async () => {
@@ -1548,11 +1728,13 @@ describe("the switch to the phone layout", () => {
     expect(document.querySelector("[data-phone-home-grid]")).not.toBeNull();
   });
 
-  it("draws home, not a blank page, when the startup read of the desktops fails", async () => {
+  it("tells a phone's startup read nothing answers in place of home, not a blank page", async () => {
     unmountViews();
     api = new FakeDesktopApi();
     socket = new FakeDesktopSocket();
-    api.refusal = "the shell is restarting";
+    api.refusal = new HttpError(
+      readFailure({ status: 504, body: null, rawText: "Gateway Timeout", requestKind: "read" }),
+    );
     store = new DesktopStore({
       clientId: CLIENT,
       api,
@@ -1572,8 +1754,8 @@ describe("the switch to the phone layout", () => {
     mountView(() =>
       m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
     );
-    expect(document.querySelector("[data-phone-home-grid]")).not.toBeNull();
-    expect(document.querySelector("[data-phone-pill]")?.getAttribute("data-phone-pill")).toBe("home");
+    expect(document.querySelector("[data-boot-notice]")).not.toBeNull();
+    expect(document.querySelector("[data-phone-home-grid]")).toBeNull();
   });
 
   it("creates no page for a window the phone does not show", () => {
@@ -1853,6 +2035,33 @@ describe("a text sent from the launcher's field", () => {
     m.redraw.sync();
     expect(sends()).toHaveLength(2);
     expect(input().value).toBe("");
+  });
+
+  it("is cleared, and the toast says the message was sent, when the app took it but its window couldn't be opened", async () => {
+    const sentence = "Your message was sent to Buddy, but its window couldn't be opened.";
+    api.launchFailures.push(
+      new HttpError(
+        readFailure({
+          status: 500,
+          body: {
+            detail: "buddy took the launch, but its window could not be recorded",
+            user_facing_message: sentence,
+            kind: "launched_not_opened",
+          },
+          rawText: null,
+          requestKind: "change",
+        }),
+      ),
+    );
+    await send("hello there");
+    expect(sends()).toHaveLength(1);
+    expect(input().value).toBe("");
+    expect(toasts()).toEqual([sentence]);
+    expect(store.toasts.current()[0].actions.map((action) => action.label)).not.toContain("Open Buddy");
+    // Enter on the cleared field sends nothing a second time.
+    pressEnter();
+    await settle();
+    expect(sends()).toHaveLength(1);
   });
 
   describe("while no app has taken it", () => {

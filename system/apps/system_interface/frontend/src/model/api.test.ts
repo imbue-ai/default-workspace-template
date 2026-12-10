@@ -34,7 +34,7 @@ describe("launch", () => {
   it("posts the launch to the desktop's route and answers the window showing its page", async () => {
     const window = windowRecord("win-9", "chat", "/?chat=agent-1");
     const fetchMock = answerLaunch(201, { window, path: "/?chat=agent-1", is_new: true });
-    expect(await launch("home", REQUEST)).toEqual({ window, path: "/?chat=agent-1", isNew: true });
+    expect(await launch("home", REQUEST)).toEqual({ window, path: "/?chat=agent-1", isNew: true, unsavedKind: null });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/desktops/home/launch");
     expect(JSON.parse(init.body as string)).toEqual({

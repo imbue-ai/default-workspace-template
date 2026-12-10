@@ -3,7 +3,8 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AvatarChooserDialog, NO_DRAFT_TARGET_REASON } from "./AvatarChooserDialog";
+import { recordingFailureConnection } from "../testing/failures";
+import { AvatarChooserDialog } from "./AvatarChooserDialog";
 import type { AvatarChooserDialogAttrs } from "./AvatarChooserDialog";
 
 afterEach(() => {
@@ -25,9 +26,12 @@ function render(overrides: Partial<AvatarChooserDialogAttrs> = {}): HTMLElement 
       { id: "mine", label: "Mine", source_path: "/tmp/mine.svg" },
     ],
     loadError: null,
+    failureConnection: recordingFailureConnection(),
+    onRetry: vi.fn(),
     selected: "mine",
     onSelect: vi.fn(),
     onDesignOwn: vi.fn(),
+    designOwnDisabledReason: "This needs Chat on this desktop.",
     onClose: vi.fn(),
     onDownloadFailed: vi.fn(),
     ...overrides,
@@ -78,14 +82,35 @@ describe("AvatarChooserDialog", () => {
     expect(onDesignOwn).toHaveBeenCalledTimes(1);
     const disabled = render({ onDesignOwn: null }).querySelector(".avatar-design-own") as HTMLButtonElement;
     expect(disabled.disabled).toBe(true);
-    expect(disabled.parentElement?.getAttribute("data-hover-tooltip")).toBe(NO_DRAFT_TARGET_REASON);
+    expect(disabled.parentElement?.getAttribute("data-hover-tooltip")).toBe("This needs Chat on this desktop.");
   });
 
   it("shows the loading and error states, and closes on Done, which holds the focus when it opens", () => {
     const loading = render({ designs: null });
     expect(loading.querySelector("[role='status']")?.textContent).toBe("Loading designs…");
     expect(loading.querySelector("[data-avatar-source]")).toBeNull();
-    expect(render({ designs: null, loadError: "down" }).querySelector("[role='alert']")?.textContent).toBe("down");
+    // A list that could not be read shows the shared failure state in place of the grid: its reason behind See
+    // details, Try again, and the agent its failure owes.
+    const onRetry = vi.fn();
+    const failureConnection = recordingFailureConnection();
+    const failed = render({
+      designs: null,
+      loadError: { message: "Avatar designs couldn't be loaded. Try again.", details: "HTTP 500", isHelpOwed: true },
+      failureConnection,
+      onRetry,
+    });
+    const state = failed.querySelector(".avatar-designs-failure.failure-state") as HTMLElement;
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe(
+      "Avatar designs couldn't be loaded. Try again.",
+    );
+    expect(state.querySelector(".see-details pre")?.textContent).toBe("HTTP 500");
+    expect([...state.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+      "Try again",
+      "Ask an agent to fix this",
+    ]);
+    (state.querySelector(".failure-state-action") as HTMLButtonElement).click();
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    unmountViews();
     const onClose = vi.fn();
     const done = render({ onClose }).querySelector(".avatar-chooser-done") as HTMLElement;
     expect(document.activeElement).toBe(done);
