@@ -51,7 +51,8 @@ describe("launch", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     const failure = await launch("home", REQUEST).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(LaunchNotTakenError);
-    expect((failure as Error).message).toBe("Failed to fetch");
+    expect((failure as LaunchNotTakenError).failure.cause).toBe("not_answered");
+    expect((failure as LaunchNotTakenError).failure.details).toBe("Failed to fetch");
   });
 
   it.each([502, 503, 504])("says no app took a launch a gateway answered %i for, with no detail", async (status) => {

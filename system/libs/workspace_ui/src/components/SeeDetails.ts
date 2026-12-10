@@ -23,7 +23,8 @@ const TRIGGER_ON_PAGE = "text-content-subtlest hover:text-content-subtle active:
 const TRIGGER_ON_INVERSE =
   "[--focus-color:var(--color-content-inverse)] text-content-inverse-subtle hover:text-content-inverse";
 
-const TEXT_CLASS = "see-details-text mt-1 max-h-[30vh] overflow-auto type-literal whitespace-pre-wrap wrap-anywhere select-text";
+const TEXT_CLASS =
+  "see-details-text mt-1 max-h-[30vh] overflow-auto type-literal whitespace-pre-wrap wrap-anywhere select-text";
 const TEXT_ON_PAGE = "rounded-md bg-surface-sunken p-2 text-content-subtle";
 const TEXT_ON_INVERSE = "text-content-inverse-subtle";
 

@@ -11,7 +11,14 @@ import { notAnsweredSentence, readFailure } from "@imbue/workspace-ui/src/models
 import { HttpError } from "@imbue/workspace-ui/src/models/http";
 import { activeFocusedWindowId, activePlacements, barEntries, isLayoutDirty } from "../reducers/desktopState";
 import { STILL_CONNECTING_NOTICE, resolveLaunchRun } from "../reducers/shortcuts";
-import { FakeDesktopApi, FakeDesktopSocket, PINNED_WINDOW_FRAME, offerApps, settle } from "../testing/fakeShell";
+import {
+  FakeDesktopApi,
+  FakeDesktopSocket,
+  PINNED_WINDOW_FRAME,
+  launchNotTaken,
+  offerApps,
+  settle,
+} from "../testing/fakeShell";
 import {
   appRecord,
   chatLikeAppRecord,
@@ -28,7 +35,6 @@ import {
   windowRecord,
 } from "../testing/records";
 import type { BubbleWire, GridCell } from "../model/records";
-import { LaunchNotTakenError } from "../model/api";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
 import { RECONNECT_BASE_MS } from "@imbue/workspace-ui/src/models/backoff";
 import {
@@ -702,7 +708,7 @@ describe("opening", () => {
 
   it("the launcher's text is asked again while no app has taken it, and sent once", async () => {
     const store = await storeWithIntakeBuddy();
-    api.launchFailures.push(new LaunchNotTakenError(NOT_READY), new LaunchNotTakenError(NOT_READY));
+    api.launchFailures.push(launchNotTaken(NOT_READY), launchNotTaken(NOT_READY));
     const sent = store.sendLauncherText("buddy", "main", "hello there");
     await settle();
     expect(store.isLauncherSending()).toBe(true);
@@ -728,7 +734,7 @@ describe("opening", () => {
 
   it("the launcher's text is given up after its time, with the user told once", async () => {
     const store = await storeWithIntakeBuddy();
-    api.launchFailures.push(...Array.from({ length: 100 }, () => new LaunchNotTakenError(NOT_READY)));
+    api.launchFailures.push(...Array.from({ length: 100 }, () => launchNotTaken(NOT_READY)));
     let isSent: boolean | null = null;
     void store.sendLauncherText("buddy", "main", "hello there").then((answer) => {
       isSent = answer;
@@ -740,7 +746,7 @@ describe("opening", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(isSent).toBe(false);
     expect(store.isLauncherSending()).toBe(false);
-    expect(notices()).toEqual([`Could not open buddy: ${NOT_READY}`]);
+    expect(notices()).toEqual(["Buddy couldn't open that. Try again."]);
     const asked = buddyLaunches().length;
     expect(asked).toBeGreaterThan(5);
     expect(asked).toBeLessThan(20);
@@ -750,10 +756,19 @@ describe("opening", () => {
 
   it("the launcher's text is not asked again after a refusal, or any failure that may follow an app taking it", async () => {
     const store = await storeWithIntakeBuddy();
-    api.launchFailures.push(new Error("buddy refused the launch: no such chat"));
+    api.launchFailures.push(
+      new HttpError(
+        readFailure({
+          status: 400,
+          body: { detail: "buddy refused the launch: no such chat" },
+          rawText: null,
+          requestKind: "change",
+        }),
+      ),
+    );
     expect(await store.sendLauncherText("buddy", "main", "hello there")).toBe(false);
     expect(store.isLauncherSending()).toBe(false);
-    expect(notices()).toEqual(["Could not open buddy: buddy refused the launch: no such chat"]);
+    expect(notices()).toEqual(["Buddy couldn't open that."]);
     await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
     expect(buddyLaunches()).toHaveLength(1);
   });
@@ -764,7 +779,7 @@ describe("opening", () => {
     api.launchGate = new Promise((resolve) => {
       answerLaunch = resolve;
     });
-    api.launchFailures.push(new LaunchNotTakenError(NOT_READY));
+    api.launchFailures.push(launchNotTaken(NOT_READY));
     const sent = store.sendLauncherText("buddy", "main", "hello there");
     await settle();
     // In flight.
@@ -789,10 +804,10 @@ describe("opening", () => {
 
   it("a free-text row run by a page or the phone's sheet is asked once", async () => {
     const store = await storeWithIntakeBuddy();
-    api.launchFailures.push(new LaunchNotTakenError(NOT_READY));
+    api.launchFailures.push(launchNotTaken(NOT_READY));
     expect(await store.runFreeText("buddy", "main", "hello there")).toBe(false);
     expect(store.isLauncherSending()).toBe(false);
-    expect(notices()).toEqual([`Could not open buddy: ${NOT_READY}`]);
+    expect(notices()).toEqual(["Buddy couldn't open that. Try again."]);
     await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
     expect(buddyLaunches()).toHaveLength(1);
   });

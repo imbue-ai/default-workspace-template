@@ -8,7 +8,6 @@ import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
-import { LaunchNotTakenError } from "../model/api";
 import type { Desktop, DesktopShortcut } from "../model/records";
 import {
   SHELL_AGENT_WORKING,
@@ -20,7 +19,7 @@ import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { DesktopStore, LAUNCHER_SEND_BUDGET_MS } from "../store/DesktopStore";
 import { TourController } from "../model/tour";
 import { resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
-import { FakeDesktopApi, FakeDesktopSocket, offerApps, settle } from "../testing/fakeShell";
+import { FakeDesktopApi, FakeDesktopSocket, launchNotTaken, offerApps, settle } from "../testing/fakeShell";
 import { FakeTourApi } from "../testing/fakeTour";
 import {
   appRecord,
@@ -1698,7 +1697,7 @@ describe("a text sent from the launcher's field", () => {
   }
 
   function toasts(): string[] {
-    return [...document.querySelectorAll("[data-toast]")].map((toast) => toast.textContent ?? "");
+    return [...document.querySelectorAll("[data-toast] .toast-message")].map((toast) => toast.textContent ?? "");
   }
 
   it("clears the field once the shell has taken it", async () => {
@@ -1717,7 +1716,7 @@ describe("a text sent from the launcher's field", () => {
     expect(input().value).toBe("hello there");
     expect(field().hasAttribute("data-sending")).toBe(false);
     expect(store.isLauncherOpen()).toBe(false);
-    expect(toasts()).toEqual(["Could not open buddy: buddy answered the launch with 500 instead of a page path"]);
+    expect(toasts()).toEqual(["Buddy couldn't open that. Try again."]);
     // Still there to send again, which goes through.
     pressEnter();
     await settle();
@@ -1738,7 +1737,7 @@ describe("a text sent from the launcher's field", () => {
     });
 
     it("is held in the field while it is asked again, where another Enter sends nothing, and cleared once taken", async () => {
-      api.launchFailures.push(new LaunchNotTakenError(NOT_READY));
+      api.launchFailures.push(launchNotTaken(NOT_READY));
       await send("hello there");
       expect(sends()).toHaveLength(1);
       expect(field().hasAttribute("data-sending")).toBe(true);
@@ -1760,7 +1759,7 @@ describe("a text sent from the launcher's field", () => {
     });
 
     it("is sent once by keys and presses that land before the field is next drawn", async () => {
-      api.launchFailures.push(new LaunchNotTakenError(NOT_READY));
+      api.launchFailures.push(launchNotTaken(NOT_READY));
       const secondary = launchPathRecord({ ...buddy.launch_paths[0], id: "other", label: "Send to another" });
       offerApps(api, socket, [appRecord("docs"), { ...buddy, launch_paths: [...buddy.launch_paths, secondary] }]);
       type("docs");
@@ -1783,14 +1782,14 @@ describe("a text sent from the launcher's field", () => {
     });
 
     it("gives up after its time with the text still in the field, and the user told", async () => {
-      api.launchFailures.push(...Array.from({ length: 100 }, () => new LaunchNotTakenError(NOT_READY)));
+      api.launchFailures.push(...Array.from({ length: 100 }, () => launchNotTaken(NOT_READY)));
       await send("hello there");
       await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
       m.redraw.sync();
       expect(input().value).toBe("hello there");
       expect(input().readOnly).toBe(false);
       expect(field().hasAttribute("data-sending")).toBe(false);
-      expect(toasts()).toEqual([`Could not open buddy: ${NOT_READY}`]);
+      expect(toasts()).toEqual(["Buddy couldn't open that. Try again."]);
     });
   });
 
@@ -1801,7 +1800,7 @@ describe("a text sent from the launcher's field", () => {
     await settle();
     m.redraw.sync();
     expect(input().value).toBe("");
-    expect(toasts()).toEqual(["Could not open docs: the shell is restarting"]);
+    expect(toasts()).toEqual(["Docs couldn't open that."]);
   });
 });
 

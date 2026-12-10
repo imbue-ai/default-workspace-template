@@ -14,7 +14,7 @@ import type {
   WindowOpenOutcome,
   WindowOpenRequest,
 } from "../model/api";
-import { StalePlacementsSaveError } from "../model/api";
+import { LaunchNotTakenError, StalePlacementsSaveError } from "../model/api";
 import { readFailure } from "@imbue/workspace-ui/src/models/failure";
 import { HttpError } from "@imbue/workspace-ui/src/models/http";
 import type {
@@ -49,6 +49,11 @@ import { withShownRecorded } from "../reducers/desktopState";
 import type { ClientStateReport, DesktopSocket, SocketHandlers } from "../store/socket";
 import { clientRecord } from "./records";
 import { EMPTY_THEME_CATALOG, type ThemeCatalog } from "../model/themes";
+
+/** What the launch route throws for a launch no app took: the shell answered 502 with ``detail``. */
+export function launchNotTaken(detail: string): LaunchNotTakenError {
+  return new LaunchNotTakenError(readFailure({ status: 502, body: { detail }, rawText: null, requestKind: "change" }));
+}
 
 /** The frame the shell answers for a pinned window a client has never placed, on a backdrop it fits (the shell's own
  *  constant); the fake never shrinks it for a large backdrop. */

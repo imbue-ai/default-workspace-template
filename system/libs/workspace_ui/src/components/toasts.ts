@@ -32,7 +32,8 @@ export interface ToastsAttrs {
   readonly onHold?: (id: number) => void;
 }
 
-const TOAST_PLACEMENT = "max-w-[min(480px,100%)] animate-[toast-rise_var(--duration-slow)_var(--ease-out)] whitespace-pre-line";
+const TOAST_PLACEMENT =
+  "max-w-[min(480px,100%)] animate-[toast-rise_var(--duration-slow)_var(--ease-out)] whitespace-pre-line";
 // A toast of one line: the banner's row, the message beside its close button.
 const ROW_TOAST = `${bannerClass("toast", "neutral-bold", { floating: true })} ${TOAST_PLACEMENT}`;
 // A toast with more under its message (See details, buttons): the banner's block, its parts stacked.
@@ -83,7 +84,11 @@ function plainToast(
 function lastingToast(toast: Toast, onDismiss: ((id: number) => void) | null): m.Vnode {
   return m(
     "div",
-    { key: toast.id, "data-toast": "", class: `${BLOCK_TOAST} toast--lasting pointer-events-auto w-[min(480px,100%)]` },
+    {
+      key: toast.id,
+      "data-toast": "",
+      class: `${BLOCK_TOAST} toast--lasting pointer-events-auto w-[min(480px,100%)]`,
+    },
     [
       m("div", { class: "toast-head flex items-start gap-3" }, toastHead(toast, onDismiss)),
       m(SeeDetails, { details: toast.details, onInverse: true }),
