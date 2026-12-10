@@ -2083,7 +2083,7 @@ def _cmd_copy_data(args: argparse.Namespace) -> int:
     source_state_names = (
         run_remote(
             target, f"ls -A {_shell_quote(f'{source_data_root}/{state_dir}')}"
-        ).split()
+        ).splitlines()
         if state_dir is not None
         else []
     )

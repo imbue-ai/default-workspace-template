@@ -664,6 +664,7 @@ def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
         ("data/.state/update-apply/run.json", "{}\n"),
         ("data/.state/share_gateway/Caddyfile", "old.example.com\n"),
         ("data/.state/paseo-relay/snapshot.json", "{}\n"),
+        ("data/.state/garden log/visits.json", "{}\n"),
     ):
         (source / relative).parent.mkdir(parents=True, exist_ok=True)
         (source / relative).write_text(text)
@@ -706,7 +707,11 @@ def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
     assert not (checkout / "data/.state/share_gateway").exists()
     # update-apply is not named: its settings come over. The rest is listed,
     # so the worker knows which of the source's machine state stayed there.
-    assert report["state_left_behind"] == ["paseo-relay", "share_gateway"]
+    assert report["state_left_behind"] == [
+        "garden log",
+        "paseo-relay",
+        "share_gateway",
+    ]
     assert not (worktree / "data").exists()
 
 
