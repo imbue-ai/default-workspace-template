@@ -123,9 +123,16 @@ def test_an_older_studio_that_ignores_the_field_leaves_the_set_to_the_script(
                 "error": "Minds API proxy is not configured: LATCHKEY_EXTENSION_MINDS_API_URL is unset."
             },
         ),
+        (
+            409,
+            {
+                "error": "Could not reach the workspace to set its timezone: timed out. "
+                "Start the workspace, then try again."
+            },
+        ),
     ],
 )
-def test_a_gateway_that_cannot_reach_studio_leaves_the_set_to_the_script(
+def test_a_studio_that_cannot_be_reached_or_cannot_reach_the_workspace_leaves_the_set_to_the_script(
     status: int, body: dict[str, str], gateway: FakeGateway, paths: TimezonePaths
 ) -> None:
     gateway.answer("PATCH", _PATCH_PATH, status, body)
