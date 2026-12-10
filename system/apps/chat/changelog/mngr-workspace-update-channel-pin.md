@@ -1,1 +1,1 @@
-The test that five watchers sharing one watch observer hold the threads of one is marked flaky: it counts every watchdog thread in the process and once counted an extra emitter (MIND-834).
+The test that five watchers sharing one watch observer hold the threads of one counts that observer's own thread and emitters instead of every watchdog thread in the process, so a thread another test leaves starting no longer fails it (MIND-834).

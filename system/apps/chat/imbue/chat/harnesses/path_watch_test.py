@@ -168,13 +168,13 @@ def _wait_for_thread_count(expected: int) -> None:
     wait_until_true(lambda: len(_live_watchdog_threads()) == expected, 5.0, f"{expected} live watchdog threads")
 
 
-# Counts every watchdog thread in the process, so a thread another test leaves starting can land in the
-# count; once it saw one extra emitter. Cause unconfirmed (MIND-834).
-@pytest.mark.flaky
 def test_watchers_sharing_an_observer_watch_one_directory_with_the_threads_of_one(tmp_path: Path) -> None:
-    """Five watchers of one directory through one observer hold the threads one watcher holds, and stopping
-    some of them takes nothing away from the rest."""
-    before = len(_live_watchdog_threads())
+    """Five watchers of one directory through one observer hold one observer thread and one emitter, the threads
+    one watcher holds, and stopping some of them takes nothing away from the rest.
+
+    It counts the shared observer's own threads, not every watchdog thread in the process: a thread another
+    test leaves starting would otherwise land in the count.
+    """
     shared = SharedWatchObserver.build()
     derived = [threading.Event() for _ in range(5)]
     watchers = [
@@ -185,22 +185,29 @@ def test_watchers_sharing_an_observer_watch_one_directory_with_the_threads_of_on
         # A watcher derives only after subscribing, so each derive means its watch is in place.
         watchers[0].start()
         assert derived[0].wait(timeout=5.0)
-        threads_for_one = len(_live_watchdog_threads()) - before
-        assert threads_for_one > 0
+        observer = shared._observer
+        emitters_for_one = set(observer.emitters)
+        assert observer.is_alive()
+        assert len(emitters_for_one) == 1
 
         for watcher, derived_event in zip(watchers[1:], derived[1:], strict=True):
             watcher.start()
             assert derived_event.wait(timeout=5.0)
-        assert len(_live_watchdog_threads()) - before == threads_for_one
+        assert shared._observer is observer
+        assert set(observer.emitters) == emitters_for_one
 
         for watcher in watchers[:4]:
             watcher.stop()
-        assert len(_live_watchdog_threads()) - before == threads_for_one
+        assert shared._observer is observer
+        assert set(observer.emitters) == emitters_for_one
     finally:
         for watcher in watchers:
             watcher.stop()
         shared.close()
-    _wait_for_thread_count(before)
+    released_threads = {observer, *emitters_for_one}
+    wait_until_true(
+        lambda: not any(thread.is_alive() for thread in released_threads), 5.0, "the shared observer's threads to exit"
+    )
 
 
 def test_shared_observer_delivers_a_directory_event_to_every_subscriber(tmp_path: Path) -> None:
