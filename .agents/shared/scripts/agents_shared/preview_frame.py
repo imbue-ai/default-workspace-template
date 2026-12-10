@@ -5,6 +5,7 @@ frame's kind or window title does not pay for either.
 """
 
 import json
+import os
 import sys
 from enum import StrEnum
 from pathlib import Path
@@ -89,7 +90,11 @@ class RebuildingMarker(NamedTuple):
 
 
 def write_rebuilding_marker(path: Path, marker: RebuildingMarker) -> None:
-    path.write_text(json.dumps(marker._asdict()))
+    """Record ``marker`` at ``path`` whole: the frame's server reads it every second, so it is written beside the
+    record and moved into place, never seen half-written."""
+    staged = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    staged.write_text(json.dumps(marker._asdict()))
+    staged.replace(path)
 
 
 def read_rebuilding_marker(path: Path) -> RebuildingMarker | None:
