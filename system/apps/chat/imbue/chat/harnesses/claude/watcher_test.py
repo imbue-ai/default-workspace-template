@@ -1614,6 +1614,39 @@ def test_late_found_session_is_inserted_in_history_order(tmp_path: Path) -> None
     assert _queued_contents(watcher) == ["parked in the live session"]
 
 
+def test_the_history_is_read_again_only_while_it_changes_or_names_a_session_still_missing(tmp_path: Path) -> None:
+    agent_state_dir = tmp_path / "agent_state"
+    agent_state_dir.mkdir()
+    claude_config_dir = tmp_path / "claude_config"
+    work_dir = tmp_path / "workspace"
+    work_dir.mkdir()
+    project_dir = claude_config_dir / "projects" / encode_claude_project_dir_name(work_dir)
+    project_dir.mkdir(parents=True)
+    history_file = agent_state_dir / "claude_session_id_history"
+    history_file.write_text("session-1 startup\nsession-2 startup\n")
+    (project_dir / "session-2.jsonl").write_text(json.dumps(_user_event(5)) + "\n")
+
+    watcher = _make_work_dir_watcher(agent_state_dir, claude_config_dir, work_dir)
+    watcher.get_all_events()
+    # session-1's file is not on disk yet, so every refresh reads the history again.
+    assert watcher._settled_history_stamp is None
+
+    (project_dir / "session-1.jsonl").write_text(json.dumps(_user_event(0)) + "\n")
+    watcher._emit_cycle()
+    assert watcher._main_session_ids == ["session-1", "session-2"]
+    settled_stamp = watcher._settled_history_stamp
+    assert settled_stamp is not None
+    watcher._emit_cycle()
+    assert watcher._settled_history_stamp == settled_stamp
+
+    (project_dir / "session-3.jsonl").write_text(json.dumps(_user_event(7)) + "\n")
+    with open(history_file, "a") as f:
+        f.write("session-3 startup\n")
+    watcher._emit_cycle()
+    assert watcher._main_session_ids == ["session-1", "session-2", "session-3"]
+    assert watcher._settled_history_stamp not in (None, settled_stamp)
+
+
 def test_is_main_session_event_excludes_subagent_sessions(tmp_path: Path) -> None:
     """The predicate that keeps subagent-session events out of the main stream."""
     agent_state_dir, claude_config_dir, session_id = _setup_agent(tmp_path, [])

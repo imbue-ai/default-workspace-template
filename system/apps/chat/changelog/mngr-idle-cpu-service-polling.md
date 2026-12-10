@@ -5,3 +5,5 @@ The four once-a-second file pollers (background-task markers, the account index,
 The auto-open flush thread no longer wakes every three seconds when no chat is owed its window; it waits for the next chat to be owed one, and retries every three seconds only while one is.
 
 The reply-draft publisher no longer wakes three times a second while no chat is looked at. It still reads a looked-at chat's draft every 0.3 seconds; with none looked at it waits until a chat stream opens, a page reports its presence, or an agent's watcher starts, and otherwise lists the looked-at chats every two seconds.
+
+A Claude chat's watcher no longer reads `claude_session_id_history` on every once-a-second refresh. It stats the file and reads it again only when the file changed, or while a session it names has no file on disk yet. Measured on two of this host's agents, the refresh went from about 1.2 ms of CPU to about 0.7 ms.
