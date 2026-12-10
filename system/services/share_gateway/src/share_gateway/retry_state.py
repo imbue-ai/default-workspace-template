@@ -31,12 +31,19 @@ STATUS_HALTED = "halted"
 
 
 class ShareStackStartError(RuntimeError):
-    """One failed attempt to bring the share stack up, with how it should be retried."""
+    """One failed attempt to bring the share stack up, with how it should be retried.
 
-    def __init__(self, message: str, is_retryable: bool, retry_after_seconds: int | None) -> None:
+    ``is_support_needed`` marks a failure only Imbue can clear, which the
+    desktop tells the owner to report.
+    """
+
+    def __init__(
+        self, message: str, is_retryable: bool, retry_after_seconds: int | None, is_support_needed: bool = False
+    ) -> None:
         super().__init__(message)
         self.is_retryable = is_retryable
         self.retry_after_seconds = retry_after_seconds
+        self.is_support_needed = is_support_needed
 
 
 def delay_for_failed_attempt(failed_attempt_count: int, retry_after_seconds: int | None) -> int:
@@ -88,6 +95,7 @@ def write_gateway_status(
     workspace_domain: str,
     failed_attempt_count: int,
     last_error: str,
+    is_support_needed: bool,
     # Seconds until the next attempt; None when up or halted.
     next_retry_in_seconds: int | None,
     now: datetime,
@@ -99,6 +107,7 @@ def write_gateway_status(
         "workspace_domain": workspace_domain,
         "failed_attempt_count": failed_attempt_count,
         "last_error": last_error[:_MAX_STATUS_ERROR_CHARS],
+        "is_support_needed": is_support_needed,
         "next_retry_at": next_retry_at.isoformat() if next_retry_at is not None else None,
         "updated_at": now.isoformat(),
     }

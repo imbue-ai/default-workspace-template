@@ -12,6 +12,7 @@ from imbue.chat.harnesses.grok.session import GROK_CANCEL_KEY
 from imbue.chat.harnesses.grok.session import GrokHarnessSession
 from imbue.chat.harnesses.grok.testing import ScriptedGrokAgent
 from imbue.chat.harnesses.grok.testing import build_agent_info
+from imbue.chat.harnesses.grok.testing import model_command
 from imbue.chat.harnesses.interrupt import RestartProcess
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session import ShoulderTapOutcome
@@ -272,6 +273,23 @@ def test_send_now_lets_the_worker_type_again_a_block_it_failed_to_deliver(tmp_pa
     agent.end_turn()
     agent.outbox().flush_automatically()
     assert agent.typed == ["held", "held"]
+    assert agent.queued() == []
+
+
+def test_send_now_lets_the_worker_type_the_block_behind_a_pick_mngr_did_not_deliver(tmp_path: Path) -> None:
+    agent, session = _session_holding(tmp_path, "held")
+    agent.end_turn()
+    refusal = SendFailedError("a card is open", str(SendFailureKind.INPUT_BLOCKED))
+    agent.send_failures.extend([refusal, refusal])
+    agent.outbox().flush_automatically()
+    agent.outbox().hold_control_command(model_command("grok-4.5"))
+
+    outcome = _send_now(session, agent)
+
+    assert outcome.status == "flushed"
+    assert agent.typed == ["held", "/model grok-4.5"]
+    agent.outbox().flush_automatically()
+    assert agent.typed == ["held", "/model grok-4.5", "/model grok-4.5", "held"]
     assert agent.queued() == []
 
 
