@@ -28,7 +28,8 @@ def test_the_handler_fires_for_the_watched_file_alone(tmp_path: Path) -> None:
 
 
 def test_a_tree_watch_is_scheduled_for_mutations_alone_and_wakes_on_one(tmp_path: Path) -> None:
-    """A read of the tree (the chat app lists each chat's marker folder every second) must raise no event at all."""
+    """Scheduled for the mutation events alone, so a read of the tree (the chat app lists each chat's marker folder
+    every second) wakes nothing, while a change still does."""
     fired = threading.Event()
     observer = start_tree_watch(tmp_path, fired.set)
     assert observer is not None
