@@ -87,17 +87,10 @@ def parse_supervisord_ports(text: str) -> list[AppPort]:
     return ports
 
 
-# The registry's array-of-tables key: ``applications`` pre-rename, ``apps``
-# after. Both hold ``name`` + ``url`` entries, so one parser covers a source of
-# either vintage.
-_REGISTRY_KEYS = ("apps", "applications")
-
-
 def parse_apps_registry(toml_text: str) -> list[AppPort]:
-    """Extract registered app names and ports from an apps/applications registry.
+    """Extract registered app names and ports from the apps registry (``[[apps]]``).
 
-    Accepts both the current ``[[apps]]`` shape and the pre-rename
-    ``[[applications]]`` one. An entry whose URL carries no parseable port is
+    An entry whose URL carries no parseable port is
     skipped -- it is a registration the migration cannot act on mechanically, and
     the supervisord scan is the authoritative source anyway. A row whose
     ``instances_url`` names a second port (an app serving its instances API
@@ -107,28 +100,27 @@ def parse_apps_registry(toml_text: str) -> list[AppPort]:
     parsed = tomllib.loads(toml_text)
     ports: list[AppPort] = []
     seen: set[tuple[str, int]] = set()
-    for key in _REGISTRY_KEYS:
-        for entry in parsed.get(key, []):
-            name = entry.get("name")
-            if not name:
+    for entry in parsed.get("apps", []):
+        name = entry.get("name")
+        if not name:
+            continue
+        for url_key in ("url", "instances_url"):
+            url = entry.get(url_key, "")
+            match = re.search(r":(\d+)", url)
+            if match is None:
                 continue
-            for url_key in ("url", "instances_url"):
-                url = entry.get(url_key, "")
-                match = re.search(r":(\d+)", url)
-                if match is None:
-                    continue
-                port = int(match.group(1))
-                if (name, port) in seen:
-                    continue
-                seen.add((name, port))
-                ports.append(
-                    AppPort(
-                        name=name,
-                        port=port,
-                        url=url,
-                        found_in=f"registry [[{key}]] {url_key}",
-                    )
+            port = int(match.group(1))
+            if (name, port) in seen:
+                continue
+            seen.add((name, port))
+            ports.append(
+                AppPort(
+                    name=name,
+                    port=port,
+                    url=url,
+                    found_in=f"registry [[apps]] {url_key}",
                 )
+            )
     return ports
 
 
@@ -198,9 +190,7 @@ def cmd_list_ports(args: argparse.Namespace) -> int:
         f"{repo_root}/{rel}"
         for rel in (
             "system/supervisord.conf",
-            "supervisord.conf",
             "data/.state/apps.toml",
-            "runtime/applications.toml",
         )
     ]
     # The source's programs live one per file under system/supervisord.conf.d/, so the fixed

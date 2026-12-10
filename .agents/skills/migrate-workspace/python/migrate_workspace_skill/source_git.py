@@ -16,8 +16,6 @@ from typing import NamedTuple, Sequence
 from agents_shared import resolve_template_base
 
 from migrate_workspace_skill.checkpoints import cached, emit
-from migrate_workspace_skill.legacy_paths import PathMapping, map_legacy_path
-from migrate_workspace_skill.source_layout import LAYOUT_PRE_DECLUTTER
 from migrate_workspace_skill.source_ssh import (
     SshTarget,
     run_remote,
@@ -35,41 +33,20 @@ class BaselineEntry(NamedTuple):
 
     status: str
     path: str
-    mapped_path: str
-    is_ambiguous: bool
-    alternatives: tuple[str, ...]
 
 
-def parse_baseline_diff(
-    name_status_lines: Sequence[str], layout: str
-) -> list[BaselineEntry]:
-    """Parse ``git diff --name-status`` output into mapped baseline entries.
+def parse_baseline_diff(name_status_lines: Sequence[str]) -> list[BaselineEntry]:
+    """Parse ``git diff --name-status`` output into baseline entries.
 
-    Each path is carried through :func:`map_legacy_path` when the source is
-    pre-declutter, and left alone otherwise. Rename lines (``R100\\told\\tnew``)
-    are reported at their new path -- that is where the content lives now.
+    Rename lines (``R100\\told\\tnew``) are reported at their new path -- that
+    is where the content lives now.
     """
     entries: list[BaselineEntry] = []
     for line in name_status_lines:
         if not line.strip():
             continue
         fields = line.rstrip("\n").split("\t")
-        status = fields[0]
-        path = fields[-1]
-        mapping = (
-            map_legacy_path(path)
-            if layout == LAYOUT_PRE_DECLUTTER
-            else PathMapping(path, path, "", ())
-        )
-        entries.append(
-            BaselineEntry(
-                status=status,
-                path=path,
-                mapped_path=mapping.new_path,
-                is_ambiguous=mapping.is_ambiguous,
-                alternatives=mapping.alternatives,
-            )
-        )
+        entries.append(BaselineEntry(status=fields[0], path=fields[-1]))
     return entries
 
 
@@ -155,10 +132,8 @@ def cmd_baseline_diff(args: argparse.Namespace) -> int:
         ).splitlines()
         if line.strip()
     ]
-    entries = parse_baseline_diff(name_status, args.layout)
-    entries.extend(
-        parse_baseline_diff([f"??\t{path}" for path in untracked], args.layout)
-    )
+    entries = parse_baseline_diff(name_status)
+    entries.extend(parse_baseline_diff([f"??\t{path}" for path in untracked]))
     base_subject = _remote_git(
         target, args.repo_root, f"log -1 --format='%s' {base}"
     ).strip()
@@ -169,13 +144,11 @@ def cmd_baseline_diff(args: argparse.Namespace) -> int:
             "resolvable": True,
             "base": base,
             "base_subject": base_subject,
-            "layout": args.layout,
             "entries": [entry._asdict() for entry in entries],
-            "ambiguous_count": sum(1 for entry in entries if entry.is_ambiguous),
             "caveat": (
                 "Best-effort: the diff is exact about what changed since the template base, "
-                "but a path mapping flagged ambiguous, and anything the user created outside "
-                "the repo, still needs checking against the source tree."
+                "but anything the user created outside the repo still needs checking against "
+                "the source tree."
             ),
         },
     )

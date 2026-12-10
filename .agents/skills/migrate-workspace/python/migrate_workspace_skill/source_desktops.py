@@ -16,7 +16,7 @@ from workspace_layout.state_names import (
 )
 
 from migrate_workspace_skill.checkpoints import cached, checkpoint_path, emit
-from migrate_workspace_skill.source_layout import DATA_DIR_BY_LAYOUT, LAYOUT_CURRENT
+from migrate_workspace_skill.source_layout import SOURCE_DATA_DIR
 from migrate_workspace_skill.source_ssh import (
     SshTarget,
     read_remote_files,
@@ -82,7 +82,7 @@ def _staged_source_desktops(args: argparse.Namespace) -> tuple[Path, list[str]]:
         incoming.mkdir()
         _stage_source_desktop_state(
             ssh_target(args),
-            f"{args.repo_root}/{DATA_DIR_BY_LAYOUT[LAYOUT_CURRENT]}/{SHELL_STATE_DIR}",
+            f"{args.repo_root}/{SOURCE_DATA_DIR}/{SHELL_STATE_DIR}",
             incoming,
         )
         if staging_dir.exists():
@@ -121,16 +121,6 @@ def cmd_restore_desktops(args: argparse.Namespace) -> int:
         themes_left_behind,
     )
 
-    if args.layout != LAYOUT_CURRENT:
-        print(
-            json.dumps(
-                {
-                    "status": "not_carried",
-                    "reason": "a pre-declutter workspace kept its windows in a layout this one cannot read",
-                }
-            )
-        )
-        return 0
     if cached(args, "desktops-restored.json"):
         return 0
 

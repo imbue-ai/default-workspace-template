@@ -6,15 +6,11 @@ from migrate_workspace_skill import audit_scan
 def test_scan_audit_finds_each_kind_of_call_site() -> None:
     files = {
         "system/apps/dash/runner.py": (
-            "import litellm\n"
-            "from claude_p import claude_p_task\n"
-            "DATA = 'runtime/dash'\n"
+            "import litellm\nfrom claude_p import claude_p_task\n"
         ),
         "system/scripts/fetch.sh": (
             "latchkey curl https://slack.com/api/conversations.list\n"
-            "cat /mngr/code/uploads/x\n"
         ),
-        ".agents/skills/dash/SKILL.md": "See the build-web-service skill and heal-artifact.\n",
         ".agents/skills/arrange/SKILL.md": "python3 system/scripts/layout.py place self --zone left\n",
     }
     findings = audit_scan.scan_audit(files)
@@ -23,12 +19,7 @@ def test_scan_audit_finds_each_kind_of_call_site() -> None:
         by_kind.setdefault(finding.kind, set()).add(finding.path)
     assert by_kind["ai"] == {"system/apps/dash/runner.py"}
     assert by_kind["latchkey"] == {"system/scripts/fetch.sh"}
-    assert by_kind["legacy-path"] == {
-        "system/apps/dash/runner.py",
-        "system/scripts/fetch.sh",
-        ".agents/skills/arrange/SKILL.md",
-    }
-    assert by_kind["retired-skill"] == {".agents/skills/dash/SKILL.md"}
+    assert by_kind["retired-name"] == {".agents/skills/arrange/SKILL.md"}
 
 
 def test_scan_audit_reports_one_finding_per_kind_per_line() -> None:
@@ -42,19 +33,18 @@ def test_scan_audit_reports_one_finding_per_kind_per_line() -> None:
 
 
 def test_scan_audit_respects_the_kind_filter() -> None:
-    files = {"a.py": "import litellm\nDATA = 'runtime/x'\n"}
+    files = {"a.py": "import litellm\nsubprocess.run(['python3', 'layout.py'])\n"}
     assert {finding.kind for finding in audit_scan.scan_audit(files, kinds=["ai"])} == {
         "ai"
     }
 
 
-def test_scan_audit_legacy_path_pattern_ignores_current_layout_paths() -> None:
+def test_scan_audit_does_not_take_a_longer_file_name_for_the_removed_desktop_helper() -> (
+    None
+):
     findings = audit_scan.scan_audit(
-        {
-            "a.py": "P = 'data/runtime/x'\nQ = 'data/uploads/y'\nR = 'myruntime/z'\n",
-            "b.sh": "uv run pytest system/test_supervisord_layout.py\n",
-        },
-        kinds=["legacy-path"],
+        {"b.sh": "uv run pytest system/test_supervisord_layout.py\n"},
+        kinds=["retired-name"],
     )
     assert findings == []
 
@@ -69,7 +59,7 @@ def test_scan_audit_flags_a_reference_to_the_renamed_latchkey_skill() -> None:
             "SKILL.md": "See .agents/skills/latchkey/SKILL.md for the payload.\n",
             "fetch.sh": "latchkey curl https://slack.com/api/conversations.list\n",
         },
-        kinds=["retired-skill"],
+        kinds=["retired-name"],
     )
     assert {finding.path for finding in findings} == {"notes.md", "SKILL.md"}
 

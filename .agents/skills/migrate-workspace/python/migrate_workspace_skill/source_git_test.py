@@ -1,24 +1,21 @@
 from __future__ import annotations
 
-from migrate_workspace_skill import source_git, source_layout
+from migrate_workspace_skill import source_git
 
 
-def test_parse_baseline_diff_maps_paths_only_for_a_pre_declutter_source() -> None:
-    lines = ["A\truntime/memory/a.md", "M\tCLAUDE.md", "R100\told.py\tlibs/dash/new.py"]
-    pre = source_git.parse_baseline_diff(lines, source_layout.LAYOUT_PRE_DECLUTTER)
-    assert [(entry.status, entry.path, entry.mapped_path) for entry in pre] == [
-        ("A", "runtime/memory/a.md", "data/memories/a.md"),
-        ("M", "CLAUDE.md", "CLAUDE.md"),
-        # A rename is reported at its new path -- that is where the content is.
-        ("R100", "libs/dash/new.py", "system/apps/dash/new.py"),
+def test_parse_baseline_diff_reports_a_rename_at_its_new_path() -> None:
+    lines = [
+        "A\tdata/memories/a.md",
+        "M\tCLAUDE.md",
+        "",
+        "R100\told.py\tsystem/apps/dash/new.py",
     ]
-    assert pre[2].is_ambiguous
-
-    current = source_git.parse_baseline_diff(lines, source_layout.LAYOUT_CURRENT)
-    assert [entry.mapped_path for entry in current] == [
-        "runtime/memory/a.md",
-        "CLAUDE.md",
-        "libs/dash/new.py",
+    entries = source_git.parse_baseline_diff(lines)
+    assert [(entry.status, entry.path) for entry in entries] == [
+        ("A", "data/memories/a.md"),
+        ("M", "CLAUDE.md"),
+        # That is where the content is.
+        ("R100", "system/apps/dash/new.py"),
     ]
 
 
