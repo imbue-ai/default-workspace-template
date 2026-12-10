@@ -52,7 +52,7 @@ import { providerMark } from "./providerMarks";
 import { removeAccountDialog } from "./removeAccountDialog";
 import { toastChatFailure } from "../chatToasts";
 import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
-import { FailureRemedies } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { FailureRemedies, FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { getShellConnection } from "../shellConnection";
@@ -583,32 +583,22 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     }
   }
 
-  /** A load that failed before any provider was listed leaves nothing to choose from, so it takes the whole screen. */
-  function isLoadFailureScreen(): boolean {
-    return loadError !== null && !areLanesLoaded();
-  }
-
-  function loadAgainButton(): m.Children {
-    return m(
-      Button,
-      { variant: "primary", disabled: busy, "data-e2e": "retry-providers", onclick: () => void load() },
-      "Try again",
-    );
-  }
-
-  /** A failure shown above the providers, with its buttons under it when it has any. */
-  function inlineFailure(failure: ChooserFailure, actions: m.Children): m.Children {
-    return m("div", { class: css.HINT_ERROR }, [
-      m("p", failure.message),
-      m(SeeDetails, { details: failure.details }),
-      actions === null ? null : m("div", { class: `${css.FOOTER_ROW} mt-2` }, actions),
-    ]);
+  /** The providers, or the accounts, that could not be read: the shared in-page failure state, page-sized when no
+   *  provider was listed (nothing is left to choose from), else inline above the providers. An agent needs an
+   *  account to run on, so none is offered while nothing is signed in. */
+  function renderLoadFailure(failure: ChooserFailure, isInline: boolean): m.Children {
+    return m(FailureState, {
+      connection: getShellConnection(),
+      failure,
+      action: { label: busy ? "Loading…" : "Try again", onclick: () => void (busy ? undefined : load()) },
+      inline: isInline,
+      isAgentWithheld: getAccounts().length === 0,
+      extra: isInline ? "provider-load-failed mb-4" : "provider-load-failed py-10",
+    });
   }
 
   function renderChooser(isAddingAnother: boolean): m.Children {
-    if (loadError !== null && isLoadFailureScreen()) {
-      return statusScreen("error", "Could not load providers", loadError.message, failureMark(loadError));
-    }
+    if (loadError !== null && !areLanesLoaded()) return renderLoadFailure(loadError, false);
     if (!areLanesLoaded()) return statusScreen("pending", "Loading providers...", null);
     if (isAddingAnother) {
       return [
@@ -624,10 +614,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     return [
       signedIn,
       // The providers are listed but the accounts may not be, so the failure sits above them with a way to load again.
-      loadError !== null ? inlineFailure(loadError, [failureRemedies(loadError), loadAgainButton()]) : null,
-      // Removing an account can fail -- a row with no folder, a store that will not write --
-      // and without this the row simply stays put with no explanation.
-      error !== null ? inlineFailure(error, failureRemedies(error)) : null,
+      loadError !== null ? renderLoadFailure(loadError, true) : null,
       signedIn !== null ? m("div", { class: `${css.SECTION_LABEL} mt-6` }, "Add more") : null,
       m("div", { class: css.ROW_STACK }, getLanes().map(laneRow)),
       roomRow(),
@@ -1158,7 +1145,6 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       let footer: m.Children = null;
       if (current === null) {
         body = renderChooser(isAddingAnother);
-        if (isLoadFailureScreen()) footer = [failureRemedies(loadError), loadAgainButton()];
       } else if (isSuccess) {
         body = statusScreen(
           "success",
@@ -1176,7 +1162,12 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
           isFailed && flow.status.detail !== null
             ? { message: flow.status.detail, details: flow.status.details ?? null, isHelpOwed: false }
             : error;
-        body = statusScreen("error", "That didn't work", failure?.message ?? null, failureMark(failure));
+        body = statusScreen(
+          "error",
+          "That didn't work",
+          failure?.message ?? null,
+          m(SeeDetails, { details: failure?.details ?? null }),
+        );
         footer = [
           failureRemedies(failure),
           hasOtherWays(current)
@@ -1240,7 +1231,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
         current === null ? "chooser" : mode === "menu" ? "menu" : "form";
       const screen: "status" | "menu" | "form" | "chooser" = isPending
         ? settledScreen
-        : isSuccess || error !== null || (current === null && isLoadFailureScreen())
+        : isSuccess || error !== null || (current === null && loadError !== null && !areLanesLoaded())
           ? "status"
           : settledScreen;
       // The entry screen keeps a floor: the flow always returns there, and a panel that shrinks
@@ -1358,12 +1349,8 @@ function signInFailure(e: unknown): ChooserFailure {
   return told;
 }
 
-function failureMark(failure: ChooserFailure | null): m.Children {
-  return failure === null ? null : m(SeeDetails, { details: failure.details });
-}
-
-/** What a failure on the chooser offers when it owes help: "Ask an agent to fix this", or "Report a bug" while
- *  nothing is signed in, since an agent needs an account to run on. */
+/** What a sign-in that failed offers when it owes help: "Ask an agent to fix this", or "Report a bug" while nothing
+ *  is signed in, since an agent needs an account to run on. */
 function failureRemedies(failure: ChooserFailure | null): m.Children {
   return failure === null
     ? null

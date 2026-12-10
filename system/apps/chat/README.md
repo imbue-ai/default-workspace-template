@@ -549,7 +549,14 @@ where the ask would meet what failed). The composer keeps one per chat: it stays
 with its chat while the page shows another, a newer one replaces it, and a send
 that lands in the chat or its dismiss control closes it. A message the composer
 holds back on purpose (a slash command chat does not take, `/login`) gets the
-same notice in a neutral tone.
+same notice in a neutral tone. What could not be drawn shows the shared in-page failure
+state (`FailureState`) in its place, with its own way out: a chat whose create
+failed (Try again, or Choose a provider, beside Remove this chat), a transcript
+or side conversation that could not load (Try again), a chat that is gone or has
+nothing to show yet, the provider list, the switch dialog's models, and Source
+view's own start of a stopped agent (a press of its Start agent that fails is
+told over the composer). A transcript already on screen that could not be
+refreshed keeps a banner above it instead.
 
 A send mngr reports `agent_not_found` (the agent moved) or `not_submitted`
 (Claude never took it, and mngr cleared it from the input box) is sent again

@@ -346,7 +346,7 @@ describe("a provider list that cannot be loaded", () => {
     for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   }
 
-  it("offers Try again under the hook the e2e runner presses, and loads the list again", async () => {
+  it("draws the shared in-page failure state, whose Try again loads the list again", async () => {
     state.loaded = false;
     loadLanesAndAccountsWithRetry.mockRejectedValueOnce(new Error("Service Unavailable"));
     const root = document.createElement("div");
@@ -355,8 +355,10 @@ describe("a provider list that cannot be loaded", () => {
     await settled();
     draw();
 
-    const retry = root.querySelector("[data-e2e=retry-providers]");
-    expect(root.textContent).toContain("Could not load providers");
+    const retry = root.querySelector(".provider-load-failed .failure-state-action");
+    expect(root.querySelector(".provider-load-failed .failure-state-message")?.textContent).toBe(
+      "Couldn't load the list of providers. Try again.",
+    );
     expect(retry?.textContent).toBe("Try again");
 
     state.loaded = true;
@@ -365,7 +367,7 @@ describe("a provider list that cannot be loaded", () => {
     draw();
 
     expect(loadLanesAndAccountsWithRetry).toHaveBeenCalledTimes(2);
-    expect(root.querySelector("[data-e2e=retry-providers]")).toBeNull();
+    expect(root.querySelector(".provider-load-failed")).toBeNull();
     expect(root.querySelector("[data-e2e=lane-anthropic]")).not.toBeNull();
   });
 });
@@ -1248,7 +1250,7 @@ describe("a failure on the chooser's screens", () => {
     expect(root.querySelector(".see-details-text")?.textContent).toContain("Internal server error: boom");
     (root.querySelector(".report-bug") as HTMLElement).click();
     expect(shell.posted("shell:report-bug")).toHaveLength(1);
-    (root.querySelector("[data-e2e=retry-providers]") as HTMLButtonElement).click();
+    (root.querySelector(".provider-load-failed .failure-state-action") as HTMLButtonElement).click();
     await settled();
     draw();
     expect(loadLanesAndAccountsWithRetry).toHaveBeenCalledTimes(2);
@@ -1267,22 +1269,6 @@ describe("a failure on the chooser's screens", () => {
     const tryAgain = [...root.querySelectorAll("button")].find((button) => button.textContent === "Try again");
     expect(tryAgain).toBeDefined();
     expect(scrollingBodyOf(root).contains(tryAgain!)).toBe(false);
-  });
-
-  it("keeps the failed provider list's buttons out of the scrolling body too", async () => {
-    state.loaded = false;
-    loadLanesAndAccountsWithRetry.mockRejectedValue(rejection(500, { detail: "a long reason" }));
-    const shell = framePageInShell(true);
-
-    const { root } = await mounted();
-
-    const tryAgain = root.querySelector("[data-e2e=retry-providers]");
-    const reportBug = root.querySelector(".report-bug");
-    expect(tryAgain).not.toBeNull();
-    expect(reportBug).not.toBeNull();
-    expect(scrollingBodyOf(root).contains(tryAgain)).toBe(false);
-    expect(scrollingBodyOf(root).contains(reportBug)).toBe(false);
-    shell.release();
   });
 
   it("says the workspace didn't answer when the provider list got a gateway answer", async () => {

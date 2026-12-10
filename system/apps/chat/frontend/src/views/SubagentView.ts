@@ -2,12 +2,10 @@ import m from "mithril";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import type { TranscriptEvent, SubagentMetadata } from "../models/Response";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
-import { Button } from "@imbue/workspace-ui/src/components/Button";
-import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
-import { FailureRemedies } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { openChatPage } from "../shell";
 import { getShellConnection } from "../shellConnection";
-import { plainFailureLinesOf, plainFailureSentence, shownFailureOfLines } from "./failure-lines";
+import { plainFailureLinesOf, shownFailureOfLines } from "./failure-lines";
 import type { FailureLines } from "./failure-lines";
 import { parseJsonMessage } from "@imbue/workspace-ui/src/models/ws-json";
 import {
@@ -182,25 +180,22 @@ export function SubagentView(): m.Component<SubagentViewAttrs> {
     });
   }
 
-  function renderLoadingError(attrs: SubagentViewAttrs, failure: FailureLines): m.Vnode {
-    if (isGone) {
-      return m("div", { class: "message-list-error flex flex-col items-center justify-center h-full gap-3" }, [
-        m(
-          "p",
-          { class: "message-list-error-text text-content-subtle" },
-          "This side conversation is no longer available.",
-        ),
-        m(Button, { sm: true, onclick: () => openChatPage(attrs.chatId) }, "Back to the chat"),
-      ]);
-    }
-    return m("div", { class: "message-list-error flex flex-col items-center justify-center h-full gap-3 p-8" }, [
-      m("p", { class: "message-list-error-text text-content-danger text-center" }, plainFailureSentence(failure)),
-      m("div", { class: "flex flex-wrap items-center justify-center gap-2" }, [
-        m(Button, { sm: true, extra: "message-list-reload", onclick: () => load(attrs) }, "Try again"),
-        m(FailureRemedies, { connection: getShellConnection(), failure: shownFailureOfLines(failure), sm: true }),
-      ]),
-      m("div", { class: "type-caption text-content-subtle" }, m(SeeDetails, { details: failure.details })),
-    ]);
+  /** A side conversation that could not be loaded: the shared in-page failure state, whose way out is going back
+   *  to the chat for one that is gone, else trying again. */
+  function renderLoadingFailure(attrs: SubagentViewAttrs, failure: FailureLines): m.Vnode {
+    return m(
+      "div",
+      { class: "message-list-error flex flex-col items-center justify-center h-full p-8" },
+      m(FailureState, {
+        connection: getShellConnection(),
+        failure: isGone
+          ? { message: "This side conversation is no longer available.", details: null, isHelpOwed: false }
+          : shownFailureOfLines(failure),
+        action: isGone
+          ? { label: "Back to the chat", onclick: () => openChatPage(attrs.chatId) }
+          : { label: "Try again", onclick: () => load(attrs) },
+      }),
+    );
   }
 
   return {
@@ -237,7 +232,7 @@ export function SubagentView(): m.Component<SubagentViewAttrs> {
           m("p", { class: "text-content-subtle" }, "Loading events..."),
         );
       } else if (loadingError !== null) {
-        content = renderLoadingError(vnode.attrs, loadingError);
+        content = renderLoadingFailure(vnode.attrs, loadingError);
       } else if (events.length === 0) {
         content = m(
           "div",

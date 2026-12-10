@@ -18,7 +18,8 @@ import m from "mithril";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
 import { Dropdown } from "@imbue/workspace-ui/src/components/dropdown";
-import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { getShellConnection } from "../shellConnection";
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
 import type { Failure } from "@imbue/workspace-ui/src/models/failure";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
@@ -199,6 +200,11 @@ export function openSwitchDialog(chatId: string, target: ProviderAccount): void 
     fast: armedPick?.identity.fast ?? false,
     isBusy: false,
   };
+  loadModelOptions(chatId, target);
+}
+
+/** Read ``target``'s models into the open dialog, which is still the one for ``chatId`` and ``target``. */
+function loadModelOptions(chatId: string, target: ProviderAccount): void {
   m.redraw();
   void fetchAccountModelOptions(target.id)
     .then((options) => {
@@ -266,14 +272,26 @@ function renderPicker(dialog: OpenDialog): m.Children {
       dialog.kind === "rebind"
         ? `${harness} will keep its current model`
         : `${harness} will start on its default model`;
-    return m("div", { class: "switch-dialog-models-failed type-caption text-content-subtle" }, [
-      m(
-        "p",
-        `${failureSentence(dialog.optionsError, "Couldn't load the list of models").message} ` +
+    return m(FailureState, {
+      connection: getShellConnection(),
+      failure: {
+        message:
+          `${failureSentence(dialog.optionsError, "Couldn't load the list of models").message} ` +
           `${fallback}, and you can change it once it's running.`,
-      ),
-      m(SeeDetails, { details: dialog.optionsError.details }),
-    ]);
+        details: dialog.optionsError.details,
+        isHelpOwed: false,
+      },
+      action: {
+        label: "Try again",
+        onclick: () => {
+          dialog.options = null;
+          dialog.optionsError = null;
+          loadModelOptions(dialog.chatId, dialog.target);
+        },
+      },
+      inline: true,
+      extra: "switch-dialog-models-failed mb-4",
+    });
   }
   if (dialog.options.length === 0) {
     return m(

@@ -129,6 +129,7 @@ import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { ChatPanel } from "./ChatPanel";
 import { chatToasts } from "../chatToasts";
 import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { ChatSuggestions } from "./ChatSuggestions";
 import { MESSAGE_LIST_CLASS } from "./conversation-rows";
@@ -165,12 +166,30 @@ function findButton(node: unknown, extra: string): AnyVnode | undefined {
   return flatten(node).find((vnode) => vnode.attrs?.extra === extra);
 }
 
-/** What each "See details" in the tree holds. */
+/** The page's in-page failure state, as the page hands it to the shared ``FailureState``. */
+function failureState(node: unknown):
+  | {
+      failure: { message: string; details: string | null; isHelpOwed: boolean };
+      action?: { label: string; onclick: () => void } | null;
+    }
+  | undefined {
+  return flatten(node).find((vnode) => vnode.tag === FailureState)?.attrs as never;
+}
+
+/** The failure state's own action, when it reads ``label``, as a button the tests can press. */
+function pageAction(node: unknown, label: string): AnyVnode | undefined {
+  const action = failureState(node)?.action;
+  return action?.label === label ? { attrs: { onclick: action.onclick } } : undefined;
+}
+
+/** What each "See details" in the tree holds, the failure state's included. */
 function detailsShown(node: unknown): string {
-  return flatten(node)
-    .filter((vnode) => vnode.tag === SeeDetails)
-    .map((vnode) => String(vnode.attrs?.details ?? ""))
-    .join("\n");
+  return [
+    ...flatten(node)
+      .filter((vnode) => vnode.tag === SeeDetails)
+      .map((vnode) => String(vnode.attrs?.details ?? "")),
+    failureState(node)?.failure.details ?? "",
+  ].join("\n");
 }
 
 function click(button: AnyVnode | undefined): void {
@@ -398,12 +417,12 @@ describe("ChatPanel over a provisional chat", () => {
     const tree = render();
 
     expect(findByClass(tree, "message-list-create-failed")).toBeTruthy();
-    expect(renderedText(tree)).toContain(
-      "The agent for this chat couldn't be started. Try again, or start a new chat on a different provider.",
+    expect(failureState(tree)?.failure.message).toBe(
+      "This chat's agent couldn't be started. Try again, or start a new chat on a different provider.",
     );
     expect(renderedText(tree)).not.toContain("mngr create exited with code 1");
     expect(detailsShown(tree)).toContain("mngr create exited with code 1");
-    click(findButton(tree, "message-list-create-retry"));
+    click(pageAction(tree, "Try again"));
     await flushAsync();
     expect(mocks.launchChat).toHaveBeenCalledWith(AGENT_ID, "acct-1");
   });
@@ -422,9 +441,9 @@ describe("ChatPanel over a provisional chat", () => {
     failed("", "No provider account is signed in for this workspace.");
     const tree = mountPanel()();
 
-    expect(renderedText(tree)).toContain("Sign in to a provider to start this chat.");
-    expect(findButton(tree, "message-list-create-retry")).toBeUndefined();
-    expect(findButton(tree, "message-list-choose-provider")).toBeTruthy();
+    expect(failureState(tree)?.failure.message).toBe("Sign in to a provider to start this chat.");
+    expect(pageAction(tree, "Try again")).toBeUndefined();
+    expect(pageAction(tree, "Choose a provider")).toBeTruthy();
   });
 
   it("retries a failed create on the account a new chat would start on once the record's was signed out", async () => {
@@ -432,7 +451,7 @@ describe("ChatPanel over a provisional chat", () => {
     mocks.accountIds = ["acct-live"];
     mocks.selectedAccountId = "acct-live";
 
-    click(findButton(mountPanel()(), "message-list-create-retry"));
+    click(pageAction(mountPanel()(), "Try again"));
     await flushAsync();
 
     expect(mocks.launchChat).toHaveBeenCalledWith(AGENT_ID, "acct-live");
@@ -444,7 +463,7 @@ describe("ChatPanel over a provisional chat", () => {
     mocks.accountIds = [];
     mocks.selectedAccountId = null;
 
-    click(findButton(mountPanel()(), "message-list-create-retry"));
+    click(pageAction(mountPanel()(), "Try again"));
     await flushAsync();
 
     expect(mocks.launchChat).not.toHaveBeenCalled();
@@ -460,7 +479,7 @@ describe("ChatPanel over a provisional chat", () => {
       throw new Error("account acct-1 is on a lane this build does not have");
     });
     const render = mountPanel();
-    click(findButton(render(), "message-list-create-retry"));
+    click(pageAction(render(), "Try again"));
     await flushAsync();
 
     const refused = render();
@@ -503,9 +522,9 @@ describe("ChatPanel over a transcript that 404'd", () => {
   it("says a chat the app does not list is no longer here, and offers a new one", () => {
     const tree = mountPanel()();
 
-    expect(renderedText(tree)).toContain("This chat is no longer here.");
+    expect(failureState(tree)?.failure.message).toBe("This chat is no longer here.");
     expect(renderedText(tree)).not.toContain("Claude session");
-    expect(findButton(tree, "message-list-new-chat")).toBeTruthy();
+    expect(pageAction(tree, "Start a new chat")).toBeTruthy();
   });
 
   it("offers to start a listed chat whose agent is stopped and has nothing to show", async () => {
@@ -514,8 +533,8 @@ describe("ChatPanel over a transcript that 404'd", () => {
 
     const tree = render();
 
-    expect(renderedText(tree)).toContain("This chat has nothing to show yet -- its agent isn't running.");
-    click(findButton(tree, "message-list-start-chat"));
+    expect(failureState(tree)?.failure.message).toBe("This chat has nothing to show yet -- its agent isn't running.");
+    click(pageAction(tree, "Start this chat"));
     await flushAsync();
     expect(mocks.startChat).toHaveBeenCalledWith(AGENT_ID);
   });
@@ -645,7 +664,7 @@ describe("ChatPanel over a transcript that could not be loaded", () => {
     mocks.loadState = { phase: "idle", error: null };
   });
 
-  it("says the workspace didn't answer for a load nothing answered, with Refresh", () => {
+  it("draws a load nothing answered as the shared in-page failure state, with Try again", () => {
     mocks.loadState = {
       phase: "error",
       error: describeRequestFailure(Object.assign(new Error("Request timed out"), { code: 0 }), "read"),
@@ -653,10 +672,13 @@ describe("ChatPanel over a transcript that could not be loaded", () => {
 
     const tree = mountPanel()();
 
-    expect(renderedText(findByClass(tree, "message-list-error-text")).trim()).toBe(
-      "The workspace didn't answer. Try again in a moment.",
-    );
-    expect(findButton(tree, "message-list-reload")).toBeTruthy();
+    const state = flatten(tree).find((vnode) => vnode.tag === FailureState);
+    expect(state?.attrs?.failure).toEqual({
+      message: "The workspace didn't answer. Try again in a moment.",
+      details: expect.any(String),
+      isHelpOwed: false,
+    });
+    expect(pageAction(tree, "Try again")).toBeTruthy();
     expect(renderedText(tree)).not.toContain("Error:");
   });
 
@@ -671,11 +693,8 @@ describe("ChatPanel over a transcript that could not be loaded", () => {
 
     const tree = mountPanel()();
 
-    expect(renderedText(findByClass(tree, "message-list-error-text")).trim()).toBe(
-      "This conversation couldn't be loaded. Try again.",
-    );
-    const details = flatten(tree).find((vnode) => vnode.tag === SeeDetails);
-    expect(details?.attrs?.details).toContain("transcript file is unreadable");
+    expect(failureState(tree)?.failure.message).toBe("This conversation couldn't be loaded. Try again.");
+    expect(detailsShown(tree)).toContain("transcript file is unreadable");
   });
 });
 

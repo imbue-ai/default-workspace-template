@@ -106,14 +106,8 @@ import { hasLandedLiveSwitch, hasOpenHandoffRequest, isTailTurnSettled, liveComp
 import { closeRunningCompactionChips } from "./compaction-chips";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
-import { FailureRemedies } from "@imbue/workspace-ui/src/components/FailureButtons";
-import {
-  joinDetailLines,
-  plainFailureLines,
-  plainFailureLinesOf,
-  plainFailureSentence,
-  shownFailureOfLines,
-} from "./failure-lines";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { joinDetailLines, plainFailureLines, plainFailureLinesOf, shownFailureOfLines } from "./failure-lines";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { toastChatFailure, tryAgainToastAction } from "../chatToasts";
 
@@ -629,52 +623,42 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
       { class: "message-list-create-failed flex flex-col items-center justify-center h-full gap-4 p-8" },
       [
         ...renderFailedCreateHeldSends(chatId),
-        m("p", { class: "type-heading text-content" }, "This chat could not be started"),
+        m(FailureState, {
+          connection: getShellConnection(),
+          failure: {
+            message: hasAccount
+              ? "This chat's agent couldn't be started. Try again, or start a new chat on a different provider."
+              : "Sign in to a provider to start this chat.",
+            details: provisional.error,
+            isHelpOwed: false,
+          },
+          action: hasAccount
+            ? {
+                label: launchInFlight ? "Starting…" : "Try again",
+                onclick: () => void relaunch(chatId, provisional.account_id),
+              }
+            : {
+                label: "Choose a provider",
+                onclick: () => openProviderChooser({ onSignedIn: (accountId) => void launchOn(chatId, accountId) }),
+              },
+        }),
         m(
-          "p",
-          { class: "message-list-create-failed-text text-content-subtle text-center" },
-          hasAccount
-            ? "The agent for this chat couldn't be started. Try again, or start a new chat on a different provider."
-            : "Sign in to a provider to start this chat.",
-        ),
-        m("div", { class: "type-caption text-content-subtle" }, m(SeeDetails, { details: provisional.error })),
-        m("div", { class: "flex items-center gap-2" }, [
-          hasAccount
-            ? m(
-                Button,
-                {
-                  variant: "primary",
-                  extra: "message-list-create-retry",
-                  readonly: launchInFlight,
-                  onclick: () => void relaunch(chatId, provisional.account_id),
-                },
-                launchInFlight ? "Starting…" : "Try again",
-              )
-            : m(
-                Button,
-                {
-                  variant: "primary",
-                  extra: "message-list-choose-provider",
-                  onclick: () => openProviderChooser({ onSignedIn: (accountId) => void launchOn(chatId, accountId) }),
-                },
-                "Choose a provider",
+          Button,
+          {
+            sm: true,
+            variant: "ghost",
+            extra: "message-list-remove-chat",
+            readonly: pageActionInFlight,
+            onclick: () =>
+              runPageAction(
+                chatId,
+                () => destroyChat(chatId),
+                "Couldn't remove {chat}",
+                "The workspace didn't answer, so {chat} may not have been removed.",
               ),
-          m(
-            Button,
-            {
-              extra: "message-list-remove-chat",
-              readonly: pageActionInFlight,
-              onclick: () =>
-                runPageAction(
-                  chatId,
-                  () => destroyChat(chatId),
-                  "Couldn't remove {chat}",
-                  "The workspace didn't answer, so {chat} may not have been removed.",
-                ),
-            },
-            "Remove this chat",
-          ),
-        ]),
+          },
+          "Remove this chat",
+        ),
       ],
     );
   }
@@ -822,29 +806,25 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
         ]);
     const isGone = agent === undefined;
     const isStopped = agent !== undefined && isAgentProcessDead(agent.state);
-    return m("div", { class: "message-list-not-found flex flex-col items-center justify-center h-full gap-4 p-8" }, [
-      m(
-        "p",
-        { class: "message-list-not-found-text text-content-subtle text-center" },
-        isGone
-          ? "This chat is no longer here."
+    return m(
+      "div",
+      { class: "message-list-not-found flex flex-col items-center justify-center h-full p-8" },
+      m(FailureState, {
+        connection: getShellConnection(),
+        failure: {
+          message: isGone
+            ? "This chat is no longer here."
+            : isStopped
+              ? "This chat has nothing to show yet -- its agent isn't running."
+              : "This chat has nothing to show yet.",
+          details: screenDetails,
+          isHelpOwed: false,
+        },
+        action: isGone
+          ? { label: "Start a new chat", onclick: () => startReplacementChat() }
           : isStopped
-            ? "This chat has nothing to show yet -- its agent isn't running."
-            : "This chat has nothing to show yet.",
-      ),
-      isGone
-        ? m(
-            Button,
-            { sm: true, extra: "message-list-new-chat", onclick: () => startReplacementChat() },
-            "Start a new chat",
-          )
-        : isStopped
-          ? m(
-              Button,
-              {
-                sm: true,
-                extra: "message-list-start-chat",
-                readonly: pageActionInFlight,
+            ? {
+                label: pageActionInFlight ? "Starting…" : "Start this chat",
                 onclick: () =>
                   runPageAction(
                     chatId,
@@ -852,12 +832,10 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                     "Couldn't start {chat}",
                     "The workspace didn't answer, so {chat} may not have started.",
                   ),
-              },
-              pageActionInFlight ? "Starting…" : "Start this chat",
-            )
-          : null,
-      m("div", { class: "type-caption text-content-subtle" }, m(SeeDetails, { details: screenDetails })),
-    ]);
+              }
+            : null,
+      }),
+    );
   }
 
   function renderMessages(chatId: string): m.Vnode {
@@ -914,14 +892,15 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
 
     if (hasNothingToShow && load.error !== null) {
       const lines = plainFailureLinesOf(load.error, "This conversation couldn't be loaded", { requestKind: "read" });
-      return m("div", { class: "message-list-error flex flex-col items-center justify-center h-full gap-3 p-8" }, [
-        m("p", { class: "message-list-error-text text-content-danger text-center" }, plainFailureSentence(lines)),
-        m("div", { class: "flex flex-wrap items-center justify-center gap-2" }, [
-          m(Button, { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) }, "Refresh"),
-          m(FailureRemedies, { connection: getShellConnection(), failure: shownFailureOfLines(lines), sm: true }),
-        ]),
-        m("div", { class: "type-caption text-content-subtle" }, m(SeeDetails, { details: lines.details })),
-      ]);
+      return m(
+        "div",
+        { class: "message-list-error flex flex-col items-center justify-center h-full p-8" },
+        m(FailureState, {
+          connection: getShellConnection(),
+          failure: shownFailureOfLines(lines),
+          action: { label: "Try again", onclick: () => reloadAfterFailure(chatId) },
+        }),
+      );
     }
 
     // The same failure, over a transcript that is already on screen. Keeping the
@@ -936,30 +915,27 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
         : m(
             "div",
             {
-              class:
-                "message-list-stale-notice flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5",
+              class: `${bannerClass("message-list-stale-notice", "danger", { block: true })} mx-3 mt-2 flex flex-col gap-1`,
             },
             [
-              m(
-                "span",
-                { class: "type-body text-content-danger" },
-                "Couldn't refresh this conversation -- what you see may be out of date.",
-              ),
-              m(
-                Button,
-                { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) },
-                "Refresh",
-              ),
-              m(
-                "div",
-                { class: "basis-full type-caption text-content-subtle" },
-                m(SeeDetails, {
-                  details: joinDetailLines([
-                    load.error.cause === "user_facing" ? load.error.userFacingMessage : null,
-                    load.error.details,
-                  ]),
-                }),
-              ),
+              m("div", { class: "flex flex-wrap items-center gap-x-3 gap-y-1" }, [
+                m(
+                  "span",
+                  { class: "min-w-0 flex-1" },
+                  "Couldn't refresh this conversation -- what you see may be out of date.",
+                ),
+                m(
+                  Button,
+                  { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) },
+                  "Try again",
+                ),
+              ]),
+              m(SeeDetails, {
+                details: joinDetailLines([
+                  load.error.cause === "user_facing" ? load.error.userFacingMessage : null,
+                  load.error.details,
+                ]),
+              }),
             ],
           );
 
