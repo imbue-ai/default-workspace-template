@@ -55,11 +55,16 @@ def _show_facts(
 
 def _snapshot(paths: TimezonePaths) -> dict[str, str]:
     """Everything a set may change: the localtime link's target and each file's text."""
-    snapshot = {"localtime": os.readlink(paths.localtime)}
-    for name in ("timezone_name", "user_timezone", "user_timezone_source"):
-        path: Path = getattr(paths, name)
-        snapshot[name] = path.read_text() if path.exists() else "<absent>"
-    return snapshot
+    return {
+        "localtime": os.readlink(paths.localtime),
+        "timezone_name": _text_or_absent(paths.timezone_name),
+        "user_timezone": _text_or_absent(paths.user_timezone),
+        "user_timezone_source": _text_or_absent(paths.user_timezone_source),
+    }
+
+
+def _text_or_absent(path: Path) -> str:
+    return path.read_text() if path.exists() else "<absent>"
 
 
 def _assert_applied_locally(paths: TimezonePaths, zone: str) -> None:
