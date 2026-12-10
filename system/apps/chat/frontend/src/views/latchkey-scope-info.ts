@@ -7,10 +7,11 @@
  * The first request for a scope kicks off a fetch and returns null; when the
  * fetch lands it caches the result and triggers a redraw so the card updates.
  * Only a definitive answer is cached forever: a 404 (no such catalog entry) or
- * a 503 (this backend has no gateway, e.g. the dev sandbox) caches null and the
- * card keeps showing the raw scope. A transient failure -- the gateway
- * restarting (502), a network blip -- is retried after a delay, so one bad
- * window does not pin every card to raw scope ids for the life of the page.
+ * the backend's own 503 (this backend has no gateway, e.g. the dev sandbox)
+ * caches null and the card keeps showing the raw scope. A transient failure --
+ * the gateway restarting (502), a proxy on the way that could not reach the
+ * backend, a network blip -- is retried after a delay, so one bad window does
+ * not pin every card to raw scope ids for the life of the page.
  */
 import m from "mithril";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
@@ -31,6 +32,11 @@ type CacheEntry =
   { state: "loading" } | { state: "ready"; info: ScopeInfo | null } | { state: "failed"; retryAtMs: number };
 
 const cache = new Map<string, CacheEntry>();
+
+/** Set by Imbue Studio's forward proxy (mngr_forward) on the 502/503/504 it
+ *  answers with itself when it cannot reach the workspace, so its 503 never
+ *  reached the chat backend and says nothing about the gateway. */
+const FORWARD_PROXY_REASON_HEADER = "X-Mngr-Forward-Reason";
 
 /** How long a transiently-failed lookup waits before the next render retries it. */
 export const SCOPE_INFO_RETRY_DELAY_MS = 15_000;
@@ -65,7 +71,9 @@ async function fetchCacheEntry(scope: string): Promise<CacheEntry> {
     if (response.ok) {
       return { state: "ready", info: (await response.json()) as ScopeInfo };
     }
-    if (response.status === 404 || response.status === 503) {
+    const isBackendGatewayMissing =
+      response.status === 503 && !response.headers.has(FORWARD_PROXY_REASON_HEADER);
+    if (response.status === 404 || isBackendGatewayMissing) {
       return { state: "ready", info: null };
     }
   } catch {

@@ -20,13 +20,18 @@ const GMAIL_INFO: ScopeInfo = {
   permissions: [],
 };
 
-function okResponse(body: unknown): { ok: boolean; status: number; json: () => Promise<unknown> } {
-  return { ok: true, status: 200, json: async () => body };
+function okResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), { status: 200 });
 }
 
-function errorResponse(status: number): { ok: boolean; status: number; json: () => Promise<unknown> } {
-  return { ok: false, status, json: async () => ({}) };
+function errorResponse(status: number, headers: Record<string, string> = {}): Response {
+  return new Response("{}", { status, headers });
 }
+
+// What Imbue Studio's forward proxy answers with when it cannot reach the
+// workspace (mngr_forward's proxy_pages.py): the request never got to the chat
+// backend, so it says nothing about whether this workspace has a gateway.
+const FORWARD_PROXY_UNREACHABLE = { "X-Mngr-Forward-Reason": "LOCAL_CONNECTION_FAILED" };
 
 /** Let the fire-and-forget fetch chain inside getScopeInfo settle. */
 async function flushFetches(): Promise<void> {
@@ -67,6 +72,36 @@ describe("getScopeInfo", () => {
 
     expect(getScopeInfo("not-a-scope")).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("caches the backend's own 503 (no gateway configured) as a definitive null", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(errorResponse(503));
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(getScopeInfo("google-gmail-api")).toBeNull();
+    await flushFetches();
+    vi.advanceTimersByTime(SCOPE_INFO_RETRY_DELAY_MS * 2);
+
+    expect(getScopeInfo("google-gmail-api")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries a 503 the forward proxy answered with, and resolves once the backend is reachable", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errorResponse(503, FORWARD_PROXY_UNREACHABLE))
+      .mockResolvedValue(okResponse(GMAIL_INFO));
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(getScopeInfo("google-gmail-api")).toBeNull();
+    await flushFetches();
+    vi.advanceTimersByTime(SCOPE_INFO_RETRY_DELAY_MS);
+
+    expect(getScopeInfo("google-gmail-api")).toBeNull();
+    await flushFetches();
+
+    expect(getScopeInfo("google-gmail-api")).toEqual(GMAIL_INFO);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("retries a transient gateway failure and resolves once the gateway is back", async () => {
