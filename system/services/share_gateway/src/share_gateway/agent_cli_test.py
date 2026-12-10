@@ -11,12 +11,12 @@ from share_grants.agent_grants import load_agent_invites
 
 from share_gateway.agent_access import AGENT_ACCESS_OPERATIONS
 from share_gateway.agent_access import default_agent_access_paths
-from share_gateway.agent_access import join
 from share_gateway.agent_access import mint_invite
 from share_gateway.agent_cli import run
 from share_gateway.caddyfile import APPS_TOML_PATH
+from share_gateway.testing import AgentKeyPair
+from share_gateway.testing import join_as_agent
 from share_gateway.testing import make_workspace_repo
-from share_gateway.testing import new_ed25519_public_key_line
 
 _PRIMER = "# {{workspace_name}}\n"
 _INVITE = "Join {{auth_origin}} with {{code}} as {{name_placeholder}}\n"
@@ -101,17 +101,17 @@ def test_edit_changes_an_agents_apps_and_removes_it_with_its_last_app(
     )
     paths = default_agent_access_paths(None)
     now = datetime.now(timezone.utc)
-    named = join(
+    named = join_as_agent(
         paths,
         mint_invite(paths, ["chat"], "user:owner", "", None, now, via="test").code,
-        new_ed25519_public_key_line(),
+        AgentKeyPair(),
         "Ada",
         now,
     ).grant
-    whole = join(
+    whole = join_as_agent(
         paths,
         mint_invite(paths, "workspace", "user:owner", "", None, now, via="test").code,
-        new_ed25519_public_key_line(),
+        AgentKeyPair(),
         "Whole",
         now,
     ).grant

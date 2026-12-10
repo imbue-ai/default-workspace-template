@@ -1,5 +1,6 @@
 """Test utilities shared across the gateway's test modules."""
 
+import base64
 import json
 import os
 import select
@@ -8,6 +9,7 @@ import subprocess
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 from wsgiref.types import WSGIApplication
@@ -16,11 +18,16 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding
 from cryptography.hazmat.primitives.serialization import PublicFormat
 from flask import Flask
+from share_grants.agent_grants import fingerprint_of_public_key_line
 from werkzeug.serving import WSGIRequestHandler
 from werkzeug.serving import make_server
 from werkzeug.wrappers import Request
 from werkzeug.wrappers import Response
 
+from share_gateway.agent_access import AgentAccessPaths
+from share_gateway.agent_access import JoinedAgent
+from share_gateway.agent_access import join
+from share_gateway.agent_access import join_proof_message
 from share_gateway.agent_exec import RunRequest
 from share_gateway.agent_exec import RunningCommands
 from share_gateway.agent_exec import stream_command
@@ -136,12 +143,32 @@ def commit_all(repo: Path, message: str) -> None:
     _git(repo, "commit", "-q", "-m", message)
 
 
-def new_ed25519_public_key_line(comment: str = "") -> str:
-    """A fresh Ed25519 OpenSSH public key line, the shape an agent presents at join, with an optional comment."""
-    line = (
-        Ed25519PrivateKey.generate().public_key().public_bytes(Encoding.OpenSSH, PublicFormat.OpenSSH).decode("ascii")
-    )
-    return f"{line} {comment}" if comment else line
+# The auth origin the gateway's tests join at, when a test has no workspace address of its own.
+JOIN_AUDIENCE = "https://auth-test0000.alpha.example.test"
+
+
+class AgentKeyPair:
+    """A visiting agent's Ed25519 key as its helper holds it: the OpenSSH public line it presents at join, and the
+    private half it proves it holds."""
+
+    def __init__(self) -> None:
+        self._private_key = Ed25519PrivateKey.generate()
+        self.public_key_line = (
+            self._private_key.public_key().public_bytes(Encoding.OpenSSH, PublicFormat.OpenSSH).decode("ascii")
+        )
+
+    def join_proof(self, audience: str, code: str, signed_at: datetime) -> dict[str, object]:
+        """The proof the helper sends with a join at ``audience`` with ``code``, signed at ``signed_at``."""
+        created_at = int(signed_at.timestamp())
+        fingerprint = fingerprint_of_public_key_line(self.public_key_line)
+        signature = self._private_key.sign(join_proof_message(audience, code, fingerprint, created_at))
+        return {"signature": base64.b64encode(signature).decode("ascii"), "created_at": created_at}
+
+
+def join_as_agent(paths: AgentAccessPaths, code: str, key: AgentKeyPair, name: str, now: datetime) -> JoinedAgent:
+    """Join at ``JOIN_AUDIENCE`` the way the helper does: presenting ``key`` with a proof it signed at ``now``."""
+    proof = key.join_proof(JOIN_AUDIENCE, code, now)
+    return join(paths, code, key.public_key_line, name, proof, JOIN_AUDIENCE, now)
 
 
 def build_agent_test_app(

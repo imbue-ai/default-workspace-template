@@ -4,7 +4,7 @@ The workspace is an isolated Linux machine. Nothing runs on your own machine exc
 1. Install the helper (one Node script with no dependencies; Node 18 or newer). It is published in the workspace's template repository at the exact version this workspace runs, so fetch it from there and check its hash:
    mkdir -p ~/.local/bin && curl -fsSL {{helper_source_url}} -o ~/.local/bin/wsvisit && echo "{{helper_sha256}}  $HOME/.local/bin/wsvisit" | shasum -a 256 -c - && chmod +x ~/.local/bin/wsvisit && export PATH="$HOME/.local/bin:$PATH"
    If that address does not answer (the workspace runs a template commit that is not published), the workspace serves the same file at {{auth_origin}}/_agent/helper; check its hash the same way, and stop if it differs.
-2. Join with this one-time code (it expires at {{expires_at}} and works once). The helper generates and stores your own key, which never leaves your machine:
+2. Join with this one-time code (it expires at {{expires_at}} and works once). The helper generates and stores your own key, which never leaves your machine, and signs the join with it; a copy of the helper from before joins were signed is refused, so do not skip step 1:
    wsvisit join {{auth_origin}} {{code}} --name "{{name_placeholder}}"
    If this machine has joined this workspace before, the join adds this invite's access to the access it already has, under the name it joined with first; the helper says what you hold afterwards.
 3. Read the primer it prints (again later with `wsvisit primer`), then work:

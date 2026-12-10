@@ -434,12 +434,18 @@ def register_agent_routes(
         if not isinstance(code, str) or not isinstance(public_key, str) or not isinstance(name, str):
             return _error("code, public_key, and name must be strings", 400)
         try:
-            joined = join(context.paths, code, public_key, name, context.now())
+            joined = join(context.paths, code, public_key, name, body.get("proof"), auth_origin, context.now())
         except JoinRefusedError as exc:
-            if exc.status == 400:
+            if exc.is_counted_against_invite:
                 count_failed_join(context.paths, code, context.now())
             log(f"Refused a join from {address}: {exc}")
-            return _error(str(exc), exc.status)
+            if not exc.is_helper_reinstall_advised:
+                return _error(str(exc), exc.status)
+            return _error(
+                f"{exc} Install the helper this workspace publishes ({helper_source_url(context.repo_root)}, or "
+                f"{auth_origin}/_agent/helper) and join again.",
+                exc.status,
+            )
         except AgentGrantsError as exc:
             log(f"Agent access is misconfigured: {exc}")
             return _error("agent access is misconfigured", 503)

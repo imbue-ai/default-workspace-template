@@ -35,15 +35,16 @@ from share_gateway.identity import RequesterIdentity
 from share_gateway.session_cookie import PARTITIONED_SESSION_COOKIE_NAME
 from share_gateway.session_cookie import SESSION_COOKIE_NAME
 from share_gateway.session_cookie import mint_session_cookie_value
+from share_gateway.testing import AgentKeyPair
 from share_gateway.testing import ProcessLifeline
 from share_gateway.testing import build_agent_test_app
 from share_gateway.testing import make_workspace_repo
-from share_gateway.testing import new_ed25519_public_key_line
 from share_gateway.testing import serve_wsgi
 
 _DOMAIN = "alpha.7f3a.us1.example.com"
 _AUTH_LABEL = "auth-x7k9q2w1"
 _AUTH_HOST = f"{_AUTH_LABEL}.{_DOMAIN}"
+_AUTH_ORIGIN = f"https://{_AUTH_HOST}"
 _SIGNING_SECRET = "gateway-secret-4471-long-enough-for-hs256"
 _BROKER_KEY = generate_private_key(public_exponent=65537, key_size=2048)
 _APPS = [
@@ -121,17 +122,29 @@ def session_cookie(user_id: str, is_owner: bool = False) -> str:
     return mint_session_cookie_value(_SIGNING_SECRET, identity, _DOMAIN)
 
 
+def join_body(harness: _Harness, code: str, name: str = "n", key: AgentKeyPair | None = None) -> dict[str, object]:
+    """The body the helper posts to join with ``code``: ``key`` (a fresh one when none is given), and its proof for
+    this workspace's auth origin, signed now."""
+    agent_key = key or AgentKeyPair()
+    return {
+        "code": code,
+        "public_key": agent_key.public_key_line,
+        "name": name,
+        "proof": agent_key.join_proof(_AUTH_ORIGIN, code, harness.clock()),
+    }
+
+
 def join_as(
     harness: _Harness,
     scope: "str | list[str]",
     granter: str = "user:owner",
     name: str = "Josh Claude",
-    public_key: str = "",
+    key: AgentKeyPair | None = None,
 ) -> dict[str, Any]:
     minted = mint_invite(harness.context.paths, scope, granter, "", None, harness.clock(), via="test")
     response = harness.client.post(
         "/_agent/join",
-        json={"code": minted.code, "public_key": public_key or new_ed25519_public_key_line(), "name": name},
+        json=join_body(harness, minted.code, name, key),
         headers={"X-Forwarded-For": "203.0.113.9"},
     )
     assert response.status_code == 200, response.get_data(as_text=True)
@@ -204,9 +217,9 @@ def test_join_answers_the_access_document_for_workspace_scope(tmp_path: Path) ->
 
 def test_a_join_from_a_key_that_already_joined_answers_the_merged_access_and_says_it_merged(tmp_path: Path) -> None:
     harness = make_harness(tmp_path)
-    key_line = new_ed25519_public_key_line()
-    first = join_as(harness, ["chat"], name="Ada", public_key=key_line)
-    second = join_as(harness, ["files"], name="Another name", granter="user:someone-else", public_key=key_line)
+    key = AgentKeyPair()
+    first = join_as(harness, ["chat"], name="Ada", key=key)
+    second = join_as(harness, ["files"], name="Another name", granter="user:someone-else", key=key)
 
     assert second["is_merged"] is True and second["agent_id"] == first["agent_id"]
     assert second["scope"] == ["chat", "files"] and [app["name"] for app in second["apps"]] == ["chat", "files"]
@@ -214,9 +227,9 @@ def test_a_join_from_a_key_that_already_joined_answers_the_merged_access_and_say
     assert harness.client.get("/_agent/me", headers=bearer(first)).status_code == 403
     assert harness.client.get("/_agent/me", headers=bearer(second)).get_json()["scope"] == ["chat", "files"]
 
-    whole = join_as(harness, "workspace", public_key=key_line)
+    whole = join_as(harness, "workspace", key=key)
     assert whole["is_merged"] is True and whole["scope"] == "workspace" and "exec" in whole
-    still_whole = join_as(harness, ["chat"], public_key=key_line)
+    still_whole = join_as(harness, ["chat"], key=key)
     assert still_whole["scope"] == "workspace" and still_whole["agent_id"] == first["agent_id"]
     assert len(load_agent_grants(harness.context.paths.grants_path)) == 1
 
@@ -267,7 +280,7 @@ def test_join_refuses_malformed_bodies_bad_codes_and_bad_keys(tmp_path: Path) ->
     )
     bad_code = harness.client.post(
         "/_agent/join",
-        json={"code": "AAAA-BBBB-CCCC", "public_key": new_ed25519_public_key_line(), "name": "n"},
+        json=join_body(harness, "AAAA-BBBB-CCCC"),
         headers=headers,
     )
     assert bad_code.status_code == 403
@@ -281,16 +294,74 @@ def test_join_refuses_malformed_bodies_bad_codes_and_bad_keys(tmp_path: Path) ->
         via="test",
     )
     bad_key = harness.client.post(
-        "/_agent/join", json={"code": minted.code, "public_key": "ssh-rsa AAAA", "name": "n"}, headers=headers
+        "/_agent/join", json={**join_body(harness, minted.code), "public_key": "ssh-rsa AAAA"}, headers=headers
     )
     assert bad_key.status_code == 400
     # The invite survived the bad key (a failed attempt was counted against it), so the right key still joins.
     good = harness.client.post(
         "/_agent/join",
-        json={"code": minted.code, "public_key": new_ed25519_public_key_line(), "name": "n"},
+        json=join_body(harness, minted.code),
         headers=headers,
     )
     assert good.status_code == 200
+
+
+def test_a_join_without_a_proof_is_told_to_reinstall_the_helper_and_costs_the_code_nothing(tmp_path: Path) -> None:
+    harness = make_harness(tmp_path)
+    minted = mint_invite(harness.context.paths, "workspace", "user:owner", "", None, harness.clock(), via="test")
+    key = AgentKeyPair()
+    unsigned = {"code": minted.code, "public_key": key.public_key_line, "name": "old helper"}
+
+    for _ in range(6):
+        refused = harness.client.post("/_agent/join", json=unsigned, headers={})
+        assert refused.status_code == 400
+    message = refused.get_json()["error"]
+    assert "carries no proof that it holds the key it presents" in message
+    assert f"Install the helper this workspace publishes ({helper_source_url(harness.context.repo_root)}" in message
+    assert f"{_AUTH_ORIGIN}/_agent/helper) and join again." in message
+    # More refusals than would burn a code, and it is still whole for the helper that signs.
+    assert [invite.failed_attempts for invite in load_agent_invites(harness.context.paths.invites_path)] == [0]
+    assert load_agent_grants(harness.context.paths.grants_path) == []
+    joined = harness.client.post("/_agent/join", json=join_body(harness, minted.code, key=key), headers={})
+    assert joined.status_code == 200
+
+
+def test_a_join_whose_proof_is_not_the_presented_keys_is_refused_and_counted_against_the_code(tmp_path: Path) -> None:
+    harness = make_harness(tmp_path)
+    trusted_key = AgentKeyPair()
+    trusted = join_as(harness, "workspace", key=trusted_key)
+    minted = mint_invite(harness.context.paths, ["chat"], "user:visitor", "", None, harness.clock(), via="test")
+    forged = {**join_body(harness, minted.code), "public_key": trusted_key.public_key_line}
+    relayed = join_body(harness, minted.code)
+    relayed["proof"] = AgentKeyPair().join_proof(
+        "https://auth-evil0000.other.example.com", minted.code, harness.clock()
+    )
+
+    for body in (forged, relayed):
+        refused = harness.client.post("/_agent/join", json=body, headers={})
+        assert refused.status_code == 403
+        assert "does not prove that it holds the key it presents" in refused.get_json()["error"]
+        assert f"for {_AUTH_ORIGIN} and for this code" in refused.get_json()["error"]
+        assert "Install the helper this workspace publishes" in refused.get_json()["error"]
+
+    assert [invite.failed_attempts for invite in load_agent_invites(harness.context.paths.invites_path)] == [2]
+    # The whole-workspace agent is as it was: same scope, and its token still admits it.
+    assert [grant.scope for grant in load_agent_grants(harness.context.paths.grants_path)] == ["workspace"]
+    assert harness.client.get("/_agent/me", headers=bearer(trusted)).get_json()["scope"] == "workspace"
+
+
+def test_a_join_signed_by_a_wrong_clock_says_so_and_does_not_count_against_the_code(tmp_path: Path) -> None:
+    harness = make_harness(tmp_path)
+    minted = mint_invite(harness.context.paths, "workspace", "user:owner", "", None, harness.clock(), via="test")
+    key = AgentKeyPair()
+    body = join_body(harness, minted.code, key=key)
+    body["proof"] = key.join_proof(_AUTH_ORIGIN, minted.code, _NOW + timedelta(hours=3))
+
+    refused = harness.client.post("/_agent/join", json=body, headers={})
+
+    assert refused.status_code == 403 and "check your machine's clock" in refused.get_json()["error"]
+    assert "Install the helper" not in refused.get_json()["error"]
+    assert [invite.failed_attempts for invite in load_agent_invites(harness.context.paths.invites_path)] == [0]
 
 
 def test_join_is_rate_limited_per_client_address(tmp_path: Path) -> None:
@@ -299,14 +370,14 @@ def test_join_is_rate_limited_per_client_address(tmp_path: Path) -> None:
     for _ in range(11):
         response = harness.client.post(
             "/_agent/join",
-            json={"code": "AAAA-BBBB-CCCC", "public_key": new_ed25519_public_key_line(), "name": "n"},
+            json=join_body(harness, "AAAA-BBBB-CCCC"),
             headers={"X-Forwarded-For": "198.51.100.7"},
         )
         statuses.append(response.status_code)
     assert statuses[:10] == [403] * 10 and statuses[10] == 429
     other = harness.client.post(
         "/_agent/join",
-        json={"code": "AAAA-BBBB-CCCC", "public_key": new_ed25519_public_key_line(), "name": "n"},
+        json=join_body(harness, "AAAA-BBBB-CCCC"),
         headers={"X-Forwarded-For": "198.51.100.8"},
     )
     assert other.status_code == 403
@@ -483,7 +554,7 @@ def test_waiting_invites_are_listed_and_cancelled_by_the_owner_or_the_inviter(tm
 
     refused = harness.client.post(
         "/_agent/join",
-        json={"code": by_visitor["code"], "public_key": new_ed25519_public_key_line(), "name": "late"},
+        json=join_body(harness, by_visitor["code"]),
         headers={"X-Forwarded-For": "203.0.113.9"},
     )
     assert refused.status_code == 403
@@ -702,7 +773,7 @@ def test_verify_refuses_an_expired_grant_and_an_unconfigured_gateway(tmp_path: P
     )
     response = harness.client.post(
         "/_agent/join",
-        json={"code": minted.code, "public_key": new_ed25519_public_key_line(), "name": "n"},
+        json=join_body(harness, minted.code),
         headers={},
     )
     document = response.get_json()
@@ -912,7 +983,7 @@ def test_an_expired_grant_ends_commands_and_files(tmp_path: Path) -> None:
     )
     joined = harness.client.post(
         "/_agent/join",
-        json={"code": minted.code, "public_key": new_ed25519_public_key_line(), "name": "n"},
+        json=join_body(harness, minted.code),
         headers={},
     )
     headers = bearer(joined.get_json())

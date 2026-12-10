@@ -12,6 +12,10 @@
 // workspace (joining again with the same key keeps the same agent id and adds
 // the new invite's access to what the agent already holds), and `fs` keeps the
 // key and the join answer under ~/.config/imbue-workspace/<workspace domain>/.
+// A join is signed with the key, over the address joined at, the code and the
+// key's fingerprint, so the workspace knows the key is this helper's own and
+// no other workspace can pass the signature on; the private key never leaves
+// this machine.
 //
 //   wsvisit join <auth-origin> <code> [--name <name>]
 //   wsvisit run [--cwd <dir>] [--timeout <seconds>] -- <argv...>
@@ -21,6 +25,9 @@
 //   wsvisit primer | skills [--json] | changes [--since <iso>] | me
 //   wsvisit invite [--scope workspace|<app,app>] [--expires-in-days <n>] [--name-hint <text>]
 //   --workspace <domain> selects a workspace when several are joined.
+//   WSVISIT_GATEWAY_ORIGIN, set for a join, sends this workspace's requests to
+//   that address in place of <auth-origin>, for a gateway reached off its own
+//   name (the workspace's tests); the join is still signed for <auth-origin>.
 //
 // `run`, `read` and `write` are answered by the workspace's gateway (POST
 // /_agent/run, /_agent/files/read and /_agent/files/write on the auth origin)
@@ -112,6 +119,31 @@ function publicKeyLineFromRaw(raw) {
   return `ssh-ed25519 ${wire.toString("base64")}`;
 }
 
+// The standard OpenSSH SHA256 fingerprint of a public key line.
+function fingerprintOfPublicKeyLine(line) {
+  const blob = Buffer.from(line.split(/\s+/)[1], "base64");
+  return `SHA256:${crypto.createHash("sha256").update(blob).digest("base64").replace(/=+$/, "")}`;
+}
+
+// What a join's proof signs, one field to a line, in the order the gateway
+// builds it in (`join_proof_message` in agent_access.py): the audience is the
+// auth origin joined at, and the code is hashed exactly as it is sent.
+const JOIN_PROOF_CONTEXT = "imbue-workspace-agent-join-v1";
+
+function joinProofMessage(audience, code, publicKeyLine, createdAt) {
+  const codeSha256 = crypto.createHash("sha256").update(code, "utf8").digest("hex");
+  return [JOIN_PROOF_CONTEXT, audience, codeSha256, fingerprintOfPublicKeyLine(publicKeyLine), String(createdAt)].join("\n");
+}
+
+// The proof a join carries that this helper holds the private half of the key
+// it presents: made for one workspace's address and one code, so it is no use
+// to anyone who would send it anywhere else or with another code.
+function joinProof(keypair, audience, code, createdAt) {
+  const message = Buffer.from(joinProofMessage(audience, code, keypair.publicKeyLine, createdAt), "utf8");
+  const signature = crypto.sign(null, message, crypto.createPrivateKey(keypair.privateKeyPem));
+  return { signature: signature.toString("base64"), created_at: createdAt };
+}
+
 function generateKeypair() {
   const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
   return {
@@ -164,20 +196,6 @@ function joinedDomains() {
   const root = stateRoot();
   if (!fs.existsSync(root)) return [];
   return fs.readdirSync(root).filter((entry) => fs.existsSync(path.join(root, entry, "config.json")));
-}
-
-// What an earlier join through `origin` left: the key that names this agent
-// to the workspace, which a second join must present for its invite to be
-// added to the first's access. The state is kept under the domain the
-// workspace gave, which an origin's own host need not end with.
-function joinedConfigFor(origin, domain) {
-  const underDomain = loadConfig(domain);
-  if (underDomain) return underDomain;
-  for (const joined of joinedDomains()) {
-    const config = loadConfig(joined);
-    if (config && config.gateway_origin === origin) return config;
-  }
-  return null;
 }
 
 function resolveConfig(options) {
@@ -497,17 +515,19 @@ function parseArgs(argv) {
 async function commandJoin(positional, options) {
   const [authOrigin, code] = positional;
   if (!authOrigin || !code) throw new HelperError("usage: wsvisit join <auth-origin> <code> [--name <name>]", EXIT_USAGE);
-  const origin = authOrigin.replace(/\/+$/, "");
-  const domain = new URL(origin).hostname.split(".").slice(1).join(".");
-  const existing = joinedConfigFor(origin, domain);
+  const audience = new URL(authOrigin).origin;
+  const origin = (process.env.WSVISIT_GATEWAY_ORIGIN || audience).replace(/\/+$/, "");
+  const domain = new URL(audience).hostname.split(".").slice(1).join(".");
+  const existing = loadConfig(domain);
   const keypair = existing ? existing.keypair : generateKeypair();
   const name = options.name || existing?.name || `${os.userInfo().username}@${os.hostname()}`;
+  const proof = joinProof(keypair, audience, code, Math.floor(Date.now() / 1000));
   const response = await fetchWithTimeout(
     `${origin}/_agent/join`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, public_key: keypair.publicKeyLine, name }),
+      body: JSON.stringify({ code, public_key: keypair.publicKeyLine, name, proof }),
     },
     REQUEST_TIMEOUT_MS,
   );
@@ -899,6 +919,8 @@ module.exports = {
   generateKeypair,
   helperMismatchNotice,
   inviteGrantLifetimeDays,
+  joinProof,
+  joinProofMessage,
   joinedAccessNotice,
   jsonAnswer,
   loadConfig,

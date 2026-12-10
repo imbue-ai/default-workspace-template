@@ -27,6 +27,7 @@ from share_gateway.agent_access import describe_grants
 from share_gateway.agent_access import describe_invite
 from share_gateway.agent_access import edit_grant_apps
 from share_gateway.agent_access import join
+from share_gateway.agent_access import join_proof_message
 from share_gateway.agent_access import list_grants
 from share_gateway.agent_access import list_invites
 from share_gateway.agent_access import mint_invite
@@ -34,7 +35,9 @@ from share_gateway.agent_access import reconcile
 from share_gateway.agent_access import revoke
 from share_gateway.agent_access import visible_grants
 from share_gateway.agent_access import visible_invites
-from share_gateway.testing import new_ed25519_public_key_line
+from share_gateway.testing import AgentKeyPair
+from share_gateway.testing import JOIN_AUDIENCE
+from share_gateway.testing import join_as_agent
 
 _NOW = datetime(2026, 10, 15, 18, 0, tzinfo=timezone.utc)
 _OWNER = "user:8c0f-owner"
@@ -60,21 +63,30 @@ def read_events(paths: AgentAccessPaths) -> list[dict[str, object]]:
 def join_with(
     paths: AgentAccessPaths,
     scope: "str | list[str]",
-    key_line: str,
+    key: AgentKeyPair,
     name: str = "agent",
     granter: str = _OWNER,
     grant_lifetime: timedelta | None = None,
 ) -> JoinedAgent:
     minted = mint_invite(paths, scope, granter, "", grant_lifetime, _NOW, via="test")
-    return join(paths, minted.code, key_line, name, _NOW)
+    return join_as_agent(paths, minted.code, key, name, _NOW)
 
 
 def test_join_consumes_the_invite_writes_the_grant_and_the_events(tmp_path: Path) -> None:
     paths = make_paths(tmp_path)
     minted = mint_invite(paths, "workspace", _OWNER, "Josh's Claude", None, _NOW, via="test")
-    key_line = new_ed25519_public_key_line() + " agent@laptop"
+    key = AgentKeyPair()
+    later = _NOW + timedelta(minutes=1)
 
-    joined = join(paths, minted.code, key_line, "  Josh\u200b\tClaude  ", _NOW + timedelta(minutes=1))
+    joined = join(
+        paths,
+        minted.code,
+        key.public_key_line + " agent@laptop",
+        "  Josh\u200b\tClaude  ",
+        key.join_proof(JOIN_AUDIENCE, minted.code, later),
+        JOIN_AUDIENCE,
+        later,
+    )
 
     assert joined.is_rejoin is False
     assert joined.grant.name == "Josh Claude"
@@ -95,7 +107,7 @@ def test_join_consumes_the_invite_writes_the_grant_and_the_events(tmp_path: Path
 def test_join_with_an_app_scope_carries_the_invite_expiry(tmp_path: Path) -> None:
     paths = make_paths(tmp_path)
     minted = mint_invite(paths, ["chat"], _OWNER, "", timedelta(days=2), _NOW, via="test")
-    joined = join(paths, minted.code, new_ed25519_public_key_line(), "Ada's Codex", _NOW)
+    joined = join_as_agent(paths, minted.code, AgentKeyPair(), "Ada's Codex", _NOW)
     assert joined.grant.scope == ["chat"]
     assert joined.grant.expires_at == _NOW + timedelta(days=2)
 
@@ -104,27 +116,161 @@ def test_join_refuses_unknown_expired_and_reused_codes_the_same_way(tmp_path: Pa
     paths = make_paths(tmp_path)
     minted = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
     with pytest.raises(JoinRefusedError) as unknown:
-        join(paths, "AAAA-BBBB-CCCC", new_ed25519_public_key_line(), "x", _NOW)
+        join_as_agent(paths, "AAAA-BBBB-CCCC", AgentKeyPair(), "x", _NOW)
     with pytest.raises(JoinRefusedError) as expired:
-        join(paths, minted.code, new_ed25519_public_key_line(), "x", _NOW + INVITE_LIFETIME)
+        join_as_agent(paths, minted.code, AgentKeyPair(), "x", _NOW + INVITE_LIFETIME)
     assert unknown.value.status == 403 and expired.value.status == 403
     assert str(unknown.value) == str(expired.value)
     fresh = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
-    join(paths, fresh.code, new_ed25519_public_key_line(), "first", _NOW)
+    join_as_agent(paths, fresh.code, AgentKeyPair(), "first", _NOW)
     with pytest.raises(JoinRefusedError):
-        join(paths, fresh.code, new_ed25519_public_key_line(), "second", _NOW)
+        join_as_agent(paths, fresh.code, AgentKeyPair(), "second", _NOW)
 
 
 def test_join_refuses_a_bad_key_or_empty_name_before_touching_the_invite(tmp_path: Path) -> None:
     paths = make_paths(tmp_path)
     minted = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
     with pytest.raises(JoinRefusedError) as bad_key:
-        join(paths, minted.code, "ssh-rsa AAAA", "x", _NOW)
+        join(
+            paths,
+            minted.code,
+            "ssh-rsa AAAA",
+            "x",
+            AgentKeyPair().join_proof(JOIN_AUDIENCE, minted.code, _NOW),
+            JOIN_AUDIENCE,
+            _NOW,
+        )
     assert bad_key.value.status == 400
     with pytest.raises(JoinRefusedError) as bad_name:
-        join(paths, minted.code, new_ed25519_public_key_line(), "​", _NOW)
+        join_as_agent(paths, minted.code, AgentKeyPair(), "​", _NOW)
     assert bad_name.value.status == 400
     assert len(load_agent_invites(paths.invites_path)) == 1
+
+
+def test_the_proof_message_is_the_five_fields_one_to_a_line() -> None:
+    # The same vector is in the helper's own tests (wsvisit_test.cjs), which holds the two builders to one layout.
+    message = join_proof_message(
+        "https://auth-x8k2.alpha.example.test",
+        "7K3M-QX9A-2PFH",
+        "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+        1792087200,
+    )
+    assert message == (
+        b"imbue-workspace-agent-join-v1\n"
+        b"https://auth-x8k2.alpha.example.test\n"
+        b"30985b47b3c2d4e000aa662e870623b906fd3f644c4677d382669b4124814169\n"
+        b"SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8\n"
+        b"1792087200"
+    )
+
+
+def _refused_join(
+    paths: AgentAccessPaths, code: str, key: AgentKeyPair, proof: object, now: datetime = _NOW
+) -> JoinRefusedError:
+    with pytest.raises(JoinRefusedError) as refused:
+        join(paths, code, key.public_key_line, "x", proof, JOIN_AUDIENCE, now)
+    return refused.value
+
+
+def test_a_join_without_a_proof_is_refused_with_the_code_left_whole(tmp_path: Path) -> None:
+    paths = make_paths(tmp_path)
+    minted = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
+    key = AgentKeyPair()
+
+    refusal = _refused_join(paths, minted.code, key, None)
+
+    assert refusal.status == 400 and "carries no proof" in str(refusal)
+    assert refusal.is_helper_reinstall_advised is True and refusal.is_counted_against_invite is False
+    assert load_agent_grants(paths.grants_path) == []
+    # The same code still joins once the helper that signs is the one sending it.
+    assert join_as_agent(paths, minted.code, key, "x", _NOW).grant.scope == "workspace"
+
+
+def test_a_proof_signed_by_another_key_gains_nothing_and_leaves_the_grant_as_it_was(tmp_path: Path) -> None:
+    paths = make_paths(tmp_path)
+    whole_workspace_key = AgentKeyPair()
+    whole = join_with(paths, "workspace", whole_workspace_key, name="trusted")
+    minted = mint_invite(paths, ["chat"], _VISITOR, "", None, _NOW, via="test")
+    intruder_key = AgentKeyPair()
+
+    # The holder of an app invite presents the whole-workspace agent's public key, and can only sign with its own.
+    refusal = _refused_join(
+        paths, minted.code, whole_workspace_key, intruder_key.join_proof(JOIN_AUDIENCE, minted.code, _NOW)
+    )
+
+    assert refusal.status == 403 and "does not prove that it holds the key" in str(refusal)
+    assert refusal.is_counted_against_invite is True and refusal.is_helper_reinstall_advised is True
+    stored = load_agent_grants(paths.grants_path)
+    assert stored == [whole.grant]
+    assert find_grant_by_token(stored, whole.token, _NOW) == whole.grant
+    assert len(load_agent_invites(paths.invites_path)) == 1
+
+
+def test_a_proof_made_for_another_workspace_is_refused(tmp_path: Path) -> None:
+    paths = make_paths(tmp_path)
+    minted = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
+    key = AgentKeyPair()
+
+    # What a workspace that was handed this code could collect from an agent joining it, and pass on here.
+    relayed = key.join_proof("https://auth-evil0000.other.example.test", minted.code, _NOW)
+
+    refusal = _refused_join(paths, minted.code, key, relayed)
+    assert refusal.status == 403 and JOIN_AUDIENCE in str(refusal)
+    assert refusal.is_counted_against_invite is True
+    assert load_agent_grants(paths.grants_path) == []
+
+
+def test_a_proof_over_another_code_or_of_another_shape_is_refused(tmp_path: Path) -> None:
+    paths = make_paths(tmp_path)
+    minted = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
+    other = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
+    key = AgentKeyPair()
+    good = key.join_proof(JOIN_AUDIENCE, minted.code, _NOW)
+
+    for proof in (
+        key.join_proof(JOIN_AUDIENCE, other.code, _NOW),
+        # The code is signed as it was sent, so the same code in another spelling is another message.
+        key.join_proof(JOIN_AUDIENCE, minted.code.lower(), _NOW),
+        {**good, "created_at": int(_NOW.timestamp()) + 1},
+        {**good, "signature": "not base64!"},
+        {**good, "signature": "AAAA"},
+        {"signature": good["signature"]},
+        {**good, "created_at": True},
+        "a string",
+    ):
+        refusal = _refused_join(paths, minted.code, key, proof)
+        assert refusal.status == 403 and refusal.is_counted_against_invite is True, proof
+    assert load_agent_grants(paths.grants_path) == []
+
+
+@pytest.mark.parametrize(
+    ("signed_after_mint", "joined_after_mint", "is_joined"),
+    [
+        (timedelta(minutes=-4), timedelta(0), True),
+        (timedelta(minutes=-6), timedelta(0), False),
+        (timedelta(minutes=4), timedelta(0), True),
+        (timedelta(minutes=6), timedelta(0), False),
+        (timedelta(hours=20), timedelta(hours=20), True),
+        (timedelta(hours=1), timedelta(hours=20), True),
+    ],
+)
+def test_a_proof_signed_outside_the_life_of_its_code_is_refused_as_a_wrong_clock(
+    tmp_path: Path, signed_after_mint: timedelta, joined_after_mint: timedelta, is_joined: bool
+) -> None:
+    paths = make_paths(tmp_path)
+    minted = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
+    key = AgentKeyPair()
+    proof = key.join_proof(JOIN_AUDIENCE, minted.code, _NOW + signed_after_mint)
+    now = _NOW + joined_after_mint
+
+    if is_joined:
+        assert join(paths, minted.code, key.public_key_line, "x", proof, JOIN_AUDIENCE, now).grant.scope == "workspace"
+    else:
+        refusal = _refused_join(paths, minted.code, key, proof, now)
+        assert refusal.status == 403 and "check your machine's clock" in str(refusal)
+        # The caller holds the key, so a wrong clock is not an attempt on the code.
+        assert refusal.is_counted_against_invite is False and refusal.is_helper_reinstall_advised is False
+        assert load_agent_grants(paths.grants_path) == []
 
 
 def test_failed_attempts_burn_the_invite_at_the_cap(tmp_path: Path) -> None:
@@ -143,7 +289,7 @@ def test_an_invite_lives_a_day_and_not_a_moment_longer(tmp_path: Path) -> None:
     paths = make_paths(tmp_path)
     minted = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
     assert minted.invite.expires_at == _NOW + timedelta(hours=24)
-    joined = join(paths, minted.code, new_ed25519_public_key_line(), "x", _NOW + timedelta(hours=23, minutes=59))
+    joined = join_as_agent(paths, minted.code, AgentKeyPair(), "x", _NOW + timedelta(hours=23, minutes=59))
     assert joined.grant.scope == "workspace"
 
 
@@ -151,9 +297,9 @@ def test_rejoin_with_the_same_key_keeps_the_id_the_name_and_the_granter_and_rota
     tmp_path: Path,
 ) -> None:
     paths = make_paths(tmp_path)
-    key_line = new_ed25519_public_key_line()
-    first = join_with(paths, ["chat"], key_line, name="first")
-    second = join_with(paths, ["files"], key_line, name="second", granter="agent:va-" + "3" * 32)
+    key = AgentKeyPair()
+    first = join_with(paths, ["chat"], key, name="first")
+    second = join_with(paths, ["files"], key, name="second", granter="agent:va-" + "3" * 32)
     assert second.is_rejoin is True
     assert second.grant.agent_id == first.grant.agent_id
     assert second.grant.name == "first" and second.grant.granter == _OWNER
@@ -182,9 +328,9 @@ def test_a_join_with_a_key_that_holds_a_grant_merges_and_never_shrinks_access(
     tmp_path: Path, held: "str | list[str]", invited: "str | list[str]", expected: "str | list[str]"
 ) -> None:
     paths = make_paths(tmp_path)
-    key_line = new_ed25519_public_key_line()
-    first = join_with(paths, held, key_line)
-    second = join_with(paths, invited, key_line)
+    key = AgentKeyPair()
+    first = join_with(paths, held, key)
+    second = join_with(paths, invited, key)
     assert second.grant.agent_id == first.grant.agent_id
     assert second.grant.scope == expected
     assert [grant.scope for grant in load_agent_grants(paths.grants_path)] == [expected]
@@ -192,23 +338,23 @@ def test_a_join_with_a_key_that_holds_a_grant_merges_and_never_shrinks_access(
 
 def test_a_merging_join_keeps_the_later_expiry_and_no_expiry_beats_any_date(tmp_path: Path) -> None:
     paths = make_paths(tmp_path)
-    key_line = new_ed25519_public_key_line()
-    assert join_with(paths, ["chat"], key_line, grant_lifetime=timedelta(days=9)).grant.expires_at == _NOW + timedelta(
+    key = AgentKeyPair()
+    assert join_with(paths, ["chat"], key, grant_lifetime=timedelta(days=9)).grant.expires_at == _NOW + timedelta(
         days=9
     )
-    assert join_with(paths, ["files"], key_line, grant_lifetime=timedelta(days=2)).grant.expires_at == (
+    assert join_with(paths, ["files"], key, grant_lifetime=timedelta(days=2)).grant.expires_at == (
         _NOW + timedelta(days=9)
     )
-    assert join_with(paths, ["files"], key_line, grant_lifetime=timedelta(days=30)).grant.expires_at == (
+    assert join_with(paths, ["files"], key, grant_lifetime=timedelta(days=30)).grant.expires_at == (
         _NOW + timedelta(days=30)
     )
-    assert join_with(paths, ["files"], key_line).grant.expires_at is None
-    assert join_with(paths, ["files"], key_line, grant_lifetime=timedelta(days=1)).grant.expires_at is None
+    assert join_with(paths, ["files"], key).grant.expires_at is None
+    assert join_with(paths, ["files"], key, grant_lifetime=timedelta(days=1)).grant.expires_at is None
 
 
 def test_editing_adds_and_removes_apps_in_place_and_keeps_the_token(tmp_path: Path) -> None:
     paths = make_paths(tmp_path)
-    joined = join_with(paths, ["chat"], new_ed25519_public_key_line(), name="Ada")
+    joined = join_with(paths, ["chat"], AgentKeyPair(), name="Ada")
     agent_id = joined.grant.agent_id
 
     edited = edit_grant_apps(paths, agent_id, ["notes", "files"], [], _GRANTABLE, _OWNER, True, _NOW, via="test")
@@ -231,7 +377,7 @@ def test_editing_adds_and_removes_apps_in_place_and_keeps_the_token(tmp_path: Pa
 
 def test_removing_the_last_app_removes_the_agent_and_records_a_revoke(tmp_path: Path) -> None:
     paths = make_paths(tmp_path)
-    joined = join_with(paths, ["chat", "files"], new_ed25519_public_key_line())
+    joined = join_with(paths, ["chat", "files"], AgentKeyPair())
     edited = edit_grant_apps(
         paths, joined.grant.agent_id, [], ["chat", "files"], _GRANTABLE, _OWNER, True, _NOW, via="test"
     )
@@ -246,8 +392,8 @@ def test_editing_refuses_a_whole_workspace_agent_an_ungrantable_app_and_an_empty
     tmp_path: Path,
 ) -> None:
     paths = make_paths(tmp_path)
-    whole = join_with(paths, "workspace", new_ed25519_public_key_line())
-    named = join_with(paths, ["chat"], new_ed25519_public_key_line())
+    whole = join_with(paths, "workspace", AgentKeyPair())
+    named = join_with(paths, ["chat"], AgentKeyPair())
 
     def refusal(agent_id: str, add: list[str], remove: list[str]) -> GrantEditRefusedError:
         with pytest.raises(GrantEditRefusedError) as refused:
@@ -266,8 +412,8 @@ def test_editing_refuses_a_whole_workspace_agent_an_ungrantable_app_and_an_empty
 
 def test_editing_is_for_the_owner_or_the_granter(tmp_path: Path) -> None:
     paths = make_paths(tmp_path)
-    by_visitor = join_with(paths, ["chat"], new_ed25519_public_key_line(), granter=_VISITOR)
-    by_owner = join_with(paths, ["chat"], new_ed25519_public_key_line())
+    by_visitor = join_with(paths, ["chat"], AgentKeyPair(), granter=_VISITOR)
+    by_owner = join_with(paths, ["chat"], AgentKeyPair())
     with pytest.raises(GrantEditRefusedError) as not_theirs:
         edit_grant_apps(paths, by_owner.grant.agent_id, ["files"], [], _GRANTABLE, _VISITOR, False, _NOW, via="test")
     assert not_theirs.value.status == 404
@@ -286,7 +432,7 @@ def test_waiting_invites_are_listed_without_their_code_and_seen_by_the_owner_or_
     mine = mint_invite(paths, ["chat"], _VISITOR, "Ada", timedelta(days=3), _NOW, via="test")
     theirs = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
     used = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
-    join(paths, used.code, new_ed25519_public_key_line(), "x", _NOW)
+    join_as_agent(paths, used.code, AgentKeyPair(), "x", _NOW)
 
     waiting = list_invites(paths, _NOW)
     assert [invite.invite_id for invite in waiting] == [mine.invite.invite_id, theirs.invite.invite_id]
@@ -321,7 +467,7 @@ def test_a_cancelled_invite_no_longer_joins_and_cancel_is_for_the_owner_or_the_i
     assert load_agent_invites(paths.invites_path) == []
     for minted in (by_visitor, by_owner):
         with pytest.raises(JoinRefusedError) as refused:
-            join(paths, minted.code, new_ed25519_public_key_line(), "x", _NOW)
+            join_as_agent(paths, minted.code, AgentKeyPair(), "x", _NOW)
         assert refused.value.status == 403
     with pytest.raises(InviteCancelRefusedError):
         cancel_invite(paths, by_owner.invite.invite_id, _OWNER, True, _NOW, via="test")
@@ -334,17 +480,17 @@ def test_a_cancelled_invite_no_longer_joins_and_cancel_is_for_the_owner_or_the_i
 
 def test_revoke_is_for_the_owner_or_the_granter(tmp_path: Path) -> None:
     paths = make_paths(tmp_path)
-    granted_by_visitor = join(
+    granted_by_visitor = join_as_agent(
         paths,
         mint_invite(paths, "workspace", "user:visitor", "", None, _NOW, via="test").code,
-        new_ed25519_public_key_line(),
+        AgentKeyPair(),
         "a",
         _NOW,
     )
-    granted_by_owner = join(
+    granted_by_owner = join_as_agent(
         paths,
         mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test").code,
-        new_ed25519_public_key_line(),
+        AgentKeyPair(),
         "b",
         _NOW,
     )
@@ -381,17 +527,17 @@ def test_revoke_is_for_the_owner_or_the_granter(tmp_path: Path) -> None:
 
 def test_reconcile_prunes_expired_grants(tmp_path: Path) -> None:
     paths = make_paths(tmp_path)
-    kept = join(
+    kept = join_as_agent(
         paths,
         mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test").code,
-        new_ed25519_public_key_line(),
+        AgentKeyPair(),
         "kept",
         _NOW,
     )
-    join(
+    join_as_agent(
         paths,
         mint_invite(paths, "workspace", _OWNER, "", timedelta(hours=1), _NOW, via="test").code,
-        new_ed25519_public_key_line(),
+        AgentKeyPair(),
         "gone",
         _NOW,
     )
@@ -404,18 +550,18 @@ def test_reconcile_prunes_expired_grants(tmp_path: Path) -> None:
 def test_join_and_revoke_record_the_expired_grants_they_prune(tmp_path: Path) -> None:
     paths = make_paths(tmp_path)
     for name in ("first-to-expire", "second-to-expire"):
-        join(
+        join_as_agent(
             paths,
             mint_invite(paths, "workspace", _OWNER, "", timedelta(hours=1), _NOW, via="test").code,
-            new_ed25519_public_key_line(),
+            AgentKeyPair(),
             name,
             _NOW,
         )
     later = _NOW + timedelta(hours=2)
-    kept = join(
+    kept = join_as_agent(
         paths,
         mint_invite(paths, "workspace", _OWNER, "", None, later, via="test").code,
-        new_ed25519_public_key_line(),
+        AgentKeyPair(),
         "kept",
         later,
     )
@@ -423,10 +569,10 @@ def test_join_and_revoke_record_the_expired_grants_they_prune(tmp_path: Path) ->
     expired_names = [str(event["name"]) for event in read_events(paths) if event["type"] == "expired"]
     assert sorted(expired_names) == ["first-to-expire", "second-to-expire"]
 
-    join(
+    join_as_agent(
         paths,
         mint_invite(paths, "workspace", _OWNER, "", timedelta(hours=1), later, via="test").code,
-        new_ed25519_public_key_line(),
+        AgentKeyPair(),
         "third-to-expire",
         later,
     )
@@ -441,17 +587,17 @@ def test_join_and_revoke_record_the_expired_grants_they_prune(tmp_path: Path) ->
 
 def test_list_and_visibility_and_description(tmp_path: Path) -> None:
     paths = make_paths(tmp_path)
-    mine = join(
+    mine = join_as_agent(
         paths,
         mint_invite(paths, "workspace", "user:visitor", "", None, _NOW, via="test").code,
-        new_ed25519_public_key_line(),
+        AgentKeyPair(),
         "mine",
         _NOW,
     )
-    theirs = join(
+    theirs = join_as_agent(
         paths,
         mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test").code,
-        new_ed25519_public_key_line(),
+        AgentKeyPair(),
         "theirs",
         _NOW,
     )
@@ -489,4 +635,4 @@ def test_malformed_grants_file_fails_every_operation_closed(tmp_path: Path) -> N
         list_grants(paths, _NOW)
     minted = mint_invite(paths, "workspace", _OWNER, "", None, _NOW, via="test")
     with pytest.raises(AgentGrantsError):
-        join(paths, minted.code, new_ed25519_public_key_line(), "x", _NOW)
+        join_as_agent(paths, minted.code, AgentKeyPair(), "x", _NOW)

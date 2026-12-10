@@ -5,11 +5,13 @@ run under node exactly as an agent would run it, joins with a minted code,
 runs a command, reads and writes files with nothing but its admission token,
 and is shut out the moment the grant is revoked. A second join from the same
 machine adds to the access the first gave, and an owner's change to an agent's
-apps reaches the helper with no new invite. The share's HTTPS origins do
-not exist here, which the helper never notices for the gateway's own routes: it
-keeps talking to the address it joined at. An app's origin is never reached, so
-a request to an app ends as "could not reach" once the helper has decided to
-send it.
+apps reaches the helper with no new invite. A join is signed by the helper's
+own key for the workspace's auth origin, and one that is not is refused. The
+share's HTTPS origins do not exist here: the helper joins at the auth origin by
+name and is told to send its requests to the loopback address
+(``WSVISIT_GATEWAY_ORIGIN``), which it keeps talking to from then on. An app's
+origin is never reached, so a request to an app ends as "could not reach" once
+the helper has decided to send it.
 """
 
 import json
@@ -44,6 +46,7 @@ from share_gateway.testing import serve_wsgi
 
 _DOMAIN = "alpha.7f3a.us1.example.test"
 _AUTH_LABEL = "auth-e2ee2ee2"
+_AUTH_ORIGIN = f"https://{_AUTH_LABEL}.{_DOMAIN}"
 _HOST_ID = "host-" + "e" * 32
 _PRIMER = "# {{workspace_name}}\n{{skills_table}}\n{{apps_table}}\n{{connected_accounts}}\n{{changes}}\n"
 _INVITE = "Join {{auth_origin}} with {{code}}\n"
@@ -87,8 +90,9 @@ def _gateway(tmp_path: Path, repo: Path, paths: AgentAccessPaths) -> Generator[s
 
 
 def _wsvisit(
-    state_dir: Path, arguments: Sequence[str], stdin_bytes: bytes | None = None
+    state_dir: Path, arguments: Sequence[str], stdin_bytes: bytes | None = None, gateway_origin: str = ""
 ) -> subprocess.CompletedProcess[bytes]:
+    """Run the helper. A join names ``gateway_origin``, where the gateway is served in place of its auth origin."""
     return subprocess.run(
         ["node", str(HELPER_PATH), *arguments],
         input=stdin_bytes,
@@ -96,8 +100,20 @@ def _wsvisit(
         stderr=subprocess.PIPE,
         timeout=120,
         check=False,
-        env={**os.environ, "WSVISIT_STATE_DIR": str(state_dir)},
+        env={
+            **os.environ,
+            "WSVISIT_STATE_DIR": str(state_dir),
+            **({"WSVISIT_GATEWAY_ORIGIN": gateway_origin} if gateway_origin else {}),
+        },
     )
+
+
+def _wsvisit_join(
+    state_dir: Path, gateway_origin: str, code: str, name: str, auth_origin: str = _AUTH_ORIGIN
+) -> subprocess.CompletedProcess[bytes]:
+    """Join at ``auth_origin`` with ``code``, as the instruction block has an agent do, through the loopback gateway."""
+    arguments = ["join", auth_origin, code, *(["--name", name] if name else [])]
+    return _wsvisit(state_dir, arguments, gateway_origin=gateway_origin)
 
 
 def _agent_access_paths(tmp_path: Path) -> AgentAccessPaths:
@@ -117,7 +133,7 @@ def _agent_state_dir(tmp_path: Path) -> Path:
 def _join(state_dir: Path, gateway_origin: str, paths: AgentAccessPaths, scope: "str | list[str]", name: str) -> str:
     """Join through the helper with a freshly minted invite of ``scope``; answers what the helper said on stderr."""
     minted = mint_invite(paths, scope, "user:owner", "", None, datetime.now(timezone.utc), via="test")
-    joined = _wsvisit(state_dir, ["join", gateway_origin, minted.code, *(["--name", name] if name else [])])
+    joined = _wsvisit_join(state_dir, gateway_origin, minted.code, name)
     assert joined.returncode == 0, joined.stderr.decode()
     return joined.stderr.decode()
 
@@ -216,6 +232,64 @@ def test_an_owners_change_to_an_agents_apps_reaches_the_helper_with_no_new_invit
 
 
 @pytest.mark.timeout(60)
+def test_an_app_invite_and_another_agents_public_key_gain_nothing_without_its_private_key(tmp_path: Path) -> None:
+    _require_node()
+    repo = make_workspace_repo(tmp_path, _PRIMER, _INVITE)
+    paths = _agent_access_paths(tmp_path)
+    trusted_state = _agent_state_dir(tmp_path)
+    intruder_state = tmp_path / "intruder_state"
+    intruder_state.mkdir(mode=0o700)
+
+    with _gateway(tmp_path, repo, paths) as gateway_origin:
+        _join(trusted_state, gateway_origin, paths, "workspace", "trusted agent")
+        trusted = _stored_access(trusted_state)
+        _join(intruder_state, gateway_origin, paths, ["chat"], "intruder")
+        intruder = _stored_access(intruder_state)
+
+        # The intruder's helper is made to present the trusted agent's public key. The private key it signs with
+        # is still its own, which is all it has.
+        intruder_config = intruder_state / _DOMAIN / "config.json"
+        intruder_config.write_text(json.dumps({**intruder, "public_key_line": trusted["public_key_line"]}))
+        minted = mint_invite(paths, ["chat"], "user:owner", "", None, datetime.now(timezone.utc), via="test")
+        refused = _wsvisit_join(intruder_state, gateway_origin, minted.code, "")
+
+        assert refused.returncode == 1 and refused.stdout == b""
+        assert "join refused (403)" in refused.stderr.decode()
+        assert "does not prove that it holds the key it presents" in refused.stderr.decode()
+        assert f"{_AUTH_ORIGIN}/_agent/helper" in refused.stderr.decode()
+        scopes = {grant.agent_id: grant.scope for grant in load_agent_grants(paths.grants_path)}
+        assert scopes == {trusted["agent_id"]: "workspace", intruder["agent_id"]: ["chat"]}
+        # The trusted agent's token was not replaced, and the intruder still cannot run anything.
+        still_in = _wsvisit(trusted_state, ["run", "--", "echo", "still mine"])
+        assert still_in.returncode == 0 and still_in.stdout.decode() == "still mine\n", still_in.stderr.decode()
+        intruder_config.write_text(json.dumps(intruder))
+        assert _wsvisit(intruder_state, ["run", "--", "echo", "inside"]).returncode == _EXIT_USAGE
+
+
+@pytest.mark.timeout(60)
+def test_a_join_signed_for_another_workspace_is_refused_when_it_is_passed_on_to_this_one(tmp_path: Path) -> None:
+    _require_node()
+    repo = make_workspace_repo(tmp_path, _PRIMER, _INVITE)
+    paths = _agent_access_paths(tmp_path)
+    state_dir = _agent_state_dir(tmp_path)
+
+    with _gateway(tmp_path, repo, paths) as gateway_origin:
+        minted = mint_invite(paths, "workspace", "user:owner", "", None, datetime.now(timezone.utc), via="test")
+        # An agent told to join another workspace with this one's code signs for that workspace's address, and
+        # whoever passes its join on to this gateway holds a signature this gateway does not take.
+        elsewhere = "https://auth-evil0000.other.7f3a.us1.example.test"
+        passed_on = _wsvisit_join(state_dir, gateway_origin, minted.code, "misled agent", auth_origin=elsewhere)
+
+        assert passed_on.returncode == 1
+        assert "join refused (403)" in passed_on.stderr.decode()
+        assert f"for {_AUTH_ORIGIN} and for this code" in passed_on.stderr.decode()
+        assert load_agent_grants(paths.grants_path) == []
+        # The same code, signed for this workspace, joins.
+        joined = _wsvisit_join(state_dir, gateway_origin, minted.code, "e2e agent")
+        assert joined.returncode == 0, joined.stderr.decode()
+
+
+@pytest.mark.timeout(60)
 def test_a_cancelled_invite_does_not_join(tmp_path: Path) -> None:
     _require_node()
     repo = make_workspace_repo(tmp_path, _PRIMER, _INVITE)
@@ -227,7 +301,7 @@ def test_a_cancelled_invite_does_not_join(tmp_path: Path) -> None:
         minted = mint_invite(paths, "workspace", "user:owner", "", None, now, via="test")
         cancel_invite(paths, minted.invite.invite_id, "user:owner", True, now, via="test")
 
-        refused = _wsvisit(state_dir, ["join", gateway_origin, minted.code, "--name", "too late"])
+        refused = _wsvisit_join(state_dir, gateway_origin, minted.code, "too late")
         assert refused.returncode == 1
         assert "join refused (403): this code is not valid or has expired" in refused.stderr.decode()
         assert not (state_dir / _DOMAIN).exists()
@@ -245,7 +319,7 @@ def test_a_visiting_agent_joins_runs_reads_writes_and_is_shut_out_on_revoke(tmp_
     with _gateway(tmp_path, repo, paths) as gateway_origin:
         minted = mint_invite(paths, "workspace", "user:owner", "", None, datetime.now(timezone.utc), via="test")
 
-        joined = _wsvisit(state_dir, ["join", gateway_origin, minted.code, "--name", "e2e agent"])
+        joined = _wsvisit_join(state_dir, gateway_origin, minted.code, "e2e agent")
         assert joined.returncode == 0, joined.stderr.decode()
         assert "# E2E Lab" in joined.stdout.decode()
         assert "build-app" in joined.stdout.decode()

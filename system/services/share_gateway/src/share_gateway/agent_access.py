@@ -7,12 +7,16 @@ lock, re-reads the files under it, writes them atomically, and records an
 audit event.
 """
 
+import base64
+import binascii
+import hashlib
 import json
 import math
 import threading
 from collections.abc import Sequence
 from datetime import datetime
 from datetime import timedelta
+from datetime import timezone
 from pathlib import Path
 
 from share_grants.agent_grants import AGENT_GRANTS_FILE
@@ -44,6 +48,7 @@ from share_grants.json_values import is_json_object
 from share_gateway.agent_audit import write_agent_access_event
 from share_gateway.agent_keys import AgentKeyError
 from share_gateway.agent_keys import canonical_public_key_line
+from share_gateway.agent_keys import is_signed_by_key
 from share_gateway.log import log
 
 MAX_GRANT_LIFETIME = timedelta(days=3650)
@@ -82,12 +87,35 @@ def default_agent_access_paths(events_dir: Path | None) -> AgentAccessPaths:
     )
 
 
-class JoinRefusedError(ValueError):
-    """Raised when a join cannot be honoured; ``status`` is the HTTP status the route answers with."""
+# What a join's proof of its key signs, in this order, one to a line: this context, the audience (the workspace's
+# auth origin), the hex SHA-256 of the invite code as the join sent it, the fingerprint of the key the join
+# presents, and when it was signed, in whole seconds since the epoch. The helper builds the same bytes
+# (``joinProofMessage`` in ``helper/wsvisit.cjs``).
+JOIN_PROOF_CONTEXT = "imbue-workspace-agent-join-v1"
+# How far a proof's signing time may sit outside the invite's own life, for a clock that is a little off.
+JOIN_PROOF_CLOCK_ALLOWANCE = timedelta(minutes=5)
+_ED25519_SIGNATURE_LENGTH = 64
 
-    def __init__(self, message: str, status: int) -> None:
+
+class JoinRefusedError(ValueError):
+    """Raised when a join cannot be honoured; ``status`` is the HTTP status the route answers with.
+
+    ``is_counted_against_invite`` says the refusal is a failed attempt at a live code (a wrong key or name after a
+    valid code), which burns the code at the cap. ``is_helper_reinstall_advised`` says the join did not prove its
+    key the way this workspace's helper does, so the route says where that helper is.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        status: int,
+        is_counted_against_invite: bool = False,
+        is_helper_reinstall_advised: bool = False,
+    ) -> None:
         super().__init__(message)
         self.status = status
+        self.is_counted_against_invite = is_counted_against_invite
+        self.is_helper_reinstall_advised = is_helper_reinstall_advised
 
 
 class RevokeRefusedError(ValueError):
@@ -248,14 +276,84 @@ def _record_failed_attempt(paths: AgentAccessPaths, invites: list[AgentInvite], 
     _write_invites(paths, remaining)
 
 
+def join_proof_message(audience: str, raw_code: str, fingerprint: str, created_at: int) -> bytes:
+    """The bytes a join's proof signs (see ``JOIN_PROOF_CONTEXT``).
+
+    The code is hashed as the join sent it, so neither side has to agree on how a code is normalized, and no field
+    can hold a line break: the audience is an origin and the others are a hex digest, a fingerprint and a number.
+    """
+    code_sha256 = hashlib.sha256(raw_code.encode("utf-8")).hexdigest()
+    return "\n".join([JOIN_PROOF_CONTEXT, audience, code_sha256, fingerprint, str(created_at)]).encode("utf-8")
+
+
+def _read_join_proof(raw_proof: object) -> tuple[bytes, int] | None:
+    """``(signature, signing time)`` of a proof as a join carries it, or None when it is not one."""
+    if not is_json_object(raw_proof):
+        return None
+    raw_signature, created_at = raw_proof.get("signature"), raw_proof.get("created_at")
+    if not isinstance(raw_signature, str) or not isinstance(created_at, int) or isinstance(created_at, bool):
+        return None
+    try:
+        signature = base64.b64decode(raw_signature, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    return (signature, created_at) if len(signature) == _ED25519_SIGNATURE_LENGTH else None
+
+
+def _require_proof_of_key(
+    raw_proof: object,
+    audience: str,
+    raw_code: str,
+    public_key: str,
+    fingerprint: str,
+    invite: AgentInvite,
+    now: datetime,
+) -> None:
+    """Refuse a join that does not prove it holds the private half of the key it presents.
+
+    The invite code is the challenge: it is the workspace's own secret and joins once, so a signature over it,
+    this workspace's address and the key's fingerprint was made for this join by whoever holds the key. The
+    audience is what stops another workspace, handed this code, from passing an agent's signature on to here.
+    """
+    proof = _read_join_proof(raw_proof)
+    if proof is None or not is_signed_by_key(
+        public_key, join_proof_message(audience, raw_code, fingerprint, proof[1]), proof[0]
+    ):
+        raise JoinRefusedError(
+            f"this join does not prove that it holds the key it presents: its proof must be signed by that key, for "
+            f"{audience} and for this code.",
+            403,
+            is_counted_against_invite=True,
+            is_helper_reinstall_advised=True,
+        )
+    try:
+        signed_at = datetime.fromtimestamp(proof[1], tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        signed_at = None
+    earliest, latest = invite.created_at - JOIN_PROOF_CLOCK_ALLOWANCE, now + JOIN_PROOF_CLOCK_ALLOWANCE
+    if signed_at is None or not earliest <= signed_at <= latest:
+        # The key is the caller's own, so this is a clock that is wrong and not an attempt on the code.
+        raise JoinRefusedError(
+            f"this join says it was signed at {proof[1]} seconds since the epoch, which is outside the life of its "
+            f"code as this workspace's clock has it (now {int(now.timestamp())}); check your machine's clock and "
+            "join again with the same code",
+            403,
+        )
+
+
 def join(
     paths: AgentAccessPaths,
     raw_code: str,
     raw_public_key: str,
     raw_name: str,
+    raw_proof: object,
+    audience: str,
     now: datetime,
 ) -> JoinedAgent:
     """Consume ``raw_code`` for the key and name an agent presents; the grant and its token come back.
+
+    ``raw_proof`` must show that the caller holds the private half of the key, for ``audience`` (this workspace's
+    auth origin) and this code; it is checked before the invite is consumed or any grant is read.
 
     A key that already holds a grant re-joins, and the invite is merged into that
     grant, so a join never takes access away: the scope becomes the two scopes
@@ -266,11 +364,22 @@ def join(
     """
     name = sanitize_agent_name(raw_name)
     if not name:
-        raise JoinRefusedError("name must contain at least one printable character", 400)
+        raise JoinRefusedError(
+            "name must contain at least one printable character", 400, is_counted_against_invite=True
+        )
     try:
         public_key, fingerprint = canonical_public_key_line(raw_public_key)
     except AgentKeyError as exc:
-        raise JoinRefusedError(str(exc), 400) from exc
+        raise JoinRefusedError(str(exc), 400, is_counted_against_invite=True) from exc
+    if raw_proof is None:
+        # A helper from before joins were signed sends none. Its user did nothing to the code, which stays whole
+        # for the join the current helper will make.
+        raise JoinRefusedError(
+            "this join carries no proof that it holds the key it presents, which this workspace requires; the "
+            "helper that sent it is from before joins were signed.",
+            400,
+            is_helper_reinstall_advised=True,
+        )
 
     with locked_agent_access(paths.grants_path):
         invites = prune_expired_invites(load_agent_invites(paths.invites_path), now)
@@ -279,6 +388,7 @@ def join(
             # Unknown and expired codes read the same, and a wrong guess against
             # a live code is what burns it; nothing to burn here.
             raise JoinRefusedError("this code is not valid or has expired", 403)
+        _require_proof_of_key(raw_proof, audience, raw_code, public_key, fingerprint, invite, now)
         grants, expired_grants = _split_expired(load_agent_grants(paths.grants_path), now)
         token = mint_admission_token()
         existing = next((grant for grant in grants if grant.fingerprint == fingerprint), None)
@@ -330,7 +440,8 @@ def join(
 
 
 def count_failed_join(paths: AgentAccessPaths, raw_code: str, now: datetime) -> None:
-    """Record a failed attempt against a live invite (a wrong key or name after a valid code), burning it at the cap."""
+    """Record a failed attempt against a live invite (a wrong key, proof or name after a valid code), burning it at
+    the cap."""
     with locked_agent_access(paths.grants_path):
         invites = prune_expired_invites(load_agent_invites(paths.invites_path), now)
         invite = find_invite_by_code(invites, raw_code)

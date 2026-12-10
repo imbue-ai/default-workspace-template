@@ -4,6 +4,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
@@ -59,6 +60,36 @@ test("a freshly generated key is an OpenSSH Ed25519 line, and each one differs",
   const wire = Buffer.from(first.publicKeyLine.split(" ")[1], "base64");
   assert.equal(wire.length, 4 + "ssh-ed25519".length + 4 + 32);
   assert.equal(wire.subarray(4, 15).toString(), "ssh-ed25519");
+});
+
+test("a join's proof signs the five fields one to a line, and verifies under the key it was made with alone", () => {
+  // The same vector is in the gateway's own tests (agent_access_test.py), which holds the two builders to one layout.
+  const vectorKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c";
+  assert.equal(
+    helper.joinProofMessage("https://auth-x8k2.alpha.example.test", "7K3M-QX9A-2PFH", vectorKey + " agent@laptop", 1792087200),
+    [
+      "imbue-workspace-agent-join-v1",
+      "https://auth-x8k2.alpha.example.test",
+      "30985b47b3c2d4e000aa662e870623b906fd3f644c4677d382669b4124814169",
+      "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+      "1792087200",
+    ].join("\n"),
+  );
+
+  const keypair = helper.generateKeypair();
+  const proof = helper.joinProof(keypair, "https://auth-x8k2.alpha.example.test", "7K3M-QX9A-2PFH", 1792087200);
+  assert.equal(proof.created_at, 1792087200);
+  const signature = Buffer.from(proof.signature, "base64");
+  assert.equal(signature.length, 64);
+  const isSignedFor = (audience, code, publicKeyLine) => {
+    const message = Buffer.from(helper.joinProofMessage(audience, code, keypair.publicKeyLine, 1792087200), "utf8");
+    const spki = Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(publicKeyLine.split(" ")[1], "base64").subarray(-32)]);
+    return crypto.verify(null, message, crypto.createPublicKey({ key: spki, format: "der", type: "spki" }), signature);
+  };
+  assert.equal(isSignedFor("https://auth-x8k2.alpha.example.test", "7K3M-QX9A-2PFH", keypair.publicKeyLine), true);
+  assert.equal(isSignedFor("https://auth-evil.other.example.test", "7K3M-QX9A-2PFH", keypair.publicKeyLine), false);
+  assert.equal(isSignedFor("https://auth-x8k2.alpha.example.test", "7K3M-QX9A-2PFX", keypair.publicKeyLine), false);
+  assert.equal(isSignedFor("https://auth-x8k2.alpha.example.test", "7K3M-QX9A-2PFH", helper.generateKeypair().publicKeyLine), false);
 });
 
 test("a file is asked of the gateway with the admission token and nothing else", async () => {
