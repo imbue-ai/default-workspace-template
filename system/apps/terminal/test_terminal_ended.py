@@ -378,6 +378,32 @@ def test_a_new_terminal_nothing_answered_raises_a_toast_saying_so_with_no_agent(
     _expect_folder_ending_as_it_was(wrapper)
 
 
+def test_a_toast_paints_over_an_overlay_opened_after_it(
+    desktop_context: BrowserContext,
+) -> None:
+    _page, wrapper, toast = _press_start_a_new_terminal_on_a_gone_folder(
+        desktop_context, "refused"
+    )
+    # An overlay put on the page later (a dialog's scrim, on the page kit's overlay layer) comes after the toast's
+    # host in the page, so at an equal layer it would paint over the toast.
+    wrapper.evaluate(
+        """() => {
+            const scrim = document.createElement("div");
+            scrim.id = "scrim";
+            scrim.style.cssText = "position: fixed; inset: 0; z-index: var(--layer-overlay)";
+            document.body.append(scrim);
+        }"""
+    )
+    trigger = toast.locator(".see-details > summary")
+    box = trigger.bounding_box()
+    assert box is not None
+
+    # A real press where the trigger is drawn lands on whatever paints on top there.
+    wrapper.page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+    expect(toast.locator(".see-details")).to_have_attribute("open", "")
+
+
 def test_an_unknown_kind_from_the_pty_reads_as_a_terminal_that_closed(
     desktop_context: BrowserContext,
 ) -> None:

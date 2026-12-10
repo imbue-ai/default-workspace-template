@@ -507,7 +507,7 @@
     position: fixed;
     inset-inline: 0;
     bottom: 16px;
-    z-index: var(--layer-overlay);
+    z-index: var(--layer-toast);
     display: flex;
     flex-direction: column;
     align-items: center;
