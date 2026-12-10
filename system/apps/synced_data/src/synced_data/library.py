@@ -91,7 +91,7 @@ class SyncProgress(FrozenModel):
         description="How many stages of the source this sync runs"
     )
     stage: str | None = Field(
-        description="What the stage running now does, in the person's terms"
+        description="The stage running now, as datalib names it"
     )
     activity: str | None = Field(
         description="What that stage says it is working on now, as it reports it"
@@ -265,16 +265,13 @@ def _read_loop_record(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, 
     return steps, requests
 
 
-# What each kind of stage does, in the person's terms, by the function name the config gives it.
-_STAGE_LABELS: Final[dict[str, str]] = {
-    "ingest": "Downloading",
-    "render_markdown": "Preparing documents",
-    "keyword_index": "Indexing for search",
-    "embed": "Indexing for search",
-    "grid_index": "Updating the index",
-    "qmd_aggregator": "Updating the index",
-    "unified_grid_and_search_index": "Updating the index",
-}
+def _stage_name(step_id: str) -> str:
+    """A stage as datalib names it (the function part of ``<source>/<function>``), its underscores read as spaces:
+    datalib gives its stages no display names, and the app keeps no list of its own that would go stale."""
+    function = step_id.split("/", 1)[-1]
+    return function.replace("_", " ").capitalize()
+
+
 _FINISHED_STAGE_STATES: Final[frozenset[str]] = frozenset(
     {"succeeded", "failed", "skipped", "done"}
 )
@@ -366,7 +363,6 @@ def _progress_of(
     ):
         return None
     current = running[0] if running else None
-    function = str(current["step"]).split("/", 1)[1] if current else ""
     downloaded = sum(
         int(counter.get("value") or 0)
         for counter in counters
@@ -378,7 +374,7 @@ def _progress_of(
             1 for stage in own if stage.get("state") in _FINISHED_STAGE_STATES
         ),
         stages_total=len(own),
-        stage=_STAGE_LABELS.get(function, "Working") if current else "Waiting to start",
+        stage=_stage_name(str(current["step"])) if current else "Waiting to start",
         activity=(current.get("msg") or None) if current else None,
         items_downloaded=downloaded,
     )
@@ -671,7 +667,7 @@ class StageOutcome(FrozenModel):
     """How one stage of a sync ended."""
 
     step: str = Field(description="The step's id, '<source>/<function>'")
-    stage: str = Field(description="What the stage does, in the person's terms")
+    stage: str = Field(description="The stage, as datalib names it")
     state: str = Field(description="How it ended: succeeded, failed, skipped, or running")
     error: str | None = Field(description="Why it failed, as the engine recorded it")
 
@@ -775,11 +771,10 @@ def read_sync_log(
                 # A stage retried within one sync shows its last attempt.
                 last_of_step = {str(row["step"]): row for row in stage_rows}
                 for step, row in last_of_step.items():
-                    function = step.split("/", 1)[-1]
                     stages.append(
                         StageOutcome(
                             step=step,
-                            stage=_STAGE_LABELS.get(function, function.replace("_", " ").capitalize()),
+                            stage=_stage_name(step),
                             state=str(row["state"]),
                             error=row["error"],
                         )

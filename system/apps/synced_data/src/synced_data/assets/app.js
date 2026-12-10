@@ -352,7 +352,6 @@
 
   // ---- one sync's log -----------------------------------------------------------------------------------------
 
-  const STATE_LABELS = { succeeded: "Finished", failed: "Failed", skipped: "Skipped", running: "Running", pending: "Waiting" };
   let shownLog = null;
 
   function clock(iso) {
@@ -422,7 +421,7 @@
           "li",
           { class: `stage stage-${stage.state}` },
           h("span", { class: "stage-name" }, stage.stage),
-          h("span", { class: "stage-state" }, STATE_LABELS[stage.state] || stage.state),
+          h("span", { class: "stage-state" }, stage.state),
         ),
       ),
     );
