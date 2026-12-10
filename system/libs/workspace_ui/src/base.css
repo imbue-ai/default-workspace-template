@@ -137,6 +137,7 @@
   --z-index-content: var(--layer-content);
   --z-index-floating: var(--layer-floating);
   --z-index-overlay: var(--layer-overlay);
+  --z-index-toast: var(--layer-toast);
   --z-index-popover: var(--layer-popover);
   --z-index-tooltip: var(--layer-tooltip);
   --opacity-disabled: var(--opacity-disabled);

@@ -64,6 +64,35 @@
           <button type="button" data-variant="ghost-inverse">Ghost inverse</button>
         </div>
       </div>
+
+      <h2>The failure state</h2>
+      <p>
+        Drawn by the app contract module's <code>mountFailureState</code>: page-sized, and inline in a narrow sidebar.
+      </p>
+      <div id="failure-page"></div>
+      <div style="display: flex; gap: 16px">
+        <div id="failure-narrow" style="width: 208px; flex: none"></div>
+        <div style="flex: 1"></div>
+      </div>
     </main>
+    <script type="module">
+      import { mountFailureState } from "/_static/app_contract.js";
+
+      // A stand-in for a framed page's connection to the shell, so the failure state shows its remedies here.
+      const shell = {
+        hasShell: () => true,
+        askAgent: () => new Promise((resolve) => setTimeout(() => resolve({ isOpened: true }), 1000)),
+        canReportBug: () => true,
+        reportBug: () => undefined,
+      };
+      const failure = {
+        message: "The runs couldn't load.",
+        details: "HTTP 500\nruns.json: unexpected end of input",
+        isHelpOwed: true,
+      };
+      const retry = { label: "Try again", onclick: () => undefined };
+      mountFailureState(document.getElementById("failure-page"), shell, { failure, action: retry });
+      mountFailureState(document.getElementById("failure-narrow"), shell, { failure, action: retry, inline: true });
+    </script>
   </body>
 </html>
