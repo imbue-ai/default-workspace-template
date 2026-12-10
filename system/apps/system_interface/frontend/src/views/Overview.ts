@@ -11,7 +11,7 @@
  *
  * A tile is the window's own page, which the live-page layer lays over the tile's content box at the grid's scale
  * (``data-window-id`` and ``data-window-content`` mark the box, as a window's chrome marks its own): clicking one
- * raises the window and closes the overview; a minimized window's tile is drawn at 60%. A thumbnail is drawn from
+ * raises the window and closes the overview; a minimized window's tile is drawn dimmed. A thumbnail is drawn from
  * the desktop's wallpaper and this client's placements of it: click to switch (the overview closes), double-click
  * the name (or its menu's Rename row) to rename, drag sideways to reorder, right-click for "Rename" and "Delete
  * desktop...", the deletion confirmed in place over the thumbnail (the row sits against the bottom of the screen).
@@ -19,9 +19,11 @@
  */
 
 import m from "mithril";
+import { popoverCardClass } from "@imbue/workspace-ui/src/components/popover";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { targetElementOf } from "@imbue/workspace-ui/src/context_menu_rows";
 import { backdropFrameOf, frameForState, frameToPixels } from "../geometry/frames";
 import type { PixelRect, PixelSize } from "../geometry/frames";
@@ -36,16 +38,14 @@ import { appGlyph } from "./glyphs";
 export const GRID_SHARE = 0.68;
 /** The most a tile scales a window: below full size, so the grid reads as an overview rather than the desktop. */
 export const MAX_TILE_SCALE = 0.6;
-/** How faint a minimized window's tile is drawn. */
-const MINIMIZED_TILE_OPACITY = 0.6;
 /** How many thumbnails the desktops row is sized for at least, so a workspace with one desktop draws it no wider
  *  than one of four. */
 const THUMBNAIL_ROW_MIN_COUNT = 4;
 /** The glyph sizes of a tile's title strip and its caption, and of a thumbnail's mini windows. */
 const TILE_GLYPH_SIZE = 20;
-const CAPTION_GLYPH_SIZE = 14;
+const CAPTION_GLYPH_SIZE = 16;
 const MINI_WINDOW_GLYPH_SIZE = 6;
-const PLUS_GLYPH_SIZE = 22;
+const PLUS_GLYPH_SIZE = 20;
 /** The fraction of a thumbnail's width the plus takes. */
 const PLUS_WIDTH_SHARE = 0.6;
 
@@ -206,7 +206,7 @@ export function Overview(): m.Component<OverviewAttrs> {
         "data-overview-window": tile.window.id,
         "data-minimized": tile.isMinimized ? "true" : "false",
         "aria-label": `Show ${tile.title}`,
-        class: "overview-tile group flex cursor-pointer flex-col items-center gap-1.5",
+        class: "overview-tile group flex cursor-pointer flex-col items-center gap-1.5 rounded-md focus-ring-gap",
         style: { flexBasis: `calc(${100 / grid.columns}% - ${metrics.overviewGap}px)`, maxWidth: `${width}px` },
         onclick: raise,
         onkeydown: (event: KeyboardEvent) => {
@@ -223,18 +223,21 @@ export function Overview(): m.Component<OverviewAttrs> {
             // The window's chrome as the live-page layer knows it: the page is laid over the content box below.
             "data-window-id": tile.window.id,
             class:
-              "overview-tile-frame relative flex flex-col overflow-hidden rounded-lg bg-surface shadow-overlay " +
-              "ring-white/0 transition-[box-shadow,transform] duration-(--dur-fast) " +
-              "group-hover:scale-[1.02] group-hover:ring-4 group-hover:ring-white/70",
-            style: { width: `${width}px`, opacity: tile.isMinimized ? String(MINIMIZED_TILE_OPACITY) : "" },
+              "overview-tile-frame relative flex flex-col overflow-hidden rounded-md bg-surface shadow-overlay " +
+              "transition-[box-shadow,transform] duration-fast ease-out " +
+              "group-hover:scale-102 group-hover:ring-4 group-hover:ring-content-inverse-subtle " +
+              // Pressed: the tile settles back to its resting size under the press.
+              "group-active:scale-100 " +
+              (tile.isMinimized ? "opacity-dimmed" : ""),
+            style: { width: `${width}px` },
           },
           [
             m(
               "div",
               {
                 class:
-                  "flex shrink-0 items-center gap-2 border-b border-default px-2 text-(length:--font-size-row) " +
-                  "font-semibold text-primary",
+                  "flex shrink-0 items-center gap-2 border-b border-border bg-surface-raised px-2 type-title " +
+                  "text-content",
                 style: { height: `${metrics.overviewTileTitle}px` },
               },
               [
@@ -253,7 +256,7 @@ export function Overview(): m.Component<OverviewAttrs> {
           "span",
           {
             class:
-              "flex max-w-full items-center gap-1.5 rounded-full bg-black/30 px-2.5 py-0.5 text-(length:--font-size-helper) text-white",
+              "flex max-w-full items-center gap-1.5 rounded-full bg-scrim px-2.5 py-0.5 type-caption text-content-inverse",
           },
           [
             m(
@@ -262,7 +265,7 @@ export function Overview(): m.Component<OverviewAttrs> {
               m.trust(appGlyph(tile.app, CAPTION_GLYPH_SIZE)),
             ),
             m("span", { class: "truncate" }, tile.title),
-            tile.isMinimized ? m("span", { class: "text-white/60" }, "· minimized") : null,
+            tile.isMinimized ? m("span", { class: "text-content-inverse-subtle" }, "· minimized") : null,
           ],
         ),
       ],
@@ -284,7 +287,7 @@ export function Overview(): m.Component<OverviewAttrs> {
           {
             key: window.id,
             "data-overview-mini-window": window.id,
-            class: "absolute flex flex-col overflow-hidden rounded-xs bg-white/95 shadow-raised",
+            class: "absolute flex flex-col overflow-hidden rounded-sm bg-surface-raised shadow-raised",
             style: {
               left: `${rect.x}px`,
               top: `${rect.y}px`,
@@ -294,7 +297,7 @@ export function Overview(): m.Component<OverviewAttrs> {
           },
           m(
             "div",
-            { class: "flex h-2 shrink-0 items-center border-b border-black/10 px-0.5 [&>svg]:size-1.5" },
+            { class: "flex h-2 shrink-0 items-center border-b border-border-subtle px-0.5 [&>svg]:size-1.5" },
             m.trust(appGlyph(app, MINI_WINDOW_GLYPH_SIZE)),
           ),
         ),
@@ -367,7 +370,7 @@ export function Overview(): m.Component<OverviewAttrs> {
           ? m("span", {
               "data-overview-drop-gap": String(drag.gap),
               class:
-                "pointer-events-none absolute top-0 w-0.5 rounded-full bg-white " +
+                "pointer-events-none absolute top-0 w-0.5 rounded-full bg-content-inverse " +
                 (drag.gap === index ? "-left-2.5" : "-right-2.5"),
               style: { height: `${size.height}px` },
             })
@@ -383,9 +386,9 @@ export function Overview(): m.Component<OverviewAttrs> {
             class:
               "overview-thumbnail group relative cursor-pointer overflow-hidden rounded-(--desk-overview-thumbnail-radius) " +
               "border-0 bg-cover bg-center bg-(image:--desk-default-wallpaper) p-0 shadow-raised outline-offset-2 " +
-              "transition-[transform,opacity] duration-(--dur-fast) hover:scale-[1.04] " +
-              (isActive ? "outline-3 outline-white " : "outline-0 ") +
-              (drag?.desktopId === desktop.id ? "opacity-40" : ""),
+              "transition-[transform,opacity] duration-fast ease-out hover:scale-104 active:scale-100 focus-ring-gap " +
+              (isActive ? "outline-2 outline-content-inverse " : "outline-0 ") +
+              (drag?.desktopId === desktop.id ? "opacity-disabled" : ""),
             style: {
               width: `${size.width}px`,
               height: `${size.height}px`,
@@ -405,9 +408,7 @@ export function Overview(): m.Component<OverviewAttrs> {
               "aria-label": "Desktop name",
               type: "text",
               value: renameDraft?.text ?? desktop.name,
-              class:
-                "w-36 rounded-md border-0 bg-white/90 px-1.5 py-0.5 text-center text-(length:--font-size-helper) " +
-                "text-black outline-none",
+              class: inputClass({ inline: true, compact: true, fit: true, extra: "w-36 text-center" }),
               oncreate: (created: m.VnodeDOM) => {
                 const input = created.dom as HTMLInputElement;
                 input.focus();
@@ -434,10 +435,10 @@ export function Overview(): m.Component<OverviewAttrs> {
                 type: "button",
                 "data-overview-desktop-name": desktop.id,
                 class:
-                  "max-w-40 truncate rounded-md border-0 bg-transparent px-1.5 py-0.5 text-(length:--font-size-helper) " +
-                  "hover:bg-white/10 " +
+                  "max-w-40 truncate rounded-sm border-0 bg-transparent px-1.5 py-0.5 type-caption " +
+                  "hover:bg-inverse-hover active:bg-inverse-pressed focus-ring-gap " +
                   (isReorderable ? "cursor-text " : "cursor-default ") +
-                  (isActive ? "font-semibold text-white" : "text-white/80"),
+                  (isActive ? "font-bold text-content-inverse" : "text-content-inverse-subtle"),
                 ...hoverTooltipAttrs(isReorderable ? "Double-click to rename" : null, "above"),
                 ondblclick: () => {
                   if (isReorderable) attrs.onBeginRename(desktop.id);
@@ -452,9 +453,9 @@ export function Overview(): m.Component<OverviewAttrs> {
                 "data-overview-delete-confirmation": desktop.id,
                 // Above the thumbnail: the desktops row sits against the bottom of the screen, so a confirmation
                 // hung below it would clip past the viewport, buttons first.
-                class:
-                  "absolute bottom-full left-1/2 z-(--z-popover) mb-1 flex w-56 -translate-x-1/2 flex-col gap-2 rounded-xl " +
-                  "border border-default bg-surface p-3 text-(length:--font-size-row) text-primary shadow-overlay",
+                class: popoverCardClass(
+                  "absolute bottom-full left-1/2 z-popover mb-1 flex w-56 -translate-x-1/2 flex-col gap-2 p-3 type-body text-content",
+                ),
               },
               [
                 m("div", ["Delete ", m("strong", desktop.name), "? Its windows close for everyone."]),
@@ -491,7 +492,7 @@ export function Overview(): m.Component<OverviewAttrs> {
           "data-overview": "",
           role: "dialog",
           "aria-label": "Desktop overview",
-          class: "overview absolute inset-0 flex flex-col bg-black/35 backdrop-blur-md",
+          class: "overview absolute inset-0 flex flex-col bg-scrim",
           style: { zIndex: OVERVIEW_SCRIM_Z_INDEX },
           onclick: close,
         },
@@ -512,7 +513,7 @@ export function Overview(): m.Component<OverviewAttrs> {
             attrs.tiles.length === 0
               ? m(
                   "span",
-                  { "data-overview-no-windows": "", class: "text-(length:--font-size-body) text-white/80" },
+                  { "data-overview-no-windows": "", class: "type-body text-content-inverse-subtle" },
                   `No windows open on ${attrs.desktop.name}`,
                 )
               : attrs.tiles.map((tile) => windowTile(attrs, tile)),
@@ -522,7 +523,7 @@ export function Overview(): m.Component<OverviewAttrs> {
             {
               "data-overview-desktops": "",
               role: "presentation",
-              class: "flex min-h-0 flex-1 items-center justify-center gap-4 border-t border-white/15 bg-black/20 px-6",
+              class: "flex min-h-0 flex-1 items-center justify-center gap-4 bg-scrim px-6",
               onclick: close,
             },
             [
@@ -540,17 +541,13 @@ export function Overview(): m.Component<OverviewAttrs> {
                   m(
                     "span",
                     {
-                      class: "flex items-center justify-center text-white/80 hover:text-white",
+                      class: "flex items-center justify-center text-content-inverse-subtle hover:text-content-inverse",
                       style: { width: `${size.width * PLUS_WIDTH_SHARE}px`, height: `${size.height}px` },
                     },
                     m.trust(icon("plus", { size: PLUS_GLYPH_SIZE })),
                   ),
                   // No label, but a label's height, so the plus sits level with the thumbnails.
-                  m(
-                    "span",
-                    { "aria-hidden": "true", class: "invisible py-0.5 text-(length:--font-size-helper)" },
-                    "New",
-                  ),
+                  m("span", { "aria-hidden": "true", class: "invisible py-0.5 type-caption" }, "New"),
                 ],
               ),
               attrs.leftBehind.length === 0
@@ -559,14 +556,14 @@ export function Overview(): m.Component<OverviewAttrs> {
                     "div",
                     {
                       "data-overview-left-behind": "",
-                      class: "ml-2 flex items-center gap-4 border-l border-white/25 pl-6",
+                      class: "ml-2 flex items-center gap-4 border-l border-content-inverse-subtle pl-6",
                     },
                     [
                       m(
                         "span",
                         {
                           class:
-                            "shrink-0 text-(length:--font-size-helper) tracking-wide text-white/60 uppercase [writing-mode:vertical-rl] rotate-180",
+                            "shrink-0 type-caption text-content-inverse-subtle [writing-mode:vertical-rl] rotate-180",
                         },
                         "Left behind",
                       ),
