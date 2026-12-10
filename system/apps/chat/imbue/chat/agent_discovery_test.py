@@ -751,6 +751,16 @@ def test_a_reload_shuts_down_the_retired_contexts_suspension_watchdog(
     assert not second.suspension_watchdog._shutdown_event.is_set()
 
 
+def _sweep_chat_alpha(sweep_config: SweepMngrConfig, recorded_batches_out: list[list[str]]) -> None:
+    """Sweep ``chat-alpha`` through a plugin that compacts nothing and records each batch it is handed."""
+
+    def compact_by_name(mngr_ctx: MngrContext, names: Sequence[AgentName]) -> Sequence[AgentName]:
+        recorded_batches_out.append([str(name) for name in names])
+        return []
+
+    compact_stale_agents_if_enabled(["chat-alpha"], compact_by_name, sweep_config)
+
+
 def _local_settings_path(tmp_path: Path) -> Path:
     return tmp_path / ".mngr" / "settings.local.toml"
 
@@ -789,12 +799,8 @@ def test_a_settings_edit_takes_effect_at_the_next_sweep(
     sweep_config = SweepMngrConfig()
     recorded_batches: list[list[str]] = []
 
-    def compact_by_name(mngr_ctx: MngrContext, names: Sequence[AgentName]) -> Sequence[AgentName]:
-        recorded_batches.append([str(name) for name in names])
-        return []
-
     def sweep() -> None:
-        compact_stale_agents_if_enabled(["chat-alpha"], compact_by_name, sweep_config)
+        _sweep_chat_alpha(sweep_config, recorded_batches)
 
     sweep()
     sweep()
@@ -813,12 +819,8 @@ def test_a_settings_file_that_no_longer_parses_fails_every_sweep_instead_of_reus
     sweep_config = SweepMngrConfig()
     recorded_batches: list[list[str]] = []
 
-    def compact_by_name(mngr_ctx: MngrContext, names: Sequence[AgentName]) -> Sequence[AgentName]:
-        recorded_batches.append([str(name) for name in names])
-        return []
-
     def sweep() -> None:
-        compact_stale_agents_if_enabled(["chat-alpha"], compact_by_name, sweep_config)
+        _sweep_chat_alpha(sweep_config, recorded_batches)
 
     sweep()
     sweep()
