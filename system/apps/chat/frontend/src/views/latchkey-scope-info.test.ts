@@ -65,20 +65,11 @@ describe("getScopeInfo", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("caches a 404 as a definitive null and never refetches", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(errorResponse(404));
-    vi.stubGlobal("fetch", fetchMock);
-
-    expect(getScopeInfo("not-a-scope")).toBeNull();
-    await flushFetches();
-    vi.advanceTimersByTime(SCOPE_INFO_RETRY_DELAY_MS * 2);
-
-    expect(getScopeInfo("not-a-scope")).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("caches the backend's own 503 (no gateway configured) as a definitive null", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(gatewayUnconfiguredResponse());
+  it.each([
+    ["a 404 (no such catalog entry)", () => errorResponse(404)],
+    ["the backend's own 503 (no gateway configured)", gatewayUnconfiguredResponse],
+  ])("caches %s as a definitive null and never refetches", async (_answer, response) => {
+    const fetchMock = vi.fn().mockResolvedValue(response());
     vi.stubGlobal("fetch", fetchMock);
 
     expect(getScopeInfo("google-gmail-api")).toBeNull();
