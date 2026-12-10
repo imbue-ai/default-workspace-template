@@ -445,10 +445,6 @@ state and stay as they are, and one that is the user's (`memories/MEMORY.md`, a
 setting they chose) is merged, or takes the old workspace's version. Say in
 your report which you changed.
 
-It also lists as `state_left_behind` what of the old workspace's `data/.state/`
-it did not copy. Bring one over only when one of the user's own creations kept
-something there that it cannot rebuild.
-
 A regular ticket still in progress may be a lease one of the old workspace's
 flows held (`updating workspace`, an `editing service ...`, a harden pass's
 `update ...` or `crystallize ...`). Its holder stayed behind, so close each one

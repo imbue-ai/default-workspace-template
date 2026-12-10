@@ -575,12 +575,6 @@ def _state_rsync_filter_args(state_dir: str) -> list[str]:
     return flags
 
 
-def state_names_left_behind(source_state_names: Sequence[str]) -> list[str]:
-    """Which entries of the source's machine-state directory the copy brings nothing of."""
-    carried = {path.rstrip("/").partition("/")[0] for path in _STATE_CARRIED}
-    return sorted(name for name in source_state_names if name not in carried)
-
-
 # What the source's agents kept of their own runs, relative to its data root: the scratch of
 # the flows whose single-flight checks would find it here and take it for a run in flight
 # (an update's, this migration's own), the background commands its chats started, and every
@@ -2079,28 +2073,16 @@ def _cmd_copy_data(args: argparse.Namespace) -> int:
         if candidates
         else []
     )
-    state_dir = _STATE_DIR_BY_LAYOUT.get(args.layout)
-    source_state_names = (
-        run_remote(
-            target, f"ls -A {_shell_quote(f'{source_data_root}/{state_dir}')}"
-        ).splitlines()
-        if state_dir is not None
-        else []
-    )
     return _emit(
         args,
         "data-copy.json",
         {
             "destination": str(destination),
             "kept_here": sorted(kept_here),
-            "state_left_behind": state_names_left_behind(source_state_names),
             "caveat": (
                 "Every file already here was kept. kept_here lists the ones whose contents "
                 "differ on the source: decide each (keep this workspace's, take the "
-                "source's, or merge the two). state_left_behind lists what of the source's "
-                "machine state was not copied: the programs here rebuild their own, so bring "
-                "one over only when a creation of the user's kept something there that it "
-                "cannot rebuild."
+                "source's, or merge the two)."
             ),
         },
     )

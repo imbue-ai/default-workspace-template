@@ -664,7 +664,6 @@ def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
         ("data/.state/update-apply/run.json", "{}\n"),
         ("data/.state/share_gateway/Caddyfile", "old.example.com\n"),
         ("data/.state/paseo-relay/snapshot.json", "{}\n"),
-        ("data/.state/garden log/visits.json", "{}\n"),
     ):
         (source / relative).parent.mkdir(parents=True, exist_ok=True)
         (source / relative).write_text(text)
@@ -704,14 +703,9 @@ def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
     assert (checkout / "data/.state/user_timezone").read_text() == (
         "America/Los_Angeles\n"
     )
+    # The old machine's own state stays, and so does state nobody has sorted.
     assert not (checkout / "data/.state/share_gateway").exists()
-    # update-apply is not named: its settings come over. The rest is listed,
-    # so the worker knows which of the source's machine state stayed there.
-    assert report["state_left_behind"] == [
-        "garden log",
-        "paseo-relay",
-        "share_gateway",
-    ]
+    assert not (checkout / "data/.state/paseo-relay").exists()
     assert not (worktree / "data").exists()
 
 
@@ -778,7 +772,7 @@ def test_copy_data_brings_a_routines_history_without_the_run_it_had_in_flight(
     assert (checkout / run_log.relative_to(source)).read_text() == "sent the digest\n"
     running_here = ours.read(caretaker).current_run
     assert running_here is not None and running_here.pid == os.getpid()
-    # The first ssh is the copy's; the last lists the source's machine state, after it.
+    # The first ssh is the copy's; the last is the comparison's, after it.
     probes = tick_probes.read_text().split()
     assert (probes[0], probes[-1]) == ("held", "free")
 
