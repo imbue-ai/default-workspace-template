@@ -2157,9 +2157,7 @@ def test_a_worker_its_launch_has_not_sent_the_task_to_is_not_idle(
     )
 
 
-@pytest.mark.parametrize(
-    "task_file_state", ["removed", "broken frontmatter"], ids=lambda state: state
-)
+@pytest.mark.parametrize("task_file_state", ["removed", "broken frontmatter"])
 def test_a_task_file_the_poll_cannot_read_answers_not_idle(
     task_file_state: str, tmp_path: Path
 ) -> None:
