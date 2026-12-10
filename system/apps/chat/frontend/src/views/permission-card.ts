@@ -332,8 +332,9 @@ function renderSubjectMark(details: PermissionRequestDetails | null, size: IconS
   }
   // object-contain matters because several of the marks are non-square.
   return m("img", {
-    // A fresh query per retry, so the browser does not answer it with the failure.
-    src: attempt === 0 ? markUrl : `${markUrl}?retry=${attempt}`,
+    // A fresh query per retry, so the browser does not answer it with the
+    // failure. The dev server's mark URLs already carry a query.
+    src: attempt === 0 ? markUrl : `${markUrl}${markUrl.includes("?") ? "&" : "?"}retry=${attempt}`,
     alt: "",
     width: size,
     height: size,

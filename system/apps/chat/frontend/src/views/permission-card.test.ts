@@ -745,9 +745,11 @@ describe("renderPermissionCard", () => {
 
       expect(loads[0]).toContain("linear");
       expect(loads.length).toBeGreaterThan(1);
-      // Each retry is a request the browser has not seen fail.
-      expect(new Set(loads).size).toBe(loads.length);
-      for (const src of loads) expect(src.startsWith(loads[0])).toBe(true);
+      // Each retry is the same mark under a query the browser has not seen fail.
+      loads.slice(1).forEach((src, index) => {
+        expect(src.startsWith(loads[0])).toBe(true);
+        expect(new URL(src, "http://chat.invalid").searchParams.get("retry")).toBe(String(index + 1));
+      });
       vi.runAllTimers();
       expect(
         markSrc(
