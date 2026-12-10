@@ -14,17 +14,25 @@ from imbue.chat.agent_discovery import MngrMessenger
 from imbue.chat.agent_discovery import SendDelivery
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.agent_discovery import SendFailure
+from imbue.chat.agent_discovery import SweepMngrConfig
 from imbue.chat.agent_discovery import _first_failure
+from imbue.chat.agent_discovery import _read_config_sources
 from imbue.chat.agent_discovery import compact_stale_agents_if_enabled
 from imbue.chat.agent_discovery import discover_agents
 from imbue.chat.agent_discovery import read_claude_config_dir_from_env_file
 from imbue.chat.agent_discovery import request_idle_compaction
 from imbue.chat.mock_compaction_agent_test import RecordingCompactionAgent
 from imbue.chat.testing import use_mngr_settings
+from imbue.concurrency_group.concurrency_group import ConcurrencyGroup
 from imbue.mngr.api.find import AgentMatch
 from imbue.mngr.api.message import AgentSendFailure
 from imbue.mngr.api.message import MessageResult
 from imbue.mngr.config.data_types import MngrContext
+from imbue.mngr.config.host_dir import read_root_name
+from imbue.mngr.config.pre_readers import derive_project_config_dir
+from imbue.mngr.config.pre_readers import get_local_config_path
+from imbue.mngr.config.pre_readers import get_user_config_path
+from imbue.mngr.config.pre_readers import read_config_layers
 from imbue.mngr.errors import AgentNoLongerIdleError
 from imbue.mngr.errors import AgentNotFoundError
 from imbue.mngr.errors import MessageLockTimeoutError
@@ -675,7 +683,10 @@ def test_compacting_agents_that_no_longer_exist_compacts_nothing_and_raises_noth
     """The sweep lists its chats a moment before this call, so a name may already be gone."""
     use_mngr_settings('[plugins.autocompact]\nmode = "proactive_timer"\n', tmp_path, monkeypatch)
 
-    assert compact_stale_agents_if_enabled(["chat-that-was-destroyed"], compact_stale_agents_by_name) == []
+    assert (
+        compact_stale_agents_if_enabled(["chat-that-was-destroyed"], compact_stale_agents_by_name, SweepMngrConfig())
+        == []
+    )
 
 
 @pytest.mark.parametrize(
@@ -701,10 +712,69 @@ def test_the_plugin_is_called_only_when_the_workspace_mngr_config_has_proactive_
         recorded_batches.append([str(name) for name in names])
         return names[:1]
 
-    compacted = compact_stale_agents_if_enabled(["chat-alpha", "chat-beta"], compact_by_name)
+    compacted = compact_stale_agents_if_enabled(["chat-alpha", "chat-beta"], compact_by_name, SweepMngrConfig())
 
     assert recorded_batches == expected_batches
     assert compacted == expected_compacted
+
+
+def _sweep_context(sweep_config: SweepMngrConfig) -> MngrContext:
+    cg = ConcurrencyGroup(name="sweep-config-test")
+    with cg:
+        return sweep_config.context_on(cg)
+
+
+def test_the_sweep_reuses_the_loaded_config_while_nothing_it_was_read_from_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_mngr_settings('[plugins.autocompact]\nmode = "proactive_timer"\n', tmp_path, monkeypatch)
+    sweep_config = SweepMngrConfig()
+
+    first, second, third = (_sweep_context(sweep_config) for _ in range(3))
+
+    # The first load had no earlier reading of its sources to compare against, so the second loads again.
+    assert second.config is not first.config
+    assert third.config is second.config
+    assert third.concurrency_group is not second.concurrency_group
+
+
+def test_a_settings_edit_takes_effect_at_the_next_sweep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The kill switch included: the local layer turns compaction off, and removing it turns it back on."""
+    use_mngr_settings('[plugins.autocompact]\nmode = "proactive_timer"\n', tmp_path, monkeypatch)
+    sweep_config = SweepMngrConfig()
+    recorded_batches: list[list[str]] = []
+
+    def compact_by_name(mngr_ctx: MngrContext, names: Sequence[AgentName]) -> Sequence[AgentName]:
+        recorded_batches.append([str(name) for name in names])
+        return []
+
+    def sweep() -> None:
+        compact_stale_agents_if_enabled(["chat-alpha"], compact_by_name, sweep_config)
+
+    sweep()
+    sweep()
+    local_settings = tmp_path / ".mngr" / "settings.local.toml"
+    local_settings.write_text('is_allowed_in_pytest = true\n[plugins.autocompact]\nmode = "disabled"\n')
+    sweep()
+    local_settings.unlink()
+    sweep()
+
+    assert recorded_batches == [["chat-alpha"], ["chat-alpha"], ["chat-alpha"]]
+
+
+def test_the_sweep_watches_every_settings_file_mngr_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    use_mngr_settings("", tmp_path, monkeypatch)
+    mngr_ctx = _sweep_context(SweepMngrConfig())
+    project_config_dir = derive_project_config_dir(read_root_name(), mngr_ctx.project_root)
+    assert project_config_dir is not None
+    get_user_config_path(mngr_ctx.profile_dir).write_text("is_allowed_in_pytest = true\n")
+    get_local_config_path(project_config_dir).write_text("is_allowed_in_pytest = true\n")
+
+    read_paths = {path for _scope, path, _raw in read_config_layers(mngr_ctx.profile_dir, project_config_dir)}
+    _environment, _cwd, watched = _read_config_sources(mngr_ctx)
+
+    assert len(read_paths) == 3
+    assert read_paths <= {path for path, _stamp in watched}
 
 
 _IDLE_SINCE = datetime(2026, 10, 13, 12, 0, tzinfo=timezone.utc)
