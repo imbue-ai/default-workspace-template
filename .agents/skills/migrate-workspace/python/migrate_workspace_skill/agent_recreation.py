@@ -15,6 +15,7 @@ from typing import Mapping, Sequence
 from migrate_workspace_skill.checkpoints import checkpoint_path, local_repo_root_value
 from migrate_workspace_skill.source_agents import (
     ACCOUNT_LABEL,
+    CUSTOM_SOURCE_LABEL,
     HARNESS_CLAUDE,
     HARNESS_CODEX,
     LABELS_NOT_CARRIED,
@@ -28,6 +29,13 @@ _AGENT_CREATED_LABEL = "agent_created"
 
 # The label the chat app titles a chat by.
 DISPLAY_NAME_LABEL = "display_name"
+
+# How launch-custom-agent creates a custom coding agent: on the ``custom`` role template
+# rather than ``chat``, whose deliberate replacements of agent-type settings mngr's
+# narrowing guard admits only with this setting on.
+_CHAT_TEMPLATE = "chat"
+_CUSTOM_TEMPLATE = "custom"
+_CUSTOM_CREATE_ENV = {"MNGR__ALLOW_SETTINGS_KEY_ASSIGNMENT_NARROWING": "true"}
 
 
 def plan_agent_names(
@@ -150,6 +158,20 @@ def account_process_env(harness: str, account_dir: str) -> dict[str, str]:
     return {}
 
 
+def create_process_env(
+    harness: str, account_dir: str, source_labels: Mapping[str, str]
+) -> dict[str, str]:
+    """The environment a recreating ``mngr create`` runs under, on top of the migrator's own.
+
+    The account scoping of :func:`account_process_env`, plus, for a custom coding
+    agent, the narrowing setting its ``custom`` template needs.
+    """
+    return {
+        **account_process_env(harness, account_dir),
+        **(_CUSTOM_CREATE_ENV if CUSTOM_SOURCE_LABEL in source_labels else {}),
+    }
+
+
 def build_recreate_argv(
     name: str,
     harness: str,
@@ -168,6 +190,10 @@ def build_recreate_argv(
     per-harness create template); ``--template chat`` matches how the chat app
     creates a chat agent, so the recreated agent gets a tab, and that template
     runs it in place (``transfer = none``) rather than cutting a worktree.
+    A custom coding agent (one carrying ``custom_source``) gets the ``custom``
+    template in its place, as launch-custom-agent creates it, and runs in place
+    by ``--transfer none``: that template points each harness's launch command at
+    this workspace's checkout, which the agent's own folder is not.
     ``extra_templates`` are stacked after it: the create templates something
     other than the chat app made the source agent with.
     ``--from :<work_dir>`` names that place: this workspace's checkout for an
@@ -183,6 +209,7 @@ def build_recreate_argv(
     is a fresh one (see ``chat_app_contract.mint_agent_id``), and names the
     agent's chat in its environment, as the chat app's own creates do.
     """
+    is_custom = CUSTOM_SOURCE_LABEL in source_labels
     argv = [
         mngr_binary,
         "create",
@@ -192,7 +219,8 @@ def build_recreate_argv(
         "--type",
         harness,
         "--template",
-        "chat",
+        _CUSTOM_TEMPLATE if is_custom else _CHAT_TEMPLATE,
+        *(["--transfer", "none"] if is_custom else []),
         *(arg for template in extra_templates for arg in ("--template", template)),
         "--env",
         f"MINDS_CHAT_ID={agent_id}",
@@ -348,7 +376,7 @@ def cmd_recreate_agents(args: argparse.Namespace) -> int:
             )
             create_env = {
                 **os.environ,
-                **account_process_env(agent["harness"], account_dir),
+                **create_process_env(agent["harness"], account_dir, agent["labels"]),
             }
         create = subprocess.run(
             argv,
