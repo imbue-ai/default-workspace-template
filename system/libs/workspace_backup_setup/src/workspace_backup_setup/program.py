@@ -235,6 +235,7 @@ class BackupSetupProgram:
         self._next_credentials_check_at = clock()
         self._awaited_holder = ""
         self._quiet_stamps: _InputStamps | None = None
+        self._quiet_since = float("inf")
         self._quiet_until = float("-inf")
 
     def run_pass(self) -> None:
@@ -242,9 +243,14 @@ class BackupSetupProgram:
         credentials in use."""
         now = self._clock()
         stamps = _input_stamps(self._workspace_root)
-        if stamps == self._quiet_stamps and now < self._quiet_until:
+        # A clock set back past the last full pass reads everything again too.
+        if (
+            stamps == self._quiet_stamps
+            and self._quiet_since <= now < self._quiet_until
+        ):
             return
         self._quiet_stamps = stamps
+        self._quiet_since = now
         # Left in the past by a pass that raises, so the next pass reads everything again.
         self._quiet_until = float("-inf")
         is_first_pass = not self._is_started

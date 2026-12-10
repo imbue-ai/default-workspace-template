@@ -982,6 +982,22 @@ def test_a_pass_with_nothing_due_and_no_file_changed_reads_nothing_until_a_full_
     assert workspace.state().setup.state is BackupSetupState.READY
 
 
+def test_a_clock_set_back_past_the_last_full_pass_reads_everything_again(
+    workspace: _Workspace, fake_restic_control: Path
+) -> None:
+    program = _set_up_imbue_cloud(workspace, "token-a")
+    program.run_pass()
+
+    workspace.clock.advance(-1.0)
+    with setup_lock(workspace.root):
+        full_pass = threading.Thread(target=program.run_pass)
+        full_pass.start()
+        full_pass.join(timeout=0.5)
+        assert full_pass.is_alive()
+    full_pass.join(timeout=5.0)
+    assert not full_pass.is_alive()
+
+
 def test_a_restic_env_rewritten_in_place_after_a_quiet_pass_is_taken_at_the_next_pass(
     workspace: _Workspace, fake_restic_control: Path
 ) -> None:
