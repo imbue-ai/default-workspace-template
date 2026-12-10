@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from playwright.sync_api import BrowserContext, Page, Route, expect
+from playwright.sync_api import BrowserContext, Locator, Page, Route, expect
 
 from agents_shared import preview_wrapper_server
 from agents_shared.preview_frame import (
@@ -362,7 +362,7 @@ def _rebuildable_frame_page(
         yield page
 
 
-def _sketch_heading(page: Page):
+def _sketch_heading(page: Page) -> Locator:
     return page.frame_locator("#preview-frame").locator("#version")
 
 
