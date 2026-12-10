@@ -739,6 +739,11 @@ def _run_verdict(run: Mapping[str, object] | None) -> object:
     return run.get("verdict") if run is not None else None
 
 
+def _is_run_watched(run: Mapping[str, object]) -> bool:
+    """Whether the watchdog follows ``run``: one with no verdict whose record names its chat."""
+    return _run_verdict(run) is None and bool(run.get("chat_agent_name"))
+
+
 def run_started_at(run: Mapping[str, object] | None) -> float | None:
     return epoch_or_none(run.get("started_at")) if run is not None else None
 
@@ -1656,7 +1661,7 @@ def revive_stopped_lead(
 
 def _tick_watchdog(now: float, agent_environment: AgentEnvironment) -> None:
     run = read_json_object(RUN_RECORD_PATH)
-    if run is None or _run_verdict(run) is not None or not run.get("chat_agent_name"):
+    if run is None or not _is_run_watched(run):
         return
     agents = list_agents(agent_environment)
     if agents is None:
@@ -1910,9 +1915,6 @@ def run_tick(
     _tick_watchdog(now, agent_environment)
     _tick_schedule(now, agent_environment)
     run = read_json_object(RUN_RECORD_PATH)
-    is_run_watched = (
-        run is not None
-        and _run_verdict(run) is None
-        and bool(run.get("chat_agent_name"))
+    return (run is not None and _is_run_watched(run)) or os.path.exists(
+        SCHEDULE_FILE_PATH
     )
-    return is_run_watched or os.path.exists(SCHEDULE_FILE_PATH)
