@@ -12,4 +12,4 @@ Tightens the stop and reporting rules from the build-flow rewrite, after evals f
 
 - A harden worker never puts a deleting limit on a store that is the user's only copy of something (what they entered, or readings from a source that keeps no history). It bounds what surrounds the store, records how fast it grows, and uses compression or a free-space check when the disk is the worry. Keeping such a store whole is no longer reported as a decision, so the lead no longer offers the user a cap that would delete their records.
 
-- `fetch-process-show` starts its pipeline worker when the working app is first shown, for a user who ruled out a sketch. The start was tied to the sketch alone, so such an ask started no worker.
+- `fetch-process-show` starts its pipeline worker as soon as the data is fetched and processed, for a user who ruled out a sketch. The start was tied to the sketch alone, so such an ask started no worker.
