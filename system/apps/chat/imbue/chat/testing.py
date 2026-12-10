@@ -1988,6 +1988,7 @@ def running_workspace(
                 "chat",
                 chat_url,
                 is_critical=True,
+                is_system=True,
                 default_shortcuts=[("root", "focus")],
                 display_name="Chat",
                 launch_paths=(
