@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
+from imbue.mngr_latchkey.core import SignInMethod
 from pydantic import Field, JsonValue
 
 
@@ -29,6 +30,13 @@ class SignInLatchkeyInterface(MutableModel, ABC):
     @abstractmethod
     def auth_browser(self, service_name: str, account: str | None) -> tuple[bool, str]:
         """Run the browser sign-in with the desktop's preparation sequence; ``(is_stored, detail)``."""
+
+    @abstractmethod
+    def auth_browser_by_method(
+        self, service_name: str, method: SignInMethod
+    ) -> tuple[bool, str]:
+        """Sign in to the service by a method it has beside its own sign-in, as the desktop does, in the sandbox's
+        browser; ``(is_stored, detail)``."""
 
 
 class FinishedCommand(FrozenModel):

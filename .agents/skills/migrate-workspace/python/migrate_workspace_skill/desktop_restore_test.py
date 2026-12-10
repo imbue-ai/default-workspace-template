@@ -51,7 +51,7 @@ from workspace_layout.records import (
     WindowPlacement,
 )
 
-from migrate_workspace_skill import migrate_workspace
+from migrate_workspace_skill import source_desktops
 from migrate_workspace_skill.chat_app_contract import remap_chat_window_path
 from migrate_workspace_skill.desktop_restore import (
     LeftBehindKind,
@@ -389,7 +389,7 @@ def test_the_listing_names_every_desktop_state_file_relative_to_the_state_dir(
         (tmp_path / relative).write_text("{}")
 
     listed = subprocess.run(
-        ["bash", "-c", migrate_workspace.desktop_state_listing_command(str(tmp_path))],
+        ["bash", "-c", source_desktops.desktop_state_listing_command(str(tmp_path))],
         capture_output=True,
         text=True,
         check=True,
@@ -398,7 +398,7 @@ def test_the_listing_names_every_desktop_state_file_relative_to_the_state_dir(
         [
             "bash",
             "-c",
-            migrate_workspace.desktop_state_listing_command(str(tmp_path / "absent")),
+            source_desktops.desktop_state_listing_command(str(tmp_path / "absent")),
         ],
         capture_output=True,
         text=True,

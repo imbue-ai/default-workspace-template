@@ -233,6 +233,7 @@ from imbue.chat.onboarding_markers import set_onboarding_marker
 from imbue.chat.oom_prioritizer import ChatOomPrioritizer
 from imbue.chat.presence import PresenceReport
 from imbue.chat.presence import PresenceTracker
+from imbue.chat.primitives import AgentKind
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
@@ -1335,6 +1336,18 @@ def chat_snapshot_for_active_agent(
 @pure
 def is_primary_agent(agent: AgentStateItem) -> bool:
     return agent.labels.get("is_primary") == "true"
+
+
+@pure
+def agent_kind(labels: Mapping[str, str], harness: HarnessType) -> AgentKind:
+    """What an agent is, from its labels and harness: the services agent, a worker, a room's reader, or a chat's."""
+    if labels.get("is_primary") == "true":
+        return AgentKind.PRIMARY
+    if labels.get("agent_created") == "true":
+        return AgentKind.WORKER
+    if harness is HarnessType.ROOM:
+        return AgentKind.ROOM
+    return AgentKind.CHAT
 
 
 class _CreatedAgentAwaitingObserve(FrozenModel):
@@ -4146,9 +4159,11 @@ class AgentManager:
         self._broadcast_chats_updated()
 
     def _track_created_agent_locked(self, agent_state: AgentStateItem) -> None:
+        """Track a created agent until the observe stream lists it; one it already lists keeps the listed state."""
+        if agent_state.id in self._agent_details_by_id:
+            return
         self._agents[agent_state.id] = agent_state
-        if agent_state.id not in self._agent_details_by_id:
-            self._created_unobserved_by_id[agent_state.id] = _CreatedAgentAwaitingObserve(agent=agent_state)
+        self._created_unobserved_by_id[agent_state.id] = _CreatedAgentAwaitingObserve(agent=agent_state)
 
     def _build_successor_create_command(self, spec: SuccessorCreateSpec) -> list[str]:
         """The successor's ``mngr create``: the same builder every chat create uses, plus its membership labels."""
@@ -6818,9 +6833,10 @@ class AgentManager:
 
         The session answers: the static harness catalog for file harnesses, the ONE reconciled
         per-agent set for codex (seeded on connect, refreshed by each picker-open, falling back
-        to the persisted sidecar -- see ``CodexHarnessSession.switch_options``). Never holds
-        ``_lock`` while asking (a codex fallback reads the sidecar off disk), so callers must
-        not invoke it while holding the lock. No session yet falls back to the static catalog.
+        to the persisted sidecar -- see ``CodexHarnessSession.switch_options``), and for grok the
+        model list its agent's grok caches. Never holds ``_lock`` while asking (a codex fallback
+        reads the sidecar off disk, and grok reads its model list), so callers must not invoke it
+        while holding the lock. No session yet falls back to the static catalog.
         """
         with self._lock:
             session = self._session_by_agent.get(agent_state.id)
@@ -7102,6 +7118,10 @@ class AgentManager:
             tasks = () if active_chat_id is None else self._background_tasks_by_chat.get(active_chat_id, ())
         is_turn_running = agent is not None and (is_turn_in_flight(agent.activity_state) or agent.is_turn_closing)
         return AgentBusyState(chat_id=chat_id, is_busy=is_turn_running or bool(tasks), background_tasks=tasks)
+
+    def last_engaged_at_of_chat(self, chat_id: ChatId) -> float | None:
+        """Epoch seconds of the latest engagement with a chat, the clock its memory priority ages on."""
+        return self._oom_prioritizer.last_engaged_at(chat_id)
 
     def _list_compacting_marker_paths(self) -> dict[str, Path]:
         with self._lock:

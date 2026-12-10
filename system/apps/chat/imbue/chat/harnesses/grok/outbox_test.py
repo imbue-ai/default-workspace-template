@@ -1,4 +1,5 @@
-"""Unit tests for grok's outbox: what it holds, when it types, and how a failed send settles."""
+"""Unit tests for grok's outbox: what it holds, when it types, how a failed send settles, and the model bar's held
+commands."""
 
 from pathlib import Path
 from typing import Any
@@ -6,10 +7,14 @@ from typing import Any
 import pytest
 
 from imbue.chat.agent_discovery import SendFailedError
+from imbue.chat.harnesses.antigravity.queue_tracker import MAX_DELIVERY_ATTEMPTS
 from imbue.chat.harnesses.grok.outbox import OUTBOX_FILENAME
 from imbue.chat.harnesses.grok.outbox import drop_outbox
 from imbue.chat.harnesses.grok.outbox import get_outbox
 from imbue.chat.harnesses.grok.testing import ScriptedGrokAgent
+from imbue.chat.harnesses.grok.testing import effort_command
+from imbue.chat.harnesses.grok.testing import model_command
+from imbue.chat.harnesses.grok.testing import record_model_state
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.mngr.errors import SendFailureKind
 from imbue.mngr.utils.polling import poll_until
@@ -337,3 +342,221 @@ def test_the_worker_ends_once_its_agent_is_no_longer_tracked_and_starts_again_wh
         assert poll_until(lambda: agent.typed == ["held"], timeout=10.0, poll_interval=0.02)
     finally:
         outbox.close()
+
+
+def test_a_control_command_is_groks_own_slash_command() -> None:
+    assert model_command("grok-4.5").text == "/model grok-4.5"
+    assert effort_command("xhigh").text == "/effort xhigh"
+
+
+def test_a_held_pick_wakes_the_worker_and_is_never_shown_or_journalled(tmp_path: Path) -> None:
+    agent = _agent(tmp_path, "RUNNING")
+    outbox = agent.outbox()
+    outbox.start()
+    try:
+        outbox.hold_control_command(model_command("grok-4.5"))
+        agent.end_turn()
+        outbox.wake()
+        assert poll_until(lambda: agent.typed == ["/model grok-4.5"], timeout=10.0, poll_interval=0.02)
+    finally:
+        outbox.close()
+    assert all(snapshot == [] for snapshot in agent.published)
+    assert not (agent.state_dir / OUTBOX_FILENAME).exists()
+
+
+def test_the_worker_types_each_pick_alone_model_first_and_the_newest_of_each_then_the_held_block(
+    tmp_path: Path,
+) -> None:
+    agent = _agent_holding(tmp_path, "first", "second")
+    outbox = agent.outbox()
+    for command in (
+        effort_command("low"),
+        model_command("grok-4.6"),
+        effort_command("xhigh"),
+        model_command("grok-4.5"),
+    ):
+        outbox.hold_control_command(command)
+    agent.end_turn()
+
+    outbox.flush_automatically()
+
+    assert agent.typed == ["/model grok-4.5", "/effort xhigh", "first\nsecond"]
+    assert agent.queued() == []
+    assert outbox.has_control_commands() is False
+
+
+@pytest.mark.parametrize("lifecycle_state", ["RUNNING", "STOPPED", "UNKNOWN", None])
+def test_no_pick_is_typed_while_mngr_does_not_report_grok_free(tmp_path: Path, lifecycle_state: str | None) -> None:
+    agent = _agent(tmp_path, lifecycle_state)
+    agent.outbox().hold_control_command(model_command("grok-4.5"))
+
+    agent.outbox().flush_automatically()
+
+    assert agent.typed == []
+    assert agent.outbox().has_control_commands() is True
+
+
+def test_a_pick_is_not_typed_while_mngrs_active_marker_shows_a_turn(tmp_path: Path) -> None:
+    agent = _agent(tmp_path)
+    agent.start_turn()
+    agent.lifecycle_state = "WAITING"
+    agent.outbox().hold_control_command(effort_command("low"))
+
+    agent.outbox().flush_automatically()
+
+    assert agent.typed == []
+
+
+@pytest.mark.parametrize("held_efforts", [(), ("low",)], ids=["model_only", "model_and_effort"])
+def test_a_turn_that_starts_while_a_pick_is_typed_keeps_what_follows_held(
+    tmp_path: Path, held_efforts: tuple[str, ...]
+) -> None:
+    agent = _agent_holding(tmp_path, "held")
+    outbox = agent.outbox()
+    outbox.hold_control_command(model_command("grok-4.5"))
+    for level in held_efforts:
+        outbox.hold_control_command(effort_command(level))
+    agent.end_turn()
+    agent.on_typed = lambda text: agent.start_turn() if text.startswith("/model") else None
+
+    outbox.flush_automatically()
+
+    assert agent.typed == ["/model grok-4.5"]
+    assert agent.queued() == ["held"]
+    agent.on_typed = None
+    agent.end_turn()
+    outbox.flush_automatically()
+    assert agent.typed == ["/model grok-4.5", *(f"/effort {level}" for level in held_efforts), "held"]
+    assert agent.queued() == []
+
+
+def test_a_pick_the_model_state_already_records_is_dropped_untyped(tmp_path: Path) -> None:
+    agent = _agent_holding(tmp_path, "held")
+    record_model_state(agent.state_dir, "grok-4.5", "medium")
+    agent.outbox().hold_control_command(model_command("grok-4.5"))
+    agent.outbox().hold_control_command(effort_command("medium"))
+    agent.end_turn()
+
+    agent.outbox().flush_automatically()
+
+    assert agent.typed == ["held"]
+    assert agent.outbox().has_control_commands() is False
+
+
+def test_each_pick_is_judged_by_the_model_state_the_one_before_it_left(tmp_path: Path) -> None:
+    """A model switch can move grok to another effort, so the effort picked with it is judged after it."""
+    agent = _agent(tmp_path)
+    record_model_state(agent.state_dir, "grok-4.6", "low")
+    agent.on_typed = (
+        lambda text: record_model_state(agent.state_dir, "grok-4.5", "high") if text.startswith("/model") else None
+    )
+    agent.outbox().hold_control_command(model_command("grok-4.5"))
+    agent.outbox().hold_control_command(effort_command("low"))
+
+    agent.outbox().flush_automatically()
+
+    assert agent.typed == ["/model grok-4.5", "/effort low"]
+
+
+def test_a_newer_pick_made_while_an_older_one_is_typed_is_typed_after_it(tmp_path: Path) -> None:
+    agent = _agent(tmp_path)
+    outbox = agent.outbox()
+    agent.on_typed = (
+        lambda text: outbox.hold_control_command(model_command("grok-4.5")) if text == "/model grok-4.6" else None
+    )
+    outbox.hold_control_command(model_command("grok-4.6"))
+
+    outbox.flush_automatically()
+
+    assert agent.typed == ["/model grok-4.6", "/model grok-4.5"]
+    assert outbox.has_control_commands() is False
+
+
+def test_a_pick_mngr_did_not_deliver_holds_the_block_until_its_attempts_are_spent(tmp_path: Path) -> None:
+    agent = _agent_holding(tmp_path, "held")
+    agent.outbox().hold_control_command(model_command("grok-4.5"))
+    agent.end_turn()
+    agent.send_failures.extend([_UNCONFIRMED] * MAX_DELIVERY_ATTEMPTS)
+
+    for _pass in range(MAX_DELIVERY_ATTEMPTS):
+        agent.outbox().flush_automatically()
+        assert agent.queued() == ["held"]
+    agent.outbox().flush_automatically()
+
+    assert agent.typed == ["/model grok-4.5"] * MAX_DELIVERY_ATTEMPTS + ["held"]
+    assert agent.queued() == []
+
+
+def test_a_pick_whose_send_raises_is_charged_an_attempt(tmp_path: Path) -> None:
+    agent = _agent(tmp_path)
+    agent.outbox().hold_control_command(effort_command("low"))
+
+    def raise_from_mngr(_text: str) -> None:
+        raise OSError("mngr could not reach the agent")
+
+    agent.on_typed = raise_from_mngr
+    for _pass in range(MAX_DELIVERY_ATTEMPTS):
+        with pytest.raises(OSError):
+            agent.outbox().flush_automatically()
+
+    assert agent.typed == ["/effort low"] * MAX_DELIVERY_ATTEMPTS
+    assert agent.outbox().has_control_commands() is False
+
+
+def test_a_message_to_a_free_grok_is_typed_after_a_held_pick(tmp_path: Path) -> None:
+    agent = _agent(tmp_path)
+    agent.outbox().hold_control_command(model_command("grok-4.5"))
+
+    assert agent.outbox().send_or_hold("hello", True) is SendOutcome.OK
+
+    assert agent.typed == ["/model grok-4.5", "hello"]
+    assert agent.queued() == []
+
+
+def test_a_message_behind_a_pick_mngr_did_not_deliver_is_held_not_typed(tmp_path: Path) -> None:
+    agent = _agent(tmp_path)
+    agent.outbox().hold_control_command(model_command("grok-4.5"))
+    agent.send_failures.append(_REFUSED)
+
+    assert agent.outbox().send_or_hold("hello", True) is SendOutcome.OK
+
+    assert agent.typed == ["/model grok-4.5"]
+    assert agent.queued() == ["hello"]
+    agent.outbox().flush_automatically()
+    assert agent.typed == ["/model grok-4.5", "/model grok-4.5", "hello"]
+
+
+def test_a_pick_is_typed_alone_when_the_held_block_already_failed_by_itself(tmp_path: Path) -> None:
+    agent = _agent_holding(tmp_path, "held")
+    agent.end_turn()
+    agent.send_failures.append(_REFUSED)
+    agent.outbox().flush_automatically()
+    agent.outbox().hold_control_command(effort_command("low"))
+
+    agent.outbox().flush_automatically()
+
+    assert agent.typed == ["held", "/effort low"]
+    assert agent.queued() == ["held"]
+
+
+def test_a_held_pick_outlives_a_grok_relaunch_and_a_stop(tmp_path: Path) -> None:
+    agent = _agent_holding(tmp_path, "held")
+    agent.outbox().hold_control_command(model_command("grok-4.5"))
+
+    assert agent.outbox().queue.take_unclaimed()[0] == "held"
+    agent.restart_process()
+    agent.outbox().flush_automatically()
+
+    assert agent.typed == ["/model grok-4.5"]
+
+
+def test_a_stop_in_progress_keeps_a_pick_untyped(tmp_path: Path) -> None:
+    agent = _agent(tmp_path)
+    agent.outbox().hold_control_command(model_command("grok-4.5"))
+
+    with agent.outbox().holding_automatic_flushes():
+        agent.outbox().flush_automatically()
+        assert agent.typed == []
+    agent.outbox().flush_automatically()
+
+    assert agent.typed == ["/model grok-4.5"]
