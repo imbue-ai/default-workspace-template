@@ -34,11 +34,17 @@ export function firstRunProviderAppInDocument(): Pick<AppRecord, "name" | "label
     : null;
 }
 
-/** The origin of the app `firstRunProviderAppInDocument` finds, for a shell at `host`, or null when it finds none.
- *  It is the origin a frame of that app reports the step under, so the app's own report changes nothing. */
+/** The origin of the app `firstRunProviderAppInDocument` finds, for a shell at `host`, or null when it finds none
+ *  or the app's origin does not parse. It is the origin a frame of that app reports the step under, so the app's
+ *  own report changes nothing. */
 export function firstRunProviderOriginInDocument(host: string, protocol: string): string | null {
   const app = firstRunProviderAppInDocument();
-  return app === null ? null : new URL(appOrigin(app, host, protocol)).origin;
+  if (app === null) return null;
+  try {
+    return new URL(appOrigin(app, host, protocol)).origin;
+  } catch {
+    return null;
+  }
 }
 
 // The origin of the app that said the page is owed, or null while none is.

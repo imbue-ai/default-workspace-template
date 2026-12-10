@@ -50,6 +50,19 @@ describe("the app the shell's page names as owing the first run's provider page"
   });
 
   it.each([
+    ["a registered URL that is none", "127.0.0.1:8000", { name: "chat", label: "chat-8aznofir", url: "not a url" }],
+    [
+      "a label that makes no host",
+      "shell-ab12.host-0123abcd.localhost:8421",
+      { name: "chat", label: "chat 8aznofir", url: "http://localhost:8010" },
+    ],
+  ])("has no origin for %s", (_what, host, app) => {
+    nameInDocument(JSON.stringify(app));
+
+    expect(firstRunProviderOriginInDocument(host, "http:")).toBeNull();
+  });
+
+  it.each([
     ["a host with no workspace coordinate, from its registered URL", "127.0.0.1:8000", "http://localhost:8010"],
     [
       "a workspace host, from its label",
