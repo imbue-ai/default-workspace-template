@@ -414,6 +414,22 @@ def test_the_app_contract_module_is_served_from_the_terminals_own_origin(
     assert 'import("/_static/app_contract.js")' in pages_client.get("/").text
 
 
+def test_the_wrapper_links_the_page_kit_stylesheet_its_own_origin_serves(
+    pages_client: FlaskClient, tmp_path: Path
+) -> None:
+    # The fixture's contract module is built into tmp_path, where the shell's build puts the page kit beside it.
+    (tmp_path / "workspace_theme.css").write_text(":root { --page-kit: 1; }")
+
+    page_html = pages_client.get("/").text
+    stylesheet_hrefs = re.findall(r'<link rel="stylesheet" href="([^"]*)"', page_html)
+    stylesheet = pages_client.get(stylesheet_hrefs[0])
+
+    assert len(stylesheet_hrefs) == 1
+    assert stylesheet.status_code == 200
+    assert stylesheet.mimetype == "text/css"
+    assert stylesheet.text == ":root { --page-kit: 1; }"
+
+
 def test_the_wrapper_hands_the_pty_frames_input_reports_up_to_the_shell(
     pages_client: FlaskClient,
 ) -> None:

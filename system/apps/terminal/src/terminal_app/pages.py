@@ -94,7 +94,7 @@ _CONFIG_ELEMENT_ID: Final[str] = "terminal-config"
 # The template's placeholders, filled in one pass so that a title or a config carrying a
 # placeholder's text is not itself filled.
 _PLACEHOLDER: Final[re.Pattern[str]] = re.compile(
-    r"__(TITLE|CONFIG_ID|CONFIG|CONTRACT_PATH|THEME|VIEWER_ARGUMENT"
+    r"__(TITLE|CONFIG_ID|CONFIG|CONTRACT_PATH|PAGE_KIT_PATH|THEME|VIEWER_ARGUMENT"
     r"|ENDED_NOT_STARTED|ENDED_WITH_ERROR|ENDED_MISSING_FOLDER)__"
 )
 
