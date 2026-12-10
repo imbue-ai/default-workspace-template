@@ -69,8 +69,7 @@ UNOFFERED_TOUR: Final[TourProgress] = TourProgress(is_seen=True, resume_card_id=
 # position; files written since never hold one).
 # The card each position of a ``resume_index`` resumes at, counting the cards as they stood before the opening card
 # was folded into the agent's and the chat window's and the apps' cards were dropped. A dropped card's position
-# resumes where this tour goes on after the cards before it, so no card that tour had yet to show is skipped: the
-# opening card's at the agent card, and the chat window's and the apps' at the card that now follows the workspace card.
+# resumes where this tour goes on after the cards before it, so no card that tour had yet to show is skipped.
 _LEGACY_RESUME_CARD_IDS: Final[tuple[str, ...]] = (
     "agent",
     "agent",
