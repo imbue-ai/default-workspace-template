@@ -158,40 +158,6 @@ def test_build_recreate_argv_binds_a_codex_chat_by_relinking_auth_json_in_its_ow
     ]
 
 
-def test_a_custom_coding_agent_is_recreated_on_the_custom_template_as_its_launcher_made_it() -> (
-    None
-):
-    # The custom template points each harness's launch command at the workspace's checkout;
-    # on the chat template alone the agent's launch command resolves inside its own repo.
-    labels = {
-        "user_created": "true",
-        "custom_source": "/home/user/projects/site",
-        "display_name": "Site",
-    }
-    argv = agent_recreation.build_recreate_argv(
-        "site",
-        "claude",
-        ["/s/a.jsonl"],
-        labels,
-        "/home/user/projects/site",
-        "agent-0f3c",
-        account_dir="/home/user/.minds/accounts/ff2ef7e5",
-        extra_templates=["fast"],
-    )
-    assert _flag_values(argv, "--template") == ["custom", "fast"]
-    assert _flag_values(argv, "--transfer") == ["none"]
-    assert "custom_source=/home/user/projects/site" in _flag_values(argv, "--label")
-    assert agent_recreation.create_process_env(
-        "claude", "/home/user/.minds/accounts/ff2ef7e5", labels
-    ) == {
-        "CLAUDE_CONFIG_DIR": "/home/user/.minds/accounts/ff2ef7e5",
-        "MNGR__ALLOW_SETTINGS_KEY_ASSIGNMENT_NARROWING": "true",
-    }
-    assert agent_recreation.create_process_env(
-        "claude", "/home/user/.minds/accounts/ff2ef7e5", {"user_created": "true"}
-    ) == {"CLAUDE_CONFIG_DIR": "/home/user/.minds/accounts/ff2ef7e5"}
-
-
 def _run_recreate_agents(
     tmp_path: Path,
     checkout: Path,

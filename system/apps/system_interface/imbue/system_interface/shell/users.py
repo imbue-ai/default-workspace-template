@@ -10,7 +10,6 @@ from pydantic import Field
 from pydantic import ValidationError
 from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import UserId
-from workspace_layout.state_names import USERS_FILENAME
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
@@ -22,6 +21,7 @@ from imbue.system_interface.shell.state_files import parse_versioned_document
 from imbue.system_interface.shell.state_files import read_json_object
 from imbue.system_interface.shell.state_files import write_json_atomic
 
+USERS_FILENAME: Final[str] = "users.json"
 USERS_FILE_VERSION: Final[int] = 1
 
 

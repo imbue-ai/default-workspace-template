@@ -1,5 +1,5 @@
-"""What a migration takes from the chat app: how it creates a room, where a room keeps its transcript, where it keeps
-each chat's records, and which chat a chat window's path shows.
+"""What recreating agents takes from the chat app: how it creates a room, where a room keeps its transcript, and where
+it keeps each chat's records.
 
 It loads the chat app, which an entry point may not pay for at import (``system/test_entry_point_import_cost.py``),
 so only the subcommands that use it import it.
@@ -12,11 +12,9 @@ import shutil
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from imbue.chat.agent_manager import ROOM_CREATE_SETTINGS
 from imbue.chat.chat_handoffs import create_command_env
-from imbue.chat.chat_intakes import CHAT_QUERY_KEY, chat_id_selected_by_window_path
 from imbue.chat.chat_records import (
     CHAT_RECORDS_DIRNAME,
     ChatRecordError,
@@ -25,7 +23,7 @@ from imbue.chat.chat_records import (
 from imbue.chat.config import DEFAULT_CHAT_DATA_DIR
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.room.transcript import TRANSCRIPT_RELATIVE_PATH
-from imbue.chat.primitives import CHAT_APP_NAME, ChatId
+from imbue.chat.primitives import ChatId
 from imbue.mngr.primitives import AgentId
 
 HARNESS_ROOM: Final[str] = str(HarnessType.ROOM)
@@ -140,38 +138,3 @@ def copy_chat_records(
 def discard_chat_records(repo_root: Path, created_agent_id: str) -> None:
     """Remove the records copied for an agent whose create then failed: its id is fresh, so the folder is only ours."""
     shutil.rmtree(_chats_root(repo_root) / created_agent_id, ignore_errors=True)
-
-
-def is_chat_window_app(app: str) -> bool:
-    """Whether a desktop window of ``app`` is one of the chat app's, whose path may name a chat."""
-    return app == CHAT_APP_NAME
-
-
-def chat_id_named_by_window_path(path: str) -> str | None:
-    """The chat a chat window's path shows, by the chat app's own reading of it; None for one that names none."""
-    chat_id = chat_id_selected_by_window_path(path)
-    return str(chat_id) if chat_id is not None else None
-
-
-def remap_chat_window_path(
-    path: str, created_agent_id_by_source_id: Mapping[str, str]
-) -> str | None:
-    """A chat window's path with the chat it names pointed at the chat recreated from it; the path unchanged when it
-    names none, and None when the chat it names was not recreated.
-
-    The root's ``?chat=`` keeps its place in the query; a chat's own page or one of its subagent views becomes the
-    recreated chat's page, since a subagent view names the old agent and session."""
-    source_id = chat_id_named_by_window_path(path)
-    if source_id is None:
-        return path
-    created_id = created_agent_id_by_source_id.get(source_id)
-    if created_id is None:
-        return None
-    parts = urlsplit(path)
-    query = parse_qsl(parts.query, keep_blank_values=True)
-    if not any(key == CHAT_QUERY_KEY for key, _ in query):
-        return urlunsplit(parts._replace(path=f"/{created_id}"))
-    remapped = [
-        (key, created_id if key == CHAT_QUERY_KEY else value) for key, value in query
-    ]
-    return urlunsplit(parts._replace(query=urlencode(remapped)))

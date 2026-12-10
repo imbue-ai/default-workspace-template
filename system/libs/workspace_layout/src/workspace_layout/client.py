@@ -22,8 +22,6 @@ from workspace_layout.answers import ShowAnswer
 from workspace_layout.answers import TransientOpAnswer
 from workspace_layout.answers import parse_answer
 from workspace_layout.answers import parse_listing
-from workspace_layout.desktop_import import DesktopImportAnswer
-from workspace_layout.desktop_import import DesktopImportBody
 from workspace_layout.errors import ShellRefusedOpError
 from workspace_layout.errors import ShellUnreachableError
 from workspace_layout.errors import WindowPoppedOutError
@@ -55,7 +53,6 @@ from workspace_layout.shell_url import BUBBLES_ROUTE
 from workspace_layout.shell_url import CHATS_ACTIVITY_ROUTE
 from workspace_layout.shell_url import CLIENT_ACTIVITY_ROUTE
 from workspace_layout.shell_url import CLIENTS_ROUTE
-from workspace_layout.shell_url import DESKTOPS_IMPORT_ROUTE
 from workspace_layout.shell_url import DESKTOPS_ROUTE
 from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
@@ -185,11 +182,6 @@ class ShellLayoutClient(ShellLayoutInterface):
     def roster(self) -> RosterDocument:
         body = self._request("GET", ROSTER_ROUTE, None, "roster").body
         return parse_answer(RosterDocument, body, "roster")
-
-    def import_desktops(self, body: DesktopImportBody) -> DesktopImportAnswer:
-        """Replace this workspace's desktops with another's (``desktop_import``)."""
-        answered = self._request("POST", DESKTOPS_IMPORT_ROUTE, body.model_dump(mode="json"), "desktop import").body
-        return parse_answer(DesktopImportAnswer, answered, "desktop import")
 
     def record_client_activity(self, report: ClientActivityReport) -> None:
         self._post_quietly(CLIENT_ACTIVITY_ROUTE, report, "client activity")

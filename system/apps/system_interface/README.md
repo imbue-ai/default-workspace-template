@@ -67,7 +67,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   backdrop, and overview thumbnail menus end with its reference rows
   (`docs/system/blueprint/element-reference-menu/`).
 - The shell routes of contracts sections 5 and 8: desktops (`/api/desktops`,
-  `/api/desktops/order`, `/api/desktops/import`,
+  `/api/desktops/order`,
   `.../<id>/settings|wallpaper|delete|shortcuts|shortcuts/move|shortcuts/remove`),
   windows (`/api/desktops/<id>/windows`, `.../windows/<window>/close|location`),
   placements (`/api/placements/<desktop>`), wallpapers (`/api/wallpapers`,
@@ -237,7 +237,6 @@ offered), `placements/<desktop>/<client>.json`,
 `window_paths/<client>.json` (a client's own paths for independent windows),
 `clients.json`, `users.json` (the desktop made for each visiting user),
 `visitor_desktops_adopted` (the mark that the visitors' desktops from before desktop owners were given their visitors),
-`carried_arrangements.json` (each person's arrangement a desktop import brought, until it expires),
 `avatar_selection.json`, and the client-activity
 event log (`events/client_activity/events.jsonl`, what `workspace-layout context`
 reads). Wallpapers are listed from `static/wallpapers/` (bundled) and
@@ -309,18 +308,7 @@ shell only writes them; what reads them is each reader's own business.
   (the shell picks the rest) and writes the requester's key as its owner
   (none for the workspace owner); `POST /api/desktops/order` lists the
   requester's own desktops in a new order and leaves the others in place,
-  refusing an order that is not exactly their own. `POST /api/desktops/import`
-  (the owner's alone, from loopback; `migrate-workspace`'s `restore-desktops`
-  calls it) replaces every desktop with another workspace's
-  (`workspace_layout.desktop_import`), refusing one whose desktops name an app,
-  launch path or visitor this workspace does not hold. Each person's arrangement
-  it carries, trimmed to what it imported, is taken up by one browser of that
-  person only: at once by their browser here that was seen last, or, with none
-  here, by the first to arrive within the client retention period
-  (`shell/carried_arrangements.py`); a theme
-  it names that is not installed is answered and worn as the standard one.
-  `shell/desktop_export.py` reads a copy of a state directory as such an
-  import, by the same rules this shell would read it. A placements save carries a save id
+  refusing an order that is not exactly their own. A placements save carries a save id
   and the stamp it was based on; a save over a newer arrangement is refused
   with 409 and the browser refetches. `GET /api/inventory` is
   `{desktops, apps, clients}`, each `app` carrying its `launch_paths`,

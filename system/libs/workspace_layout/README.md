@@ -100,19 +100,6 @@ answer shapes live in one place the shell and its callers share.
   `assign_handles` (the handle each entry is mentioned by, a later collision
   suffixed `-2`, `-3`, ...), and `participant_color` (one of
   `PARTICIPANT_COLORS`, by the key's hash).
-- `workspace_layout.desktop_import`: another workspace's desktops brought in
-  through `POST /api/desktops/import` (contracts section 5.2):
-  `DesktopImportBody` (the desktops, the theme choices, the offered default
-  shortcuts, the `ImportedVisitor`s the desktops were made for, and each
-  person's `CarriedArrangement`), its `DesktopImportAnswer`, and whose
-  arrangement a client takes up (`arrangement_participant_of_client`, and
-  `arrangement_participant_of_identity` for a requester's new client): `owner`
-  for the workspace owner under either of their keys, `user:<user_id>` for a
-  visitor, none for a visiting agent. Its answer names each theme the import
-  named that is not installed (`UninstalledTheme`).
-- `workspace_layout.state_names`: the names of the shell's desktop state files
-  (contracts section 4), which the shell's stores read and a migration leaves
-  out of its data copy; dependency-free, like `shell_url`.
 - `workspace_layout.errors`: `WorkspaceLayoutError`; `InvalidLayoutValueError`;
   the app SDK's `InvalidIdentityValueError` and `InvalidIdentityHeaderError`,
   offered here too and no `WorkspaceLayoutError`;
@@ -136,8 +123,7 @@ answer shapes live in one place the shell and its callers share.
   `ChatActivity`, with its `ChatActivityStatus` and `ChatActivityKind`), the
   multiplayer spec's sections 6.5 and 6.4.
 - `workspace_layout.client`: `ShellLayoutClient` (the shell over loopback, with
-  the requester every op carries and a per-request timeout; beyond the
-  interface, `inventory` and `import_desktops`), `DisconnectedShell`
+  the requester every op carries and a per-request timeout), `DisconnectedShell`
   (nobody connected and nothing to show on: the stand-in where no shell is
   wired), `requester_from_environment()` (an agent's own chat, from
   `MINDS_CHAT_ID`, else `MNGR_AGENT_ID`), and `request_shell`, the one request

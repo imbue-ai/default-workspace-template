@@ -14,8 +14,4 @@
 
 - **The workspace permission request is the `imbue-studio` skill's**: the skill names the verbs and the target and no longer carries its own copy of the request body.
 
-- **The lead lands the worker's branch with `update_self.py apply`**, the apply `update-self` lands releases with, where it used to `git merge` and run `supervisorctl reread && supervisorctl update`. A migration that ported edits into the chat app or the shell left the old server process and the old built page running. The apply rebuilds what the branch touched, restarts the workspace's services, checks the critical apps' health, and reverts the merge if any of that fails. Step 8 says what to do on each of its failure exits.
-
-- **A custom coding agent is recreated on the `custom` template** its launcher made it with, in place and with the setting that template's create needs, where it used to get the chat template, whose launch command names a file in this workspace's checkout that the agent's own folder does not have.
-
-- **The data copy also leaves behind the chat app's background-task markers** (`data/.apps/chat/background_tasks/`), filed by the old chats' ids and naming processes of the old machine, which no recreated chat reads, and its unseen mentions in rooms (`data/.apps/chat/mentions/`), which name the old rooms by id.
+- **After the checks, the lead offers to lay the old workspace's desktops out again**, rebuilding each desktop and its windows through the desktop itself rather than copying the old desktop files, which name browsers and chats that do not exist here.
