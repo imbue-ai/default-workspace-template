@@ -23,6 +23,7 @@ from agents_shared import preview_wrapper_server
 from agents_shared.preview_frame import (
     NOT_BUILT_HOVER_MESSAGE_TYPE,
     NOT_BUILT_MESSAGE_TYPE,
+    REBUILDING_MARKER_FILENAME,
     FrameKind,
     RebuildingMarker,
     write_rebuilding_marker,
@@ -340,6 +341,21 @@ class _VersionedSketch:
         )
 
 
+def _rebuild_record(tmp_path: Path) -> Path:
+    """Where the test frame's rebuild is recorded."""
+    return tmp_path / REBUILDING_MARKER_FILENAME
+
+
+def _start_rebuild(tmp_path: Path, chat_id: str) -> None:
+    write_rebuilding_marker(
+        _rebuild_record(tmp_path), RebuildingMarker(chat_id=chat_id)
+    )
+
+
+def _end_rebuild(tmp_path: Path) -> None:
+    _rebuild_record(tmp_path).unlink()
+
+
 @contextlib.contextmanager
 def _rebuildable_frame_page(
     context: BrowserContext,
@@ -355,7 +371,7 @@ def _rebuildable_frame_page(
         kind=FrameKind.MOCK,
         chat_id=_CHAT_ID,
         send_to_chat=RecordingChatSender(),
-        rebuilding_marker=tmp_path / "rebuilding.json",
+        rebuilding_marker=_rebuild_record(tmp_path),
         is_chat_busy=chats,
         avatars=avatars,
     ) as page:
@@ -378,9 +394,7 @@ def test_a_rebuild_shows_the_working_character_in_place_and_the_next_round_loads
         # Gone if the window's own page is ever loaded again: the rebuild happens inside it.
         page.evaluate("window.sameFramePage = true")
 
-        write_rebuilding_marker(
-            tmp_path / "rebuilding.json", RebuildingMarker(chat_id=_CHAT_ID)
-        )
+        _start_rebuild(tmp_path, _CHAT_ID)
 
         expect(page.locator("#rebuild-text")).to_have_text(_REBUILDING)
         expect(page.locator("#rebuild-panel")).to_be_visible()
@@ -403,7 +417,7 @@ def test_a_rebuild_shows_the_working_character_in_place_and_the_next_round_loads
         loads_while_rebuilding = sketch.load_count
 
         sketch.version = 2
-        (tmp_path / "rebuilding.json").unlink()
+        _end_rebuild(tmp_path)
 
         expect(_sketch_heading(page)).to_have_text("Version 2")
         expect(page.locator("#rebuild-panel")).to_be_hidden()
@@ -428,9 +442,7 @@ def test_a_rebuild_whose_chat_went_idle_says_it_stopped_and_brings_the_chat_back
         page.evaluate(
             "window.toParent = []; addEventListener('message', (event) => toParent.push(event.data))"
         )
-        write_rebuilding_marker(
-            tmp_path / "rebuilding.json", RebuildingMarker(chat_id="chat-b")
-        )
+        _start_rebuild(tmp_path, "chat-b")
 
         expect(page.locator("#rebuild-text")).to_have_text(_STOPPED)
         expect(
@@ -459,9 +471,7 @@ def test_a_window_opened_during_a_rebuild_never_loads_the_half_made_sketch(
     desktop_context: BrowserContext, tmp_path: Path
 ) -> None:
     sketch = _VersionedSketch()
-    write_rebuilding_marker(
-        tmp_path / "rebuilding.json", RebuildingMarker(chat_id=_CHAT_ID)
-    )
+    _start_rebuild(tmp_path, _CHAT_ID)
     with _rebuildable_frame_page(
         desktop_context,
         tmp_path,
@@ -481,7 +491,7 @@ def test_a_window_opened_during_a_rebuild_never_loads_the_half_made_sketch(
                 pass
         assert sketch.load_count == 0
 
-        (tmp_path / "rebuilding.json").unlink()
+        _end_rebuild(tmp_path)
 
         expect(_sketch_heading(page)).to_have_text("Version 1")
         expect(page.locator("#confirm")).to_be_visible()
@@ -491,9 +501,7 @@ def test_another_avatar_design_is_drawn_from_the_shells_image_of_it_working(
     desktop_context: BrowserContext, tmp_path: Path
 ) -> None:
     avatars = StubAvatars("jelly-cat", _AVATAR_SVG)
-    write_rebuilding_marker(
-        tmp_path / "rebuilding.json", RebuildingMarker(chat_id=_CHAT_ID)
-    )
+    _start_rebuild(tmp_path, _CHAT_ID)
     with _rebuildable_frame_page(
         desktop_context,
         tmp_path,
