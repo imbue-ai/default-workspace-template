@@ -233,6 +233,7 @@ Feature: Step records (turn-bound progress markers)
     And a step record exists with ID "wor-step-n5i0" and title "Find the projects" created by "chat-mine"
     When I run the shell command "ticket start $(ticket ls --only-steps --status open --format id)" as chat "chat-mine" on agent "agent-mine"
     Then the command should fail
+    And the output should contain "unknown argument '--status'"
     And ticket "chtdc-step-7s70" should have field "status" with value "closed"
     And ticket "chtdc-step-7s70" should not contain "started:"
     And ticket "wor-step-n5i0" should have field "status" with value "open"
