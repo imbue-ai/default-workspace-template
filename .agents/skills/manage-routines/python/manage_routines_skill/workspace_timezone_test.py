@@ -164,10 +164,10 @@ def test_an_unreachable_gateway_leaves_the_set_to_the_script(
     _assert_applied_locally(paths, ZONE)
 
 
-def test_without_a_gateway_environment_the_set_is_applied_locally(
+def test_without_a_gateway_environment_the_set_is_applied_locally_without_a_workspace_id(
     paths: TimezonePaths, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    exit_code = _set(ZONE, paths, {})
+    exit_code = _set(ZONE, paths, {}, primary_id=None)
 
     assert exit_code == workspace_timezone.EXIT_OK
     assert "the latchkey gateway environment is not set" in capsys.readouterr().out

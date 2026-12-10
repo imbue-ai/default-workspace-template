@@ -405,13 +405,9 @@ class StudioAnswer:
 
 
 def ask_studio_to_set_timezone(
-    gateway: Gateway | None, workspace_id: str, zone_name: str
+    gateway: Gateway, workspace_id: str, zone_name: str
 ) -> StudioAnswer:
     """Ask Imbue Studio to set the workspace's zone, and say what came of it."""
-    if gateway is None:
-        return StudioAnswer(
-            StudioOutcome.UNREACHABLE, "the latchkey gateway environment is not set"
-        )
     try:
         answer = gateway.request(
             "PATCH",
@@ -523,14 +519,21 @@ def set_timezone(
             f"{zone_name!r} is not a timezone this workspace knows (expected an Area/City name)."
         )
         return EXIT_USAGE
-    primary_agent_id = primary_agent_finder.find_primary_agent_id()
-    workspace_id = primary_agent_id or environ.get(ENV_AGENT_ID, "")
-    if not workspace_id:
-        print(
-            f"Could not find this workspace's id: no primary agent is listed and {ENV_AGENT_ID} is not set."
+    if gateway is None:
+        primary_agent_id = None
+        workspace_id = ""
+        answer = StudioAnswer(
+            StudioOutcome.UNREACHABLE, "the latchkey gateway environment is not set"
         )
-        return EXIT_REFUSED
-    answer = ask_studio_to_set_timezone(gateway, workspace_id, zone_name)
+    else:
+        primary_agent_id = primary_agent_finder.find_primary_agent_id()
+        workspace_id = primary_agent_id or environ.get(ENV_AGENT_ID, "")
+        if not workspace_id:
+            print(
+                f"Could not find this workspace's id: no primary agent is listed and {ENV_AGENT_ID} is not set."
+            )
+            return EXIT_REFUSED
+        answer = ask_studio_to_set_timezone(gateway, workspace_id, zone_name)
     match answer.outcome:
         case StudioOutcome.APPLIED:
             print(f"Set the workspace's timezone to {zone_name} by Imbue Studio.")
