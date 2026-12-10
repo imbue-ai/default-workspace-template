@@ -27,7 +27,7 @@ const ACTION_BY_NAME: Record<SuggestionAction, SuggestionAction> = {
   new_chat_coach: "new_chat_coach",
   phone_access: "phone_access",
   build_app_coach: "build_app_coach",
-  connect_data_coach: "connect_data_coach",
+  connect_data_request: "connect_data_request",
 };
 const KNOWN_ACTIONS: ReadonlyMap<string, SuggestionAction> = new Map(Object.entries(ACTION_BY_NAME));
 

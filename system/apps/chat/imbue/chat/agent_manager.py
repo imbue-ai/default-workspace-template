@@ -115,6 +115,7 @@ from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import first_run_start_suggestions
 from imbue.chat.chat_seed import is_first_run_seed
 from imbue.chat.chat_seed import is_slash_command
+from imbue.chat.chat_seed import mark_command_ahead_of_seed
 from imbue.chat.chat_seed import mark_first_run_seed
 from imbue.chat.chat_seed import read_seed_events
 from imbue.chat.chat_seed import read_seed_first_message
@@ -232,6 +233,7 @@ from imbue.chat.onboarding_markers import set_onboarding_marker
 from imbue.chat.oom_prioritizer import ChatOomPrioritizer
 from imbue.chat.presence import PresenceReport
 from imbue.chat.presence import PresenceTracker
+from imbue.chat.primitives import AgentKind
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
@@ -1336,6 +1338,18 @@ def is_primary_agent(agent: AgentStateItem) -> bool:
     return agent.labels.get("is_primary") == "true"
 
 
+@pure
+def agent_kind(labels: Mapping[str, str], harness: HarnessType) -> AgentKind:
+    """What an agent is, from its labels and harness: the services agent, a worker, a room's reader, or a chat's."""
+    if labels.get("is_primary") == "true":
+        return AgentKind.PRIMARY
+    if labels.get("agent_created") == "true":
+        return AgentKind.WORKER
+    if harness is HarnessType.ROOM:
+        return AgentKind.ROOM
+    return AgentKind.CHAT
+
+
 class _CreatedAgentAwaitingObserve(FrozenModel):
     """An agent this server created, held in the tracked view until the observe stream reports it."""
 
@@ -1613,6 +1627,10 @@ class AgentManager:
     # The same poller over every tracked agent's ``compacting`` marker (for the harnesses whose
     # tracker declares one): re-derives the agent's activity when the marker appears or goes.
     _compacting_marker_poller: AgentFilePoller
+    # The same poller over the ``active`` marker of every tracked agent whose tracker asks for it
+    # (``is_active_marker_polled``): re-derives the agent's activity when a turn starts or ends
+    # with nothing else to say so.
+    _active_marker_poller: AgentFilePoller
     # Per agent, the compaction this chat asked for and has not seen finish: when it asked
     # (monotonic) and why. Counts as COMPACTING for at most ``PENDING_COMPACTION_TIMEOUT_SECONDS``.
     _compaction_pending_by_agent: dict[str, tuple[float, CompactionCause]]
@@ -1889,8 +1907,13 @@ class AgentManager:
         )
         manager._compacting_marker_poller = AgentFilePoller.build(
             list_paths=manager._list_compacting_marker_paths,
-            on_file_changed=manager._on_compacting_marker_changed,
+            on_file_changed=manager._on_activity_marker_changed,
             thread_name="compacting-marker-poll",
+        )
+        manager._active_marker_poller = AgentFilePoller.build(
+            list_paths=manager._list_polled_active_marker_paths,
+            on_file_changed=manager._on_activity_marker_changed,
+            thread_name="active-marker-poll",
         )
         manager._compaction_pending_by_agent = {}
         manager._compaction_cause_by_agent = {}
@@ -2018,6 +2041,7 @@ class AgentManager:
         self._accounts_index_poller.start()
         self._model_state_poller.start()
         self._compacting_marker_poller.start()
+        self._active_marker_poller.start()
         if not self._is_secondary:
             self._autocompactor.start()
         self._start_session_sweep()
@@ -2040,6 +2064,7 @@ class AgentManager:
         self._accounts_index_poller.stop()
         self._model_state_poller.stop()
         self._compacting_marker_poller.stop()
+        self._active_marker_poller.stop()
 
         self._session_sweep_stop.set()
         if self._session_sweep_thread is not None:
@@ -3972,12 +3997,14 @@ class AgentManager:
         a send the harness refused or could not take yet (its daemon still starting, as it may be right after
         the launch) leaves the conversation for the next send rather than losing it. A slash command is
         delivered as typed and leaves the seed pending, since a block ahead of it would turn the command into
-        prose. So is a message that is not someone's own words (``is_spoken_turn``: a request's verdict, a
-        background command's report), which would otherwise carry the conversation in place of the next thing
-        the user says. So is a room's send: a room has no agent to need the context, and its page shows the seeded
-        conversation as the chat's earlier segments already. One send carries the seed at a time: a send that
-        overlaps a carrying one (the route serializes nothing, and two clients can post at once) goes as typed,
-        and the seed stays pending for the next send if the carrying one was refused."""
+        prose (once it has gone through, a first-run chat's conversation is carried later without the instruction
+        to start onboarding: ``mark_command_ahead_of_seed``). So is a message that is not someone's own words
+        (``is_spoken_turn``: a request's verdict, a background command's report), which would otherwise carry the
+        conversation in place of the next thing the user says. So is a room's send: a room has no agent to need the
+        context, and its page shows the seeded conversation as the chat's earlier segments already. One send
+        carries the seed at a time: a send that overlaps a carrying one (the route serializes nothing, and two
+        clients can post at once) goes as typed, and the seed stays pending for the next send if the carrying one
+        was refused."""
         with self._lock:
             record = self._chat_record_by_id.get(chat_id)
             is_seed_carried = (
@@ -3990,6 +4017,7 @@ class AgentManager:
             )
             if is_seed_carried:
                 self._seed_carries_in_flight.add(chat_id)
+            is_command_ahead_of_seed = record is not None and record.is_seed_pending and is_slash_command(message)
         text = seed_context_message(self._chat_files_root / chat_id, message) if is_seed_carried else message
         is_delivered = False
         try:
@@ -3998,6 +4026,8 @@ class AgentManager:
         finally:
             if is_seed_carried:
                 self._end_seed_carry(chat_id, is_delivered=is_delivered)
+            if is_command_ahead_of_seed and is_delivered:
+                mark_command_ahead_of_seed(self._chat_files_root / chat_id)
         return outcome
 
     def _end_seed_carry(self, chat_id: ChatId, is_delivered: bool) -> None:
@@ -4140,9 +4170,11 @@ class AgentManager:
         self._broadcast_chats_updated()
 
     def _track_created_agent_locked(self, agent_state: AgentStateItem) -> None:
+        """Track a created agent until the observe stream lists it; one it already lists keeps the listed state."""
+        if agent_state.id in self._agent_details_by_id:
+            return
         self._agents[agent_state.id] = agent_state
-        if agent_state.id not in self._agent_details_by_id:
-            self._created_unobserved_by_id[agent_state.id] = _CreatedAgentAwaitingObserve(agent=agent_state)
+        self._created_unobserved_by_id[agent_state.id] = _CreatedAgentAwaitingObserve(agent=agent_state)
 
     def _build_successor_create_command(self, spec: SuccessorCreateSpec) -> list[str]:
         """The successor's ``mngr create``: the same builder every chat create uses, plus its membership labels."""
@@ -4802,8 +4834,10 @@ class AgentManager:
         file watcher only fires when the harness rewrites its state file, so options arriving
         afterwards would otherwise sit unused until something unrelated moved.
 
-        Both calls are idempotent -- `ensure_live` is a no-op for the file harnesses, and the
-        recompute suppresses an unchanged broadcast -- so a settled agent costs nothing.
+        Both calls are idempotent -- `ensure_live` is a no-op for most file harnesses (antigravity's
+        only starts a background model-list fetch when its account's list is missing or lacks the
+        live model), and the recompute suppresses an unchanged broadcast -- so a settled agent costs
+        nothing.
         """
         with self._lock:
             tracked = list(self._activity_tracked_agents)
@@ -6574,17 +6608,22 @@ class AgentManager:
             self._chat_stream_ender(str(chat.chat_id))
 
     def _is_active_marker_present(self, agent_id: str, tracker: HarnessActivityTracker | None) -> bool:
-        """Whether the agent's turn-in-flight marker is on disk; a filesystem stat, so call it outside the lock.
+        """Whether the agent's turn-in-flight marker is on disk and names a turn its tracker still reads as
+        running; a file read that then takes the lock, so call it outside the lock.
 
-        The tracker declares which file that is; a harness that keeps no marker (codex -- its daemon
-        is the turn authority), or an agent with no tracker, reads False and the lifecycle state
-        stands alone.
+        The tracker declares which file that is; an agent with no tracker reads False and the lifecycle
+        state stands alone.
         """
-        active_marker_filename = tracker.active_marker_filename if tracker is not None else None
-        return (
-            active_marker_filename is not None
-            and (self._get_agent_state_dir(agent_id) / active_marker_filename).exists()
-        )
+        if tracker is None:
+            return False
+        try:
+            marked_turn_id = (self._get_agent_state_dir(agent_id) / tracker.active_marker_filename).read_text(
+                encoding="utf-8", errors="replace"
+            )
+        except OSError:
+            return False
+        with self._lock:
+            return tracker.is_marked_turn_open(marked_turn_id.strip())
 
     def _get_agent_state_dir(self, agent_id: str) -> Path:
         """Return the per-agent state directory under the local mngr host dir.
@@ -6618,15 +6657,16 @@ class AgentManager:
             # the next call once the real harness is known.
             harness = agent_state.harness if agent_state is not None else DEFAULT_HARNESS
             # Every harness -- codex included -- builds its transcript-derived tracker here, from
-            # the agent's harness. codex's dot is its tracker's turn latch; its ledger (inside
-            # the session below) owns only the queue + message-lifecycle chips.
+            # the agent's harness. codex's dot is its tracker's turn latch and mngr's ``active``
+            # marker; its ledger (inside the session below) owns only the queue + message-lifecycle chips.
             tracker = self._activity_tracker_by_agent.get(agent_id)
             if tracker is None or type(tracker) is not get_harness_spec(harness).tracker_class:
                 self._activity_tracker_by_agent[agent_id] = build_tracker(harness)
         session = self._get_or_heal_session(agent_id, harness)
         # Bring up whatever live backend the harness needs (codex's app-server connection;
-        # a no-op for file harnesses). Blocking I/O, so outside the lock; idempotent, so the
-        # observe tick re-invoking it is the self-healing retry path.
+        # antigravity's background model-list fetch; a no-op for the other file harnesses).
+        # Blocking I/O, so outside the lock; idempotent, so the observe tick re-invoking it is
+        # the self-healing retry path.
         session.ensure_live()
         self._recompute_activity_state(agent_id, broadcast_on_change=False)
 
@@ -6810,11 +6850,13 @@ class AgentManager:
     def _model_options_for(self, agent_state: AgentStateItem) -> tuple[ModelOption, ...]:
         """The option set an agent's live identity matches against (chip-match + switch-validation).
 
-        The session answers: the static harness catalog for file harnesses, the ONE reconciled
-        per-agent set for codex (seeded on connect, refreshed by each picker-open, falling back
-        to the persisted sidecar -- see ``CodexHarnessSession.switch_options``). Never holds
-        ``_lock`` while asking (a codex fallback reads the sidecar off disk), so callers must
-        not invoke it while holding the lock. No session yet falls back to the static catalog.
+        The session answers: the static harness catalog for file harnesses, the models the agent's
+        account last listed for antigravity (see ``AntigravityHarnessSession.switch_options``), the
+        ONE reconciled per-agent set for codex (seeded on connect, refreshed by each picker-open,
+        falling back to the persisted sidecar -- see ``CodexHarnessSession.switch_options``), and for
+        grok the model list its agent's grok caches. Never holds ``_lock`` while asking (a codex
+        fallback reads the sidecar off disk, and grok reads its model list), so callers must not
+        invoke it while holding the lock. No session yet falls back to the static catalog.
         """
         with self._lock:
             session = self._session_by_agent.get(agent_state.id)
@@ -6845,11 +6887,12 @@ class AgentManager:
         with self._lock:
             self._main_session_filter_by_agent[agent_id] = is_main_session_event
 
-    def unregister_main_session_filter(self, agent_id: str) -> None:
-        """Drop the agent's registered main-session test when its watcher is evicted, so the manager does not keep the
-        evicted watcher, and the transcript it holds, alive."""
+    def unregister_watcher_callbacks(self, agent_id: str) -> None:
+        """Release the bound methods that keep a removed watcher and its transcript alive."""
         with self._lock:
             self._main_session_filter_by_agent.pop(agent_id, None)
+            self._queue_idle_handler_by_agent.pop(agent_id, None)
+            self._queue_busy_handler_by_agent.pop(agent_id, None)
 
     def register_queue_busy_handler(self, agent_id: str, handler: Callable[[], list[dict[str, Any]] | None]) -> None:
         """Register the agent watcher's IDLE->working counterpart of the queue backstop.
@@ -7097,19 +7140,33 @@ class AgentManager:
         is_turn_running = agent is not None and (is_turn_in_flight(agent.activity_state) or agent.is_turn_closing)
         return AgentBusyState(chat_id=chat_id, is_busy=is_turn_running or bool(tasks), background_tasks=tasks)
 
+    def last_engaged_at_of_chat(self, chat_id: ChatId) -> float | None:
+        """Epoch seconds of the latest engagement with a chat, the clock its memory priority ages on."""
+        return self._oom_prioritizer.last_engaged_at(chat_id)
+
     def _list_compacting_marker_paths(self) -> dict[str, Path]:
+        return self._list_tracker_marker_paths(lambda tracker: tracker.compacting_marker_filename)
+
+    def _list_polled_active_marker_paths(self) -> dict[str, Path]:
+        return self._list_tracker_marker_paths(
+            lambda tracker: tracker.active_marker_filename if tracker.is_active_marker_polled else None
+        )
+
+    def _list_tracker_marker_paths(
+        self, filename_of: Callable[[HarnessActivityTracker], str | None]
+    ) -> dict[str, Path]:
+        """Each tracked agent's marker that ``filename_of`` names for its tracker, skipping the trackers it names none for."""
         with self._lock:
             filename_by_agent = {
-                agent_id: tracker.compacting_marker_filename
-                for agent_id, tracker in self._activity_tracker_by_agent.items()
-                if tracker.compacting_marker_filename is not None
+                agent_id: filename_of(tracker) for agent_id, tracker in self._activity_tracker_by_agent.items()
             }
         return {
             agent_id: self._get_agent_state_dir(agent_id) / filename
             for agent_id, filename in filename_by_agent.items()
+            if filename is not None
         }
 
-    def _on_compacting_marker_changed(self, agent_id: str) -> None:
+    def _on_activity_marker_changed(self, agent_id: str) -> None:
         self._recompute_activity_state(agent_id, broadcast_on_change=True)
 
     # Agent-level: compaction status (``compaction_status.py``).
@@ -7455,8 +7512,8 @@ class AgentManager:
         Quietly does nothing when the agent is not being tracked for activity
         (e.g. a remote agent) or is no longer in ``_agents``.
         """
-        # Resolve the tracker first: it names the marker to stat, and the stat
-        # must stay outside the lock (it is a filesystem call, not shared state).
+        # Resolve the tracker first: it names the markers to read, and the reads
+        # must stay outside the lock (they are filesystem calls, not shared state).
         with self._lock:
             tracker = self._activity_tracker_by_agent.get(agent_id)
             recompute_agent_state = self._agents.get(agent_id)

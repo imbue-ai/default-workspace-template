@@ -17,7 +17,8 @@ Each rule is checked against the real tree and against a planted violation:
 - A ``python3 <path>.py`` written into an agent-facing file names a bare entry point: the
   system ``python3`` has no venv, so a venv-tier script run that way fails at its first
   third-party import. A ``uv run <path>.py`` names a script that exists, so a path that
-  moved is rewritten wherever it is written down.
+  moved is rewritten wherever it is written down. Either may name a script only an earlier
+  release ships where a ``CLEANUP:`` paragraph of its markdown section names it.
 - Code imports packages. An edit to the import path (``sys.path``, ``PYTHONPATH``, pytest's
   ``pythonpath``), and production code naming one of the workspace's own scripts, modules or
   commands to run it as a process, each fail unless a marker names why it has to stay.
@@ -28,14 +29,16 @@ from __future__ import annotations
 
 import ast
 import configparser
+import posixpath
 import re
 import shlex
 import subprocess
 import tomllib
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
+from agents_shared.skill_checks import cleanup_named_paths
 from agents_shared.validate_skill import is_entry_module, third_party_skills
 from app_manifest.primitives import AppName
 from app_manifest.records import AppOrigin, AppRecord, load_all_records, write_record
@@ -602,17 +605,20 @@ def _unquote_project_dir(line: str) -> str:
     return _QUOTED_PROJECT_DIR_RE.sub("${CLAUDE_PROJECT_DIR}/", line)
 
 
+def _without_repo_root(written: str) -> str:
+    """A script path as written, with its spelling of the repo root taken off."""
+    for prefix in _REPO_ROOT_PREFIXES:
+        if written.startswith(prefix):
+            return written.removeprefix(prefix)
+    return written
+
+
 def _resolve_written_path(written: str, file_dir: Path, repo_root: Path) -> Path | None:
     """Where a script path written in a command points; None when a variable leaves it unknown."""
-    path = written
+    path = _without_repo_root(written)
     base = repo_root
-    for prefix in _REPO_ROOT_PREFIXES:
-        if path.startswith(prefix):
-            path = path.removeprefix(prefix)
-            break
-    else:
-        if path.startswith("$script_dir/"):
-            path, base = path.removeprefix("$script_dir/"), file_dir
+    if path.startswith("$script_dir/"):
+        path, base = path.removeprefix("$script_dir/"), file_dir
     return None if "$" in path else (base / path).resolve()
 
 
@@ -621,19 +627,48 @@ def _names_no_tree_file(written: str) -> bool:
     return "<" in written or written.startswith("/tmp/")
 
 
+def _is_earlier_release_script(
+    written: str, resolved: Path | None, cleanup_named: frozenset[str]
+) -> bool:
+    """A script the tree does not hold, which a ``CLEANUP:`` paragraph of its section names as
+    one only an earlier release ships."""
+    if resolved is not None and resolved.is_file():
+        return False
+    spellings = {
+        posixpath.normpath(written),
+        posixpath.normpath(_without_repo_root(written)),
+    }
+    return not cleanup_named.isdisjoint(spellings)
+
+
+def _command_lines(path: Path) -> Iterator[tuple[str, frozenset[str]]]:
+    """Each line of ``path``, its project dir unquoted, with the paths a ``CLEANUP:`` paragraph of
+    its section names. Only a markdown file has sections: elsewhere a ``CLEANUP:`` is a code
+    comment, which excuses nothing."""
+    text = path.read_text(errors="replace")
+    lines = text.splitlines()
+    none_named: frozenset[str] = frozenset()
+    cleanup_named = (
+        cleanup_named_paths(text) if path.suffix == ".md" else [none_named] * len(lines)
+    )
+    return zip(map(_unquote_project_dir, lines), cleanup_named)
+
+
 def _named_python3_scripts(
-    text: str, file_dir: Path, repo_root: Path
+    path: Path, repo_root: Path
 ) -> list[tuple[str, Path | None]]:
-    """Every ``(as written, resolved path)`` a ``python3`` in ``text`` runs; None when it cannot be resolved."""
+    """Every ``(as written, resolved path)`` a ``python3`` in ``path`` runs; None when it cannot be resolved."""
     found: list[tuple[str, Path | None]] = []
-    for line in map(_unquote_project_dir, text.splitlines()):
+    for line, cleanup_named in _command_lines(path):
         for match in _PYTHON3_SCRIPT_RE.finditer(line):
             if _UNDER_UV_RUN_RE.search(line[: match.start()]):
                 continue
             written = match.group(2)
             if _names_no_tree_file(written):
                 continue
-            found.append((written, _resolve_written_path(written, file_dir, repo_root)))
+            resolved = _resolve_written_path(written, path.parent, repo_root)
+            if not _is_earlier_release_script(written, resolved, cleanup_named):
+                found.append((written, resolved))
     return found
 
 
@@ -649,15 +684,17 @@ def _missing_uv_run_scripts(
     """Every ``(file, path as written)`` for a ``uv run <path>.py`` whose script is not in the tree."""
     missing: list[tuple[Path, str]] = []
     for path in files:
-        for line in map(
-            _unquote_project_dir, path.read_text(errors="replace").splitlines()
-        ):
+        for line, cleanup_named in _command_lines(path):
             for match in _UV_RUN_SCRIPT_RE.finditer(line):
                 written = match.group(2)
                 if _names_no_tree_file(written):
                     continue
                 resolved = _resolve_written_path(written, path.parent, repo_root)
-                if resolved is not None and not resolved.is_file():
+                if (
+                    resolved is not None
+                    and not resolved.is_file()
+                    and not _is_earlier_release_script(written, resolved, cleanup_named)
+                ):
                     missing.append((path, written))
     return missing
 
@@ -666,9 +703,7 @@ def _python3_violations(files: list[Path], repo_root: Path) -> list[str]:
     return [
         f"{path.relative_to(repo_root)}: python3 {written}"
         for path in files
-        for written, resolved in _named_python3_scripts(
-            path.read_text(errors="replace"), path.parent, repo_root
-        )
+        for written, resolved in _named_python3_scripts(path, repo_root)
         if resolved is None or not is_bare_entry(resolved)
     ]
 
@@ -680,7 +715,9 @@ def test_python3_invocations_name_bare_entry_points() -> None:
     assert not offenders, (
         "These run a script with the system python3, but it is not a bare entry point (or does not exist): "
         "the system python3 has no venv. Run it with `uv run --no-sync <path>` instead "
-        "(see .agents/shared/references/running-python.md):\n" + "\n".join(offenders)
+        "(see .agents/shared/references/running-python.md). A script only an earlier release "
+        "ships is named, by its path from the repo root, in a `CLEANUP:` paragraph of its "
+        "markdown section:\n" + "\n".join(offenders)
     )
 
 
@@ -704,9 +741,7 @@ def test_the_python3_scan_catches_a_venv_script_and_a_stale_path(
 
     offenders = [
         written
-        for written, resolved in _named_python3_scripts(
-            doc.read_text(), doc.parent, REPO_ROOT
-        )
+        for written, resolved in _named_python3_scripts(doc, REPO_ROOT)
         if resolved is None or not is_bare_entry(resolved)
     ]
 
@@ -714,6 +749,40 @@ def test_the_python3_scan_catches_a_venv_script_and_a_stale_path(
         ".agents/shared/scripts/agents_shared/validate_skill.py",
         "system/scripts/no_such_script.py",
         "${CLAUDE_PROJECT_DIR}/system/scripts/no_such_hook.py",
+    ]
+
+
+def test_a_script_only_an_earlier_release_ships_passes_where_its_cleanup_line_names_it(
+    tmp_path: Path,
+) -> None:
+    doc = tmp_path / "doc.md"
+    doc.write_text(
+        "## Older\n\n"
+        "python3 system/bin/old_tool.py\n"
+        "python3 /home/user/workspace/system/bin/old_tool.py\n"
+        "uv run --no-sync system/bin/old_tool.py\n"
+        "python3 .agents/shared/scripts/agents_shared/validate_skill.py\n\n"
+        "CLEANUP: remove this section and its runs of `system/bin/old_tool.py` and\n"
+        "`.agents/shared/scripts/agents_shared/validate_skill.py`.\n\n"
+        "## Live\n\n"
+        "python3 system/bin/old_tool.py\n"
+        "uv run --no-sync system/bin/old_tool.py\n"
+    )
+    script = tmp_path / "run.sh"
+    script.write_text(
+        "# CLEANUP: drop the run of system/bin/old_tool.py.\n"
+        "python3 system/bin/old_tool.py\n"
+    )
+
+    assert [written for written, _ in _named_python3_scripts(doc, REPO_ROOT)] == [
+        ".agents/shared/scripts/agents_shared/validate_skill.py",
+        "system/bin/old_tool.py",
+    ]
+    assert [written for written, _ in _named_python3_scripts(script, REPO_ROOT)] == [
+        "system/bin/old_tool.py"
+    ]
+    assert _missing_uv_run_scripts([doc], REPO_ROOT) == [
+        (doc, "system/bin/old_tool.py")
     ]
 
 
@@ -726,7 +795,9 @@ def test_uv_run_invocations_name_scripts_that_exist() -> None:
     ]
     assert not offenders, (
         "These run a script that is not in the tree, likely one that moved into its package "
-        "(see .agents/shared/references/running-python.md):\n" + "\n".join(offenders)
+        "(see .agents/shared/references/running-python.md). A script only an earlier release "
+        "ships is named, by its path from the repo root, in a `CLEANUP:` paragraph of its "
+        "markdown section:\n" + "\n".join(offenders)
     )
 
 
@@ -1610,7 +1681,9 @@ def _command_word(words: list[object]) -> str | None:
     return command if isinstance(command, str) else None
 
 
-def _names_own_program(node: ast.expr, programs: _OwnPrograms) -> bool:
+def _names_own_program(
+    node: ast.expr, programs: _OwnPrograms, callables: frozenset[str]
+) -> bool:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return _names_own_script(node.value, programs.scripts, is_path_part=False)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
@@ -1628,9 +1701,12 @@ def _names_own_program(node: ast.expr, programs: _OwnPrograms) -> bool:
         return _names_own_script(
             node.args[0].value, programs.scripts, is_path_part=True
         )
-    # A list or tuple holding another is a record (a route table's row), not a command line.
+    # A list or tuple holding another, or a function or class, is a record (a route or method
+    # table's row), not a command line.
     if isinstance(node, (ast.List, ast.Tuple)) and not any(
-        isinstance(element, (ast.List, ast.Tuple)) for element in node.elts
+        isinstance(element, (ast.List, ast.Tuple, ast.Lambda))
+        or (isinstance(element, ast.Name) and element.id in callables)
+        for element in node.elts
     ):
         words: list[object] = [
             element.value if isinstance(element, ast.Constant) else None
@@ -1671,6 +1747,11 @@ _FILE_ONLY_METHODS = frozenset(
 
 
 def _program_launch_lines(tree: ast.AST, programs: _OwnPrograms) -> list[int]:
+    callables = frozenset(
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+    )
     file_only = {
         id(part)
         for node in ast.walk(tree)
@@ -1685,7 +1766,7 @@ def _program_launch_lines(tree: ast.AST, programs: _OwnPrograms) -> list[int]:
             for node in ast.walk(tree)
             if isinstance(node, ast.expr)
             and id(node) not in file_only
-            and _names_own_program(node, programs)
+            and _names_own_program(node, programs, callables)
         }
     )
 
@@ -1831,6 +1912,10 @@ def test_the_launch_scan_sees_each_way_of_naming_an_own_program(tmp_path: Path) 
                 'subprocess.run(["uv", *GLOBAL_OPTIONS, "run", "tool-cmd"])',
                 'subprocess.run(["timeout", "60", "tool-cmd"])',
                 'subprocess.run(["uv", "run", "-p", "3.12", "tool-cmd"])',
+                "def get_tool(): pass",
+                'METHODS = [("tool-cmd", get_tool)]',
+                'HANDLERS = [("tool-cmd", lambda: None)]',
+                'subprocess.run(["tool-cmd", TOOL])',
             ]
         )
     )
@@ -1857,6 +1942,7 @@ def test_the_launch_scan_sees_each_way_of_naming_an_own_program(tmp_path: Path) 
         "pkg/caller.py:25",
         "pkg/caller.py:26",
         "pkg/caller.py:27",
+        "pkg/caller.py:31",
     ]
 
 
