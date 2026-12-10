@@ -35,8 +35,6 @@ from routines.data_types import RoutineRow
 from routines.primitives import RoutineHealth
 from routines.primitives import RoutineId
 from supervisord_client.data_types import ProcessState
-from supervisord_client.rpc import SUPERVISOR_LOG_DIR
-from supervisord_client.rpc import supervisor_socket_path
 
 DISK_THRESHOLD_PERCENT: Final[int] = 85
 MEMORY_STOPS_LEDGER: Final[Path] = Path("data/.state/oom_priority/events/shed.jsonl")
@@ -174,7 +172,7 @@ def find_memory_findings(ledger_path: Path, since: datetime) -> tuple[Finding, .
     )
 
 
-def _read_service_findings(repo_root: Path) -> tuple[Finding, ...]:
+def _read_service_findings(repo_root: Path, supervisor_socket: Path) -> tuple[Finding, ...]:
     try:
         expected_exit_codes = read_expected_exit_codes(repo_root / SUPERVISOR_CONF_DIR)
     except SurveyPartError as e:
@@ -182,16 +180,16 @@ def _read_service_findings(repo_root: Path) -> tuple[Finding, ...]:
         logger.warning("Could not read the services' program files: {}", e)
         expected_exit_codes = {}
     try:
-        survey = survey_programs(supervisor_socket_path(), expected_exit_codes)
+        survey = survey_programs(supervisor_socket, expected_exit_codes)
     except SurveyPartError as e:
         logger.warning("Could not ask supervisord for its programs: {}", e)
         return ()
     return find_service_findings(survey)
 
 
-def _read_log_findings(since: datetime) -> tuple[Finding, ...]:
+def _read_log_findings(supervisor_log_dir: Path, since: datetime) -> tuple[Finding, ...]:
     try:
-        survey = survey_logs(SUPERVISOR_LOG_DIR, False, None, datetime.now(tz=timezone.utc).timestamp())
+        survey = survey_logs(supervisor_log_dir, False, None, datetime.now(tz=timezone.utc).timestamp())
     except SurveyPartError as e:
         logger.warning("Could not scan the services' logs: {}", e)
         return ()
@@ -199,10 +197,16 @@ def _read_log_findings(since: datetime) -> tuple[Finding, ...]:
 
 
 def gather_findings(
-    repo_root: Path, routine_rows: Sequence[RoutineRow], own_routine_id: RoutineId, weekly_note_since: datetime
+    repo_root: Path,
+    supervisor_socket: Path,
+    supervisor_log_dir: Path,
+    routine_rows: Sequence[RoutineRow],
+    own_routine_id: RoutineId,
+    weekly_note_since: datetime,
 ) -> tuple[Finding, ...]:
     """Everything wrong in the workspace right now: the three kinds acted on at once, then the two kept for
-    the weekly note, which count from ``weekly_note_since``."""
+    the weekly note, which count from ``weekly_note_since``. supervisord is asked over ``supervisor_socket``
+    and its programs' logs are read from ``supervisor_log_dir``."""
     try:
         disk_findings = find_disk_findings(read_disk_space(repo_root), DISK_THRESHOLD_PERCENT)
     except OSError as e:
@@ -210,8 +214,8 @@ def gather_findings(
         disk_findings = ()
     return (
         *find_routine_findings(routine_rows, own_routine_id),
-        *_read_service_findings(repo_root),
+        *_read_service_findings(repo_root, supervisor_socket),
         *disk_findings,
-        *_read_log_findings(weekly_note_since),
+        *_read_log_findings(supervisor_log_dir, weekly_note_since),
         *find_memory_findings(repo_root / MEMORY_STOPS_LEDGER, weekly_note_since),
     )

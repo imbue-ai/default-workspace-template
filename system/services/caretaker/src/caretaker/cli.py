@@ -57,6 +57,8 @@ from routines.runner import RUN_DIR_ENV
 from routines.schedule import schedule_of
 from routines.service import RoutinesService
 from routines.service import build_service
+from supervisord_client.rpc import SUPERVISOR_LOG_DIR
+from supervisord_client.rpc import supervisor_socket_path
 
 CARETAKER_ROUTINE_ID: Final[RoutineId] = RoutineId("caretaker")
 CARETAKER_SKILL: Final[str] = "caretaker"
@@ -186,7 +188,9 @@ def check_command() -> None:
             service,
             store,
             routine_id,
-            lambda rows, weekly_note_since: gather_findings(repo_root, rows, routine_id, weekly_note_since),
+            lambda rows, weekly_note_since: gather_findings(
+                repo_root, supervisor_socket_path(), SUPERVISOR_LOG_DIR, rows, routine_id, weekly_note_since
+            ),
             _now(),
         )
     except (CaretakerError, RoutinesError) as e:
