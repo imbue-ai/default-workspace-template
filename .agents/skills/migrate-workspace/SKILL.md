@@ -164,8 +164,7 @@ pick up at Step 6. A result message for a backup you have already collected
 needs nothing more.
 
 Confirm each `output.log` has `restic_backup_succeeded`. If the *source* reports
-`tick_skipped_due_to_missing_secrets` -- or times out having printed nothing,
-which on an old source means the same thing until you check the events log -- it
+`tick_skipped_due_to_missing_secrets`, it
 has no restore point: tell the user plainly and get their explicit go-ahead. This
 is a warning, not a gate -- the migration only ever reads the source.
 
