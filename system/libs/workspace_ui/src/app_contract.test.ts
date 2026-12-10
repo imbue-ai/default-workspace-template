@@ -335,13 +335,13 @@ describe("connectToShell", () => {
  *  after a layout. */
 class StubResizeObserver {
   static instances: StubResizeObserver[] = [];
-  readonly observed: Element[] = [];
+  readonly observed: [Element, ResizeObserverOptions | undefined][] = [];
   readonly disconnect = vi.fn();
   constructor(readonly callback: ResizeObserverCallback) {
     StubResizeObserver.instances.push(this);
   }
-  observe(target: Element): void {
-    this.observed.push(target);
+  observe(target: Element, options?: ResizeObserverOptions): void {
+    this.observed.push([target, options]);
   }
   fire(): void {
     this.callback([], this as unknown as ResizeObserver);
@@ -382,7 +382,7 @@ describe("a framed page's content height", () => {
     const content = sizedElement(280, 164.5);
     connection.reportContentHeight(content.element);
     const [observer] = StubResizeObserver.instances;
-    expect(observer.observed).toEqual([content.element]);
+    expect(observer.observed).toEqual([[content.element, { box: "border-box" }]]);
 
     observer.fire();
     expect(contentHeights(parent)).toEqual([]);

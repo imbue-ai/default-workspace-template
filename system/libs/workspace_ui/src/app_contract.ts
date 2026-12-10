@@ -593,7 +593,8 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
       contentSize = { height, width };
       sendContentSize();
     });
-    contentObserver.observe(content);
+    // The border box, which getBoundingClientRect measures: a padding or border that changes alone changes it.
+    contentObserver.observe(content, { box: "border-box" });
   }
 
   // On the window, the last stop of a click's bubbling, so the page's own handlers see it first.
