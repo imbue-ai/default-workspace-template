@@ -1,1 +1,0 @@
-Bringing the chat window back, by restoring it from the taskbar or clicking the chat's desktop icon while it is already open, now puts the cursor in the shown chat's message box, so you can start typing at once.
