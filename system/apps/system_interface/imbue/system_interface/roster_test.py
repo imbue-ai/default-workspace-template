@@ -7,13 +7,13 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from workspace_themes.workspace_color import RECIPE_VERSION
-from workspace_themes.workspace_color import WorkspaceColorRecord
-from workspace_themes.workspace_color import write_workspace_color
 from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import UserId
 from workspace_layout.roster import PARTICIPANT_COLORS
 from workspace_layout.roster import RosterDocument
+from workspace_themes.workspace_color import RECIPE_VERSION
+from workspace_themes.workspace_color import WorkspaceColorRecord
+from workspace_themes.workspace_color import write_workspace_color
 
 from imbue.app_sdk.identity import RequestIdentity
 from imbue.imbue_common.model_update import to_update

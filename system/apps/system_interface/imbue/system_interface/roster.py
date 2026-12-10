@@ -254,7 +254,8 @@ class RosterSource(MutableModel):
     workspace_name: WorkspaceNameSource = Field(frozen=True, description="What the workspace agent is named after")
     avatar_selection: AvatarSelectionStore = Field(frozen=True, description="The design the agent is pictured by")
     workspace_color_path: Path = Field(
-        frozen=True, description="Where the shell keeps the workspace colour, which the character's picture is painted in"
+        frozen=True,
+        description="Where the shell keeps the workspace colour, which the character's picture is painted in",
     )
     connected_window: timedelta = Field(
         default=PRESENCE_CONNECTED_WINDOW, frozen=True, description="How long a sighting counts as connected"

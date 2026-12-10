@@ -85,7 +85,8 @@ class AvatarCatalogStore(MutableModel):
 
     directory: Path = Field(frozen=True, description="The catalog directory under the app data directory")
     workspace_color_path: Path = Field(
-        frozen=True, description="Where the shell keeps the workspace colour, which the character's still is painted in"
+        frozen=True,
+        description="Where the shell keeps the workspace colour, which the character's still is painted in",
     )
 
     def _path(self) -> Path:
