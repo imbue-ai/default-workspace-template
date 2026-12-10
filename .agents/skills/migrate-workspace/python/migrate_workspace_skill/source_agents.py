@@ -104,7 +104,7 @@ def role_labels(labels: Mapping[str, str], *, is_room: bool) -> dict[str, str]:
     Something else made such an agent, most often an app of the user's that finds
     it by these labels and created it with a create template of its own, which
     mngr does not record: the worker names that template in ``extra_templates``.
-    None for a room, whose create stacks no template.
+    Empty for a room, whose create stacks no template.
     """
     if is_room:
         return {}
