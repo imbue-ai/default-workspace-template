@@ -547,6 +547,28 @@ def test_a_failure_page_that_owes_help_with_no_agent_to_ask_offers_the_bug_repor
     }
 
 
+def test_a_failure_page_fills_the_window_with_its_failure_state_centred(
+    desktop_context: BrowserContext,
+) -> None:
+    error = TmuxCommandError("tmux did not finish list-sessions within 5.0s")
+    _page, state = _open_failure_page(
+        desktop_context, page_failure(error, "terminal-1"), can_report_bug=True
+    )
+    expect(state.locator("button")).to_have_text(["Try again"])
+
+    window_height = state.evaluate(
+        "state => state.ownerDocument.defaultView.innerHeight"
+    )
+    state_box = state.bounding_box()
+    message_box = state.locator(".failure-state-message").bounding_box()
+    assert state_box is not None and message_box is not None
+
+    # The state is the window's own height, so what it holds is centred in the window rather than in a box of its
+    # own size.
+    assert state_box["height"] == window_height
+    assert message_box["y"] > window_height / 4
+
+
 def test_a_failure_page_opened_on_its_own_offers_no_agent(
     desktop_context: BrowserContext,
 ) -> None:

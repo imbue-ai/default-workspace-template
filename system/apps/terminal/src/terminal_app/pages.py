@@ -622,13 +622,9 @@ _FAILURE_PAGE_TEMPLATE: Final[str] = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Terminal</title>
 <link rel="stylesheet" href="__PAGE_KIT_PATH__" />
-<style>
-  /* The shared failure state, centred in the window. */
-  #failed { display: flex; box-sizing: border-box; min-height: 100svh; align-items: center; justify-content: center; padding: 24px; }
-</style>
 </head>
 <body>
-<main id="failed"><p class="type-body">__MESSAGE__</p></main>
+<main id="failed"><div class="failure-state failure-state--window"><p class="failure-state-message type-body">__MESSAGE__</p></div></main>
 <script type="application/json" id="terminal-failure">__CONFIG__</script>
 <script type="module">
   import { connectToShell, mountFailureState } from "__CONTRACT_PATH__";
@@ -644,6 +640,7 @@ _FAILURE_PAGE_TEMPLATE: Final[str] = """<!doctype html>
         : { whatFailed: config.agent_fix.what_failed, details: config.agent_fix.details },
     isAgentWithheld: config.agent_fix === null,
     action: config.is_retryable ? { label: "Try again", onclick: () => location.reload() } : null,
+    fillsWindow: true,
   });
 </script>
 </body>
