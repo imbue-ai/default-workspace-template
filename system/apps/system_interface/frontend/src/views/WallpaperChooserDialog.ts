@@ -26,14 +26,15 @@ export interface WallpaperChooserDialogAttrs {
 }
 
 /**
- * The tiles: three across, filling the dialog, with three and a half rows on show so a longer list plainly scrolls.
- * With 8px gaps a 4:3 tile is a quarter of the width less 4px tall, so three and a half rows and the three gaps
- * between them come to 87.5% of the width plus 10px. The list clips what leaves it, so it is padded by 8px (and
- * pulled back out by as much) to leave room for the chosen tile's ring on a tile grown under the pointer. The list
- * shows its rows through its bottom padding, so only the top padding adds to the height: 87.5% of the width plus
- * 18px, four and a half steps of the spacing scale.
+ * The tiles: four across, filling the dialog, with four and a half rows on show so a longer list plainly scrolls.
+ * With 8px gaps a 4:3 tile is three sixteenths of the width less 4.5px tall, so four and a half rows and the four
+ * gaps between them come to 84.375% of the width plus 11.75px. The list clips what leaves it, so it is padded by 8px
+ * (and pulled back out by as much) to leave room for the chosen tile's ring on a tile grown under the pointer. The
+ * list shows its rows through its bottom padding, so only the top padding adds to the height: 84.375% of the width
+ * plus 19.75px, 4.9375 steps of the spacing scale.
  */
-const PICKER_GRID_CLASS = "-m-2 grid max-h-[calc(87.5cqw+var(--spacing)*4.5)] grid-cols-3 gap-2 overflow-y-auto p-2";
+const PICKER_GRID_CLASS =
+  "-m-2 grid max-h-[calc(84.375cqw+var(--spacing)*4.9375)] grid-cols-4 gap-2 overflow-y-auto p-2";
 
 /** Said when the picture picked for "Add wallpaper..." did not reach the chat's draft. */
 export const WALLPAPER_NOT_ATTACHED_NOTICE =
