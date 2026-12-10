@@ -147,7 +147,9 @@ def find_log_findings(survey: LogSurvey, since: datetime) -> tuple[Finding, ...]
     if not fresh:
         return ()
     names = sorted({path.name for path, _ in fresh})
-    quoted = "; ".join(f"{path.name}: {group.text} (x{group.count})" for path, group in fresh[:_QUOTED_ERROR_LINES])
+    quoted = "; ".join(
+        f"{path.name}: {group.text} ({group.count} times in the log)" for path, group in fresh[:_QUOTED_ERROR_LINES]
+    )
     return (
         Finding(
             key=NonEmptyStr("log-errors"),
