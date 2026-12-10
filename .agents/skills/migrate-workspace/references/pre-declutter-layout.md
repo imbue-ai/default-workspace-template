@@ -214,11 +214,12 @@ built.
   user by the Routines app. See the `manage-routines` skill. If the old
   workspace faked a schedule with a long-running loop in a supervisord program
   or a hand-written cron line, this is where it should go instead.
-- **The Caretaker.** A weekly maintenance agent, **off by default**, woken only
-  when a deterministic check finds something (services in FATAL/BACKOFF, fresh
-  errors in the supervisor logs, disk at 85 percent, new OOM shedding, routines
-  that are failing). It is the `caretaker` routine, turned on from the Routines
-  app or with `uv run --no-sync routines enable caretaker`.
+- **The Caretaker.** A nightly maintenance agent, on by default, which asks
+  before it changes anything and is woken only when a deterministic check
+  turns something up (services in FATAL/BACKOFF, fresh errors in the
+  supervisor logs, disk at 85 percent, new OOM shedding, routines that are
+  failing, creations no harden pass has covered). It is the `caretaker`
+  routine, "Nightly check-up" in the Routines app.
 - **Templates.** A publishable, bootable snapshot of what an agent has built, so
   another agent can be created from it or adopt it. See `publish-template`,
   `use-template`, `update-installed-template`.

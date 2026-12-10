@@ -33,7 +33,7 @@ Users make "creations". There are conventions for the common kinds:
   scripts and CLI tools, which ship inside the skill that knows how to use
   them). A skill that is automatically run on a schedule is called an
   "automation": a routine with a `skill`, run by `system/libs/routines/`;
-  the weekly Caretaker (`system/routines/caretaker.toml`, its check in
+  the nightly Caretaker (`system/routines/caretaker.toml`, its check in
   `system/services/caretaker/`) is the built-in example. Lives under
   `.agents/skills/<name>/`.
 - a **routine**: something that runs on a schedule and then exits, a command
