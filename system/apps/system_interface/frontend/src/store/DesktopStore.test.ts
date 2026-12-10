@@ -2693,25 +2693,20 @@ describe("a window whose app fits it to its page's height", () => {
     expect(fittedRect(store).height).toBeCloseTo(260 + CHROME);
   });
 
-  it("does not hold off a save that is waiting, however long a page goes on saying new heights", async () => {
+  it("does not hold off a save that is waiting while its page goes on saying new heights", async () => {
     const store = await storeWithFittedWindow();
-    store.setWindowFrame("win-1", { x: 0.5, y: 0.1, width: 0.4, height: 0.4 });
+    const moved = { x: 0.5, y: 0.1, width: 0.4, height: 0.4 };
+    store.setWindowFrame("win-1", moved);
 
-    for (let round = 0; round < 8; round += 1) {
-      store.noteContentHeight("win-2", round % 2 === 0 ? 200 : 260, CONTENT_WIDTH);
+    // Fits land at once and an interval later, both inside the debounce of win-1's move.
+    for (const height of [200, 260]) {
+      store.noteContentHeight("win-2", height, CONTENT_WIDTH);
       await vi.advanceTimersByTimeAsync(FIT_MIN_INTERVAL_MS);
-      if (round === 1) {
-        // The move of win-1 is saved a debounce after it was made, with fits arriving all the while.
-        await settle();
-        expect(api.calls.filter((call) => call.startsWith("savePlacements"))).toHaveLength(1);
-        expect(api.layoutOf("home", CLIENT).placements.find((entry) => entry.window_id === "win-1")?.frame).toEqual({
-          x: 0.5,
-          y: 0.1,
-          width: 0.4,
-          height: 0.4,
-        });
-      }
     }
+    await settle();
+
+    expect(api.calls.filter((call) => call.startsWith("savePlacements"))).toHaveLength(1);
+    expect(api.layoutOf("home", CLIENT).placements.find((entry) => entry.window_id === "win-1")?.frame).toEqual(moved);
   });
 });
 
