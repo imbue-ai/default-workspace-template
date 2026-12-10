@@ -3052,17 +3052,21 @@ def test_presence_endpoint_closed_report_releases_the_chat() -> None:
     )
 
 
-def test_presence_endpoint_wakes_the_idle_reply_draft_publisher() -> None:
-    """A report can bring a chat into view, so the publisher lists the looked-at chats now rather than at its idle
-    pace."""
-    state = _state_with_tracked_chat([], "agent-c0ffee", 4242)
-    # Never started, so no thread clears the wake before it is read.
-    publisher = ReplyDraftPublisher(
+def _unstarted_reply_draft_publisher() -> ReplyDraftPublisher:
+    """A publisher never started, so no thread clears its wake before a test reads it."""
+    return ReplyDraftPublisher(
         list_watched_agents=list,
         capture_agent_pane=lambda agent_id: None,
         read_agent_streamed_reply=lambda agent_id: None,
         broadcast_to_chat=lambda chat_id, frame: None,
     )
+
+
+def test_presence_endpoint_wakes_the_idle_reply_draft_publisher() -> None:
+    """A report can bring a chat into view, so the publisher lists the looked-at chats now rather than at its idle
+    pace."""
+    state = _state_with_tracked_chat([], "agent-c0ffee", 4242)
+    publisher = _unstarted_reply_draft_publisher()
     state._reply_draft_publisher = publisher
     client = create_application(state).test_client()
 
@@ -3070,6 +3074,17 @@ def test_presence_endpoint_wakes_the_idle_reply_draft_publisher() -> None:
 
     assert response.status_code == 200
     assert publisher._wake_event.is_set()
+
+
+def test_opening_a_chat_stream_wakes_the_idle_reply_draft_publisher() -> None:
+    state = build_test_state()
+    publisher = _unstarted_reply_draft_publisher()
+    state._reply_draft_publisher = publisher
+    try:
+        _open_chat_stream(state, "chat-1", lambda: None)
+        assert publisher._wake_event.is_set()
+    finally:
+        state.shutdown()
 
 
 def test_presence_endpoint_rejects_a_malformed_report() -> None:
