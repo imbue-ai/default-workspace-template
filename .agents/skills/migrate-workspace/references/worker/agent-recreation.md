@@ -204,8 +204,13 @@ Each flag is doing a specific job:
 - **`--template chat`** is how the chat app creates a chat agent, so the
   recreated agent gets a tab and the user-facing output style. The template
   also runs it in place (`transfer = none`) rather than cutting a worktree,
-  which would isolate it from the migrated tree. The agent's
-  `extra_templates` are stacked after it (see "Chats an app made").
+  which would isolate it from the migrated tree. A custom coding agent (one
+  with a `custom_source` label, which `launch-custom-agent` made) gets
+  `--template custom --transfer none` in its place, as that skill creates it:
+  the custom template points the agent's launch command at this workspace's
+  checkout, which its own folder is not, and its create runs with
+  `MNGR__ALLOW_SETTINGS_KEY_ASSIGNMENT_NARROWING=true`. The agent's
+  `extra_templates` are stacked after either (see "Chats an app made").
 - **`--from :<work_dir>`** names the folder the chat runs in, and is always
   passed. An agent that worked in the source's checkout gets this workspace's
   checkout (`--local-repo-root`, default `/home/user/workspace`). Without the
