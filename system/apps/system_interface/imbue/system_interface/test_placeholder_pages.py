@@ -166,11 +166,11 @@ def test_the_not_built_pages_terminal_says_why_it_did_not_open_and_opens_on_try_
     app, _posts = recovery_shell(tmp_path, [])
     with serve_app(app) as served:
         page.set_extra_http_headers(identity_headers(ANONYMOUS_OWNER))
-        refusals = [{"status": 502, "json": {"detail": "the terminal app answered 500"}}]
+        refusals = ["the terminal app answered 500"]
 
         def refuse_the_first_terminal_launch(route: Route) -> None:
             if '"terminal"' in (route.request.post_data or "") and refusals:
-                route.fulfill(**refusals.pop())
+                route.fulfill(status=502, json={"detail": refusals.pop()})
             else:
                 route.continue_()
 

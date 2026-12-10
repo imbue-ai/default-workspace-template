@@ -25,6 +25,7 @@ from imbue.system_interface.shell.errors import SupervisorProgramActionError
 from imbue.system_interface.shell.inventory import AppInventory
 from imbue.system_interface.shell.liveness import SupervisorProgramState
 from imbue.system_interface.shell.port_parking import ParkedPageKind
+from imbue.system_interface.shell.port_parking import START_BUDGET_SPENT_PAGE_SENTENCE
 from imbue.system_interface.shell.share_grants import GrantedAppsReader
 from imbue.system_interface.shell.testing import FakeLivenessProber
 from imbue.system_interface.shell.testing import build_inventory
@@ -414,7 +415,7 @@ def test_a_request_past_the_wake_budget_is_answered_the_failure_page_and_starts_
 
     refused = send_raw_get_over_socket(closed_port)
 
-    assert refused.startswith(b"HTTP/1.1 503") and b"Docs failed to start several times" in refused
+    assert refused.startswith(b"HTTP/1.1 503") and START_BUDGET_SPENT_PAGE_SENTENCE.encode() in refused
     assert len(supervisor.started) == WAKE_BUDGET_COUNT
     manager.sweep_once()
     assert manager.is_app_parked("docs")
