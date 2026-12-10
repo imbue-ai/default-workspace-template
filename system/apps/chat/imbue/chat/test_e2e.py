@@ -860,10 +860,6 @@ _SUGGESTION_PILL_LOOKS_JS = """
 })
 """
 
-_PILL_TRANSFORM_IS_JS = "([pill, transform]) => getComputedStyle(pill).transform === transform"
-
-_PILL_FILL_IS_JS = "([pill, fill]) => getComputedStyle(pill).backgroundColor === fill"
-
 _PRESSED_PILL_TRANSFORM = "matrix(0.98, 0, 0, 0.98, 0, 0)"
 
 
@@ -885,8 +881,8 @@ def test_suggestion_pills_are_raised_dashed_caption_pills_that_give_a_little_whe
         caption = {"fontSize": tokens["fontSize"], "lineHeight": tokens["lineHeight"]}
         assert pills.evaluate_all(_SUGGESTION_PILL_LOOKS_JS) == [resting | caption] * len(_START_LABELS)
 
-        pill = pills.first.element_handle()
-        pill_box = _box(pills.first)
+        pill = pills.first
+        pill_box = _box(pill)
         area_box = _box(_chat(page).locator(".chat-transcript-area"))
 
         def press_the_pill() -> None:
@@ -899,14 +895,14 @@ def test_suggestion_pills_are_raised_dashed_caption_pills_that_give_a_little_whe
             page.mouse.up()
 
         press_the_pill()
-        frame.wait_for_function(_PILL_TRANSFORM_IS_JS, arg=[pill, _PRESSED_PILL_TRANSFORM], timeout=5000)
-        frame.wait_for_function(_PILL_FILL_IS_JS, arg=[pill, tokens["pressedFill"]], timeout=5000)
+        expect(pill).to_have_css("transform", _PRESSED_PILL_TRANSFORM)
+        expect(pill).to_have_css("background-color", tokens["pressedFill"])
         let_go_beside_it()
-        frame.wait_for_function(_PILL_TRANSFORM_IS_JS, arg=[pill, "none"], timeout=5000)
+        expect(pill).to_have_css("transform", "none")
 
         page.emulate_media(reduced_motion="reduce")
         press_the_pill()
-        frame.wait_for_function(_PILL_FILL_IS_JS, arg=[pill, tokens["pressedFill"]], timeout=5000)
+        expect(pill).to_have_css("background-color", tokens["pressedFill"])
         assert pill.evaluate("(pill) => getComputedStyle(pill).transform") == "none"
         let_go_beside_it()
 
