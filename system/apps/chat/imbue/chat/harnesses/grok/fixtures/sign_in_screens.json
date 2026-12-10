@@ -1,0 +1,4 @@
+{
+ "login": "Open this URL in a browser to sign in:\r\n\r\n  https://cursor.com/loginDeepControl?challenge=CHALLENGE&uuid=00000000-0000-0000-0000-000000000000&mode=login&redirectTarget=cli&surface=grok-build\r\n\r\nWaiting for the sign-in to finish...\r\n",
+ "login_server_unreachable": "Open this URL in a browser to sign in:\r\n\r\n  https://cursor.com/loginDeepControl?challenge=CHALLENGE&uuid=00000000-0000-0000-0000-000000000000&mode=login&redirectTarget=cli&surface=grok-build\r\n\r\nWaiting for the sign-in to finish...\r\nError: Sign-in failed: couldn't reach the sign-in server. Check your connection and try again.\r\n"
+}

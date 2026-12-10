@@ -390,7 +390,7 @@ class UpdateSettingsModel(FrozenModel):
 
     channel: str = Field(min_length=1, description="The release channel the workspace follows")
     feed_base_url: str = Field(
-        description="Where that channel's file is read from (<feed_base_url>/<channel>-web.json); '' on a tier that "
+        description="Where that channel's file is read from (<feed_base_url>/<channel>-workspace.json); '' on a tier that "
         "publishes none, where the workspace reads no version"
     )
     is_auto_update_enabled: StrictBool = Field(description="Whether the account's workspaces arm their own updates")

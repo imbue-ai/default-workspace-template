@@ -20,6 +20,7 @@ from app_manifest.manifest import (
     MANIFEST_FILENAME,
     AppManifest,
     ManifestReadMode,
+    TitleBarStyle,
     load_manifest,
 )
 from app_manifest.primitives import RESERVED_APP_NAMES
@@ -849,6 +850,12 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     # The composer's dictation (the workspace-voice-input spec in the mngr repository) is the one built-in that
     # listens, so the chat's frames alone are handed the microphone.
     assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {"chat"}
+    # The onboarding checklist is the one built-in drawn as a small panel: the compact title bar, never maximized.
+    assert {
+        name: (manifest.window.title_bar, manifest.window.can_maximize)
+        for name, manifest in by_name.items()
+        if manifest.window.title_bar is not TitleBarStyle.STANDARD or not manifest.window.can_maximize
+    } == {"onboarding-checklist": (TitleBarStyle.COMPACT, False)}
     # Where the minds Share tab lists each built-in: never for an internal one, under its System group for the
     # interfaces the workspace is built out of, and up front for the rest.
     assert {

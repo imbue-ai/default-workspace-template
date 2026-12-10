@@ -1,0 +1,1 @@
+Made the test of the workspace colour announcement wait for the announcement itself. It read the window's messages as soon as the colour was stored, which is just before the announcement is sent, so it sometimes found none.
