@@ -10,10 +10,8 @@ Source inspection (each reaches the old workspace over the brokered SSH session,
 so all of these take the ``--ssh-*`` options):
 
 ``detect-layout``
-    Classify the source tree as pre-declutter or current-layout by inspecting it,
-    and report the roots (repo checkout, mngr host dir, worktrees) that follow
-    from that. The version range is context, not the test: a pre-0.3.9 workspace
-    has no version marker on disk at all.
+    Check that the source tree has the layout this flow reads, by inspecting
+    it, and report its roots (repo checkout, mngr host dir, worktrees).
 
 ``baseline-diff``
     Resolve the source's own template base -- named by the NEWEST first-parent
@@ -40,22 +38,13 @@ so all of these take the ``--ssh-*`` options):
 
 ``list-ports`` / ``list-jobs``
     The source's registered app ports (registry file + supervisord program
-    blocks) and its scheduled-job entries, with each job command path-rewritten
-    for this workspace.
+    blocks) and its scheduled-job entries.
 
 ``audit-scan``
     Grep named source files for latchkey call sites, AI-integration call sites,
-    hard-coded legacy paths, and references to retired skills.
+    and references to a helper or a skill that was replaced.
 
 Local (no SSH):
-
-``map-paths``
-    Map legacy repo-relative paths onto their current-layout counterparts,
-    flagging the ones that are genuinely ambiguous rather than guessing.
-
-``rewrite-refs``
-    Rewrite legacy path references inside already-migrated files, reporting every
-    substitution it made.
 
 ``data-excludes``
     Print the rsync ``--exclude`` flags that keep the source's per-workspace
@@ -69,9 +58,9 @@ Local (no SSH):
     a tab and a message revives it. Idempotent: already-recreated agents are
     skipped.
 
-Deliberately NOT scripted: deciding an ambiguous path mapping, judging whether a
-rewritten skill still means what it meant, semantic porting of template-file
-edits, and the verification checklist. Those need open-ended reading, and a
+Deliberately NOT scripted: judging whether a migrated skill still means what it
+meant, semantic porting of template-file edits, and the verification
+checklist. Those need open-ended reading, and a
 helper that pretended to cover them would give the agent false confidence -- so
 an incomplete or ambiguous result is reported as such and handed back to prose.
 
@@ -106,7 +95,6 @@ EXIT_NO_TEMPLATE_BASE = 4
 
 # Source layout detection
 
-LAYOUT_PRE_DECLUTTER = "pre-declutter"
 LAYOUT_CURRENT = "current"
 LAYOUT_UNKNOWN = "unknown"
 
@@ -114,9 +102,9 @@ LAYOUT_UNKNOWN = "unknown"
 class SourceRoots(NamedTuple):
     """Where the source workspace keeps its checkout, mngr state, and worktrees.
 
-    ``layout`` is one of :data:`LAYOUT_PRE_DECLUTTER`, :data:`LAYOUT_CURRENT`, or
-    :data:`LAYOUT_UNKNOWN`; ``reason`` names the evidence, so an unknown verdict
-    is explainable rather than just unhelpful.
+    ``layout`` is :data:`LAYOUT_CURRENT` or :data:`LAYOUT_UNKNOWN`; ``reason``
+    names the evidence, so an unknown verdict is explainable rather than just
+    unhelpful.
     """
 
     layout: str
@@ -126,13 +114,6 @@ class SourceRoots(NamedTuple):
     reason: str
 
 
-_PRE_DECLUTTER_ROOTS = SourceRoots(
-    layout=LAYOUT_PRE_DECLUTTER,
-    repo_root="/mngr/code",
-    host_dir="/mngr",
-    worktrees_dir="/mngr/worktree",
-    reason="",
-)
 _CURRENT_ROOTS = SourceRoots(
     layout=LAYOUT_CURRENT,
     repo_root="/home/user/workspace",
@@ -141,258 +122,33 @@ _CURRENT_ROOTS = SourceRoots(
     reason="",
 )
 
+_LAYOUT_MARKER = "/home/user/workspace/system"
+
 
 def detect_layout(existing_paths: Sequence[str]) -> SourceRoots:
     """Classify the source layout from which of a probe set of paths exist.
 
     ``existing_paths`` is the subset of :data:`LAYOUT_PROBE_PATHS` that the
-    source actually has. The test is the tree itself, never a version string: the
-    reorganization shipped in no ``minds-v*`` tag, and a 0.3.8 workspace carries
-    no version marker on disk (``VERSION_HISTORY.md`` only appeared between 0.3.8
-    and 0.3.9). Ambiguous or unrecognized evidence returns
-    :data:`LAYOUT_UNKNOWN` -- the flow stops and asks rather than migrating from
-    a tree it cannot describe.
+    source actually has. The test is the tree itself, never a version string.
+    Unrecognized evidence returns :data:`LAYOUT_UNKNOWN` -- the flow stops and
+    asks rather than migrating from a tree it cannot describe.
     """
-    present = set(existing_paths)
-    is_current = "/home/user/workspace/system" in present
-    is_pre = "/mngr/code/runtime" in present or "/mngr/code/supervisord.conf" in present
-    if is_current and not is_pre:
+    if _LAYOUT_MARKER in existing_paths:
         return _CURRENT_ROOTS._replace(
-            reason="/home/user/workspace/system exists: the current three-way system/ layout"
-        )
-    if is_pre and not is_current:
-        return _PRE_DECLUTTER_ROOTS._replace(
-            reason="the repo root is /mngr/code with a runtime/ directory and a root supervisord.conf"
-        )
-    if is_current and is_pre:
-        return _CURRENT_ROOTS._replace(
-            layout=LAYOUT_UNKNOWN,
-            reason="both layouts' markers are present; the source tree is mid-migration or hand-edited",
+            reason=f"{_LAYOUT_MARKER} exists: the current three-way system/ layout"
         )
     return _CURRENT_ROOTS._replace(
         layout=LAYOUT_UNKNOWN,
-        reason="neither layout's markers are present; this may not be an Imbue Studio workspace checkout",
+        reason=f"{_LAYOUT_MARKER} is absent; this may not be an Imbue Studio workspace checkout",
     )
 
 
-# The paths whose existence decides the layout. Probed in one batched remote
-# call (see ``_cmd_detect_layout``) rather than one round trip each.
+# The paths whose existence is reported. Probed in one batched remote call
+# (see ``_cmd_detect_layout``) rather than one round trip each.
 LAYOUT_PROBE_PATHS: tuple[str, ...] = (
-    "/home/user/workspace/system",
+    _LAYOUT_MARKER,
     "/home/user/workspace/data",
-    "/mngr/code/runtime",
-    "/mngr/code/supervisord.conf",
 )
-
-
-# Legacy path mapping
-
-
-class PathMapping(NamedTuple):
-    """One legacy path resolved onto the current layout.
-
-    ``new_path`` is the mapping's best answer and ``rule`` the prefix that
-    produced it. ``alternatives`` is non-empty exactly when the mapping is
-    **ambiguous** -- the old tree collapsed a distinction the new one makes, so
-    the answer depends on what the file *is*, which only reading it can settle.
-    An ambiguous mapping is a question for the agent, not a result to apply.
-    """
-
-    old_path: str
-    new_path: str
-    rule: str
-    alternatives: tuple[str, ...]
-
-    @property
-    def is_ambiguous(self) -> bool:
-        return bool(self.alternatives)
-
-
-# Legacy repo-relative prefix -> current repo-relative prefix. Matched
-# longest-prefix-first, so the per-package entries below win over the bare
-# ``libs/`` and ``runtime/`` fallbacks. A trailing slash means "directory
-# prefix"; an entry without one matches that exact path only.
-LEGACY_PATH_MAP: Mapping[str, str] = {
-    # The runtime/ + uploads/ state tree became the data/ scheme.
-    "runtime/memory/": "data/memories/",
-    "runtime/tickets/": "data/.tickets/",
-    "runtime/harden/": "data/.tasks/",
-    "runtime/secrets/": "data/.secrets/",
-    "runtime/oom_priority/": "data/.state/oom_priority/",
-    "runtime/applications.toml": "data/.state/apps.toml",
-    "runtime/backup.toml": "data/system/backup.toml",
-    "uploads/": "data/uploads/",
-    "github_sync.toml": "data/system/github_sync.toml",
-    # Root files that moved under system/ or docs/.
-    "parent.toml": "system/config/parent.toml",
-    "skills-lock.json": ".agents/skills-lock.json",
-    "VERSION_HISTORY.md": "docs/VERSION_HISTORY.md",
-    "supervisord.conf": "system/supervisord.conf",
-    "Dockerfile": "system/Dockerfile",
-    "style_guide.md": "docs/system/style_guide.md",
-    "test_meta_ratchets.py": "system/test_meta_ratchets.py",
-    "test_mngr_template_stacking.py": "system/test_mngr_template_stacking.py",
-    "scripts/": "system/scripts/",
-    "blueprint/": "docs/system/blueprint/",
-    "specs/": "docs/system/specs/",
-    "dev/changelog/": "system/changelog/",
-    "changelog/": "system/changelog/",
-    "vendor/": "system/vendor/",
-    # The built-in packages, split three ways out of the old flat libs/.
-    "apps/system_interface/": "system/apps/system_interface/",
-    "libs/app_watcher/": "system/services/app_watcher/",
-    "libs/bootstrap/": "system/libs/bootstrap/",
-    "libs/browser/": "system/apps/screen/",
-    "libs/cloudflare_tunnel/": "system/services/cloudflare_tunnel/",
-    "libs/github_sync/": "system/libs/github_sync/",
-    "libs/host_backup/": "system/services/host_backup/",
-    "libs/mngr_cli_contract/": "system/libs/mngr_cli_contract/",
-    "libs/oom_priority/": "system/services/oom_priority/",
-    "libs/tk_command_parsing/": "system/libs/tk_command_parsing/",
-}
-
-# The two prefixes the old tree overloaded. ``libs/<pkg>`` held apps, background
-# services, and support libraries alike; ``runtime/<name>`` held per-app data,
-# per-skill state, machine state, and flow scratch. The new tree distinguishes
-# all of those, so the mapping depends on what the thing *is* -- these produce a
-# best guess plus the real alternatives, flagged ambiguous.
-_AMBIGUOUS_PREFIXES: Mapping[str, tuple[str, ...]] = {
-    "libs/": ("system/apps/", "system/services/", "system/libs/"),
-    "runtime/": ("data/.apps/", "data/.skills/", "data/.state/"),
-}
-
-
-def _normalize_repo_relative(path: str) -> str:
-    """Strip leading ``./`` segments and any leading ``/`` from a repo-relative path.
-
-    Deliberately not ``lstrip("./")``, which strips *characters* and would turn
-    ``.agents/skills/x`` into ``agents/skills/x``.
-    """
-    normalized = path
-    while normalized.startswith("./"):
-        normalized = normalized[2:]
-    return normalized.lstrip("/")
-
-
-def map_legacy_path(old_path: str) -> PathMapping:
-    """Map one legacy repo-relative path onto the current layout.
-
-    Longest matching prefix wins. A path already in the current layout (or with
-    no legacy counterpart) maps to itself with an empty ``rule``. A path under an
-    overloaded legacy prefix (see :data:`_AMBIGUOUS_PREFIXES`) comes back with
-    ``alternatives`` populated: the first alternative is the best guess and the
-    caller must decide, not apply.
-    """
-    normalized = _normalize_repo_relative(old_path)
-    for prefix in sorted(LEGACY_PATH_MAP, key=len, reverse=True):
-        if prefix.endswith("/"):
-            if normalized.startswith(prefix):
-                new = LEGACY_PATH_MAP[prefix] + normalized[len(prefix) :]
-                return PathMapping(old_path, new, prefix, ())
-        elif normalized == prefix:
-            return PathMapping(old_path, LEGACY_PATH_MAP[prefix], prefix, ())
-    for prefix, alternatives in _AMBIGUOUS_PREFIXES.items():
-        if normalized.startswith(prefix):
-            remainder = normalized[len(prefix) :]
-            candidates = tuple(alt + remainder for alt in alternatives)
-            return PathMapping(old_path, candidates[0], prefix, candidates)
-    return PathMapping(old_path, normalized, "", ())
-
-
-# Absolute roots that moved wholesale with the user-data layout, including the
-# old image's ``/code`` and ``/worktree`` safety-net symlinks.
-LEGACY_ABSOLUTE_MAP: tuple[tuple[str, str], ...] = (
-    ("/mngr/code", "/home/user/workspace"),
-    ("/mngr/worktree", "/home/user/worktrees"),
-    ("/mngr", "/home/user/.mngr"),
-    ("/code", "/home/user/workspace"),
-    ("/worktree", "/home/user/worktrees"),
-)
-
-# The absolute repo roots a legacy reference can be qualified by, and the one it
-# becomes. A repo-relative move has to be applied at both forms -- bare
-# (``runtime/memory/x``) and root-qualified (``/mngr/code/runtime/memory/x``) --
-# because the boundary rule that keeps ``runtime/`` from matching inside
-# ``data/runtime/`` also keeps it from matching after a repo root.
-_LEGACY_REPO_ROOTS: tuple[str, ...] = ("/mngr/code", "/code")
-CURRENT_REPO_ROOT = "/home/user/workspace"
-
-
-class Substitution(NamedTuple):
-    """One rewrite the reference rewriter made, for its report."""
-
-    line_number: int
-    old_text: str
-    new_text: str
-
-
-def _boundaried(literal: str) -> re.Pattern[str]:
-    """Match ``literal`` only where it starts a real path token.
-
-    The lookbehind rejects an adjoining word character, ``/``, ``.``, or ``-``, so
-    ``runtime/`` never matches inside ``myruntime/`` or ``data/runtime/`` (the
-    latter already being a current-layout path). A literal that does *not* end in
-    ``/`` additionally needs a trailing boundary, or ``/code`` would rewrite
-    ``/coder``; a directory prefix needs none, since the ``/`` is the boundary and
-    a lookahead would reject the very thing it prefixes.
-    """
-    trailing = "" if literal.endswith("/") else r"(?![\w-])"
-    return re.compile(rf"(?<![\w./-]){re.escape(literal)}{trailing}")
-
-
-def _rewrite_rules() -> list[tuple[str, str]]:
-    """Build the ordered (legacy, current) literal pairs the rewriter applies.
-
-    Three forms per repo-relative move -- root-qualified, bare-with-slash, and
-    bare-without-slash -- plus the absolute-root moves, all sorted longest
-    literal first so a specific rule always beats the generic one it sits inside
-    (``/mngr/code/runtime/tickets/`` before ``/mngr/code`` before ``/mngr``).
-
-    The no-slash form is generated only for a **multi-segment** legacy key. A
-    single-segment one would produce a bare-word rule (``changelog``,
-    ``scripts``, ``uploads``) that fires on ordinary English prose, whereas
-    ``runtime/memory`` or ``dev/changelog`` is unambiguously a path.
-    """
-    rules: list[tuple[str, str]] = []
-    for old, new in LEGACY_PATH_MAP.items():
-        for root in _LEGACY_REPO_ROOTS:
-            rules.append((f"{root}/{old}", f"{CURRENT_REPO_ROOT}/{new}"))
-        rules.append((old, new))
-        stem = old.rstrip("/")
-        if old.endswith("/") and "/" in stem:
-            for root in _LEGACY_REPO_ROOTS:
-                rules.append(
-                    (f"{root}/{stem}", f"{CURRENT_REPO_ROOT}/{new.rstrip('/')}")
-                )
-            rules.append((stem, new.rstrip("/")))
-    rules.extend(LEGACY_ABSOLUTE_MAP)
-    return sorted(rules, key=lambda rule: len(rule[0]), reverse=True)
-
-
-def rewrite_legacy_references(text: str) -> tuple[str, list[Substitution]]:
-    """Rewrite legacy absolute and repo-relative path references in ``text``.
-
-    Applies the absolute-root moves and the unambiguous entries of
-    :data:`LEGACY_PATH_MAP` (see :func:`_rewrite_rules` for the forms and their
-    ordering). The ambiguous prefixes are deliberately left alone, since picking
-    one silently is exactly the false confidence this script must not
-    manufacture. Returns the rewritten text and one :class:`Substitution` per
-    change, so every rewrite can be reported rather than applied invisibly.
-    """
-    rules = _rewrite_rules()
-    substitutions: list[Substitution] = []
-    rewritten_lines: list[str] = []
-    for line_number, line in enumerate(text.splitlines(keepends=True), 1):
-        updated = line
-        for old, new in rules:
-            # A function replacement, not a template string, so nothing in the
-            # destination path is read as a backreference.
-            replaced = _boundaried(old).sub(lambda _match, new=new: new, updated)
-            if replaced != updated:
-                substitutions.append(Substitution(line_number, old, new))
-                updated = replaced
-        rewritten_lines.append(updated)
-    return "".join(rewritten_lines), substitutions
 
 
 # Template base resolution
@@ -407,41 +163,20 @@ class BaselineEntry(NamedTuple):
 
     status: str
     path: str
-    mapped_path: str
-    is_ambiguous: bool
-    alternatives: tuple[str, ...]
 
 
-def parse_baseline_diff(
-    name_status_lines: Sequence[str], layout: str
-) -> list[BaselineEntry]:
-    """Parse ``git diff --name-status`` output into mapped baseline entries.
+def parse_baseline_diff(name_status_lines: Sequence[str]) -> list[BaselineEntry]:
+    """Parse ``git diff --name-status`` output into baseline entries.
 
-    Each path is carried through :func:`map_legacy_path` when the source is
-    pre-declutter, and left alone otherwise. Rename lines (``R100\\told\\tnew``)
-    are reported at their new path -- that is where the content lives now.
+    Rename lines (``R100\\told\\tnew``) are reported at their new path -- that
+    is where the content lives now.
     """
     entries: list[BaselineEntry] = []
     for line in name_status_lines:
         if not line.strip():
             continue
         fields = line.rstrip("\n").split("\t")
-        status = fields[0]
-        path = fields[-1]
-        mapping = (
-            map_legacy_path(path)
-            if layout == LAYOUT_PRE_DECLUTTER
-            else PathMapping(path, path, "", ())
-        )
-        entries.append(
-            BaselineEntry(
-                status=status,
-                path=path,
-                mapped_path=mapping.new_path,
-                is_ambiguous=mapping.is_ambiguous,
-                alternatives=mapping.alternatives,
-            )
-        )
+        entries.append(BaselineEntry(status=fields[0], path=fields[-1]))
     return entries
 
 
@@ -516,9 +251,8 @@ DATA_SECRETS_EXCLUDED_FROM_COPY = (
     "agent_access/",
 )
 
-# The secrets directory under each layout's data root (``data/`` here,
-# ``runtime/`` on a pre-declutter source).
-_SECRETS_DIR_BY_LAYOUT = {LAYOUT_CURRENT: ".secrets", LAYOUT_PRE_DECLUTTER: "secrets"}
+# The secrets directory under the data root.
+_SECRETS_DIR = ".secrets"
 
 # What the source keeps about its own machine that this workspace would read as
 # its own, relative to the source's data root: what its backup setup records of
@@ -534,23 +268,21 @@ _SECRETS_DIR_BY_LAYOUT = {LAYOUT_CURRENT: ".secrets", LAYOUT_PRE_DECLUTTER: "sec
 # source's record would have it apply a document it kept all over again, or
 # read as failed for a part the source failed. The update
 # settings and the version the owner skipped are the workspace's own and come
-# over. A pre-declutter source has none of this.
-_MACHINE_STATE_EXCLUDED_BY_LAYOUT = {
-    LAYOUT_CURRENT: (
-        ".state/backup_setup/",
-        ".state/initial_data/",
-        ".state/update-apply/run.json",
-        ".state/update-apply/schedule.json",
-        ".state/update-apply/schedule-origin.json",
-        ".state/update-apply/last-dispatch.json",
-        ".state/update-apply/last-start.json",
-        ".state/update-apply/installed-version.json",
-        ".state/update-apply/release-tags-fetch.json",
-        ".state/update-apply/client-ceiling.json",
-        ".state/update-apply/watchdog.json",
-        ".state/update-apply/dispatch-attempt.json",
-    )
-}
+# over.
+_MACHINE_STATE_EXCLUDED = (
+    ".state/backup_setup/",
+    ".state/initial_data/",
+    ".state/update-apply/run.json",
+    ".state/update-apply/schedule.json",
+    ".state/update-apply/schedule-origin.json",
+    ".state/update-apply/last-dispatch.json",
+    ".state/update-apply/last-start.json",
+    ".state/update-apply/installed-version.json",
+    ".state/update-apply/release-tags-fetch.json",
+    ".state/update-apply/client-ceiling.json",
+    ".state/update-apply/watchdog.json",
+    ".state/update-apply/dispatch-attempt.json",
+)
 
 
 # What the source's agents kept of their own runs, relative to its data root: the scratch of
@@ -559,17 +291,15 @@ _MACHINE_STATE_EXCLUDED_BY_LAYOUT = {
 # step record -- the progress markers private to the chat turn that made them, which a
 # recreated chat would be reminded of as its own open work. The owner's regular tickets come
 # over.
-_RUN_STATE_EXCLUDED_BY_LAYOUT = {
-    LAYOUT_CURRENT: (
-        ".tasks/update-self/",
-        ".tasks/migrate-workspace/",
-        ".tasks/run-in-background/",
-        ".tickets/*-step-*",
-    )
-}
+_RUN_STATE_EXCLUDED = (
+    ".tasks/update-self/",
+    ".tasks/migrate-workspace/",
+    ".tasks/run-in-background/",
+    ".tickets/*-step-*",
+)
 
 
-def data_rsync_exclude_args(layout: str) -> list[str]:
+def data_rsync_exclude_args() -> list[str]:
     """The ``--exclude`` flags an rsync of the source's data root takes: one per excluded secret, one
     per piece of the source's own machine state (its backup setup's, its initial data's, and its
     update runs'), and one per piece of its agents' run state.
@@ -577,20 +307,13 @@ def data_rsync_exclude_args(layout: str) -> list[str]:
     Anchored at the data root (the leading ``/``), so a user file that happens
     to share a name elsewhere in the tree still comes over.
     """
-    secrets_dir = _SECRETS_DIR_BY_LAYOUT[layout]
     return [
         *(
-            f"--exclude=/{secrets_dir}/{name}"
+            f"--exclude=/{_SECRETS_DIR}/{name}"
             for name in DATA_SECRETS_EXCLUDED_FROM_COPY
         ),
-        *(
-            f"--exclude=/{path}"
-            for path in _MACHINE_STATE_EXCLUDED_BY_LAYOUT.get(layout, ())
-        ),
-        *(
-            f"--exclude=/{path}"
-            for path in _RUN_STATE_EXCLUDED_BY_LAYOUT.get(layout, ())
-        ),
+        *(f"--exclude=/{path}" for path in _MACHINE_STATE_EXCLUDED),
+        *(f"--exclude=/{path}" for path in _RUN_STATE_EXCLUDED),
     ]
 
 
@@ -984,17 +707,10 @@ def parse_supervisord_ports(text: str) -> list[AppPort]:
     return ports
 
 
-# The registry's array-of-tables key: ``applications`` pre-rename, ``apps``
-# after. Both hold ``name`` + ``url`` entries, so one parser covers a source of
-# either vintage.
-_REGISTRY_KEYS = ("apps", "applications")
-
-
 def parse_apps_registry(toml_text: str) -> list[AppPort]:
-    """Extract registered app names and ports from an apps/applications registry.
+    """Extract registered app names and ports from the apps registry (``[[apps]]``).
 
-    Accepts both the current ``[[apps]]`` shape and the pre-rename
-    ``[[applications]]`` one. An entry whose URL carries no parseable port is
+    An entry whose URL carries no parseable port is
     skipped -- it is a registration the migration cannot act on mechanically, and
     the supervisord scan is the authoritative source anyway. A row whose
     ``instances_url`` names a second port (an app serving its instances API
@@ -1004,28 +720,27 @@ def parse_apps_registry(toml_text: str) -> list[AppPort]:
     parsed = tomllib.loads(toml_text)
     ports: list[AppPort] = []
     seen: set[tuple[str, int]] = set()
-    for key in _REGISTRY_KEYS:
-        for entry in parsed.get(key, []):
-            name = entry.get("name")
-            if not name:
+    for entry in parsed.get("apps", []):
+        name = entry.get("name")
+        if not name:
+            continue
+        for url_key in ("url", "instances_url"):
+            url = entry.get(url_key, "")
+            match = re.search(r":(\d+)", url)
+            if match is None:
                 continue
-            for url_key in ("url", "instances_url"):
-                url = entry.get(url_key, "")
-                match = re.search(r":(\d+)", url)
-                if match is None:
-                    continue
-                port = int(match.group(1))
-                if (name, port) in seen:
-                    continue
-                seen.add((name, port))
-                ports.append(
-                    AppPort(
-                        name=name,
-                        port=port,
-                        url=url,
-                        found_in=f"registry [[{key}]] {url_key}",
-                    )
+            port = int(match.group(1))
+            if (name, port) in seen:
+                continue
+            seen.add((name, port))
+            ports.append(
+                AppPort(
+                    name=name,
+                    port=port,
+                    url=url,
+                    found_in=f"registry [[apps]] {url_key}",
                 )
+            )
     return ports
 
 
@@ -1067,16 +782,15 @@ def reconcile_ports(
 
 
 class CronEntry(NamedTuple):
-    """One scheduled-job drop-in from the source, with its command path-rewritten."""
+    """One schedule line of a scheduled-job drop-in from the source."""
 
     job_name: str
-    original: str
-    rewritten: str
+    line: str
     is_commented: bool
 
 
 def parse_cron_entries(job_name: str, text: str) -> list[CronEntry]:
-    """Parse one ``/etc/cron.d``-style drop-in into its schedule lines, rewritten.
+    """Parse one ``/etc/cron.d``-style drop-in into its schedule lines.
 
     Comment lines are carried through as ``is_commented`` entries rather than
     dropped: a commented-out line is a paused job the user may want back, and
@@ -1093,14 +807,8 @@ def parse_cron_entries(job_name: str, text: str) -> list[CronEntry]:
         payload = line.lstrip("#").strip() if is_commented else line
         if not payload or re.match(r"^[A-Z_]+\s*=", payload):
             continue
-        rewritten, _ = rewrite_legacy_references(payload)
         entries.append(
-            CronEntry(
-                job_name=job_name,
-                original=payload,
-                rewritten=rewritten,
-                is_commented=is_commented,
-            )
+            CronEntry(job_name=job_name, line=payload, is_commented=is_commented)
         )
     return entries
 
@@ -1115,10 +823,9 @@ def parse_cron_entries(job_name: str, text: str) -> list[CronEntry]:
 # ``ai``         -- every call into Claude, so the AI-integration review can
 #                   move it onto the current credential resolver and decide
 #                   whether re-snapshotting the credential is safe.
-# ``legacy-path`` -- hard-coded old paths and retired substrate names, which
-#                   resolve to nothing here.
-# ``retired-skill`` -- references to skills that were renamed, which a migrated
-#                   skill or doc will otherwise send the agent looking for.
+# ``retired-name`` -- references to a helper or a skill that was replaced,
+#                   which a migrated skill or doc will otherwise send the
+#                   agent looking for.
 AUDIT_PATTERNS: Mapping[str, tuple[re.Pattern[str], ...]] = {
     "latchkey": (
         # Any latchkey CLI invocation, allowing for interposed options such as
@@ -1136,21 +843,9 @@ AUDIT_PATTERNS: Mapping[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"read_workspace_ai_credentials"),
         re.compile(r"anthropic\.env"),
     ),
-    "legacy-path": (
-        re.compile(r"/mngr/(?:code|worktree)"),
-        re.compile(r"(?<![\w./-])runtime/"),
-        re.compile(r"(?<![\w./-])uploads/"),
-        re.compile(r"applications\.toml"),
-        re.compile(r"deferred-install"),
-        re.compile(r"runtime-sync"),
+    "retired-name": (
         # The removed desktop helper; `uv run --no-sync workspace-layout` replaced it, with changed flags.
         re.compile(r"\blayout\.py\b"),
-    ),
-    "retired-skill": (
-        re.compile(r"build-web-service"),
-        re.compile(r"update-service\b"),
-        re.compile(r"(?:crystallize|update|heal|harden)-artifact"),
-        re.compile(r"artifact-(?:skill|service|system-interface)"),
         # The latchkey skill is now `connect-external-service`. Matched as a path
         # into the old directory or as prose naming it, never as bare `latchkey`,
         # which every legitimate CLI call carries (those are the `latchkey` kind).
@@ -1493,10 +1188,8 @@ def _cmd_baseline_diff(args: argparse.Namespace) -> int:
         ).splitlines()
         if line.strip()
     ]
-    entries = parse_baseline_diff(name_status, args.layout)
-    entries.extend(
-        parse_baseline_diff([f"??\t{path}" for path in untracked], args.layout)
-    )
+    entries = parse_baseline_diff(name_status)
+    entries.extend(parse_baseline_diff([f"??\t{path}" for path in untracked]))
     base_subject = _remote_git(
         target, args.repo_root, f"log -1 --format='%s' {base}"
     ).strip()
@@ -1507,13 +1200,11 @@ def _cmd_baseline_diff(args: argparse.Namespace) -> int:
             "resolvable": True,
             "base": base,
             "base_subject": base_subject,
-            "layout": args.layout,
             "entries": [entry._asdict() for entry in entries],
-            "ambiguous_count": sum(1 for entry in entries if entry.is_ambiguous),
             "caveat": (
                 "Best-effort: the diff is exact about what changed since the template base, "
-                "but a path mapping flagged ambiguous, and anything the user created outside "
-                "the repo, still needs checking against the source tree."
+                "but anything the user created outside the repo still needs checking against "
+                "the source tree."
             ),
         },
     )
@@ -1682,9 +1373,7 @@ def _cmd_list_ports(args: argparse.Namespace) -> int:
         f"{repo_root}/{rel}"
         for rel in (
             "system/supervisord.conf",
-            "supervisord.conf",
             "data/.state/apps.toml",
-            "runtime/applications.toml",
         )
     ]
     # The source's programs live one per file under system/supervisord.conf.d/, so the fixed
@@ -1778,9 +1467,9 @@ def _cmd_list_jobs(args: argparse.Namespace) -> int:
             "live": live_names,
             "entries": [entry._asdict() for entry in entries],
             "caveat": (
-                "Each rewritten command must be verified to actually resolve in this workspace "
-                "before the job is reported as scheduled -- a rewritten path can still name a "
-                "script that was never migrated."
+                "Each command must be verified to actually resolve in this workspace before "
+                "the job is reported as scheduled -- it can name a script that was never "
+                "migrated."
             ),
         },
     )
@@ -1832,64 +1521,8 @@ def _read_path_list(paths_from: str | None, paths: Sequence[str]) -> list[str]:
     return collected
 
 
-def _cmd_map_paths(args: argparse.Namespace) -> int:
-    mappings = [
-        map_legacy_path(path) for path in _read_path_list(args.paths_from, args.paths)
-    ]
-    payload = {
-        "mappings": [
-            {
-                "old_path": mapping.old_path,
-                "new_path": mapping.new_path,
-                "rule": mapping.rule,
-                "is_ambiguous": mapping.is_ambiguous,
-                "alternatives": list(mapping.alternatives),
-            }
-            for mapping in mappings
-        ],
-        "ambiguous_count": sum(1 for mapping in mappings if mapping.is_ambiguous),
-    }
-    print(json.dumps(payload, indent=2))
-    return 0
-
-
-def _cmd_rewrite_refs(args: argparse.Namespace) -> int:
-    report: list[dict[str, object]] = []
-    for path in _read_path_list(args.paths_from, args.paths):
-        file_path = Path(path)
-        if not file_path.is_file():
-            report.append({"path": path, "skipped": "not a regular file"})
-            continue
-        original = file_path.read_text(encoding="utf-8")
-        rewritten, substitutions = rewrite_legacy_references(original)
-        if substitutions and not args.dry_run:
-            file_path.write_text(rewritten, encoding="utf-8")
-        report.append(
-            {
-                "path": path,
-                "changed": bool(substitutions) and not args.dry_run,
-                "substitutions": [sub._asdict() for sub in substitutions],
-            }
-        )
-    print(
-        json.dumps(
-            {
-                "dry_run": args.dry_run,
-                "files": report,
-                "caveat": (
-                    "Only mechanical path references are rewritten; the ambiguous legacy "
-                    "prefixes are left alone on purpose. Read each rewritten file end to end to "
-                    "confirm it still means what it meant."
-                ),
-            },
-            indent=2,
-        )
-    )
-    return 0
-
-
 def _cmd_data_excludes(args: argparse.Namespace) -> int:
-    print(" ".join(data_rsync_exclude_args(args.layout)))
+    print(" ".join(data_rsync_exclude_args()))
     return 0
 
 
@@ -2097,7 +1730,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     layout_parser = sub.add_parser(
         "detect-layout",
-        help="Classify the source tree as pre-declutter or current, and report its roots.",
+        help="Check the source tree has the layout this flow reads, and report its roots.",
         parents=[common],
     )
     _add_ssh_options(layout_parser, required=True)
@@ -2113,12 +1746,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--repo-root",
         required=True,
         help="The source's repo checkout (from detect-layout).",
-    )
-    baseline_parser.add_argument(
-        "--layout",
-        required=True,
-        choices=[LAYOUT_PRE_DECLUTTER, LAYOUT_CURRENT],
-        help="The source's layout (from detect-layout); selects whether paths are mapped.",
     )
     baseline_parser.set_defaults(func=_cmd_baseline_diff)
 
@@ -2144,12 +1771,6 @@ def build_parser() -> argparse.ArgumentParser:
         "data-excludes",
         help="Print the rsync --exclude flags that keep the source's per-workspace secrets and the records of its own backup setup and update runs out of the data copy.",
         parents=[common],
-    )
-    excludes_parser.add_argument(
-        "--layout",
-        required=True,
-        choices=sorted(_SECRETS_DIR_BY_LAYOUT),
-        help="The source layout (from detect-layout).",
     )
     excludes_parser.set_defaults(func=_cmd_data_excludes)
 
@@ -2177,7 +1798,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     jobs_parser = sub.add_parser(
         "list-jobs",
-        help="List the source's scheduled-job entries with their commands path-rewritten.",
+        help="List the source's scheduled-job entries.",
         parents=[common],
     )
     _add_ssh_options(jobs_parser, required=True)
@@ -2188,7 +1809,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     audit_parser = sub.add_parser(
         "audit-scan",
-        help="Scan files for latchkey, AI-integration, legacy-path, and retired-skill references.",
+        help="Scan files for latchkey, AI-integration and retired-name references.",
         parents=[common],
     )
     _add_ssh_options(audit_parser, required=False)
@@ -2203,34 +1824,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     audit_parser.add_argument("paths", nargs="*", help="Paths to scan.")
     audit_parser.set_defaults(func=_cmd_audit_scan)
-
-    map_parser = sub.add_parser(
-        "map-paths",
-        help="Map legacy repo-relative paths onto the current layout, flagging ambiguous ones.",
-        parents=[common],
-    )
-    map_parser.add_argument(
-        "--paths-from", help="File listing paths to map, one per line ('-' for stdin)."
-    )
-    map_parser.add_argument("paths", nargs="*", help="Legacy paths to map.")
-    map_parser.set_defaults(func=_cmd_map_paths)
-
-    rewrite_parser = sub.add_parser(
-        "rewrite-refs",
-        help="Rewrite legacy path references inside migrated files, reporting every substitution.",
-        parents=[common],
-    )
-    rewrite_parser.add_argument(
-        "--paths-from",
-        help="File listing paths to rewrite, one per line ('-' for stdin).",
-    )
-    rewrite_parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Report the substitutions without writing.",
-    )
-    rewrite_parser.add_argument("paths", nargs="*", help="Files to rewrite in place.")
-    rewrite_parser.set_defaults(func=_cmd_rewrite_refs)
 
     recreate_parser = sub.add_parser(
         "recreate-agents",

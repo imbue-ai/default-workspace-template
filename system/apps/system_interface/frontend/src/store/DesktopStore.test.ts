@@ -1761,6 +1761,17 @@ describe("gestures", () => {
     );
   }
 
+  it("an internal app's shortcut is not drawn until the app is an ordinary one again", async () => {
+    // A framed UI sketch's app is internal while the sketch is up, and keeps the shortcut it was given when it first
+    // registered.
+    api.apps = [appRecord("docs"), appRecord("notes", { internal: true })];
+    const store = await shortcutStore();
+    expect(cellsByApp(store)).toEqual({ docs: "0,0" });
+
+    socket.deliver().onAppsUpdated([appRecord("docs"), appRecord("notes")]);
+    expect(cellsByApp(store)).toEqual({ docs: "0,0", notes: "1,0" });
+  });
+
   it("a shortcut drag lifts the icon out of its own cell and lands it in the cell under the pointer", async () => {
     const store = await shortcutStore();
     store.beginShortcutDrag("docs", "new", { x: 30, y: 40 });
