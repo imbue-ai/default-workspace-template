@@ -267,6 +267,7 @@ uv run --no-sync $M list-agents        $S --host-dir <host_dir> --accounts-dir <
 uv run --no-sync $M classify-branches  $S --repo-root <repo_root>
 uv run --no-sync $M list-ports         $S --repo-root <repo_root>
 uv run --no-sync $M list-jobs          $S --repo-root <repo_root>
+uv run --no-sync $M state-entries      $S --repo-root <repo_root> --layout <layout>
 uv run --no-sync $M audit-scan         $S --paths-from /tmp/baseline-paths.txt
 ```
 
@@ -297,6 +298,11 @@ Then bring the whole picture to the user in one message:
   chat.
 - **Billing-relevant AI decisions** (Step 8's review) and any scheduled job whose
   purpose is unclear.
+- **Anything in the old workspace's machine state no one has sorted**
+  (`state-entries`' `unclassified`). Read each entry on the old workspace first,
+  then say in a line what it holds and whether you would bring it: bring one
+  only when it records something the user chose or made, not what a program
+  keeps about that machine.
 
 **File the migrated call sites' latchkey grants now, not later.** The `latchkey`
 findings name which third-party services the user's own creations reach. Grants
@@ -417,18 +423,29 @@ workspace's published share -- `share.env`, `share_auth_label`,
 the old one's resources; copying the share files would have this workspace
 present the old one's hostname and certificate, with two machines claiming one
 share. This workspace's own share, and who may enter it, is set up from the
-desktop's Share panel. Also left behind is the old workspace's machine state,
-`data/.state/`: what its programs keep about that machine and rebuild here, such
-as its record of its own update runs, which this workspace would read as its
-own and hold an update back, or start one the old workspace had scheduled. Of it
-only what the user chose comes over (the time zone, the update settings and the
-version they skipped, the picture and tour they chose in the shell), with what
-their routines have run. Also left
+desktop's Share panel.
+
+Also left behind is `data/.state/`, what the old workspace's programs kept
+about that machine: its app registry, its share gateway, its screen, terminal
+and client layouts, its update runs and backup setup. Copied here, each would
+read as this workspace's own (an old update run holds an update back, an old
+registry points apps at old ports). Only the entries that record a choice the
+owner made come over: the timezone, the update settings, the version they
+skipped and the update rows they dismissed, the routines' on/off switches and
+history, the scheduled jobs' history, what they allowed the caretaker, and
+the picture, tour and gauge they chose in the shell. The lead sorted the old
+workspace's entries (`state-entries.json`) and settled each unsorted one with
+the user (`decisions.md`): the copy leaves those behind too.
+
+Also left
 behind is what the old workspace's agents kept of their own runs: the scratch
 of the update and migration flows (`data/.tasks/update-self/`,
 `data/.tasks/migrate-workspace/`), whose single-flight checks would take it for
-a run in flight here, the records of the background commands its chats started
-(`data/.tasks/run-in-background/`), and every step record in `data/.tickets/`
+a run in flight here, its background workers' and harden passes' task files
+(`data/.tasks/launch-task/`, `data/.tasks/harden/`), the worktrees of its
+careful app edits (`data/.tasks/critical-live/`), the records of the background
+commands its chats started (`data/.tasks/run-in-background/`), and every step
+record in `data/.tickets/`
 (`*-step-*`), the progress markers private to the chat turn that made them. The
 owner's regular tickets come over. The script owns the list and makes the copy,
 into this workspace's checkout:
@@ -444,6 +461,10 @@ whose contents differ on the source. Decide each: most are this workspace's own
 state and stay as they are, and one that is the user's (`memories/MEMORY.md`, a
 setting they chose) is merged, or takes the old workspace's version. Say in
 your report which you changed.
+
+Once the copy is done, copy over by hand each unsorted `data/.state/` entry the
+user chose to bring (`decisions.md`), to the same path under
+`/home/user/workspace/data/.state/`.
 
 A regular ticket still in progress may be a lease one of the old workspace's
 flows held (`updating workspace`, an `editing service ...`, a harden pass's
@@ -723,8 +744,11 @@ this workspace's backups are on), and **what was deliberately excluded by
 design** --
 the backup and tunnel secrets, the old workspace's published share and its
 grantees (this workspace is shared, and admits people, from its own Share
-panel), the old workspace's services agent, and the template machinery, each
-with its one-line reason. Never let an exclusion read as an oversight.
+panel), the old workspace's services agent, the template machinery, and what
+the old workspace's programs kept about that machine (its app registry, its
+desktops and window layouts, its screen and terminal records, its update runs),
+each with its one-line reason; offer to lay the desktops out again if the user
+wants them. Never let an exclusion read as an oversight.
 
 **Say what sharing needs.** The old workspace's sharing address stays with it,
 so every link to it stops working once it is stopped: a bookmark, an icon on a

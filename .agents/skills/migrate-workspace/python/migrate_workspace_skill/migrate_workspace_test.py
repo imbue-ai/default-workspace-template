@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -724,6 +725,7 @@ def _with_run_in_flight(
         return state.model_copy_update(
             to_update(state.field_ref().current_run, current_run),
             to_update(state.field_ref().is_enabled, is_enabled),
+            to_update(state.field_ref().chat_id, f"agent-chat-of-{pid}"),
         )
 
     return transform
@@ -769,9 +771,11 @@ def test_copy_data_brings_a_routines_history_without_the_run_it_had_in_flight(
     brought = ours.read(digest)
     assert brought.is_enabled is False
     assert brought.current_run is None
+    assert brought.chat_id is None
     assert (checkout / run_log.relative_to(source)).read_text() == "sent the digest\n"
-    running_here = ours.read(caretaker).current_run
-    assert running_here is not None and running_here.pid == os.getpid()
+    here = ours.read(caretaker)
+    assert here.current_run is not None and here.current_run.pid == os.getpid()
+    assert here.chat_id == f"agent-chat-of-{os.getpid()}"
     # The first ssh is the copy's; the last is the comparison's, after it.
     probes = tick_probes.read_text().split()
     assert (probes[0], probes[-1]) == ("held", "free")
@@ -973,9 +977,12 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".tickets/wor-22lw.md",
         ".tickets/wor-92bv.md",
         ".tasks/holiday-flights/notes.md",
+        ".tasks/fetch-process-show/flights/sample.json",
         ".apps/work-list/links.json",
         ".secrets/anthropic.env",
         # What the user chose, and what their routines have run, of the machine state.
+        ".state/jobs/work-dashboard-refresh/last_success",
+        ".state/caretaker/permissions.md",
         ".state/user_timezone",
         ".state/user_timezone_source",
         ".state/update-apply/settings.json",
@@ -993,6 +1000,9 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".tickets/cod-step-jivt.md",
         ".tasks/update-self/task.md",
         ".tasks/migrate-workspace/recreated-agents.jsonl",
+        ".tasks/launch-task/daily-digest/task.md",
+        ".tasks/harden/update-instagram-dms/reports/consumed/done.md",
+        ".tasks/critical-live/update-chat/.git",
         ".tasks/run-in-background/backup-this/output.log",
         ".secrets/restic.env",
         ".secrets/restic.env.pending",
@@ -1090,6 +1100,117 @@ def test_parse_agent_record_reads_a_deleted_agent_from_its_preservation_manifest
         harness="claude",
         labels={"account": "7d2cec44336e4fcd88b8865bfdff5a68", "user_created": "true"},
         work_dir="",
+    )
+
+
+def test_the_sources_state_entries_are_sorted_into_brought_left_and_to_decide() -> None:
+    """Every top-level entry of the source's .state/ lands in one of three lists, so a kind of state no one
+    has classified yet reaches the user as a decision rather than being copied or lost unnoticed."""
+    entries = migrate_workspace.classify_state_entries(
+        [
+            "apps.toml",
+            ".apps.lock",
+            "update-apply",
+            "routines",
+            "user_timezone",
+            "share_gateway",
+            "paseo-relay",
+            "fast_mode_decision.json",
+        ]
+    )
+
+    assert entries == migrate_workspace.StateEntries(
+        carried=(
+            "user_timezone",
+            "update-apply/settings.json",
+            "update-apply/skipped-target.json",
+            "update-apply/dismissals.json",
+            "routines/",
+        ),
+        left_behind=(".apps.lock", "apps.toml", "share_gateway", "update-apply"),
+        unclassified=("fast_mode_decision.json", "paseo-relay"),
+    )
+
+
+def test_every_entry_the_state_readme_names_is_sorted() -> None:
+    """data/.state/README.md is the workspace's inventory of its machine state. An entry it names that the
+    migration has not sorted would reach every migrating user as a question."""
+    readme = Path(__file__).resolve().parents[5] / "data" / ".state" / "README.md"
+    named = {
+        match.group(1).split("/", 1)[0]
+        for match in re.finditer(
+            r"^- `([^`]+)`", readme.read_text(encoding="utf-8"), re.MULTILINE
+        )
+    }
+
+    entries = migrate_workspace.classify_state_entries(sorted(named))
+
+    assert named
+    assert entries.unclassified == ()
+
+
+def test_state_entries_sorts_what_the_source_keeps_about_its_machine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _put_a_local_ssh_on_path(tmp_path, monkeypatch)
+    source = tmp_path / "source" / "workspace"
+    for relative in (
+        "data/.state/user_timezone",
+        "data/.state/apps.toml",
+        "data/.state/garden log/visits.json",
+    ):
+        (source / relative).parent.mkdir(parents=True, exist_ok=True)
+        (source / relative).write_text("x\n")
+
+    code = migrate_workspace.main(
+        [
+            "state-entries",
+            "--checkpoint-dir",
+            str(tmp_path / "checkpoints"),
+            "--ssh-host",
+            "source-host",
+            "--ssh-key",
+            str(tmp_path / "key"),
+            "--repo-root",
+            str(source),
+            "--layout",
+            migrate_workspace.LAYOUT_CURRENT,
+        ]
+    )
+
+    captured = capfd.readouterr()
+    assert code == 0, captured.err
+    report = json.loads(captured.out)
+    assert report["carried"] == ["user_timezone"]
+    assert report["left_behind"] == ["apps.toml"]
+    # A name with a space in it is one entry.
+    assert report["unclassified"] == ["garden log"]
+
+
+def test_an_archive_with_no_record_of_its_own_is_read_from_its_folder_name() -> None:
+    """The oldest deleted chats' archives hold a transcript and no manifest or data.json: the folder's
+    ``<name>--<agent id>`` still says which agent it was, so it is counted with the other deleted chats."""
+    assert migrate_workspace.agent_record_from_archive_name(
+        "Chat-1--agent-22c2e7dcf5224a5182d6a5e16d9c71a1", is_codex=False
+    ) == migrate_workspace.AgentRecord(
+        name="Chat-1",
+        agent_id="agent-22c2e7dcf5224a5182d6a5e16d9c71a1",
+        harness=migrate_workspace.HARNESS_CLAUDE,
+        labels={},
+        work_dir="",
+    )
+    assert migrate_workspace.agent_record_from_archive_name(
+        "A--b--agent-ab12", is_codex=True
+    ) == migrate_workspace.AgentRecord(
+        name="A--b",
+        agent_id="agent-ab12",
+        harness=migrate_workspace.HARNESS_CODEX,
+        labels={},
+        work_dir="",
+    )
+    assert (
+        migrate_workspace.agent_record_from_archive_name("notes.txt", is_codex=False)
+        is None
     )
 
 
