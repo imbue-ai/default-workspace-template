@@ -160,8 +160,9 @@ class TitleBarStyle(LowerCaseStrEnum):
 
 
 class WindowOpensAt(LowerCaseStrEnum):
-    """Where the shell puts a window of the app that a client has not placed yet: one step along the cascade from
-    the last window it opened, or in the backdrop's bottom-left corner, a small inset from its edges."""
+    """Where the shell puts a window of the app that a client has not placed yet: at the cascade's step for the
+    windows the client has already placed on the desktop, or in the backdrop's bottom-left corner, a small inset
+    from its edges."""
 
     CASCADE = auto()
     BOTTOM_LEFT = auto()
