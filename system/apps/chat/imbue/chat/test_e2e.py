@@ -28,6 +28,7 @@ from datetime import UTC
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from typing import Final
 
 import pytest
 from app_manifest.manifest import load_manifest
@@ -2401,6 +2402,49 @@ def test_a_chat_shows_its_account_was_removed_elsewhere_without_a_send(tmp_path:
             "You signed out of the account this chat runs on.", timeout=15000
         )
         expect(chat.locator(".message-input-textbox")).to_be_disabled()
+
+
+# What Imbue Studio tells the shell it frames, as the desktop app does: here, that it opens the bug report. A shell
+# with no frame around it is its own embedder, so the word is posted to its own window; ``canPopOut`` is the one field
+# the contract requires.
+_STUDIO_OPENS_HELP_SCRIPT: Final[str] = (
+    '() => window.postMessage({ type: "minds:embedder-capabilities", canPopOut: false, opensHelp: true }, "*")'
+)
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_a_send_no_agent_could_be_asked_about_offers_a_bug_report_through_the_shell(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """Chat is a built-in app, so where an ask would meet what failed (here the chat app cannot read its agent list,
+    which an ask goes through too) the composer's notice offers Report a bug in its place, once Imbue Studio has said
+    it opens one."""
+    page.route(
+        f"**/api/chats/{FIXTURE_AGENT_ID}/message",
+        lambda route: route.fulfill(
+            status=503,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "detail": "mngr observe is down",
+                    "user_facing_message": "Chat couldn't load this workspace's chats. Restart the workspace.",
+                    "kind": "agent_list_unreadable",
+                }
+            ),
+        ),
+    )
+    _open_fixture_chat(page, e2e_server)
+    page.evaluate(_STUDIO_OPENS_HELP_SCRIPT)
+    chat = _chat(page)
+    expect(chat.locator(".message-input-textbox")).to_be_editable(timeout=15000)
+
+    chat.locator(".message-input-textbox").fill("hello")
+    chat.locator(".message-input-textbox").press("Enter")
+
+    notice = chat.locator(".composer-notice")
+    expect(notice).to_contain_text("Chat couldn't load this workspace's chats.", timeout=15000)
+    expect(notice.get_by_role("button", name="Report a bug")).to_be_visible(timeout=15000)
+    expect(notice.get_by_role("button", name="Ask an agent to fix this")).to_have_count(0)
 
 
 @pytest.mark.timeout(120, func_only=False)
