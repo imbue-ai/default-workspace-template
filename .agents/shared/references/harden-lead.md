@@ -211,9 +211,10 @@ uv run --no-sync app-manifest mark-hardened $CREATIONS --operation <operation>
 ```
 
 It writes a marker for each creation under `data/.state/hardening/` naming
-your `HEAD` (nothing to commit): these creations count as hardened until one of them changes again, and
-`uv run --no-sync app-manifest harden-status` lists the ones that have. A
-shared script or reference keeps no marker and is skipped.
+your `HEAD` (nothing to commit): these creations count as hardened until one
+of them changes again, and `uv run --no-sync app-manifest harden-status` lists
+the ones that have. A shared script or reference keeps no marker and is
+skipped.
 
 If this pass superseded another and its task body named branches under
 `## Carried work`, delete each one now that your branch holds its commits, as
