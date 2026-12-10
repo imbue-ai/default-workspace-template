@@ -6,7 +6,11 @@ from pathlib import Path
 
 from oom_priority.testing import fake_supervisord
 
-from check_app_errors_skill.data_types import ProgramProblem, RoutineSurvey
+from check_app_errors_skill.data_types import (
+    ProcessState,
+    ProgramProblem,
+    RoutineSurvey,
+)
 from check_app_errors_skill.scan_app_errors import (
     EXIT_INCOMPLETE,
     SUPERVISOR_CONF_DIR,
@@ -75,23 +79,37 @@ def test_programs_not_running_are_listed_and_only_unexpected_states_are_findings
     assert survey.problems == (
         ProgramProblem(
             "env-converge",
-            "EXITED",
+            ProcessState.EXITED,
             3,
             7200,
             "",
             "exited with a status its conf expects",
         ),
         ProgramProblem(
-            "screen-stack:screen-xorg", "STOPPED", 0, None, "", "never started"
+            "screen-stack:screen-xorg",
+            ProcessState.STOPPED,
+            0,
+            None,
+            "",
+            "never started",
         ),
-        ProgramProblem("budget", "FATAL", 1, 300, "Exited too quickly", None),
-        ProgramProblem("indexer", "STARTING", 0, 720, "", None),
+        ProgramProblem(
+            "budget", ProcessState.FATAL, 1, 300, "Exited too quickly", None
+        ),
+        ProgramProblem("indexer", ProcessState.STARTING, 0, 720, "", None),
         # A program with no exitcodes in any file is held to supervisord's default, 0.
         ProgramProblem(
-            "notes", "EXITED", 0, 60, "", "exited with a status its conf expects"
+            "notes",
+            ProcessState.EXITED,
+            0,
+            60,
+            "",
+            "exited with a status its conf expects",
         ),
-        ProgramProblem("budget-sync", "EXITED", 2, 60, "", None),
-        ProgramProblem("budget-worker", "STOPPED", 0, 400, "", "stopped on request"),
+        ProgramProblem("budget-sync", ProcessState.EXITED, 2, 60, "", None),
+        ProgramProblem(
+            "budget-worker", ProcessState.STOPPED, 0, 400, "", "stopped on request"
+        ),
     )
 
 

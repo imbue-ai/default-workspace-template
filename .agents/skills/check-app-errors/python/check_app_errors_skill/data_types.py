@@ -7,6 +7,19 @@ from enum import StrEnum
 from pathlib import Path
 
 
+class ProcessState(StrEnum):
+    """A supervised program's state, as supervisord names it (supervisor.states.ProcessStates)."""
+
+    STOPPED = "STOPPED"
+    STARTING = "STARTING"
+    RUNNING = "RUNNING"
+    BACKOFF = "BACKOFF"
+    STOPPING = "STOPPING"
+    EXITED = "EXITED"
+    FATAL = "FATAL"
+    UNKNOWN = "UNKNOWN"
+
+
 class LineKind(StrEnum):
     """Which pattern set a log line matched."""
 
@@ -19,7 +32,7 @@ class ProgramProblem:
     """A supervised program that is not RUNNING."""
 
     name: str
-    statename: str
+    state: ProcessState
     exit_status: int
     # None when supervisord has no time for the state (a program that never started).
     seconds_in_state: int | None

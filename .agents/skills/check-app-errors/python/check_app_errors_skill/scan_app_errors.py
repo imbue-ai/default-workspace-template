@@ -63,6 +63,7 @@ from oom_priority.supervisor_rpc import (
 
 from check_app_errors_skill.data_types import (
     LogSurvey,
+    ProcessState,
     ProgramProblem,
     ProgramSurvey,
     RoutineSurvey,
@@ -83,8 +84,8 @@ EXIT_NOTHING_FOUND: Final[int] = 0
 EXIT_FINDINGS: Final[int] = 1
 EXIT_INCOMPLETE: Final[int] = 3
 # The states whose time is counted from the last start; every other one counts from the last stop.
-_STATES_SINCE_START: Final[frozenset[str]] = frozenset(
-    {"STARTING", "RUNNING", "BACKOFF"}
+_STATES_SINCE_START: Final[frozenset[ProcessState]] = frozenset(
+    {ProcessState.STARTING, ProcessState.RUNNING, ProcessState.BACKOFF}
 )
 
 
@@ -98,12 +99,8 @@ class Survey:
     failures: tuple[str, ...]
 
 
-def _seconds_in_state(info: Mapping[str, Any]) -> int | None:
-    since = (
-        info.get("start")
-        if info.get("statename") in _STATES_SINCE_START
-        else info.get("stop")
-    )
+def _seconds_in_state(info: Mapping[str, Any], state: ProcessState) -> int | None:
+    since = info.get("start") if state in _STATES_SINCE_START else info.get("stop")
     now = info.get("now")
     if not isinstance(since, int) or not isinstance(now, int) or since <= 0:
         return None
@@ -137,17 +134,24 @@ def read_expected_exit_codes(conf_dir: Path) -> dict[str, frozenset[int]]:
 
 
 def _expected_reason(
-    info: Mapping[str, Any], expected_exit_codes: Mapping[str, frozenset[int]]
+    info: Mapping[str, Any],
+    state: ProcessState,
+    expected_exit_codes: Mapping[str, frozenset[int]],
 ) -> str | None:
-    statename = info.get("statename")
-    # Only a stop request leads to STOPPED: the shell parking an app with no window, the screen ending, or
-    # supervisorctl stop.
-    if statename == "STOPPED":
-        return "stopped on request" if info.get("start") else "never started"
-    codes = expected_exit_codes.get(str(info.get("name", "")), _DEFAULT_EXIT_CODES)
-    if statename == "EXITED" and info.get("exitstatus") in codes:
-        return "exited with a status its conf expects"
-    return None
+    match state:
+        # Only a stop request leads to STOPPED: the shell parking an app with no window, the screen ending, or
+        # supervisorctl stop.
+        case ProcessState.STOPPED:
+            return "stopped on request" if info.get("start") else "never started"
+        case ProcessState.EXITED:
+            codes = expected_exit_codes.get(
+                str(info.get("name", "")), _DEFAULT_EXIT_CODES
+            )
+            if info.get("exitstatus") in codes:
+                return "exited with a status its conf expects"
+            return None
+        case _:
+            return None
 
 
 def survey_programs(
@@ -161,14 +165,16 @@ def survey_programs(
     problems = tuple(
         ProgramProblem(
             name=_program_name(info),
-            statename=str(info.get("statename", "UNKNOWN")),
+            state=state,
             exit_status=int(info.get("exitstatus", 0)),
-            seconds_in_state=_seconds_in_state(info),
+            seconds_in_state=_seconds_in_state(info, state),
             spawn_error=str(info.get("spawnerr", "")),
-            expected_reason=_expected_reason(info, expected_exit_codes),
+            expected_reason=_expected_reason(info, state, expected_exit_codes),
         )
-        for info in infos
-        if info.get("statename") != "RUNNING"
+        for info, state in (
+            (info, ProcessState(info.get("statename"))) for info in infos
+        )
+        if state is not ProcessState.RUNNING
     )
     return ProgramSurvey(program_count=len(infos), problems=problems)
 
@@ -247,7 +253,7 @@ def _format_program(problem: ProgramProblem) -> str:
     expected = (
         f"  (expected: {problem.expected_reason})" if problem.expected_reason else ""
     )
-    return f"  {problem.name}  {problem.statename}  exit status {problem.exit_status}, {since}{spawn_error}{expected}"
+    return f"  {problem.name}  {problem.state}  exit status {problem.exit_status}, {since}{spawn_error}{expected}"
 
 
 def _format_programs(programs: ProgramSurvey | None) -> list[str]:
