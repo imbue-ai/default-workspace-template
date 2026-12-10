@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import m from "mithril";
+import { drawnIcon } from "@imbue/workspace-ui/src/testing/icons";
 import { buildMessageWithAttachments } from "../models/attachments";
 import { DICTATION_NOTE, withDictationNote } from "../models/dictationNote";
 import { setParticipantsForTesting, type Participant } from "../models/Participants";
@@ -349,7 +350,7 @@ describe("user-message-display other people's turns", () => {
     const root = mounted(turn({ author: "name:Someone Else", author_name: "Someone Else" }));
 
     expect(root.querySelector(".message-author")?.textContent).toBe("Someone Else");
-    expect(root.querySelector("[data-participant-picture]")?.textContent).toBe("S");
+    expect(root.querySelector("[data-participant-picture]")?.textContent).toBe("SE");
   });
 
   it("reads the owner's turns as the viewer's own on an owner page that still calls itself owner", () => {
@@ -405,7 +406,7 @@ describe("user-message-display sent-again line", () => {
     const collapsed = renderRow(true);
     expect(collapsed.querySelector(".message-user-bubble")?.textContent).toBe("did you get this?");
     const note = collapsed.querySelector(".message-resent-note");
-    expect(note?.textContent).toBe("Sent again?");
+    expect(note?.textContent).toBe("Sent again");
     const help = collapsed.querySelector<HTMLButtonElement>(".message-resent-note-help");
     expect(help?.getAttribute("aria-expanded")).toBe("false");
 
@@ -450,8 +451,7 @@ describe("user-message-display background-task notices", () => {
         resolution: "failed",
       }),
     );
-    expect(root.querySelector(".text-warning")).not.toBeNull();
-    expect(root.querySelector(".text-accent")).toBeNull();
+    expect(drawnIcon(root.querySelector(".message-notice"))).toBe("alert");
     expect(root.querySelector(".message-notice")?.textContent).toBe(
       'Background task failed: Background command "build" completed (exit code 2)',
     );
@@ -467,7 +467,7 @@ describe("user-message-display background-task notices", () => {
     expect(bare.querySelector(".see-details-text")?.textContent).toBe(raw);
 
     const finished = mounted(noticeEvent({ display_label: "Background task completed", display_body: "Built it" }));
-    expect(finished.querySelector(".text-accent")).not.toBeNull();
+    expect(drawnIcon(finished.querySelector(".message-notice"))).toBe("check");
     expect(finished.querySelector(".see-details")).toBeNull();
   });
 });

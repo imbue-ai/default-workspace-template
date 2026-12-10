@@ -35,12 +35,11 @@ import {
   askAgentToFix,
   bugReportText,
   coachCardPlaceOf,
-  withAskFailure,
   connectToShell,
   followShellTheme,
   reportedFailureOf,
 } from "./app_contract";
-import type { ShellConnection, StartOutcome } from "./app_contract";
+import type { ShellConnection } from "./app_contract";
 
 const HANDSHAKE = {
   type: SHELL_HANDSHAKE,
@@ -394,7 +393,7 @@ describe("followShellTheme", () => {
     const onTheme = vi.fn();
     const stop = followShellTheme(onTheme);
 
-    deliver({ type: SHELL_THEME, theme: "windows-2000", revision: "r1" }, parent);
+    deliver({ type: SHELL_THEME, theme: "windows-2000", revision: "r1", workspaceColor: "" }, parent);
     deliver({ type: SHELL_THEME, theme: "mac-classic" }, parent);
     deliver({ type: SHELL_THEME, theme: 7 }, parent);
     deliver({ type: SHELL_THEME, theme: "mac-classic", revision: "r2" }, {});
@@ -403,29 +402,32 @@ describe("followShellTheme", () => {
     deliver({ type: SHELL_THEME, theme: "standard", revision: "r3" }, parent);
 
     expect(onTheme.mock.calls).toEqual([
-      ["windows-2000", "r1", false],
-      ["mac-classic", "", false],
+      ["windows-2000", "r1", false, ""],
+      ["mac-classic", "", false, null],
     ]);
     expect(parent.postMessage).not.toHaveBeenCalled();
   });
 });
 
 describe("connectToShell's theme", () => {
-  it("delivers the parent's theme with its revision, an empty revision when it names none, and a preview flag", () => {
+  it("delivers the parent's theme with its revision, an empty revision when it names none, a preview flag, and the workspace colour", () => {
     const parent = framed();
     const onTheme = vi.fn();
     connection = connectToShell({ onTheme });
 
     deliver({ type: SHELL_THEME, theme: "windows-2000", revision: "r1" }, parent);
     deliver({ type: SHELL_THEME, theme: "mac-classic" }, parent);
-    deliver({ type: SHELL_THEME, theme: "paper", revision: "r2", isPreview: true }, parent);
+    deliver(
+      { type: SHELL_THEME, theme: "paper", revision: "r2", isPreview: true, workspaceColor: "1-0b292b" },
+      parent,
+    );
     deliver({ type: SHELL_THEME, theme: 7, revision: "r3" }, parent);
     deliver({ type: SHELL_THEME, theme: "ink", revision: "r4" }, {});
 
     expect(onTheme.mock.calls).toEqual([
-      ["windows-2000", "r1", false],
-      ["mac-classic", "", false],
-      ["paper", "r2", true],
+      ["windows-2000", "r1", false, null],
+      ["mac-classic", "", false, null],
+      ["paper", "r2", true, "1-0b292b"],
     ]);
   });
 });
@@ -713,7 +715,6 @@ describe("askAgentToFix", () => {
     askAgentToFix(
       connection as ShellConnection,
       { whatFailed: "Terminal isn't running.", details: null, instruction },
-      undefined,
       "main-chat",
     );
     const [message] = parent.postMessage.mock.lastCall as [Record<string, unknown>, string];
@@ -784,17 +785,6 @@ describe("askAgent's answer", () => {
     expect(await second).toEqual({ isOpened: false, failure });
   });
 
-  it("tells the shell a request's outcome is shown by the page only when the caller says so", () => {
-    const parent = shellFramed();
-    const live = connection as ShellConnection;
-    void live.startWithText("Add a routine: water the plants");
-    void live.askAgent("Fix this.");
-    void live.askAgent("Fix that.", { showsOutcome: true });
-    const sent = (parent.postMessage.mock.calls as [Record<string, unknown>, string][]).slice(-3).map(([m]) => m);
-    expect(sent.map((message) => "showsOutcome" in message)).toEqual([false, false, true]);
-    expect(sent[2].showsOutcome).toBe(true);
-  });
-
   it("keeps a request pending through the same shell's handshakes, and settles it on the answer", async () => {
     const parent = shellFramed();
     const pending = (connection as ShellConnection).askAgent("Fix this.");
@@ -807,23 +797,17 @@ describe("askAgent's answer", () => {
     expect(await pending).toEqual({ isOpened: true });
   });
 
-  it("answers startWithText the same way, through shell:start-with-text-result, late answers included", async () => {
+  it("answers startWithText the same way, through shell:start-with-text-result", async () => {
     const parent = shellFramed();
     const live = connection as ShellConnection;
-    const late: StartOutcome[] = [];
-    const asked = live.startWithText("Free up space.", {
-      showsOutcome: true,
-      onLateAnswer: (outcome) => late.push(outcome),
-    });
+    const asked = live.startWithText("Free up space.");
     const [message] = parent.postMessage.mock.lastCall as [Record<string, unknown>, string];
-    expect(message).toMatchObject({ type: SHELL_START_WITH_TEXT, text: "Free up space.", showsOutcome: true });
+    expect(message).toMatchObject({ type: SHELL_START_WITH_TEXT, text: "Free up space." });
     deliver({ ...HANDSHAKE, canReportBug: true }, parent);
     expect(await settledValue(asked)).toBe("pending");
-    deliver({ ...HANDSHAKE, shellId: "shell-2" }, parent);
-    expect((await asked).isOpened).toBe(false);
     const failure = { message: "Chat couldn't open that.", details: "HTTP 400", isHelpOwed: false };
     deliver({ type: SHELL_START_WITH_TEXT_RESULT, requestId: message.requestId, isOpened: false, failure }, parent);
-    expect(late).toEqual([{ isOpened: false, failure }]);
+    expect(await asked).toEqual({ isOpened: false, failure });
 
     const second = live.startWithText("Free up space.");
     const [again] = parent.postMessage.mock.lastCall as [Record<string, unknown>, string];
@@ -840,23 +824,6 @@ describe("askAgent's answer", () => {
       isOpened: false,
       failure: { message: CHANGE_NOT_ANSWERED_SENTENCE, details: null, isHelpOwed: false },
     });
-  });
-
-  it("hands a late answer to a request already settled as not answered to its late-answer callback", async () => {
-    const parent = shellFramed();
-    const late: StartOutcome[] = [];
-    const pending = (connection as ShellConnection).askAgent("Fix this.", {
-      showsOutcome: true,
-      onLateAnswer: (outcome) => late.push(outcome),
-    });
-    const requestId = lastRequestId(parent);
-    deliver({ ...HANDSHAKE, shellId: "shell-2" }, parent);
-    expect((await pending).isOpened).toBe(false);
-    expect(late).toEqual([]);
-
-    deliver({ type: SHELL_ASK_AGENT_RESULT, requestId, isOpened: true }, parent);
-    deliver({ type: SHELL_ASK_AGENT_RESULT, requestId, isOpened: true }, parent);
-    expect(late).toEqual([{ isOpened: true }]);
   });
 
   it("settles a pending request as not answered once the page disconnects", async () => {
@@ -899,17 +866,6 @@ describe("askAgent's answer", () => {
     });
     deliver({ type: SHELL_ASK_AGENT_RESULT, requestId: lastRequestId(parent), isOpened: true }, parent);
     expect(await asked).toEqual({ isOpened: true });
-  });
-});
-
-describe("withAskFailure", () => {
-  it("adds a refused ask's failure under the page's details, labelled, and leaves the page's failure alone without one", () => {
-    const page = { message: "The terminal couldn't start.", details: null };
-    expect(withAskFailure(page, null)).toEqual(page);
-    expect(withAskFailure(page, { message: "No app in this workspace can start a chat.", details: null })).toEqual({
-      message: "The terminal couldn't start.",
-      details: "Asking an agent to fix this failed too:\nNo app in this workspace can start a chat.",
-    });
   });
 });
 

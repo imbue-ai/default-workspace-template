@@ -56,6 +56,7 @@ function loadPage(chatId: string): { [K in keyof ChatPageEmbedApi | "posted"]: R
     shown: vi.fn(),
     hidden: vi.fn(),
     prependDraft: vi.fn(),
+    tellFailure: vi.fn(),
     hintComposer: vi.fn(),
     setCompact: vi.fn(),
     focus: vi.fn(),

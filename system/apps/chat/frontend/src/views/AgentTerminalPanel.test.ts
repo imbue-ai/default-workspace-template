@@ -2,11 +2,10 @@
 /**
  * The agent-terminal pane's liveness gate: a positively-dead agent gets the stopped
  * face instead of a mounted ttyd iframe (which would reconnect-loop against the missing
- * tmux session), UNKNOWN keeps the iframe (non-evidence is not death), and a start that
- * FAILS while the agent stays dead must say so on the stopped face -- the face is what
- * renders after the failure, so without the error line the Start button would appear to
- * silently do nothing. An agent the chat already reports alive skips the start, so opening
- * its terminal never claims to start an agent that is running.
+ * tmux session), UNKNOWN keeps the iframe (non-evidence is not death), and a start the pane ran on its own that
+ * FAILS while the agent stays dead says so on the stopped face, as the shared in-page failure state; a press of
+ * Start agent that fails is told over the composer, where a failed action in a chat goes. An agent the chat already
+ * reports alive skips the start, so opening its terminal never claims to start an agent that is running.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,6 +19,15 @@ vi.mock("../models/Chats", () => ({ getChatById: () => agentState.agent }));
 vi.mock("../models/HarnessCatalog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/HarnessCatalog")>()),
   getHarnessCatalog: (await import("../models/harnessCatalogFixture")).harnessCatalogFixture,
+}));
+
+const raisedNotices = vi.hoisted(
+  () =>
+    [] as { chatId: string; notice: { describe: (error: unknown) => { body: (string | null)[] }; error: unknown } }[],
+);
+vi.mock("./MessageInput", () => ({
+  raiseFailureNotice: (chatId: string, notice: (typeof raisedNotices)[number]["notice"]) =>
+    raisedNotices.push({ chatId, notice }),
 }));
 
 // The stub just marks where the terminal iframe would mount.
@@ -137,11 +145,11 @@ describe("the agent terminal's liveness gate", () => {
     const root = mountPanel();
     await settle();
 
-    // The auto-start on open already failed; the face must say so, in a sentence of ours, with the server's words
-    // behind See details.
+    // The auto-start on open already failed; the face says so in the shared failure state, in a sentence of ours,
+    // with the server's words behind See details.
     const sentence = "The agent couldn't be started. Try again.";
-    expect(root.querySelector(".agent-terminal-stopped")).not.toBeNull();
-    expect(root.querySelector(".agent-terminal-start-error")?.textContent).toBe(sentence);
+    expect(root.querySelector(".agent-terminal-stopped .failure-state")).not.toBeNull();
+    expect(root.querySelector(".failure-state-message")?.textContent).toBe(sentence);
     expect(root.querySelector(".see-details-text")?.textContent).toContain("no such agent");
     // An agent is offered, in place of a bug report, and is asked about the failure as the face words it.
     expect(root.querySelector(".report-bug")).toBeNull();
@@ -151,9 +159,37 @@ describe("the agent terminal's liveness gate", () => {
     expect(String(ask?.text)).toContain("no such agent");
     shell.release();
 
-    // A retry from the button that fails again keeps reporting, not silently resetting.
+    // Its Try again that fails again keeps the state, not silently resetting.
+    (root.querySelector(".failure-state-action") as HTMLElement).click();
+    await settle();
+    expect(root.querySelector(".failure-state-message")?.textContent).toBe(sentence);
+    expect(raisedNotices).toEqual([]);
+  });
+});
+
+describe("the agent terminal's Start agent button", () => {
+  it("tells a refused start over the composer, not on the face", async () => {
+    raisedNotices.length = 0;
+    document.body.innerHTML = "";
+    agentState.agent = chatSnapshotFixture("agent-1", { active_agent: { name: "sunny-hollow", state: "STOPPED" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, status: 200, text: async () => "{}", json: async () => ({}) })),
+    );
+    const root = mountPanel();
+    await settle();
+    const body = JSON.stringify({ detail: "Failed to start agent 'sunny-hollow': no such agent" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: false, status: 500, text: async () => body, json: async () => JSON.parse(body) })),
+    );
+
     (root.querySelector(".agent-terminal-start") as HTMLElement).click();
     await settle();
-    expect(root.querySelector(".agent-terminal-start-error")?.textContent).toBe(sentence);
+
+    expect(root.querySelector(".failure-state")).toBeNull();
+    expect(raisedNotices.map(({ chatId }) => chatId)).toEqual(["agent-1"]);
+    const [{ notice }] = raisedNotices;
+    expect(notice.describe(notice.error).body).toEqual(["The agent couldn't be started. Try again."]);
   });
 });

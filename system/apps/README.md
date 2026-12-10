@@ -22,10 +22,10 @@ Built-in apps:
   and the "Start from a template" shelves (the published template catalog it
   fetches from `SYSTEM_INTERFACE_TEMPLATE_CATALOG_URL`, see `catalog/README.md`),
   each starting a chat with a seeded text through the shell's
-  `shell:start-with-text`. It opens its own window once per workspace, on the
-  first desktop for the first client that connects, and remembers having done
-  so under `data/.state/getting-started/`. Served on port 8030 by the
-  `getting-started` package.
+  `shell:start-with-text`. It opens no window of its own: it opens as an
+  ordinary window, where any app opens, from its shortcut or the launcher, or
+  when the first conversation's "See what Studio can do" opens it. Served on
+  port 8030 by the `getting-started` package.
 - `onboarding_checklist/` - The Onboarding checklist: the four things worth
   trying in a new workspace on one small page, the done ones checked (read
   from the `onboarding_activity` library, `system/libs/onboarding_activity/`),
@@ -49,7 +49,7 @@ Built-in apps:
   PulseAudio and neko) as a window, with the control lease the human and the
   agents share, the `screen` command, and the browser (one Fortress Chromium on
   the Screen, the `browser` launch path, the fleet API and the CDP proxy agents
-  drive it through, `agentic-browser-fleet`). Served on port 8090 by the
+  drive it through, the `browser` command). Served on port 8090 by the
   `screen-service` package.
 - `routines/` - Routines: everything that runs on a schedule (the routines
   library, `system/libs/routines/`), each with its health, next run and history,

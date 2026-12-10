@@ -525,9 +525,13 @@ def test_data_rsync_exclude_args_anchor_every_per_workspace_secret_at_the_data_r
     ]
     for name in update_records:
         assert f"--exclude=/.state/update-apply/{name}" in current
-    assert len(current) == len(
-        migrate_workspace.DATA_SECRETS_EXCLUDED_FROM_COPY
-    ) + 2 + len(update_records)
+    assert (
+        len(current)
+        == len(migrate_workspace.DATA_SECRETS_EXCLUDED_FROM_COPY)
+        + 2
+        + len(update_records)
+        + 4
+    )
     # The update settings and the version the owner skipped are the workspace's own, and come over.
     assert not any("settings.json" in flag for flag in current)
     assert not any("skipped-target.json" in flag for flag in current)
@@ -538,6 +542,99 @@ def test_data_rsync_exclude_args_anchor_every_per_workspace_secret_at_the_data_r
         "--exclude=/secrets/share_grants.toml"
         in migrate_workspace.data_rsync_exclude_args("pre-declutter")
     )
+
+
+def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlog(
+    tmp_path: Path,
+) -> None:
+    """Run through rsync itself, as the worker runs it: the flags must say what the copy does."""
+    source = tmp_path / "source-data"
+    kept = [
+        ".tickets/wor-22lw.md",
+        ".tickets/wor-92bv.md",
+        ".tasks/holiday-flights/notes.md",
+        ".apps/work-list/links.json",
+        ".secrets/anthropic.env",
+    ]
+    left_behind = [
+        ".tickets/wor-step-kr6n.md",
+        ".tickets/cod-step-jivt.md",
+        ".tasks/update-self/task.md",
+        ".tasks/migrate-workspace/recreated-agents.jsonl",
+        ".tasks/run-in-background/backup-this/output.log",
+        ".secrets/restic.env",
+    ]
+    for relative in [*kept, *left_behind]:
+        (source / relative).parent.mkdir(parents=True, exist_ok=True)
+        (source / relative).write_text(relative)
+    destination = tmp_path / "data"
+    destination.mkdir()
+
+    subprocess.run(
+        [
+            "rsync",
+            "-a",
+            *migrate_workspace.data_rsync_exclude_args("current"),
+            f"{source}/",
+            f"{destination}/",
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    arrived = sorted(
+        str(path.relative_to(destination))
+        for path in destination.rglob("*")
+        if path.is_file()
+    )
+    assert arrived == sorted(kept)
+
+
+def test_parse_agent_record_reads_a_deleted_agent_from_its_preservation_manifest() -> (
+    None
+):
+    manifest = """{"schema_version": 1, "preserved_at": "2026-11-20T20:09:00Z",
+      "identity": {"host_id": "host-bcf8c1b2824a4126a966d793db48ca05", "host_name": "geebspace",
+        "provider_name": "local", "agent_id": "agent-154bad73d0334788a0a157b4c8343047",
+        "agent_name": "Notes-file-location", "agent_type": "claude",
+        "labels": {"account": "7d2cec44336e4fcd88b8865bfdff5a68", "user_created": "true"}},
+      "items": [], "transcript_flush": []}"""
+
+    record = migrate_workspace.parse_agent_record(
+        manifest, is_preserved=True, fallback_name="Notes-file-location--agent-154b"
+    )
+
+    assert record == migrate_workspace.AgentRecord(
+        name="Notes-file-location",
+        agent_id="agent-154bad73d0334788a0a157b4c8343047",
+        harness="claude",
+        labels={"account": "7d2cec44336e4fcd88b8865bfdff5a68", "user_created": "true"},
+        work_dir="",
+    )
+
+
+def test_parse_agent_record_reads_a_live_agent_and_a_pre_manifest_archive_from_data_json() -> (
+    None
+):
+    data = """{"name": "Main", "id": "agent-d10a7b7a564b4e0b9c3bb542d77a97d4", "type": "codex",
+      "work_dir": "/mngr-vol/home/workspace", "labels": {"account": "4a61187ada4a4009be59523c69e79189"}}"""
+
+    live = migrate_workspace.parse_agent_record(
+        data, is_preserved=False, fallback_name="x"
+    )
+    legacy = migrate_workspace.parse_agent_record(
+        data, is_preserved=True, fallback_name="x"
+    )
+
+    assert live == legacy
+    assert live is not None
+    assert (live.name, live.harness, live.work_dir) == (
+        "Main",
+        "codex",
+        "/mngr-vol/home/workspace",
+    )
+    assert migrate_workspace.parse_agent_record("not json", False, "x") is None
+    assert migrate_workspace.parse_agent_record("[1, 2]", False, "x") is None
 
 
 def test_data_excludes_subcommand_prints_the_flags_for_a_shell_expansion(
@@ -623,14 +720,16 @@ def test_parse_supervisord_ports_reads_the_real_template_config(
             conf.read_text(encoding="utf-8")
         )
     ]
-    # The chat, the terminal, and Files register from inside their own processes (the
-    # registry scan covers them); the others register from their program lines.
-    assert {(port.name, port.port) for port in ports} >= {
-        ("system_interface", 8000),
-        ("screen", 8090),
+    # The shell, the chat, the terminal, and Files register from inside their own processes
+    # (the registry scan covers them); the others register from their program lines.
+    assert ("screen", 8090) in {(port.name, port.port) for port in ports}
+    assert not {port.name for port in ports} & {
+        "system_interface",
+        "terminal",
+        "chat",
+        "files",
     }
-    assert not {port.name for port in ports} & {"terminal", "chat", "files"}
-    assert [port.name for port in ports].count("system_interface") == 1
+    assert [port.name for port in ports].count("screen") == 1
 
 
 def _write_dropin_workspace(root: Path) -> Path:

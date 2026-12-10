@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   sendMessage: vi.fn(async (_chatId: string, _text: string, _messageId: string): Promise<string | null> => "ok"),
   openChatPage: vi.fn(),
   shellConnection: null as unknown,
+  toasted: [] as { lines: { body: (string | null)[]; isHelpOwed: boolean }; actions: { label: string }[] }[],
 }));
 
 vi.mock("../models/Chats", () => ({
@@ -19,12 +20,17 @@ vi.mock("../models/Response", () => ({
 }));
 vi.mock("../shell", () => ({ openChatPage: mocks.openChatPage }));
 vi.mock("../shellConnection", () => ({ getShellConnection: () => mocks.shellConnection }));
+vi.mock("../chatToasts", () => ({
+  toastChatFailure: (
+    lines: (typeof mocks.toasted)[number]["lines"],
+    options: { actions?: (typeof mocks.toasted)[number]["actions"] } = {},
+  ) => mocks.toasted.push({ lines, actions: options.actions ?? [] }),
+}));
 
 import { askAgentToFix } from "@imbue/workspace-ui/src/app_contract";
 import type { ChatSnapshot } from "../models/Chats";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { askConnectionToChat, chatToAskAbout } from "./ask-running-agent";
-import { withRefusedAsk } from "./failure-lines";
 
 /** A refusal as mithril rejects with it: the parsed body, its status as ``code``, and the raw body as the message. */
 function refusal(status: number, body: Record<string, unknown>): Error {
@@ -136,6 +142,8 @@ describe("an ask sent to a running chat", () => {
       },
     });
     expect(mocks.openChatPage).not.toHaveBeenCalled();
+    // The shell never saw this ask, so the page tells the refusal in a toast; one that owes no help offers no draft.
+    expect(mocks.toasted[mocks.toasted.length - 1]?.actions).toEqual([]);
   });
 
   it("names the chat that was asked for a refusal nothing worded, which owes help", async () => {
@@ -192,19 +200,18 @@ describe("an ask sent to a running chat", () => {
     const askAgent = vi.fn(async () => ({ isOpened: true }));
     mocks.shellConnection = { askAgent };
 
-    const outcome = await askAgentToFix(askConnectionToChat("chat-main"), FAILURE, { showsOutcome: true }, "draft");
+    const outcome = await askAgentToFix(askConnectionToChat("chat-main"), FAILURE, "draft");
 
     expect(outcome).toEqual({ isOpened: true });
     expect(mocks.sendMessage).not.toHaveBeenCalled();
     expect(askAgent).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/^Imbue Studio showed the user this failure: The chat "Chat 3" couldn't be started\./),
-      { showsOutcome: true },
       "draft",
     );
   });
 
   it("drafts nothing, and sends nothing, where no shell frames the page", async () => {
-    const outcome = await askAgentToFix(askConnectionToChat("chat-main"), FAILURE, { showsOutcome: true }, "draft");
+    const outcome = await askAgentToFix(askConnectionToChat("chat-main"), FAILURE, "draft");
 
     expect(outcome.isOpened).toBe(false);
     expect(mocks.sendMessage).not.toHaveBeenCalled();
@@ -219,46 +226,5 @@ describe("an ask sent to a running chat", () => {
 
     expect(connection.canReportBug()).toBe(true);
     expect(reportBug).toHaveBeenCalledExactlyOnceWith({ message: "The agent couldn't be asked.", details: null });
-  });
-});
-
-describe("a failure told together with the refused ask about it", () => {
-  const ASK_SENTENCE = 'Couldn\'t ask "Main chat". Try again.';
-
-  it.each([
-    [
-      "both have details",
-      "HTTP 500\nmngr start exited 1",
-      'Asking "Main chat":\nHTTP 502',
-      'HTTP 500\nmngr start exited 1\n\nAsking "Main chat":\nHTTP 502',
-    ],
-    ["only the ask has details", null, 'Asking "Main chat":\nHTTP 502', 'Asking "Main chat":\nHTTP 502'],
-    ["only the failure has details", "HTTP 500\nmngr start exited 1", null, "HTTP 500\nmngr start exited 1"],
-    ["neither has details", null, null, null],
-  ])("keeps one set of details when %s", (_case, failureDetails, askDetails, expected) => {
-    const told = withRefusedAsk(
-      { body: ["The agent isn't running and didn't start."], details: failureDetails, isHelpOwed: false },
-      { message: ASK_SENTENCE, details: askDetails, isHelpOwed: true },
-    );
-
-    expect(told.details).toBe(expected);
-  });
-
-  it("says the ask's sentence last and owes help when either failure does", () => {
-    const told = withRefusedAsk(
-      {
-        body: ["The agent isn't running and didn't start.", "Restart it to send your message."],
-        details: null,
-        isHelpOwed: false,
-      },
-      { message: ASK_SENTENCE, details: null, isHelpOwed: true },
-    );
-
-    expect(told.body).toEqual([
-      "The agent isn't running and didn't start.",
-      "Restart it to send your message.",
-      ASK_SENTENCE,
-    ]);
-    expect(told.isHelpOwed).toBe(true);
   });
 });

@@ -4,7 +4,6 @@
  */
 
 import m from "mithril";
-import "@fontsource/besley/500.css";
 import "./style.css";
 import { getChatAgentId, getChatId, getChatSessionId } from "./document-meta";
 import { addActiveAgentChangedListener, addMentionsUpdatedListener, initChats } from "./models/Chats";
@@ -12,6 +11,8 @@ import { forgetPendingChoice } from "./models/ModelSettings";
 import { trackPendingLaneSettlement } from "./models/PendingLane";
 import { ensureParticipants } from "./models/Participants";
 import { closeProviderChooser, isProviderChooserOpen, loadAccountsWithRetry } from "./models/Providers";
+import { getShellConnection } from "./shellConnection";
+import { ChatToasts } from "./chatToasts";
 import { ProviderChooserModal } from "./views/ProviderChooserModal";
 import { llmApi } from "./llm-api";
 import type { LlmApi } from "./llm-api";
@@ -43,13 +44,14 @@ function ChatDocument(chatId: string, agentId: string, sessionId: string): m.Com
     view() {
       // The page is the whole frame: the shell sizes the frame to its pane, and everything
       // below (the transcript's scroll container, the composer) is laid out from this height.
-      return m("div", { class: "chat-document flex flex-col", style: "height: 100vh" }, [
+      return m("div", { class: "chat-document flex flex-col", style: "height: 100svh" }, [
         sessionId === ""
           ? m(ChatPanel, { chatId, isVisible: isFrameRendered(), isCompact: isCompactLayout() })
           : m(SubagentView, { chatId, agentId, subagentSessionId: sessionId }),
         // The provider chooser: a chat with no provider to start on opens it from its composer, and
         // the model bar's "+ Add a provider" and a provider-fault notice open it too.
         isProviderChooserOpen() ? m(ProviderChooserModal, { onDismiss: closeProviderChooser }) : null,
+        m(ChatToasts, { connection: getShellConnection() }),
       ]);
     },
   };

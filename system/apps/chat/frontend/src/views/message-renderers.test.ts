@@ -215,14 +215,15 @@ describe("renderAssistantMessageChildren API errors", () => {
     expect(seeDetailsOf(children)).toBe("API Error: 529 Overloaded");
   });
 
-  it("keeps a provider's own sentence on screen, with a plain note when its servers failed", () => {
+  it("keeps a provider's own sentence on screen, with only what to do under it when its servers failed", () => {
     const children = renderAssistantMessageChildren(
       apiErrorEvent("The service is overloaded right now.", "overloaded", true),
       new Map(),
       "agent-1",
     );
     expect(collectClasses(children)).toContain("message-api-error-note");
-    expect(allText(children)).toContain("The model provider is having trouble. Try again in a moment.");
+    expect(allText(children)).toContain("Try again in a moment.");
+    expect(allText(children)).not.toContain("having trouble");
     expect(seeDetailsOf(children)).toBeNull();
   });
 
@@ -230,18 +231,21 @@ describe("renderAssistantMessageChildren API errors", () => {
     const body =
       'API Error: 400 {"type":"error","error":{"type":"invalid_request_error",' +
       '"message":"prompt is too long: 214332 tokens > 200000 maximum"}}';
-    for (const [text, failedTurnText] of [
-      [body, RAW_TEXT],
-      ["Prompt is too long", A_SENTENCE],
+    for (const [text, failedTurnText, line] of [
+      [
+        body,
+        RAW_TEXT,
+        "This conversation is too long for the model to take in. Start a new chat, or send /compact to shorten it.",
+      ],
+      // The provider's own sentence already says it is too long, so the note under it carries only the way out.
+      ["Prompt is too long", A_SENTENCE, "Start a new chat, or send /compact to shorten it."],
     ] as const) {
       const children = renderAssistantMessageChildren(
         apiErrorEvent(text, "context_too_long", false, failedTurnText),
         new Map(),
         "agent-1",
       );
-      expect(allText(children)).toContain(
-        "This conversation is too long for the model to take in. Start a new chat, or send /compact to shorten it.",
-      );
+      expect(allText(children)).toContain(line);
       expect(allText(children)).not.toContain("having trouble");
     }
   });
@@ -637,6 +641,34 @@ describe("renderAssistantRun", () => {
     );
     expect(chipRows(children)).toEqual([["t1"], ["t3"]]);
   });
+
+  it("draws the card for any harness's delegating call, by the fields its parser stamped", () => {
+    const taskCall: ToolCall = {
+      tool_call_id: "t2",
+      tool_name: "Task",
+      input_chars: 10,
+      description: "stub subagent fg",
+      subagent_type: "general-purpose",
+      subagent_metadata: { agent_type: "general-purpose", description: "stub subagent fg", session_id: "s-1" },
+    };
+    const children = renderAssistantRun(
+      [assistantEvent("a1", "", [call("t1", "Shell"), taskCall])],
+      new Map(),
+      "agent-x",
+    );
+    expect(chipRows(children)).toEqual([["t1"]]);
+    expect(allText(children)).toContain("stub subagent fg");
+    expect(collectClasses(children)).not.toContain("subagent-card-link--pending");
+  });
+
+  it("keeps a call with no sub-agent fields among the chips, whatever its tool is named", () => {
+    const children = renderAssistantRun(
+      [assistantEvent("a1", "", [call("t1"), call("t2", "Agent")])],
+      new Map(),
+      "agent-x",
+    );
+    expect(chipRows(children)).toEqual([["t1", "t2"]]);
+  });
 });
 
 // Walk a mithril vnode tree and collect every element's class string, so tests can assert
@@ -749,20 +781,29 @@ describe("thinking disclosure", () => {
         },
       },
     };
+    let ariaExpanded = (toggle?.attrs as { "aria-expanded": string })["aria-expanded"];
+    expect(ariaExpanded).toBe("true");
     const click = () =>
       (toggle?.attrs as { onclick: (e: unknown) => void }).onclick({
-        currentTarget: { parentElement: disclosureStub },
+        currentTarget: {
+          parentElement: disclosureStub,
+          setAttribute(name: string, value: string): void {
+            if (name === "aria-expanded") ariaExpanded = value;
+          },
+        },
       });
 
     mockRequestDetail.mockReset();
     click();
     expect(classes.has("thinking-disclosure--expanded")).toBe(false);
+    expect(ariaExpanded).toBe("false");
     // A collapse fetches nothing and needs no redraw -- the class flip IS the collapse.
     expect(mockRequestDetail).not.toHaveBeenCalled();
     expect(redraw).not.toHaveBeenCalled();
 
     click();
     expect(classes.has("thinking-disclosure--expanded")).toBe(true);
+    expect(ariaExpanded).toBe("true");
     expect(mockRequestDetail).toHaveBeenCalledWith("agent-1", "th-7");
 
     // The recorded state followed both flips, so a fresh mount agrees with the DOM.
@@ -1137,7 +1178,7 @@ describe("the ways out under a failed turn", () => {
     'API Error: 400 {"type":"error","error":{"message":"prompt is too long: 214332 tokens > 200000 maximum"}}';
 
   interface FailureNotice {
-    title: string;
+    tone?: "neutral";
     describe: (error: unknown) => { body: readonly (string | null)[]; details: string | null; isHelpOwed: boolean };
     error: unknown;
     retry?: () => Promise<void>;
@@ -1317,8 +1358,8 @@ describe("the ways out under a failed turn", () => {
       await flushAsync();
 
       const notice = raisedNotice();
-      expect(notice.title).toBe("/compact wasn't sent");
-      expect(notice.describe(notice.error).body).toEqual(["Nothing to compact yet."]);
+      expect(notice.tone).toBe("neutral");
+      expect(notice.describe(notice.error).body).toEqual(["/compact wasn't sent.", "Nothing to compact yet."]);
       expect(notice.retry).toBeUndefined();
       const after = render(tooLong());
       expect(findRemedy(after, "Start a new chat")).not.toBeNull();
@@ -1332,7 +1373,6 @@ describe("the ways out under a failed turn", () => {
       await flushAsync();
 
       const notice = raisedNotice();
-      expect(notice.title).toBe("Couldn't compact this conversation");
       expect(notice.describe(notice.error)).toMatchObject({
         body: ["This conversation couldn't be compacted. Try again."],
         isHelpOwed: true,
