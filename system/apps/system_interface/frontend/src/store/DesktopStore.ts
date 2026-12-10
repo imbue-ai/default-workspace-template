@@ -1059,9 +1059,9 @@ export class DesktopStore {
     // Only an event that changed the layout re-arms the debounce: a broadcast landing while a save
     // waits (every page's location report is one) must not push the save back.
     const isLayoutChanged = next.layoutVersion !== this.state.layoutVersion;
-    const isInventoryChanged = next.desktops !== this.state.desktops;
+    const isDesktopsChanged = next.desktops !== this.state.desktops;
     this.state = next;
-    if (isInventoryChanged) this.forgetClosedWindowHeights();
+    if (isDesktopsChanged) this.forgetClosedWindowHeights();
     if (isLayoutChanged && isLayoutDirty(next)) this.scheduleSave();
     this.notifyListeners();
     this.followShownWindow();
