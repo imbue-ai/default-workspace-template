@@ -2506,10 +2506,13 @@ describe("a window whose app fits it to its page's height", () => {
     expect(drawnBottom(store)).toBeCloseTo(0.8 * BACKDROP.height);
   });
 
-  /** A store whose win-2 was drawn at its page's height of 250, then resized by a person by ``delta`` from its
-   *  bottom-right corner. */
-  async function storeWithHeightSetByHand(delta: { x: number; y: number }): Promise<DesktopStore> {
-    const store = await storeFittedTo(250, { x: 0.1, y: 0.4, width: 0.5, height: 0.4 });
+  /** A store whose win-2, with ``notesWindow``'s settings, was drawn at its page's height of 250, then resized by a
+   *  person by ``delta`` from its bottom-right corner. */
+  async function storeWithHeightSetByHand(
+    delta: { x: number; y: number },
+    notesWindow?: WindowSettings,
+  ): Promise<DesktopStore> {
+    const store = await storeFittedTo(250, { x: 0.1, y: 0.4, width: 0.5, height: 0.4 }, notesWindow);
     store.beginWindowResize("win-2", "se");
     store.endWindowResize(delta);
     return store;
@@ -2519,15 +2522,11 @@ describe("a window whose app fits it to its page's height", () => {
     ["taller", 120],
     ["shorter", -100],
   ])("keeps the height a person resizes it to, %s than its page's content, and the width", async (_, dy) => {
-    const store = await storeFittedTo(250, { x: 0.1, y: 0.4, width: 0.5, height: 0.4 }, COMPACT_FITTED_WINDOW);
-    const fitted = drawnRect(store);
-
-    store.beginWindowResize("win-2", "se");
-    store.endWindowResize({ x: -60, y: dy });
+    const store = await storeWithHeightSetByHand({ x: -60, y: dy }, COMPACT_FITTED_WINDOW);
 
     const after = drawnRect(store);
-    expect(after.width).toBeCloseTo(fitted.width - 60);
-    expect(after.height).toBeCloseTo(fitted.height + dy);
+    expect(after.width).toBeCloseTo(0.5 * BACKDROP.width - 60);
+    expect(after.height).toBeCloseTo(250 + CHROME + dy);
   });
 
   it("keeps a height a person set when the window is moved, the backdrop changes size, its chrome changes, or its width alone is resized", async () => {
