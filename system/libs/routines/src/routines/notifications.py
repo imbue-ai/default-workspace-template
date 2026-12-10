@@ -24,8 +24,11 @@ def post_agent_notification(
     entry is filed under its chat, and with no destination opening it shows that chat. Answers whether the app took
     it; every failure is logged and swallowed, since a notification is never worth failing a run over."""
     gateway = GatewayAccess.from_environ(dict(environ))
-    if gateway is None or not agent_id:
+    if gateway is None:
         logger.warning("Skipped a notification: the latchkey gateway environment is not set")
+        return False
+    if not agent_id:
+        logger.warning("Skipped a notification: no agent was named to post it as")
         return False
     headers = {"Content-Type": "application/json", **gateway.headers()}
     payload: dict[str, object] = {"message": message}
