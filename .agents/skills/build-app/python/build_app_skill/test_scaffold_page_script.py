@@ -138,13 +138,14 @@ def test_in_its_frame_a_control_not_built_is_labelled_on_hover_and_answered_by_t
         archive.hover()
         expect(page.locator("#not-built-tip")).to_be_visible()
         control = box_of(archive)
-        page.mouse.click(control["x"] + 10, control["y"] + 5)
+        click_x, click_y = control["x"] + 10, control["y"] + 5
+        page.mouse.click(click_x, click_y)
 
         expect(page.locator("#not-built-callout")).to_be_visible()
         expect(page.locator("#not-built-tip")).to_be_hidden()
         callout = settled_box(page.locator("#not-built-callout"))
-        assert abs(callout["x"] - (control["x"] + 22)) <= 1
-        assert abs(callout["y"] - (control["y"] + 17)) <= 1
+        assert abs(callout["x"] - (click_x + 12)) <= 1
+        assert abs(callout["y"] - (click_y + 12)) <= 1
         expect(page.frame_locator("#preview-frame").locator("#handled")).to_have_text(
             ""
         )
