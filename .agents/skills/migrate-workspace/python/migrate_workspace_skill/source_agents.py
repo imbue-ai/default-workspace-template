@@ -31,9 +31,11 @@ ACCOUNT_LABEL = "account"
 
 # The labels a recreated agent does not copy from its source: the ones recreation
 # sets itself (the title the chat app shows it under, the account it is bound to),
-# and the ones that tie it to the old workspace (its chat's membership, the
-# primary's mark, the workspace's id, and the routine whose runs it held, whose
-# runner makes its own agent here).
+# the ones that tie it to the old workspace (its chat's membership, the primary's
+# mark, the workspace's id, the routine whose runs it held, whose runner makes its
+# own agent here, the update dispatch that made it, and the lead and run folder of
+# a background worker), and the ones the chat app opens a window for on first
+# sight (``imbue.chat.auto_open``).
 LABELS_NOT_CARRIED = frozenset(
     {
         "display_name",
@@ -43,13 +45,20 @@ LABELS_NOT_CARRIED = frozenset(
         "is_primary",
         "workspace",
         "routine",
+        "automation",
+        "update_dispatch_attempt",
+        "lead_agent",
+        "runtime_dir",
+        "auto_open",
+        "assist",
     }
 )
 
 # The other labels the workspace's own chat creates set: the creation band, the
-# project a chat is filed in, and its idle compaction setting.
+# project a chat is filed in, its idle compaction setting, and the app a chat about
+# an app is about.
 CHAT_CREATE_LABELS = frozenset(
-    {"user_created", "agent_created", "project", "autocompact"}
+    {"user_created", "agent_created", "project", "autocompact", "app_chat"}
 )
 
 
