@@ -288,7 +288,7 @@ const MARK_LOAD_RETRY_DELAY_MS = 2_000;
 
 /** A mark's failed loads, keyed by its URL so every card showing it shares one
  *  count and a redraw cannot reset it. No entry means the first load. */
-type MarkLoad = { state: "waiting"; attempt: number } | { state: "retrying"; attempt: number } | { state: "failed" };
+type MarkLoad = { state: "waiting" } | { state: "retrying"; attempt: number } | { state: "failed" };
 
 const markLoads = new Map<string, MarkLoad>();
 
@@ -306,7 +306,7 @@ function noteMarkLoadFailed(markUrl: string, attempt: number): void {
     markLoads.set(markUrl, { state: "failed" });
     return;
   }
-  markLoads.set(markUrl, { state: "waiting", attempt });
+  markLoads.set(markUrl, { state: "waiting" });
   setTimeout(() => {
     markLoads.set(markUrl, { state: "retrying", attempt: attempt + 1 });
     m.redraw();
