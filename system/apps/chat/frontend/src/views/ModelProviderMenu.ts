@@ -224,8 +224,8 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
   // opens (D2 -- so a subscription-tier change shows up live). `null` until the first fetch (or when
   // the harness is not dynamic). Codex has no static catalog, so these ARE the picker's model rows.
   let dynamicOptions: CatalogModelOption[] | null = null;
-  // The models a not-yet-launched chat's account offers, for a DYNAMIC harness: it has no catalog, so
-  // the pre-launch Model submenu asks the account, as the switch dialog does. `options` is null while
+  // The models a not-yet-launched chat's account offers, for a DYNAMIC harness, whose set is the
+  // account's: the pre-launch Model submenu asks the account, as the switch dialog does. `options` is null while
   // a fetch is out with no models to show yet; a later fetch keeps a non-empty last answer on screen.
   let launchOptions: { accountId: string; options: CatalogModelOption[] | null } | null = null;
   // Whether this open of the menu has already asked for `launchOptions`, so a pointer crossing the
@@ -891,10 +891,13 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
     const catalog = getHarnessCatalog(account.harness);
     const isDynamic = catalog?.picker_mode === "dynamic";
     const launchModels = launchOptions?.accountId === account.id ? launchOptions.options : null;
-    const isLoadingModels = isDynamic && launchModels === null;
-    const options = ((isDynamic ? launchModels : catalog?.options) ?? []).filter((option) => option.in_picker);
+    // Until the account answers, a dynamic harness's catalog stands in: grok's binary list; none for codex or agy.
+    const options = ((isDynamic ? (launchModels ?? catalog?.options) : catalog?.options) ?? []).filter(
+      (option) => option.in_picker,
+    );
+    const isLoadingModels = isDynamic && launchModels === null && options.length === 0;
     const picked = options.find((option) => option.id === provisional.model_pick?.model_id) ?? null;
-    // A dynamic harness's pick is named by its raw id until the account's list names it, as
+    // A dynamic harness's pick is named by its raw id until a list names it, as
     // `convergingPickLabel` does: the pick comes with the chat, the list only once the submenu asks.
     const pickLabel = picked?.label ?? (isDynamic ? provisional.model_pick?.model_id : undefined) ?? null;
     const choose = (accountId: string, pick: ModelIdentity | null): void => {

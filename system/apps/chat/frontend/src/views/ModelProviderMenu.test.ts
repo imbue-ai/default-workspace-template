@@ -417,6 +417,32 @@ describe("the combo card", () => {
     });
   });
 
+  it("offers a dynamic harness's catalog to a chat with no agent yet until its account answers", async () => {
+    agentState.agent = null;
+    agentState.provisional = {
+      account_id: "",
+      phase: "creating",
+      model_pick: { model_id: "opus", effort: null, fast: false },
+    };
+    catalogState.catalog = catalogOf({ picker_mode: "dynamic", options: [OPUS] });
+    let answerAsk: (value: unknown) => void = () => {};
+    vi.spyOn(m, "request").mockReturnValueOnce(new Promise((resolve) => (answerAsk = resolve)));
+    render();
+    expect(ROOT().querySelector(".model-selector-provisional")?.textContent).toBe("Opus");
+
+    click(".model-selector-trigger");
+    click('[data-menu-row="model"]');
+    render();
+    expect(screenText()).not.toContain("Loading models...");
+    expect(screenText()).toContain("Opus");
+
+    answerAsk({ models: null, options: [NEON] });
+    await vi.waitFor(() => {
+      render();
+      expect(screenText()).toContain("Gemini 4 Neon");
+    });
+  });
+
   it("names a new chat's picked model by its id before its account's models have loaded, when its harness has no catalog", () => {
     agentState.agent = null;
     agentState.provisional = {
