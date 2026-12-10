@@ -102,7 +102,7 @@ store this leaves whole is the user's only copy of something (below).
   source that keeps no history. Give it no bound that deletes. Bound what
   surrounds it (caches, logs, copies of records the source still holds), and
   write how fast it grows in the creation's README. When its growth could fill
-  the disk, use a means that loses nothing: compress what is finished, or stop
+  the disk, use a means that deletes nothing: compress what is finished, or stop
   writing while free space is low and say so. Keeping such a store whole is
   this rule, not a choice of yours, so it does not go on `Decisions made:`.
 - **Prefer existing rotation/TTL machinery over hand-rolled deletion.** Use log
