@@ -622,7 +622,7 @@ class ShellState(MutableModel):
         if self._workspace_color is None:
             host_directory = host_directory_of(os.environ)
             self._workspace_color = WorkspaceColorKeeper(
-                state_path=self.repo_root / WORKSPACE_COLOR_STATE_PATH,
+                state_path=_workspace_color_path(self.repo_root),
                 on_changed=self.broadcast_themes_changed,
                 list_agents=lambda: read_agent_records(host_directory),
             )
@@ -1191,6 +1191,11 @@ def _under_repo_root(directory: Path, repo_root: Path) -> Path:
     return directory if directory.is_absolute() else repo_root.resolve() / directory
 
 
+def _workspace_color_path(repo_root: Path) -> Path:
+    """Where the shell keeps the workspace colour: what its keeper writes, and what the avatar catalog paints from."""
+    return _under_repo_root(Path(WORKSPACE_COLOR_STATE_PATH), repo_root)
+
+
 def build_shell_state(
     state_directory: Path,
     registry_path: Path,
@@ -1278,7 +1283,7 @@ def build_shell_state(
         broadcaster=broadcaster,
         avatar_catalog=AvatarCatalogStore(
             directory=_under_repo_root(avatar_catalog_directory, repo_root),
-            workspace_color_path=_under_repo_root(Path(WORKSPACE_COLOR_STATE_PATH), repo_root),
+            workspace_color_path=_workspace_color_path(repo_root),
         ),
         avatar_selection=AvatarSelectionStore(state_directory=state_directory),
         tour=TourStore(state_directory=state_directory),
