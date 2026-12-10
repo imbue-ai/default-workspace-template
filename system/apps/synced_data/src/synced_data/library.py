@@ -26,14 +26,17 @@ from pydantic import Field
 # The library the workspace's datalib app serves (the datalib skill's data root). Overridable so a throwaway instance
 # can read a copy of the store.
 LIBRARY_ROOT: Final[Path] = Path(
-    os.environ.get("SYNCED_DATA_LIBRARY_ROOT", "data/.skills/datalib/Default")
+    os.environ.get("SYNCED_DATA_LIBRARY_ROOT", "data/.mirrored-data")
 )
 
 # The shared search index every source feeds: shown as one line under the sources, not as a source.
-SEARCH_INDEX_GROUP_ID: Final[str] = "unified_document_index"
+SEARCH_INDEX_GROUP_ID: Final[str] = "unified_grid_and_search_index"
 
 # What the search index is called when the config gives it no name (datalib's own default for the group).
 DEFAULT_SEARCH_INDEX_NAME: Final[str] = "Document Index"
+
+# What a search index left on disk with no step updating it is called.
+OLD_SEARCH_INDEX_NAME: Final[str] = "Old search index (no longer updated)"
 
 # Walking a big store takes most of a second, so sizes are measured at most this often.
 SIZE_CACHE_SECONDS: Final[float] = 60.0
@@ -270,14 +273,18 @@ _STAGE_LABELS: Final[dict[str, str]] = {
     "embed": "Indexing for search",
     "grid_index": "Updating the index",
     "qmd_aggregator": "Updating the index",
+    "unified_grid_and_search_index": "Updating the index",
 }
 _FINISHED_STAGE_STATES: Final[frozenset[str]] = frozenset(
     {"succeeded", "failed", "skipped", "done"}
 )
 
 
-def _read_running_run(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """The stages and counters of the sync running now, from the run log; nothing when no sync runs."""
+def _read_running_run(
+    root: Path, open_request_ids: list[str]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The stages and counters of the sync running now, from the run log; nothing when no sync runs. Since datalib
+    0.61 that is the work recorded against the open sync requests; before it, the latest unfinished sync run."""
     database = root / "system" / "runs" / "runs.sqlite"
     if not database.is_file():
         return [], []
@@ -289,6 +296,33 @@ def _read_running_run(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, 
         return [], []
     try:
         connection.row_factory = sqlite3.Row
+        if open_request_ids and _has_table(connection, "invocation_requests"):
+            marks = ",".join("?" * len(open_request_ids))
+            serving = (
+                f"SELECT invocation_id FROM invocation_requests WHERE request_id IN ({marks})"
+            )
+            invocations = [
+                dict(row)
+                for row in connection.execute(
+                    f"SELECT invocation_id, step, state, started_at_utc, msg FROM invocations "
+                    f"WHERE verb IS NULL AND invocation_id IN ({serving}) ORDER BY started_at_utc",
+                    tuple(open_request_ids),
+                )
+            ]
+            if invocations:
+                # A stage retried within the sync counts once, as its newest attempt.
+                stages = list({str(row["step"]): row for row in invocations}.values())
+                newest = {str(row["invocation_id"]) for row in stages}
+                counters = [
+                    dict(row)
+                    for row in connection.execute(
+                        f"SELECT invocation_id, step, name, labels, value FROM invocation_metrics "
+                        f"WHERE invocation_id IN ({serving})",
+                        tuple(open_request_ids),
+                    )
+                    if str(row["invocation_id"]) in newest
+                ]
+                return stages, counters
         run = connection.execute(
             "SELECT run_id FROM runs WHERE finished_at_utc IS NULL AND kind = 'sync' "
             "ORDER BY started_at_utc DESC LIMIT 1"
@@ -481,7 +515,9 @@ def read_library(root: Path = LIBRARY_ROOT) -> LibraryResponse:
     source_groups = [group for group in groups if group.get("type")]
     data_folder = find_data_folder(root, [str(group["id"]) for group in groups])
     step_rows, request_rows = _read_loop_record(root)
-    run_stages, run_counters = _read_running_run(root)
+    run_stages, run_counters = _read_running_run(
+        root, [str(row["id"]) for row in request_rows if row.get("closed_at_utc") is None]
+    )
     sources: list[SourceSummary] = []
     measured_times: list[float] = []
     for group in source_groups:
@@ -500,7 +536,12 @@ def read_library(root: Path = LIBRARY_ROOT) -> LibraryResponse:
     search_index_group = next(
         (group for group in groups if group.get("id") == SEARCH_INDEX_GROUP_ID), {}
     )
-    search_index_name = str(search_index_group.get("name") or DEFAULT_SEARCH_INDEX_NAME)
+    # An index on disk that no config step updates any more (a store switched to downloads alone) is named as such.
+    search_index_name = (
+        str(search_index_group.get("name") or DEFAULT_SEARCH_INDEX_NAME)
+        if search_index_group
+        else OLD_SEARCH_INDEX_NAME
+    )
     search_index: SourceSummary | None = None
     if search_index_group:
         search_index, _ = _summarize_source(
@@ -548,16 +589,21 @@ class UnknownSourceError(SyncStartError):
 
 def _download_steps_of(config: Mapping[str, Any], source_id: str) -> list[str]:
     """A source's first steps: the ones that read nothing else, which a sync brings up to date (the rest follow)."""
-    steps = [
-        step
-        for step in config.get("steps", [])
-        if isinstance(step, dict) and step.get("group") == source_id
-    ]
-    return [
-        f"{source_id}/{step['function']}"
-        for step in steps
-        if "function" in step and not step.get("inputs")
-    ]
+    # A step names itself by ``id = "<source>/<function>"`` since datalib 0.61, and by ``group`` and ``function``
+    # before it.
+    found: list[str] = []
+    for step in config.get("steps", []):
+        if not isinstance(step, dict) or step.get("inputs"):
+            continue
+        if "id" in step:
+            step_id = str(step["id"])
+        elif "group" in step and "function" in step:
+            step_id = f"{step['group']}/{step['function']}"
+        else:
+            continue
+        if _belongs_to(step_id, source_id):
+            found.append(step_id)
+    return found
 
 
 def start_sync(
@@ -601,6 +647,9 @@ def start_sync(
     return [str(item.get("id")) for item in opened if isinstance(item, dict)]
 
 
+# The levels a log line can have, most serious first.
+LOG_LEVELS: Final[tuple[str, ...]] = ("error", "warn", "info", "debug", "trace")
+
 # How many lines of one sync's log the page is sent at most: the last ones, where a failure is.
 SYNC_LOG_LINE_LIMIT: Final[int] = 2000
 
@@ -641,17 +690,29 @@ class SyncLogResponse(FrozenModel):
     )
     stages: list[StageOutcome] = Field(description="How each of the source's stages ended in this sync")
     lines: list[LogLine] = Field(description="The log lines the sync's stages wrote, oldest first")
-    lines_left_out: int = Field(
-        description="Lines not sent: earlier lines past the limit, and detailed lines when not asked for"
-    )
-    debug_lines: int = Field(default=0, description="How many of the sync's lines are debug lines")
+    lines_left_out: int = Field(description="Earlier lines at the levels shown, past the limit, not sent")
+    min_level: str = Field(description="The least serious level shown: error, warn, info, debug or trace")
+    level_counts: dict[str, int] = Field(description="How many lines the sync wrote at each level")
     log_file: str = Field(description="The run log file every line comes from (absolute path)")
 
 
+def _has_table(connection: sqlite3.Connection, name: str) -> bool:
+    return (
+        connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone()
+        is not None
+    )
+
+
+def _levels_from(min_level: str) -> tuple[str, ...]:
+    """The levels at ``min_level`` and above, most serious first."""
+    return LOG_LEVELS[: LOG_LEVELS.index(min_level) + 1] if min_level in LOG_LEVELS else LOG_LEVELS
+
+
 def read_sync_log(
-    request_id: str, with_details: bool, root: Path = LIBRARY_ROOT, line_limit: int = SYNC_LOG_LINE_LIMIT
+    request_id: str, min_level: str = "error", root: Path = LIBRARY_ROOT, line_limit: int = SYNC_LOG_LINE_LIMIT
 ) -> SyncLogResponse:
-    """The log of one sync: the engine runs that overlap it, narrowed to the stages of the source it synced."""
+    """The log of one sync, narrowed to the stages of the source it synced: since datalib 0.61 the work the engine
+    recorded against this sync's request, and before it the engine runs that overlap the sync in time."""
     _, requests = _read_loop_record(root)
     request = next((row for row in requests if row.get("id") == request_id), None)
     if request is None:
@@ -663,7 +724,7 @@ def read_sync_log(
     stages: list[StageOutcome] = []
     lines: list[LogLine] = []
     left_out = 0
-    debug_count = 0
+    level_counts: dict[str, int] = {}
     is_kept = False
     if database.is_file():
         try:
@@ -673,53 +734,71 @@ def read_sync_log(
         if connection is not None:
             try:
                 connection.row_factory = sqlite3.Row
-                # The run log stamps a run's start to the whole second, so a run that starts with the sync can read as
-                # starting a moment before it was asked for: overlap, not containment, ties them.
-                run_ids = [
-                    row["run_id"]
-                    for row in connection.execute(
-                        "SELECT run_id FROM runs WHERE kind = 'sync' AND started_at_utc <= ? "
-                        "AND (finished_at_utc IS NULL OR finished_at_utc >= ?) ORDER BY started_at_utc",
-                        (record.closed_at or "9999", record.opened_at[:19]),
-                    )
-                ]
-                if run_ids:
-                    marks = ",".join("?" * len(run_ids))
-                    pattern = f"{source_id}/%"
-                    step_rows = connection.execute(
-                        f"SELECT step, state, error FROM step_runs WHERE run_id IN ({marks}) AND step LIKE ? "
-                        "ORDER BY started_at_utc",
-                        (*run_ids, pattern),
+                stage_rows: list[sqlite3.Row] = []
+                scope = ""
+                scope_params: tuple[Any, ...] = ()
+                if _has_table(connection, "invocation_requests"):
+                    stage_rows = connection.execute(
+                        "SELECT i.step, i.state, i.error FROM invocations i JOIN invocation_requests r "
+                        "USING (invocation_id) WHERE r.request_id = ? AND i.verb IS NULL ORDER BY i.started_at_utc",
+                        (request_id,),
                     ).fetchall()
-                    is_kept = bool(step_rows)
-                    for row in step_rows:
-                        function = str(row["step"]).split("/", 1)[-1]
-                        stages.append(
-                            StageOutcome(
-                                step=str(row["step"]),
-                                stage=_STAGE_LABELS.get(function, function.replace("_", " ").capitalize()),
-                                state=str(row["state"]),
-                                error=row["error"],
-                            )
+                    scope = "invocation_id IN (SELECT invocation_id FROM invocation_requests WHERE request_id = ?)"
+                    scope_params = (request_id,)
+                if not stage_rows:
+                    # Before 0.61 the run log stamps a run's start to the whole second, so a run that starts with the
+                    # sync can read as starting a moment before it was asked for: overlap, not containment, ties them.
+                    run_ids = [
+                        row["run_id"]
+                        for row in connection.execute(
+                            "SELECT run_id FROM runs WHERE kind = 'sync' AND started_at_utc <= ? "
+                            "AND (finished_at_utc IS NULL OR finished_at_utc >= ?) ORDER BY started_at_utc",
+                            (record.closed_at or "9999", record.opened_at[:19]),
                         )
-                    levels = "" if with_details else "AND level != 'debug'"
-                    where = f"run_id IN ({marks}) AND step LIKE ? {levels}"
-                    total = connection.execute(
-                        f"SELECT count(*) FROM log WHERE run_id IN ({marks}) AND step LIKE ?", (*run_ids, pattern)
-                    ).fetchone()[0]
-                    debug_count = connection.execute(
-                        f"SELECT count(*) FROM log WHERE run_id IN ({marks}) AND step LIKE ? AND level = 'debug'",
-                        (*run_ids, pattern),
-                    ).fetchone()[0]
+                    ]
+                    marks = ",".join("?" * len(run_ids))
+                    scope = f"run_id IN ({marks}) AND step LIKE ?"
+                    scope_params = (*run_ids, f"{source_id}/%")
+                    stage_rows = (
+                        connection.execute(
+                            f"SELECT step, state, error FROM step_runs WHERE {scope} ORDER BY started_at_utc",
+                            scope_params,
+                        ).fetchall()
+                        if run_ids
+                        else []
+                    )
+                is_kept = bool(stage_rows)
+                # A stage retried within one sync shows its last attempt.
+                last_of_step = {str(row["step"]): row for row in stage_rows}
+                for step, row in last_of_step.items():
+                    function = step.split("/", 1)[-1]
+                    stages.append(
+                        StageOutcome(
+                            step=step,
+                            stage=_STAGE_LABELS.get(function, function.replace("_", " ").capitalize()),
+                            state=str(row["state"]),
+                            error=row["error"],
+                        )
+                    )
+                if is_kept:
+                    level_counts = {
+                        str(row["level"]): int(row["n"])
+                        for row in connection.execute(
+                            f"SELECT level, count(*) AS n FROM log WHERE {scope} GROUP BY level", scope_params
+                        )
+                    }
+                    levels = _levels_from(min_level)
+                    level_marks = ",".join("?" * len(levels))
                     rows = connection.execute(
-                        f"SELECT ts_utc, level, step, msg FROM log WHERE {where} ORDER BY seq DESC LIMIT ?",
-                        (*run_ids, pattern, line_limit),
+                        f"SELECT ts_utc, level, step, msg FROM log WHERE {scope} AND level IN ({level_marks}) "
+                        "ORDER BY seq DESC LIMIT ?",
+                        (*scope_params, *levels, line_limit),
                     ).fetchall()
                     lines = [
                         LogLine(at=row["ts_utc"], level=row["level"], step=row["step"], message=row["msg"])
                         for row in reversed(rows)
                     ]
-                    left_out = int(total) - len(lines)
+                    left_out = sum(level_counts.get(level, 0) for level in levels) - len(lines)
             except sqlite3.Error:
                 pass
             finally:
@@ -735,7 +814,8 @@ def read_sync_log(
         stages=stages,
         lines=lines,
         lines_left_out=left_out,
-        debug_lines=int(debug_count),
+        min_level=min_level if min_level in LOG_LEVELS else LOG_LEVELS[-1],
+        level_counts=level_counts,
         log_file=str(Path(_folder_as_shown(root)) / "system" / "runs" / "runs.sqlite"),
     )
 
@@ -743,7 +823,7 @@ def read_sync_log(
 def sync_log_text(request_id: str, root: Path = LIBRARY_ROOT) -> str:
     """One sync's whole log as plain text, detailed lines included, for downloading: a header naming the sync, each
     failed stage's error, then every line oldest first."""
-    log = read_sync_log(request_id, with_details=True, root=root, line_limit=-1)
+    log = read_sync_log(request_id, min_level="trace", root=root, line_limit=-1)
     header = [
         f"Sync {log.request_id} of {log.source_id}",
         f"Asked for: {log.opened_at}",

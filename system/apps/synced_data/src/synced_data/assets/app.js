@@ -342,7 +342,7 @@
     folder.hidden = !library.is_set_up;
     const allBusy = hasSources && library.sources.every(isBusy);
     syncAll.disabled = allBusy;
-    syncAll.textContent = allBusy ? "Syncing all" : "Sync all";
+    syncAll.replaceChildren(svg(ICONS.sync), allBusy ? "Syncing all" : "Sync all");
     if (!hasSources) {
       view.replaceChildren(renderEmpty());
       return;
@@ -425,22 +425,26 @@
         if (!row) return h("div", { class: "sync-log-error", role: "note" }, parts);
         return h("button", { type: "button", class: "sync-log-error sync-log-error-button", title: "Show where this happened in the log", onclick: () => jumpTo(row) }, parts);
       });
-    body.replaceChildren(stages, ...errors, log.lines.length ? lines : h("p", { class: "muted" }, "This sync wrote no log lines."));
-    const withDebug = byId("sync-log-details").checked;
-    const notes = [`${log.lines.length.toLocaleString()} lines`];
-    if (!withDebug && log.debug_lines) notes.push(`${log.debug_lines.toLocaleString()} debug lines hidden`);
-    const earlier = log.lines_left_out - (withDebug ? 0 : log.debug_lines);
-    if (earlier > 0) notes.push(`${earlier.toLocaleString()} earlier lines in the download`);
+    body.replaceChildren(stages, ...errors, log.lines.length ? lines : h("p", { class: "muted sync-log-none" }, byId("sync-log-level").value === "debug" ? "This sync wrote no log lines." : "No lines at this level. Pick a lower one in Show to see more."));
+    const counts = log.level_counts || {};
+    const atAndAbove = { error: ["error"], warn: ["error", "warn"], info: ["error", "warn", "info"], debug: ["error", "warn", "info", "debug", "trace"] };
+    for (const option of byId("sync-log-level").options) {
+      const n = atAndAbove[option.value].reduce((sum, level) => sum + (counts[level] || 0), 0);
+      option.textContent = `${option.dataset.label || (option.dataset.label = option.textContent)} (${n.toLocaleString()})`;
+    }
+    const notes = [];
+    if (log.lines_left_out > 0) notes.push(`${log.lines_left_out.toLocaleString()} earlier lines in the download`);
     byId("sync-log-count").textContent = notes.join(" \u00b7 ");
     byId("sync-log-debug").hidden = !(log.outcome === "failed" || log.stages.some((stage) => stage.state === "failed"));
-    requestAnimationFrame(() => (lines.scrollTop = lines.scrollHeight));
+    // Errors alone open at the first; a fuller log opens at its end, where the sync stopped.
+    if (byId("sync-log-level").value !== "error") requestAnimationFrame(() => (lines.scrollTop = lines.scrollHeight));
   }
 
   async function loadSyncLog() {
     const { source, sync } = shownLog;
-    const details = byId("sync-log-details").checked ? "?details=1" : "";
+    const level = byId("sync-log-level").value;
     try {
-      const response = await fetch(`/api/syncs/${encodeURIComponent(sync.request_id)}/log${details}`);
+      const response = await fetch(`/api/syncs/${encodeURIComponent(sync.request_id)}/log?level=${level}`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       shownLog.log = await response.json();
       drawSyncLog(source, shownLog.log);
@@ -451,6 +455,7 @@
 
   function openSyncLog(source, sync) {
     shownLog = { source, sync, log: null };
+    byId("sync-log-level").value = "error";
     byId("sync-log-debug").hidden = true;
     byId("sync-log-title").textContent = `${source.name} sync`;
     byId("sync-log-when").textContent = `Started ${fullDate(sync.opened_at)}`;
@@ -466,7 +471,7 @@
   byId("sync-log").addEventListener("click", (event) => {
     if (event.target === event.currentTarget) event.currentTarget.close();
   });
-  byId("sync-log-details").addEventListener("change", () => shownLog && loadSyncLog());
+  byId("sync-log-level").addEventListener("change", () => shownLog && loadSyncLog());
   // Through a hidden frame, not a download link: the workspace's framing sends a link's download without the session
   // cookie, and a frame's load carries it (the workspace's own startDownload does the same).
   byId("sync-log-download").addEventListener("click", () => {

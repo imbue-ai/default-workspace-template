@@ -599,3 +599,30 @@
   outline: 2px solid var(--c-danger);
   outline-offset: -2px;
 }
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+}
+
+#sync-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#sync-all[hidden] {
+  display: none;
+}
+
+.level-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.level-pick select {
+  font: inherit;
+}
