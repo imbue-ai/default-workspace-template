@@ -10,6 +10,7 @@
  *
  *   url_then_code   here is a link; approve in the browser and paste the code back
  *   code_then_wait  here is a link and a one-time code; type it there and we wait
+ *   url_then_wait   here is a link; approve there and we wait
  *   paste           paste a key; no terminal involved
  *   browser         here is a link; finish in the browser and it completes by itself
  *
@@ -25,7 +26,7 @@ import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { ReconnectBackoff } from "@imbue/workspace-ui/src/models/backoff";
 import { type PendingTab, endProviderRelay } from "./providerRelay";
 
-export type FlowShape = "url_then_code" | "code_then_wait" | "paste" | "browser";
+export type FlowShape = "url_then_code" | "code_then_wait" | "url_then_wait" | "paste" | "browser";
 export type FlowState = "pending" | "ok" | "failed";
 
 export interface LaneMethod {
@@ -185,7 +186,7 @@ export function isFirstRunProviderStepPending(): boolean {
 }
 
 // Written by the provider page's frame when the owner leaves it; the chat window, another frame of this app, hears
-// it as a storage event and hands its composer the keyboard the page held.
+// it as a storage event and hands its shown chat the keyboard the page held.
 const FIRST_RUN_PROVIDER_STEP_DONE_KEY = "first-run-provider-step-done";
 
 /** The owner left the first run's provider page (Skip or Next): it is never shown again. */
@@ -195,7 +196,7 @@ export async function finishFirstRunProviderStep(): Promise<void> {
   try {
     localStorage.setItem(FIRST_RUN_PROVIDER_STEP_DONE_KEY, String(Date.now()));
   } catch (error) {
-    // The step is done either way; only the chat window's composer misses the keyboard.
+    // The step is done either way; only the chat window's shown chat misses the keyboard.
     console.warn("Could not tell the chat window the first run's provider page was left", error);
   }
 }
@@ -306,6 +307,9 @@ export function getFlow(): (FlowStart & { status: FlowStatus }) | null {
 /** Bumped by every `startFlow`, so a response that has been superseded can tell. */
 let startGeneration = 0;
 
+/** Whether this page abandons its live flow as it goes away. */
+let isAbortedOnPageHide = false;
+
 /**
  * Start a sign-in. Pass `accountId` to re-authenticate INTO an existing folder, which is
  * what lets every chat already bound to it recover rather than being orphaned. Whether the
@@ -318,6 +322,12 @@ export async function startFlow(laneId: string, methodId: string, accountId?: st
   // Every poll then 404s and the modal says the sign-in was replaced, while a live flow exists.
   startGeneration += 1;
   const attempt = startGeneration;
+  // A page that goes away mid-sign-in takes the flow with it: nothing would poll or finish it, and its CLI would wait
+  // out the server's deadline.
+  if (!isAbortedOnPageHide) {
+    window.addEventListener("pagehide", abortFlow);
+    isAbortedOnPageHide = true;
+  }
   // Clear stale sign-in state on client before server replaces it.
   releaseFlow();
   m.redraw();
@@ -427,13 +437,14 @@ function stopPolling(): void {
   }
 }
 
-/** Abandon the live flow. The server terminates the CLI and removes the folder. */
+/** Abandon the live flow. The server terminates the CLI and removes the folder. A keepalive request, so it still
+ *  leaves a page that is going away. */
 export function abortFlow(): void {
   stopPolling();
   if (flow !== null) {
     const id = flow.flow_id;
     releaseFlow();
-    m.request({ method: "DELETE", url: apiUrl(`/api/accounts/flow/${id}`) }).catch(() => undefined);
+    fetch(apiUrl(`/api/accounts/flow/${id}`), { method: "DELETE", keepalive: true }).catch(() => undefined);
   }
 }
 

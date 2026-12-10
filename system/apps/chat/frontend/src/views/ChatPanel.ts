@@ -65,6 +65,7 @@ import { accountForFirstSend, openProviderChooser, whenAccountsReadyToChoose } f
 import { maybeApplyFastModeLimit } from "./fast-mode-limit";
 import { FastModeNotice } from "./FastModeNotice";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
+import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { EmptySlot } from "./EmptySlot";
 import { uploadFilesToComposer } from "../models/ComposerAttachments";
 import { MessageInput } from "./MessageInput";
@@ -84,6 +85,7 @@ import {
 import { ActivityIndicator, runningToolCall, turnStatusPlacement } from "./ActivityIndicator";
 import { authorOfTurn } from "./user-message-display";
 import { TurnDoneMark } from "./TurnDoneMark";
+import { LastMessageMark } from "./LastMessageMark";
 import type { AssistantMessageEvent, TranscriptEvent } from "../models/Response";
 import { getResentSendsKey, resentTurnsIn } from "../models/ResentSends";
 import { requestFrameFocus } from "@imbue/workspace-ui/src/terminalFocus";
@@ -241,6 +243,8 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
   const engine = createTranscriptScrollEngine({
     isVisible: () => panelVisible,
     getEndOverlayEl: () => suggestionLayerElement,
+    // A touchscreen is where a soft keyboard opens over the composer.
+    isBottomKeptOnViewportResize: () => window.matchMedia(TOUCH_MEDIA_QUERY).matches,
     dataSource: {
       getRows: () => cachedRows,
       getWindowEventIds: () => getEventsForChat(currentChatId ?? "").map((event) => event.event_id),
@@ -924,10 +928,11 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
         // The agent's output past the transcript and the status row end the last row's stretch when
         // that row is the agent's and ends the transcript; otherwise they follow it.
         ...liveEnd.nodes,
-        // The latest turn's done mark once it has finished; anything queued behind it follows, then
-        // the messages the chat app holds while the chat switches harness, then this page's own
-        // not-yet-delivered sends.
+        // The latest turn's done mark once it has finished, and when the last message was; anything
+        // queued behind them follows, then the messages the chat app holds while the chat switches
+        // harness, then this page's own not-yet-delivered sends.
         m(TurnDoneMark, { key: "turn-done", chatId, events }),
+        m(LastMessageMark, { key: "last-message", chatId, events }),
         ...renderPendingSends(chatId, pendingRunAfterRows(chatId, rows, liveEnd)),
         // The status row under the user's own send while it waits on the agent or opens the turn the row reports.
         ...(isTurnStatusAfterSends ? turnStatusNodes(chatId, events) : []),

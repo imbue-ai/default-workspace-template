@@ -441,6 +441,13 @@ class ShellState(MutableModel):
             raise DesktopValueError(f"No registered app named {app!r}")
         return entry
 
+    def is_window_maximizable(self, window: Window) -> bool:
+        """Whether the window may be snapped, maximized, or made fullscreen: not when its app declares
+        ``can_maximize = false`` (desktop contracts.md section 10). A window whose app is not registered reads as
+        the default."""
+        entry = self.inventory.entry(str(window.app))
+        return entry is None or entry.row.window.can_maximize
+
     def require_launch_path(self, entry: AppInventoryEntry, launch: LaunchPathId) -> RegistryLaunchPath:
         """The launch path the app offers under ``launch`` (the synthesized ``open`` included); raises
         DesktopValueError (a 400) for any other id."""
@@ -587,6 +594,7 @@ class ShellState(MutableModel):
                     is_minimized=request.minimized,
                     requester=None,
                 )
+                window = require_window(shown.desktop, shown.window_id)
                 # The pinned window's own balloon names it as ``beside`` and the show navigates it: one window, nothing
                 # to lay out beside.
                 if beside is not None and beside.id != shown.window_id and not shown.is_raised_in_own_window:
@@ -594,12 +602,14 @@ class ShellState(MutableModel):
                     # A ``beside`` pulled out into a window of the chrome's own is left out, as the shown window is:
                     # snapping it would pull it back.
                     if not placement_of(layout, beside.id).is_detached:
+                        unsnappable_ids = {
+                            candidate.id for candidate in (window, beside) if not self.is_window_maximizable(candidate)
+                        }
                         self.edit_desktop_layout(
                             shown.desktop,
                             request.client_id,
-                            lambda current: with_windows_side_by_side(current, shown.window_id, beside.id),
+                            lambda current: with_windows_side_by_side(current, window.id, beside.id, unsnappable_ids),
                         )
-                window = require_window(shown.desktop, shown.window_id)
                 seen = effective_window(
                     window, self.read_window_paths(shown.desktop, request.client_id).get(window.id)
                 )
@@ -622,7 +632,7 @@ class ShellState(MutableModel):
         if self._workspace_color is None:
             host_directory = host_directory_of(os.environ)
             self._workspace_color = WorkspaceColorKeeper(
-                state_path=self.repo_root / WORKSPACE_COLOR_STATE_PATH,
+                state_path=_workspace_color_path(self.repo_root),
                 on_changed=self.broadcast_themes_changed,
                 list_agents=lambda: read_agent_records(host_directory),
             )
@@ -1191,6 +1201,11 @@ def _under_repo_root(directory: Path, repo_root: Path) -> Path:
     return directory if directory.is_absolute() else repo_root.resolve() / directory
 
 
+def _workspace_color_path(repo_root: Path) -> Path:
+    """Where the shell keeps the workspace colour."""
+    return _under_repo_root(Path(WORKSPACE_COLOR_STATE_PATH), repo_root)
+
+
 def build_shell_state(
     state_directory: Path,
     registry_path: Path,
@@ -1276,7 +1291,10 @@ def build_shell_state(
         share_identities=share_identities,
         agent_grants=agent_grants,
         broadcaster=broadcaster,
-        avatar_catalog=AvatarCatalogStore(directory=_under_repo_root(avatar_catalog_directory, repo_root)),
+        avatar_catalog=AvatarCatalogStore(
+            directory=_under_repo_root(avatar_catalog_directory, repo_root),
+            workspace_color_path=_workspace_color_path(repo_root),
+        ),
         avatar_selection=AvatarSelectionStore(state_directory=state_directory),
         tour=TourStore(state_directory=state_directory),
         resource_gauge=ResourceGaugeMonitor(
