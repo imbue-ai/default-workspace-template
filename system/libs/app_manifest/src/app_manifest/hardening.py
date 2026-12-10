@@ -562,7 +562,8 @@ def _read_ticket(path: Path) -> tuple[dict[str, str], str] | None:
     """A ticket file's frontmatter fields and its title, or None when it is not a ticket."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
+    except (OSError, UnicodeDecodeError) as e:
+        logger.debug("Reading {} as no ticket, because it cannot be read: {}", path, e)
         return None
     if not lines or lines[0].strip() != "---":
         return None

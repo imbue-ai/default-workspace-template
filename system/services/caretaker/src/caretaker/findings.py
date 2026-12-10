@@ -116,7 +116,8 @@ def find_disk_findings(space: DiskSpace, threshold_percent: int) -> tuple[Findin
 def _was_written_since(path: Path, since: datetime) -> bool:
     try:
         stat = path.stat()
-    except OSError:
+    except OSError as e:
+        logger.debug("Taking {} as not written since {}: {}", path, since, e)
         return False
     return stat.st_size > 0 and datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc) > since
 
@@ -126,7 +127,8 @@ def _read_tail(path: Path) -> str:
         with path.open("rb") as handle:
             handle.seek(max(0, path.stat().st_size - _LOG_TAIL_BYTES))
             return handle.read().decode("utf-8", errors="replace")
-    except OSError:
+    except OSError as e:
+        logger.debug("Could not read {} for error output: {}", path, e)
         return ""
 
 
