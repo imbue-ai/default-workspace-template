@@ -6,6 +6,49 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+### Added
+
+- Added: Workspace design system: tokens in `system/libs/workspace_ui/src/tokens.css` (layer-first `--color-*` names), ABC Diatype type, rebuilt and new shared components, the guide `docs/system/design-system.md`, and a CI design check (`check_design_system.py`).
+- Added: Grok Build is a chat harness: the provider chooser signs in with `grok login` (new `url_then_wait` sign-in shape), and grok chats send, queue, stop, send-now, switch models and efforts, and get suggested replies and names; each is bound to its account by `GROK_AUTH_PATH`.
+- Added: Chats show when they were last active ("Last message 3 days ago" under the chat, a short age in each list row), and the chat list orders by it; the snapshot gains `last_active_at`.
+- Added: The composer's paperclip is a "+" menu with "Connect your data" and "Attach files".
+- Added: One-time Lounge hint bubbles explain the room and @mentions; the shared coach mark gains `isCoachMarkUp()`.
+- Added: App manifests may declare a `[window]` table (`title_bar = "compact"`, `can_maximize = false`), carried through `app_manifest.WindowSettings`, `forward_port.py`, the registry row and `InventoryApp.window`; the onboarding checklist uses both.
+- Added: `free-workspace-memory` skill around the new `workspace_memory.py` (`free`, `list [--stoppable|--json]`, `show`, `guard-order`), which replaces `memory_candidates.py`; the chat app's `GET /api/agents` now reports `kind`, `title`, `is_main_chat` and `last_engaged_at`.
+- Added: The sign-in sandbox's `POST /sign-in` takes a `method` (GitHub `APP` authorizes the Imbue Studio GitHub app instead of creating a token), and `GET /health` lists `sign_in_methods`.
+- Added: `connectToShell` takes an `onFocusRequest` handler (`FRAME_FOCUS_REQUEST`), and bringing the chat window back puts the cursor in the message box.
+
+### Changed
+
+- Changed: Built-in apps (chat, Files, Getting Started, onboarding checklist, Routines, Screen, Style Guide, Terminal, the desktop) are rebuilt on the design system's tokens and shared components; the default theme is shown as Imbue and takes the workspace colour.
+- Changed: Theme contract 2: themes set the design system's colour roles and keys; `workspace-themes migrate` (run at boot) and `rename-tokens` move contract-1 themes and sources, `workspace_color` opts a theme into the workspace colour, and apps serve `/_static/workspace_color.css`. update-self re-merges design-token rename conflicts with `scripts/rename_merge.py`.
+- Changed: Agents stop for the user before a first result only for five reasons (`stopping-for-the-user.md`), build the real app after the first sketch reaction (`after-a-sketch.md`), and apply finished background passes without approval unless they would remove existing records.
+- Changed: The preview window is redesigned and answered from its own buttons ("Looks good, build it", "Request changes"); unbuilt sketch controls are marked `data-not-built`, sketches stay off the desktop and sharing, and `mock_frame.py` gains `close` and `status`.
+- Changed: Antigravity's model picker lists the chat account's own models, fetched in the background, instead of a fixed list; a new Antigravity, Codex or Grok chat offers its account's models before its first message, and new Antigravity agents start on Gemini 4 Neon at medium effort.
+- Changed: "Connect some data" (new-chat suggestion and onboarding checklist) sends the agent `CONNECT_DATA_REQUEST_TEXT` instead of showing a coach card; the `connect_data_coach` action becomes `connect_data_request`.
+- Changed: On touchscreens, the chat composer's return key inserts a newline (the send button sends), and opening the soft keyboard keeps the view anchored above the composer.
+- Changed: System Monitor has a new frontend; "Code checkers" becomes "Code helpers" (`POST /api/stop` kind `code-helpers`, was `checkers`), tests and code checks get a row of their own, and each Screen browser is its own item in the Workspace row.
+- Changed: Workspaces update to their channel's workspace pin, `<feed>/<channel>-workspace.json`, instead of `<channel>-web.json`.
+- Changed: The imbue character (rig and `ImbueCharacter`) moved from the shell to `system/libs/workspace_ui/src/character/`.
+- Changed: Workspaces and the sign-in sandbox install latchkey 3.32.0.
+
+### Removed
+
+- Removed: `toastClass` (use `bannerClass` with `floating`), `mock_frame.py --note`, `serve_isolated_instance.py --preview-note`, and `.agents/shared/references/freeing-memory.md`.
+
+### Fixed
+
+- Fixed: On tablets and foldables in the desktop layout, focusing a text box no longer flips to the phone layout and closes the soft keyboard, so text can be typed.
+- Fixed: A tap on a window's Maximize or Restore control no longer leaves its size menu open; the shared `hoverTriggerAttrs` gains `opensOnTap`.
+- Fixed: Codex transcripts with very deeply nested lines or non-string message text render instead of failing; a transcript watcher that fails to build is retried, and transcripts are freed when their watcher is dropped.
+- Fixed: System Monitor's memory breakdown on gVisor is exact (from `/proc/<pid>/smaps`) instead of overstating multi-process programs such as Chromium.
+- Fixed: Abandoning a sign-in page ends the sign-in CLI and removes its account folder at once instead of at the 15-minute deadline.
+- Fixed: The theme-making skill points users to **Change theme...** on the desktop's right-click menu instead of the removed Desktop settings theme option.
+
+### Security
+
+- Security: The share gateway's frpc trusts only each relay's pinned certificate (it used to accept any, exposing the relay token to an on-path attacker); mismatches are reported via `is_support_needed` in `status.json`.
+
 ## [minds-v0.11.3] - 2026-12-09
 
 The workspace side of Imbue Studio 0.11.3. An update now converts every app the workspace built to an app record, and replaces an old program file only when asked. Migrating a workspace onto a fresh one keeps its signed-in accounts, copies its deleted chats, leaves the old workspace's run state behind and runs an update's checks over what it moved. Grok Build joins the agents a chat can run on, and every running chat can be restarted from its menu. The chat app and the desktop keep running on a full disk, an idle workspace uses less CPU, pages fit a phone's screen, and the first run's provider page follows the new onboarding design.

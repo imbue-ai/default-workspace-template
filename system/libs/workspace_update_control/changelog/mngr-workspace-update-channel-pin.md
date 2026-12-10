@@ -1,1 +1,0 @@
-A workspace takes the release it updates to from its channel's workspace update pin, `<feed>/<channel>-workspace.json`, instead of `<channel>-web.json`. The release feed now publishes that pin apart from the release new web workspaces are created at, so a release can be offered to new web workspaces without every existing workspace on the channel updating to it.
