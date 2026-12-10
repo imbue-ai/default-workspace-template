@@ -26,14 +26,20 @@ import {
   externalLinkMessageType,
   isCustomSchemeLink,
 } from "@imbue/workspace-ui/src/links";
-import { DEFAULT_WHAT_FAILED, failureSentence } from "@imbue/workspace-ui/src/models/failure";
-import type { ReportedFailure } from "@imbue/workspace-ui/src/app_contract";
+import { DEFAULT_WHAT_FAILED, failureSentence, fallbackSentence } from "@imbue/workspace-ui/src/models/failure";
+import type { FailureMessage } from "@imbue/workspace-ui/src/models/failure";
+import { DRAFT_ASK_LABEL, assistRequest } from "@imbue/workspace-ui/src/app_contract";
+import type { AskDelivery, AskOrigin } from "@imbue/workspace-ui/src/app_contract";
+import type { ReportedFailure, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { LaunchNotTakenError, StalePlacementsSaveError } from "../model/api";
 import { refreshShellKeybindings } from "../model/keybindings";
 import {
+  ASK_NOT_DRAFTED_REASON,
   NO_DRAFT_APP_REASON,
   NO_TEXT_APP_REASON,
+  appAskLaunchOf,
+  appAskParams,
   appChatLaunchOf,
   appChatParams,
   appShortcutsOf,
@@ -441,6 +447,9 @@ const PLACEMENT_EDIT_EVENTS: ReadonlySet<DesktopEvent["type"]> = new Set([
   "window_reattached",
 ]);
 
+/** Where a launch's failure goes instead of a toast: the caller shows it where the press was. */
+type LaunchFailureSink = (failure: FailureMessage) => void;
+
 export interface StoreDependencies {
   readonly clientId: string;
   readonly api: DesktopApi;
@@ -731,9 +740,41 @@ export class DesktopStore {
   private toastFailure(
     whatFailed: string,
     error: unknown,
+    options: { readonly isLasting: boolean; readonly causedBy?: string },
+  ): number {
+    return this.showFailure(failureSentence(describeRequestFailure(error), whatFailed), options);
+  }
+
+  /** Toast a failed start of a page that does not show the outcome itself: lasting when there is more to it than the
+   *  sentence (a launch's reason, a bug report to ask for), a plain note otherwise (no app takes text, a refusal). */
+  showStartFailure(failure: FailureMessage): void {
+    this.showFailure(failure, { isLasting: failure.details !== null || failure.isHelpOwed });
+  }
+
+  /** Toast a page's ask that was refused. One that owes help stays, with "Draft it in a chat" (the same ask left
+   *  unsent in a chat's message box) and "Report a bug" (no agent is offered again), and keeps what the agent was
+   *  asked, the page's own failure in it, under its details, so a bug report files both. One that owes none (nothing
+   *  answered: asking again is its remedy) is told as any failed start is. */
+  showAskFailure(failure: FailureMessage, text: string, windowId: string | null): void {
+    if (!failure.isHelpOwed) {
+      this.showStartFailure(failure);
+      return;
+    }
+    const asked = `What the agent was asked:\n${text}`;
+    this.toasts.show(failure.message, {
+      isLasting: true,
+      details: failure.details === null || failure.details.trim() === "" ? asked : `${failure.details}\n\n${asked}`,
+      isHelpOwed: true,
+      isAgentWithheld: true,
+      actions: [{ label: DRAFT_ASK_LABEL, run: () => void this.askAgent(text, windowId, "draft") }],
+    });
+  }
+
+  /** ``toastFailure`` for a failure already worded. */
+  private showFailure(
+    told: FailureMessage,
     { isLasting, causedBy }: { readonly isLasting: boolean; readonly causedBy?: string },
   ): number {
-    const told = failureSentence(describeRequestFailure(error), whatFailed);
     if (!isLasting && !told.isHelpOwed) {
       return this.toasts.show(told.message, { isLasting: false, details: told.details });
     }
@@ -1919,7 +1960,14 @@ export class DesktopStore {
   async openAgentChat(): Promise<boolean> {
     if (this.refuseWhileViewing("show the agent's chat")) return false;
     const pinned = avatarPinnedEntryOf(this.state);
-    if (pinned === null) return this.startWithText("");
+    if (pinned === null) {
+      const [primary] = freeTextRowsOf(openableApps(this.state));
+      if (primary === undefined) {
+        this.toast(NO_TEXT_APP_REASON);
+        return false;
+      }
+      return this.runFreeText(primary.app.name, primary.launchPath.id, "");
+    }
     this.showWindow(pinned.window.id);
     return true;
   }
@@ -2908,9 +2956,14 @@ export class DesktopStore {
    *  pinned-first: when the app has a pinned window on the active desktop, the launch runs into this client's view
    *  of it (the page the launch answers is pure, so a linked window is safe too) and the window is restored and
    *  raised; otherwise the launch opens a new window. False when the text cannot go (a GET launch path over the
-   *  path bound) or the shell refused, each told to the user. */
-  runFreeText(appName: string, launchId: string, text: string): Promise<boolean> {
-    return this.runFreeTextRow(appName, launchId, text, false);
+   *  path bound) or the shell refused, each toasted or, given ``onFailure``, handed to it to show. */
+  runFreeText(
+    appName: string,
+    launchId: string,
+    text: string,
+    onFailure: LaunchFailureSink | null = null,
+  ): Promise<boolean> {
+    return this.runFreeTextRow(appName, launchId, text, false, onFailure);
   }
 
   /** ``runFreeText`` for the launcher's field, whose text stays in the field until this answers true: a launch
@@ -2922,7 +2975,7 @@ export class DesktopStore {
     this.isLauncherSendingNow = true;
     this.notifyListeners();
     try {
-      return await this.runFreeTextRow(appName, launchId, text, true);
+      return await this.runFreeTextRow(appName, launchId, text, true, null);
     } finally {
       this.isLauncherSendingNow = false;
       this.notifyListeners();
@@ -2934,16 +2987,18 @@ export class DesktopStore {
     launchId: string,
     text: string,
     isAskedUntilTaken: boolean,
+    onFailure: LaunchFailureSink | null,
   ): Promise<boolean> {
     const found = this.launchOf(appName, launchId);
     if (found === null) return false;
     const disabledReason = textRowDisabledReason(found.launchPath, text);
     if (disabledReason !== null) {
-      this.toast(disabledReason);
+      if (onFailure === null) this.toast(disabledReason);
+      else onFailure({ message: `${disabledReason}.`, details: null, isHelpOwed: false });
       return false;
     }
     const params = freeTextParams(found.launchPath, text);
-    return this.launchPinnedFirst(found.app.name, found.launchPath.id, params, isAskedUntilTaken);
+    return this.launchPinnedFirst(found.app.name, found.launchPath.id, params, isAskedUntilTaken, onFailure);
   }
 
   /** Run a launch path with ``params`` into the app's pinned window on the active desktop when there is one (the
@@ -2954,12 +3009,13 @@ export class DesktopStore {
     launchId: string,
     params: Record<string, string>,
     isAskedUntilTaken: boolean,
+    onFailure: LaunchFailureSink | null = null,
   ): Promise<boolean> {
     const pinned = pinnedWindowOf(this.state, appName);
     const target: LaunchTarget = pinned === null ? { kind: "new" } : { kind: "window", windowId: pinned.id };
     const launched = isAskedUntilTaken
       ? await this.launchAtUntilTaken(appName, launchId, params, target)
-      : await this.launchAt(appName, launchId, params, target);
+      : await this.launchAt(appName, launchId, params, target, onFailure);
     if (pinned !== null) this.restoreWindow(pinned.id);
     return launched !== null;
   }
@@ -2976,15 +3032,88 @@ export class DesktopStore {
     return this.runFreeText(draftRow.app.name, draftRow.launchPath.id, text);
   }
 
-  /** A page's ``shell:start-with-text`` (launcher plan section 3.7): the primary text action runs with the text;
-   *  with no free-text row on the machine the user is told. */
-  async startWithText(text: string): Promise<boolean> {
-    const [primary] = freeTextRowsOf(openableApps(this.state));
-    if (primary === undefined) {
-      this.toast(NO_TEXT_APP_REASON);
-      return false;
+  /** A page's ``shell:start-with-text`` (launcher plan section 3.7), and where an ask goes that has no chat about
+   *  an app to take it: the primary text action runs with the text (the main chat on a stock machine). Settles once
+   *  the window is on the desktop, or with the failure for the caller to show where the press was: nothing is
+   *  toasted. */
+  async startWithText(text: string): Promise<StartOutcome> {
+    const refusal = this.startRefusalWhileViewing();
+    if (refusal !== null) return refusal;
+    const [row] = freeTextRowsOf(openableApps(this.state));
+    if (row === undefined) {
+      return { isOpened: false, failure: { message: `${NO_TEXT_APP_REASON}.`, details: null, isHelpOwed: false } };
     }
-    return this.runFreeText(primary.app.name, primary.launchPath.id, text);
+    return this.startOutcomeOf(row.app, (onFailure) =>
+      this.runFreeText(row.app.name, row.launchPath.id, text, onFailure),
+    );
+  }
+
+  /** A page's ``shell:ask-agent`` ("Ask an agent to fix this"; ``windowId`` is the asking page's window, null for
+   *  an ask of the shell's own). The one place an ask becomes the message an agent reads: the assist command and
+   *  the app and window it came from go in front of ``text`` (``assistRequest``). It is sent to the chat about that
+   *  window's app, through the first launch path of the machine about an app that takes text (``appAskLaunchOf``),
+   *  whose page is put on screen by the show rule and laid out beside the window, as "Chat about this app" lays it
+   *  out. With no such
+   *  window, a window of an internal app, no such launch path, or the ``main-chat`` delivery, the primary text action
+   *  runs with it instead; the ``draft`` delivery leaves it unsent in a chat's message box. Settles as
+   *  ``startWithText`` does. */
+  async askAgent(text: string, windowId: string | null, delivery: AskDelivery = "app-chat"): Promise<StartOutcome> {
+    const refusal = this.startRefusalWhileViewing();
+    if (refusal !== null) return refusal;
+    const asking = windowId === null ? null : findWindow(this.state, windowId);
+    const about = asking === null ? undefined : appByName(this.state, asking.window.app);
+    const origin: AskOrigin | null =
+      asking === null || about === undefined
+        ? null
+        : { appName: about.name, appDisplayName: about.display_name, windowId: asking.window.id };
+    const message = assistRequest(text, origin);
+    if (delivery === "draft") {
+      // ``draftText`` tells a draft that could not be made itself.
+      if (await this.draftText(message)) return { isOpened: true };
+      return { isOpened: false, failure: { message: `${ASK_NOT_DRAFTED_REASON}.`, details: null, isHelpOwed: false } };
+    }
+    const launch =
+      delivery === "main-chat" || about === undefined || about.internal
+        ? null
+        : appAskLaunchOf(openableApps(this.state));
+    if (asking === null || about === undefined || launch === null) return this.startWithText(message);
+    const params = appAskParams(launch.launchPath, about, message);
+    return this.startOutcomeOf(launch.app, async (onFailure) => {
+      const target: LaunchTarget = { kind: "show", besideWindowId: asking.window.id };
+      return (await this.launchAt(launch.app.name, launch.launchPath.id, params, target, onFailure)) !== null;
+    });
+  }
+
+  /** The refusal a start gets while this client views somebody else's desktop, for the caller to show; null on a
+   *  desktop of its own. Read before anything launches, since a refused launch toasts. */
+  private startRefusalWhileViewing(): StartOutcome | null {
+    if (this.viewedDesktop() === null) return null;
+    console.info("[si] refused to start a chat while viewing somebody else's desktop");
+    return {
+      isOpened: false,
+      failure: { message: `${STOP_VIEWING_FIRST_NOTICE}.`, details: null, isHelpOwed: false },
+    };
+  }
+
+  /** How ``launch`` went, as a start answers it: opened, or the failure the launch handed its sink, else the
+   *  fallback that names ``app``, the app the launch ran. */
+  private async startOutcomeOf(
+    app: AppRecord,
+    launch: (onFailure: LaunchFailureSink) => Promise<boolean>,
+  ): Promise<StartOutcome> {
+    let failure: FailureMessage | null = null;
+    const isOpened = await launch((told) => {
+      failure = told;
+    });
+    if (isOpened) return { isOpened: true };
+    return {
+      isOpened: false,
+      failure: failure ?? {
+        message: fallbackSentence(`${app.display_name} couldn't open that`),
+        details: null,
+        isHelpOwed: true,
+      },
+    };
   }
 
   /** The desktop an open goes to: the active one, or on a phone the first, where a window opened out of sight
@@ -3036,14 +3165,16 @@ export class DesktopStore {
    *  page (built for a GET launch path, asked of the app for a POST one) and opens a window there, points the
    *  named window at it, or shows it by the show rule. An opened, focused, or shown window is taken as an open
    *  is; a navigated one (the named window, or the pinned window a show pointed at the page) as this client's own
-   *  navigation, so the page follows. Answers the window's id, or null when the shell refused (told to the user). */
+   *  navigation, so the page follows. Answers the window's id, or null when the shell refused, told to the user in a
+   *  toast or, given ``onFailure``, handed to it to show. */
   async launchAt(
     app: string,
     launchId: string,
     params: Readonly<Record<string, string>>,
     target: LaunchTarget,
+    onFailure: LaunchFailureSink | null = null,
   ): Promise<string | null> {
-    return this.settleLaunch(app, await this.attemptLaunch(app, launchId, params, target));
+    return this.settleLaunch(app, await this.attemptLaunch(app, launchId, params, target), onFailure);
   }
 
   /** ``launchAt``, asked again while the launch fails before any app took it (``LaunchNotTakenError``), further
@@ -3060,21 +3191,23 @@ export class DesktopStore {
       const attempt = await this.attemptLaunch(app, launchId, params, target);
       const remaining = deadline - Date.now();
       const isAskedAgain = attempt.kind === "failed" && attempt.error instanceof LaunchNotTakenError && remaining > 0;
-      if (!isAskedAgain) return this.settleLaunch(app, attempt);
+      if (!isAskedAgain) return this.settleLaunch(app, attempt, null);
       const wait = Math.min(LAUNCHER_SEND_FIRST_WAIT_MS * 2 ** asked, LAUNCHER_SEND_LONGEST_WAIT_MS, remaining);
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
   }
 
-  /** The window a launch attempt came to, or null with the user told of a failure. */
-  private settleLaunch(app: string, attempt: LaunchAttempt): string | null {
+  /** The window a launch attempt came to, or null with a failure toasted or, given ``onFailure``, handed to it. */
+  private settleLaunch(app: string, attempt: LaunchAttempt, onFailure: LaunchFailureSink | null): string | null {
     if (attempt.kind === "failed") {
+      const told = failureSentence(
+        describeRequestFailure(attempt.error),
+        `${appDisplayName(this.state, app)} couldn't open that`,
+      );
       // Lasting for every launch, a shortcut's included: one from a text row or a page's draft has already let go of
       // the text it carried, so pressing again is no retry, and an app's own reason waits behind "See details".
-      this.toastFailure(`${appDisplayName(this.state, app)} couldn't open that`, attempt.error, {
-        isLasting: true,
-        causedBy: app,
-      });
+      if (onFailure === null) this.showFailure(told, { isLasting: true, causedBy: app });
+      else onFailure(told);
     }
     return attempt.kind === "launched" ? attempt.windowId : null;
   }

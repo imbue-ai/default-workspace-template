@@ -9,8 +9,8 @@
  * as a module, and a module import is a fetch without cookies, which the desktop client's
  * forwarder and the share gateway refuse across origins (the shell serves it too, with a
  * permissive CORS header, for the e2e stub pages). The chat document, which lives in this
- * same source tree, imports the source directly. It must therefore import nothing: the served
- * file has no other dependencies.
+ * same source tree, imports the source directly. The served file has no other dependencies: this
+ * module imports only the icon set, which imports nothing and which the library build bundles in.
  *
  * Trust: a page accepts a message only from `window.parent` (a nested third-party frame can
  * post here but can never satisfy that identity), and sends only to `window.parent`. The
@@ -39,6 +39,8 @@
  * the rule for a plain click: the page's own origin navigates the page, any other link goes to the
  * shell.
  */
+
+import { icon } from "./components/icons";
 
 /** Shell to app: sent after every `load` of the frame; says which window, desktop, path, and client this page is in,
  *  and whether "Report a bug" can work here (the embedder opens a bug report and the page's app is built in). */
@@ -72,9 +74,24 @@ export const SHELL_INPUT = "shell:input";
 export const SHELL_LOCATION = "shell:location";
 /** App to shell: open another page of this app beside this one. */
 export const SHELL_OPEN = "shell:open";
-/** App to shell: start something with a text (launcher-and-getting-started plan section 3.7): the shell runs its
- *  launcher's primary text action with it, so a page never names the app that takes it. */
+/** App to shell: start something with a text (``{text, requestId}``; launcher-and-getting-started plan section 3.7):
+ *  the shell runs its launcher's primary text action with it, so a page never names the app that takes it, and
+ *  answers with ``shell:start-with-text-result``. */
 export const SHELL_START_WITH_TEXT = "shell:start-with-text";
+/** Shell to app: how a page's ``shell:start-with-text`` went, in ``shell:ask-agent-result``'s shape. */
+export const SHELL_START_WITH_TEXT_RESULT = "shell:start-with-text-result";
+/** App to shell: ask an agent something about the app this page belongs to (``{text, requestId, delivery?}``): the
+ *  shell puts the assist command and the app and window the ask came from in front of the text (``assistRequest``)
+ *  and sends it to the chat about the page's app, shown beside the page's window, through the launch path that
+ *  declares where an ask's text goes, so a page never names the app that takes it; with no such launch path, from a
+ *  page of an internal app, or for the ``main-chat`` delivery, it runs its launcher's primary text action instead.
+ *  The ``draft`` delivery leaves the same message unsent in a chat's message box. It answers with
+ *  ``shell:ask-agent-result``. */
+export const SHELL_ASK_AGENT = "shell:ask-agent";
+/** Shell to app: how a page's ``shell:ask-agent`` went (``{requestId, isOpened: true}``, or
+ *  ``{requestId, isOpened: false, failure: {message, details, isHelpOwed}}``), once the chat's window is on the
+ *  desktop or the launch failed. */
+export const SHELL_ASK_AGENT_RESULT = "shell:ask-agent-result";
 /** App to shell: draft a text into a chat, unsent (element-reference-menu plan section 5): the shell runs the
  *  pinned app's draft launch path with it, as its own "Design your own..." does, so a page never names the app. */
 export const SHELL_DRAFT_TEXT = "shell:draft-text";
@@ -214,9 +231,9 @@ export function hasWorkspaceCoordinate(host: string): boolean {
  * What the shell says about the frame it created: the client, the window, its desktop, the app
  * the window belongs to, the path the window is at, whether the shell can open Imbue Studio's bug report, whether
  * the Imbue Studio chrome around the shell opens its settings for the files shared from the user's computer and its
- * workspace settings and draws coach marks on its own controls (desktop-interface contracts.md section 7), and
- * whether the window is being viewed on somebody else's desktop. The client id is required; a text field the shell
- * does not send, a page reads as "", and a flag it does not send, as false.
+ * workspace settings and draws coach marks on its own controls (desktop-interface contracts.md section 7), whether
+ * the window is being viewed on somebody else's desktop, and which load of the shell page sent it. The client id is
+ * required; a text field the shell does not send, a page reads as "", and a flag it does not send, as false.
  */
 export interface ShellHandshake {
   clientId: string;
@@ -234,6 +251,8 @@ export interface ShellHandshake {
   /** Whether the window is being looked at on somebody else's desktop (the multiplayer spec, section 8.3): the page
    *  is inert there, and one that attaches to something shared (a terminal's tmux session) attaches as a viewer. */
   isViewing: boolean;
+  /** The shell page's load, the same in every handshake it sends: a different one means the shell started again. */
+  shellId: string;
 }
 
 /**
@@ -280,8 +299,17 @@ export interface ShellConnection {
   location(path: string, title: string): void;
   /** Ask the shell to open a page of this app at a path beside this one. */
   openPath(path: string, ifPresent: OpenIfPresent): void;
-  /** Ask the shell to start something with ``text``: its launcher's primary text action (a new chat on a stock machine). */
-  startWithText(text: string): void;
+  /** Ask the shell to start something with ``text``: its launcher's primary text action (the main chat on a stock
+   *  machine). Settles as ``askAgent`` does. */
+  startWithText(text: string): Promise<StartOutcome>;
+  /** Ask the shell to send ``text`` to an agent as a message about this page's app, run through the assist flow
+   *  (the shell puts ``assistRequest``'s lead in front of it): to the chat about the app, shown beside this page's
+   *  window, or through its launcher's primary text action (the main chat on a stock machine) when the app is
+   *  internal, no app takes an ask, or ``delivery`` says so. Settles on the shell's answer; as not answered at once
+   *  without a shell, when a handshake from a shell that started again comes first (it forgot the request), and on
+   *  ``disconnect``, after which no answer is heard, so a later call settles at once too. A failure is the shell's
+   *  to tell: it toasts it. */
+  askAgent(text: string, delivery?: AskDelivery): Promise<StartOutcome>;
   /** Whether "Report a bug" would do anything: the shell's latest handshake said ``canReportBug``. */
   canReportBug(): boolean;
   /** Ask the shell to open Imbue Studio's bug report about ``failure``, which the report carries. */
@@ -330,6 +358,7 @@ function readHandshake(data: Record<string, unknown>): ShellHandshake | null {
     showsCoachMarks,
     declinesProviderRelay,
     isViewing,
+    shellId,
   } = data;
   if (typeof clientId !== "string" || clientId === "") return null;
   return {
@@ -344,6 +373,7 @@ function readHandshake(data: Record<string, unknown>): ShellHandshake | null {
     showsCoachMarks: showsCoachMarks === true,
     declinesProviderRelay: declinesProviderRelay === true,
     isViewing: isViewing === true,
+    shellId: optionalString(shellId),
   };
 }
 
@@ -517,6 +547,23 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
   const isFramed = boundWindow.parent !== boundWindow;
   let hasShell = false;
   let canReportBug = false;
+  let isDisconnected = false;
+  let shellId: string | null = null;
+  const pendingStarts = new Map<string, (outcome: StartOutcome) => void>();
+
+  function settlePendingStartsAsNotAnswered(): void {
+    const pending = Array.from(pendingStarts.values());
+    pendingStarts.clear();
+    for (const settle of pending) settle(START_NOT_ANSWERED);
+  }
+
+  function askToStart(type: string, text: string, delivery: AskDelivery = "app-chat"): Promise<StartOutcome> {
+    if (!hasShell || isDisconnected) return Promise.resolve(START_NOT_ANSWERED);
+    const requestId = newRequestId();
+    const outcome = new Promise<StartOutcome>((settle) => pendingStarts.set(requestId, settle));
+    send(type, { text, requestId, ...(delivery === "app-chat" ? {} : { delivery }) });
+    return outcome;
+  }
 
   function onMessage(event: MessageEvent): void {
     if (!isFramed || event.source !== boundWindow.parent) return;
@@ -529,6 +576,8 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
         if (handshake === null) return;
         hasShell = true;
         canReportBug = handshake.canReportBug;
+        if (shellId !== null && handshake.shellId !== shellId) settlePendingStartsAsNotAnswered();
+        shellId = handshake.shellId;
         handlers.onHandshake?.(handshake);
         return;
       }
@@ -555,6 +604,15 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
       case SHELL_NAVIGATE: {
         const path = message.path;
         if (typeof path === "string") handlers.onNavigate?.(path);
+        return;
+      }
+      case SHELL_START_WITH_TEXT_RESULT:
+      case SHELL_ASK_AGENT_RESULT: {
+        const requestId = message.requestId;
+        if (typeof requestId !== "string") return;
+        const settle = pendingStarts.get(requestId);
+        pendingStarts.delete(requestId);
+        settle?.(readStartOutcome(message));
         return;
       }
       default:
@@ -607,7 +665,8 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     focused: () => send(SHELL_FOCUSED, {}),
     location: (path: string, title: string) => send(SHELL_LOCATION, { path, title }),
     openPath: (path: string, ifPresent: OpenIfPresent) => send(SHELL_OPEN, { path, ifPresent }),
-    startWithText: (text: string) => send(SHELL_START_WITH_TEXT, { text }),
+    startWithText: (text: string) => askToStart(SHELL_START_WITH_TEXT, text),
+    askAgent: (text: string, delivery?: AskDelivery) => askToStart(SHELL_ASK_AGENT, text, delivery),
     canReportBug: () => canReportBug,
     reportBug: (failure: ReportedFailure) =>
       send(SHELL_REPORT_BUG, { message: failure.message, details: failure.details }),
@@ -627,6 +686,139 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
         boundWindow.removeEventListener(type, onInput, { capture: true });
       }
       if (boundWindow.open === routedOpen) boundWindow.open = nativeOpen;
+      isDisconnected = true;
+      settlePendingStartsAsNotAnswered();
+    },
+  };
+}
+
+/** A failure an agent is asked about: ``whatFailed`` is what the person was shown, a sentence or a stem as
+ *  ``failureSentence`` takes ("This window couldn't be closed"), and ``details`` what went wrong underneath it (a
+ *  status, a server's text, command output), handed on verbatim; null when there is none. ``instruction`` says what
+ *  the agent is to do about it where that is not to find and fix a fault (start a stopped app, free up space, do what
+ *  the person was trying to). */
+export interface AgentFixRequest {
+  readonly whatFailed: string;
+  readonly details: string | null;
+  readonly instruction?: string;
+  /** What the person was shown, for the task's lead: a failure unless the ask is about a notice that reports none
+   *  (an update's rollback that ended and leaves a step to do). */
+  readonly shown?: "failure" | "notice";
+}
+
+/** What an agent is told to do about a failure that names nothing more specific. */
+export const AGENT_FIX_INSTRUCTION =
+  "Find out why it failed and fix it, then tell the user what was wrong and what you changed.";
+
+/** A Markdown fence for ``text`` that no run of backticks inside it can close. */
+function fenceFor(text: string): string {
+  const longestRun = Math.max(0, ...Array.from(text.matchAll(/`+/g), (run) => run[0].length));
+  return "`".repeat(Math.max(3, longestRun + 1));
+}
+
+/** The one task every "Ask an agent ..." button gives the agent: what the person was shown, the details as they
+ *  are, and what to do about it, said by Imbue Studio about the user rather than as the user, who did not write it.
+ *  The shell words its own asks with it too. */
+export function agentFixTask({ whatFailed, details, instruction, shown }: AgentFixRequest): string {
+  const stem = whatFailed.trim();
+  const sentence = /[.!?]$/.test(stem) ? stem : `${stem}.`;
+  const parts = [
+    shown === "notice"
+      ? `Imbue Studio showed the user this notice: ${sentence}`
+      : `Imbue Studio showed the user this failure: ${sentence}`,
+  ];
+  if (details !== null && details.trim() !== "") {
+    const fence = fenceFor(details);
+    parts.push(`Details:\n${fence}\n${details}\n${fence}`);
+  }
+  parts.push(instruction ?? AGENT_FIX_INSTRUCTION);
+  return parts.join("\n\n");
+}
+
+/** The command that starts the workspace's assist flow (``.agents/skills/assist``), which diagnoses a failure, fixes
+ *  it, and reports a fault in built-in code to Imbue. Every ask of an agent is sent behind it. */
+export const ASSIST_COMMAND = "/assist";
+
+/** Where an ask was pressed: the app, and the window of it (null for an ask no window made, a toast's). An agent
+ *  can name the window to ``workspace-layout`` by its id. */
+export interface AskOrigin {
+  readonly appName: string;
+  readonly appDisplayName: string;
+  readonly windowId: string | null;
+}
+
+/** ``request`` as the message an ask sends: the assist command, which a chat only runs when its message starts with
+ *  it, then where the ask came from when ``origin`` says, which the request's own text does not. The shell writes
+ *  this for every ask that passes through it; only an ask that reaches a chat some other way calls it itself. */
+export function assistRequest(request: string, origin: AskOrigin | null = null): string {
+  if (origin === null) return `${ASSIST_COMMAND} ${request}`;
+  const window = origin.windowId === null ? "" : `, window \`${origin.windowId}\``;
+  const about = `This is about the ${origin.appDisplayName} app (\`${origin.appName}\`${window}).`;
+  return `${ASSIST_COMMAND} ${about}\n\n${request}`;
+}
+
+/** Where an ask goes: to the chat about the app it was pressed in (``app-chat``, the default), to the main chat
+ *  whatever the app (``main-chat``: an ask a new chat could not serve, such as one to free up disk space), or into a
+ *  chat's message box unsent (``draft``: what a person is offered when an ask could not be sent). */
+export type AskDelivery = "app-chat" | "main-chat" | "draft";
+
+/** "Ask an agent to fix this": send an agent a message asking it to fix ``failure``, through the shell's
+ *  ``shell:ask-agent`` (a page passes its connection; the shell, which is not framed, its own ``askAgent``). The
+ *  message goes to the chat about the app the failure was in, so the agent that knows the app takes it, unless
+ *  ``delivery`` says otherwise. Settles once the chat's window opened or the ask failed; the shell toasts a refused
+ *  ask, with "Draft it in a chat" and "Report a bug" where it owes help. */
+export function askAgentToFix(
+  asker: Pick<ShellConnection, "askAgent">,
+  failure: AgentFixRequest,
+  delivery?: AskDelivery,
+): Promise<StartOutcome> {
+  return asker.askAgent(agentFixTask(failure), delivery);
+}
+
+/** A failure as a surface shows it: its sentence, what goes behind "See details" (null when nothing), and whether it
+ *  owes the person more help than its own words give. */
+export interface ShownFailure {
+  readonly message: string;
+  readonly details: string | null;
+  /** False where trying again is the whole remedy (nothing answered), where the server refused by a rule of its own
+   *  and wrote no sentence about it (a 4xx with a reason), and where it called its refusal routine. A surface keeps
+   *  a failure that owes help on screen and offers an agent for it. */
+  readonly isHelpOwed: boolean;
+}
+
+/** How a ``startWithText`` or an ``askAgent`` went: the window opened, or the failure the shell told. */
+export type StartOutcome = { readonly isOpened: true } | { readonly isOpened: false; readonly failure: ShownFailure };
+
+/** What a change nothing answered says, here since this module imports nothing (``models/failure.ts`` takes it from
+ *  here). Never "nothing was changed": a gateway status can arrive after the request was carried out, and a
+ *  connection that dropped after the request was sent looks the same as one that never opened. */
+export const CHANGE_NOT_ANSWERED_SENTENCE = "The workspace didn't answer. This may not have gone through.";
+
+const START_NOT_ANSWERED: StartOutcome = {
+  isOpened: false,
+  failure: { message: CHANGE_NOT_ANSWERED_SENTENCE, details: null, isHelpOwed: false },
+};
+
+/** A request id no other page under the same chat root is likely to pick: the root hands every answer to all of its
+ *  inner pages. */
+function newRequestId(): string {
+  return Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(16)).join("");
+}
+
+/** The outcome a ``shell:start-with-text-result`` or a ``shell:ask-agent-result`` carries; one that says it failed
+ *  without a readable failure shows the not-answered sentence's caution rather than nothing. */
+function readStartOutcome(message: Readonly<Record<string, unknown>>): StartOutcome {
+  if (message.isOpened === true) return { isOpened: true };
+  const failure = message.failure;
+  if (failure === null || typeof failure !== "object") return START_NOT_ANSWERED;
+  const { message: sentence, details, isHelpOwed } = failure as Record<string, unknown>;
+  if (typeof sentence !== "string" || sentence.trim() === "") return START_NOT_ANSWERED;
+  return {
+    isOpened: false,
+    failure: {
+      message: sentence,
+      details: typeof details === "string" ? details : null,
+      isHelpOwed: isHelpOwed === true,
     },
   };
 }
@@ -650,4 +842,147 @@ export function reportedFailureOf(payload: Readonly<Record<string, unknown>>): R
  *  Imbue Studio's own reports carry). */
 export function bugReportText({ message, details }: ReportedFailure): string {
   return details === null || details.trim() === "" ? message : `${message}\n\n${details}`;
+}
+
+/** The words of a failure's buttons, here since this module draws them too (``mountFailureState``). */
+export const ASK_AGENT_TO_FIX_LABEL = "Ask an agent to fix this";
+export const ASKING_AN_AGENT_LABEL = "Asking an agent…";
+/** What a refused ask's toast offers: the same request left unsent in a chat's message box, for the person to send. */
+export const DRAFT_ASK_LABEL = "Draft it in a chat";
+/** The button a failure that owes help carries where no agent can be asked, and a refused ask's toast. */
+export const REPORT_A_BUG_LABEL = "Report a bug";
+
+/** The surface's own way out of a failure, offered first ("Try again", "Start", "Reload"). */
+export interface FailureStateAction {
+  readonly label: string;
+  readonly onclick: () => void;
+}
+
+/** What a page shows for a render that failed (``mountFailureState``, and the library's ``FailureState``). */
+export interface PageFailureState {
+  /** The failure: its one sentence, what goes behind "See details", and whether it owes help (the remedies). */
+  readonly failure: ShownFailure;
+  /** What the agent is asked, where that is more than the failure's own sentence and details. */
+  readonly request?: AgentFixRequest;
+  /** The ask button's words where the request names what the agent is to do ("Ask an agent to rebuild it"). */
+  readonly askLabel?: string;
+  readonly action?: FailureStateAction | null;
+  /** Inside a section, a sidebar, a column or a dialog body: left-aligned, at caption size. Otherwise the state is
+   *  centred in the space it fills, as an empty page's is. */
+  readonly inline?: boolean;
+  /** The state is the whole page (a page its server writes only to say what failed): as tall as the window, centred
+   *  in it. Not for a state inside a section or a sized container. */
+  readonly fillsWindow?: boolean;
+  /** Offer no agent: the ask would go through what failed (the chat app's own server not answering). */
+  readonly isAgentWithheld?: boolean;
+  /** Drawn on the inverse surface (a dark cover): the inverse content colours, and the remedies as controls of a dark
+   *  surface (``ghost-inverse``); the surface's own way out stays the light button that leads. */
+  readonly onInverse?: boolean;
+}
+
+export interface MountedFailureState {
+  /** Show what the connection allows now: a page calls it on each handshake. */
+  redraw(): void;
+}
+
+function failureStateButton(
+  document: Document,
+  className: string,
+  label: string,
+  variant: "secondary" | "ghost-inverse",
+): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.dataset.variant = variant;
+  button.dataset.size = "sm";
+  button.textContent = label;
+  return button;
+}
+
+/**
+ * The in-page failure state for a page without Mithril (a page its server writes whole, which imports this module from
+ * ``/_static/app_contract.js``), drawn into ``root`` (whose children it replaces) as the page kit's ``.failure-state``:
+ * the failure's sentence, its "See details", the page's own action, and the remedies of a failure that owes help:
+ * "Ask an agent to fix this" while a shell frames the page (reading "Asking an agent…", disabled, until the shell
+ * answers; the shell toasts a refused ask), else "Report a bug" where the shell's latest handshake says one can open.
+ */
+export function mountFailureState(
+  root: HTMLElement,
+  connection: Pick<ShellConnection, "hasShell" | "askAgent" | "canReportBug" | "reportBug">,
+  state: PageFailureState,
+): MountedFailureState {
+  const document = root.ownerDocument;
+  const {
+    failure,
+    action = null,
+    inline = false,
+    fillsWindow = false,
+    isAgentWithheld = false,
+    onInverse = false,
+  } = state;
+  const request = state.request ?? { whatFailed: failure.message, details: failure.details };
+  const askLabel = state.askLabel ?? ASK_AGENT_TO_FIX_LABEL;
+
+  const container = document.createElement("div");
+  container.className = [
+    "failure-state",
+    inline ? "failure-state--inline" : fillsWindow ? "failure-state--window" : "",
+    onInverse ? "failure-state--inverse" : "",
+  ]
+    .filter((name) => name !== "")
+    .join(" ");
+  const message = document.createElement("p");
+  message.className = `failure-state-message ${inline ? "type-caption" : "type-body"}`;
+  message.textContent = failure.message;
+  container.append(message);
+  if (failure.details !== null && failure.details.trim() !== "") {
+    const details = document.createElement("details");
+    details.className = "see-details";
+    const summary = document.createElement("summary");
+    summary.textContent = "See details";
+    const text = document.createElement("pre");
+    text.className = "see-details-text";
+    text.textContent = failure.details;
+    details.append(summary, text);
+    container.append(details);
+  }
+  const actions = document.createElement("div");
+  actions.className = "failure-state-actions";
+
+  const remedyVariant = onInverse ? "ghost-inverse" : "secondary";
+  const lead =
+    action === null ? null : failureStateButton(document, "failure-state-action", action.label, "secondary");
+  lead?.addEventListener("click", () => action?.onclick());
+  const ask = failureStateButton(document, "ask-agent-to-fix", askLabel, remedyVariant);
+  const report = failureStateButton(document, "report-bug", REPORT_A_BUG_LABEL, remedyVariant);
+  report.insertAdjacentHTML("afterbegin", icon("bug", { size: 16 }));
+  let isAsking = false;
+
+  function redraw(): void {
+    const canAsk = failure.isHelpOwed && !isAgentWithheld && connection.hasShell();
+    const canReport = failure.isHelpOwed && !canAsk && connection.canReportBug();
+    ask.disabled = isAsking;
+    ask.textContent = isAsking ? ASKING_AN_AGENT_LABEL : askLabel;
+    const shown = [lead, canAsk ? ask : null, canReport ? report : null].filter(
+      (button): button is HTMLButtonElement => button !== null,
+    );
+    actions.replaceChildren(...shown);
+    if (shown.length === 0) actions.remove();
+    else if (actions.parentNode !== container) container.append(actions);
+  }
+
+  ask.addEventListener("click", () => {
+    if (isAsking || !connection.hasShell()) return;
+    isAsking = true;
+    redraw();
+    void askAgentToFix(connection, request).then(() => {
+      isAsking = false;
+      redraw();
+    });
+  });
+  report.addEventListener("click", () => connection.reportBug({ message: failure.message, details: failure.details }));
+  root.replaceChildren(container);
+  redraw();
+  return { redraw };
 }

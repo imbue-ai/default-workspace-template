@@ -24,6 +24,7 @@ const HANDSHAKE: ShellHandshake = {
   showsCoachMarks: false,
   declinesProviderRelay: false,
   isViewing: false,
+  shellId: "shell-1",
 };
 
 let container: HTMLElement;

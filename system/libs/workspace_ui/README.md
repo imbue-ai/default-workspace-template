@@ -52,18 +52,62 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   `describeRequestError`): the server's own reason, else our sentence. The status and the
   server's own text go behind "See details" (`src/components/SeeDetails.ts`,
   which `NoticeDialog` draws from its `details`).
-- A failure's "Report a bug", through the shell that frames the page
-  (`src/components/FailureButtons.ts`): `ReportBugButton` (the `bug` icon
-  before its words, as every "Report a bug" draws) asks the shell to open Imbue Studio's bug report about the failure it is given (a
-  `ReportedFailure`: the sentence on screen and what its "See details" holds,
-  sent as `shell:report-bug {message, details}`), and renders only where the
-  shell's handshake said `canReportBug` (the embedder's `opensHelp`, which
-  only the shell hears, and only for a built-in app's page: a user's own app's
-  faults are not Imbue's bugs; the shell hands every page a fresh handshake
-  when that changes). It reads the connection as it renders, so the page redraws on a
-  handshake. The shell opens the report directly (`src/report-bug.ts`), with
-  the sentence and details attached as the report's `errorDetails`, capped at
-  the embed contract's `MAX_HELP_ERROR_DETAILS_LENGTH`.
+- Where a failure is told: a failed action (a click, save, submit, rename,
+  delete, drag or start) raises a toast; a failed render (a page, pane, list
+  or section that could not load) shows `FailureState` in its place; a value
+  out of range or a name already taken stays under its field
+  (`FIELD_ERROR_CLASS`). Apps do not build error components of their own.
+- A failure's remedies, through the shell that frames the page
+  (`src/components/FailureButtons.ts`). `FailureRemedies` is what a failure
+  that owes help (`isHelpOwed`) offers, so a surface draws it rather than
+  choosing buttons: `AskAgentToFixButton`, or `ReportBugButton` in its place
+  where no agent can be asked (no shell frames the page, or the surface
+  passes `isAgentWithheld` because the ask would go through what failed, such
+  as the chat app's own server not answering); nothing for a failure that
+  owes none. `request` and `askLabel` name a task other than finding and
+  fixing the fault ("Ask an agent to rebuild it").
+  `AskAgentToFixButton` calls `askAgentToFix(connection, request, delivery?)`
+  (`src/app_contract.ts`), which sends one task text for every caller,
+  written as Imbue Studio about the user (what the person was shown, the
+  details verbatim, what to do), as `shell:ask-agent`; the shell puts
+  `/assist` and the app and window the ask came from ahead of it
+  (`assistRequest`) and sends it to the chat about the page's app, beside the
+  page's window (`delivery`: `main-chat` sends it to the main chat whatever
+  the app, `draft` leaves it unsent in a chat's message box). The button reads
+  "Asking an agent…", disabled, until the shell answers
+  (`shell:ask-agent-result`; a request settles as not answered at once
+  without a shell, on a handshake from a shell that started again, and on
+  `disconnect()`). The shell toasts a refused ask, never the page: one that
+  owes help offers "Draft it in a chat" and "Report a bug", whose report
+  carries what the agent was asked. `startWithText` is answered the same way.
+  `ReportBugButton` (the `bug` icon before its words, as every "Report a bug"
+  draws) sends `shell:report-bug {message, details}` and renders only where
+  the shell's handshake said `canReportBug` (the embedder's `opensHelp`, and
+  only for a built-in app's page). Each reads the connection as it renders,
+  so the page redraws on a handshake. The shell opens the report itself
+  (`src/report-bug.ts`), capped at the embed contract's
+  `MAX_HELP_ERROR_DETAILS_LENGTH`.
+- `FailureState` is the in-page failure state: one sentence, its "See
+  details", the surface's own way out (`action`: "Try again", "Start",
+  "Reload") and `FailureRemedies`. Page-sized it is `emptyState`'s sibling,
+  centred in the space it fills; `inline: true` is the same inside a section,
+  a sidebar, a column or a dialog body, left-aligned at caption size; in a
+  container under 280px wide its buttons stack full width and their words
+  wrap. `fillsWindow: true` is for a page whose only content is the state:
+  it is as tall as the window and centred in it.
+  `onInverse: true` draws it on the inverse surface (a dark cover): the
+  sentence in `content-inverse`, See details in the inverse colours, and the
+  remedies as `ghost-inverse` buttons, the surface's own way out staying the
+  secondary button that leads (`mountFailureState` takes the same options):
+
+  ```ts
+  m(FailureState, {
+    connection,
+    failure: { message: "The runs couldn't load. Try again.", details, isHelpOwed: true },
+    action: { label: "Try again", onclick: reload },
+    extra: "runs-failed py-10",
+  });
+  ```
 - Toasts (`src/models/toasts.ts`, drawn by `src/components/toasts.ts`):
   the caller of `ToastQueue.show` says which kind it shows. A plain note goes
   after five seconds; a lasting one (`isLasting: true`) stays until
@@ -71,13 +115,22 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   buttons ("Try again", ...), at most three on screen. A toast that says the
   same as one already up (message and details) replaces it. A lasting toast
   says whether its failure owes the person help (`isHelpOwed`), and
-  `Toasts` draws "Report a bug" on it while the page passes `onReportBug`
-  (unless the caller passed `isBugReportWithheld`, for a failure a user's own
-  app caused),
-  decided at each draw, so a toast shown before the page learned it can open
-  a bug report gains the button once it does. Pressing a button dismisses
-  its toast, except "Report a bug", after which the toast's other buttons
-  still apply. A plain toast may carry
+  `Toasts` draws "Ask an agent to fix this" on it while the page passes
+  `onAskAgent` (`askAgentFromToasts(connection)` for a framed page, whose
+  refused ask the shell toasts; read "Asking an agent…" until it settles;
+  the handler is given the toast's `agentRequest`, which is its message and
+  details unless the caller named more, such as an instruction)
+  unless the toast says `isAgentWithheld`, and "Report a bug" in its place
+  while the page passes only `onReportBug` (unless the caller passed
+  `isBugReportWithheld`, for a failure a user's own app caused), each decided
+  at each draw, so a toast shown before
+  the page learned it can ask an agent or open a bug report gains the button
+  once it does. Pressing a button dismisses
+  its toast, except one marked `keepsToast` (a button that hands the failure
+  on, "Ask an agent to ...", and "Report a bug"), after which the toast's
+  other buttons still apply. An action with `pending` (`{isPending, label}`)
+  is drawn disabled under `label` while `isPending()` holds, read at each
+  draw, and an action's `icon` is drawn before its words. A plain toast may carry
   details too: it then takes presses, shows "See details" and a close
   button, and stays once its details are opened (`ToastQueue.hold`, which
   `Toasts` calls through `onHold`).
@@ -88,20 +141,27 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   its own origin, and which follows the link clicks and script popups of a
   page a shell frames (its handshake has arrived) by one rule
   (desktop-interface contracts.md section 7, "Link rule"),
-  so no app carries link code of its own. A page without Mithril (the
-  terminal's and the browser's server-rendered pages) builds its "Report a
-  bug" button from the same module, in a `<script type="module">` (a dynamic
-  `import()` works too: the shell greets a page again when it connects, even
-  after its frame's `load`):
+  so no app carries link code of its own. A page without Mithril (one its
+  server writes whole, such as the terminal's) draws the failure state with
+  the same module's `mountFailureState`, which the page kit
+  (`/_static/workspace_theme.css`) styles, in a `<script type="module">` (a
+  dynamic `import()` works too: the shell greets a page again when it
+  connects, even after its frame's `load`); the page kit draws its See
+  details with the library's chevron. A page built with this library
+  that draws plain DOM (the Screen's overlay) mounts `FailureState` with
+  `m.mount` instead, never `m.render`: its ask button clears "Asking an
+  agent…" with `m.redraw()`, which reaches only roots set up with `m.mount`.
 
   ```js
-  import { connectToShell } from "/_static/app_contract.js";
+  import { connectToShell, mountFailureState } from "/_static/app_contract.js";
 
-  const connection = connectToShell({ onHandshake: showReportButton });
-  function showReportButton() {
-    reportButton.hidden = !connection.canReportBug();
-  }
-  reportButton.onclick = () => connection.reportBug({ message: sentence, details: output });
+  let failed = null;
+  const connection = connectToShell({ onHandshake: () => failed?.redraw() });
+  failed = mountFailureState(document.getElementById("failed"), connection, {
+    failure: { message: "The terminal couldn't start.", details: output, isHelpOwed: true },
+    action: { label: "Try again", onclick: () => location.reload() },
+    fillsWindow: true,
+  });
   ```
 
   `src/element_reference.ts`, `src/context_menu_rows.ts`, and
