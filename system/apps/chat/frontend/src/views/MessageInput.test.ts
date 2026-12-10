@@ -646,7 +646,7 @@ describe("MessageInput send guard", () => {
   });
 });
 
-describe("MessageInput Enter during an input-method composition", () => {
+describe("MessageInput Enter", () => {
   beforeEach(() => {
     mocks.sendMessage.mockClear();
     mocks.agent.harness = "claude";
@@ -674,28 +674,65 @@ describe("MessageInput Enter during an input-method composition", () => {
     return preventDefault;
   }
 
-  it("neither sends nor takes the keystroke from the input method", async () => {
-    const component = MessageInput();
-    typeDraft(component, "share the wo'r'k's'pa'ce");
+  describe("during an input-method composition", () => {
+    it("neither sends nor takes the keystroke from the input method", async () => {
+      const component = MessageInput();
+      typeDraft(component, "share the wo'r'k's'pa'ce");
 
-    const preventDefault = pressEnter(component, { isComposing: true });
-    await flushAsync();
+      const preventDefault = pressEnter(component, { isComposing: true });
+      await flushAsync();
 
-    expect(mocks.sendMessage).not.toHaveBeenCalled();
-    expect(preventDefault).not.toHaveBeenCalled();
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      expect(preventDefault).not.toHaveBeenCalled();
+    });
+
+    it("sends the finished draft once, on the Enter that follows the composition", async () => {
+      const component = MessageInput();
+      typeDraft(component, "share the wo'r'k's'pa'ce");
+      pressEnter(component, { isComposing: true });
+      typeDraft(component, "share the workspace");
+
+      pressEnter(component, {});
+      await flushAsync();
+
+      expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+      expect(mocks.sendMessage).toHaveBeenCalledWith("agent-1", "share the workspace", expect.stringMatching(/^m-/));
+    });
   });
 
-  it("sends the finished draft once, on the Enter that follows the composition", async () => {
-    const component = MessageInput();
-    typeDraft(component, "share the wo'r'k's'pa'ce");
-    pressEnter(component, { isComposing: true });
-    typeDraft(component, "share the workspace");
+  describe("on a touchscreen", () => {
+    beforeEach(() => {
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === TOUCH_MEDIA_QUERY }));
+    });
 
-    pressEnter(component, {});
-    await flushAsync();
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
 
-    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
-    expect(mocks.sendMessage).toHaveBeenCalledWith("agent-1", "share the workspace", expect.stringMatching(/^m-/));
+    it("leaves the return key to break the line instead of sending", async () => {
+      const component = MessageInput();
+      typeDraft(component, "first line");
+
+      const preventDefault = pressEnter(component, {});
+      await flushAsync();
+
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      expect(preventDefault).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["Cmd", { metaKey: true }],
+      ["Ctrl", { ctrlKey: true }],
+    ])("still sends on %s+Enter from an attached keyboard", async (_chord, modifier) => {
+      const component = MessageInput();
+      typeDraft(component, "first line");
+
+      const preventDefault = pressEnter(component, modifier);
+      await flushAsync();
+
+      expect(preventDefault).toHaveBeenCalled();
+      expect(mocks.sendMessage).toHaveBeenCalledWith("agent-1", "first line", expect.stringMatching(/^m-/));
+    });
   });
 });
 
@@ -3269,7 +3306,11 @@ describe("MessageInput dictation", () => {
     expect(findByTag(render(), "textarea")?.attrs?.readonly).toBe(false);
   });
 
-  it("finishes the words first when Enter comes while dictating, then sends once", async () => {
+  it.each([
+    ["a desktop", false],
+    ["a touchscreen", true],
+  ])("finishes the words first when Enter comes while dictating on %s, then sends once", async (_device, isTouch) => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: isTouch && query === TOUCH_MEDIA_QUERY }));
     const { render } = composer();
     startDictating(render);
     mocks.dictationEvents!.onFinalWords("Ship it.");

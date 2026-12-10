@@ -4367,6 +4367,114 @@ def test_a_draft_typed_on_the_phone_is_back_after_a_reload(e2e_server: RunningWo
     )
 
 
+# Playwright has no soft keyboard. To the chat a phone's keyboard is a shorter window, which the root's `100svh`
+# follows (phone-layout.md), so the window getting this much shorter stands in for one opening.
+_SOFT_KEYBOARD_PX = 336
+
+# The transcript row that the transcript's bottom edge cuts through or sits under.
+_ROW_AT_TRANSCRIPT_BOTTOM_JS = """
+() => {
+  const el = document.querySelector('.transcript-scroll');
+  const edgePx = el.getBoundingClientRect().bottom;
+  return Array.from(el.querySelectorAll('.message-list > [id]')).reverse()
+    .find((row) => row.getBoundingClientRect().top < edgePx).id;
+}
+"""
+
+# Record how far a row's top sits above the composer each time the transcript's viewport is resized, as it will be
+# painted (see _START_RESIZE_GAP_RECORDER_JS).
+_START_ROW_DISTANCE_RECORDER_JS = """
+(rowId) => {
+  const el = document.querySelector('.transcript-scroll');
+  const composer = document.querySelector('.message-input-box');
+  window.__rowDistances = [];
+  window.__rowDistanceObserver = new ResizeObserver(() => {
+    const row = document.getElementById(rowId);
+    window.__rowDistances.push(composer.getBoundingClientRect().top - row.getBoundingClientRect().top);
+  });
+  window.__rowDistanceObserver.observe(el);
+}
+"""
+_STOP_ROW_DISTANCE_RECORDER_JS = "() => { window.__rowDistanceObserver.disconnect(); return window.__rowDistances; }"
+
+_AFTER_TWO_FRAMES_JS = (
+    "async () => { for (let frame = 0; frame < 2; frame++) await new Promise((r) => requestAnimationFrame(r)); }"
+)
+
+
+def _tap(page: Page, locator: Locator) -> None:
+    """A finger's tap at the middle of ``locator``, on the touchscreen ``_emulate_touchscreen`` gave the page."""
+    box = _box(locator)
+    point = {"x": (box["left"] + box["right"]) / 2, "y": (box["top"] + box["bottom"]) / 2}
+    session = page.context.new_cdp_session(page)
+    session.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
+    session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    session.detach()
+
+
+def _move_soft_keyboard(page: Page, frame: Frame, is_up: bool) -> None:
+    """Open or close the stand-in keyboard, and wait for the transcript's redraw at its new height."""
+    height_before_px = frame.evaluate("() => document.querySelector('.transcript-scroll').clientHeight")
+    window_height_px = _PHONE_VIEWPORT["height"] - (_SOFT_KEYBOARD_PX if is_up else 0)
+    page.set_viewport_size({"width": _PHONE_VIEWPORT["width"], "height": window_height_px})
+    frame.wait_for_function(
+        "(heightPx) => document.querySelector('.transcript-scroll').clientHeight !== heightPx",
+        arg=height_before_px,
+        timeout=5000,
+    )
+    frame.evaluate(_AFTER_TWO_FRAMES_JS)
+
+
+def _row_distance_above_composer(chat: FrameLocator, row_id: str) -> float:
+    return _box(chat.locator(".message-input-box"))["top"] - _box(chat.locator(f'[id="{row_id}"]'))["top"]
+
+
+def _assert_keyboard_keeps_row_above_composer(page: Page, chat: FrameLocator, frame: Frame, row_id: str) -> None:
+    """Open the keyboard, then close it: before every paint and after each redraw, the row sits as far above the
+    composer as it did."""
+    distance_px = _row_distance_above_composer(chat, row_id)
+    frame.evaluate(_START_ROW_DISTANCE_RECORDER_JS, row_id)
+    # The recorder's first observation, of the view before the keyboard, lands on the next frame.
+    frame.evaluate(_AFTER_TWO_FRAMES_JS)
+    for is_up in (True, False):
+        _move_soft_keyboard(page, frame, is_up)
+        assert abs(_row_distance_above_composer(chat, row_id) - distance_px) <= 1, (
+            f"the keyboard {'opening' if is_up else 'closing'} moved row {row_id} from {distance_px}px above the "
+            f"composer to {_row_distance_above_composer(chat, row_id)}px"
+        )
+    painted_distances_px = frame.evaluate(_STOP_ROW_DISTANCE_RECORDER_JS)
+    assert len(painted_distances_px) >= 3, f"the transcript was not resized twice: {painted_distances_px}"
+    assert all(abs(painted_px - distance_px) <= 1 for painted_px in painted_distances_px), (
+        f"row {row_id} was painted away from {distance_px}px above the composer: {painted_distances_px}"
+    )
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_phone_keyboard_keeps_what_sat_just_above_the_composer_there(tmp_path: Path, page: Page) -> None:
+    """On a touchscreen the soft keyboard opening keeps the message that sat just above the composer just above it,
+    already in the frame that first paints the shorter transcript, whether the reader is at the newest message after a
+    tap on the transcript (which stops it following) or scrolled up into the history; closing it does the same."""
+    with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(60)) as server:
+        _open_phone_chat_root(page, server)
+        chat = _shown_chat_of_root(page)
+        frame = _chat_frame(page)
+        frame.wait_for_function(
+            "() => { const el = document.querySelector('.transcript-scroll'); "
+            "return el && el.scrollHeight > el.clientHeight * 4 "
+            "&& el.scrollHeight - el.scrollTop - el.clientHeight <= 1; }",
+            timeout=15000,
+        )
+        last_reply = chat.locator(".message-assistant", has_text="reply-59")
+
+        _tap(page, last_reply)
+        _assert_keyboard_keeps_row_above_composer(page, chat, frame, frame.evaluate(_ROW_AT_TRANSCRIPT_BOTTOM_JS))
+        assert frame.evaluate(_TRANSCRIPT_AT_BOTTOM_JS), "the newest message left the bottom of the transcript"
+
+        frame.evaluate("() => { document.querySelector('.transcript-scroll').scrollTop -= 1500; }")
+        frame.evaluate(_AFTER_TWO_FRAMES_JS)
+        _assert_keyboard_keeps_row_above_composer(page, chat, frame, frame.evaluate(_ROW_AT_TRANSCRIPT_BOTTOM_JS))
+
+
 # the onboarding checklist, opened by the shell's tour and asking the shell and the chat for its pointers
 
 _CHECKLIST_APP_NAME = "onboarding-checklist"

@@ -33,6 +33,7 @@ PAGE_KIT_MIMETYPES: Final[dict[str, str]] = {
     "workspace_theme.css": "text/css",
     "workspace_theme.js": "text/javascript",
 }
+HTTP_OK: Final[int] = 200
 HTTP_FORBIDDEN: Final[int] = 403
 HTTP_NOT_FOUND: Final[int] = 404
 HTTP_BAD_GATEWAY: Final[int] = 502
@@ -107,7 +108,7 @@ def create_app(
                 f"confirm: chat {chat_id} did not take the message: {result.detail}\n"
             )
             return {"detail": result.detail or "the chat refused it"}, HTTP_BAD_GATEWAY
-        return {"detail": "sent"}, 200
+        return {"detail": "sent"}, HTTP_OK
 
     @app.get("/_static/<filename>")
     def page_kit_file(filename: str) -> Response:
