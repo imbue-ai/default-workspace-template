@@ -14,8 +14,7 @@ from imbue.chat.harnesses.antigravity.model import ANTIGRAVITY_CATALOG
 from imbue.chat.harnesses.antigravity.queue_tracker import AntigravityQueueTracker
 from imbue.chat.harnesses.antigravity.queue_tracker import OUTBOX_FILENAME
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
-from imbue.chat.harnesses.antigravity.queue_tracker import get_tracker
-from imbue.chat.harnesses.antigravity.queue_tracker import session_token
+from imbue.chat.harnesses.antigravity.queue_tracker import get_agent_tracker
 from imbue.chat.harnesses.antigravity.session import AntigravityHarnessSession
 from imbue.chat.harnesses.antigravity.turn_state import drop_turn_state
 from imbue.chat.harnesses.harness_type import HarnessType
@@ -65,7 +64,7 @@ def _session(
 
 def _tracker(state_dir: Path) -> AntigravityQueueTracker:
     """The same instance the session and watcher share (see queue_tracker)."""
-    return get_tracker(state_dir.name, state_dir / OUTBOX_FILENAME, session_token(state_dir))
+    return get_agent_tracker(state_dir.name, state_dir)
 
 
 def _queued(session: AntigravityHarnessSession) -> list[str]:
@@ -123,7 +122,6 @@ def test_a_send_after_a_new_process_started_is_held_for_it_and_returns_what_the_
     os.utime(marker, ns=(1_700_000_600_000_000_000, 1_700_000_600_000_000_000))
 
     session.send("sent after the start", "m2")
-    session._queue().set_session(session_token(state_dir))
 
     snapshot = session._queue().snapshot()
     assert [(entry["content"], entry["is_returned"]) for entry in snapshot] == [

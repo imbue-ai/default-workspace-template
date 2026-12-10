@@ -150,6 +150,9 @@ class GrokHarnessSession(FileHarnessSession):
             block, _taken = outbox.queue.take_unclaimed()
         return block
 
+    def process_start_token(self) -> str | None:
+        return self._outbox().queue.current_session_token()
+
     def take_returned_block(self) -> str:
         block = self._outbox().queue.take_returned()
         if block:

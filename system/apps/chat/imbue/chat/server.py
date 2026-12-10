@@ -679,6 +679,35 @@ def _revive_and_retry_send(
 # send waits for the harness too (just without a way for Stop to take the message back).
 _CONNECT_WAIT_BUDGET_SECONDS: Final[float] = 15.0
 
+# How often a start the chat ran looks for the process-start marker of the process it launched.
+_PROCESS_START_POLL_SECONDS: Final[float] = 0.05
+
+
+def _start_agent_and_note_alive(
+    agent_info: AgentInfo,
+    agent_manager: AgentManager,
+    session: AgentHarnessSession,
+    start: Callable[[str], bool],
+    is_given_up: Callable[[], bool],
+    sleep: Callable[[float], None],
+    budget_seconds: float,
+) -> None:
+    """Start the agent with ``start``, and list it alive once a process the start launched has moved the process-start
+    marker the session holds messages under, the budget ran out, or ``is_given_up``.
+
+    mngr's start returns before the launch runs, and until then the agent's markers and held messages are still the
+    ended process's. Raises ``MngrError`` as ``start`` does.
+    """
+    token_before_start = session.process_start_token()
+    is_launched = start(agent_info.name)
+    if is_launched and token_before_start is not None:
+        deadline = time.monotonic() + budget_seconds
+        while (
+            session.process_start_token() == token_before_start and not is_given_up() and time.monotonic() < deadline
+        ):
+            sleep(_PROCESS_START_POLL_SECONDS)
+    agent_manager.note_agent_alive(agent_info.id)
+
 
 def _wait_until_agent_accepts_input(
     agent_info: AgentInfo,
@@ -692,19 +721,27 @@ def _wait_until_agent_accepts_input(
     until Stop takes it back.
 
     Waiting here rather than inside mngr's send is what lets Stop withdraw the message: until the
-    harness accepts input nothing has reached the agent. Only a harness with a ready marker is
-    waited for here. One without (codex) is waited for by its start, which returns once its daemon
+    harness accepts input nothing has reached the agent. Beyond the launch of an agent this starts
+    (:func:`_start_agent_and_note_alive`), only a harness with a ready marker is waited for here.
+    One without (codex) is waited for by its start, which returns once its daemon
     takes connections; a codex send that still finds the daemon unreachable reports NOT_READY at
     once, and its revive retries are where Stop reaches it. A start that fails is left to the send,
     which reports the failure the way it always has.
     """
     if not is_lifecycle_alive(agent_info.state):
         try:
-            start_agent_for_send(agent_info.name)
+            _start_agent_and_note_alive(
+                agent_info,
+                agent_manager,
+                session,
+                start_agent_for_send,
+                lambda: agent_manager.is_send_withdrawn(message_id),
+                sleep,
+                budget_seconds,
+            )
         except MngrError as e:
             logger.warning("Could not start agent {} ahead of a send: {}", agent_info.name, e)
             return
-        agent_manager.note_agent_alive(agent_info.id)
     if get_harness_spec(agent_info.harness).startup_ready_marker is None:
         return
     deadline = time.monotonic() + budget_seconds
@@ -3219,13 +3256,19 @@ def _start_chat(chat_id: str) -> Response:
     converging = _refuse_while_converging(chat_id)
     if converging is not None:
         return converging
+    agent_manager = get_state().agent_manager
     try:
-        start_agent(agent_info.name)
+        _start_agent_and_note_alive(
+            agent_info,
+            agent_manager,
+            agent_manager.get_or_create_session(agent_info),
+            start_agent,
+            lambda: False,
+            time.sleep,
+            _CONNECT_WAIT_BUDGET_SECONDS,
+        )
     except MngrError as e:
         return error_response(f"Failed to start agent '{agent_info.name}': {e}", 500)
-    # The observe stream will not see the revival for minutes (no pid to watch while the
-    # agent was stopped); reflect it now so the UI's liveness unblocks with the start.
-    get_state().agent_manager.note_agent_alive(agent_info.id)
     return model_response(StartAgentResponse(status="ok"))
 
 

@@ -31,9 +31,11 @@ than no entry, because the next person plans around it.
   and merges everything parked into one turn. So it is never allowed to park anything. `send`
   does not type: it enqueues, publishes the chip inside the POST, and wakes the ONE typist, a
   per-agent worker that delivers the whole block only when its bounded predicate says no turn
-  is open. queue = ours, journalled per-session so it survives a backend restart but never the
-  agy session: what a session never took is returned once a new one starts, and the composer of
-  the page showing the chat takes it back with a notice. delivered = agy's own store gaining a user turn whose text is our block, NOT
+  is open. queue = ours, each message journalled with the session it was held for, so it
+  survives a backend restart but never the agy session: a claim takes only what is held for the
+  session running now, by its process-start marker read at the claim, and what was held for an
+  earlier one is returned for the composer of the page showing the chat, which takes it back with
+  a notice. delivered = agy's own store gaining a user turn whose text is our block, NOT
   mngr's ack (whose only probe is a busy-marker mtime that a parked message also advances).
   stop = one ctrl+c plus handing back what we still hold, taking care not to take entries a
   flush is mid-send with. tap = one ctrl+c, then wake the worker -- the tap never sends,
@@ -51,7 +53,8 @@ than no entry, because the next person plans around it.
   alive with no turn running (WAITING, or RUNNING_BACKGROUND). delivered = mngr confirmed the
   send, which sends once more when it cannot confirm. A send to a grok that mngr does not report
   alive (down, or UNKNOWN) goes straight to mngr, which starts it; the message route starts it
-  first. stop = one Ctrl+C through mngr, which returns once the
+  first and lists it alive only once its launch has moved the process-start marker, so the send
+  is held for the new process. stop = one Ctrl+C through mngr, which returns once the
   turn has ended by its own records, then the held messages go back to the composer. tap =
   that Ctrl+C, then the held block is typed. A model-bar pick is held as `/model` or `/effort`
   and typed by the same typist, each alone and ahead of the held block; it is no message, so it

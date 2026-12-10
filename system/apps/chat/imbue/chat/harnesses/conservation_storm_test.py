@@ -867,7 +867,9 @@ class _AgyWorld:
         self.dir = agent_state_dir
         self.dir.mkdir(parents=True, exist_ok=True)
         self.ledger = ledger
-        self.queue = AntigravityQueueTracker.build(self.dir / "agy_outbox.jsonl", "storm-session")
+        session_marker = self.dir / "antigravity_process_started"
+        session_marker.touch()
+        self.queue = AntigravityQueueTracker.build(self.dir / "agy_outbox.jsonl", session_marker)
         self._counter = 0
         self._is_turn_open = False
         # 2s, not 1s: the release condition subtracts a 1.0s timestamp-granularity

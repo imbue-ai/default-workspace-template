@@ -55,14 +55,6 @@ _POSSIBLY_TYPED_FAILURE_KINDS: Final[frozenset[str]] = frozenset(
 Deliver = Callable[[str, bool], SendOutcome]
 
 
-def session_token(state_dir: Path) -> str:
-    """An identity for the running grok process: when mngr last started it ('' before its first start)."""
-    try:
-        return str((state_dir / GrokActivityTracker.marker_filename).stat().st_mtime_ns)
-    except OSError:
-        return ""
-
-
 def _now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -141,7 +133,9 @@ class GrokOutbox:
     @classmethod
     def build(cls, state_dir: Path) -> "GrokOutbox":
         self = cls.__new__(cls)
-        self.queue = GrokQueueTracker.build(state_dir / OUTBOX_FILENAME, session_token(state_dir))
+        self.queue = GrokQueueTracker.build(
+            state_dir / OUTBOX_FILENAME, state_dir / GrokActivityTracker.marker_filename
+        )
         self._state_dir = state_dir
         self._flush_lock = threading.Lock()
         self._is_flushing = False
@@ -277,7 +271,7 @@ class GrokOutbox:
 
     def adopt_session(self) -> None:
         """Return what was held for an earlier grok process, for the composer: a new one starts with nothing queued."""
-        self.queue.set_session(session_token(self._state_dir))
+        self.queue.adopt_current_session()
 
     def send_or_hold(self, text: str, is_resent_when_unsure: bool) -> SendOutcome:
         """Type ``text`` now, behind anything still held, when mngr reports grok free; hold it otherwise.

@@ -213,10 +213,10 @@ class PiModelResolver(HarnessModelResolver):
 
     _state_dir: Path
     _agent_name: str
-    _start_agent: Callable[[str], None]
+    _start_agent: Callable[[str], object]
 
     @classmethod
-    def build(cls, agent_info: AgentInfo, start_agent_fn: Callable[[str], None] = start_agent) -> "PiModelResolver":
+    def build(cls, agent_info: AgentInfo, start_agent_fn: Callable[[str], object] = start_agent) -> "PiModelResolver":
         self = cls.__new__(cls)
         self._state_dir = agent_info.agent_state_dir
         self._agent_name = agent_info.name

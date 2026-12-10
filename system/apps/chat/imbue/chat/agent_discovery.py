@@ -48,7 +48,9 @@ from imbue.mngr.interfaces.host import OnlineHostInterface
 from imbue.mngr.main import get_or_create_plugin_manager
 from imbue.mngr.primitives import AgentAddress
 from imbue.mngr.primitives import AgentId
+from imbue.mngr.primitives import AgentLifecycleState
 from imbue.mngr.primitives import AgentName
+from imbue.mngr.primitives import RUNNING_AGENT_LIFECYCLE_STATES
 from imbue.mngr.utils.env_utils import parse_env_file
 from imbue.mngr_autocompact.config import AutoCompactPluginConfig
 from imbue.mngr_autocompact.config import ContextCompactionMode
@@ -644,8 +646,9 @@ class MngrMessenger(FrozenModel):
                 cg.__exit__(None, None, None)
 
 
-def _start_agent_by_name(agent_name: str, start: Callable[[AgentInterface, OnlineHostInterface], None]) -> None:
-    """Find the named agent, bring its host up, and run ``start`` on it, in the mngr context every in-process call here loads."""
+def _start_agent_by_name(agent_name: str, start: Callable[[AgentInterface, OnlineHostInterface], bool]) -> bool:
+    """Find the named agent, bring its host up, and run ``start`` on it, in the mngr context every in-process call here
+    loads; returns what ``start`` returns."""
     mngr_ctx, cg = _get_mngr_context()
     try:
         host_ref, agent_ref = find_one_agent(AgentAddress(agent=AgentName(agent_name)), mngr_ctx)
@@ -655,32 +658,45 @@ def _start_agent_by_name(agent_name: str, start: Callable[[AgentInterface, Onlin
             allow_auto_start=True,
             mngr_ctx=mngr_ctx,
         )
-        start(agent, host)
+        return start(agent, host)
     finally:
         cg.__exit__(None, None, None)
 
 
-def start_agent(agent_name: str) -> None:
+def start_agent(agent_name: str) -> bool:
     """Ensure an agent is running, starting it if it is STOPPED, through mngr's own ``ensure_agent_started``.
 
     The start is additive: a no-op for an agent that is already running, and it leaves a DONE
     agent's lingering session as it is. A send relaunches a DONE agent instead, through
-    ``start_agent_for_send``.
+    ``start_agent_for_send``. Returns whether the start launched the agent: one mngr read as neither
+    running nor DONE (an agent whose state mngr could not read counts as launched).
 
     Raises ``MngrError`` (e.g. ``AgentNotFoundError`` if the agent does
     not exist, or a start failure) -- callers surface these to the user.
     """
-    _start_agent_by_name(agent_name, lambda agent, host: ensure_agent_started(agent, host, is_start_desired=True))
+    return _start_agent_by_name(agent_name, _ensure_started)
 
 
-def start_agent_for_send(agent_name: str) -> None:
+def _ensure_started(agent: AgentInterface, host: OnlineHostInterface) -> bool:
+    lifecycle_state = agent.get_lifecycle_state()
+    ensure_agent_started(agent, host, is_start_desired=True)
+    return lifecycle_state not in RUNNING_AGENT_LIFECYCLE_STATES and lifecycle_state != AgentLifecycleState.DONE
+
+
+def start_agent_for_send(agent_name: str) -> bool:
     """Bring an agent up so a message can be delivered to it, relaunching one whose process exited in its session (DONE).
 
     The same step ``mngr message`` takes before it delivers (``start_agent_for_delivery``). The chat
     takes it ahead of a send so it can wait for the agent to come up, and for codex's sends, which
     reach the agent over its daemon rather than through mngr's send, so sending a message revives a
-    stopped or exited agent on every harness alike. Raises ``MngrError`` as ``start_agent`` does.
+    stopped or exited agent on every harness alike. Returns whether the start launched the agent: one mngr
+    did not read as running (an agent whose state mngr could not read counts as launched). Raises
+    ``MngrError`` as ``start_agent`` does.
     """
-    _start_agent_by_name(
-        agent_name, lambda agent, host: start_agent_for_delivery(agent, host, agent.get_lifecycle_state())
-    )
+    return _start_agent_by_name(agent_name, _start_for_delivery)
+
+
+def _start_for_delivery(agent: AgentInterface, host: OnlineHostInterface) -> bool:
+    lifecycle_state = agent.get_lifecycle_state()
+    start_agent_for_delivery(agent, host, lifecycle_state)
+    return lifecycle_state not in RUNNING_AGENT_LIFECYCLE_STATES

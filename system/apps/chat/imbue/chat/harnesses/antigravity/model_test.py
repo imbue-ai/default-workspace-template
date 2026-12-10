@@ -15,9 +15,8 @@ from imbue.chat.harnesses.antigravity.model import model_command
 from imbue.chat.harnesses.antigravity.model_list import AgyModelList
 from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 from imbue.chat.harnesses.antigravity.model_list import agy_model_list_to_options
-from imbue.chat.harnesses.antigravity.queue_tracker import OUTBOX_FILENAME
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
-from imbue.chat.harnesses.antigravity.queue_tracker import get_tracker
+from imbue.chat.harnesses.antigravity.queue_tracker import get_agent_tracker
 from imbue.chat.harnesses.antigravity.session import AntigravityHarnessSession
 from imbue.chat.harnesses.antigravity.testing import ScriptedAgyFetch
 from imbue.chat.harnesses.antigravity.testing import build_agent_info
@@ -57,7 +56,7 @@ def _agent_info(tmp_path: Path) -> AgentInfo:
 
 
 def _held_command(agent_info: AgentInfo) -> str | None:
-    tracker = get_tracker(agent_info.id, agent_info.agent_state_dir / OUTBOX_FILENAME, "")
+    tracker = get_agent_tracker(agent_info.id, agent_info.agent_state_dir)
     return tracker.model_command()
 
 

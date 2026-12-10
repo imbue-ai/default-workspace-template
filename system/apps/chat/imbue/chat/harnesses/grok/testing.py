@@ -191,6 +191,8 @@ class ScriptedGrokAgent:
     # Run inside the send and the press, before either answers.
     on_typed: Callable[[str], object] | None
     on_pressed: Callable[[str], object] | None
+    # Run once, as the next read of the state mngr reports begins.
+    before_next_lifecycle_read: Callable[[], object] | None
 
     @classmethod
     def build(cls, state_dir: Path, lifecycle_state: str | None = "WAITING") -> "ScriptedGrokAgent":
@@ -210,6 +212,7 @@ class ScriptedGrokAgent:
         self.change_notices = []
         self.on_typed = None
         self.on_pressed = None
+        self.before_next_lifecycle_read = None
         return self
 
     def start_turn(self) -> None:
@@ -223,11 +226,23 @@ class ScriptedGrokAgent:
 
     def restart_process(self) -> None:
         """mngr starts grok again, which moves its process-start marker."""
+        self.launch()
+        self.end_turn()
+
+    def launch(self) -> None:
+        """grok's launch script runs: it removes the ``active`` marker a killed grok left and moves the process-start
+        marker, without changing the state mngr reports."""
+        (self.state_dir / ACTIVE_MARKER_FILENAME).unlink(missing_ok=True)
         marker = self.state_dir / GrokActivityTracker.marker_filename
         started = marker.stat()
         # Set explicitly: a touch within the same clock tick would leave the mtime as it was.
         os.utime(marker, ns=(started.st_atime_ns, started.st_mtime_ns + 1_000_000_000))
-        self.end_turn()
+
+    def _read_lifecycle_state(self) -> str | None:
+        before_read, self.before_next_lifecycle_read = self.before_next_lifecycle_read, None
+        if before_read is not None:
+            before_read()
+        return self.lifecycle_state
 
     def _send(self, text: str, is_resent_when_unsure: bool) -> SendOutcome:
         self.typed.append(text)
@@ -259,7 +274,7 @@ class ScriptedGrokAgent:
             catalog_options=lambda: GROK_CATALOG.options,
             build_interrupter=_unused,
             build_shoulder_tap=lambda agent_info: None,
-            read_lifecycle_state=lambda: self.lifecycle_state,
+            read_lifecycle_state=self._read_lifecycle_state,
             press_key_reporting_failure=self._press,
         )
 
@@ -271,7 +286,7 @@ class ScriptedGrokAgent:
         outbox = get_outbox(self.state_dir)
         outbox.bind(
             deliver=self._send,
-            read_lifecycle_state=lambda: self.lifecycle_state,
+            read_lifecycle_state=self._read_lifecycle_state,
             is_tracked=lambda: self.is_tracked,
             publish=self.published.append,
             notify_changed=lambda: self.change_notices.append(None),

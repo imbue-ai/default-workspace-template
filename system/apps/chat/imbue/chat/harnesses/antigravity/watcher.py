@@ -41,7 +41,6 @@ from imbue.chat.harnesses.antigravity.agy_transcript import decode_step
 from imbue.chat.harnesses.antigravity.queue_tracker import AntigravityQueueTracker
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
 from imbue.chat.harnesses.antigravity.queue_tracker import get_agent_tracker
-from imbue.chat.harnesses.antigravity.queue_tracker import session_token
 from imbue.chat.harnesses.antigravity.session_parser import parse_step
 from imbue.chat.harnesses.antigravity.session_parser import parse_step_detail
 from imbue.chat.harnesses.antigravity.session_parser import planner_draft_text
@@ -304,7 +303,7 @@ class AntigravitySessionWatcher(AgentSessionWatcher, TranscriptLoader):
         """
         # Adopting a new agy session returns the old one's queue, so it never happens as a side
         # effect of a read.
-        self._queue.set_session(session_token(self._state_dir))
+        self._queue.adopt_current_session()
         with self._lock:
             # THE EMBARGO (contract A3b). While a flush holds the claim, this thread must not
             # emit: `_collect_new_events` is destructive, so whichever thread sees the

@@ -11,10 +11,10 @@ the only typist -- delivers the block once agy is idle. See
 
 LIFETIME (contract Part B). The queue must survive a chat app restart -- the
 session is still alive, and "never silently dropped while the session lives" applies -- but
-must NOT survive the agy session. Entries are journalled and stamped with the session's
-identity. A new session never delivers them, because the contract forbids a queue being
-revived or auto-sent on resume: they are RETURNED instead, held for the composer until a page
-takes them back.
+must NOT survive the agy session. Each entry is journalled stamped with the identity of the
+session it was held for. A later session never delivers it, because the contract forbids a
+queue being revived or auto-sent on resume: it is RETURNED instead, held for the composer until
+a page takes it back.
 
 OWNERSHIP. Exactly one tracker per agent, for the agent's life, keyed by agent id alone. It is
 the only object the watcher, the session and the tap can all reach, so it also owns the
@@ -35,6 +35,7 @@ from uuid import uuid4
 
 from loguru import logger
 
+from imbue.chat.harnesses.antigravity.activity import AntigravityActivityTracker
 from imbue.chat.harnesses.queued_set import QueuedSet
 
 # The journal, beside the other agy files in the agent state dir.
@@ -52,19 +53,19 @@ MAX_DELIVERY_ATTEMPTS: Final[int] = 3
 PublishCallback = Callable[[list[dict[str, Any]]], None]
 
 
-def session_token(state_dir: Path) -> str:
-    """An identity for the CURRENT agy session: the process-start marker's mtime.
+def read_session_token(marker_path: Path) -> str:
+    """An identity for the CURRENT session of the agent: the mtime of the process-start marker at ``marker_path``.
 
-    mngr stamps ``antigravity_process_started`` on every launch and resume, so its mtime
-    changes exactly when a new session begins -- which is precisely when the contract says a
-    queue must be returned rather than replayed.
+    mngr stamps the marker on every launch and resume, so its mtime changes exactly when a new
+    session begins -- which is precisely when the contract says a queue must be returned rather
+    than delivered.
 
     An absent marker yields "" and means NO SESSION, not "a session whose token is empty":
     a falsy token journals no live queue and replays none, since "" compared equal to "" would
     revive a queue into a fresh session, which Part B forbids.
     """
     try:
-        return str((state_dir / "antigravity_process_started").stat().st_mtime_ns)
+        return str(marker_path.stat().st_mtime_ns)
     except OSError:
         return ""
 
@@ -87,9 +88,12 @@ class AntigravityQueueTracker:
     # composer.
     _returned: QueuedSet
     _outbox_path: Path
-    _session_token: str
-    # The session token a restart drain's hold began under; None while no drain holds the entries in place.
-    _restart_hold_token: str | None
+    # The process-start marker whose mtime names the session running now, read afresh at each use.
+    _session_marker_path: Path
+    # The session token each held entry was enqueued under: the session it is held for.
+    _session_by_id: dict[str, str]
+    # Whether a restart drain holds the entries in place.
+    _is_held_for_restart: bool
     # Reentrant because a mutation publishes while still holding it, and a publish callback
     # can re-enter through the manager's own bookkeeping.
     _lock: threading.RLock
@@ -119,13 +123,14 @@ class AntigravityQueueTracker:
     _is_sending_now: bool
 
     @classmethod
-    def build(cls, outbox_path: Path, session_token: str) -> "AntigravityQueueTracker":
+    def build(cls, outbox_path: Path, session_marker_path: Path) -> "AntigravityQueueTracker":
         self = cls.__new__(cls)
         self._queued = QueuedSet.build()
         self._returned = QueuedSet.build()
         self._outbox_path = outbox_path
-        self._session_token = session_token
-        self._restart_hold_token = None
+        self._session_marker_path = session_marker_path
+        self._session_by_id = {}
+        self._is_held_for_restart = False
         self._lock = threading.RLock()
         self._sending_ids = set()
         self._generation = 0
@@ -157,15 +162,16 @@ class AntigravityQueueTracker:
     # Journal
 
     def _replay(self) -> None:
-        """Restore the entries THIS session's queue holds, and return the ones an ended session held.
+        """Restore the entries held for THIS session, and return the ones held for an ended one.
 
         A torn final line (killed mid-write) is skipped, not fatal. A falsy token means no
-        session, so every entry is returned -- see :func:`session_token`.
+        session, so every entry is returned -- see :func:`read_session_token`.
         """
         try:
             lines = self._outbox_path.read_text().splitlines()
         except OSError:
             return
+        token = self.current_session_token()
         for line in lines[-_MAX_REPLAY_LINES:]:
             try:
                 entry = json.loads(line)
@@ -183,20 +189,24 @@ class AntigravityQueueTracker:
             timestamp = entry.get("timestamp")
             if not (isinstance(queued_id, str) and isinstance(content, str) and isinstance(timestamp, str)):
                 continue
-            is_held_for_this_session = bool(self._session_token) and entry.get("session") == self._session_token
+            is_held_for_this_session = bool(token) and entry.get("session") == token
             if is_held_for_this_session and not entry.get("is_returned"):
                 self._queued.add(queued_id, content, timestamp, False)
+                self._session_by_id[queued_id] = token
             else:
                 self._returned.add(queued_id, content, timestamp, False)
 
     def _write_journal(self) -> None:
         """Rewrite the journal from the returned entries and the live queue. Caller holds ``self._lock``.
 
-        The live queue is written only under a session: with no session, nothing may be revived later.
+        A live entry is written with the session it is held for, and only when it is held for one:
+        with no session, nothing may be revived later.
         """
         lines = [{"is_returned": True, **entry} for entry in self._returned.snapshot()]
-        if self._session_token:
-            lines.extend({"session": self._session_token, **entry} for entry in self._queued.snapshot())
+        for entry in self._queued.snapshot():
+            token = self._session_by_id[str(entry["queued_id"])]
+            if token:
+                lines.append({"session": token, **entry})
         if not lines:
             # Nothing to restore, so leave no file to restore it from.
             self._outbox_path.unlink(missing_ok=True)
@@ -230,8 +240,12 @@ class AntigravityQueueTracker:
 
     # Session identity
 
-    def set_session(self, token: str) -> bool:
-        """Adopt ``token``; on a CHANGE, return every unclaimed held message. Returns True if it changed.
+    def current_session_token(self) -> str:
+        """The token of the session running now, read from its process-start marker."""
+        return read_session_token(self._session_marker_path)
+
+    def adopt_current_session(self) -> None:
+        """Return every unclaimed held message that was held for a session other than the one running now.
 
         A dead session's queue is never delivered into a new agy (Part B: "NEVER revived, NEVER
         auto-sent on resume"). A claimed entry is left to its flush, whose send is what starts a
@@ -239,17 +253,19 @@ class AntigravityQueueTracker:
         Under a restart drain's hold nothing is returned (:meth:`holding_for_restart`).
         """
         with self._lock:
-            if token == self._session_token:
-                return False
-            self._session_token = token
-            if self._restart_hold_token is None:
-                self._return_unclaimed_locked()
-            self._settled()
-            return True
+            if self._return_held_for_other_sessions_locked(self.current_session_token()):
+                self._settled()
 
-    def _return_unclaimed_locked(self) -> None:
-        """Move every held entry no flush has claimed to the returned set. Caller holds ``self._lock``."""
-        returned = [entry for entry in self._queued.pending if entry.queued_id not in self._sending_ids]
+    def _return_held_for_other_sessions_locked(self, token: str) -> bool:
+        """Move every unclaimed held entry not held for session ``token`` to the returned set, unless a restart drain
+        holds them in place; returns whether any moved. Caller holds ``self._lock``."""
+        if self._is_held_for_restart:
+            return False
+        returned = [
+            entry
+            for entry in self._queued.pending
+            if entry.queued_id not in self._sending_ids and self._session_by_id.get(entry.queued_id) != token
+        ]
         if returned:
             logger.info(
                 "{}: returning {} held message(s) for the composer -- a new {} process started",
@@ -260,26 +276,33 @@ class AntigravityQueueTracker:
         for entry in returned:
             self._queued.resolve(entry.queued_id)
             self._returned.add(entry.queued_id, entry.content, entry.enqueue_ts, False)
-            self._pending_send.discard(entry.queued_id)
-            self._attempts.pop(entry.queued_id, None)
+            self._forget_locked(entry.queued_id)
+        return bool(returned)
+
+    def _forget_locked(self, queued_id: str) -> None:
+        """Drop what is kept about a held entry that left the queue. Caller holds ``self._lock``."""
+        self._pending_send.discard(queued_id)
+        self._attempts.pop(queued_id, None)
+        self._session_by_id.pop(queued_id, None)
 
     @contextmanager
     def holding_for_restart(self) -> Generator[None, None, None]:
         """Hold every entry in place while a restart drain restarts the agent and resends what it captured.
 
-        Meanwhile a session change returns nothing and no flush claims anything. When the hold ends after the
-        session changed, whatever the drain did not clear is returned.
+        Entries held for an earlier session are returned first, so the drain never captures them. Meanwhile
+        nothing is returned and no flush claims anything. When the hold ends, whatever the drain did not clear and
+        was not held for the session running then is returned.
         """
         with self._lock:
-            self._restart_hold_token = self._session_token
+            if self._return_held_for_other_sessions_locked(self.current_session_token()):
+                self._settled()
+            self._is_held_for_restart = True
         try:
             yield
         finally:
             with self._lock:
-                is_session_changed = self._restart_hold_token != self._session_token
-                self._restart_hold_token = None
-                if is_session_changed:
-                    self._return_unclaimed_locked()
+                self._is_held_for_restart = False
+                self._return_held_for_other_sessions_locked(self.current_session_token())
                 self._settled()
                 wake = self._wake
             if wake is not None:
@@ -288,9 +311,10 @@ class AntigravityQueueTracker:
     # Mutations
 
     def enqueue(self, content: str, timestamp: str, *, is_turn_open: bool = True) -> str:
-        """Hold ``content`` for the next flush; returns its queued id.
+        """Hold ``content`` for the next flush, for the session running now; returns its queued id.
 
-        Publishes and wakes the worker inside the lock: the entry is on screen before the POST
+        Whatever was held for another session is returned on the way. Publishes and wakes the
+        worker inside the lock: the entry is on screen before the POST
         returns (contract A2's handoff), and the only typist starts immediately.
 
         ``is_turn_open`` decides how it is PRESENTED, not how it is stored. False means there
@@ -300,7 +324,10 @@ class AntigravityQueueTracker:
         """
         queued_id = f"{self.queued_id_prefix}-{uuid4().hex}"
         with self._lock:
+            token = self.current_session_token()
+            self._return_held_for_other_sessions_locked(token)
             self._queued.add(queued_id, content, timestamp, False)
+            self._session_by_id[queued_id] = token
             if not is_turn_open:
                 self._pending_send.add(queued_id)
             self._settled()
@@ -359,14 +386,19 @@ class AntigravityQueueTracker:
         resolves. Removing them here and re-showing the turn later is exactly the blink
         contract E1 describes.
 
+        Only entries held for the session running now are claimed, by its process-start marker read
+        at the claim: any other unclaimed entry is returned first, so a new process is never typed
+        what an ended one held.
+
         Returns an empty claim when there is nothing to flush, a claim is already open, or a restart
         drain holds the entries. That single check is the mutual exclusion between EVERY typist --
         the worker, the tap and stop all claim through here -- so no two of them can be acting on the
         same block.
         """
         with self._lock:
-            if self._sending_ids or self._restart_hold_token is not None:
+            if self._sending_ids or self._is_held_for_restart:
                 return "", (), self._generation
+            is_any_returned = self._return_held_for_other_sessions_locked(self.current_session_token())
             entries = [
                 entry
                 for entry in self._queued.snapshot()
@@ -376,6 +408,8 @@ class AntigravityQueueTracker:
                 # Everything left has exhausted its attempts. It stays visible as a failed
                 # entry rather than being retyped: a delivery we cannot witness, retried
                 # without bound, is a duplication generator.
+                if is_any_returned:
+                    self._settled()
                 return "", (), self._generation
             claimed = tuple(str(entry["queued_id"]) for entry in entries)
             self._sending_ids = set(claimed)
@@ -421,7 +455,7 @@ class AntigravityQueueTracker:
                 self._pending_send.discard(queued_id)
                 if queued_id in settled:
                     self._queued.resolve(queued_id)
-                    self._attempts.pop(queued_id, None)
+                    self._forget_locked(queued_id)
                 else:
                     self._attempts[queued_id] = self._attempts.get(queued_id, 0) + 1
             self._settled()
@@ -442,8 +476,7 @@ class AntigravityQueueTracker:
             self._returned.clear()
             for queued_id in taken:
                 self._queued.resolve(queued_id)
-                self._pending_send.discard(queued_id)
-                self._attempts.pop(queued_id, None)
+                self._forget_locked(queued_id)
             # The generation is deliberately NOT bumped, and claims are deliberately NOT
             # cleared. This call leaves an in-flight flush alone, so voiding it would be
             # exactly wrong: its settle would be refused as stale, its entries would return to
@@ -470,6 +503,7 @@ class AntigravityQueueTracker:
             self._sending_ids.clear()
             self._pending_send.clear()
             self._attempts.clear()
+            self._session_by_id.clear()
             self._generation += 1
             self._settled()
             return block, taken
@@ -496,6 +530,7 @@ class AntigravityQueueTracker:
             self._sending_ids.clear()
             self._pending_send.clear()
             self._attempts.clear()
+            self._session_by_id.clear()
             self._generation += 1
             self._settled()
 
@@ -571,29 +606,29 @@ class AntigravityQueueTracker:
 # the composition root and the manager, this keyed registry hands all three the same instance.
 #
 # Keyed by AGENT ID ALONE, so all three keep the same instance across sessions: a session change
-# is adopted IN PLACE by ``set_session``.
+# is adopted IN PLACE (``adopt_current_session``).
 _TRACKERS: dict[str, AntigravityQueueTracker] = {}
 _TRACKERS_LOCK: Final[threading.Lock] = threading.Lock()
 
 
-def get_tracker(agent_id: str, outbox_path: Path, session_token: str) -> AntigravityQueueTracker:
+def get_tracker(agent_id: str, outbox_path: Path, session_marker_path: Path) -> AntigravityQueueTracker:
     """The agent's tracker, built once and kept for the agent's life.
 
-    ``session_token`` seeds a tracker that does not exist yet; it never re-keys or rebuilds an
-    existing one. Adopting a NEW session is :meth:`AntigravityQueueTracker.set_session`.
+    The paths seed a tracker that does not exist yet; they never re-key or rebuild an existing
+    one. Adopting a NEW session is :meth:`AntigravityQueueTracker.adopt_current_session`.
     """
     with _TRACKERS_LOCK:
         existing = _TRACKERS.get(agent_id)
         if existing is not None:
             return existing
-        tracker = AntigravityQueueTracker.build(outbox_path, session_token)
+        tracker = AntigravityQueueTracker.build(outbox_path, session_marker_path)
         _TRACKERS[agent_id] = tracker
         return tracker
 
 
 def get_agent_tracker(agent_id: str, state_dir: Path) -> AntigravityQueueTracker:
     """The tracker of the agent whose state dir is ``state_dir``, journalling beside its other agy files."""
-    return get_tracker(agent_id, state_dir / OUTBOX_FILENAME, session_token(state_dir))
+    return get_tracker(agent_id, state_dir / OUTBOX_FILENAME, state_dir / AntigravityActivityTracker.marker_filename)
 
 
 def drop_tracker(agent_id: str) -> None:

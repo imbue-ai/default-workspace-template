@@ -68,6 +68,7 @@ from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import delete_account
 from imbue.chat.accounts import index_path
 from imbue.chat.accounts import mint_account_dir
+from imbue.chat.activity_state import ACTIVE_MARKER_FILENAME
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.activity_state import BACKGROUND_LIFECYCLE_STATE
 from imbue.chat.activity_state import CompactionCause
@@ -164,6 +165,7 @@ from imbue.chat.server import _room_first_message_hook
 from imbue.chat.server import _send_room_mention
 from imbue.chat.server import _stream_events
 from imbue.chat.server import _stream_filtered_events
+from imbue.chat.server import _wait_until_agent_accepts_input
 from imbue.chat.server import create_application
 from imbue.chat.state import ChatAppState
 from imbue.chat.state import state_of
@@ -2171,14 +2173,15 @@ def _chat_app_with_a_grok_agent(
         drop_outbox(state_dir)
 
 
-def _start_grok_like_mngr(state_dir: Path, started: list[str]) -> Callable[[str], None]:
-    """mngr's start of grok: its launch moves the process-start marker, and its SessionStart hook writes the ready
-    marker."""
+def _start_grok_like_mngr(state_dir: Path, started: list[str]) -> Callable[[str], bool]:
+    """mngr's start of a stopped grok: its launch moves the process-start marker, and its SessionStart hook writes the
+    ready marker."""
 
-    def start(agent_name: str) -> None:
+    def start(agent_name: str) -> bool:
         started.append(agent_name)
         _move_mtime(state_dir / GrokActivityTracker.marker_filename, 1_700_000_600_000_000_000)
         _move_mtime(state_dir / "grok_session_started", 1_700_000_601_000_000_000)
+        return True
 
     return start
 
@@ -2256,6 +2259,93 @@ def test_a_message_held_for_grok_before_a_workspace_restart_comes_back_for_the_c
         after = manager.get_agent_by_id(agent_id)
         assert after is not None
         assert after.queued_messages == ()
+
+
+def test_a_send_that_starts_grok_waits_for_the_launch_and_reaches_the_new_grok_alone() -> None:
+    """The dev-Studio run b5: grok was killed mid-turn by a workspace restart with a message held behind that turn,
+    leaving its ``active`` and ready markers behind. mngr's start returns before grok's launch script clears them and
+    moves the process-start marker, and grok's SessionStart hook writes the ready marker later still."""
+    with _chat_app_with_a_grok_agent("UNKNOWN", ("held across the restart",)) as (
+        agent_id,
+        state_dir,
+        manager,
+        messenger,
+        _client,
+    ):
+        (state_dir / ACTIVE_MARKER_FILENAME).touch()
+        agent_info = _grok_agent_info(agent_id, state_dir, "UNKNOWN")
+        session = manager.get_or_create_session(agent_info)
+        listed_at_launch: list[str] = []
+
+        def launch() -> None:
+            listed = manager.get_agent_by_id(agent_id)
+            assert listed is not None
+            listed_at_launch.append(listed.state)
+            (state_dir / ACTIVE_MARKER_FILENAME).unlink()
+            (state_dir / "grok_session_started").unlink()
+            _move_mtime(state_dir / GrokActivityTracker.marker_filename, 1_700_000_600_000_000_000)
+
+        def write_ready_marker() -> None:
+            _move_mtime(state_dir / "grok_session_started", 1_700_000_601_000_000_000)
+
+        launch_steps = [launch, write_ready_marker]
+
+        def sleep(_seconds: float) -> None:
+            if launch_steps:
+                launch_steps.pop(0)()
+
+        with patch("imbue.chat.server.start_agent_for_send", lambda agent_name: True):
+            _wait_until_agent_accepts_input(agent_info, manager, session, "m-1", sleep=sleep)
+        outcome = session.send("sent after the restart", "m-1")
+
+        assert outcome is SendOutcome.OK
+        assert listed_at_launch == ["UNKNOWN"]
+        assert messenger.sent == [(agent_id, "sent after the restart")]
+        assert [(entry["content"], entry["is_returned"]) for entry in get_outbox(state_dir).queue.snapshot()] == [
+            ("held across the restart", True)
+        ]
+
+
+def test_the_start_route_lists_grok_alive_only_once_the_grok_it_launched_has_moved_its_process_start_marker() -> None:
+    """The composer's warm-up starts a stopped grok while a message is held for the grok that ended. Listing grok alive
+    as mngr's start returns, before its launch runs, would let the worker find it free and type that message into the
+    new grok."""
+    with _chat_app_with_a_grok_agent("STOPPED", ("held across the restart",)) as (
+        agent_id,
+        state_dir,
+        manager,
+        messenger,
+        client,
+    ):
+        listed_at_launch: list[str] = []
+
+        def launch() -> None:
+            listed = manager.get_agent_by_id(agent_id)
+            assert listed is not None
+            listed_at_launch.append(listed.state)
+            _move_mtime(state_dir / GrokActivityTracker.marker_filename, 1_700_000_600_000_000_000)
+
+        launch_after_the_start_returns = threading.Timer(0.1, launch)
+
+        def start(agent_name: str) -> bool:
+            launch_after_the_start_returns.start()
+            return True
+
+        with (
+            patch(
+                "imbue.chat.server._find_active_agent", return_value=_grok_agent_info(agent_id, state_dir, "STOPPED")
+            ),
+            patch("imbue.chat.server.start_agent", start),
+        ):
+            response = client.post(f"/api/chats/{agent_id}/start")
+        launch_after_the_start_returns.join()
+
+        assert response.status_code == 200
+        assert listed_at_launch == ["STOPPED"]
+        listed = manager.get_agent_by_id(agent_id)
+        assert listed is not None
+        assert listed.state == "WAITING"
+        assert messenger.sent == []
 
 
 class _FakeCodexLedger(CodexMessageLedger):

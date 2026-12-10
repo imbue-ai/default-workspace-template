@@ -314,6 +314,27 @@ def test_a_message_held_then_the_workspace_restarted_is_returned_when_grok_next_
     assert agent.returned() == []
 
 
+def test_a_grok_launched_between_the_workers_look_and_its_claim_gets_nothing_held_for_the_grok_before_it(
+    tmp_path: Path,
+) -> None:
+    """The dev-Studio run b5: a message held behind a turn, the workspace restarted mid-turn (grok's ``active`` marker
+    left behind), the chat listing grok alive once its start returned, and a second message held behind that dead turn.
+    grok's launch clears the marker and moves its process-start marker after the worker adopted the old process and
+    before it found grok free."""
+    agent = _agent_holding(tmp_path, "held across the restart")
+    drop_outbox(agent.state_dir)
+    agent.lifecycle_state = "WAITING"
+    agent.outbox().send_or_hold("sent after the restart", True)
+    assert agent.queued() == ["held across the restart", "sent after the restart"]
+    agent.before_next_lifecycle_read = agent.launch
+
+    agent.outbox().flush_automatically()
+
+    assert agent.typed == []
+    assert agent.queued() == []
+    assert agent.returned() == ["held across the restart", "sent after the restart"]
+
+
 def test_held_messages_survive_a_chat_app_restart_while_the_same_grok_runs(tmp_path: Path) -> None:
     agent = _agent_holding(tmp_path, "held")
     assert (agent.state_dir / OUTBOX_FILENAME).exists()

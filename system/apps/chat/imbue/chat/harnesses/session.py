@@ -179,6 +179,11 @@ class AgentHarnessSession(ABC):
         connecting). Default: the harness's own ready marker says it has not finished starting."""
         return self._deps.is_harness_starting_up()
 
+    def process_start_token(self) -> str | None:
+        """The token of the agent process running now, which the messages this session holds are held under: its
+        process-start marker's mtime ('' before its first start). None for a harness that holds no queue of its own."""
+        return None
+
     def on_lifecycle_dead(self) -> None:  # noqa: B027
         """The agent's mngr lifecycle is positively dead; drop live state that died with it.
         Level-triggered: called on every recompute observing a dead lifecycle, and must stay

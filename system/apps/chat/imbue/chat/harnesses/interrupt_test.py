@@ -1,6 +1,7 @@
 """Unit tests for the shared stop-button lock helpers and the locked restart-drain."""
 
 import fcntl
+import os
 from collections.abc import Generator
 from contextlib import AbstractContextManager
 from contextlib import contextmanager
@@ -149,12 +150,16 @@ class _HeldQueueWatcher:
 def test_restart_drain_resends_what_it_captured_once_when_a_new_process_starts_under_it(tmp_path: Path) -> None:
     """The relaunch moves the process-start marker while mngr's restart still runs, so the new process is adopted
     then; what the drain captured is neither handed back to a page nor typed by the worker meanwhile."""
-    tracker = AntigravityQueueTracker.build(tmp_path / "agy_outbox.jsonl", "process-1")
+    session_marker = tmp_path / "antigravity_process_started"
+    session_marker.touch()
+    tracker = AntigravityQueueTracker.build(tmp_path / "agy_outbox.jsonl", session_marker)
     tracker.enqueue("held during a turn", "t0")
     seen_mid_restart: list[object] = []
 
     def restart() -> tuple[bool, str]:
-        tracker.set_session("process-2")
+        started_ns = session_marker.stat().st_mtime_ns + 1_000_000_000
+        os.utime(session_marker, ns=(started_ns, started_ns))
+        tracker.adopt_current_session()
         seen_mid_restart.extend([tracker.take_returned(), tracker.begin_flush()[1]])
         return True, "ok"
 
