@@ -470,7 +470,15 @@ def test_a_window_opened_during_a_rebuild_never_loads_the_half_made_sketch(
         StubAvatars("imbue-character"),
     ) as page:
         expect(page.locator("#rebuild-text")).to_have_text(_REBUILDING)
-        page.wait_for_timeout(1_500)
+        # The page asks again only once it has acted on the last answer, so by the second
+        # answer the first one's state has been shown.
+        for _ in range(2):
+            with page.expect_response(
+                lambda response: response.url.endswith(
+                    preview_wrapper_server.FRAME_STATE_PATH
+                )
+            ):
+                pass
         assert sketch.load_count == 0
 
         (tmp_path / "rebuilding.json").unlink()
