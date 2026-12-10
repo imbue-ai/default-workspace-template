@@ -21,7 +21,7 @@ import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
 import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import type { AvatarDesign } from "../model/records";
 import type { FailureConnection } from "../store/DesktopStore";
-import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "./character/ImbueCharacter";
+import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 
 /** The disabled "Design your own..." button's tooltip: the request goes into the pinned window of the app that takes
  *  a draft (``appName``, Chat on a stock workspace), which this desktop does not have. */

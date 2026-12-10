@@ -40,7 +40,7 @@ than no entry, because the next person plans around it.
   (nothing is parked inside agy to retract), keeping the restart only as the hammer for a
   cancel that cannot be trusted to have landed.
 
-- **grok (mid-turn messages are held by the chat; not registered as a harness yet):** grok
+- **grok (mid-turn messages are held by the chat):** grok
   records a message queued during a turn in no hook, file or documented interface, and its Ctrl+C
   runs what is queued at once. So a message sent while mngr reports a turn running is held in the
   agent's outbox (`harnesses/grok/outbox.py`, antigravity's queue with grok's journal) and
@@ -51,7 +51,9 @@ than no entry, because the next person plans around it.
   send, which sends once more when it cannot confirm. A send to a grok that is down goes
   straight to mngr, which starts it. stop = one Ctrl+C through mngr, which returns once the
   turn has ended by its own records, then the held messages go back to the composer. tap =
-  that Ctrl+C, then the held block is typed.
+  that Ctrl+C, then the held block is typed. A model-bar pick is held as `/model` or `/effort`
+  and typed by the same typist, each alone and ahead of the held block; it is no message, so it
+  is never shown as queued, journalled or handed back.
 
 The target is to make them converge on the clean, single-path shape; claude's heuristic
 path is what most needs to move toward it.

@@ -950,6 +950,17 @@ def _minimize_edit(window_id: WindowId, is_detached: bool) -> _LayoutEdit:
     return lambda current: with_window_minimized(current, window_id)
 
 
+def _state_edit(shell: ShellState, window: Window, state: WindowState) -> _LayoutEdit:
+    """The edit that snaps, maximizes, or fills the screen with a window. Raises LayoutOpError for a window whose app
+    declares ``can_maximize = false`` (desktop contracts.md section 10)."""
+    if not shell.is_window_maximizable(window):
+        raise LayoutOpError(
+            f"window {window.id} cannot be maximized, snapped, or made fullscreen: its app {str(window.app)!r} "
+            "declares can_maximize = false; place it at a frame instead"
+        )
+    return lambda current: with_window_state(current, window.id, state)
+
+
 def _op_window(
     shell: ShellState, op: WindowOp, arguments: WindowArgs, target: _DesktopOpTarget, requester: OpRequester | None
 ) -> tuple[WindowId, _PopOutNotes]:
@@ -987,7 +998,7 @@ def _op_window(
                 target,
                 window.id,
                 is_detached,
-                lambda current: with_window_state(current, window.id, WindowState.MAXIMIZED),
+                _state_edit(shell, window, WindowState.MAXIMIZED),
                 arguments.force,
             )
         case LayoutOp.CLOSE:
@@ -999,14 +1010,13 @@ def _op_window(
             assert_never(op)
 
 
-@pure
-def _place_edit(arguments: PlaceArgs, window_id: WindowId) -> _LayoutEdit:
+def _place_edit(shell: ShellState, arguments: PlaceArgs, window: Window) -> _LayoutEdit:
     state = arguments.state
     frame = arguments.frame
     if state is not None:
-        return lambda current: with_window_state(current, window_id, state)
+        return _state_edit(shell, window, state)
     if frame is not None:
-        return lambda current: with_window_frame(current, window_id, frame)
+        return lambda current: with_window_frame(current, window.id, frame)
     raise LayoutOpError("place takes a state or a frame")
 
 
@@ -1014,7 +1024,7 @@ def _place(
     shell: ShellState, arguments: PlaceArgs, target: _DesktopOpTarget, requester: OpRequester | None
 ) -> tuple[WindowId, _PopOutNotes]:
     window = _named_window(shell, target, arguments.window, requester).window
-    edit = _place_edit(arguments, window.id)
+    edit = _place_edit(shell, arguments, window)
     is_detached = _is_detached(shell, target, window.id)
     return window.id, _move_placement(shell, LayoutOp.PLACE, target, window.id, is_detached, edit, arguments.force)
 

@@ -1902,7 +1902,7 @@
             "type": "string"
           },
           "feed_base_url": {
-            "description": "Where that channel's file is read from (<feed_base_url>/<channel>-web.json); '' on a tier that publishes none, where the workspace reads no version",
+            "description": "Where that channel's file is read from (<feed_base_url>/<channel>-workspace.json); '' on a tier that publishes none, where the workspace reads no version",
             "title": "Feed Base Url",
             "type": "string"
           },
