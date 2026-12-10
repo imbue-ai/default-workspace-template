@@ -157,7 +157,8 @@ pass follow this one.
 
 Once nothing more will start tonight, send the notification, then write the
 night's summary as your final message. The summary is short, friendly and
-plain. It says what you found and what you did about it, in the user's terms:
+plain. It tells only what this run did, in the user's terms; what an earlier
+run did, and told, is not news again:
 
 - each repair, and each thing you could not put right, said once;
 - each creation that is now checked automatically, with what the user will
@@ -169,6 +170,10 @@ plain. It says what you found and what you did about it, in the user's terms:
 - the weekly note, when the briefing carried one;
 - anything you need them to decide.
 
+A pass an earlier run had already finished and a marker an audit put back are
+not on that list. A run with nothing on it has no news: its summary is one
+line saying all is well, with no notification.
+
 The notification goes first, since the summary has to be the last thing you
 write. It is a single plain sentence of the same news:
 
@@ -176,6 +181,5 @@ write. It is a single plain sentence of the same news:
 python3 .agents/skills/notify-user/python/notify_user_skill/notify_user.py "<what you did overnight, or what you need from them>"
 ```
 
-If it fails, leave it: do not retry and do not mention it. A night that ended
-at Step 2 sends its notification the same way, before its question. A night
-with no news sends none, as `references/repairs.md` ("The weekly note") says.
+If it fails, leave it: do not retry and do not mention it. A night with no
+news sends none, as `references/repairs.md` ("The weekly note") says.

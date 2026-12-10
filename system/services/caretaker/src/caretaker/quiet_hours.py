@@ -32,6 +32,10 @@ class QuietHours(FrozenModel):
     end_hour: int = Field(ge=0, le=23, description="The hour of the day they close, which may be past midnight")
     timezone_name: str = Field(description="The timezone the hours are read in, as the workspace records it")
     is_own: bool = Field(description="Whether they are this workspace's own hours and not the account's")
+    is_updating_itself: bool = Field(
+        description="Whether the workspace's automatic updates start in these hours too: its own answer, else the "
+        "account's; false while no client has written its settings"
+    )
 
     @property
     def start_text(self) -> str:
@@ -46,7 +50,11 @@ def read_quiet_hours() -> QuietHours:
     timezone_name = getattr(zone, "key", "UTC")
     if settings is None:
         return QuietHours(
-            start_hour=DEFAULT_START_HOUR, end_hour=DEFAULT_END_HOUR, timezone_name=timezone_name, is_own=False
+            start_hour=DEFAULT_START_HOUR,
+            end_hour=DEFAULT_END_HOUR,
+            timezone_name=timezone_name,
+            is_own=False,
+            is_updating_itself=False,
         )
     start_hour, end_hour = settings.window_hours
     return QuietHours(
@@ -54,6 +62,7 @@ def read_quiet_hours() -> QuietHours:
         end_hour=end_hour,
         timezone_name=timezone_name,
         is_own=settings.window_start_hour_here is not None and settings.window_end_hour_here is not None,
+        is_updating_itself=settings.is_arming_enabled,
     )
 
 
@@ -70,14 +79,10 @@ def is_inside(quiet_hours: QuietHours, now: datetime) -> bool:
 
 
 def set_own_hours(start_hour: int, end_hour: int) -> QuietHours:
-    """Give this workspace hours of its own, leaving the account's settings as they are; answers the hours now
-    in force.
-
-    The workspace's updates follow them too. A workspace that updates itself is also given its own answer
-    saying so, which is what Imbue Studio stores for "Custom quiet hours": Studio shows a workspace's own hours
-    only beside its own answer, and without one would show the account's hours over a workspace running on
-    these. Raises QuietHoursError when the hours cannot be a range of the day, or when no client has written
-    the workspace's settings yet, since there is then nothing to keep.
+    """Give this workspace hours of its own, leaving the account's settings and its answer on updating itself as
+    they are; answers the hours now in force. The workspace's automatic updates, when it has them on, follow them
+    too. Raises QuietHoursError when the hours cannot be a range of the day, or when no client has written the
+    workspace's settings yet, since there is then nothing to keep.
     """
     stored = read_update_settings()
     if stored is None:
@@ -89,9 +94,6 @@ def set_own_hours(start_hour: int, end_hour: int) -> QuietHours:
         take_update_settings(
             {
                 **stored.document(),
-                "is_auto_update_enabled_here": True
-                if stored.is_arming_enabled
-                else stored.is_auto_update_enabled_here,
                 "window_start_hour_here": start_hour,
                 "window_end_hour_here": end_hour,
             }

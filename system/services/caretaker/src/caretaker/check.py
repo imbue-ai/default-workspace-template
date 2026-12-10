@@ -46,6 +46,12 @@ class WakeReason(UpperCaseStrEnum):
     WEEKLY_NOTE = auto()
 
 
+# The reasons a night's run only asks the user something.
+ASKING_REASONS: Final[frozenset[WakeReason]] = frozenset(
+    (WakeReason.INTRODUCTION, WakeReason.UNANSWERED_PROBLEM, WakeReason.UNANSWERED_REMINDER)
+)
+
+
 class Briefing(FrozenModel):
     """What the woken chat reads first: ``data/.state/caretaker/briefing.json``."""
 
@@ -68,6 +74,11 @@ class Briefing(FrozenModel):
     passes_to_harden: tuple[HardenPass, ...] = Field(
         description="The harden passes owed, oldest unhardened work first; empty outside quiet hours"
     )
+
+    @property
+    def is_asking(self) -> bool:
+        """Whether the run only asks the user something: the check then shows the chat and notifies them."""
+        return any(reason in ASKING_REASONS for reason in self.reasons)
 
 
 class CheckDecision(FrozenModel):

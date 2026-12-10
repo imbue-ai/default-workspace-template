@@ -553,6 +553,7 @@ dependencies = [
     { name = "loguru" },
     { name = "pydantic" },
     { name = "routines" },
+    { name = "workspace-layout" },
     { name = "workspace-update-control" },
 ]
 
@@ -571,6 +572,7 @@ requires-dist = [
     { name = "loguru", specifier = ">=0.7" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "routines", editable = "system/libs/routines" },
+    { name = "workspace-layout", editable = "system/libs/workspace_layout" },
     { name = "workspace-update-control", editable = "system/libs/workspace_update_control" },
 ]
 

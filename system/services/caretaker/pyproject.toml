@@ -17,6 +17,8 @@ dependencies = [
     "routines",
     # Quiet hours: the hours an update may start in, which the nightly check shares.
     "workspace-update-control",
+    # The chat window the check puts on screen the night the Caretaker asks something.
+    "workspace-layout",
 ]
 
 [project.scripts]
@@ -50,4 +52,12 @@ ignore = ["E501"]
 force-single-line = true
 case-sensitive = true
 order-by-type = false
-known-first-party = ["caretaker", "app_manifest", "routines", "workspace_update_control", "disk_headroom", "imbue"]
+known-first-party = [
+    "caretaker",
+    "app_manifest",
+    "routines",
+    "workspace_update_control",
+    "workspace_layout",
+    "disk_headroom",
+    "imbue",
+]

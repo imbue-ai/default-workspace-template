@@ -22,7 +22,9 @@ from imbue.imbue_common.primitives import NonEmptyStr
 
 # 03:00 UTC on a Thursday: inside the default quiet hours of a workspace that records no timezone.
 TEST_NOW: Final[datetime] = datetime(2026, 12, 10, 3, 0, tzinfo=timezone.utc)
-TEST_QUIET_HOURS: Final[QuietHours] = QuietHours(start_hour=2, end_hour=5, timezone_name="UTC", is_own=False)
+TEST_QUIET_HOURS: Final[QuietHours] = QuietHours(
+    start_hour=2, end_hour=5, timezone_name="UTC", is_own=False, is_updating_itself=True
+)
 TEST_COMMIT: Final[str] = "a" * 40
 CARETAKER_DEFINITION: Final[str] = """title = "Nightly check-up"
 what = "Checks the workspace each night."

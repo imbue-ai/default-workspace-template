@@ -23,7 +23,9 @@ def _record_timezone(name: str) -> None:
 
 
 def test_a_workspace_no_client_has_written_to_has_the_default_hours(caretaker_workspace: Path) -> None:
-    assert read_quiet_hours() == QuietHours(start_hour=2, end_hour=5, timezone_name="UTC", is_own=False)
+    assert read_quiet_hours() == QuietHours(
+        start_hour=2, end_hour=5, timezone_name="UTC", is_own=False, is_updating_itself=False
+    )
 
 
 def test_the_workspaces_own_hours_win_over_the_accounts(caretaker_workspace: Path) -> None:
@@ -53,7 +55,7 @@ def test_hours_are_read_in_the_timezone_the_workspace_records(caretaker_workspac
 def test_hours_that_cross_midnight_hold_both_sides_of_it(
     caretaker_workspace: Path, hour: int, is_expected_inside: bool
 ) -> None:
-    quiet_hours = QuietHours(start_hour=22, end_hour=4, timezone_name="UTC", is_own=True)
+    quiet_hours = QuietHours(start_hour=22, end_hour=4, timezone_name="UTC", is_own=True, is_updating_itself=True)
 
     assert is_inside(quiet_hours, datetime(2026, 12, 10, hour, 15, tzinfo=timezone.utc)) is is_expected_inside
 
@@ -77,18 +79,16 @@ def test_setting_the_workspaces_own_hours_leaves_the_accounts_settings_alone(car
     assert read_quiet_hours().start_hour == 20
 
 
-def test_a_workspace_that_updates_itself_gets_its_own_answer_with_its_own_hours(caretaker_workspace: Path) -> None:
-    # Imbue Studio shows a workspace's own hours only beside its own answer on updating itself.
+def test_the_hours_say_whether_the_workspaces_updates_start_in_them(caretaker_workspace: Path) -> None:
+    assert not read_quiet_hours().is_updating_itself
+
     take_update_settings(update_settings_document(is_auto_update_enabled=True))
+    assert read_quiet_hours().is_updating_itself
 
+    # The workspace's own answer wins over the account's, and hours of its own leave that answer alone.
+    take_update_settings(update_settings_document(is_auto_update_enabled=True, is_auto_update_enabled_here=False))
     set_own_hours(20, 23)
-
-    after = read_update_settings()
-    assert after is not None
-    assert (after.is_auto_update_enabled_here, after.window_hours) == (True, (20, 23))
-    # The account turning its updates off later no longer speaks for this workspace's hours or its answer.
-    take_update_settings(the_accounts_settings(is_auto_update_enabled=False))
-    assert read_quiet_hours().start_hour == 20
+    assert (read_quiet_hours().is_own, read_quiet_hours().is_updating_itself) == (True, False)
 
 
 def test_hours_that_cannot_be_a_range_are_refused_and_nothing_is_stored(caretaker_workspace: Path) -> None:

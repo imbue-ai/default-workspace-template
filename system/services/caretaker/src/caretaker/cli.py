@@ -20,6 +20,7 @@ from app_manifest.errors import AppManifestError
 from app_manifest.hardening import HardenPass
 from app_manifest.hardening import HardeningStatus
 from app_manifest.hardening import compute_hardening_status
+from caretaker.announce import announce_question
 from caretaker.check import CheckDecision
 from caretaker.check import decide
 from caretaker.check import give_consent
@@ -213,6 +214,8 @@ def check_command() -> None:
         _fail(str(e))
     click.echo(f"{outcome.outcome.lower()}: {outcome.summary}")
     if outcome.outcome is RunOutcome.SUCCEEDED:
+        if decision.briefing.is_asking and outcome.chat_id is not None:
+            announce_question(outcome.chat_id, os.environ)
         return
     _put_back_unheard_wake(store, decision, state_before)
     sys.exit(1)
@@ -275,13 +278,21 @@ def quiet_hours_show_command() -> None:
 @click.argument("end_hour", type=click.IntRange(0, 23))
 def quiet_hours_set_command(start_hour: int, end_hour: int) -> None:
     """Give this workspace quiet hours of its own, START_HOUR to END_HOUR on a 24 hour clock, and move the
-    nightly check to their start. The workspace's automatic updates follow them too."""
+    nightly check to their start. The workspace's automatic updates, when it has them on, follow them too."""
     try:
         quiet_hours = set_own_hours(start_hour, end_hour)
         follow_quiet_hours(_service(), _own_routine_id(), quiet_hours)
     except (CaretakerError, RoutinesError) as e:
         _fail(str(e))
-    click.echo(f"Quiet hours are now {_describe_quiet_hours(quiet_hours)}; the nightly check runs when they open.")
+    updates = (
+        "this workspace's automatic updates start in them too"
+        if quiet_hours.is_updating_itself
+        else "this workspace does not update itself automatically"
+    )
+    click.echo(
+        f"Quiet hours are now {_describe_quiet_hours(quiet_hours)}; the nightly check runs when they open, and "
+        f"{updates}."
+    )
 
 
 @caretaker.command("finding")

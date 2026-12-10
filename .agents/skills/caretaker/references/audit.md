@@ -32,7 +32,8 @@ uv run --no-sync app-manifest mark-hardened <type>:<name> --operation audit --co
 
 The marker is kept under `data/`: there is nothing to commit. Whatever changed
 after that merge is now what the creation owes a pass for, and `caretaker
-next-pass` picks it up on its own.
+next-pass` picks it up on its own. A marker put back is not news: the user was
+told of that pass when it ran, so leave it out of your summary.
 
 ## It was not
 

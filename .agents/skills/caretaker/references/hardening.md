@@ -131,16 +131,26 @@ Three things differ for you:
 
 - **A stale pass** goes back to its worker to catch up, as the checks say.
   That is part of this pass, however late it runs.
-- **An editing lease another chat holds** on a creation in the pass is not
-  waited on overnight, and never broken. Stop the worker (`uv run --no-sync
-  .agents/skills/launch-task/scripts/create_worker.py stop --name <worker>`),
-  record the pass as failed (below), and say in the summary that another chat
-  is partway through changing that thing, so its checks are ready and you will
-  apply them when the user says that chat is finished.
+- **An editing lease another chat holds** on a creation in the pass, at this
+  merge or a milestone's, is not waited out: this replaces `lead-proxy.md`'s
+  wait. The other chat adapts to what changed, as it would to any merge. Wait
+  only while its agent is in a turn at that very moment (`tk show <id>` names
+  the holder), re-checking about once a minute:
+
+  ```bash
+  uv run --no-sync mngr list --include 'name == "<holder>" && state == "RUNNING"' --ids
+  ```
+
+  Once that prints nothing, commit what is unsaved in the pass's creations, as
+  "Before you launch" says, and run the freshness check again: if that commit
+  changed them, the pass is stale and goes back to its worker first. Leave the
+  lease itself alone; it stays the other chat's.
 - **A held merge** (`harden-lead.md`, "Before a merge: records the user
   already has") would remove records the user has. That cannot be undone, so
-  it is theirs: stop the worker the same way, record the pass as failed, and
-  ask in the summary, in one line saying what would go.
+  it is theirs: stop the worker (`uv run --no-sync
+  .agents/skills/launch-task/scripts/create_worker.py stop --name <worker>`),
+  record the pass as failed (below), and ask in the summary, in one line saying
+  what would go.
 
 Do not tell the user anything yet: what changed goes in the night's summary.
 Keep the `done` report's `User will notice:` and `Decisions made:` lines for
@@ -188,7 +198,12 @@ other.
 The briefing's `passes_to_resume` are passes a run of yours started and did
 not finish: that run was interrupted, the workspace restarted, or the night's
 run ended while the worker was still going. Each has its `slug`, `creations`
-and `worker_name`. The pass is resumed, never started over:
+and `worker_name`. The pass is resumed, never started over.
+
+First make sure it is still in flight: `caretaker next-pass` names the passes
+in flight in its `reason`. One it does not name was finished by an earlier run
+after the check wrote the briefing (that run's summary told the user): leave it
+alone, and leave it out of yours. Otherwise:
 
 1. Its task file is `data/.tasks/harden/<worker_name>/task.md`, and its ticket
    is the one whose description names the worker.

@@ -30,7 +30,7 @@ usage, one line in the routine's run list. It reads:
 - **Quiet hours** (`quiet_hours.py`): the hours an automatic update may start
   in, from the workspace's update settings: its own hours when it has them,
   else the account's, else 02:00 to 05:00, read in the timezone the workspace
-  records.
+  records, and whether the workspace's automatic updates are on.
 
 `check.py` decides from those and the stored state:
 
@@ -56,7 +56,10 @@ creations changes.
 When the chat is to be woken, the check writes
 `data/.state/caretaker/briefing.json` (the reasons, the problems, the passes)
 and wakes the chat as `routines wake caretaker` does, waiting for its turn, so
-the chat's turn is the run. It also
+the chat's turn is the run. On a night it only asks (the introduction, or the
+question again), it then shows the chat window and posts a notification filed
+under the chat (`announce.py`), so the agent's turn is its one message and
+nothing else. It also
 keeps the routine's time of day at the start of quiet hours. The time is kept
 in the routine's state (the routines library's `keep_schedule_in_state`), so
 `system/routines/caretaker.toml` and the workspace's history are left alone;
@@ -70,8 +73,10 @@ The agent never edits the state file. It runs:
 - `caretaker consent yes|no`: the user's answer. A no also turns the routine
   off.
 - `caretaker quiet-hours show` and `caretaker quiet-hours set <start> <end>`:
-  the hours in force, and giving this workspace hours of its own (its updates
-  follow them too). `set` moves the routine to the new start.
+  the hours in force, and giving this workspace hours of its own (its
+  automatic updates follow them, when it has them on; its answer on updating
+  itself is left as it is). `set` moves the routine to the new start and says
+  whether updates start in the hours too.
 - `caretaker finding <key> resolved|failed`: what came of a problem.
 - `caretaker audited <type>:<name>...`: unmarked creations an audit judged
   never hardened. One it found hardened gets its marker instead (`app-manifest

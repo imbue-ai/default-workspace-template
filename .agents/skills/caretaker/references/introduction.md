@@ -3,14 +3,9 @@
 Before the user has said yes or no, a run sends one message and changes
 nothing. Which message depends on the briefing's reason.
 
-Whichever it is, two commands come **before** the message, so that the message
-is the last thing you write: surface your chat window so the user comes across
-it (best-effort; carry on if it fails), and send the notification Step 7
-gives, with a sentence saying the Caretaker has a question for them.
-
-```bash
-uv run --no-sync workspace-layout show chat --path "/?chat=${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" --showing "/${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" --repoint /
-```
+Your whole visible response is that message, and nothing else: no line before
+it, no command around it, nothing after it. The check shows your chat window
+and notifies the user once your turn ends; do not do either yourself.
 
 ## Contents
 
@@ -29,15 +24,12 @@ its two bracketed parts filled in:
   for now."). No file paths, log excerpts or command names. Look no further
   than the briefing.
 - **The hours.** The briefing's `quiet_hours`, as a person says them ("2 am
-  to 5 am").
-
-Write nothing of your own around the message: no preamble, no sign-off, and
-nothing after it.
+  to 5 am"), in the line its `is_updating_itself` picks.
 
 ```markdown
 ## Hi, I'm the Caretaker for your workspace
 
-I look after this workspace overnight. Each night a quick automatic check looks over what's running here. Most nights it finds nothing and you won't hear from me. When something needs attention, I look into it and leave you a note here about what I did.
+Each night a quick automatic check looks over what's running here. Most nights it finds nothing and you won't hear from me. When something needs attention, I look into it and leave you a note here about what I did.
 
 ## What I found just now
 
@@ -49,8 +41,12 @@ Each night I'll check that your apps are running, fix what breaks, and add autom
 
 ## When I work
 
-I work during your quiet hours, the same hours this workspace uses for automatic updates: [the hours] right now. If your computer is usually asleep then, or another time suits you better, tell me the hours you'd like.
+[If `is_updating_itself` is true:] I work during your quiet hours, the same hours this workspace uses for automatic updates: [the hours] right now.
+[If it is false:] I work during this workspace's quiet hours: [the hours] right now.
+I do my best work when nothing else is happening here, so if you often use this workspace during those hours, tell me some hours when you usually don't.
 ```
+
+Keep only the one bracketed line that applies, without its bracket.
 
 The message ends the turn. The check has already recorded that you introduced
 yourself and asked.
@@ -100,8 +96,8 @@ two of plain language.
   ```
 
   It gives this workspace quiet hours of its own and moves the nightly check
-  to their start. This workspace's automatic updates move to the same hours:
-  say so. If the command refuses because the workspace has no settings yet,
+  to their start. When its output says the workspace's automatic updates
+  start in them too, say so. If the command refuses because the workspace has no settings yet,
   tell them the hours can be set in Imbue Studio's settings, under quiet
   hours.
 - **No answer to the question, about something else**: answer what they
