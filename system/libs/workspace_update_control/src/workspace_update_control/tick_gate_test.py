@@ -4,7 +4,10 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
+
+import pytest
 
 from workspace_update_control.protocol import TICK_GATE_STAMP_PATH
 from workspace_update_control.testing import (
@@ -98,67 +101,62 @@ def test_a_clock_that_went_back_runs_the_tick(staged: StagedUpdateWorkspace) -> 
     assert _gate(staged) == 0
 
 
-def test_a_schedule_a_client_arms_is_seen_in_the_next_minute(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    _stage_a_quiet_workspace(staged)
-
-    staged.write_state("schedule.json", armed_schedule(time.time()))
-
-    assert _gate(staged) == 0
+def _nothing(staged: StagedUpdateWorkspace) -> None:
+    pass
 
 
-def test_a_cancelled_schedule_is_seen_in_the_next_minute(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    staged.write_state("schedule.json", armed_schedule(1.0))
-    _stage_a_quiet_workspace(staged)
-
-    staged.state_path("schedule.json").unlink()
-
-    assert _gate(staged) == 0
-
-
-def test_settings_a_client_rewrites_are_seen_in_the_next_minute(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    _stage_a_quiet_workspace(staged)
-
-    staged.write_state(
-        "settings.json", update_settings_document(is_auto_update_enabled=False)
-    )
-
-    assert _gate(staged) == 0
-
-
-def test_a_line_in_the_dispatchers_log_runs_the_tick_again(
-    staged: StagedUpdateWorkspace,
-) -> None:
-    """What the last tick logged, a failure among it, is followed by another minute."""
-    _stage_a_quiet_workspace(staged)
-
+def _append_a_log_line(staged: StagedUpdateWorkspace) -> None:
     with staged.state_path("dispatcher.log").open("a") as log:
         log.write("could not set pid 4242's oom_score_adj to 560: Permission denied\n")
 
-    assert _gate(staged) == 0
 
-
-def test_an_agent_that_registers_runs_the_tick(staged: StagedUpdateWorkspace) -> None:
-    _stage_a_quiet_workspace(staged)
-
+def _register_an_agent(staged: StagedUpdateWorkspace) -> None:
     staged.register_agent_process(
         4343, "update-lead", is_worker=False, agent_id=None, oom_score_adj=560
     )
 
-    assert _gate(staged) == 0
 
-
-def test_an_agent_whose_entry_is_removed_runs_the_tick(
+@pytest.mark.parametrize(
+    ("before", "change"),
+    [
+        pytest.param(
+            _nothing,
+            lambda staged: staged.write_state(
+                "schedule.json", armed_schedule(time.time())
+            ),
+            id="a-client-arms-a-schedule",
+        ),
+        pytest.param(
+            lambda staged: staged.write_state("schedule.json", armed_schedule(1.0)),
+            lambda staged: staged.state_path("schedule.json").unlink(),
+            id="a-client-cancels-a-schedule",
+        ),
+        pytest.param(
+            _nothing,
+            lambda staged: staged.write_state(
+                "settings.json", update_settings_document(is_auto_update_enabled=False)
+            ),
+            id="a-client-rewrites-the-settings",
+        ),
+        # What the last tick logged, a failure among it, is followed by another minute.
+        pytest.param(_nothing, _append_a_log_line, id="a-line-in-the-dispatchers-log"),
+        pytest.param(_nothing, _register_an_agent, id="an-agent-registers"),
+        pytest.param(
+            _nothing,
+            lambda staged: (staged.agent_pids_dir / "4242.json").unlink(),
+            id="an-agents-entry-is-removed",
+        ),
+    ],
+)
+def test_a_change_in_what_the_tick_reads_runs_the_tick_in_the_next_minute(
     staged: StagedUpdateWorkspace,
+    before: Callable[[StagedUpdateWorkspace], None],
+    change: Callable[[StagedUpdateWorkspace], None],
 ) -> None:
+    before(staged)
     _stage_a_quiet_workspace(staged)
 
-    (staged.agent_pids_dir / "4242.json").unlink()
+    change(staged)
 
     assert _gate(staged) == 0
 
