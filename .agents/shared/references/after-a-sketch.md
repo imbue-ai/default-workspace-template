@@ -19,15 +19,16 @@ sketch gives them to accept it.
 
 ## Something new: after the first reaction, build the real thing
 
-Once the user has reacted, build the real thing, with any changes they asked
-for in it, unless the reaction is one of the three below. When they asked for
-changes, say so in a line as you start:
+**Stop changing the sketch. Build the real thing now, with what they asked
+for built into it**, unless their reaction is one of the three below. This
+holds however small the change is: colors, fonts, wording, layout, content
+fixes, and features that are only more screen are built into the real thing,
+never into the sketch.
+
+When they asked for changes, say so in a line as you start:
 
 > The core seems solid, so I'm building this out for real with your changes
 > in it instead of sketching further.
-
-Colors, fonts, wording, layout, content fixes, and features that are only more
-screen never cause another round. They go into the real thing.
 
 ### The three reactions that get another sketch
 

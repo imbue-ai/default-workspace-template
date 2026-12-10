@@ -300,9 +300,9 @@ Paths are in this repository. Every edited skill must pass
   - Written for any flow that makes or changes something; names no skill.
 - **`.agents/shared/references/after-a-sketch.md`** (new)
   - The first sketch or preview waits.
-  - For something new, the rule for the first reaction: build for real unless
-    it is one of the three exceptions, with a short test for each and two
-    examples.
+  - For something new, the rule for the first reaction, opened as an
+    instruction: stop changing the sketch and build for real unless it is one
+    of the three exceptions, with a short test for each and two examples.
   - For a preview of a change to something the user already has: changes go
     into the preview, and only a yes applies it.
   - The line to say when moving on to the real build.
@@ -390,17 +390,18 @@ Paths are in this repository. Every edited skill must pass
     - the message that presents the sketch carries the assumptions that
       shaped it (three at most) and, for a content doubt handed over by
       `fetch-process-show`, the one question;
-    - replace "Hard gate. Loop until the user explicitly confirms" with the
-      default stated in the step (after the first reaction, step 5), and a
-      link to `after-a-sketch.md` that is read before choosing another round;
-    - when `fetch-process-show` sent the agent here, its pipeline worker
-      starts after the message that presents the sketch;
+    - replace "Hard gate. Loop until the user explicitly confirms" with a
+      link to `after-a-sketch.md`, read before acting on any reaction, and
+      the two outcomes (another round, or step 5);
+    - when `fetch-process-show` sent the agent here, the message that
+      presents the sketch is not the turn's last: the pipeline worker starts
+      after it;
     - keep closing the sketch window before changing it and pointing at the
       banner's buttons.
   - Step 5: entered on the button, an explicit yes, or a first reaction that
-    is not one of step 4's three exceptions. In the last case the reaction's
-    changes are built into the real app and the agent says in a line that the
-    core seems solid, so it is building it for real.
+    is not one of the three exceptions. In the last case the reaction's
+    changes are built into the real app and the agent says the line from
+    `after-a-sketch.md`.
   - Steps 6 and 7: unchanged.
 - **`.agents/skills/build-app/references/sketch-content.md`**
   - The sketch's note says when a kind of record is made up, and carries the

@@ -170,9 +170,13 @@ The thorough pass (real tests, review gates, polish) runs in the background,
 never in this chat, as a **`crystallize-creation` worker** (the crystallize
 operation, creation = a script-centric **skill**).
 
-**Start it once the first sketch is on the user's screen and your message
-about it is written, before you end that turn**, so the user is looking at
-the sketch while the launch runs and never waits for it. Hold it back only
+**Start it once the first sketch is on the user's screen and you have told
+the user about it, before you end that turn**, so they are reading and
+looking at the sketch while the launch runs, which takes minutes. Words
+written after the launch reach them only when it is over. So write the
+message that presents the sketch, with everything `build-app` step 4 puts in
+it, as the last thing in the step that showed it; close that step, launch in
+a step of its own, and end the turn with one line. Hold the worker back only
 while you can name a doubt about the data's shape, and start it once that is
 settled.
 

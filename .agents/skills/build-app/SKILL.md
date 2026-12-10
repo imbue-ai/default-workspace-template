@@ -157,20 +157,17 @@ tell you what to change. The frame itself carries no text, so the chat is the
 only place the user learns what is not real. Repeat the assumptions that shaped
 the sketch, three at most, and ask the one question `fetch-process-show` handed
 over when it doubted the data's content. When `fetch-process-show` sent you
-here, its pipeline worker starts after this message, before the turn ends.
+here, this message is not the turn's last: its "Start the pipeline worker"
+says where the message goes and what follows it.
 
 Feedback arrives as a chat message ("Request changes" only brings the chat
-forward). **After the user's first reaction, go to step 5.** The button, a
-yes and a requested change all mean building the real app, with the change
-built in. Colours, wording, layout and more screens never mean another
-sketch.
+forward). Before you act on any reaction, read
+`.agents/shared/references/after-a-sketch.md` and do what it says. Where it
+says to build the real thing, that is step 5; where it says another sketch,
+that is the round below.
 
-Another sketch round is the exception, for a reaction that redirects the
-basic idea, changes something costly to rebuild that you cannot pin down, or
-adds an interaction worth trying first. Before you choose it, read
-`.agents/shared/references/after-a-sketch.md`: the test for each, and the
-reply that asks for nothing. Only then, close the sketch's window first, so
-the user never sees it half-way through a change:
+For another sketch round, close the sketch's window first, so the user never
+sees it half-way through a change:
 
 ```bash
 uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py close --app <name>
@@ -188,10 +185,9 @@ shape.
 ## Step 5: Take the sketch down and build the real app
 
 You are here on the button, an explicit yes, or a requested change that is
-not one of step 4's three exceptions. In that last case say in a line that
-the core seems solid, so you are building it for real with their changes in
-it. Take the frame down first, in its own call, so the sketch leaves the
-screen as building starts:
+not one of `after-a-sketch.md`'s three exceptions; in that last case say its
+line, and build the change into the real app. Take the frame down first,
+in its own call, so the sketch leaves the screen as building starts:
 
 ```bash
 uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py down --app <name>
