@@ -695,7 +695,6 @@ def test_the_connect_your_data_suggestion_asks_the_chats_agent_for_help_connecti
     with _running_e2e_server(tmp_path, session_events=_WELCOME_ONLY_SESSION_EVENTS) as server:
         messenger = server.chat_state.agent_manager._messenger
         assert isinstance(messenger, RecordingMngrMessenger)
-        mark(Marker.TOUR_FINISHED)
         _open_fixture_chat(page, server)
         chat = _chat(page)
         pills = chat.locator('.suggestion-layer [data-placement="new_chat"] .suggestion-strip-pills .suggestion-pill')
