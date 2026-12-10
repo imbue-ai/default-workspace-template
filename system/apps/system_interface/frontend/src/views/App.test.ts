@@ -625,7 +625,7 @@ describe("the avatar chooser", () => {
     expect(document.querySelector("[data-avatar-chooser]")).not.toBeNull();
     expect(document.querySelector("[data-avatar-chooser] [role='status']")).not.toBeNull();
 
-    (document.querySelector(".avatar-chooser-close") as HTMLElement).click();
+    (document.querySelector(".avatar-chooser-done") as HTMLElement).click();
     m.redraw.sync();
     expect(document.querySelector("[data-avatar-chooser]")).toBeNull();
     answerCatalog();

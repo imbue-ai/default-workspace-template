@@ -67,8 +67,8 @@ describe("WallpaperChooserDialog", () => {
   it("has nothing to save: one button, which closes, as Escape and a press outside the card do", () => {
     const attrs = render();
     const actions = card().querySelectorAll('button:not([role="group"] > button)');
-    expect([...actions].map((button) => button.textContent)).toEqual(["Close"]);
-    (card().querySelector(".wallpaper-chooser-close") as HTMLButtonElement).click();
+    expect([...actions].map((button) => button.textContent)).toEqual(["Done"]);
+    (card().querySelector(".wallpaper-chooser-done") as HTMLButtonElement).click();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     (card().parentElement as HTMLElement).dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
     expect(attrs.onClose).toHaveBeenCalledTimes(3);

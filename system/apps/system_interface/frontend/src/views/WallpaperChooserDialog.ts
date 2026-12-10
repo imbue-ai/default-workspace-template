@@ -148,7 +148,9 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
           onEscape: attrs.onClose,
           title: "Change wallpaper",
           card: { "data-wallpaper-chooser": attrs.desktop.id },
-          actions: [m(Button, { extra: "wallpaper-chooser-close", onclick: attrs.onClose }, "Close")],
+          actions: [
+            m(Button, { variant: "primary", extra: "wallpaper-chooser-done", onclick: attrs.onClose }, "Done"),
+          ],
         },
         [
           m("div", { class: "@container mb-3" }, wallpaperPicker(attrs)),

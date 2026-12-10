@@ -2303,7 +2303,7 @@ def test_the_overview_reorders_the_viewers_desktops_and_the_backdrop_menu_change
         poll_interval=0.1,
         error_message="the wallpaper never landed",
     )
-    chooser.locator(".wallpaper-chooser-close").click()
+    chooser.locator(".wallpaper-chooser-done").click()
     expect(chooser).to_be_hidden(timeout=5000)
 
 

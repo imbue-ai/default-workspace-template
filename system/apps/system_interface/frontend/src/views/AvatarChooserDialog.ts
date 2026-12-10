@@ -137,12 +137,13 @@ export const AvatarChooserDialog: m.Component<AvatarChooserDialogAttrs> = {
         actions: m(
           Button,
           {
-            extra: "avatar-chooser-close",
+            variant: "primary",
+            extra: "avatar-chooser-done",
             onclick: attrs.onClose,
             // The menu row that opened the dialog is gone on the same redraw, so focus starts in the dialog.
             oncreate: (created) => (created.dom as HTMLButtonElement).focus(),
           },
-          "Close",
+          "Done",
         ),
       },
       [
