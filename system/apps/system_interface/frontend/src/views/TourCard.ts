@@ -37,6 +37,8 @@ const CARD_WIDTH_PX = 360;
 const IMAGE_CARD_WIDTH_PX = 440;
 /** How often the card re-measures what it points at while shown. */
 const FOLLOW_INTERVAL_MS = 400;
+/** The height the box is placed at before it is first measured, while it is drawn invisible. */
+const UNMEASURED_HEIGHT_PX = 160;
 /** How far the ring stands out from what it rings, so the two never touch. */
 const RING_GAP_PX = 4;
 const CARD_CLASS = "tour-card fixed z-popover rounded-xl bg-surface-inverse p-5 text-content-inverse shadow-overlay";
@@ -219,32 +221,50 @@ function cardFooter(tour: TourController, state: TourState): m.Children {
   ]);
 }
 
+/** Where the box goes, and how wide it is, for what the tour shows now at ``height``. */
+function boxPlacement(
+  attrs: TourCardAttrs,
+  height: number,
+): { readonly placement: TourPlacement; readonly width: number } {
+  const card = attrs.tour.shownCard();
+  const notice = noticeShown(attrs.tour.getState());
+  const width = card?.image !== null && card?.image !== undefined ? IMAGE_CARD_WIDTH_PX : CARD_WIDTH_PX;
+  const lookup = { root: attrs.root ?? document, avatarWindowId: attrs.avatarWindowId };
+  const viewport = attrs.viewport ?? { width: window.innerWidth, height: window.innerHeight };
+  return { placement: placeCard(notice?.subject ?? card ?? "badge", { width, height }, lookup, viewport), width };
+}
+
 export function TourCard(): m.Component<TourCardAttrs> {
   let size: Size | null = null;
   /** Whether the box has been drawn where it belongs once, after which it slides from one place to the next; its
-   *  first placing, from a guess at its size, is not a move anyone should see. */
+   *  first placing is not a move anyone should see. */
   let isPlaced = false;
   let followTimer: ReturnType<typeof setInterval> | null = null;
   const onResize = (): void => m.redraw();
 
-  function measure(dom: Element): void {
-    const element = dom as HTMLElement;
+  /** Measure the box and put it where that size places it before the frame is painted, so it never shows at, or
+   *  slides toward, a place worked out from the size of what it held before. A new size draws the box again, for
+   *  its arrow and, the first time, to show it. */
+  function place(vnode: m.VnodeDOM<TourCardAttrs>): void {
+    const element = vnode.dom as HTMLElement;
     const measured = { width: element.offsetWidth, height: element.offsetHeight };
-    if (size === null || size.width !== measured.width || size.height !== measured.height) {
-      size = measured;
-      m.redraw();
-    }
+    const isResized = size === null || size.width !== measured.width || size.height !== measured.height;
+    size = measured;
+    const { placement } = boxPlacement(vnode.attrs, measured.height);
+    element.style.left = `${placement.left}px`;
+    element.style.top = `${placement.top}px`;
+    if (isResized) m.redraw();
   }
 
   return {
     oncreate(vnode) {
-      measure(vnode.dom);
+      place(vnode);
       followTimer = setInterval(() => m.redraw(), FOLLOW_INTERVAL_MS);
       window.addEventListener("resize", onResize);
     },
     onupdate(vnode) {
       if (size !== null) isPlaced = true;
-      measure(vnode.dom);
+      place(vnode);
     },
     onremove() {
       if (followTimer !== null) clearInterval(followTimer);
@@ -252,15 +272,11 @@ export function TourCard(): m.Component<TourCardAttrs> {
       window.removeEventListener("resize", onResize);
     },
     view(vnode) {
-      const { tour, avatarWindowId, openLink } = vnode.attrs;
-      const lookup = { root: vnode.attrs.root ?? document, avatarWindowId };
-      const viewport = vnode.attrs.viewport ?? { width: window.innerWidth, height: window.innerHeight };
+      const { tour, openLink } = vnode.attrs;
       const state = tour.getState();
       const card = tour.shownCard();
       const notice = noticeShown(state);
-      const width = card?.image !== null && card?.image !== undefined ? IMAGE_CARD_WIDTH_PX : CARD_WIDTH_PX;
-      const cardSize = size ?? { width, height: 160 };
-      const placement = placeCard(notice?.subject ?? card ?? "badge", { ...cardSize, width }, lookup, viewport);
+      const { placement, width } = boxPlacement(vnode.attrs, size?.height ?? UNMEASURED_HEIGHT_PX);
       const arrow = placement.arrow;
       const text = notice?.text ?? card?.text ?? "";
       const bullets = notice === null ? (card?.bullets ?? null) : null;
@@ -281,7 +297,8 @@ export function TourCard(): m.Component<TourCardAttrs> {
                 : state.place.target
               : undefined,
           class: `${CARD_CLASS} ${size === null ? "invisible" : isPlaced ? SLIDE_CLASS : ""}`,
-          style: { left: `${placement.left}px`, top: `${placement.top}px`, width: `${width}px` },
+          // Its left and top are written by ``place``, once it has been measured.
+          style: { width: `${width}px` },
         },
         [
           arrow === null

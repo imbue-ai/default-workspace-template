@@ -131,6 +131,24 @@ describe("TourCard", () => {
     expect(card()?.className).toContain("motion-safe:transition-[left,top]");
   });
 
+  it("is placed by the height of what it shows now, in the same draw that shows it", () => {
+    const { tour } = controller();
+    tour.start();
+    tour.next();
+    mountCard(tour);
+    const box = card();
+    // jsdom lays nothing out: here the box is as tall as its words are long.
+    Object.defineProperty(box, "offsetHeight", { get: () => box?.textContent?.length ?? 0 });
+    m.redraw.sync();
+
+    press("data-tour-next");
+
+    // The last card points at the launcher, which is not drawn here, so it pops out of the avatar's place: its
+    // bottom at the viewport's bottom edge, less the margin.
+    expect(card()?.getAttribute("data-tour-card")).toBe("c");
+    expect(box?.style.top).toBe(`${800 - 12 - (box?.textContent?.length ?? 0)}px`);
+  });
+
   it("rings the avatar's window beside a card about it, and nothing beside any other card", () => {
     const { tour } = controller(CARDS_FROM_THE_AVATARS_WINDOW);
     const root = document.createElement("div");

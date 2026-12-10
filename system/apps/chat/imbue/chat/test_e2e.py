@@ -4525,6 +4525,20 @@ def _run_the_tour_from_the_checklist_to_its_end(page: Page, checklist_id: str, t
     return card
 
 
+# Whether the tour's box (a card, the exit badge, the pause notice or a coach card) is drawn and has stopped sliding
+# to where it belongs.
+_TOUR_BOX_IS_IN_PLACE_JS = """
+() => {
+  const box = document.querySelector('[data-tour-card], [data-tour-badge], [data-tour-paused], [data-tour-coach]');
+  return box !== null && box.getAnimations().length === 0;
+}
+"""
+
+
+def _wait_for_the_tour_box_in_place(page: Page) -> None:
+    page.wait_for_function(_TOUR_BOX_IS_IN_PLACE_JS, timeout=5000)
+
+
 def _gap_between(first: Locator, second: Locator) -> float:
     """How far apart the two elements' boxes are, zero when they touch or overlap."""
     a, b = _box(first), _box(second)
@@ -4574,6 +4588,7 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_w
         checklist_id = _checklist_window_id(server)
         checklist = _page_of_window(page, checklist_id)
         _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
+        _wait_for_the_tour_box_in_place(page)
         assert _gap_between(card, page.locator(f'[data-window-id="{checklist_id}"]')) > 0
         assert _gap_between(card, page.locator("[data-taskbar]")) > 0
         tour_item = checklist.locator('[data-checklist-item="tour"]')
@@ -4749,6 +4764,7 @@ def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is
         expect(coach.get_by_role("button")).to_have_text(["Got it"])
         _wait_for_window_in_front(page, chat_id)
         expect(coach).to_be_visible()
+        _wait_for_the_tour_box_in_place(page)
         assert _gap_between(coach, _avatar_entry(page)) < 24
         page.screenshot(path=str(tmp_path / "build-app-card.png"))
 
@@ -4801,6 +4817,7 @@ def test_leaving_the_tour_on_its_first_card_opens_the_onboarding_checklist_at_th
         checklist_id = _checklist_window_id(server)
         checklist = _page_of_window(page, checklist_id)
         _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
+        _wait_for_the_tour_box_in_place(page)
         assert _gap_between(badge, page.locator(f'[data-window-id="{checklist_id}"]')) > 0
         assert _gap_between(badge, page.locator("[data-taskbar]")) > 0
         expect(page.locator("[data-toast]")).to_have_count(0)
