@@ -1355,7 +1355,7 @@ describe("MessageInput messages returned for the composer", () => {
   });
 
   it("says nothing when another page took them first", async () => {
-    mocks.queued = [{ queued_id: "grok-1", content: "held during a turn", timestamp: "t0", is_returned: true }];
+    mocks.queued = [{ queued_id: "grok-3", content: "held during a turn", timestamp: "t0", is_returned: true }];
     const component = MessageInput();
     const render = () => component.view!({ attrs: { chatId: "agent-1" } } as never);
 
@@ -1364,8 +1364,34 @@ describe("MessageInput messages returned for the composer", () => {
     mocks.queued = [];
     const after = render();
 
+    expect(mocks.takeReturnedMessages).toHaveBeenCalledTimes(1);
     expect(renderedText(after)).not.toContain("wasn't sent");
     expect(localStorage.getItem("message-text:agent-1")).toBeNull();
+  });
+
+  it("asks once for a message the chat still lists after the take failed, and again for a newly returned one", async () => {
+    mocks.queued = [{ queued_id: "grok-4", content: "held during a turn", timestamp: "t0", is_returned: true }];
+    mocks.takeReturnedMessages.mockRejectedValueOnce(new Error("offline"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const component = MessageInput();
+    const render = () => component.view!({ attrs: { chatId: "agent-1" } } as never);
+
+    render();
+    await flushAsync();
+    render();
+    await flushAsync();
+    const calledAfterTheFailure = mocks.takeReturnedMessages.mock.calls.length;
+    mocks.queued = [
+      ...mocks.queued,
+      { queued_id: "grok-5", content: "held for the same turn", timestamp: "t1", is_returned: true },
+    ];
+    render();
+    await flushAsync();
+
+    expect(calledAfterTheFailure).toBe(1);
+    expect(mocks.takeReturnedMessages).toHaveBeenCalledTimes(2);
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
   });
 });
 

@@ -349,13 +349,24 @@ addHeldSendFailedListener((chatId, messageId, detail, kind) => {
   raiseFailureNotice(chatId, { title: "Couldn't send your message", detail, kind: sendFailureKindOf(kind) });
 });
 
-// Chats whose returned messages this page is taking back, so a redraw meanwhile does not ask again.
-const returnedMessageTakesInFlight = new Set<string>();
+// The returned messages this page has asked the chat app for, by chat and queued id: each is asked for once, so a
+// redraw before the chat list drops it, or after a failed request, asks nothing more.
+const returnedMessageIdsAskedFor = new Map<string, Set<string>>();
+
+/** Ask for ``chatId``'s returned messages when the chat lists one this page has not asked for yet. */
+function takeNewlyReturnedMessagesBack(chatId: string): void {
+  const returnedIds = getQueuedMessagesForChat(chatId)
+    .filter((queued) => queued.is_returned === true)
+    .map((queued) => queued.queued_id);
+  const askedIds = returnedMessageIdsAskedFor.get(chatId);
+  if (returnedIds.every((queuedId) => askedIds?.has(queuedId) === true)) return;
+  returnedMessageIdsAskedFor.set(chatId, new Set(returnedIds));
+  void takeReturnedMessagesBack(chatId, returnedIds.length);
+}
 
 /** Put the messages the chat app returned for ``chatId`` -- held for an agent process that ended before it took
  *  them -- back in its composer, and say why. */
 async function takeReturnedMessagesBack(chatId: string, count: number): Promise<void> {
-  returnedMessageTakesInFlight.add(chatId);
   try {
     const { block } = await takeReturnedMessages(chatId);
     if (!block) return;
@@ -369,8 +380,6 @@ async function takeReturnedMessagesBack(chatId: string, count: number): Promise<
     });
   } catch (err) {
     console.error(`Failed to take back the returned messages of chat ${chatId}: ${describeRequestError(err)}`);
-  } finally {
-    returnedMessageTakesInFlight.delete(chatId);
   }
 }
 
@@ -1358,10 +1367,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         externalRetry = null;
       }
 
-      const returnedCount = getQueuedMessagesForChat(chatId).filter((queued) => queued.is_returned === true).length;
-      if (returnedCount > 0 && !returnedMessageTakesInFlight.has(chatId)) {
-        void takeReturnedMessagesBack(chatId, returnedCount);
-      }
+      takeNewlyReturnedMessagesBack(chatId);
 
       // A sibling view (a native tap whose resend failed) merged a returned block into this agent's
       // persisted draft; adopt it into the live composer so it is visible at once, then clear the flag.
