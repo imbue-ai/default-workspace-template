@@ -240,7 +240,9 @@ def _record_failed_attempt(paths: AgentAccessPaths, invites: list[AgentInvite], 
     invite.failed_attempts += 1
     if invite.failed_attempts >= INVITE_MAX_FAILED_ATTEMPTS:
         remaining = [entry for entry in invites if entry is not invite]
-        write_agent_access_event(paths.events_dir, "invite_burned", {"granter": invite.granter})
+        write_agent_access_event(
+            paths.events_dir, "invite_burned", {"invite_id": invite.invite_id, "granter": invite.granter}
+        )
     else:
         remaining = invites
     _write_invites(paths, remaining)

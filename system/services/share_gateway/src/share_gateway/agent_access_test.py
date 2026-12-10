@@ -135,7 +135,8 @@ def test_failed_attempts_burn_the_invite_at_the_cap(tmp_path: Path) -> None:
     assert load_agent_invites(paths.invites_path)[0].failed_attempts == INVITE_MAX_FAILED_ATTEMPTS - 1
     count_failed_join(paths, minted.code, _NOW)
     assert load_agent_invites(paths.invites_path) == []
-    assert "invite_burned" in [event["type"] for event in read_events(paths)]
+    (burned,) = [event for event in read_events(paths) if event["type"] == "invite_burned"]
+    assert burned["invite_id"] == minted.invite.invite_id and burned["granter"] == _OWNER
 
 
 def test_an_invite_lives_a_day_and_not_a_moment_longer(tmp_path: Path) -> None:
