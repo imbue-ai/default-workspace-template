@@ -65,13 +65,6 @@
     return `${value.toFixed(digits)} ${units[unit]}`;
   }
 
-  function splitBytes(bytes) {
-    const text = formatBytes(bytes);
-    if (!text) return null;
-    const [number, unit] = text.split(" ");
-    return { number, unit };
-  }
-
   function parseTime(iso) {
     if (!iso) return null;
     const time = new Date(iso);
@@ -254,7 +247,6 @@
       .filter((source) => source.bytes_on_disk)
       .map((source) => ({ label: source.name, bytes: source.bytes_on_disk, color: colorOf(source) }));
     if (library.other_bytes) parts.push({ label: "Other data", bytes: library.other_bytes, color: "var(--c-border-strong)" });
-    const totalSplit = splitBytes(total);
     const bar = h(
       "div",
       { class: "storage-bar", role: "img", "aria-label": parts.map((part) => `${part.label} ${formatBytes(part.bytes)}`).join(", ") },
@@ -283,21 +275,16 @@
         syncButton(source, true)
       );
     });
+    const head = h("div", { class: "storage-head" }, h("span", null), h("span", null, "Source"), h("span", null, "Recent syncs"), h("span", null, "Status"), h("span", { class: "right" }, "Size"), h("span", null));
+    // The total and the bar share one line; the legend sits under the bar.
     return [
       h(
         "div",
-        { class: "hero" },
-        h("div", { class: "hero-label" }, "Space used"),
-        totalSplit ? h("div", null, h("span", { class: "hero-number" }, totalSplit.number), h("span", { class: "hero-unit" }, totalSplit.unit)) : h("div", { class: "muted" }, "Nothing downloaded yet"),
+        { class: "summary-inline" },
+        h("div", { class: "summary-inline-total" }, h("span", { class: "summary-number" }, formatBytes(total) || "Nothing yet"), total ? h("span", { class: "muted small" }, "used") : null),
+        h("div", { class: "summary-inline-bar" }, parts.length ? bar : null, parts.length ? legend : null),
       ),
-      parts.length ? bar : null,
-      parts.length ? legend : null,
-      h(
-        "div",
-        { class: "storage-rows" },
-        h("div", { class: "storage-head" }, h("span", null), h("span", null, "Source"), h("span", null, "Recent syncs"), h("span", null, "Status"), h("span", { class: "right" }, "Size"), h("span", null)),
-        rows,
-      ),
+      h("div", { class: "storage-rows" }, head, rows),
     ];
   }
 

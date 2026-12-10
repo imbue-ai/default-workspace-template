@@ -151,33 +151,10 @@
 
 /* ---- Storage ---- */
 
-.hero {
-  margin: 4px 0 14px;
-}
-
-.hero-label {
-  color: var(--c-text-secondary);
-  font-size: var(--font-size-helper, 12px);
-  font-weight: var(--weight-semibold, 600);
-  text-transform: uppercase;
-}
-
-.hero-number {
-  font-size: var(--text-display, 48px);
-  font-weight: var(--weight-semibold, 600);
-  font-variant-numeric: tabular-nums;
-}
-
-.hero-unit {
-  margin-left: 6px;
-  font-size: var(--font-size-heading-lg, 20px);
-  color: var(--c-text-secondary);
-}
-
 .storage-bar {
   display: flex;
   gap: 2px;
-  height: 22px;
+  height: 10px;
 }
 
 .storage-segment {
@@ -194,7 +171,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px 18px;
-  margin: 10px 0 22px;
+  margin: 8px 0 0;
   font-size: var(--font-size-helper, 12px);
 }
 
@@ -377,7 +354,6 @@
   .progress-run { animation: none; left: 0; width: 100%; opacity: 0.5; }
 }
 
-
 /* ---- one sync's log ---------------------------------------------------------------------------------------- */
 
 .pill-button {
@@ -449,15 +425,6 @@
   overflow: hidden;
 }
 
-
-
-
-
-
-
-
-
-
 .sync-log-lines {
   flex: 1;
   min-height: 0;
@@ -513,11 +480,6 @@
   display: none;
 }
 
-
-
-
-
-
 .icon-button {
   display: inline-flex;
   align-items: center;
@@ -535,12 +497,7 @@
   display: none;
 }
 
-
-
 /* ---- level filter --------------------------------------------------------------------------------------------- */
-
-
-
 
 .sync-log-block {
   display: flex;
@@ -554,10 +511,6 @@
   color: var(--c-text-faint);
   font-variant-numeric: tabular-nums;
 }
-
-
-
-
 
 .level-chips {
   display: flex;
@@ -609,5 +562,29 @@
   opacity: 0.4;
 }
 
+/* ---- space total ---------------------------------------------------------------------------------------- */
 
+.summary-inline {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  margin-bottom: 18px;
+}
 
+.summary-inline-total {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.summary-number {
+  font-size: var(--font-size-heading-lg, 20px);
+  font-weight: var(--weight-semibold, 600);
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-inline-bar {
+  flex: 1;
+  padding-top: 6px;
+}

@@ -1,6 +1,6 @@
 New app: Synced data, a Studio-native view over the store the `datalib` skill keeps, with datalib itself kept out of sight. Its icon is a cloud with a download arrow.
 
-- Shows the space each synced source takes on disk, plus "Other data" (everything in the store that belongs to no source), as a total and a split bar.
+- Shows the space each synced source takes on disk, plus "Other data" (everything in the store that belongs to no source), as a total beside a split bar.
 - Each source's row shows whether it is syncing, up to date, paused or failed, and its last ten syncs (hover one for when it ran and how long it took).
 - While a sync runs, its row shows the stage running now and how many items it has downloaded so far, read from the run log (`system/runs/runs.sqlite`); hover it for the stage count and the stage's own message.
 - Clicking a failed source's "Didn't finish" status, or any of its recent syncs, opens that sync's log: the lines the sync wrote, errors only at first, with a chip per level (error, warning, info, debug, each with its count) turning that level on or off, Copy log and Download log, which saves the whole log as a text file (`GET /api/syncs/{request_id}/log` and `/log.txt`).
