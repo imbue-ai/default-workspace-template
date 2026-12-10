@@ -31,6 +31,7 @@ def _running(name: str) -> dict[str, object]:
 
 def test_a_workspace_with_problems_in_every_part_reports_each_and_exits_1(
     log_dir: Path,
+    workspace_root: Path,
     routines_paths: RoutinesPaths,
     routines_service: RoutinesService,
     capsys: pytest.CaptureFixture[str],
@@ -69,16 +70,17 @@ def test_a_workspace_with_problems_in_every_part_reports_each_and_exits_1(
                 "ROUTINES_REPO_ROOT": str(routines_paths.repo_root),
             },
             log_dir,
+            workspace_root,
         )
 
     report = capsys.readouterr().out
     assert exit_code == 1
     assert (
-        "== Services: 1 of 2 supervisord programs are not RUNNING ==\n  budget  BACKOFF  exit status 1, for 1m"
-        in report
+        "== Services: 1 of 2 supervisord programs are not RUNNING, 0 of them as expected ==\n"
+        "  budget  BACKOFF  exit status 1, for 1m" in report
     )
     assert (
-        f"  {log_dir / 'budget-stderr.log'} (5 lines)\n    error  x1  line 2  Traceback (most recent call last):"
+        f"  {log_dir / 'budget-stderr.log'} (5 lines)\n    error  x1  line 2  Traceback ending in: KeyError: 'BUDGET_TOKEN'"
         in report
     )
     assert f"  {log_dir / 'chat-stdout.log'} (changed 10m ago)\n    | ready" in report
@@ -87,28 +89,38 @@ def test_a_workspace_with_problems_in_every_part_reports_each_and_exits_1(
         in report
     )
     assert "It has never worked." in report
+    assert "(more: uv run --no-sync routines log inbox-digest " in report
     assert "    | gws: command not found" in report
     assert report.rstrip().endswith("== Result: findings above (exit 1) ==")
 
 
-def test_a_clean_workspace_exits_0(
-    log_dir: Path, routines_paths: RoutinesPaths, capsys: pytest.CaptureFixture[str]
+def test_a_healthy_workspace_exits_0_with_its_expected_stopped_and_exited_programs_listed(
+    log_dir: Path, workspace_root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     write_log(log_dir, "chat-stdout.log", ["ready"], age_seconds=60)
+    programs = [
+        _running("chat"),
+        {**_running("env-converge"), "statename": "EXITED", "stop": 2, "exitstatus": 3},
+        {**_running("screen-xorg"), "statename": "STOPPED", "start": 0},
+    ]
 
-    with fake_supervisord(getAllProcessInfo=lambda: [_running("chat")]) as sock:
+    with fake_supervisord(getAllProcessInfo=lambda: programs) as sock:
+        # The routines are the repo root's own, as no environment variable names another.
         exit_code = main(
             ["--service", "chat"],
-            {
-                "MINDS_SUPERVISOR_SOCKET": str(sock),
-                "ROUTINES_REPO_ROOT": str(routines_paths.repo_root),
-            },
+            {"MINDS_SUPERVISOR_SOCKET": str(sock)},
             log_dir,
+            workspace_root,
         )
 
+    report = capsys.readouterr().out
     assert exit_code == 0
     assert (
-        capsys.readouterr()
-        .out.rstrip()
-        .endswith("== Result: nothing found (exit 0) ==")
+        "2 of 3 supervisord programs are not RUNNING, 2 of them as expected" in report
     )
+    assert (
+        "  screen-xorg  STOPPED  exit status 0, never started  (expected: never started)"
+        in report
+    )
+    assert "== Routines: there are none ==" in report
+    assert report.rstrip().endswith("== Result: nothing found (exit 0) ==")

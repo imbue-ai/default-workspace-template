@@ -1,9 +1,16 @@
 """The routines part of the survey, over real definition files and runs the real runner made."""
 
+import os
+
+from imbue.imbue_common.model_update import to_update
+
 from check_app_errors_skill.routine_health import survey_routines
 from check_app_errors_skill.testing import add_command_routine, run_routine
+from routines.data_types import CurrentRun
 from routines.paths import RoutinesPaths
+from routines.primitives import RoutineId, RunId, RunTrigger
 from routines.service import RoutinesService
+from routines.testing import TEST_NOW
 
 
 def test_a_failing_routine_that_never_worked_is_flagged_with_its_latest_run_log(
@@ -68,3 +75,31 @@ def test_a_broken_definition_is_listed_with_why_and_no_run(
     )
     assert problem.health_detail
     assert problem.is_never_worked is False
+
+
+def test_the_log_shown_is_the_last_finished_runs_while_a_retry_is_going(
+    routines_service: RoutinesService,
+) -> None:
+    add_command_routine(
+        routines_service, "inbox-digest", "sh", "-c", 'echo "token expired"; exit 1'
+    )
+    run_routine(routines_service, "inbox-digest")
+    finished = routines_service.states.read(RoutineId("inbox-digest")).last_run
+    assert finished is not None
+    retry = CurrentRun(
+        run_id=RunId.generate(),
+        pid=os.getpid(),
+        trigger=RunTrigger.MANUAL,
+        started_at=TEST_NOW,
+    )
+    routines_service.states.update(
+        RoutineId("inbox-digest"),
+        lambda state: state.model_copy_update(
+            to_update(state.field_ref().current_run, retry)
+        ),
+    )
+
+    (problem,) = survey_routines(routines_service).problems
+
+    assert problem.latest_run_id == str(finished.run_id)
+    assert problem.latest_run_log_lines == ("token expired",)

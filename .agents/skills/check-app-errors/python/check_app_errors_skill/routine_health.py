@@ -17,18 +17,27 @@ from routines.service import RoutinesService, build_service
 RUN_LOG_LINE_COUNT: Final[int] = 10
 
 
-def workspace_routines_service(environ: Mapping[str, str]) -> RoutinesService:
-    """The service over the workspace's routines: under the repo root the environment names, else the current
-    directory, as the `routines` command finds them."""
+def workspace_routines_service(
+    environ: Mapping[str, str], repo_root: Path
+) -> RoutinesService:
+    """The service over the workspace's routines: under the repo root the environment names, as the `routines`
+    command finds them, else under ``repo_root``."""
     named_root = environ.get(REPO_ROOT_ENV)
-    paths = RoutinesPaths(repo_root=Path(named_root) if named_root else Path.cwd())
+    paths = RoutinesPaths(repo_root=Path(named_root) if named_root else repo_root)
     return build_service(paths, dict(environ))
 
 
 def _latest_run_log_lines(
     service: RoutinesService, routine_id: RoutineId
 ) -> tuple[str | None, tuple[str, ...]]:
-    run_id = service.last_run_id(routine_id)
+    """The last finished run and the end of its log; the run in flight only when none has finished, since a
+    retry going now says nothing yet about why the last one failed."""
+    state = service.states.read(routine_id)
+    run_id = (
+        state.last_run.run_id
+        if state.last_run is not None
+        else service.last_run_id(routine_id)
+    )
     if run_id is None:
         return None, ()
     log, _is_truncated = service.log_tail(routine_id, run_id)

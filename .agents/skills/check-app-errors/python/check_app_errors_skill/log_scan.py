@@ -32,7 +32,11 @@ _LEADING_TIMESTAMP: Final[re.Pattern[str]] = re.compile(
     r"^\[?\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\]?\s*"
 )
 _ROTATED_SUFFIX: Final[re.Pattern[str]] = re.compile(r"\.log\.\d+$")
-MAX_GROUPS_PER_LOG: Final[int] = 12
+# Python's traceback header; the exception that ends the traceback names what went wrong.
+TRACEBACK_HEADER: Final[str] = "Traceback (most recent call last)"
+TRACEBACK_ENDING_PREFIX: Final[str] = "Traceback ending in: "
+# Per kind, so a log full of errors cannot hide its soft failures.
+MAX_GROUPS_PER_KIND: Final[int] = 8
 MAX_LINE_CHARS: Final[int] = 300
 TAIL_LINE_COUNT: Final[int] = 5
 TAIL_WINDOW_SECONDS: Final[int] = 24 * 60 * 60
@@ -46,6 +50,23 @@ class _GroupTally:
     first_line_number: int
     last_line_number: int
     last_text: str
+
+
+@dataclass
+class _LogTally:
+    """The groups of one log, built line by line."""
+
+    tally_by_key: dict[tuple[LineKind, str], _GroupTally]
+
+    def add(self, kind: LineKind, line_number: int, text: str) -> None:
+        key = (kind, _shortened(_LEADING_TIMESTAMP.sub("", text)))
+        tally = self.tally_by_key.get(key)
+        if tally is None:
+            self.tally_by_key[key] = _GroupTally(1, line_number, line_number, text)
+        else:
+            tally.count += 1
+            tally.last_line_number = line_number
+            tally.last_text = text
 
 
 def _shortened(text: str) -> str:
@@ -69,10 +90,12 @@ def _live_name(path: Path) -> str:
 
 
 def _is_program_log(path: Path, program_name: str) -> bool:
+    # supervisorctl names a program in a group `<group>:<program>`; its logs carry the program's name alone.
+    bare_program_name = program_name.rpartition(":")[2]
     return _live_name(path) in {
-        f"{program_name}-stdout.log",
-        f"{program_name}-stderr.log",
-        f"{program_name}.log",
+        f"{bare_program_name}-stdout.log",
+        f"{bare_program_name}-stderr.log",
+        f"{bare_program_name}.log",
     }
 
 
@@ -101,44 +124,69 @@ def select_logs(
     ]
 
 
+def _visible_groups(tally: _LogTally) -> tuple[list[ErrorLineGroup], int]:
+    """The groups to print, errors first and each kind newest first, and how many were left out."""
+    shown: list[ErrorLineGroup] = []
+    hidden_count = 0
+    for kind in (LineKind.ERROR, LineKind.SOFT):
+        groups = sorted(
+            (
+                ErrorLineGroup(
+                    kind=kind,
+                    text=_shortened(group.last_text),
+                    count=group.count,
+                    first_line_number=group.first_line_number,
+                    last_line_number=group.last_line_number,
+                )
+                for (group_kind, _text), group in tally.tally_by_key.items()
+                if group_kind is kind
+            ),
+            key=lambda group: -group.last_line_number,
+        )
+        shown.extend(groups[:MAX_GROUPS_PER_KIND])
+        hidden_count += max(0, len(groups) - MAX_GROUPS_PER_KIND)
+    return shown, hidden_count
+
+
 def scan_log_for_errors(path: Path) -> LogErrors | None:
-    """The log's matching lines grouped, or None when it has none; raises OSError when it cannot be read."""
-    tally_by_key: dict[tuple[LineKind, str], _GroupTally] = {}
+    """The log's matching lines grouped, or None when it has none; raises OSError when it cannot be read.
+
+    A traceback is one entry, at its header's line, named by the exception line that ends it: so different
+    exceptions stay apart, and the frames between are not scanned on their own."""
+    tally = _LogTally(tally_by_key={})
+    open_traceback_line_number: int | None = None
     line_count = 0
     with path.open("rb") as log:
         for line_count, raw_line in enumerate(log, start=1):
             line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
-            kind = classify_line(line)
-            if kind is None:
+            if open_traceback_line_number is not None:
+                if line.startswith((" ", "\t")):
+                    continue
+                ending = (
+                    f"{TRACEBACK_ENDING_PREFIX}{line}"
+                    if line.strip()
+                    else TRACEBACK_HEADER
+                )
+                tally.add(LineKind.ERROR, open_traceback_line_number, ending)
+                open_traceback_line_number = None
+                if line.strip():
+                    continue
+            if TRACEBACK_HEADER in line:
+                open_traceback_line_number = line_count
                 continue
-            key = (kind, _shortened(_LEADING_TIMESTAMP.sub("", line)))
-            tally = tally_by_key.get(key)
-            if tally is None:
-                tally_by_key[key] = _GroupTally(1, line_count, line_count, line)
-            else:
-                tally.count += 1
-                tally.last_line_number = line_count
-                tally.last_text = line
-    if not tally_by_key:
+            kind = classify_line(line)
+            if kind is not None:
+                tally.add(kind, line_count, line)
+    if open_traceback_line_number is not None:
+        tally.add(LineKind.ERROR, open_traceback_line_number, TRACEBACK_HEADER)
+    if not tally.tally_by_key:
         return None
-    groups = sorted(
-        (
-            ErrorLineGroup(
-                kind=kind,
-                text=_shortened(tally.last_text),
-                count=tally.count,
-                first_line_number=tally.first_line_number,
-                last_line_number=tally.last_line_number,
-            )
-            for (kind, _text), tally in tally_by_key.items()
-        ),
-        key=lambda group: (group.kind is not LineKind.ERROR, -group.last_line_number),
-    )
+    groups, hidden_count = _visible_groups(tally)
     return LogErrors(
         path=path,
         total_lines=line_count,
-        groups=tuple(groups[:MAX_GROUPS_PER_LOG]),
-        hidden_group_count=max(0, len(groups) - MAX_GROUPS_PER_LOG),
+        groups=tuple(groups),
+        hidden_group_count=hidden_count,
     )
 
 

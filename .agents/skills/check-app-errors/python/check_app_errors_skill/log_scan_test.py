@@ -7,7 +7,7 @@ import pytest
 
 from check_app_errors_skill.data_types import LineKind
 from check_app_errors_skill.errors import SurveyPartError
-from check_app_errors_skill.log_scan import MAX_GROUPS_PER_LOG, survey_logs
+from check_app_errors_skill.log_scan import MAX_GROUPS_PER_KIND, survey_logs
 from check_app_errors_skill.testing import TRACEBACK_LINES, write_log
 
 _HOUR = 3600.0
@@ -41,11 +41,11 @@ def test_a_traceback_and_soft_failure_prose_are_found_and_told_apart(
     assert survey.scanned_log_count == 3
     budget, inbox = survey.errors
     assert budget.path == log_dir / "budget-stderr.log"
-    # The exception's own line ("KeyError: ...") matches no pattern: the traceback's first line is the hit.
+    # The exception's own line matches no pattern; it names the traceback's entry, at the header's line.
     assert [
         (group.kind, group.text, group.first_line_number) for group in budget.groups
     ] == [
-        (LineKind.ERROR, "Traceback (most recent call last):", 2),
+        (LineKind.ERROR, "Traceback ending in: KeyError: 'BUDGET_TOKEN'", 2),
     ]
     (group,) = inbox.groups
     assert (group.kind, group.first_line_number, inbox.total_lines) == (
@@ -138,11 +138,19 @@ def test_a_program_filter_keeps_only_that_programs_logs(log_dir: Path) -> None:
     survey = survey_logs(
         log_dir, is_rotated_included=True, program_name="chat", now_epoch=time.time()
     )
+    in_group = survey_logs(
+        log_dir,
+        is_rotated_included=False,
+        program_name="apps:chat",
+        now_epoch=time.time(),
+    )
 
     assert sorted(errors.path.name for errors in survey.errors) == [
         "chat-stderr.log",
         "chat-stderr.log.2",
     ]
+    # The name supervisorctl prints for a program in a group finds the same logs.
+    assert [errors.path.name for errors in in_group.errors] == ["chat-stderr.log"]
     with pytest.raises(SurveyPartError, match="no log of a program named 'ghost'"):
         survey_logs(
             log_dir,
@@ -152,15 +160,12 @@ def test_a_program_filter_keeps_only_that_programs_logs(log_dir: Path) -> None:
         )
 
 
-def test_distinct_lines_past_the_cap_are_counted_and_errors_come_before_soft_failures(
+def test_each_kind_is_capped_on_its_own_so_errors_cannot_hide_soft_failures(
     log_dir: Path,
 ) -> None:
-    soft = [f"item {index} skipped" for index in range(MAX_GROUPS_PER_LOG)]
+    errors = [f"ERROR: job {index} aborted" for index in range(MAX_GROUPS_PER_KIND + 2)]
     write_log(
-        log_dir,
-        "importer-stdout.log",
-        [*soft, "ERROR: the import aborted"],
-        age_seconds=60,
+        log_dir, "importer-stdout.log", ["item 7 skipped", *errors], age_seconds=60
     )
 
     survey = survey_logs(
@@ -168,10 +173,46 @@ def test_distinct_lines_past_the_cap_are_counted_and_errors_come_before_soft_fai
     )
 
     (importer,) = survey.errors
-    assert len(importer.groups) == MAX_GROUPS_PER_LOG
-    assert importer.hidden_group_count == 1
-    assert importer.groups[0].text == "ERROR: the import aborted"
-    assert importer.groups[1].text == f"item {MAX_GROUPS_PER_LOG - 1} skipped"
+    shown_errors = [group for group in importer.groups if group.kind is LineKind.ERROR]
+    assert len(shown_errors) == MAX_GROUPS_PER_KIND
+    assert shown_errors[0].text == f"ERROR: job {MAX_GROUPS_PER_KIND + 1} aborted"
+    assert importer.groups[-1].text == "item 7 skipped"
+    assert importer.hidden_group_count == 2
+
+
+def test_each_traceback_is_named_by_its_exception_and_its_frames_are_not_scanned(
+    log_dir: Path,
+) -> None:
+    other_traceback = [
+        "Traceback (most recent call last):",
+        '  File "/home/user/workspace/system/apps/budget/sync.py", line 40, in fetch',
+        '    raise SyncFailed("the bank refused the token")',
+        "budget.sync.SyncFailed: the bank refused the token",
+    ]
+    write_log(
+        log_dir,
+        "budget-stderr.log",
+        [*TRACEBACK_LINES, "retrying", *other_traceback, *TRACEBACK_LINES],
+        age_seconds=60,
+    )
+
+    survey = survey_logs(
+        log_dir, is_rotated_included=False, program_name=None, now_epoch=time.time()
+    )
+
+    (budget,) = survey.errors
+    assert [
+        (group.text, group.count, group.first_line_number, group.last_line_number)
+        for group in budget.groups
+    ] == [
+        ("Traceback ending in: KeyError: 'BUDGET_TOKEN'", 2, 1, 10),
+        (
+            "Traceback ending in: budget.sync.SyncFailed: the bank refused the token",
+            1,
+            6,
+            6,
+        ),
+    ]
 
 
 def test_a_log_directory_that_cannot_be_listed_is_a_part_that_could_not_run(

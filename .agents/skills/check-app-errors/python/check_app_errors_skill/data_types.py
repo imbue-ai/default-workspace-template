@@ -24,6 +24,9 @@ class ProgramProblem:
     # None when supervisord has no time for the state (a program that never started).
     seconds_in_state: int | None
     spawn_error: str
+    # Why this state is normal for the program (it never started, or it exited as its conf expects); None when
+    # it is a finding.
+    expected_reason: str | None
 
 
 @dataclass(frozen=True)

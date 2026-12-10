@@ -56,3 +56,20 @@ def refused_supervisor_socket() -> Iterator[Path]:
         bound.bind(str(path))
         bound.close()
         yield path
+
+
+@pytest.fixture
+def workspace_root(tmp_path: Path) -> Path:
+    """A repo root whose supervisord program files name a one-shot that may exit 0 or 3, a program supervisord
+    never starts on its own, and a daemon."""
+    conf_dir = tmp_path / "repo" / "system" / "supervisord.conf.d"
+    conf_dir.mkdir(parents=True)
+    (conf_dir / "env-converge.conf").write_text(
+        "[program:env-converge]\ncommand=env-converge\nautorestart=false\nexitcodes=0,3\n"
+    )
+    (conf_dir / "screen-xorg.conf").write_text(
+        "[program:screen-xorg]\ncommand=Xorg\nautostart=false\n"
+    )
+    (conf_dir / "budget.conf").write_text("[program:budget]\ncommand=budget\n")
+    (tmp_path / "repo" / "system" / "routines").mkdir()
+    return tmp_path / "repo"

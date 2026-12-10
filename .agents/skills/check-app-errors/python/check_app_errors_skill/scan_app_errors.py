@@ -5,37 +5,46 @@ Four parts, each printed as a section of one report:
 1. Services: every supervisord program that is not RUNNING, with its state, exit
    status and how long it has been in that state, asked over supervisord's control
    socket (``/var/run/supervisor.sock``; ``MINDS_SUPERVISOR_SOCKET`` names another).
+   A program that never started (``autostart=false``), or that exited with a status
+   its ``[program:]`` section's ``exitcodes`` lists (read from
+   ``system/supervisord.conf.d/``), is marked as expected and is not a finding.
 2. Error lines: every ``/var/log/supervisor/*.log`` scanned for hard errors
-   (``Traceback|ERROR|Exception|CRITICAL|Fatal``) and soft failures (lowercase prose
-   such as ``failed``, ``refused``, ``timed out``, ``keeping last``, ``skipped``).
-   Identical lines, ignoring a leading timestamp, are one entry with their count and
-   their first and last line numbers out of the log's total, so a repeat prints once
-   and stale is told from fresh. The entries of one log are capped.
-3. Recent tails: the last lines of every log changed in the last 24 hours, newest
+   (``Traceback|ERROR|Exception|CRITICAL|Fatal``, case-sensitive) and soft failures
+   (case-insensitive ``failed``, ``refused``, ``timed out``, ``keeping last``,
+   ``skipped``, ...). Identical lines, ignoring a leading timestamp, are one entry
+   with their count and their first and last line numbers out of the log's total,
+   showing the newest occurrence. A Python traceback is one entry at its header's
+   line, named by the exception line that ends it. Each kind is capped per log.
+3. Recent tails: the last 5 lines of every log changed in the last 24 hours, newest
    first, for the failures no word list catches.
 4. Routines: each Failing, Overdue, Broken or Needs-you routine, through the routines
-   library (the data ``routines list`` prints), with its health detail and the last
-   lines of its latest run's log; one that has run and never succeeded is flagged.
+   library (the data ``routines list`` prints), with its health detail and the end of
+   its last finished run's log; one that has run and never succeeded is flagged.
 
-Usage (from the repo root):
+Usage:
 
     uv run --no-sync .agents/skills/check-app-errors/python/check_app_errors_skill/scan_app_errors.py [--rotated] [--service <name>]
 
 ``--rotated`` also scans the rotated backups (``<name>-stderr.log.1``, ...).
-``--service <name>`` narrows the error lines and tails to that program's logs.
+``--service <name>`` narrows the error lines and tails to that program's logs
+(``<group>:<name>`` works too); the services and routines are still surveyed whole.
+The routines are this checkout's, unless ``ROUTINES_REPO_ROOT`` names another.
 
 Exit codes:
     0  nothing found
-    1  findings: a program not RUNNING, an error line, or a routine needing attention
+    1  findings: a program not RUNNING and not expected to be, an error line, or a
+       routine needing attention
     2  usage error
     3  part of the survey could not run (supervisord unreachable, the log directory
-       unreadable, no log of the program asked for, the routines unreadable); the
-       report says which part, and still prints what the other parts found
+       or one log unreadable, no log of the program asked for, the routines
+       unreadable); it wins over 1, and the report says which part and still prints
+       what the other parts found
 """
 
 from __future__ import annotations
 
 import argparse
+import configparser
 import os
 import sys
 import time
@@ -61,6 +70,13 @@ from check_app_errors_skill.log_scan import TAIL_LINE_COUNT, survey_logs
 
 SUPERVISOR_SOCKET_ENV: Final[str] = "MINDS_SUPERVISOR_SOCKET"
 SUPERVISOR_LOG_DIR: Final[Path] = Path("/var/log/supervisor")
+# The program files supervisord's [include] reads, under the repo root.
+SUPERVISOR_CONF_DIR: Final[Path] = Path("system/supervisord.conf.d")
+# This module sits five directories below the repo root
+# (.agents/skills/check-app-errors/python/check_app_errors_skill/).
+_REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
+# supervisord's own default for a program that names no exitcodes.
+_DEFAULT_EXIT_CODES: Final[frozenset[int]] = frozenset({0})
 EXIT_NOTHING_FOUND: Final[int] = 0
 EXIT_FINDINGS: Final[int] = 1
 EXIT_INCOMPLETE: Final[int] = 3
@@ -97,7 +113,42 @@ def _program_name(info: Mapping[str, Any]) -> str:
     return name if group in ("", name) else f"{group}:{name}"
 
 
-def survey_programs(socket_path: Path) -> ProgramSurvey:
+def read_expected_exit_codes(conf_dir: Path) -> dict[str, frozenset[int]]:
+    """Each program's ``exitcodes`` from its ``[program:<name>]`` section; a file that does not parse is skipped,
+    leaving its programs at supervisord's default."""
+    codes_by_program: dict[str, frozenset[int]] = {}
+    for path in sorted(conf_dir.glob("*.conf")):
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            parser.read(path)
+        except configparser.Error:
+            continue
+        for section in parser.sections():
+            if not section.startswith("program:"):
+                continue
+            words = parser[section].get("exitcodes", "0").replace(",", " ").split()
+            if all(word.isdigit() for word in words):
+                codes_by_program[section.removeprefix("program:")] = frozenset(
+                    int(word) for word in words
+                )
+    return codes_by_program
+
+
+def _expected_reason(
+    info: Mapping[str, Any], expected_exit_codes: Mapping[str, frozenset[int]]
+) -> str | None:
+    statename = info.get("statename")
+    if statename == "STOPPED" and not info.get("start"):
+        return "never started"
+    codes = expected_exit_codes.get(str(info.get("name", "")), _DEFAULT_EXIT_CODES)
+    if statename == "EXITED" and info.get("exitstatus") in codes:
+        return "exited with a status its conf expects"
+    return None
+
+
+def survey_programs(
+    socket_path: Path, expected_exit_codes: Mapping[str, frozenset[int]]
+) -> ProgramSurvey:
     """Every program that is not RUNNING; raises SurveyPartError when supervisord cannot be asked."""
     try:
         infos = all_process_info(socket_path)
@@ -110,6 +161,7 @@ def survey_programs(socket_path: Path) -> ProgramSurvey:
             exit_status=int(info.get("exitstatus", 0)),
             seconds_in_state=_seconds_in_state(info),
             spawn_error=str(info.get("spawnerr", "")),
+            expected_reason=_expected_reason(info, expected_exit_codes),
         )
         for info in infos
         if info.get("statename") != "RUNNING"
@@ -119,6 +171,7 @@ def survey_programs(socket_path: Path) -> ProgramSurvey:
 
 def run_survey(
     socket_path: Path,
+    supervisor_conf_dir: Path,
     log_dir: Path,
     read_routines: Callable[[], RoutineSurvey],
     now_epoch: float,
@@ -130,7 +183,9 @@ def run_survey(
     logs: LogSurvey | None = None
     routines: RoutineSurvey | None = None
     try:
-        programs = survey_programs(socket_path)
+        programs = survey_programs(
+            socket_path, read_expected_exit_codes(supervisor_conf_dir)
+        )
     except SurveyPartError as error:
         failures.append(f"services: {error}")
     try:
@@ -150,7 +205,12 @@ def run_survey(
 
 def has_findings(survey: Survey) -> bool:
     return bool(
-        (survey.programs is not None and survey.programs.problems)
+        (
+            survey.programs is not None
+            and any(
+                problem.expected_reason is None for problem in survey.programs.problems
+            )
+        )
         or (survey.logs is not None and survey.logs.errors)
         or (survey.routines is not None and survey.routines.problems)
     )
@@ -173,6 +233,19 @@ def describe_duration(seconds: int) -> str:
     return f"{minutes}m" if minutes else f"{seconds_left}s"
 
 
+def _format_program(problem: ProgramProblem) -> str:
+    since = (
+        "never started"
+        if problem.seconds_in_state is None
+        else f"for {describe_duration(problem.seconds_in_state)}"
+    )
+    spawn_error = f"; spawn error: {problem.spawn_error}" if problem.spawn_error else ""
+    expected = (
+        f"  (expected: {problem.expected_reason})" if problem.expected_reason else ""
+    )
+    return f"  {problem.name}  {problem.statename}  exit status {problem.exit_status}, {since}{spawn_error}{expected}"
+
+
 def _format_programs(programs: ProgramSurvey | None) -> list[str]:
     if programs is None:
         return ["== Services: not checked (see the end of the report) =="]
@@ -180,21 +253,16 @@ def _format_programs(programs: ProgramSurvey | None) -> list[str]:
         return [
             f"== Services: all {programs.program_count} supervisord programs are RUNNING =="
         ]
+    expected_count = sum(1 for problem in programs.problems if problem.expected_reason)
     lines = [
-        f"== Services: {len(programs.problems)} of {programs.program_count} supervisord programs are not RUNNING =="
+        f"== Services: {len(programs.problems)} of {programs.program_count} supervisord programs are not RUNNING, "
+        f"{expected_count} of them as expected =="
     ]
-    for problem in programs.problems:
-        since = (
-            "never started"
-            if problem.seconds_in_state is None
-            else f"for {describe_duration(problem.seconds_in_state)}"
-        )
-        spawn_error = (
-            f"; spawn error: {problem.spawn_error}" if problem.spawn_error else ""
-        )
-        lines.append(
-            f"  {problem.name}  {problem.statename}  exit status {problem.exit_status}, {since}{spawn_error}"
-        )
+    # The findings first, then the programs whose state is normal for them.
+    ordered = sorted(
+        programs.problems, key=lambda problem: problem.expected_reason is not None
+    )
+    lines.extend(_format_program(problem) for problem in ordered)
     return lines
 
 
@@ -265,8 +333,8 @@ def _format_routines(routines: RoutineSurvey | None) -> list[str]:
         )
         if problem.latest_run_id is not None:
             lines.append(
-                f"    latest run {problem.latest_run_id}, last lines of its log "
-                f"(all of it: uv run --no-sync routines log {problem.routine_id}):"
+                f"    latest finished run {problem.latest_run_id}, the end of its log "
+                f"(more: uv run --no-sync routines log {problem.routine_id} {problem.latest_run_id}):"
             )
             lines.extend(f"    | {line}" for line in problem.latest_run_log_lines)
     return lines
@@ -295,7 +363,9 @@ def format_report(survey: Survey, log_dir: Path, is_rotated_included: bool) -> s
     return "\n".join(lines)
 
 
-def _read_workspace_routines(environ: Mapping[str, str]) -> RoutineSurvey:
+def _read_workspace_routines(
+    environ: Mapping[str, str], repo_root: Path
+) -> RoutineSurvey:
     # The routines library loads pydantic and loguru, which an entry point imports only where they are used.
     from imbue.imbue_common.logging import setup_logging
 
@@ -304,11 +374,13 @@ def _read_workspace_routines(environ: Mapping[str, str]) -> RoutineSurvey:
     # At the `routines` command's level, so the library's debug lines stay out of the report.
     setup_logging(level="INFO")
     return routine_health.survey_routines(
-        routine_health.workspace_routines_service(environ)
+        routine_health.workspace_routines_service(environ, repo_root)
     )
 
 
-def main(argv: Sequence[str], environ: Mapping[str, str], log_dir: Path) -> int:
+def main(
+    argv: Sequence[str], environ: Mapping[str, str], log_dir: Path, repo_root: Path
+) -> int:
     parser = argparse.ArgumentParser(
         description="Survey the supervised programs, their logs and the routines for errors."
     )
@@ -323,8 +395,9 @@ def main(argv: Sequence[str], environ: Mapping[str, str], log_dir: Path) -> int:
     args = parser.parse_args(argv)
     survey = run_survey(
         socket_path=Path(environ.get(SUPERVISOR_SOCKET_ENV) or SUPERVISOR_SOCKET),
+        supervisor_conf_dir=repo_root / SUPERVISOR_CONF_DIR,
         log_dir=log_dir,
-        read_routines=lambda: _read_workspace_routines(environ),
+        read_routines=lambda: _read_workspace_routines(environ, repo_root),
         now_epoch=time.time(),
         is_rotated_included=args.rotated,
         program_name=args.service,
@@ -334,4 +407,4 @@ def main(argv: Sequence[str], environ: Mapping[str, str], log_dir: Path) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:], os.environ, SUPERVISOR_LOG_DIR))
+    sys.exit(main(sys.argv[1:], os.environ, SUPERVISOR_LOG_DIR, _REPO_ROOT))
