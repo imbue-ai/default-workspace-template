@@ -277,13 +277,15 @@ class BackupSetupProgram:
         """When a pass over the same files would next have something to do, as ``record`` stands."""
         if record.destination is BackupDestinationKind.NONE:
             return now if env_text is not None else float("inf")
-        if record.state is BackupSetupState.FAILED:
-            return record.retry_at if record.retry_at is not None else now
-        if record.state in (BackupSetupState.READY, BackupSetupState.AWAITING_STORAGE):
-            return self._next_credentials_check_at
-        if record.state is BackupSetupState.INITIALIZING:
-            return now
-        return float("inf")
+        match record.state:
+            case BackupSetupState.FAILED:
+                return record.retry_at if record.retry_at is not None else now
+            case BackupSetupState.READY | BackupSetupState.AWAITING_STORAGE:
+                return self._next_credentials_check_at
+            case BackupSetupState.INITIALIZING:
+                return now
+            case BackupSetupState.NONE:
+                return float("inf")
 
     def _do_what_is_due(
         self,
