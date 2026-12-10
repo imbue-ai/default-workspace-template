@@ -8,8 +8,8 @@ every old chat can be recreated faithfully and left **stopped** -- full history,
 running processes, no tab clutter.
 
 Bring **every** live agent over rather than curating a subset. Recreation is cheap and
-reversible; pruning is the user's call, and they make it *after* seeing the
-inventory (the skill's Step 8), not before.
+reversible; pruning is the user's call, and they make it once the chats are
+here, not before.
 
 ## Contents
 
@@ -35,9 +35,9 @@ does this in one batched remote read. What it reads, and why:
   destroyed. mngr preserves their session transcripts and history file on destroy
   precisely so they stay recoverable, and names the agent in the archive's
   `manifest.json` (an archive from before the manifest has a `data.json`). They
-  are listed with `is_preserved` and an `excluded_because`: the skill copies the
-  archives whole rather than recreating them, and recreates one only when the
-  user asks for it by name.
+  are listed with `is_preserved` and an `excluded_because`: the deleted-chats
+  step copies the archives whole rather than recreating them, and one is
+  recreated only when the user asks for it by name.
 - **`<host_dir>/{agents,preserved}/*/claude_session_id_history`** -- the
   append-only `"<session_id> <source>"` log a SessionStart hook writes, oldest
   first, for a claude agent.
@@ -147,8 +147,9 @@ uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill
 
 It keeps each account's provider and the name the user gave it, and moves
 neither this workspace's default nor the account new chats start on. Its
-`source_default` is the old workspace's default: tell the user, who picks the
-default from the app's own account list.
+`source_default` is the old workspace's default: name it in your report, so
+the lead can tell the user, who picks the default from the app's own account
+list.
 
 ## 3. Stage the session files locally
 
@@ -249,7 +250,7 @@ Each flag is doing a specific job:
   account=<account_id>` is what the chat app reads to show which account the
   chat is on. An agent with no account label gets no binding and runs on this
   workspace's default account; the account folder has to be here first (the
-  skill's accounts step), or the agent is skipped with the reason.
+  accounts step), or the agent is skipped with the reason.
 - **`--id <fresh id>`.** `recreate-agents` mints a new id, never the source's: the
   source's may still be live on the old host, and two agents sharing an id is
   not a state mngr expects. It mints it itself, as the chat app does, so the
@@ -289,8 +290,8 @@ finds it again by a label of its own. `list-agents` reports each agent's
 `role_labels`: the labels it carries that no chat create of this workspace sets.
 For each agent you recreate (no `excluded_because`) with any, find what
 creates it in the apps and skills you ported, from the label's key (`git grep
---untracked -n '<key>=' -- system/ .agents/skills/`: you commit them only
-before the update's checks) to the `mngr create` beside it, and write the templates
+--untracked -n '<key>=' -- system/ .agents/skills/`: you commit them only in
+`worker.md` Step 12) to the `mngr create` beside it, and write the templates
 that create passes, other than `chat`, into the agent's `extra_templates` in
 `agents.json` before running `recreate-agents`.
 Such a template is the user's, defined in `.mngr/settings.toml`, so port it in
@@ -318,8 +319,8 @@ reads its pane.
 An agent-name collision is cosmetic: an agent carries no wiring another agent
 could conflict with. So `plan_agent_names` auto-suffixes (`<name>-2`, `<name>-3`)
 and the rename is **reported**, not asked about. Apps, skills, and ports are the
-opposite -- their wiring collides for real -- and the skill stops and asks for
-those. The plan is keyed by source agent id, so two source agents that legitimately
+opposite -- their wiring collides for real -- and the lead settled those with
+the user before it dispatched you. The plan is keyed by source agent id, so two source agents that legitimately
 share a name (a preserved agent whose name a later one reused) both get a distinct
 name here rather than collapsing into one.
 
