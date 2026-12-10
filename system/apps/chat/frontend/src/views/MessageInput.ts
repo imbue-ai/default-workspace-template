@@ -350,8 +350,7 @@ addHeldSendFailedListener((chatId, messageId, detail, kind) => {
   raiseFailureNotice(chatId, { title: "Couldn't send your message", detail, kind: sendFailureKindOf(kind) });
 });
 
-// The returned messages this page has asked the chat app for, by chat and queued id: each is asked for once, so a
-// redraw before the chat list drops it, or after a failed request, asks nothing more.
+// The returned messages this page has asked the chat app for, by chat and queued id: each is asked for once.
 const returnedMessageIdsAskedFor = new Map<string, Set<string>>();
 
 /** Ask for ``chatId``'s returned messages when the chat lists one this page has not asked for yet. */

@@ -233,12 +233,10 @@ class AntigravityQueueTracker:
     def set_session(self, token: str) -> bool:
         """Adopt ``token``; on a CHANGE, return every unclaimed held message. Returns True if it changed.
 
-        Returned rather than carried over: keeping the entries live under the new token would
-        deliver a dead session's queue into a fresh agy, which Part B forbids in as many words
-        ("NEVER revived, NEVER auto-sent on resume"). A claimed entry is left to its flush: that
-        send is what starts a stopped agent. A held model switch is kept: the pick
-        still applies to the agy that comes up. Under a restart drain's hold nothing is returned
-        (:meth:`holding_for_restart`).
+        A dead session's queue is never delivered into a new agy (Part B: "NEVER revived, NEVER
+        auto-sent on resume"). A claimed entry is left to its flush, whose send is what starts a
+        stopped agent. A held model switch is kept: the pick still applies to the agy that comes up.
+        Under a restart drain's hold nothing is returned (:meth:`holding_for_restart`).
         """
         with self._lock:
             if token == self._session_token:
@@ -572,11 +570,8 @@ class AntigravityQueueTracker:
 # request from the harness registry). Rather than thread a new capability through SessionDeps,
 # the composition root and the manager, this keyed registry hands all three the same instance.
 #
-# Keyed by AGENT ID ALONE, deliberately. Keying by (id, session token) meant a token change
-# silently REPLACED the entry, so the watcher kept using the object it bound at build time
-# while the session enqueued into a new one -- messages that were never delivered, never
-# returned and not recoverable. Session changes are now handled IN PLACE by ``set_session``,
-# and only the watcher's poll and a send call it, so a read can never mutate the queue as a side effect.
+# Keyed by AGENT ID ALONE, so all three keep the same instance across sessions: a session change
+# is adopted IN PLACE by ``set_session``.
 _TRACKERS: dict[str, AntigravityQueueTracker] = {}
 _TRACKERS_LOCK: Final[threading.Lock] = threading.Lock()
 
@@ -585,8 +580,7 @@ def get_tracker(agent_id: str, outbox_path: Path, session_token: str) -> Antigra
     """The agent's tracker, built once and kept for the agent's life.
 
     ``session_token`` seeds a tracker that does not exist yet; it never re-keys or rebuilds an
-    existing one. Adopting a NEW session is :meth:`AntigravityQueueTracker.set_session`, which
-    only the watcher's poll and a send call.
+    existing one. Adopting a NEW session is :meth:`AntigravityQueueTracker.set_session`.
     """
     with _TRACKERS_LOCK:
         existing = _TRACKERS.get(agent_id)
