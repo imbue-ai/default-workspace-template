@@ -71,6 +71,8 @@ from imbue.system_interface.shell.data_types import PopOutStateReport
 from imbue.system_interface.shell.errors import ClientNotFoundError
 from imbue.system_interface.shell.errors import InvalidShellValueError
 from imbue.system_interface.shell.errors import ShellStateError
+from imbue.system_interface.shell.first_run_provider_step import FirstRunPageApp
+from imbue.system_interface.shell.first_run_provider_step import app_owing_first_run_provider_page
 from imbue.system_interface.shell.keybindings_routes import register_keybindings_routes
 from imbue.system_interface.shell.route_helpers import HTTP_NOT_FOUND
 from imbue.system_interface.shell.route_helpers import IMAGE_CONTENT_SECURITY_POLICY
@@ -385,6 +387,29 @@ def _inject_preview_meta_tag(html_content: str, is_preview: bool) -> str:
     return inject_meta_tag(html_content, PREVIEW_META_TAG, PREVIEW_META_CONTENT)
 
 
+# The meta tag naming the app whose first-run provider page the workspace still owes its owner, as a JSON object
+# of the app's name, origin label and loopback URL (``FIRST_RUN_PROVIDER_APP_META_TAG`` in the frontend's
+# model/firstRunCover.ts). Absent when no page is owed.
+FIRST_RUN_PROVIDER_APP_META_TAG: Final[str] = "system-interface-first-run-provider-app"
+
+
+def _app_owing_first_run_provider_page() -> FirstRunPageApp | None:
+    """The app whose first-run provider page this page covers the desktop with from the start, if any.
+
+    Asked per built-shell request, of the app that serves the page. The page is the owner's, so nobody else's
+    request asks. Skipped for ``HEAD`` and for a preview shell, as the staleness read is and for the same reasons.
+    """
+    if request.method == "HEAD" or get_state().is_preview or not request_identity().owner:
+        return None
+    return app_owing_first_run_provider_page(get_state().shell.inventory.entries())
+
+
+def _inject_first_run_provider_app_meta_tag(html_content: str, app: FirstRunPageApp | None) -> str:
+    if app is None:
+        return html_content
+    return inject_meta_tag(html_content, FIRST_RUN_PROVIDER_APP_META_TAG, app.model_dump_json())
+
+
 def _root_path() -> str:
     """The path prefix the shell is served under, with no trailing slash (empty at the origin's root)."""
     return (request.script_root or "").rstrip("/")
@@ -402,6 +427,7 @@ def _index() -> Response:
         html_content = inject_install_tags(html_content, state.workspace_name.resolve(), root_path)
         html_content = _inject_update_staleness_meta_tag(html_content, staleness)
         html_content = _inject_preview_meta_tag(html_content, state.is_preview)
+        html_content = _inject_first_run_provider_app_meta_tag(html_content, _app_owing_first_run_provider_page())
         return document_response(html_content, is_frontend_built=True)
     return _frontend_not_built_response(index_path)
 

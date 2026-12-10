@@ -1,11 +1,37 @@
-// Whether the first run's provider page is still owed to the workspace's owner, as the chat app last said
+// Whether the first run's provider page is still owed to the workspace's owner, as the shell's backend said when it
+// served this page (`firstRunProviderAppInDocument`) and as the chat app last said since
 // (`shell:first-run-provider-step`). While it is, the shell covers the desktop with that page
 // (`views/FirstRunCover.ts`) and holds the show-around tour, and tells the embedding Imbue Studio chrome
 // (`minds:first-run-provider-step`), which stays in the first run's cream meanwhile and, when the page ends, grows
 // the workspace's color over the window; the page comes down under that color.
 
+import type { AppRecord } from "./records";
+
 /** Where the app that owes the page serves it, under its own origin. */
 export const FIRST_RUN_PROVIDERS_PATH = "/?view=first-run";
+
+/** The meta tag the shell's backend names the owing app in as it serves this page, when the page is owed then
+ *  (``FIRST_RUN_PROVIDER_APP_META_TAG`` in server.py): a JSON object of the app's name, origin label and loopback URL. */
+export const FIRST_RUN_PROVIDER_APP_META_TAG = "system-interface-first-run-provider-app";
+
+/** The app the backend found owing the page as it served this document, or null: none was owing it, the backend
+ *  could not tell in time (the app then says so itself, once a window of it has loaded), or there is no document. */
+export function firstRunProviderAppInDocument(): Pick<AppRecord, "name" | "label" | "url"> | null {
+  if (typeof document === "undefined") return null;
+  const content = document.querySelector(`meta[name="${FIRST_RUN_PROVIDER_APP_META_TAG}"]`)?.getAttribute("content");
+  if (content === null || content === undefined) return null;
+  let named: unknown;
+  try {
+    named = JSON.parse(content);
+  } catch {
+    return null;
+  }
+  if (named === null || typeof named !== "object") return null;
+  const { name, label, url } = named as Record<string, unknown>;
+  return typeof name === "string" && typeof label === "string" && typeof url === "string"
+    ? { name, label, url }
+    : null;
+}
 
 // The origin of the app that said the page is owed, or null while none is.
 let pendingOrigin: string | null = null;

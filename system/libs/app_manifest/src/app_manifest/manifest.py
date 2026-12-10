@@ -864,6 +864,12 @@ class AppManifest(FrozenModel):
         "chats, with the placeholder {chat_id} for the chat, for the app that holds the chats; the shell's "
         "workspace route passes the owner's message there",
     )
+    first_run_provider_step_path: LaunchPathValue | None = Field(
+        default=None,
+        description="The path under the app's origin that answers (GET) whether the workspace still owes its "
+        "owner the first run's provider page, for the app that serves that page; the shell asks there as it "
+        "serves its own page, and covers the desktop with the app's page from the start while it is owed",
+    )
     message_handlers: tuple[MessageHandler, ...] = Field(
         default=(),
         description="The messages the app takes, each posted by the shell to a route under the app's origin",
@@ -1006,7 +1012,6 @@ class AppManifest(FrozenModel):
         if len(set(shortcut_launch_ids)) != len(shortcut_launch_ids):
             raise InvalidManifestValueError(f"default_shortcut launches must be unique, got {shortcut_launch_ids}")
         return self
-
 
     def _check_ports(self, service_roles: Sequence[str]) -> None:
         """Raises InvalidManifestValueError for two ports of one name, a port named as a service is (both follow

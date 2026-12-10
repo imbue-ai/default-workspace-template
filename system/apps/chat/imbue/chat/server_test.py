@@ -4720,6 +4720,7 @@ def test_a_first_run_chat_owes_the_provider_page_until_the_owner_leaves_it(tmp_p
 
     assert client.post("/api/first-run/provider-step/done").status_code == 200
     assert client.get("/api/accounts").get_json()["is_first_run_provider_step_pending"] is False
+    assert client.get("/api/first-run/provider-step").get_json() == {"is_pending": False}
     # Finished for good: a manager built over the same files, as after a restart, still reads it finished.
     assert (
         AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path).is_first_run_provider_step_pending()
@@ -7960,6 +7961,25 @@ def test_the_path_the_manifest_names_reads_and_changes_the_suggestion_switches_a
     assert [read.get_json()["settings"][switch] for switch in switches] == [True, True]
     assert [changed.get_json()["settings"][switch] for switch in switches] == [False, True]
     assert client.get(path).get_json() == changed.get_json()
+
+
+def test_the_path_the_manifest_names_says_whether_the_first_runs_provider_page_is_owed_as_the_shell_asks(
+    tmp_path: Path,
+) -> None:
+    """The shell asks the manifest's ``first_run_provider_step_path`` as it serves its own page, and reads
+    ``is_pending`` out of what comes back."""
+    path = load_manifest(Path(__file__).resolve().parents[2] / "app.toml").first_run_provider_step_path
+    assert path is not None
+    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path)
+    agent_manager.note_agent_list_known()
+    client = create_application(build_test_state(agent_manager=agent_manager)).test_client()
+
+    before = client.get(path)
+    _first_run_chat_id(agent_manager)
+    owed = client.get(path)
+
+    assert (before.status_code, before.get_json()) == (200, {"is_pending": False})
+    assert (owed.status_code, owed.get_json()) == (200, {"is_pending": True})
 
 
 def test_the_path_the_manifest_names_reads_and_changes_the_cloud_connections_setting_as_the_shell_asks(

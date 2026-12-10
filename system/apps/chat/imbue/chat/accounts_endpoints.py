@@ -247,6 +247,22 @@ def list_accounts() -> Response:
     )
 
 
+class FirstRunProviderStepResponse(FrozenModel):
+    """Response from GET /api/first-run/provider-step."""
+
+    is_pending: bool = Field(
+        description="Whether the first run's provider page is still owed to the workspace's owner"
+    )
+
+
+def read_first_run_provider_step() -> Response:
+    """``GET /api/first-run/provider-step``: whether the first run's provider page is still owed, which the shell
+    asks as it serves its own page (the manifest's ``first_run_provider_step_path``)."""
+    return model_response(
+        FirstRunProviderStepResponse(is_pending=get_state().agent_manager.is_first_run_provider_step_pending())
+    )
+
+
 def finish_first_run_provider_step() -> Response:
     """``POST /api/first-run/provider-step/done``: the owner pressed Skip or Next on the first run's provider page."""
     refusal = forbid_unless_owner()
@@ -444,6 +460,7 @@ ROUTE_TABLE: Final[RouteTable] = {
         request_model=UpdateAccountRequest, response_model=OkResponse
     ),
     ("GET", "/api/accounts/{account_id}/model-options"): RouteModels(response_model=ModelOptionsResponse),
+    ("GET", "/api/first-run/provider-step"): RouteModels(response_model=FirstRunProviderStepResponse),
     ("POST", "/api/first-run/provider-step/done"): RouteModels(response_model=OkResponse),
 }
 
@@ -466,6 +483,7 @@ def register_routes(application: Flask) -> None:
     application.add_url_rule(
         "/api/accounts/<account_id>/model-options", view_func=account_model_options, methods=["GET"]
     )
+    application.add_url_rule("/api/first-run/provider-step", view_func=read_first_run_provider_step, methods=["GET"])
     application.add_url_rule(
         "/api/first-run/provider-step/done", view_func=finish_first_run_provider_step, methods=["POST"]
     )

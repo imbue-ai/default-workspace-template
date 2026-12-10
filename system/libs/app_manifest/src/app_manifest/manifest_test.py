@@ -70,6 +70,7 @@ def _full_manifest_data() -> dict[str, object]:
         "suggestion_settings_path": "/api/settings/suggestions",
         "cloud_connections_path": "/api/cloud-connections",
         "chat_message_path": "/api/chats/{chat_id}/message",
+        "first_run_provider_step_path": "/api/first-run/provider-step",
     }
 
 
@@ -99,6 +100,7 @@ def test_full_manifest_round_trips_every_field() -> None:
     assert manifest.suggestion_settings_path == "/api/settings/suggestions"
     assert manifest.cloud_connections_path == "/api/cloud-connections"
     assert manifest.chat_message_path == "/api/chats/{chat_id}/message"
+    assert manifest.first_run_provider_step_path == "/api/first-run/provider-step"
     assert manifest.stop_when_no_windows is True
     assert manifest.uses_microphone is True
     assert manifest.window == WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False)
@@ -267,6 +269,13 @@ def test_suggestion_settings_path_follows_the_launch_path_rule() -> None:
     with pytest.raises(ValidationError, match="no query string"):
         AppManifest.model_validate(
             {**_full_manifest_data(), "suggestion_settings_path": "/settings?x=1"}
+        )
+
+
+def test_first_run_provider_step_path_follows_the_launch_path_rule() -> None:
+    with pytest.raises(ValidationError, match="no query string"):
+        AppManifest.model_validate(
+            {**_full_manifest_data(), "first_run_provider_step_path": "/step?x=1"}
         )
 
 
@@ -974,6 +983,7 @@ def test_minimal_manifest_takes_the_documented_defaults() -> None:
     assert manifest.suggestion_settings_path is None
     assert manifest.cloud_connections_path is None
     assert manifest.chat_message_path is None
+    assert manifest.first_run_provider_step_path is None
 
 
 def test_program_defaults_to_the_name_but_an_explicit_program_wins() -> None:
