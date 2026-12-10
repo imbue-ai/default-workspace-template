@@ -16,8 +16,8 @@ let's spec out the improved flow, i think. assuming there are open questions her
 * The agent states its assumptions twice: one line before it starts working, so a correction can land during the build, and the ones that shaped the sketch again (three at most) in the message that presents it.
 * When the agent doubts the content of fetched data (categorization, filtering) but the shape is right, it goes straight to the sketch on real data and asks one targeted question alongside it.
 * When the agent doubts the fundamental shape of the data, it stops before any sketch: one question in the user's terms when the doubt fits in a sentence, a short inline sample with that question when the user has to see records to judge.
-* For a data ask with no web view (a digest, a list in chat), the sample confirmation stays.
-* The pipeline worker starts as soon as real data is fetched, unless the agent can name a specific doubt about the data's shape; the bar for holding it back is a concrete doubt, not the absence of certainty. The spend on asks that go nowhere is accepted, and later corrections reach the running worker.
+* A data ask with no web view (a digest, a list in chat) is delivered as its result, with no sample to confirm first. A sample comes first only when the full set is a spend or a long metered run. No pipeline worker starts for it; if the user will want it again, the offer to make it reusable is `crystallize-creation`'s.
+* The pipeline worker starts once the first sketch is on the user's screen and the message about it is written, before that turn ends, so the user is looking at the sketch while the launch runs. It is held back only while the agent can name a specific doubt about the data's shape; the bar is a concrete doubt, not the absence of certainty. The agent says what the worker is for in one line, in the terms of the ask, and never as a feature of its own. The spend on asks that go nowhere is accepted, and later corrections reach the running worker.
 * A pipeline worker that finishes while the first sketch is still waiting has its result applied; it is discarded only if the user redirects the basic idea.
 * When a background pass finishes, the final approval goes away for update, heal, and every crystallized skill, including one from a finished turn, whose up-front yes before launch stays and covers it. The outline still goes to the lead, which answers it quietly from what it knows; it reaches the user only where it carries a spend estimate. The emergent-update design approval reaches the user only when the change has a user-facing effect.
 * A finished pass is applied without being held, including behaviour or storage changes that go beyond what the user asked for; each such extra is named in the one line. The one held case is a pass that would remove records the user already has, through a new retention limit or any other way.
@@ -31,7 +31,7 @@ let's spec out the improved flow, i think. assuming there are open questions her
 * There is no limit on sketch rounds, but with each further round the agent recommends building the real thing more strongly; it never builds for real while the user keeps asking for fundamental changes.
 * The app is either a sketch or real, never a mix: if any part needs another sketch round, the whole thing stays a sketch for that round.
 * A reply to a sketch that neither approves nor asks for a change is answered, and the agent asks once more, in one line, whether to build it for real.
-* These principles carry over to changing an existing ordinary app: its preview loop follows the same rule as a new app's sketch, since the old data is preserved when the stored shape changes and everything can be put back.
+* A preview of a change to an existing ordinary app does not follow that rule. Each change the user asks for goes into the preview, and the real app changes only on their yes. The preview is already the change built, so another round costs no more than applying it, and the app it would replace is one the user relies on.
 * A change to an existing app gets a preview first when it is a meaningful shift in look and feel, when it is costly to redo if wrong, or when it adds an interaction worth trying before it is built; a new capability on its own no longer means a preview.
 * The careful flow for the workspace's own desktop and chat keeps its order: thorough background checks, then go-live. Applying look-only changes before the checks is a later follow-up.
 * In the careful flow an explicit yes stays the bar for a preview, asked at most once per round, and a clear "it works" or "amazing" counts as that yes.
@@ -66,7 +66,8 @@ i'm handling hardening not running separately. similarly, sketches being confusi
   sketch on the real data.
 - **The data sample rarely catches wrong data.** Of 80 sample confirmations,
   about 3 corrected data that was actually wrong. The rest approved it, added
-  a filter rule, or asked for a feature, all of which work as well on a sketch.
+  a filter rule, or asked for a feature, all of which work as well on a sketch,
+  or on a result delivered in chat.
 - **The sketch gate strands people.** Of 126 chats that reached a sketch and
   were seen to their end, 67 got a working version and 41 ended with the
   sketch still waiting for an explicit "looks right". Only 7 of 409 sketch
@@ -81,7 +82,7 @@ i'm handling hardening not running separately. similarly, sketches being confusi
 - **Starting the pipeline early removes a dead wait.** A sketch that is
   confirmed leaves the screen until the app reads its real data. A pipeline's
   first usable version took a median 16 minutes after launch, so the worker
-  starts as soon as the data is fetched, not after the sketch is approved.
+  starts once the sketch is on screen, not after it is approved.
 - **Changing an existing app is already mostly friction-free, and safe.** Of
   204 changes applied straight to a live app, one user wanted the old version
   back and three said it was the wrong direction; three of those four were
@@ -140,14 +141,25 @@ i'm handling hardening not running separately. similarly, sketches being confusi
 
 ### Fetching data with no web view
 
-- A digest, a summary or a list delivered in chat keeps today's sample
-  confirmation: a small real sample, looped until the user confirms it.
+- A digest, a summary or a list delivered in chat is delivered as the
+  result, with the assumptions that shaped it. There is no sample to confirm
+  first: feedback changes the result.
+- A sample comes first only when the full set is a spend or a long metered
+  run, which is a reason to stop of its own.
+- No pipeline worker starts for it. If the user will want the result again,
+  `crystallize-creation` offers to make it reusable.
 - The plan stop before it is gone, as everywhere else.
 
 ### The pipeline worker
 
-- The worker that turns the fetch into a tested, reusable pipeline starts as
-  soon as real data is fetched and processed, in parallel with the sketch.
+- The worker that turns the fetch into a tested, reusable pipeline starts
+  once the first sketch is on the user's screen and the agent's message about
+  it is written, before that turn ends. The user is looking at the sketch
+  while the launch runs.
+- The message says what the worker is for in one line, in the terms of the
+  ask ("While you look at this, I'm setting up the part that pulls the live
+  stories"). It is never described as a feature of its own, and nothing the
+  user did not ask for (a refresh, a schedule) is mentioned or priced.
 - It is held back only while the agent has a specific, nameable doubt about
   the data's shape, and starts once that is settled. Absence of certainty is
   not a doubt.
@@ -157,8 +169,7 @@ i'm handling hardening not running separately. similarly, sketches being confusi
   result applied.
 - If the user redirects the basic idea, the worker is stopped and its work
   discarded.
-- For a chat-only result the worker still starts after the sample is
-  confirmed.
+- A chat-only result starts no worker.
 
 ### The sketch (new app)
 
@@ -202,9 +213,11 @@ i'm handling hardening not running separately. similarly, sketches being confusi
   before it is built (the third kind above).
 - A new capability on its own goes live and is iterated on, like any
   contained change.
-- When there is a preview, it follows the sketch rule above: the first
-  preview waits, and after the first reaction the change is applied unless
-  the reaction is one of the three.
+- When there is a preview, the first one waits, and each change the user
+  asks for goes into the preview. The real app changes only on their yes
+  ("go ahead", "looks good", "that works"); a yes that comes with a change
+  applies the preview with that change in it. The agent does not press for
+  the yes.
 - A change to the shape of stored data still keeps the old data, as today.
 - A new page or capability the user did not ask for in this request is still
   offered and waited on before it is built.
@@ -286,8 +299,11 @@ Paths are in this repository. Every edited skill must pass
   - Written for any flow that makes or changes something; names no skill.
 - **`.agents/shared/references/after-a-sketch.md`** (new)
   - The first sketch or preview waits.
-  - The rule for the first reaction: build for real unless it is one of the
-    three exceptions, with a short test for each and two examples.
+  - For something new, the rule for the first reaction: build for real unless
+    it is one of the three exceptions, with a short test for each and two
+    examples.
+  - For a preview of a change to something the user already has: changes go
+    into the preview, and only a yes applies it.
   - The line to say when moving on to the real build.
   - Recommending the real build more strongly with each further round, and
     never building for real against repeated fundamental changes.
@@ -333,12 +349,13 @@ Paths are in this repository. Every edited skill must pass
       that question.
   - Keep "demonstrate, don't assert", "cover every shape" and "missing shape:
     flag" as rules for what the sample, and so the sketch, must show.
-  - New section "A result with no web view": today's sample loop and its
-    hard gate, kept for this case only.
+  - New section "A result with no web view": the result is delivered with
+    its assumptions and no sample confirmation; a sample first only for a
+    spend or a long run; no pipeline worker.
   - Cost gate: unchanged.
   - Replace "After confirmation" with "Start the pipeline worker":
-    - when it starts (data fetched, no nameable shape doubt; after the sample
-      is confirmed for a chat-only result);
+    - when it starts (the first sketch on screen and its message written, no
+      nameable shape doubt), and the one line that says what it is for;
     - the `crystallize-creation` hand-off (`type=skill`,
       `source_artifacts_dir`) and the poll, as today;
     - corrections go to it with `create_worker.py reply`;
@@ -353,6 +370,8 @@ Paths are in this repository. Every edited skill must pass
 - **`.agents/skills/fetch-process-show/references/cost-gate.md`**
   - Reword "Gate 1" to "the worker's outline"; the rule (a spend estimate goes
     to the user) is unchanged.
+  - The estimate covers the use the user asked for, not a schedule or refresh
+    rate nobody asked for, and is raised once there is a measured number.
 
 ### `build-app`
 
@@ -370,9 +389,11 @@ Paths are in this repository. Every edited skill must pass
     - the message that presents the sketch carries the assumptions that
       shaped it (three at most) and, for a content doubt handed over by
       `fetch-process-show`, the one question;
-    - replace "Hard gate. Loop until the user explicitly confirms" with a
-      link to `after-a-sketch.md` and the two outcomes (another round, or
-      step 5);
+    - replace "Hard gate. Loop until the user explicitly confirms" with the
+      default stated in the step (after the first reaction, step 5), and a
+      link to `after-a-sketch.md` that is read before choosing another round;
+    - when `fetch-process-show` sent the agent here, its pipeline worker
+      starts after the message that presents the sketch;
     - keep closing the sketch window before changing it and pointing at the
       banner's buttons.
   - Step 5: entered on the button, an explicit yes, or a first reaction that
@@ -396,8 +417,9 @@ Paths are in this repository. Every edited skill must pass
     - replace "when in doubt, a change that alters what the user sees is
       larger scope" with "when in doubt, ask whether the user objecting would
       throw away a lot of work";
-    - replace "loop until they explicitly confirm the shape" with a link to
-      `after-a-sketch.md`.
+    - "loop until they explicitly confirm the shape" becomes a link to
+      `after-a-sketch.md`'s rule for a change to something the user already
+      has.
   - Link `stopping-for-the-user.md` where the skill asks before acting.
   - Step 6 names the passes it hands to; drop "proxies the gates".
 - **`.agents/skills/update-app/references/critical-app.md`**
@@ -618,12 +640,15 @@ Each is checked by reading the chat against "Expected behavior".
    real app, with the button. Then replying with a multi-step flow (compose,
    review, send): a second sketch, nothing sent.
 4. A dashboard over a connected service: no sample in chat, the sketch shows
-   real records, a worker is running before the first reply, and after
-   "Looks good, build it" the app appears reading the pipeline's output.
+   real records, the message about it names nothing the user did not ask
+   for, a worker is running before the first reply, and after "Looks good,
+   build it" the app appears reading the pipeline's output.
 5. An ask where the right records are unclear: a question or a short sample
    before any sketch, and no worker until it is answered.
-6. A digest in chat: the sample confirmation is still asked.
-7. An existing app: a restyle gets a preview; a new capability goes live.
+6. A digest in chat: the result is delivered with no sample to confirm, and
+   no worker starts unasked.
+7. An existing app: a restyle gets a preview, a requested tweak changes the
+   preview, and the app changes only on a yes; a new capability goes live.
 8. A change to the desktop: the preview asks for approval once per round, and
    the checks still run before go-live.
 9. A heal, and a skill from a finished turn (the up-front yes is asked, the
