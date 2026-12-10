@@ -102,6 +102,18 @@ def test_the_page_is_served_without_the_tag_when_the_app_is_not_running(
     assert "the desktop" in response.text
 
 
+def test_the_page_is_served_without_the_tag_when_the_apps_registered_url_does_not_parse(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    client = _shell_page_client(tmp_path, broadcaster, _owing_row("http://localhost:not-a-port"))
+
+    response = client.get("/", headers=OWNER_IDENTITY_HEADERS)
+
+    assert response.status_code == 200
+    assert _app_named_in(response.text) is None
+    assert "the desktop" in response.text
+
+
 def test_no_app_is_asked_for_a_page_served_to_someone_who_is_not_the_owner(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:

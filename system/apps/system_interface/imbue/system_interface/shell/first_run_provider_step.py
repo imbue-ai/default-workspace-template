@@ -64,7 +64,8 @@ def app_owing_first_run_provider_page(entries: Sequence[AppInventoryEntry]) -> F
         url = f"{str(entry.row.url).rstrip('/')}{path}"
         try:
             response = httpx.get(url, timeout=FIRST_RUN_PROVIDER_STEP_TIMEOUT_SECONDS)
-        except httpx.HTTPError as e:
+        # A registered URL is kept as it was given, and one httpx cannot parse is no HTTPError.
+        except (httpx.HTTPError, httpx.InvalidURL) as e:
             logger.debug("Could not ask the first-run provider step at {}: {}", url, e)
             return None
         if not _is_pending_answered(response, url):
