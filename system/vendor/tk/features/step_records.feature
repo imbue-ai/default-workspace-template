@@ -214,7 +214,6 @@ Feature: Step records (turn-bound progress markers)
 
   Scenario: Someone outside an agent can change any step
     Given a step record exists with ID "tt-step-theirs" and title "Their step" created by "chat-other"
-    And ticket "tt-step-theirs" has status "open"
     When I run "ticket close tt-step-theirs 'Closed by hand.'" outside an agent
     Then the command should succeed
     And ticket "tt-step-theirs" should have field "status" with value "closed"
