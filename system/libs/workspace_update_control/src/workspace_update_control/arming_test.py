@@ -1317,6 +1317,21 @@ def test_a_minute_that_arms_nothing_is_due_again_when_the_channel_is_next_read(
     assert feed.asked == [f"{STAGED_FEED_BASE_URL}/stable-web.json"]
 
 
+def test_a_minute_that_arms_nothing_is_due_again_when_the_checkouts_version_is_next_read(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    feed = _stage_a_workspace_behind_its_channel(staged)
+    feed.template_ref = _INSTALLED
+    installed_read_at = _NOW - 1800
+    assert read_installed_version(installed_read_at) == _INSTALLED
+
+    due_at = _tick(staged, feed, _NOW)
+
+    # The version read half an hour ago goes stale before the channel is read again.
+    assert due_at == installed_read_at + 60 * 60
+    assert due_at < _NOW + CHANNEL_READ_INTERVAL_SECONDS
+
+
 def test_a_workspace_with_no_update_settings_is_due_at_no_time(
     staged: StagedUpdateWorkspace,
 ) -> None:
