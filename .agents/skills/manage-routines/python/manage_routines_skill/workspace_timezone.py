@@ -542,7 +542,7 @@ def set_timezone(
             whose = (
                 "the primary agent's id"
                 if primary_agent_id
-                else "this agent's own id: no primary agent was listed"
+                else "this agent's own id: no primary agent was found"
             )
             print(
                 f"Imbue Studio needs the {UPDATE_PERMISSION} permission on workspace {workspace_id} ({whose}). "

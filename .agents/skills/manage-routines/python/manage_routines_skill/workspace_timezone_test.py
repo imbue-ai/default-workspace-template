@@ -388,7 +388,7 @@ def test_the_override_jwt_is_forwarded_when_the_gateway_needs_one(
     assert request.headers["x-latchkey-gateway-permissions-override"] == "jwt-40517"
 
 
-def test_a_missing_grant_on_this_agents_own_id_says_no_primary_agent_was_listed(
+def test_a_missing_grant_on_this_agents_own_id_says_no_primary_agent_was_found(
     gateway: FakeGateway, paths: TimezonePaths, capsys: pytest.CaptureFixture[str]
 ) -> None:
     own_id = "agent-self-2c77"
@@ -405,7 +405,7 @@ def test_a_missing_grant_on_this_agents_own_id_says_no_primary_agent_was_listed(
 
     assert exit_code == workspace_timezone.EXIT_NEEDS_GRANT
     assert (
-        f"on workspace {own_id} (this agent's own id: no primary agent was listed)"
+        f"on workspace {own_id} (this agent's own id: no primary agent was found)"
         in capsys.readouterr().out
     )
 
