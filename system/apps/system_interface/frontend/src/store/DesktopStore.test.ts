@@ -677,7 +677,7 @@ describe("opening", () => {
       false,
     );
     await store.runLaunchRow("buddy", "missing");
-    expect(last(notices())).toBe("Buddy changed while this menu was open. Try again.");
+    expect(last(notices())).toBe("Buddy changed while this menu was open, so nothing was opened.");
   });
 
   it("a free-text row launches into this client's view of the app's pinned window", async () => {
@@ -1211,14 +1211,14 @@ describe("opening", () => {
     api.refusal = shellRefusal(
       404,
       "Window 'win-1' not found",
-      "That window is no longer here, so nothing was changed. Try again.",
+      "That window is no longer here, so nothing was changed.",
       "window_gone",
       true,
     );
     await store.launchAt("docs", "new", {}, { kind: "window", windowId: "win-1" });
     api.refusal = null;
     await settle();
-    expect(notices()).toEqual(["That window is no longer here, so nothing was changed. Try again."]);
+    expect(notices()).toEqual(["That window is no longer here, so nothing was changed."]);
     expect(api.calls.filter((call) => call === "fetchInventory")).toHaveLength(readsBefore + 1);
   });
 

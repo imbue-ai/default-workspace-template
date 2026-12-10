@@ -30,7 +30,7 @@ class RefusalKind(LowerCaseStrEnum):
 # The app list drops an app taken out of the workspace and one whose registry row could not be read alike, so the
 # sentence claims neither.
 APP_UNAVAILABLE_SENTENCE: Final[str] = "This app couldn't be found in this workspace, so nothing was changed."
-WINDOW_GONE_SENTENCE: Final[str] = "That window is no longer here, so nothing was changed. Try again."
+WINDOW_GONE_SENTENCE: Final[str] = "That window is no longer here, so nothing was changed."
 DESKTOP_GONE_SENTENCE: Final[str] = "That desktop was just deleted, so nothing was changed."
 LAST_DESKTOP_SENTENCE: Final[str] = "You can't delete your only desktop. Add another one first."
 OUT_OF_SPACE_SENTENCE: Final[str] = "This workspace is out of space, so your change could not be saved."

@@ -3520,7 +3520,9 @@ export class DesktopStore {
     const app = appByName(this.state, appName);
     const launchPath = app === undefined ? null : launchPathOf(app, launchId);
     if (app === undefined || launchPath === null) {
-      report(this.plainNotice(`${this.displayNameOf(appName)} changed while this menu was open. Try again.`));
+      report(
+        this.plainNotice(`${this.displayNameOf(appName)} changed while this menu was open, so nothing was opened.`),
+      );
       return null;
     }
     return { app, launchPath };
