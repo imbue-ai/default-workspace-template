@@ -1,7 +1,13 @@
 import os
+from datetime import datetime
 from datetime import timedelta
+from datetime import timezone
 from pathlib import Path
 
+from app_error_scan.program_states import survey_programs
+from app_error_scan.testing import process_info
+from app_error_scan.testing import survey_live_logs
+from app_error_scan.testing import write_log
 from caretaker.findings import find_disk_findings
 from caretaker.findings import find_log_findings
 from caretaker.findings import find_memory_findings
@@ -12,14 +18,7 @@ from disk_headroom.space import DiskSpace
 from routines.paths import RoutinesPaths
 from routines.primitives import RoutineId
 from routines.service import build_service
-
-_SUPERVISOR_STATUS = """\
-chat                             RUNNING   pid 812, uptime 3 days, 4:10:22
-notes                            FATAL     Exited too quickly (process log may have details)
-news-fetcher                     BACKOFF   Exited too quickly (process log may have details)
-screen-stack:screen-xorg         STOPPED   Not started
-weather                          EXITED    Dec 09 11:02 PM
-"""
+from supervisord_client.testing import fake_supervisord
 
 
 def _disk(used: int, free: int) -> DiskSpace:
@@ -33,15 +32,28 @@ def _write_at(path: Path, text: str, age: timedelta) -> None:
     os.utime(path, (written_at, written_at))
 
 
-def test_only_programs_supervisord_gave_up_on_or_keeps_restarting_are_findings() -> None:
-    findings = find_service_findings(_SUPERVISOR_STATUS)
+def test_only_programs_down_when_they_should_be_running_are_findings() -> None:
+    programs = [
+        process_info("chat", "RUNNING", start=1),
+        process_info("notes", "FATAL", start=1, spawnerr="Exited too quickly"),
+        process_info("news-fetcher", "BACKOFF", start=1),
+        process_info("weather", "EXITED", start=1, stop=2, exitstatus=1),
+        process_info("env-converge", "EXITED", start=1, stop=2, exitstatus=3),
+        process_info("screen-xorg", "STOPPED"),
+        process_info("files", "STOPPED", start=1, stop=2),
+        process_info("budget", "STARTING", start=1),
+    ]
+    with fake_supervisord(getAllProcessInfo=lambda: programs) as socket_path:
+        survey = survey_programs(socket_path, {"env-converge": frozenset((0, 3))})
 
-    # A program that is stopped or that exited was not left crashing, so neither is a problem.
+    findings = find_service_findings(survey.problems)
+
+    # Never started, stopped on request, an exit its section allows, or on its way up: none is a problem.
     assert [(finding.key, finding.fingerprint) for finding in findings] == [
         ("service:notes", "FATAL"),
         ("service:news-fetcher", "BACKOFF"),
+        ("service:weather", "EXITED"),
     ]
-    assert find_service_findings("unix:///var/run/supervisor.sock no such file\n") == ()
 
 
 def test_a_broken_routine_is_a_finding_and_the_caretakers_own_never_is(caretaker_workspace: Path) -> None:
@@ -68,18 +80,24 @@ def test_the_disk_is_a_finding_from_the_threshold_up_and_a_worse_one_past_each_b
     assert find_disk_findings(_disk(used=0, free=0), 85) == ()
 
 
-def test_only_error_logs_written_since_the_last_note_with_error_output_are_gathered(tmp_path: Path) -> None:
-    since = TEST_NOW - timedelta(days=7)
-    _write_at(tmp_path / "notes-stderr.log", "Traceback (most recent call last):\n", timedelta(days=1))
-    _write_at(tmp_path / "chat-stderr.log", "listening on 8000\n", timedelta(days=1))
-    _write_at(tmp_path / "old-stderr.log", "ERROR: disk\n", timedelta(days=9))
-    _write_at(tmp_path / "notes-stdout.log", "error in the output log\n", timedelta(days=1))
+def test_only_hard_errors_written_since_the_last_note_are_gathered(tmp_path: Path) -> None:
+    since = datetime.now(tz=timezone.utc) - timedelta(days=7)
+    fresh = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+    stale = (datetime.now() - timedelta(days=9)).strftime("%Y-%m-%d %H:%M:%S")
+    week = timedelta(days=7).total_seconds()
+    write_log(tmp_path, "notes-stderr.log", [f"{fresh} ERROR could not open the notes store"], 60)
+    write_log(tmp_path, "old-stderr.log", [f"{stale} ERROR disk"], 60)
+    write_log(tmp_path, "chat-stderr.log", [f"{fresh} INFO fetch failed: timed out, keeping last copy"], 60)
+    # A line with no date counts by when its log was written.
+    write_log(tmp_path, "undated-stderr.log", ["Traceback (most recent call last):", "KeyError: 'x'"], 60)
+    write_log(tmp_path, "undated-old-stderr.log", ["ERROR long ago"], week * 2)
 
-    (finding,) = find_log_findings(tmp_path, since)
+    (finding,) = find_log_findings(survey_live_logs(tmp_path), since)
 
-    assert finding.fingerprint == "notes-stderr.log"
+    assert finding.fingerprint == "notes-stderr.log undated-stderr.log"
     assert finding.is_for_weekly_note
-    assert find_log_findings(tmp_path / "missing", since) == ()
+    (tmp_path / "quiet").mkdir()
+    assert find_log_findings(survey_live_logs(tmp_path / "quiet"), since) == ()
 
 
 def test_the_memory_guards_ledger_is_gathered_only_when_it_grew_since_the_last_note(tmp_path: Path) -> None:

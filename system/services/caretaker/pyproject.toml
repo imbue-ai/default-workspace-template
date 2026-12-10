@@ -5,6 +5,8 @@ description = "The Caretaker's nightly check: reads the workspace's health and t
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    # The services that are down and the errors in their logs, as the check-app-errors skill surveys them.
+    "app-error-scan",
     # Which creations a harden pass still owes, and the markers that say so.
     "app-manifest",
     "click>=8.1",
@@ -15,6 +17,8 @@ dependencies = [
     "pydantic>=2.0",
     # The other routines' health, this routine's own switch and time of day, and the wake of its chat.
     "routines",
+    # supervisord's control socket and log directory, which the survey reads.
+    "supervisord-client",
     # Quiet hours: the hours an update may start in, which the nightly check shares.
     "workspace-update-control",
     # The chat window the check puts on screen the night the Caretaker asks something.
@@ -54,10 +58,12 @@ case-sensitive = true
 order-by-type = false
 known-first-party = [
     "caretaker",
+    "app_error_scan",
     "app_manifest",
     "routines",
     "workspace_update_control",
     "workspace_layout",
     "disk_headroom",
+    "supervisord_client",
     "imbue",
 ]

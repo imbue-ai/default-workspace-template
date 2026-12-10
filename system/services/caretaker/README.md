@@ -19,11 +19,14 @@ usage, one line in the routine's run list. It reads:
 
 - **What is wrong**, through five probes (`findings.py`). Three are problems
   acted on the night they are found: routines that are failing, overdue, broken
-  or waiting on the user (never its own), services supervisord lists as `FATAL`
-  or `BACKOFF`, and a disk at 85% or more as `disk-headroom` reads it (on a
-  cloud machine the disk quota can fill before the disk does). Two are gathered
-  into a weekly note: fresh error output in the service logs, and processes the
-  memory guard stopped.
+  or waiting on the user (never its own), services supervisord reports as
+  `FATAL`, `BACKOFF` or `EXITED` when their state is not one they are expected
+  to be in, and a disk at 85% or more as `disk-headroom` reads it (on a cloud
+  machine the disk quota can fill before the disk does). Two are gathered into
+  a weekly note: hard errors in the service logs since the last note, and
+  processes the memory guard stopped. The services and their logs are read
+  through `app_error_scan`, the same survey the `check-app-errors` skill
+  reports.
 - **What is owed**, from `app-manifest harden-status`: the creations with no
   marker or with changes since their marker (`system/libs/app_manifest`,
   "Hardening markers").

@@ -1,14 +1,13 @@
 """The check's probes: what is wrong in the workspace right now, each as a finding.
 
 Three kinds are problems the Caretaker acts on the night they are found: a routine that needs
-attention, a service supervisord gave up on or keeps restarting, and a nearly full disk. Two are
-gathered into a weekly note instead: service logs with fresh error output, and processes the memory
-guard had to stop.
+attention, a service supervisord gave up on, keeps restarting or saw exit when it should not have,
+and a nearly full disk. Two are gathered into a weekly note instead: fresh errors in the services'
+logs, and processes the memory guard had to stop. The services and their logs are read through
+``app_error_scan``, the survey the ``check-app-errors`` skill reports from.
 """
 
 import math
-import re
-import subprocess
 from collections.abc import Sequence
 from datetime import datetime
 from datetime import timezone
@@ -18,6 +17,14 @@ from typing import Final
 from loguru import logger
 from pydantic import Field
 
+from app_error_scan.data_types import LineKind
+from app_error_scan.data_types import LogSurvey
+from app_error_scan.data_types import ProgramProblem
+from app_error_scan.errors import SurveyPartError
+from app_error_scan.log_scan import survey_logs
+from app_error_scan.program_states import SUPERVISOR_CONF_DIR
+from app_error_scan.program_states import read_expected_exit_codes
+from app_error_scan.program_states import survey_programs
 from caretaker.state import FindingKind
 from disk_headroom.space import DiskSpace
 from disk_headroom.space import read_disk_space
@@ -27,22 +34,25 @@ from imbue.imbue_common.pure import pure
 from routines.data_types import RoutineRow
 from routines.primitives import RoutineHealth
 from routines.primitives import RoutineId
+from supervisord_client.data_types import ProcessState
+from supervisord_client.rpc import SUPERVISOR_LOG_DIR
+from supervisord_client.rpc import supervisor_socket_path
 
 DISK_THRESHOLD_PERCENT: Final[int] = 85
-SUPERVISOR_LOG_DIRECTORY: Final[Path] = Path("/var/log/supervisor")
 MEMORY_STOPS_LEDGER: Final[Path] = Path("data/.state/oom_priority/events/shed.jsonl")
 
 _ROUTINE_HEALTH_NEEDING_ATTENTION: Final[frozenset[RoutineHealth]] = frozenset(
     (RoutineHealth.FAILING, RoutineHealth.OVERDUE, RoutineHealth.BROKEN, RoutineHealth.NEEDS_USER)
 )
-# FATAL: crashed and supervisord gave up; BACKOFF: crash-looping.
-_BAD_SERVICE_STATES: Final[frozenset[str]] = frozenset(("FATAL", "BACKOFF"))
-_ERROR_OUTPUT: Final[re.Pattern[str]] = re.compile(r"error|traceback|exception", re.IGNORECASE)
+# FATAL: crashed and supervisord gave up; BACKOFF: crash-looping; EXITED: stopped with a status its program
+# section does not allow. A program starting or stopping is on its way somewhere, so it is no problem yet.
+_BAD_SERVICE_STATES: Final[frozenset[ProcessState]] = frozenset(
+    (ProcessState.FATAL, ProcessState.BACKOFF, ProcessState.EXITED)
+)
+# How many of the error lines the weekly note's finding quotes.
+_QUOTED_ERROR_LINES: Final[int] = 5
 # A fuller disk within the same band is the same problem; one that crosses into the next is a worse one.
 _DISK_BAND_PERCENT: Final[int] = 5
-_SUPERVISORCTL_TIMEOUT_SECONDS: Final[float] = 30.0
-# How much of a log is read for error output: the fresh part is at its end.
-_LOG_TAIL_BYTES: Final[int] = 1_000_000
 
 
 class Finding(FrozenModel):
@@ -76,22 +86,22 @@ def find_routine_findings(rows: Sequence[RoutineRow], own_routine_id: RoutineId)
 
 
 @pure
-def find_service_findings(supervisor_status: str) -> tuple[Finding, ...]:
-    """The programs ``supervisorctl status`` lists as FATAL or BACKOFF."""
-    findings: list[Finding] = []
-    for line in supervisor_status.splitlines():
-        fields = line.split()
-        if len(fields) < 2 or fields[1] not in _BAD_SERVICE_STATES:
-            continue
-        findings.append(
-            Finding(
-                key=NonEmptyStr(f"service:{fields[0]}"),
-                kind=FindingKind.SERVICE,
-                summary=NonEmptyStr(f"The service {fields[0]} is in a bad state: {' '.join(fields[1:])}"),
-                fingerprint=fields[1],
-            )
+def find_service_findings(problems: Sequence[ProgramProblem]) -> tuple[Finding, ...]:
+    """The programs supervisord gave up on, keeps restarting, or that exited as their section does not allow;
+    a program stopped on request, never started, or that exited as it should is none."""
+    return tuple(
+        Finding(
+            key=NonEmptyStr(f"service:{problem.name}"),
+            kind=FindingKind.SERVICE,
+            summary=NonEmptyStr(
+                f"The service {problem.name} is in a bad state: {problem.state.value}, exit status "
+                f"{problem.exit_status}{f' ({problem.spawn_error})' if problem.spawn_error else ''}"
+            ),
+            fingerprint=problem.state.value,
         )
-    return tuple(findings)
+        for problem in problems
+        if problem.expected_reason is None and problem.state in _BAD_SERVICE_STATES
+    )
 
 
 @pure
@@ -122,32 +132,29 @@ def _was_written_since(path: Path, since: datetime) -> bool:
     return stat.st_size > 0 and datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc) > since
 
 
-def _read_tail(path: Path) -> str:
-    try:
-        with path.open("rb") as handle:
-            handle.seek(max(0, path.stat().st_size - _LOG_TAIL_BYTES))
-            return handle.read().decode("utf-8", errors="replace")
-    except OSError as e:
-        logger.debug("Could not read {} for error output: {}", path, e)
-        return ""
-
-
-def find_log_findings(log_directory: Path, since: datetime) -> tuple[Finding, ...]:
-    """The services' error logs written since ``since`` that hold error output."""
-    if not log_directory.is_dir():
+def find_log_findings(survey: LogSurvey, since: datetime) -> tuple[Finding, ...]:
+    """The hard errors in the services' logs since ``since``: a line its log dates from then on, or one it
+    leaves undated in a log written since. Failure prose that is not an error is left out."""
+    fresh = [
+        (errors.path, group)
+        for errors in survey.errors
+        for group in errors.groups
+        if group.kind is LineKind.ERROR
+        and (
+            group.newest_written_at >= since
+            if group.newest_written_at is not None
+            else _was_written_since(errors.path, since)
+        )
+    ]
+    if not fresh:
         return ()
-    names = sorted(
-        path.name
-        for path in log_directory.glob("*stderr*")
-        if _was_written_since(path, since) and _ERROR_OUTPUT.search(_read_tail(path)) is not None
-    )
-    if not names:
-        return ()
+    names = sorted({path.name for path, _ in fresh})
+    quoted = "; ".join(f"{path.name}: {group.text} (x{group.count})" for path, group in fresh[:_QUOTED_ERROR_LINES])
     return (
         Finding(
             key=NonEmptyStr("log-errors"),
             kind=FindingKind.LOG_ERRORS,
-            summary=NonEmptyStr(f"Fresh error output in {log_directory}: {', '.join(names)}"),
+            summary=NonEmptyStr(f"Fresh errors in {', '.join(names)}: {quoted}"),
             fingerprint=" ".join(names),
         ),
     )
@@ -167,21 +174,22 @@ def find_memory_findings(ledger_path: Path, since: datetime) -> tuple[Finding, .
     )
 
 
-def read_supervisor_status() -> str:
-    """What ``supervisorctl status`` prints; empty when supervisord cannot be asked. The command exits
-    non-zero whenever a program is not running, which is the very thing being looked for."""
+def _read_service_findings(repo_root: Path) -> tuple[Finding, ...]:
     try:
-        completed = subprocess.run(
-            ["supervisorctl", "status"],
-            capture_output=True,
-            text=True,
-            timeout=_SUPERVISORCTL_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as e:
+        survey = survey_programs(supervisor_socket_path(), read_expected_exit_codes(repo_root / SUPERVISOR_CONF_DIR))
+    except SurveyPartError as e:
         logger.warning("Could not ask supervisord for its programs: {}", e)
-        return ""
-    return completed.stdout
+        return ()
+    return find_service_findings(survey.problems)
+
+
+def _read_log_findings(since: datetime) -> tuple[Finding, ...]:
+    try:
+        survey = survey_logs(SUPERVISOR_LOG_DIR, False, None, datetime.now(tz=timezone.utc).timestamp())
+    except SurveyPartError as e:
+        logger.warning("Could not scan the services' logs: {}", e)
+        return ()
+    return find_log_findings(survey, since)
 
 
 def gather_findings(
@@ -196,8 +204,8 @@ def gather_findings(
         disk_findings = ()
     return (
         *find_routine_findings(routine_rows, own_routine_id),
-        *find_service_findings(read_supervisor_status()),
+        *_read_service_findings(repo_root),
         *disk_findings,
-        *find_log_findings(SUPERVISOR_LOG_DIRECTORY, weekly_note_since),
+        *_read_log_findings(weekly_note_since),
         *find_memory_findings(repo_root / MEMORY_STOPS_LEDGER, weekly_note_since),
     )
