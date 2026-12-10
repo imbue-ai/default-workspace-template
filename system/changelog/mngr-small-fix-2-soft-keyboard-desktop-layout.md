@@ -1,0 +1,1 @@
+The phone interface plan's rule for choosing the layout names the one phone-sized viewport that keeps the desktop: a touchscreen's desktop-sized page that its soft keyboard shortened at the same width.
