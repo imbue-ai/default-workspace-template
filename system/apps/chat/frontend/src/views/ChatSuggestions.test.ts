@@ -18,7 +18,6 @@ const mocks = vi.hoisted(() => ({
   openWorkspaceSettings: vi.fn(),
   showsCoachMarks: true,
   openShareSettingsWithCoachMark: vi.fn(),
-  showCoachCard: vi.fn(),
 }));
 
 vi.mock("@imbue/workspace-ui/src/base-path", () => ({ apiUrl: (path: string) => path }));
@@ -47,7 +46,6 @@ vi.mock("../shell", () => ({
   openWorkspaceSettings: mocks.openWorkspaceSettings,
   showsCoachMarks: () => mocks.showsCoachMarks,
   openShareSettingsWithCoachMark: mocks.openShareSettingsWithCoachMark,
-  showCoachCard: mocks.showCoachCard,
 }));
 vi.mock("./MessageInput", () => ({
   submitSuggestion: mocks.submitSuggestion,
@@ -254,7 +252,6 @@ beforeEach(() => {
   mocks.focusComposer.mockClear();
   mocks.openWorkspaceSettings.mockClear();
   mocks.openShareSettingsWithCoachMark.mockClear();
-  mocks.showCoachCard.mockClear();
   // The chat list frames the page, and draws the coach mark at its New chat button.
   showNewChatCoachMark = vi.fn();
   Object.defineProperty(window, "parent", {
@@ -381,15 +378,16 @@ describe("the new-chat strip", () => {
   });
 
   it("skips what this page cannot act on before taking the first three", async () => {
-    // No chat list frames the page, and no chrome draws coach marks: only the composer is within reach.
+    // No chat list frames the page, and no chrome draws coach marks: only the page's own composer and agent are
+    // within reach.
     Object.defineProperty(window, "parent", { value: window, configurable: true });
     mocks.showsCoachMarks = false;
     newAndEmpty();
     await drawAndSettle();
 
-    expect(pillLabels("new_chat")).toEqual([BUILD_APP.label]);
+    expect(pillLabels("new_chat")).toEqual([BUILD_APP.label, CONNECT_DATA.label]);
 
-    // A chrome that draws coach marks, still with no chat list: the fourth suggestion moves up.
+    // A chrome that draws coach marks, still with no chat list: phone access comes in too.
     mocks.showsCoachMarks = true;
     draw();
     expect(pillLabels("new_chat")).toEqual([PHONE.label, BUILD_APP.label, CONNECT_DATA.label]);
@@ -482,17 +480,12 @@ describe("a click on a new-chat suggestion", () => {
     expect(mocks.openShareSettingsWithCoachMark).toHaveBeenCalledWith("mobile-access");
   });
 
-  it("asks the shell for a card under the chrome's permissions button, every time it is clicked", async () => {
+  it("sends the chat's agent a request for help connecting the user's data, as a picked suggestion is sent", async () => {
     clickPill("new_chat", CONNECT_DATA.label);
     await settle();
-    clickPill("new_chat", CONNECT_DATA.label);
 
-    expect(mocks.showCoachCard).toHaveBeenCalledTimes(2);
-    expect(mocks.showCoachCard).toHaveBeenLastCalledWith(
-      "**Just ask your agent to connect anything!**\n\nYou can always see your connections here as well.",
-      "permissions",
-    );
-    expect(requests).toEqual([]);
+    expect(mocks.submitSuggestion).toHaveBeenCalledTimes(1);
+    expect(mocks.submitSuggestion).toHaveBeenCalledWith(CHAT, "Can you help me connect my data?");
   });
 
   it("points a coach mark at the page's own composer for building an app", async () => {

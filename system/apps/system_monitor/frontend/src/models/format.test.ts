@@ -38,15 +38,16 @@ describe("figures", () => {
 
 describe("the breakdown", () => {
   it("tags a row with its count, its hint, or the scratch space's limit", () => {
-    const [chats, checkers, workspace, , scratch] = usageOf();
+    const [chats, codeHelpers, checks, workspace, , scratch] = usageOf();
     expect(usageTag(chats)).toBe("2 running");
-    expect(usageTag(checkers)).toBe("none running");
+    expect(usageTag(codeHelpers)).toBe("chats start these to understand code; they come back when needed");
+    expect(usageTag(checks)).toBe("none running");
     expect(usageTag(workspace)).toBe("");
     expect(usageTag({ ...workspace, hint: "the desktop and services" })).toBe("the desktop and services");
     expect(usageTag(scratch)).toBe("of 1.0 GB limit");
   });
 
-  it("leaves out Code checkers and Your apps while nothing runs under them", () => {
+  it("leaves out Code helpers, Tests and checks, and Your apps while nothing runs under them", () => {
     expect(shownRows(usageOf()).map((row) => row.id)).toEqual(["chats", "workspace", "scratch"]);
   });
 
