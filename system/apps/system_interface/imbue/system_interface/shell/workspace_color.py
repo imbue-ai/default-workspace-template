@@ -5,9 +5,9 @@ The shell reads the label when it starts, and again whenever Imbue Studio says i
 ``minds:workspace-color`` embedder message), so a pick in Imbue Studio recolours every open window at once. The
 message names the colour, which the shell wears at once, since Studio announces a pick before its write of the label
 lands; it then rereads the label until the label says that colour or the wait runs out, and keeps what the label says
-then. What was read of the label before a pick was announced is dropped, and so is an earlier pick: the last word
-after a pick is the label its own rereads end on, or a later pick. A change is announced with ``themes_changed``,
-whose catalog carries the colour's revision.
+then, over whatever a read made during the wait kept. What was read of the label before a pick was announced is
+dropped, and so is an earlier pick. A change is announced with ``themes_changed``, whose catalog carries the colour's
+revision.
 
 The label is read from mngr's agent records under the host directory, with plain JSON parsing and no mngr import or
 subprocess, as the workspace's name is (workspace_name.py): a read costs a few small file reads, not a run of mngr."""
