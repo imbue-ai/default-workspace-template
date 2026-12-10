@@ -1007,7 +1007,6 @@ class AppManifest(FrozenModel):
             raise InvalidManifestValueError(f"default_shortcut launches must be unique, got {shortcut_launch_ids}")
         return self
 
-
     def _check_ports(self, service_roles: Sequence[str]) -> None:
         """Raises InvalidManifestValueError for two ports of one name, a port named as a service is (both follow
         the app's name, one in a registry row and one in a program), a port a browser reaches whose registry row

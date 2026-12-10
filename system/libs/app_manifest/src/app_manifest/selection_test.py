@@ -28,6 +28,7 @@ from app_manifest.testing import write_supervisord_dropin
 _ALWAYS_RUN = " ".join(("uv", "run", "--no-sync", "pytest", *sorted({*ALWAYS_RUN_GUARDS, "system/test_layout.py"})))
 _FULL_ROOT = "uv run --no-sync pytest"
 _BAND_CHECK = "uv run --no-sync pytest system/services/oom_priority/bin/oom_tag_service_test.py"
+_CRITICAL_PATH_CHECK = "uv run --no-sync pytest system/scripts/workspace_bare_scripts/wait_for_critical_path_test.py"
 _CHAT_WHOLE_WITHOUT_BROWSER = (
     "(cd system/apps/chat && uv run --no-sync pytest --deselect imbue/chat/test_ratchets.py::test_no_type_errors)"
 )
@@ -235,6 +236,7 @@ def test_a_supervisord_block_runs_the_app_it_starts_and_the_band_check(workspace
     assert _command_lines(selection) == [
         _ALWAYS_RUN,
         "uv run --no-sync pytest system/apps/notes",
+        _CRITICAL_PATH_CHECK,
         _BAND_CHECK,
     ]
     assert selection.paths[0].classes == (ChangedPathClass.WIRING,)
@@ -247,7 +249,7 @@ def test_a_supervisord_block_no_app_owns_runs_the_band_check(workspace: Path) ->
 
     selection = _select(workspace, ["system/supervisord.conf.d/fetcher.conf"])
 
-    assert _command_lines(selection) == [_ALWAYS_RUN, _BAND_CHECK]
+    assert _command_lines(selection) == [_ALWAYS_RUN, _CRITICAL_PATH_CHECK, _BAND_CHECK]
     assert not selection.is_full_root
 
 
@@ -261,7 +263,11 @@ def test_a_named_test_file_inside_a_selected_whole_suite_runs_only_there(workspa
         ["system/supervisord.conf.d/fetcher.conf", "system/services/oom_priority/bin/oom_tag_service.py"],
     )
 
-    assert _command_lines(selection) == [_ALWAYS_RUN, "uv run --no-sync pytest system/services/oom_priority"]
+    assert _command_lines(selection) == [
+        _ALWAYS_RUN,
+        _CRITICAL_PATH_CHECK,
+        "uv run --no-sync pytest system/services/oom_priority",
+    ]
 
 
 def test_documentation_alone_selects_nothing(workspace: Path) -> None:
@@ -307,8 +313,12 @@ def test_every_non_documentation_change_runs_the_always_run_set(workspace: Path)
     [
         ("system/scripts/provision_guard_test.py", "system/test_layout.py"),
         ("system/services/oom_priority/bin/oom_tag_service_test.py", "system/supervisord.conf.d/fetcher.conf"),
+        (
+            "system/scripts/workspace_bare_scripts/wait_for_critical_path_test.py",
+            "system/supervisord.conf.d/fetcher.conf",
+        ),
     ],
-    ids=["always-run", "wiring"],
+    ids=["always-run", "wiring-band", "wiring-critical-path"],
 )
 def test_a_listed_guard_git_does_not_track_fails_the_selection(workspace: Path, guard: str, changed_path: str) -> None:
     (workspace / guard).unlink()
@@ -823,7 +833,7 @@ def test_a_user_apps_service_program_file_runs_that_app(workspace: Path) -> None
 
     selection = _select(workspace, ["system/supervisord.conf.d/notes-indexer.conf"])
 
-    assert _command_lines(selection) == [_ALWAYS_RUN, _NOTES_SUITE, _BAND_CHECK]
+    assert _command_lines(selection) == [_ALWAYS_RUN, _NOTES_SUITE, _CRITICAL_PATH_CHECK, _BAND_CHECK]
     assert selection.paths[0].classes == (ChangedPathClass.WIRING,)
 
 
@@ -852,7 +862,7 @@ def test_a_user_app_that_is_no_python_project_has_no_suite_to_run(workspace: Pat
 
     selection = _select(workspace, paths)
 
-    assert _command_lines(selection) == [_ALWAYS_RUN, _BAND_CHECK]
+    assert _command_lines(selection) == [_ALWAYS_RUN, _CRITICAL_PATH_CHECK, _BAND_CHECK]
     assert not selection.is_full_root
     assert {str(entry.path): entry.classes for entry in selection.paths} == {
         "system/apps/wrapped/app.toml": (ChangedPathClass.PACKAGE,),
@@ -867,7 +877,12 @@ def test_an_app_with_no_record_and_no_python_project_keeps_its_root_collected_te
 
     selection = _select(workspace, paths)
 
-    assert _command_lines(selection) == [_ALWAYS_RUN, "uv run --no-sync pytest system/apps/wrapped", _BAND_CHECK]
+    assert _command_lines(selection) == [
+        _ALWAYS_RUN,
+        "uv run --no-sync pytest system/apps/wrapped",
+        _CRITICAL_PATH_CHECK,
+        _BAND_CHECK,
+    ]
 
 
 @pytest.mark.parametrize(("has_record", "expected"), [(True, ("system/apps/wrapped",)), (False, ())])
