@@ -56,8 +56,11 @@ would leave an installed app modified against where it came from:
   otherwise; `effective_routine` in `schedule.py` is what the due computation,
   the listing, the tick and the detail's definition all read. Rescheduling
   back to exactly the definition's schedule clears the override. A routine
-  under `system/routines` never reads the field: its reschedule rewrites and
-  commits its file.
+  under `system/routines` is rescheduled by rewriting and committing its file,
+  which drops any override its state holds. `keep_schedule_in_state` on the
+  service sets the override for any routine, the workspace's own included,
+  with no commit: it is how a program moves a routine it runs (the Caretaker
+  keeps its nightly check at the start of quiet hours this way).
 - `routines edit` of any other field and `routines remove` raise
   `AppOwnedRoutineError`, which names the app's directory and the file to
   change there, as part of a change to the app.

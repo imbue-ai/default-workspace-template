@@ -127,6 +127,9 @@ def test_a_no_turns_the_routine_off_and_turning_it_back_on_is_a_yes(caretaker_wo
 def test_moving_quiet_hours_moves_the_workspaces_own_hours_and_the_routines_time(caretaker_workspace: Path) -> None:
     _start(caretaker_workspace)
     take_update_settings(update_settings_document())
+    routine_file = caretaker_workspace / "system/routines/caretaker.toml"
+    file_before = routine_file.read_bytes()
+    head_before = _git(caretaker_workspace, "rev-parse", "HEAD")
 
     moved = _run_cli("quiet-hours", "set", "22", "4")
 
@@ -134,8 +137,9 @@ def test_moving_quiet_hours_moves_the_workspaces_own_hours_and_the_routines_time
     assert _run_cli("quiet-hours", "show").output.strip() == "22:00 to 04:00 (UTC; this workspace's own hours)"
     definition = _service(caretaker_workspace).effective(CARETAKER_ROUTINE_ID).definition
     assert definition is not None and definition.at == "22:00"
-    # The routine's file is the workspace's own, so the new time is committed with it.
-    assert _git(caretaker_workspace, "status", "--porcelain") == ""
+    # The time is kept in the routine's state: its file and the workspace's history are left as they are.
+    assert routine_file.read_bytes() == file_before
+    assert _git(caretaker_workspace, "rev-parse", "HEAD") == head_before
 
     refused = _run_cli("quiet-hours", "set", "3", "3")
     assert refused.exit_code != 0

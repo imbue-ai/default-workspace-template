@@ -45,6 +45,7 @@ from imbue.imbue_common.primitives import NonEmptyStr
 from routines.cli import wake_routine_chat
 from routines.data_types import RoutineRow
 from routines.data_types import RunResult
+from routines.data_types import ScheduleChange
 from routines.errors import RoutinesError
 from routines.paths import RESULT_FILENAME
 from routines.paths import paths_from_environment
@@ -108,15 +109,21 @@ def read_hardening(repo_root: Path) -> HardeningStatus | None:
 
 
 def follow_quiet_hours(service: RoutinesService, routine_id: RoutineId, quiet_hours: QuietHours) -> bool:
-    """Make the routine due when quiet hours open; answers whether its time of day had to change."""
+    """Make the routine due when quiet hours open, keeping the time in the routine's state so its file and the
+    workspace's history stay as they are; answers whether its time of day had to change."""
     definition = service.effective(routine_id).definition
     wanted = TimeOfDay(quiet_hours.start_text)
     if definition is None or definition.every is None or definition.at == wanted:
         return False
-    service.replace(
+    service.keep_schedule_in_state(
         routine_id,
-        definition.model_copy_update(to_update(definition.field_ref().at, wanted)),
-        "follow quiet hours",
+        ScheduleChange(
+            every=definition.every,
+            at=wanted,
+            days=definition.days,
+            day_of_month=definition.day_of_month,
+            once=definition.once,
+        ),
     )
     return True
 

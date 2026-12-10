@@ -6,4 +6,4 @@ The Caretaker's check is now nightly, on by default, and a typed package (`caret
 
 - The Caretaker records its work through `caretaker consent`, `quiet-hours`, `finding`, `audited`, `next-pass` and `pass`; its state is `data/.state/caretaker/state.json`, and the brief of each wake is `briefing.json` beside it. An old `permissions.md` is ignored.
 
-- Quiet hours are the hours an automatic update may start in, 02:00 to 05:00 unless the account or the workspace says otherwise. `caretaker quiet-hours set` gives the workspace hours of its own, which its updates follow too, and the check keeps the routine's time at their start.
+- Quiet hours are the hours an automatic update may start in, 02:00 to 05:00 unless the account or the workspace says otherwise. `caretaker quiet-hours set` gives the workspace hours of its own, which its updates follow too, and the check keeps the routine's time at their start, in the routine's state, so the routine's file is never rewritten or committed for it.

@@ -174,7 +174,11 @@ class RoutinesService(MutableModel):
         )
 
     def add(self, routine_id: RoutineId, definition: RoutineDefinition) -> Path:
-        return self.definitions.add(routine_id, definition)
+        """Add the routine; a schedule an earlier routine of the id left in the state is dropped, so the new one
+        runs on its own file."""
+        written_to = self.definitions.add(routine_id, definition)
+        self._drop_kept_schedule(routine_id)
+        return written_to
 
     def replace(
         self,
@@ -183,12 +187,15 @@ class RoutinesService(MutableModel):
         change_description: str,
     ) -> Path:
         """Make the routine the definition given; answers the file the change went to. The workspace's own file
-        is rewritten and committed. An app's file is never rewritten: a definition that differs from it in the
-        schedule alone is kept as the user's schedule in the state, any other raises AppOwnedRoutineError, and a
-        file that does not load raises BrokenDefinitionError."""
+        is rewritten and committed, and a schedule its state kept in place of the file's is dropped, so the file
+        is what runs. An app's file is never rewritten: a definition that differs from it in the schedule alone
+        is kept as the user's schedule in the state, any other raises AppOwnedRoutineError, and a file that does
+        not load raises BrokenDefinitionError."""
         loaded = self.definitions.load(routine_id)
         if loaded.is_duplicated or loaded.app_package is None:
-            return self.definitions.replace(routine_id, definition, change_description)
+            written_to = self.definitions.replace(routine_id, definition, change_description)
+            self._drop_kept_schedule(routine_id)
+            return written_to
         if loaded.definition is None:
             raise BrokenDefinitionError(routine_id, loaded.error)
         if apply_schedule(loaded.definition, schedule_of(definition)) != definition:
@@ -198,23 +205,45 @@ class RoutinesService(MutableModel):
 
     def change_schedule(self, routine_id: RoutineId, change: ScheduleChange) -> RoutineDefinition:
         """Reschedule the routine; answers the definition it now runs as. The workspace's own file is rewritten
-        and committed; for a routine an app owns the schedule goes to the state and the file stays as it is."""
+        and committed, dropping any schedule its state kept; for a routine an app owns the schedule goes to the
+        state and the file stays as it is."""
         loaded = self.definitions.load(routine_id)
         if loaded.definition is None:
             raise BrokenDefinitionError(routine_id, loaded.error)
         rescheduled = apply_schedule(loaded.definition, change)
         if loaded.app_package is None:
             self.definitions.replace(routine_id, rescheduled, "change the schedule")
+            self._drop_kept_schedule(routine_id)
         else:
             self._keep_user_schedule(routine_id, loaded.definition, rescheduled)
         return rescheduled
 
+    def keep_schedule_in_state(self, routine_id: RoutineId, change: ScheduleChange) -> RoutineDefinition:
+        """Run the routine on the schedule given without rewriting its file, the workspace's own included: the
+        schedule is kept in its state, with no commit; answers the definition it now runs as. A schedule that is
+        the file's own clears the record instead. A user's reschedule of a workspace routine later rewrites its
+        file and drops what is kept here. Raises BrokenDefinitionError for a file that does not load."""
+        loaded = self.definitions.load(routine_id)
+        if loaded.definition is None:
+            raise BrokenDefinitionError(routine_id, loaded.error)
+        rescheduled = apply_schedule(loaded.definition, change)
+        self._keep_user_schedule(routine_id, loaded.definition, rescheduled)
+        return rescheduled
+
+    def _drop_kept_schedule(self, routine_id: RoutineId) -> None:
+        if self.states.read(routine_id).schedule_override is None:
+            return
+        self.states.update(
+            routine_id,
+            lambda state: state.model_copy_update(to_update(state.field_ref().schedule_override, None)),
+        )
+
     def _keep_user_schedule(
         self, routine_id: RoutineId, definition: RoutineDefinition, rescheduled: RoutineDefinition
     ) -> None:
-        """Record the schedule of the rescheduled definition as the user's, in the state of a routine an app
-        owns; a schedule that is the file's own again clears the record instead, so the routine follows its app
-        once more."""
+        """Record the schedule of the rescheduled definition in the routine's state, in place of its file's; a
+        schedule that is the file's own again clears the record instead, so the routine follows its file once
+        more."""
         override = None if is_same_schedule(rescheduled, definition) else schedule_of(rescheduled)
         self.states.update(
             routine_id,

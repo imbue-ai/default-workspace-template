@@ -57,8 +57,11 @@ When the chat is to be woken, the check writes
 `data/.state/caretaker/briefing.json` (the reasons, the problems, the passes)
 and wakes the chat as `routines wake caretaker` does, waiting for its turn, so
 the chat's turn is the run. It also
-keeps the routine's time of day at the start of quiet hours, rewriting
-`system/routines/caretaker.toml` when the hours moved.
+keeps the routine's time of day at the start of quiet hours. The time is kept
+in the routine's state (the routines library's `keep_schedule_in_state`), so
+`system/routines/caretaker.toml` and the workspace's history are left alone;
+rescheduling the routine in the Routines app rewrites the file as for any
+workspace routine, and the next check moves it back to quiet hours.
 
 ## The commands the Caretaker records its work through
 
