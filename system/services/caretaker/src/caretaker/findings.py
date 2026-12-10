@@ -18,6 +18,7 @@ from loguru import logger
 from pydantic import Field
 
 from app_error_scan.data_types import LineKind
+from app_error_scan.data_types import LogPosition
 from app_error_scan.data_types import LogSurvey
 from app_error_scan.data_types import ProgramSurvey
 from app_error_scan.errors import SurveyPartError
@@ -131,17 +132,22 @@ def _was_written_since(path: Path, since: datetime) -> bool:
 
 
 def find_log_findings(survey: LogSurvey, since: datetime) -> tuple[Finding, ...]:
-    """The hard errors in the services' logs since ``since``: a line its log dates from then on, or one it
-    leaves undated in a log written since. Failure prose that is not an error is left out."""
+    """The hard errors in the services' logs the weekly note has not told. A log the survey resumed from the
+    last note's position holds only lines written since, so every error in it counts. A log scanned from its
+    start (the first note, or a log rotated since) counts a line it dates from ``since`` on, or one it leaves
+    undated when the log was written since. Failure prose that is not an error is left out."""
     fresh = [
         (errors.path, group)
         for errors in survey.errors
         for group in errors.groups
         if group.kind is LineKind.ERROR
         and (
-            group.newest_written_at >= since
-            if group.newest_written_at is not None
-            else _was_written_since(errors.path, since)
+            errors.is_resumed
+            or (
+                group.newest_written_at >= since
+                if group.newest_written_at is not None
+                else _was_written_since(errors.path, since)
+            )
         )
     ]
     if not fresh:
@@ -189,15 +195,25 @@ def _read_service_findings(repo_root: Path, supervisor_socket: Path) -> tuple[Fi
     return find_service_findings(survey)
 
 
-def _read_log_findings(supervisor_log_dir: Path, since: datetime) -> tuple[Finding, ...]:
+def _read_log_findings(
+    supervisor_log_dir: Path, since: datetime, log_positions: Sequence[LogPosition]
+) -> tuple[tuple[Finding, ...], tuple[LogPosition, ...]]:
     try:
-        survey = survey_logs(supervisor_log_dir, False, None, datetime.now(tz=timezone.utc).timestamp())
+        survey = survey_logs(supervisor_log_dir, False, None, datetime.now(tz=timezone.utc).timestamp(), log_positions)
     except SurveyPartError as e:
         logger.warning("Could not scan the services' logs: {}", e)
-        return ()
+        return (), tuple(log_positions)
     for reason in survey.unreadable:
         logger.warning("Could not read a service log: {}", reason)
-    return find_log_findings(survey, since)
+    return find_log_findings(survey, since), survey.positions
+
+
+class GatheredFindings(FrozenModel):
+    """What the probes found, and how far the log scan read, which the next weekly note's scan starts from
+    once this one's note has gone out."""
+
+    findings: tuple[Finding, ...] = Field(description="Everything wrong in the workspace right now")
+    log_positions: tuple[LogPosition, ...] = Field(description="How far this scan read each service log")
 
 
 def gather_findings(
@@ -207,19 +223,25 @@ def gather_findings(
     routine_rows: Sequence[RoutineRow],
     own_routine_id: RoutineId,
     weekly_note_since: datetime,
-) -> tuple[Finding, ...]:
+    log_positions: Sequence[LogPosition],
+) -> GatheredFindings:
     """Everything wrong in the workspace right now: the three kinds acted on at once, then the two kept for
-    the weekly note, which count from ``weekly_note_since``. supervisord is asked over ``supervisor_socket``
-    and its programs' logs are read from ``supervisor_log_dir``."""
+    the weekly note, which count from ``weekly_note_since`` and, for the logs, from ``log_positions``, where
+    the last note's scan stopped. supervisord is asked over ``supervisor_socket`` and its programs' logs are
+    read from ``supervisor_log_dir``."""
     try:
         disk_findings = find_disk_findings(read_disk_space(repo_root), DISK_THRESHOLD_PERCENT)
     except OSError as e:
         logger.warning("Could not read the disk holding {}: {}", repo_root, e)
         disk_findings = ()
-    return (
-        *find_routine_findings(routine_rows, own_routine_id),
-        *_read_service_findings(repo_root, supervisor_socket),
-        *disk_findings,
-        *_read_log_findings(supervisor_log_dir, weekly_note_since),
-        *find_memory_findings(repo_root / MEMORY_STOPS_LEDGER, weekly_note_since),
+    log_findings, scanned_to = _read_log_findings(supervisor_log_dir, weekly_note_since, log_positions)
+    return GatheredFindings(
+        findings=(
+            *find_routine_findings(routine_rows, own_routine_id),
+            *_read_service_findings(repo_root, supervisor_socket),
+            *disk_findings,
+            *log_findings,
+            *find_memory_findings(repo_root / MEMORY_STOPS_LEDGER, weekly_note_since),
+        ),
+        log_positions=scanned_to,
     )

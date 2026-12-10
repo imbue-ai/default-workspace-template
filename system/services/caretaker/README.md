@@ -24,7 +24,10 @@ usage, one line in the routine's run list. It reads:
   to be in, and a disk at 85% or more as `disk-headroom` reads it (on a cloud
   machine the disk quota can fill before the disk does). Two are gathered into
   a weekly note: hard errors in the service logs since the last note, and
-  processes the memory guard stopped. The services and their logs are read
+  processes the memory guard stopped. The state keeps how far the last note's
+  scan read each log, and the next scan starts there (a rotated or truncated
+  log is read from its start), so an error is told once even when its line
+  carries no date. The services and their logs are read
   through `app_error_scan`, the same survey the `check-app-errors` skill
   reports.
 - **What is owed**, from `app-manifest harden-status`: the creations with no

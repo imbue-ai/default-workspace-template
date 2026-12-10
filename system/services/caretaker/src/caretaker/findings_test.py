@@ -4,6 +4,7 @@ from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
 
+from app_error_scan.log_scan import survey_logs
 from app_error_scan.program_states import survey_programs
 from app_error_scan.testing import process_info
 from app_error_scan.testing import survey_live_logs
@@ -66,8 +67,8 @@ def test_a_service_supervisord_gave_up_on_is_a_finding_even_when_the_program_fil
     log_dir.mkdir()
     with fake_supervisord(getAllProcessInfo=lambda: programs) as socket_path:
         findings = gather_findings(
-            tmp_path, socket_path, log_dir, (), RoutineId("caretaker"), TEST_NOW - timedelta(days=7)
-        )
+            tmp_path, socket_path, log_dir, (), RoutineId("caretaker"), TEST_NOW - timedelta(days=7), ()
+        ).findings
 
     # With no program files, each program is held to supervisord's default exit code of 0.
     assert [finding.key for finding in findings if finding.kind is FindingKind.SERVICE] == [
@@ -131,3 +132,22 @@ def test_the_memory_guards_ledger_is_gathered_only_when_it_grew_since_the_last_n
     _write_at(ledger, '{"name": "chromium"}\n{"name": "node"}\n', timedelta(hours=2))
     (finding,) = find_memory_findings(ledger, since)
     assert finding.is_for_weekly_note
+
+
+def test_an_old_traceback_in_a_log_still_written_to_is_told_once(tmp_path: Path) -> None:
+    """A traceback carries no date, so only where the last note's scan stopped keeps it from being told again."""
+    since = datetime.now(tz=timezone.utc) - timedelta(days=7)
+    log = write_log(tmp_path, "news-stderr.log", ["Traceback (most recent call last):", "KeyError: 'x'"], 60)
+    first = survey_logs(tmp_path, False, None, datetime.now().timestamp(), ())
+    assert [finding.key for finding in find_log_findings(first, since)] == ["log-errors"]
+
+    with log.open("a") as handle:
+        handle.write("GET /feed 200\n")
+    after_the_note = survey_logs(tmp_path, False, None, datetime.now().timestamp(), first.positions)
+    assert find_log_findings(after_the_note, since) == ()
+
+    with log.open("a") as handle:
+        handle.write("ERROR could not reach the feed\n")
+    later = survey_logs(tmp_path, False, None, datetime.now().timestamp(), first.positions)
+    (finding,) = find_log_findings(later, since)
+    assert "could not reach the feed" in finding.summary

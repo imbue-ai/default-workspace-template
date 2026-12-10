@@ -18,6 +18,7 @@ from typing import Final
 from pydantic import Field
 from pydantic import ValidationError
 
+from app_error_scan.data_types import LogPosition
 from caretaker.errors import CaretakerStateError
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -101,6 +102,11 @@ class CaretakerState(FrozenModel):
         description="The unmarked creations an audit judged never hardened, so they are not audited again",
     )
     last_digest_at: datetime | None = Field(default=None, description="When the weekly note last went to the chat")
+    log_positions: tuple[LogPosition, ...] = Field(
+        default=(),
+        description="How far the scan behind the last weekly note read each service log; the next note's scan "
+        "starts there, so nothing it told is told again",
+    )
 
     def finding(self, key: str) -> FindingRecord | None:
         return next((record for record in self.findings if record.key == key), None)

@@ -7,6 +7,7 @@ from pathlib import Path
 from click.testing import CliRunner
 from click.testing import Result
 
+from app_error_scan.data_types import LogPosition
 from app_manifest.hardening import HardenOperation
 from app_manifest.hardening import mark_hardened
 from app_manifest.scope import parse_creation_spec
@@ -15,6 +16,8 @@ from app_manifest.testing import run_git
 from app_manifest.testing import write_app_manifest
 from app_manifest.testing import write_app_record
 from caretaker.check import Briefing
+from caretaker.check import CheckDecision
+from caretaker.check import WEEKLY_NOTE_EVERY
 from caretaker.check import WakeReason
 from caretaker.cli import CARETAKER_ROUTINE_ID
 from caretaker.cli import caretaker
@@ -23,6 +26,8 @@ from caretaker.cli import forget_unheard_wake
 from caretaker.cli import perform_check
 from caretaker.cli import read_hardening
 from caretaker.findings import Finding
+from caretaker.findings import GatheredFindings
+from caretaker.state import CaretakerState
 from caretaker.state import CaretakerStateStore
 from caretaker.state import FindingKind
 from caretaker.state import FindingStatus
@@ -50,8 +55,10 @@ def _service(root: Path) -> RoutinesService:
 def _check(root: Path, findings: Sequence[Finding], after: timedelta) -> bool:
     """Run the check as the routine does, with ``findings`` as what its probes found; answers whether it wakes the chat."""
 
-    def read_findings(rows: Sequence[RoutineRow], weekly_note_since: datetime) -> Sequence[Finding]:
-        return findings
+    def read_findings(
+        rows: Sequence[RoutineRow], weekly_note_since: datetime, log_positions: Sequence[LogPosition]
+    ) -> GatheredFindings:
+        return GatheredFindings(findings=tuple(findings), log_positions=())
 
     decision, _ = perform_check(
         root,
@@ -230,8 +237,10 @@ def test_a_wake_that_never_reached_the_chat_is_decided_again_at_the_next_check(c
     _start(caretaker_workspace)
     store = CaretakerStateStore(repo_root=caretaker_workspace)
 
-    def read_findings(rows: Sequence[RoutineRow], weekly_note_since: datetime) -> Sequence[Finding]:
-        return (_CRASHED_SERVICE,)
+    def read_findings(
+        rows: Sequence[RoutineRow], weekly_note_since: datetime, log_positions: Sequence[LogPosition]
+    ) -> GatheredFindings:
+        return GatheredFindings(findings=(_CRASHED_SERVICE,), log_positions=())
 
     decision, state_before = perform_check(
         caretaker_workspace, _service(caretaker_workspace), store, CARETAKER_ROUTINE_ID, read_findings, TEST_NOW
@@ -256,3 +265,46 @@ def test_a_wake_that_never_reached_the_chat_is_decided_again_at_the_next_check(c
     assert _run_cli("consent", "yes").exit_code == 0
     assert not forget_unheard_wake(store, decision, state_before)
     assert store.read().consent is True
+
+
+def test_the_log_scan_moves_on_only_when_a_weekly_note_goes_out(caretaker_workspace: Path) -> None:
+    _start(caretaker_workspace)
+    assert _check(caretaker_workspace, (), timedelta(0))
+    assert _run_cli("consent", "yes").exit_code == 0
+    store = CaretakerStateStore(repo_root=caretaker_workspace)
+    log_errors = make_finding("log-errors", FindingKind.LOG_ERRORS, "news-stderr.log")
+    handed: list[tuple[LogPosition, ...]] = []
+
+    def scanned_to(offset: int) -> tuple[LogPosition, ...]:
+        return (LogPosition(path=Path("/var/log/supervisor/news-stderr.log"), device=1, inode=2, offset=offset),)
+
+    def check(after: timedelta, offset: int) -> tuple[CheckDecision, CaretakerState]:
+        def read_findings(
+            rows: Sequence[RoutineRow], weekly_note_since: datetime, log_positions: Sequence[LogPosition]
+        ) -> GatheredFindings:
+            handed.append(tuple(log_positions))
+            return GatheredFindings(findings=(log_errors,), log_positions=scanned_to(offset))
+
+        return perform_check(
+            caretaker_workspace,
+            _service(caretaker_workspace),
+            store,
+            CARETAKER_ROUTINE_ID,
+            read_findings,
+            TEST_NOW + after,
+        )
+
+    # The first note goes out, and the next scan starts where its scan stopped.
+    first, _ = check(timedelta(hours=1), 100)
+    assert first.briefing.reasons == (WakeReason.WEEKLY_NOTE,)
+    assert store.read().log_positions == scanned_to(100)
+
+    # A night with no note scans from there again and moves nothing.
+    assert not check(timedelta(days=1), 150)[0].is_waking
+    assert (handed[-1], store.read().log_positions) == (scanned_to(100), scanned_to(100))
+
+    # A note that never reached the chat is put back, so what it would have told is told next time.
+    unheard, state_before = check(WEEKLY_NOTE_EVERY + timedelta(hours=1), 200)
+    assert store.read().log_positions == scanned_to(200)
+    assert forget_unheard_wake(store, unheard, state_before)
+    assert store.read().log_positions == scanned_to(100)

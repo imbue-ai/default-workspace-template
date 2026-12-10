@@ -16,6 +16,7 @@ import click
 from loguru import logger
 from pydantic import Field
 
+from app_error_scan.data_types import LogPosition
 from app_manifest.errors import AppManifestError
 from app_manifest.hardening import HardenPass
 from app_manifest.hardening import HardeningStatus
@@ -27,7 +28,7 @@ from caretaker.check import give_consent
 from caretaker.check import select_passes
 from caretaker.errors import CaretakerError
 from caretaker.errors import UnknownRecordError
-from caretaker.findings import Finding
+from caretaker.findings import GatheredFindings
 from caretaker.findings import gather_findings
 from caretaker.quiet_hours import QuietHours
 from caretaker.quiet_hours import is_inside
@@ -43,6 +44,7 @@ from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.logging import setup_logging
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.primitives import NonEmptyStr
+from imbue.imbue_common.pure import pure
 from routines.cli import wake_routine_chat
 from routines.data_types import RoutineRow
 from routines.data_types import RunResult
@@ -128,14 +130,16 @@ def perform_check(
     service: RoutinesService,
     store: CaretakerStateStore,
     routine_id: RoutineId,
-    read_findings: Callable[[Sequence[RoutineRow], datetime], Sequence[Finding]],
+    read_findings: Callable[[Sequence[RoutineRow], datetime, Sequence[LogPosition]], GatheredFindings],
     now: datetime,
 ) -> tuple[CheckDecision, CaretakerState]:
     """Run the check once: read what is wrong and what is owed, decide, and store the state and, when the
     chat is to be woken, its briefing. The routine's time of day is kept at the start of quiet hours.
 
-    ``read_findings`` is given the routines as listed and the moment the weekly note counts from. Answers the
-    decision with the state as it was before, which a wake that never reaches the chat is put back to.
+    ``read_findings`` is given the routines as listed, the moment the weekly note counts from and where the
+    last note's log scan stopped. A weekly note that goes out moves that point to where this scan stopped.
+    Answers the decision with the state as it was before, which a wake that never reaches the chat is put
+    back to.
     """
     quiet_hours = read_quiet_hours()
     is_inside_quiet_hours = is_inside(quiet_hours, now)
@@ -143,11 +147,15 @@ def perform_check(
     is_routine_enabled = any(row.routine_id == routine_id and row.is_enabled for row in rows)
     with store.locked():
         state = store.read()
-        findings = read_findings(rows, state.last_digest_at or now - _FIRST_WEEKLY_NOTE_SPAN)
+        gathered = read_findings(rows, state.last_digest_at or now - _FIRST_WEEKLY_NOTE_SPAN, state.log_positions)
         # Only a user who said yes, or who turned the routine back on after a no, is owed harden passes.
         is_looking_after = state.consent is True or (state.consent is False and is_routine_enabled)
         hardening = read_hardening(repo_root) if is_looking_after else None
-        decision = decide(state, findings, hardening, quiet_hours, is_inside_quiet_hours, is_routine_enabled, now)
+        decision = record_note_scan(
+            decide(state, gathered.findings, hardening, quiet_hours, is_inside_quiet_hours, is_routine_enabled, now),
+            state,
+            gathered.log_positions,
+        )
         store.write(decision.state)
         state_before = state
     if decision.is_waking:
@@ -157,6 +165,24 @@ def perform_check(
     except RoutinesError as e:
         logger.warning("Could not move {} to the start of quiet hours: {}", routine_id, e)
     return decision, state_before
+
+
+@pure
+def record_note_scan(
+    decision: CheckDecision, state_before: CaretakerState, log_positions: Sequence[LogPosition]
+) -> CheckDecision:
+    """The decision with how far its log scan read kept in the state, when the decision sends the weekly note:
+    the next note's scan starts there. Otherwise the point stays where the last note left it."""
+    if decision.state.last_digest_at == state_before.last_digest_at:
+        return decision
+    return decision.model_copy_update(
+        to_update(
+            decision.field_ref().state,
+            decision.state.model_copy_update(
+                to_update(decision.state.field_ref().log_positions, tuple(log_positions))
+            ),
+        )
+    )
 
 
 def forget_unheard_wake(store: CaretakerStateStore, decision: CheckDecision, state_before: CaretakerState) -> bool:
@@ -188,8 +214,14 @@ def check_command() -> None:
             service,
             store,
             routine_id,
-            lambda rows, weekly_note_since: gather_findings(
-                repo_root, supervisor_socket_path(), SUPERVISOR_LOG_DIR, rows, routine_id, weekly_note_since
+            lambda rows, weekly_note_since, log_positions: gather_findings(
+                repo_root,
+                supervisor_socket_path(),
+                SUPERVISOR_LOG_DIR,
+                rows,
+                routine_id,
+                weekly_note_since,
+                log_positions,
             ),
             _now(),
         )
