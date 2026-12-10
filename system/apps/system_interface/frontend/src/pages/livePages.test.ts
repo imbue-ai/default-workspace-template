@@ -1645,6 +1645,25 @@ describe("the contract", () => {
     expect(after.y + after.height).toBeCloseTo(before.y + before.height);
   });
 
+  it("measures the chrome of a maximized window too, so a drag that un-snaps it carries it at its page's height and drops it there", () => {
+    socket.deliver().onAppsUpdated([fittedDocs, notes]);
+    store.toggleMaximized("win-1");
+    drawChromeAt("win-1", FITTED_CHROME_RECT);
+    layer.reconcile();
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
+
+    store.beginWindowMove("win-1", { x: 500, y: 10 });
+    store.updateWindowMove({ x: 500, y: 300 });
+    const carried = firstWindowRect();
+    expect(carried.height).toBeCloseTo(250 + 36);
+
+    store.endWindowMove({ x: 500, y: 300 });
+    layer.reconcile();
+    const dropped = firstWindowRect();
+    expect(dropped.y).toBeCloseTo(carried.y);
+    expect(dropped.height).toBeCloseTo(carried.height);
+  });
+
   it("leaves the size of a window whose app does not ask alone, a compact one too, and drops a report whose height or width is not a positive number", () => {
     drawChromeAt("win-1", FITTED_CHROME_RECT);
     layer.reconcile();

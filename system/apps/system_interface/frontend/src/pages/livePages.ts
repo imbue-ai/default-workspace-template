@@ -574,7 +574,9 @@ export class LivePagesLayer implements PageDriver {
         return;
       }
       page.wrapper.classList.toggle(PAGE_CORNERS_CLASS, placement.state !== "FULLSCREEN");
-      if (placement.state === "NORMAL" && app.window.fits_content_height) this.noteChromeHeight(window.id, box);
+      // Not only while normal: the chrome is drawn alike in every state but fullscreen, and a drag that un-snaps
+      // a maximized or snapped window carries it at its page's height before it is normal again.
+      if (placement.state !== "FULLSCREEN" && app.window.fits_content_height) this.noteChromeHeight(window.id, box);
       shown.push({
         page,
         box,
