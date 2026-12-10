@@ -206,7 +206,9 @@ do with them. Each key is optional and stands on its own:
   such as the document's `scrollHeight`, which never falls below the window:
   the window would grow but never shrink. The user may still resize the window:
   a height they set is kept until the page says a new height at the same width,
-  so pass the width the content was actually measured at.
+  so pass the width the content was actually measured at. `workspace-layout
+  place --frame` still moves such a window, but the height it gives lasts only
+  until the shell next fits the window to its page.
 
 The three together suit a compact companion that sits beside the user's work (a
 checklist, a status panel); declare them only when the user asked for one, and
