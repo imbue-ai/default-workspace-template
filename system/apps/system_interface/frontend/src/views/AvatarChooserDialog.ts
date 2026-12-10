@@ -33,8 +33,7 @@ export const AVATAR_DESIGN_PROMPT =
 const CHOOSER_WIDTH_PX = 460;
 /** The box a design's preview fills, `size-14`. */
 const PREVIEW_PX = 56;
-/** The character's width in that box: as much of it as a still's body spans of the stills every other design is
- *  previewed as. */
+/** The character's width in that box: as wide as the body in the stills the other designs are previewed as. */
 const CHARACTER_PREVIEW_SIZE_PX = PREVIEW_PX * STILL_BODY_SPAN;
 
 export interface AvatarChooserDialogAttrs {
