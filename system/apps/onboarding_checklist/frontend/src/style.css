@@ -4,7 +4,7 @@
 
 @source "./**/*.ts";
 
-/* The entrance of a check that pops in (models/checkPops.ts); nothing moves under reduced motion. */
+/* The entrance of a check that pops in (models/checkPops.ts). */
 @keyframes checklist-check-pop {
   0% {
     transform: scale(0.6);

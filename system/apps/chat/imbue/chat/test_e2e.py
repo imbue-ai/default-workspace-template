@@ -4618,8 +4618,7 @@ _NEW_CHAT_COACH_TEXT = (
 )
 _DESKTOP_VIEWPORT: ViewportSize = {"width": 1440, "height": 900}
 
-# Whether the window is drawn where the shell opens the checklist's, to within two pixels: 260 pixels wide, 16 from
-# the backdrop's left edge, its bottom 16 above the backdrop's (the taskbar's top).
+# Whether the window is drawn where the shell opens the checklist's, to within two pixels.
 _WINDOW_IS_AT_THE_BOTTOM_LEFT_JS = """
 (windowId) => {
   const backdrop = document.querySelector('[data-backdrop-area]')?.getBoundingClientRect();

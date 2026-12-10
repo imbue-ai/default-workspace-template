@@ -243,7 +243,7 @@ export class TourController {
 
   /** Read what the workspace remembers, so the checklist or the tour can come up once the agent works, and give
    *  the pages ``FIRST_CONVERSATION_WORD_WAIT_MS`` to say whether the first conversation is under way. A read that
-   *  fails leaves nothing to show by itself; the launcher row and the checklist still start the tour. */
+   *  fails leaves nothing to show by itself; ``start`` still runs the tour. */
   async load(): Promise<void> {
     if (!this.isFirstConversationKnown) {
       this.schedule(() => this.settleFirstConversationKnown(), FIRST_CONVERSATION_WORD_WAIT_MS);
@@ -294,12 +294,12 @@ export class TourController {
   /** Whether a page the shell frames says the workspace's first conversation is still following its script, and
    *  whether it ended asking to see what Studio can do (``shell:first-conversation-step``). While one says it is
    *  under way, neither the checklist nor the tour comes up by itself, so neither shows on top of that
-   *  conversation; the launcher's row and the checklist start the tour all the same. ``isSaidByPage`` tells a
-   *  page's own word from one dropped with its page (it went away, or loaded again). A page saying the conversation
-   *  is over, as the first thing any page says or after one said it was under way, lets the shell act right then
-   *  when an agent is already at work, since the reply to the message that ended it is the first the shell may show
-   *  something beside. A dropped word only stops holding, so a page that loads again in the middle of that
-   *  conversation, and says so again, starts nothing in between. */
+   *  conversation; ``start`` runs the tour all the same. ``isSaidByPage`` tells a page's own word from one dropped
+   *  with its page (it went away, or loaded again). A page saying the conversation is over, as the first thing any
+   *  page says or after one said it was under way, lets the shell act right then when an agent is already at work,
+   *  since the reply to the message that ended it is the first the shell may show something beside. A dropped word
+   *  only stops holding, so a page that loads again in the middle of that conversation, and says so again, starts
+   *  nothing in between. */
   noteFirstConversationPending(isPending: boolean, isSaidByPage: boolean, isTourAsked: boolean): void {
     const wasHeld = !this.isFirstConversationKnown || this.isFirstConversationPending;
     if (isSaidByPage) this.isFirstConversationKnown = true;
@@ -316,11 +316,9 @@ export class TourController {
     if (this.isAgentWorking) this.considerStart();
   }
 
-  /** After the configured stretch of work, resume a tour that waits to, or, on a workspace whose checklist has not
-   *  been put on screen, put it there; a workspace whose first conversation asked to see what Studio can do and
-   *  whose tour has never run begins the tour in its place, and its end puts the checklist up. Nothing when the
-   *  record is unknown or says there is nothing to do, while the workspace's first conversation is still following
-   *  its script, or while the shell has yet to learn whether it is. */
+  /** After the configured stretch of work, bring up what ``startDue`` finds due. Nothing when the record is
+   *  unknown, while the workspace's first conversation is still following its script, or while the shell has yet
+   *  to learn whether it is. */
   private considerStart(): void {
     if (this.record === null || !this.isFirstConversationKnown) return;
     if (!isOpenToTour(this.state) || this.startDue(this.record) === null) return;
@@ -353,8 +351,7 @@ export class TourController {
     );
   }
 
-  /** Start from the first card, whether or not the tour has run before (the launcher's row, and the checklist's
-   *  "Take a quick tour"). */
+  /** Start from the first card, whether or not the tour has run before. */
   start(): void {
     this.startGeneration += 1;
     this.begin(0);

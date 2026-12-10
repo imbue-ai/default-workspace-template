@@ -69,7 +69,7 @@ class NewChatFacts(FrozenModel):
 
 @pure
 def _item_action(item: OnboardingItem) -> SuggestionAction | None:
-    """What a click on the item's suggestion does; None for the one item a new chat does not offer."""
+    """What a click on the item's suggestion does; None for an item a new chat does not offer."""
     match item:
         case OnboardingItem.TOUR:
             return None

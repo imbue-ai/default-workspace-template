@@ -194,8 +194,7 @@ describe("placeCard", () => {
     const viewport = { width: 1200, height: 800 };
     const size = { width: 360, height: 120 };
 
-    // A card at the launcher sits up and to the right of the field, clear of the taskbar's entries beside the field
-    // and of the onboarding checklist above it.
+    // A card at the launcher sits up and to the right of the field.
     expect(placeCard(CARDS[2], size, root, viewport)).toEqual({
       left: 100 + 300 + 12,
       top: 760 - 12 - 120,

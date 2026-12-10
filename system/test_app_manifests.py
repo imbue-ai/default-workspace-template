@@ -852,8 +852,7 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     # The composer's dictation (the workspace-voice-input spec in the mngr repository) is the one built-in that
     # listens, so the chat's frames alone are handed the microphone.
     assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {"chat"}
-    # The onboarding checklist is the one built-in drawn as a small panel: the compact title bar, never maximized,
-    # as tall as its list, and first shown in the desktop's bottom-left corner.
+    # The onboarding checklist is the one built-in drawn as a small panel.
     assert {name: manifest.window for name, manifest in by_name.items() if manifest.window != WindowSettings()} == {
         "onboarding-checklist": WindowSettings(
             title_bar=TitleBarStyle.COMPACT,

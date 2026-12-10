@@ -14,8 +14,7 @@ stop_when_no_windows = true
 priority = "onboarding-checklist"
 # Right after Getting Started (15), before Files (20).
 launcher_rank = 16
-# Reached from the launcher, and opened by the desktop as the agent first works and as the tour ends: no desktop is
-# given a shortcut of it.
+# Reached from the launcher, and opened by the desktop itself: no desktop is given a shortcut of it.
 seeds_shortcuts = false
 # Part of the workspace itself rather than an app built on it, so the Share tab tucks it under its System group.
 system = true
@@ -26,8 +25,8 @@ launch = "open"
 mode = "focus"
 
 # A small panel beside the work rather than a window to work in: the compact title bar, never maximized, snapped,
-# or made fullscreen, as tall as its list, and first shown in the desktop's bottom-left corner, 260 pixels wide
-# (220 high until its page says how tall its list is), however it is opened.
+# or made fullscreen, as tall as its list (``open_height`` until its page says how tall that is), and first shown
+# in the desktop's bottom-left corner, however it is opened.
 [window]
 title_bar = "compact"
 can_maximize = false

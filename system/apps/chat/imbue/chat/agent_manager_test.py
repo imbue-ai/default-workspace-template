@@ -1316,7 +1316,7 @@ def test_the_first_conversation_says_it_asked_for_the_tour_only_when_it_ended_on
     broadcaster: WebSocketBroadcaster, tmp_path: Path, first_pick: str, is_tour_asked: bool
 ) -> None:
     """Both picks end the tree at once; the push that says so also says whether the pick asked to see what Studio
-    can do, which the shell answers with its tour, and the tree file keeps it for every later push."""
+    can do, and the tree file keeps it for every later push."""
     manager, _store = _seed_manager(broadcaster, tmp_path)
     q = broadcaster.register()
     try:

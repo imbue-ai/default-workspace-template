@@ -90,8 +90,7 @@ def next_first_run_tree(tree: FirstRunTree, message: str) -> FirstRunTree:
 
     A suggestion's words count whether they were clicked or typed. A step that offers picks ends the tree on any
     other message; the two questions take whatever is answered, since their answer is typed. Only the welcome's
-    pick that asks to see what Studio can do ends the tree asking for the tour, which the shell runs beside the
-    reply to it.
+    pick that asks to see what Studio can do ends the tree asking for the tour.
     """
     said = message.strip()
     match tree.step:

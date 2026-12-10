@@ -2113,8 +2113,7 @@ class AgentManager:
             self._is_agent_list_known = True
 
     def _broadcast_chats_updated(self) -> None:
-        """Push every chat's snapshot, which is the main chat, whether a first conversation is still following its
-        tree, and whether it ended asking for the tour, to every WebSocket client (and the snapshots to the listener
+        """Push the chat list (``chats_updated_message``) to every WebSocket client (and the snapshots to the listener
         the composition root installed, which tells the shell's tray); and wake the main chat if the list now shows it
         stopped."""
         snapshots = self.get_chat_snapshots()
@@ -5243,8 +5242,7 @@ class AgentManager:
         """Move a first-run chat's tree on by a message the chat took from its user, given as the user's own
         words; any other chat has no tree to move. A slash command is a word to the harness rather than a turn of
         the conversation, and moves nothing. A message that ends the tree is pushed to every page at once, with
-        the chat list, which says so and whether the message asked to see what Studio can do
-        (``get_first_conversation_state``)."""
+        the chat list (``get_first_conversation_state``)."""
         if is_slash_command(message):
             return
         with self._lock:
