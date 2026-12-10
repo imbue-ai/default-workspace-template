@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
+from imbue.mngr_latchkey.core import SignInMethod
 from imbue.mngr_latchkey.service_plugins import (
     PluginService,
     ServicePlugin,
@@ -78,6 +79,9 @@ class FakeLatchkey(SignInLatchkeyInterface):
     browser_calls: list[tuple[str, str | None]] = Field(
         default_factory=list, description="(service, account) per call"
     )
+    method_calls: list[tuple[str, SignInMethod]] = Field(
+        default_factory=list, description="(service, method) per sign-in by a method"
+    )
 
     def initialize(self) -> None:
         self.initialized_count += 1
@@ -91,6 +95,14 @@ class FakeLatchkey(SignInLatchkeyInterface):
 
     def auth_browser(self, service_name: str, account: str | None) -> tuple[bool, str]:
         self.browser_calls.append((service_name, account))
+        if self.on_auth_browser is not None:
+            self.on_auth_browser()
+        return self.is_sign_in_stored, self.sign_in_detail
+
+    def auth_browser_by_method(
+        self, service_name: str, method: SignInMethod
+    ) -> tuple[bool, str]:
+        self.method_calls.append((service_name, method))
         if self.on_auth_browser is not None:
             self.on_auth_browser()
         return self.is_sign_in_stored, self.sign_in_detail

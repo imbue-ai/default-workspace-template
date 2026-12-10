@@ -35,12 +35,13 @@ shown only inside the mock frame, for the user to react to the look and feel.
   is shown the way everything else is: how it would look and roughly work,
   with none of its backend.
 
-## The note
+## What to tell the user
 
-The frame's note is one plain sentence in the user's terms naming what is not
-real: whether the content is made up or a sample of their real data (and how
-much of it), which kinds of record are made up, and which controls are not
-built ("Showing 20 of your emails as a sample; the newsletter is made up, and
-refresh and archive aren't built yet."). When `fetch-process-show` handed over
-a doubt about the data's content, the note says it in plain words too ("I've
-left out automated emails; that may not be what you want.").
+The frame says nothing about what is real, so the message that shows a round
+does: one plain sentence in the user's terms naming whether the content is made
+up or a sample of their real data (and how much of it), which kinds of record
+are made up, and which controls are not built ("Showing 20 of your emails as a
+sample; the newsletter is made up, and refresh and archive aren't built yet.").
+When `fetch-process-show` handed over a doubt about the data's content, the
+message says it in plain words too ("I've left out automated emails; that may
+not be what you want.").

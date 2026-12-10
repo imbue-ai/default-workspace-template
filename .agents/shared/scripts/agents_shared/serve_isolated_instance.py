@@ -38,11 +38,12 @@ The shapes:
   a wrapper, the inner service registers ``--internal`` -- only the frame is an
   app to open, so one preview adds one app to the launcher and the window list
   rather than two -- and the frame registers ``--preview-title`` as its display
-  name, so it reads as the app it previews rather than as its service name.
-  ``--preview-kind mock`` labels the frame a UI sketch rather than a proposed
-  change and registers the frame internal too, so a sketch adds no app to the
-  launcher or any share surface and is opened only by name; ``--preview-note``
-  adds a line under its banner.
+  name, prefixed by what kind of preview it is ("Preview · Inbox").
+  ``--preview-kind mock`` makes the frame a UI sketch ("UI Preview · Inbox")
+  rather than a proposed change and registers the frame internal too, so a
+  sketch adds no app to the launcher or any share surface and is opened only by
+  name. The frame's answer buttons act on the chat that ran ``up``
+  (``MINDS_CHAT_ID``, else ``MNGR_AGENT_ID``); run outside a chat, it has none.
   Registered names become hostname labels, so they must be DNS-safe: lowercase
   letters/digits with single hyphens (e.g. ``preview-1``, not ``preview_1``),
   not ``localhost``, and not starting with ``host-`` or ``agent-``. ``down``
@@ -51,8 +52,8 @@ The shapes:
   workspace never reads.
 - **Frame only** (``frame``, called by ``build-app``'s ``mock_frame.py``). The
   same labeled frame around a service something else already runs -- a new app's
-  live program while it is still a mock -- with a banner kind and note of its own,
-  and the chat a sketch's answer buttons act on; a sketch's frame is internal, as
+  live program while it is still a mock -- with a kind of its own, and the chat
+  its answer buttons act on; a sketch's frame is internal, as
   ``--preview-kind mock``'s is.
   Nothing else is booted or registered, and ``down`` removes only the frame.
 
@@ -68,7 +69,7 @@ Usage:
         [--env NAME=VALUE ...] [--unset-env NAME ...] [--copy KEY=SOURCE ...] \\
         [--health-path /path] [--service-name <name>] \\
         [--preview-service-name <name> --preview-title <label> [--inner-path /path] \\
-         [--preview-kind change|mock] [--preview-note <line>]] \\
+         [--preview-kind change|mock]] \\
         [--project system/<kind>/<package>] [--repo-root PATH] -- <launch argv...>
     uv run --no-sync serve_isolated_instance.py refresh --name <slug> [--repo-root PATH]
     uv run --no-sync serve_isolated_instance.py down --name <slug> [--close-windows] [--repo-root PATH]
@@ -135,6 +136,7 @@ from urllib.parse import quote
 from app_registration import forward_port
 from disk_headroom.space import read_disk_space
 from workspace_bare_scripts import run_in_background, venv_links
+from workspace_layout.agent_identity import chat_id_from_environment
 from workspace_layout.cli import OP_TIMEOUT_SECONDS, READ_TIMEOUT_SECONDS
 from workspace_layout.errors import ShellUnreachableError
 from workspace_layout.shell_url import DESKTOPS_ROUTE, shell_base_url
@@ -145,7 +147,7 @@ from workspace_layout.transport import (
     refusal_detail,
 )
 
-from agents_shared.preview_wrapper_server import FrameKind
+from agents_shared.preview_frame import FrameKind, frame_window_title
 
 # State (detached pids, ports, registered service names) lives under the caller's
 # ``data/`` so it is gitignored and survives between the separate ``up`` and
@@ -187,8 +189,8 @@ FAILED_LOG_SUFFIX = "-failed.log"
 # verb would not be runnable.
 _SELF_HINT = ".agents/shared/scripts/agents_shared/serve_isolated_instance.py"
 
-# The wrapper server ships beside this module and imports only the standard library, so it
-# runs by its path under whichever interpreter runs this one.
+# The wrapper server ships beside this module and runs by its path under the interpreter
+# that runs this one, the root venv's.
 # own-process: server -- the preview wrapper is the server an isolated instance runs behind
 WRAPPER_SCRIPT = Path(__file__).resolve().with_name("preview_wrapper_server.py")
 
@@ -1119,10 +1121,10 @@ def _wrapper_args(
     title: str,
     inner_path: str,
     kind: FrameKind,
-    note: str | None,
+    chat_id: str | None,
 ) -> list[str]:
-    """The preview wrapper's argv for framing ``inner_service`` (read from ``repo_root``'s app registry) under ``title``,
-    with ``kind``'s banner and ``note``."""
+    """The preview wrapper's argv for framing ``inner_service`` (read from ``repo_root``'s app registry) as ``title``,
+    a frame of ``kind`` whose answers act on ``chat_id`` (none without one)."""
     return [
         "--apps-file",
         str(forward_port.apps_file(repo_root)),
@@ -1134,7 +1136,7 @@ def _wrapper_args(
         inner_path,
         "--kind",
         kind,
-        *(["--note", note] if note else []),
+        *(["--chat-id", chat_id] if chat_id else []),
     ]
 
 
@@ -1207,7 +1209,7 @@ def up(
     preview_service_name: str | None = None,
     preview_title: str | None = None,
     preview_kind: FrameKind = FrameKind.CHANGE,
-    preview_note: str | None = None,
+    preview_chat_id: str | None = None,
     inner_path: str = "/",
     theming_mode: str | None = None,
     project: str | None = None,
@@ -1229,9 +1231,9 @@ def up(
     the ``main`` port to serve 200. With ``service_name`` it also registers the
     instance as a service (served at its own origin); with the preview names +
     title it additionally boots the labeled wrapper frame, opening the inner
-    service at ``inner_path``, with the banner ``preview_kind`` names and
-    ``preview_note`` under it; a UI sketch's wrapper registers internal, as
-    ``frame``'s does. ``theming_mode`` is the served app's ``[theming]``
+    service at ``inner_path``, as a frame of ``preview_kind`` whose answers act on
+    ``preview_chat_id``, registered under the window title for ``preview_title``;
+    a UI sketch's wrapper registers internal, as ``frame``'s does. ``theming_mode`` is the served app's ``[theming]``
     mode, recorded on the inner service's row so the workspace themes it as it
     would the app. ``project`` names a standalone project, relative to ``cwd``, that
     ``command`` boots from: its venv is linked before each boot and ``command`` runs
@@ -1261,11 +1263,9 @@ def up(
         # spend its whole budget on the dead wrapper before saying so.
         sys.stderr.write(f"up: --inner-path must start with '/', got {inner_path!r}.\n")
         return 1
-    if not preview_requested and (
-        preview_kind is not FrameKind.CHANGE or preview_note is not None
-    ):
+    if not preview_requested and preview_kind is not FrameKind.CHANGE:
         sys.stderr.write(
-            "up: --preview-kind and --preview-note label a preview frame, which needs "
+            "up: --preview-kind labels a preview frame, which needs "
             "--preview-service-name and --preview-title.\n"
         )
         return 1
@@ -1387,7 +1387,7 @@ def up(
                     preview_title,
                     inner_path,
                     preview_kind,
-                    preview_note,
+                    preview_chat_id,
                 ),
                 pids,
                 http=http,
@@ -1401,7 +1401,7 @@ def up(
                 wrapper_port,
                 "forward_port register (wrapper)",
                 internal=preview_kind is FrameKind.MOCK,
-                display_name=preview_title,
+                display_name=frame_window_title(preview_kind, preview_title),
             )
             services.append(preview_service_name)
 
@@ -1491,11 +1491,9 @@ class FrameRecord(NamedTuple):
     inner_service: str
     frame_service_name: str
     title: str
-    display_name: str
     kind: FrameKind
-    note: str | None
     inner_path: str
-    # The chat a sketch's answer buttons act on; None for a frame booted without one
+    # The chat the frame's answer buttons act on; None for a frame booted without one
     # (and every frame recorded before frames had one).
     chat_id: str | None = None
 
@@ -1511,7 +1509,9 @@ def read_frame(name: str, repo_root: Path) -> FrameRecord | None:
         return None
     try:
         recorded = json.loads(state_path.read_text())[FRAME_STATE_KEY]
-        return FrameRecord(**{**recorded, "kind": FrameKind(recorded["kind"])})
+        # A record keeps what a frame no longer takes (an older frame's note and display name).
+        fields = {key: recorded[key] for key in FrameRecord._fields if key in recorded}
+        return FrameRecord(**{**fields, "kind": FrameKind(recorded["kind"])})
     except (json.JSONDecodeError, OSError, KeyError, TypeError, ValueError) as exc:
         raise InstanceError(f"{state_path} records no frame to read: {exc!r}") from exc
 
@@ -1535,7 +1535,7 @@ def _keep_frame_record(repo_root: Path, name: str, record: FrameRecord) -> None:
     except OSError as exc:
         sys.stderr.write(
             f"warning: could not keep the frame's record at {state_path}: {exc}; the "
-            "next frame needs its note and page passed again.\n"
+            "next frame needs its page and chat passed again.\n"
         )
 
 
@@ -1546,9 +1546,7 @@ def frame(
     inner_service: str,
     frame_service_name: str,
     title: str,
-    display_name: str,
     kind: FrameKind,
-    note: str | None = None,
     inner_path: str = "/",
     chat_id: str | None = None,
     runner: Runner,
@@ -1560,12 +1558,12 @@ def frame(
     """Frame the already-registered ``inner_service`` in the labeled wrapper, booting nothing else.
 
     The motion ``up`` makes for a preview's frame, around a service something else
-    runs (a live app's own supervisord program): the wrapper is booted with ``kind``
-    and ``note`` for its banner (and ``chat_id``, the chat a sketch's answer buttons
-    act on) and registered as ``frame_service_name`` under ``display_name`` (internal
-    for a UI sketch, as ``up``'s sketch wrapper is: kept off the launcher, the desktop
-    and every share surface, and opened only by name), and the inner service's
-    registration is left alone. Re-running it (a changed note, say) re-boots the
+    runs (a live app's own supervisord program): the wrapper is booted as a frame of
+    ``kind`` showing ``title`` (with ``chat_id``, the chat its answer buttons act on)
+    and registered as ``frame_service_name`` under its window title (internal for a
+    UI sketch, as ``up``'s sketch wrapper is: kept off the launcher, the desktop and
+    every share surface, and opened only by name), and the inner service's
+    registration is left alone. Re-running it (a changed page, say) re-boots the
     wrapper on the port it had, so its registration -- and the origin an open window
     shows it at -- stays put; when another process has taken that port, the wrapper
     boots on a fresh one and its row is re-pointed there. ``down`` with the same
@@ -1573,7 +1571,7 @@ def frame(
 
     Returns 1 on failure. A failed boot is torn down, a re-frame's row deregistered
     with it; a failed re-frame keeps only its record (``read_frame``), so a later
-    call can boot it again on a fresh port without being told the note. An inner
+    call can boot it again on a fresh port without being told its page. An inner
     path without a leading ``/``, a ``repo_root`` that is a linked git worktree, an
     unreadable state file, or a previous wrapper that survives SIGKILL is refused
     before anything changes, leaving a previous frame as it was.
@@ -1625,17 +1623,13 @@ def frame(
     wrapper_log_path = state_dir / WRAPPER_LOG_FILENAME
     state_dir.mkdir(parents=True, exist_ok=True)
     wrapper_args = _wrapper_args(
-        repo_root, inner_service, title, inner_path, kind, note
+        repo_root, inner_service, title, inner_path, kind, chat_id
     )
-    if chat_id:
-        wrapper_args += ["--chat-id", chat_id]
     record = FrameRecord(
         inner_service=inner_service,
         frame_service_name=frame_service_name,
         title=title,
-        display_name=display_name,
         kind=kind,
-        note=note,
         inner_path=inner_path,
         chat_id=chat_id,
     )
@@ -1662,7 +1656,7 @@ def frame(
             wrapper_port,
             "forward_port register (frame)",
             internal=kind is FrameKind.MOCK,
-            display_name=display_name,
+            display_name=frame_window_title(kind, title),
         )
         if frame_service_name not in services:
             services.append(frame_service_name)
@@ -2069,7 +2063,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     up_parser.add_argument(
         "--preview-title",
         default=None,
-        help="Human-readable label shown in the preview frame banner.",
+        help="What the preview shows, named in its window title (e.g. 'Inbox' for "
+        "'Preview · Inbox').",
     )
     up_parser.add_argument(
         "--theming-mode",
@@ -2086,14 +2081,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=FrameKind,
         choices=list(FrameKind),
         default=FrameKind.CHANGE,
-        help="What the preview frame's banner calls the page: 'change' (a proposed "
-        "change to an app, the default) or 'mock' (a UI sketch, not a finished app, "
-        "whose frame registers internal: on no launcher or share surface).",
-    )
-    up_parser.add_argument(
-        "--preview-note",
-        default=None,
-        help="A line under the preview frame's banner, e.g. what is not real yet.",
+        help="What the preview frame shows: 'change' (a proposed change to an app, "
+        "the default; its confirming button says 'Looks good, apply it') or 'mock' (a UI "
+        "sketch, not a finished app: 'Looks good, build it', and its frame registers "
+        "internal, on no launcher or share surface).",
     )
     up_parser.add_argument(
         "--project",
@@ -2164,7 +2155,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             preview_service_name=args.preview_service_name,
             preview_title=args.preview_title,
             preview_kind=args.preview_kind,
-            preview_note=args.preview_note,
+            preview_chat_id=chat_id_from_environment(),
             inner_path=args.inner_path,
             theming_mode=args.theming_mode,
             project=args.project,

@@ -277,9 +277,12 @@ git -C "data/.tasks/critical-live/update-$SLUG" commit -m "wip: <what this round
 ```
 
 Then get the user's reaction and loop until they **explicitly confirm** the
-shape. That confirmation is the gate to hardening; nothing heavy runs before it.
-Ask for it at most once per round, and take a clear statement that the preview
-works or that they like it ("it works", "amazing") as the confirmation.
+shape: the "Looks good, apply it" button under the preview (which sends that
+message to this chat), or saying so. "Request changes" there only brings this
+chat forward; the feedback arrives as a message. That confirmation is the gate
+to hardening; nothing heavy runs before it. Ask for it at most once per round,
+and take a clear statement that the preview works or that they like it ("it
+works", "amazing") as the confirmation.
 
 **A test-only or no-surface change** skips the preview: edit the worktree,
 commit, then go straight to the handoff and apply below. Code isolation still

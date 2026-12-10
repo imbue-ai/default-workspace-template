@@ -56,7 +56,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Iterable
 
-from agents_shared.preview_wrapper_server import NOT_BUILT_MESSAGE_TYPE
+from agents_shared.preview_frame import NOT_BUILT_MESSAGE_TYPE
 from app_registration import forward_port
 from onboarding_activity.markers import (
     Marker,
