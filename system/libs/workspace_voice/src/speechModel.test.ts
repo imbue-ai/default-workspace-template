@@ -375,6 +375,21 @@ describe("discovering what the workspace's worker holds", () => {
     expect(loadState()).toMatchObject({ status: "success", data: LOADED });
   });
 
+  it("waits for the worker's greeting once another page has answered, however long the worker takes", async () => {
+    const { models, port, channel, loadState } = harness();
+    let isKnown = false;
+    const discovered = models.discover(OPTIONS, false).then(() => {
+      isKnown = true;
+    });
+    await settled();
+    channel.hear({ type: "speech-model-loaded", engineId: ENGINE_ID });
+    await vi.advanceTimersByTimeAsync(PEER_ANSWER_WAIT_MS * 2);
+    expect(isKnown).toBe(false);
+    port().say({ type: "hello", loaded: { engineId: ENGINE_ID } });
+    await discovered;
+    expect(loadState()).toMatchObject({ status: "success", data: LOADED });
+  });
+
   it("answers another page's question with whether the model is loaded here, and only then", async () => {
     const { models, port, channel } = harness();
     const discovered = models.discover(OPTIONS, true);

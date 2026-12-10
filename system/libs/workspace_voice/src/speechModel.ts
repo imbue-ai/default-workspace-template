@@ -131,8 +131,8 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
   const connections = new Map<EngineId, EngineConnection>();
   // The engines this page wants to know about, each with the options to connect by.
   const watched = new Map<EngineId, PageDictationOptions>();
-  // Discoveries waiting on another page to say the engine is loaded, each settled by the answer or its timeout.
-  const awaitingPeers = new Map<EngineId, (() => void)[]>();
+  // Discoveries waiting on another page to say the engine is loaded, each told the connection the answer made.
+  const awaitingPeers = new Map<EngineId, ((greeted: Promise<void>) => void)[]>();
   let channel: SpeechModelChannel | null = null;
 
   /** Keep the cache saying what the engine's worker says on ``client``. */
@@ -217,7 +217,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
           const { greeted } = connection(options);
           const waiting = awaitingPeers.get(engineId) ?? [];
           awaitingPeers.delete(engineId);
-          for (const settle of waiting) void greeted.then(settle);
+          for (const answered of waiting) answered(greeted);
           break;
         }
       }
@@ -230,11 +230,11 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
   const askPeers = (opened: SpeechModelChannel, engineId: EngineId): Promise<void> =>
     new Promise((resolve) => {
       const timer = setTimeout(resolve, PEER_ANSWER_WAIT_MS);
-      const settle = (): void => {
+      const answered = (greeted: Promise<void>): void => {
         clearTimeout(timer);
-        resolve();
+        void greeted.then(resolve);
       };
-      awaitingPeers.set(engineId, [...(awaitingPeers.get(engineId) ?? []), settle]);
+      awaitingPeers.set(engineId, [...(awaitingPeers.get(engineId) ?? []), answered]);
       opened.postMessage({ type: "speech-model-query", engineId });
     });
 
