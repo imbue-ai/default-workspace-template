@@ -275,6 +275,43 @@ def test_a_loguru_traceback_is_named_by_its_exception_like_a_plain_one(
     ]
 
 
+def test_an_exception_group_is_named_by_its_own_exception_and_the_next_line_still_scanned(
+    log_dir: Path,
+) -> None:
+    # As Python prints an ExceptionGroup: boxed and indented throughout, sub-exceptions included.
+    exception_group_traceback = [
+        "  + Exception Group Traceback (most recent call last):",
+        '  |   File "/home/user/workspace/system/apps/budget/server.py", line 30, in serve',
+        "  |     async with anyio.create_task_group() as group:",
+        "  | ExceptionGroup: unhandled errors in a TaskGroup (2 sub-exceptions)",
+        "  +-+---------------- 1 ----------------",
+        "    | Traceback (most recent call last):",
+        '    |   File "/home/user/workspace/system/apps/budget/sync.py", line 2, in fetch',
+        "    |     raise ValueError('bad value')",
+        "    | ValueError: bad value",
+        "    +---------------- 2 ----------------",
+        "    | KeyError: 'k'",
+        "    +------------------------------------",
+    ]
+    write_log(
+        log_dir,
+        "budget-stderr.log",
+        [*exception_group_traceback, "ERROR: database is locked"],
+        age_seconds=60,
+    )
+
+    survey = _survey_live_logs(log_dir)
+
+    (budget,) = survey.errors
+    assert [(group.text, group.first_line_number) for group in budget.groups] == [
+        ("ERROR: database is locked", 13),
+        (
+            "Traceback ending in: ExceptionGroup: unhandled errors in a TaskGroup (2 sub-exceptions)",
+            1,
+        ),
+    ]
+
+
 def test_a_log_directory_that_cannot_be_listed_is_a_part_that_could_not_run(
     tmp_path: Path,
 ) -> None:

@@ -35,6 +35,12 @@ _ROTATED_SUFFIX: Final[re.Pattern[str]] = re.compile(r"\.log\.\d+$")
 # Python's traceback header; the exception that ends the traceback names what went wrong.
 TRACEBACK_HEADER: Final[str] = "Traceback (most recent call last)"
 TRACEBACK_ENDING_PREFIX: Final[str] = "Traceback ending in: "
+# An exception group's traceback is boxed and indented throughout: its exception is the first line with a word
+# right after the box's "| " (its frames are "|   File ..."), not the line after the box.
+_EXCEPTION_GROUP_HEADER: Final[str] = (
+    "Exception Group Traceback (most recent call last)"
+)
+_BOXED_EXCEPTION_START: Final[re.Pattern[str]] = re.compile(r"^\s*\| (?=\S)")
 # loguru's traceback puts a blank line after the header and marks the frame that caught the exception with an
 # unindented "> File".
 _LOGURU_MARKED_FRAME_PREFIX: Final[str] = "> File "
@@ -70,6 +76,20 @@ class _LogTally:
             tally.count += 1
             tally.last_line_number = line_number
             tally.last_text = text
+
+
+@dataclass
+class _OpenTraceback:
+    """A traceback whose header has been read and which has not ended yet."""
+
+    header_line_number: int
+    is_exception_group: bool
+    exception_line: str | None = None
+
+    def entry_text(self) -> str:
+        if self.exception_line is None:
+            return TRACEBACK_HEADER
+        return f"{TRACEBACK_ENDING_PREFIX}{self.exception_line}"
 
 
 def _shortened(text: str) -> str:
@@ -158,38 +178,54 @@ def _visible_groups(tally: _LogTally) -> tuple[list[ErrorLineGroup], int]:
 def scan_log_for_errors(path: Path) -> LogErrors | None:
     """The log's matching lines grouped, or None when it has none; raises OSError when it cannot be read.
 
-    A traceback is one entry, at its header's line, named by the exception line that ends it: so different
-    exceptions stay apart, and the frames between are not scanned on their own."""
+    A traceback is one entry, at its header's line, named by its exception line: so different exceptions stay
+    apart, and the frames between are not scanned on their own."""
     tally = _LogTally(tally_by_key={})
-    open_traceback_line_number: int | None = None
+    open_traceback: _OpenTraceback | None = None
     line_count = 0
     with path.open("rb") as log:
         for line_count, raw_line in enumerate(log, start=1):
             line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
-            if open_traceback_line_number is not None:
+            if open_traceback is not None:
                 if _is_traceback_body(line):
+                    boxed_exception = _BOXED_EXCEPTION_START.match(line)
+                    if (
+                        open_traceback.is_exception_group
+                        and open_traceback.exception_line is None
+                        and boxed_exception is not None
+                    ):
+                        open_traceback.exception_line = line[boxed_exception.end() :]
                     continue
-                if TRACEBACK_HEADER in line:
-                    tally.add(
-                        LineKind.ERROR, open_traceback_line_number, TRACEBACK_HEADER
-                    )
-                    open_traceback_line_number = line_count
-                    continue
+                # A plain traceback ends at its exception line; a boxed one ends before a line it does not hold.
+                is_exception_line = (
+                    not open_traceback.is_exception_group
+                    and TRACEBACK_HEADER not in line
+                )
+                if is_exception_line:
+                    open_traceback.exception_line = line
                 tally.add(
                     LineKind.ERROR,
-                    open_traceback_line_number,
-                    f"{TRACEBACK_ENDING_PREFIX}{line}",
+                    open_traceback.header_line_number,
+                    open_traceback.entry_text(),
                 )
-                open_traceback_line_number = None
-                continue
+                open_traceback = None
+                if is_exception_line:
+                    continue
             if TRACEBACK_HEADER in line:
-                open_traceback_line_number = line_count
+                open_traceback = _OpenTraceback(
+                    header_line_number=line_count,
+                    is_exception_group=_EXCEPTION_GROUP_HEADER in line,
+                )
                 continue
             kind = classify_line(line)
             if kind is not None:
                 tally.add(kind, line_count, line)
-    if open_traceback_line_number is not None:
-        tally.add(LineKind.ERROR, open_traceback_line_number, TRACEBACK_HEADER)
+    if open_traceback is not None:
+        tally.add(
+            LineKind.ERROR,
+            open_traceback.header_line_number,
+            open_traceback.entry_text(),
+        )
     if not tally.tally_by_key:
         return None
     groups, hidden_count = _visible_groups(tally)
