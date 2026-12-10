@@ -214,7 +214,7 @@ do with them. Each key is optional and stands on its own:
   `open_height` (whole CSS pixels, default the cascade's size): where and at
   what size a window of the app first opens for a client that has not placed
   it. `bottom_left` is the backdrop's bottom-left corner, a small inset from
-  its edges; each key stands on its own, and a size is held to the screen's.
+  its edges; each key stands on its own, and a size is held to the backdrop's.
 
 Together they suit a compact companion that sits beside the user's work (a
 checklist, a status panel); declare them only when the user asked for one, and
