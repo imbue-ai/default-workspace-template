@@ -5,7 +5,7 @@ import m from "mithril";
 import { afterEach, describe, expect, it } from "vitest";
 import type { TemplateCatalogState } from "../models/TemplateCatalog";
 import { catalogTemplateRecord, showcaseAppRecord } from "../testing/records";
-import type { ShowcaseApp } from "./showcaseApps";
+import type { ShowcaseApp, ShowcaseReel } from "./showcaseApps";
 import { SHOWCASE_APPS } from "./showcaseApps";
 import { GettingStartedPage } from "./GettingStartedPage";
 
@@ -14,12 +14,19 @@ afterEach(() => {
 });
 
 const APPS: readonly ShowcaseApp[] = [
-  showcaseAppRecord("relay", {
-    title: "Relay",
-    reel: { title: "Answering every message in one place", description: "Rose clears her inbox by keyboard." },
-  }),
+  showcaseAppRecord("relay", { title: "Relay" }),
   showcaseAppRecord("zenbox", { repositoryUrl: "https://github.com/someone/zenbox" }),
   showcaseAppRecord("invoice-app", { repositoryUrl: "" }),
+];
+
+const REELS: readonly ShowcaseReel[] = [
+  {
+    slug: "relay",
+    title: "Answering every message",
+    person: "Rose",
+    description: "Rose clears her inbox.",
+    appSlug: "relay",
+  },
 ];
 
 // The catalog lists Zenbox's template, so its pop-over can say what it needs.
@@ -39,10 +46,11 @@ const CATALOG: TemplateCatalogState = {
 function render(
   apps: readonly ShowcaseApp[] = APPS,
   catalog: TemplateCatalogState = CATALOG,
+  reels: readonly ShowcaseReel[] = REELS,
 ): { root: HTMLElement; started: string[] } {
   const started: string[] = [];
   const root = mountView(() =>
-    m(GettingStartedPage, { catalog, apps, onStartWithText: (text) => started.push(text) }),
+    m(GettingStartedPage, { catalog, apps, reels, onStartWithText: (text) => started.push(text) }),
   );
   return { root, started };
 }
@@ -68,13 +76,15 @@ describe("the Showcase page", () => {
     expect(root.querySelector(".getting-started-energy")).not.toBeNull();
   });
 
-  it("presents Showcase's own fourteen apps by default", () => {
+  it("presents Showcase's own fourteen apps and three reels by default", () => {
     const root = mountView(() => m(GettingStartedPage, { catalog: CATALOG, onStartWithText: () => undefined }));
     expect(root.querySelectorAll(".getting-started-featured-card")).toHaveLength(SHOWCASE_APPS.length);
+    expect(root.querySelectorAll(".getting-started-video-dot")).toHaveLength(3);
+    expect(root.querySelectorAll("[data-video-step]")).toHaveLength(2);
   });
 
-  it("leaves out See it in use while no app has a reel", () => {
-    const { root } = render([showcaseAppRecord("zenbox")]);
+  it("leaves out See it in use while there is no reel", () => {
+    const { root } = render([showcaseAppRecord("zenbox")], CATALOG, []);
     expect(sections(root)).toEqual(["featured"]);
   });
 

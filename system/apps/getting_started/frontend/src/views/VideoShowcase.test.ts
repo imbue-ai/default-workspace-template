@@ -4,21 +4,25 @@ import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it } from "vitest";
 import { showcaseAppRecord } from "../testing/records";
-import type { ShowcaseApp } from "./showcaseApps";
-import { SHOWCASE_APPS } from "./showcaseApps";
-import { VideoShowcase, appsWithReels, stepSlide } from "./VideoShowcase";
+import type { ShowcaseApp, ShowcaseReel } from "./showcaseApps";
+import { VideoShowcase, reelApp, stepSlide } from "./VideoShowcase";
 
 afterEach(() => {
   unmountViews();
 });
 
-function withReel(slug: string): ShowcaseApp {
-  return showcaseAppRecord(slug, { reel: { title: `Reel ${slug}`, description: `What ${slug}'s maker does.` } });
+function reel(slug: string, appSlug = slug): ShowcaseReel {
+  return { slug, title: `Reel ${slug}`, person: "someone", description: `What ${slug}'s maker does.`, appSlug };
 }
 
-function render(apps: readonly ShowcaseApp[]): { root: HTMLElement; picked: string[] } {
+const APPS: readonly ShowcaseApp[] = [showcaseAppRecord("a"), showcaseAppRecord("b"), showcaseAppRecord("c")];
+
+function render(
+  reels: readonly ShowcaseReel[],
+  apps: readonly ShowcaseApp[] = APPS,
+): { root: HTMLElement; picked: string[] } {
   const picked: string[] = [];
-  const root = mountView(() => m(VideoShowcase, { apps, onPick: (app) => picked.push(app.slug) }));
+  const root = mountView(() => m(VideoShowcase, { reels, apps, onPick: (app) => picked.push(app.slug) }));
   return { root, picked };
 }
 
@@ -36,16 +40,14 @@ describe("stepSlide", () => {
 });
 
 describe("the reel carousel", () => {
-  it("lists only the apps with a reel; Talk to Write's is the one known so far", () => {
-    expect(appsWithReels([withReel("a"), showcaseAppRecord("b"), withReel("c")]).map((app) => app.slug)).toEqual([
-      "a",
-      "c",
-    ]);
-    expect(appsWithReels(SHOWCASE_APPS).map((app) => app.slug)).toEqual(["talk-to-write"]);
+  it("finds the Featured app a reel opens, and none for a reel that names none or an app not shown", () => {
+    expect(reelApp(reel("a"), APPS)?.slug).toBe("a");
+    expect(reelApp(reel("x", ""), APPS)).toBeNull();
+    expect(reelApp(reel("x", "missing"), APPS)).toBeNull();
   });
 
   it("shows one reel with its title, maker and description and no slide count, and moves by arrows and dots", () => {
-    const { root } = render([withReel("a"), showcaseAppRecord("plain"), withReel("b"), withReel("c")]);
+    const { root } = render([reel("a"), reel("b"), reel("c")]);
     expect(shown(root)).toBe("a");
     expect(root.textContent).toContain("Reel a");
     expect(root.textContent).toContain("someone");
@@ -63,7 +65,7 @@ describe("the reel carousel", () => {
   });
 
   it("plays the reel from the bucket with its still, and shows the placeholder until it is uploaded", () => {
-    const { root } = render([withReel("a")]);
+    const { root } = render([reel("a")]);
     const player = root.querySelector<HTMLVideoElement>("video")!;
     expect(player.getAttribute("src")).toBe("https://onboarding-media.imbueminds.com/showcase/a/reel.mp4");
     expect(player.getAttribute("poster")).toBe("https://onboarding-media.imbueminds.com/showcase/a/reel-poster.jpg");
@@ -74,16 +76,16 @@ describe("the reel carousel", () => {
   });
 
   it("leaves out the arrows and dots with one reel, and draws nothing with none", () => {
-    const { root } = render([withReel("a")]);
+    const { root } = render([reel("a")]);
     expect(root.querySelector("[data-video-step]")).toBeNull();
     expect(root.querySelector(".getting-started-video-dot")).toBeNull();
     unmountViews();
-    const empty = render([showcaseAppRecord("plain")]);
+    const empty = render([]);
     expect(empty.root.querySelector("[data-videos]")).toBeNull();
   });
 
   it("a sideways swipe moves between slides, and a short one does not", () => {
-    const { root } = render([withReel("a"), withReel("b")]);
+    const { root } = render([reel("a"), reel("b")]);
     const panel = root.querySelector<HTMLElement>("[data-video]")!;
     const swipe = (fromX: number, toX: number): void => {
       panel.dispatchEvent(new TouchEvent("touchstart", { touches: [{ clientX: fromX } as Touch] }));
@@ -99,7 +101,7 @@ describe("the reel carousel", () => {
   });
 
   it("stacks and centres the reel in a narrow window, where the arrows give way to the dots", () => {
-    const { root } = render([withReel("a"), withReel("b")]);
+    const { root } = render([reel("a"), reel("b")]);
     const panel = root.querySelector<HTMLElement>("[data-video]")!;
     expect(panel.className).toContain("max-md:flex-col");
     expect(panel.className).toContain("items-center");
@@ -107,8 +109,13 @@ describe("the reel carousel", () => {
     for (const arrow of root.querySelectorAll("[data-video-step]")) expect(arrow.className).toContain("max-md:hidden");
   });
 
+  it("leaves the button out for a reel with no Featured app", () => {
+    const { root } = render([reel("x", "")]);
+    expect(root.querySelector(".getting-started-video-cta")).toBeNull();
+  });
+
   it("its button opens the app's details", () => {
-    const { root, picked } = render([withReel("a")]);
+    const { root, picked } = render([reel("a")]);
     const cta = root.querySelector<HTMLElement>(".getting-started-video-cta")!;
     expect(cta.textContent).toBe("See A");
     cta.click();

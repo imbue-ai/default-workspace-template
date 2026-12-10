@@ -1,8 +1,8 @@
 /**
- * "See it in use", above Featured on the Showcase page: the vertical reels of the apps that have one, the creator
- * talking about what they built, one at a time in a carousel on the brand's pale green. Each slide is the reel on
+ * "See it in use", above Featured on the Showcase page: the vertical reels (``SHOWCASE_REELS``), people talking
+ * about what they built, one at a time in a carousel on the brand's pale green. Each slide is the reel on
  * the left and, on the right, its title, the person, what they do with it, and a button that opens the app's
- * details. Arrows on either side and dots under the panel move between slides, wrapping at the ends, as does a
+ * details when it is one Featured presents. Arrows on either side and dots under the panel move between slides, wrapping at the ends, as does a
  * sideways swipe; with one reel there is nothing to move between, so they are left out. In a narrow window the
  * panel stacks, the reel centred above its text, and the arrows give way to the dots and the swipe.
  *
@@ -20,11 +20,6 @@ export function stepSlide(index: number, direction: -1 | 1, count: number): numb
   return count === 0 ? 0 : (index + direction + count) % count;
 }
 
-/** The apps with a reel, in the order Showcase lists them. */
-export function appsWithReels(apps: readonly ShowcaseApp[]): (ShowcaseApp & { reel: ShowcaseReel })[] {
-  return apps.filter((app): app is ShowcaseApp & { reel: ShowcaseReel } => app.reel !== null);
-}
-
 /** What the reel's placeholder says until the file is uploaded. */
 export const REEL_PLACEHOLDER_LABEL = "Video coming soon";
 
@@ -36,8 +31,15 @@ const PLAY_GLYPH =
   'aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
 
 export interface VideoShowcaseAttrs {
+  reels: readonly ShowcaseReel[];
+  /** The Featured apps, to find the one a slide's button opens. */
   apps: readonly ShowcaseApp[];
   onPick: (app: ShowcaseApp) => void;
+}
+
+/** The Featured app a reel's button opens, or null when it names none or one Showcase does not present. */
+export function reelApp(reel: ShowcaseReel, apps: readonly ShowcaseApp[]): ShowcaseApp | null {
+  return reel.appSlug === "" ? null : (apps.find((app) => app.slug === reel.appSlug) ?? null);
 }
 
 export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
@@ -67,8 +69,8 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
     );
   }
 
-  function reelFrame(app: ShowcaseApp & { reel: ShowcaseReel }): m.Vnode {
-    const src = reelUrl(app);
+  function reelFrame(reel: ShowcaseReel): m.Vnode {
+    const src = reelUrl(reel);
     return m(
       "div",
       {
@@ -95,14 +97,14 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
             ],
           )
         : m("video", {
-            key: app.slug,
+            key: reel.slug,
             class: "h-full w-full object-cover",
             src,
-            poster: reelPosterUrl(app),
+            poster: reelPosterUrl(reel),
             controls: true,
             playsinline: true,
             preload: "metadata",
-            "aria-label": app.reel.title,
+            "aria-label": reel.title,
             onerror: () => {
               brokenReels.add(src);
             },
@@ -112,11 +114,12 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
 
   return {
     view(vnode) {
-      const { apps, onPick } = vnode.attrs;
-      const slides = appsWithReels(apps);
+      const { reels, apps, onPick } = vnode.attrs;
+      const slides = reels;
       if (slides.length === 0) return null;
       index = Math.min(index, slides.length - 1);
-      const app = slides[index];
+      const reel = slides[index];
+      const app = reelApp(reel, apps);
       const isCarousel = slides.length > 1;
       return m("div", { class: "getting-started-videos", "data-videos": "" }, [
         m(
@@ -125,7 +128,7 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
             class:
               "getting-started-video-panel relative flex items-center gap-10 rounded-xl px-24 py-8 " +
               "max-md:flex-col max-md:gap-6 max-md:px-5 max-md:py-6",
-            "data-video": app.slug,
+            "data-video": reel.slug,
             // A sideways swipe moves between slides, which matters most where the arrows are hidden.
             ontouchstart: (event: TouchEvent) => {
               touchStartX = event.touches[0]?.clientX ?? null;
@@ -141,23 +144,25 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
           },
           [
             isCarousel ? arrow(-1, slides.length) : null,
-            reelFrame(app),
+            reelFrame(reel),
             m("div", { class: "min-w-0 flex-1 max-md:w-full" }, [
-              m("h3", { class: "getting-started-featured-title m-0 text-content" }, app.reel.title),
-              m("p", { class: "getting-started-meta m-0 mt-2 text-content-subtle" }, app.author),
-              m("p", { class: "getting-started-body m-0 mt-4 max-w-xl text-content" }, app.reel.description),
-              m(
-                "button",
-                {
-                  type: "button",
-                  class:
-                    "getting-started-video-cta getting-started-popover-primary mt-6 cursor-pointer rounded-md max-phone:w-full " +
-                    "bg-surface-primary-bold px-8 py-4 text-content-on-primary transition-colors duration-base " +
-                    "hover:bg-primary-hover focus-ring-gap",
-                  onclick: () => onPick(app),
-                },
-                `See ${app.title}`,
-              ),
+              m("h3", { class: "getting-started-featured-title m-0 text-content" }, reel.title),
+              m("p", { class: "getting-started-meta m-0 mt-2 text-content-subtle" }, reel.person),
+              m("p", { class: "getting-started-body m-0 mt-4 max-w-xl text-content" }, reel.description),
+              app === null
+                ? null
+                : m(
+                    "button",
+                    {
+                      type: "button",
+                      class:
+                        "getting-started-video-cta getting-started-popover-primary mt-6 cursor-pointer rounded-md max-phone:w-full " +
+                        "bg-surface-primary-bold px-8 py-4 text-content-on-primary transition-colors duration-base " +
+                        "hover:bg-primary-hover focus-ring-gap",
+                      onclick: () => onPick(app),
+                    },
+                    `See ${app.title}`,
+                  ),
             ]),
             isCarousel ? arrow(1, slides.length) : null,
           ],
@@ -175,7 +180,7 @@ export function VideoShowcase(): m.Component<VideoShowcaseAttrs> {
                     // The press area is larger than the dot, so it is easy to hit with a finger.
                     class:
                       "getting-started-video-dot group flex h-8 cursor-pointer items-center px-1.5 focus-ring-gap",
-                    "aria-label": `Show ${each.title}'s video`,
+                    "aria-label": `Show ${each.person}'s video`,
                     "aria-current": position === index ? "true" : undefined,
                     onclick: () => {
                       index = position;

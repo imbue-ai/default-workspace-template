@@ -9,12 +9,11 @@
  *   https://onboarding-media.imbueminds.com/showcase/<slug>/screenshot-1.png  two or three product screenshots
  *   https://onboarding-media.imbueminds.com/showcase/<slug>/screenshot-2.png  (a missing one is simply left out)
  *   https://onboarding-media.imbueminds.com/showcase/<slug>/screenshot-3.png
- *   https://onboarding-media.imbueminds.com/showcase/<slug>/reel.mp4          optional: a vertical reel of the
- *   https://onboarding-media.imbueminds.com/showcase/<slug>/reel-poster.jpg   creator talking about the app, and
- *                                                                             its still
+ *   https://onboarding-media.imbueminds.com/showcase/<slug>/reel.mp4          a vertical reel of the creator
+ *   https://onboarding-media.imbueminds.com/showcase/<slug>/reel-poster.jpg   talking about the app, and its still
  *
- * A reel also needs ``reel`` set on its app below, since the "See it in use" carousel lists only the apps that
- * have one. An app with no ``repositoryUrl`` is not published yet: its card shows, and its pop-over says it is
+ * The reels are listed on their own in ``SHOWCASE_REELS`` (the "See it in use" carousel shows exactly those), each
+ * in its own folder, which is its app's when the app is in Featured. An app with no ``repositoryUrl`` is not published yet: its card shows, and its pop-over says it is
  * coming instead of offering to take it on. The page's server admits images and video from the media origin
  * (``SHOWCASE_MEDIA_ORIGIN`` in ``pages.py``).
  */
@@ -28,10 +27,16 @@ export const COMING_SOON_SUMMARY = "Coming soon.";
 export const SCREENSHOT_SLOTS = 3;
 
 export interface ShowcaseReel {
+  /** The reel's folder in the media bucket (its app's slug when it has one in Featured), and its identity. */
+  slug: string;
   /** The slide's title, about what the person does with the app. */
   title: string;
+  /** Who is in it. */
+  person: string;
   /** Two or three lines about what they do with it. */
   description: string;
+  /** The Featured app whose details the slide's button opens; "" for none, which leaves the button out. */
+  appSlug: string;
 }
 
 export interface ShowcaseApp {
@@ -46,8 +51,6 @@ export interface ShowcaseApp {
   summary: string;
   /** Optional two or three lines more, for the pop-over; "" for none. */
   description: string;
-  /** The reel's slide, when the app has a reel; null when it has none. */
-  reel: ShowcaseReel | null;
 }
 
 /** The apps Showcase presents, in the order it shows them. */
@@ -59,7 +62,6 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     repositoryUrl: "",
     summary: COMING_SOON_SUMMARY,
     description: "",
-    reel: null,
   },
   {
     slug: "crm",
@@ -68,7 +70,6 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     repositoryUrl: "",
     summary: COMING_SOON_SUMMARY,
     description: "",
-    reel: null,
   },
   {
     slug: "todoom",
@@ -77,7 +78,6 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     repositoryUrl: "https://github.com/lauren-dash/todoom",
     summary: "All your doom in one place.",
     description: "",
-    reel: null,
   },
   {
     slug: "studio-town",
@@ -88,7 +88,6 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       "Your apps as a hand-drawn floating island town, with a little avatar of you that answers in speech bubbles " +
       "and keeps a memory book.",
     description: "",
-    reel: null,
   },
   {
     slug: "apartment-hunt",
@@ -97,7 +96,6 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     repositoryUrl: "https://github.com/gnguralnick/apartment-hunt",
     summary: "Aggregate, filter, score, and map SF rental listings from many landlord sites.",
     description: "",
-    reel: null,
   },
   {
     slug: "talk-to-write",
@@ -106,12 +104,6 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     repositoryUrl: "https://github.com/kanjun/talk-to-write",
     summary: "Think through your writing, speak your ideas, and review edits in your own voice.",
     description: "",
-    reel: {
-      title: "Writing an essay by talking it through",
-      description:
-        "Kanjun spends 20 minutes a day walking around outside, talking through her ideas. Studio turns what she " +
-        "says into a draft, then lets her write and edit it by voice.",
-    },
   },
   {
     slug: "zenbox",
@@ -122,7 +114,6 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       "A 3D zen-garden web view of your unread Slack messages, where each unread message is a potted plant that " +
       "wilts with age.",
     description: "",
-    reel: null,
   },
   {
     slug: "people-crm",
@@ -133,7 +124,6 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       "A personal relationship view across your meetings and email, kept fresh by a daily sync of Google " +
       "Calendar, Gmail and Contacts.",
     description: "",
-    reel: null,
   },
   {
     slug: "alive-maps",
@@ -142,7 +132,6 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     repositoryUrl: "https://github.com/majawilbrink/alive-maps",
     summary: "Walking routes that favor greenery, views, and street life within your extra-time budget.",
     description: "",
-    reel: null,
   },
   {
     slug: "personal-crm",
@@ -153,7 +142,6 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       "Everyone you've interacted with, pulled from your email, calendar, contacts and messages into one " +
       "searchable people list with full history.",
     description: "",
-    reel: null,
   },
   {
     slug: "contract-tracker",
@@ -164,7 +152,6 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       "Upload contracts, let Claude extract the key terms, then organize, search and tag them, with optional " +
       "Dropbox and Notion sync.",
     description: "",
-    reel: null,
   },
   {
     slug: "whats-next",
@@ -175,7 +162,6 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       "Reads your Slack, meeting notes, Notion, Google Docs and calendar and tells you the one thing to do next, " +
       "with a short todo list you check off.",
     description: "",
-    reel: null,
   },
   {
     slug: "relay",
@@ -186,7 +172,6 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       "Keyboard-first unified inbox for Gmail and Slack, with plain-English sorting rules and AI-drafted replies " +
       "in your own voice.",
     description: "",
-    reel: null,
   },
   {
     slug: "invoice-app",
@@ -195,7 +180,33 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     repositoryUrl: "",
     summary: COMING_SOON_SUMMARY,
     description: "",
-    reel: null,
+  },
+];
+
+/** The reels "See it in use" shows, in order. Text not written yet is a placeholder. */
+export const SHOWCASE_REELS: readonly ShowcaseReel[] = [
+  {
+    slug: "talk-to-write",
+    title: "Writing an essay by talking it through",
+    person: "Kanjun",
+    description:
+      "Kanjun spends 20 minutes a day walking around outside, talking through her ideas. Studio turns what she " +
+      "says into a draft, then lets her write and edit it by voice.",
+    appSlug: "talk-to-write",
+  },
+  {
+    slug: "todoom",
+    title: "All her doom in one place",
+    person: "Lauren",
+    description: "Lauren shows how TODOOM keeps everything she has to do in one place.",
+    appSlug: "todoom",
+  },
+  {
+    slug: "bowei-cards",
+    title: "Bowei's cards",
+    person: "Bowei",
+    description: "Bowei shows the card app he built in Studio.",
+    appSlug: "",
   },
 ];
 
@@ -215,12 +226,12 @@ export function screenshotUrls(app: ShowcaseApp): string[] {
   );
 }
 
-export function reelUrl(app: ShowcaseApp): string {
-  return showcaseMediaUrl(app.slug, "reel.mp4");
+export function reelUrl(reel: ShowcaseReel): string {
+  return showcaseMediaUrl(reel.slug, "reel.mp4");
 }
 
-export function reelPosterUrl(app: ShowcaseApp): string {
-  return showcaseMediaUrl(app.slug, "reel-poster.jpg");
+export function reelPosterUrl(reel: ShowcaseReel): string {
+  return showcaseMediaUrl(reel.slug, "reel-poster.jpg");
 }
 
 export function isPublished(app: ShowcaseApp): boolean {
