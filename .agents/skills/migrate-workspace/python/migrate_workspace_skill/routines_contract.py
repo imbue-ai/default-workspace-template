@@ -7,7 +7,7 @@ so only the subcommand that uses it imports it.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -24,7 +24,7 @@ _DATA_DIRNAME = "data"
 
 
 @contextmanager
-def routine_ticks_held_off(repo_root: Path) -> Iterator[None]:
+def routine_ticks_held_off(repo_root: Path) -> Generator[None, None, None]:
     """Keep this checkout's routines tick from running for the block.
 
     The tick skips its pass while another process holds its lock, so a routine state the copy has landed but
