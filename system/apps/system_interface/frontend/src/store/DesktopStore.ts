@@ -1302,6 +1302,8 @@ export class DesktopStore {
     if (modes.isPhone) this.cancelGesture();
     // The modes event always yields a new state, so the dispatch notifies and redraws.
     this.dispatch({ type: "render_modes_changed", modes });
+    // A theme sets the title bar's height, so a fitted window's chrome may be another height now.
+    this.fitAgain(this.contentSizes.keys());
     this.landPhone();
     void this.leaveOthersDesktopOnPhone();
     // A report waiting when the phone layout came must not go out; one that is due goes once it is gone.

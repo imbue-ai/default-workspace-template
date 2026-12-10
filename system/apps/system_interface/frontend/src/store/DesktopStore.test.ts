@@ -2375,6 +2375,20 @@ describe("a window whose app fits it to its page's height", () => {
     expect(fittedRect(store).y + fittedRect(store).height).toBeCloseTo(0.9 * 1000);
   });
 
+  it("fits its page's height again when a theme draws its chrome at another height, its bottom edge kept", async () => {
+    const store = await storeWithFittedWindow();
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    passFitInterval();
+    const bottom = fittedRect(store).y + fittedRect(store).height;
+
+    // A theme with a shorter title bar is worn, and the shell takes its metrics.
+    chromeHeight = 20;
+    store.setThemeMetrics(METRICS, MODES);
+
+    expect(fittedRect(store).height).toBeCloseTo(250 + 20);
+    expect(fittedRect(store).y + fittedRect(store).height).toBeCloseTo(bottom);
+  });
+
   it("fits nothing during a gesture, and applies a height said meanwhile as a move of another window ends", async () => {
     const store = await storeWithFittedWindow();
     const before = fittedRect(store);
@@ -2429,13 +2443,15 @@ describe("a window whose app fits it to its page's height", () => {
     expect(after.height).toBeCloseTo(fitted.height + dy);
   });
 
-  it("keeps a height a person set when the window is moved, the backdrop changes size, or the width alone is resized", async () => {
+  it("keeps a height a person set when the window is moved, the backdrop changes size, a theme is worn, or the width alone is resized", async () => {
     const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
     const frameHeight = placementOf(store.getState().layout, "win-2").frame.height;
 
     store.beginWindowMove("win-2", { x: 200, y: 400 });
     store.endWindowMove({ x: 240, y: 380 });
     store.setBackdropSize({ width: 1000, height: 600 });
+    chromeHeight = 20;
+    store.setThemeMetrics(METRICS, MODES);
     passFitInterval();
     store.beginWindowResize("win-2", "e");
     store.endWindowResize({ x: -80, y: 0 });
