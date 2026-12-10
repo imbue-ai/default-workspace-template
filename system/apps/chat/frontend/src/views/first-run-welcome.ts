@@ -41,8 +41,8 @@ export function watchMotionPreference(): void {
   window.matchMedia(REDUCED_MOTION_QUERY).addEventListener("change", () => m.redraw());
 }
 
-/** Whether the user can see the welcome play: the chat is on screen with its transcript read, and the accounts read
- *  say the first run's provider page is off it. */
+/** Whether the user can see the welcome play: the chat is on screen with its transcript and the accounts read, and
+ *  the first run's provider page is off it (``isFirstRunProviderPageUp``). */
 function isReadyToPlay(chatId: string, isOnScreen: boolean): boolean {
   return isOnScreen && isTranscriptLoaded(chatId) && areAccountsLoaded() && !isFirstRunProviderPageUp();
 }
