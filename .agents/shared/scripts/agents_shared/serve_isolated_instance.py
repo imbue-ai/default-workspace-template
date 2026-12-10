@@ -147,7 +147,11 @@ from workspace_layout.transport import (
     refusal_detail,
 )
 
-from agents_shared.preview_frame import FrameKind, frame_window_title
+from agents_shared.preview_frame import (
+    FRAME_TITLE_BAR,
+    FrameKind,
+    frame_window_title,
+)
 
 # State (detached pids, ports, registered service names) lives under the caller's
 # ``data/`` so it is gitignored and survives between the separate ``up`` and
@@ -398,6 +402,7 @@ class Registry:
         internal: bool,
         display_name: str | None,
         theming_mode: str | None = None,
+        title_bar: str | None = None,
     ) -> None:
         forward_port.register(
             forward_port.apps_file(repo_root),
@@ -408,6 +413,7 @@ class Registry:
             internal=internal,
             display_name=display_name,
             theming_mode=theming_mode,
+            title_bar=title_bar,
         )
 
     def remove(self, repo_root: Path, service_name: str) -> None:
@@ -990,6 +996,7 @@ def _register_service(
     internal: bool = False,
     display_name: str | None = None,
     theming_mode: str | None = None,
+    title_bar: str | None = None,
 ) -> None:
     try:
         registry.register(
@@ -999,6 +1006,7 @@ def _register_service(
             internal=internal,
             display_name=display_name,
             theming_mode=theming_mode,
+            title_bar=title_bar,
         )
     except forward_port.RegistryError as exc:
         raise InstanceError(f"{what} failed: {exc}") from exc
@@ -1402,6 +1410,7 @@ def up(
                 "forward_port register (wrapper)",
                 internal=preview_kind is FrameKind.MOCK,
                 display_name=frame_window_title(preview_kind, preview_title),
+                title_bar=FRAME_TITLE_BAR,
             )
             services.append(preview_service_name)
 
@@ -1660,6 +1669,7 @@ def frame(
             "forward_port register (frame)",
             internal=kind is FrameKind.MOCK,
             display_name=frame_window_title(kind, title),
+            title_bar=FRAME_TITLE_BAR,
         )
         if frame_service_name not in services:
             services.append(frame_service_name)

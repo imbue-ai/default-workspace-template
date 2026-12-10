@@ -39,12 +39,16 @@ FRAME_COPY_BY_KIND: Final[dict[FrameKind, FrameCopy]] = {
         confirmed_status="Sent to the chat. Applying the change now.",
     ),
     FrameKind.MOCK: FrameCopy(
-        title_prefix="UI Preview",
+        title_prefix="Sketch",
         confirm_label="Looks good, build it",
         confirm_message="Looks good, build it.",
         confirmed_status="Sent to the chat. Building the real app now.",
     ),
 }
+
+# The title bar every frame's window wears (the registry row's ``window.title_bar``): the shell draws it in the
+# frame's pale warning colour, with a dashed outline where the app's icon would be.
+FRAME_TITLE_BAR: Final[str] = "preview"
 
 # What a sketch's page posts to its frame about its controls that are not built: one was used
 # (with where, in the page's viewport), and which one the pointer or keyboard focus is on (its box,
@@ -56,7 +60,7 @@ _TITLE_SEPARATOR: Final[str] = " · "
 
 
 def frame_window_title(kind: FrameKind, subject: str) -> str:
-    """The frame's window title, such as "UI Preview · Book Tracker": ``kind``'s prefix and what the frame shows,
+    """The frame's window title, such as "Sketch · Book Tracker": ``kind``'s prefix and what the frame shows,
     within the registry's cap on a display name."""
     prefix = f"{FRAME_COPY_BY_KIND[kind].title_prefix}{_TITLE_SEPARATOR}"
     room = forward_port.MAX_DISPLAY_NAME_LENGTH - len(prefix)

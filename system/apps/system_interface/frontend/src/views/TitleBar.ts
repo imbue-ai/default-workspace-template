@@ -22,8 +22,11 @@
  * the work) gets a quieter bar: the app icon and the title in the bar's own run, never centred, then the window
  * controls, in the order the theme sets those slots; no rule under the bar, and the page's surface whether or not the
  * window is focused, so the bar runs on into the page (a theme that styles the title-bar part keeps its own rule and
- * colours). It has no window menu, Refresh, or title actions. An app whose manifest says its windows cannot maximize
- * (``can_maximize = false``) gets no maximize control under either bar, and a double click on its bar does nothing.
+ * colours). It has no window menu, Refresh, or title actions. A preview frame (``title_bar = "preview"``, which the
+ * frame's registration gives it) gets the standard bar in the frame's own pale warning colour, focused or not, with
+ * no rule under it, so the bar and the frame around the previewed page read as one; a dashed outline stands where the
+ * app's icon would. An app whose manifest says its windows cannot maximize
+ * (``can_maximize = false``) gets no maximize control under any bar, and a double click on its bar does nothing.
  * A window of such an app that is snapped, maximized, or fullscreen all the same (its placement was stored before
  * the app said so) gets Restore alone in the maximize slot.
  */
@@ -36,7 +39,7 @@ import { icon, shareIcon } from "@imbue/workspace-ui/src/components/icons";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import type { AppRecord, WindowState } from "../model/records";
 import type { ChromeSlot, ThemeChrome } from "../model/themes";
-import { appGlyph, glyph } from "./glyphs";
+import { appGlyph, glyph, previewOutlineGlyph } from "./glyphs";
 
 const CONTROL_GLYPH_SIZE = 16;
 /** The bar's own actions (the window menu, Refresh, the balloon, Share): the window controls' glyph size, in a box
@@ -216,6 +219,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
       const isMaximized = state === "MAXIMIZED";
       const settings = app?.window ?? STANDARD_WINDOW_SETTINGS;
       const isCompact = settings.title_bar === "compact";
+      const isPreview = settings.title_bar === "preview";
       const isTitleCentered = !isCompact && chrome.title_align === "center";
       const hasIconSlot = chrome.leading.includes("icon") || chrome.trailing.includes("icon");
       const shareLook: ShareLook =
@@ -246,6 +250,12 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
         }
       }
 
+      // A preview frame stands for an app that is not the app yet (a sketch of one, or a change to it), so it wears an
+      // outline of where the app's icon goes rather than the icon.
+      function iconMarkup(size: number): string {
+        return isPreview ? previewOutlineGlyph(size) : appGlyph(app, size);
+      }
+
       function slotRun(names: readonly ChromeSlot[]): m.Children[] {
         const firstShown = names.find(isSlotShown);
         return names.map((name) => (isSlotShown(name) ? slot(name, name === firstShown) : null));
@@ -264,7 +274,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
                 ...partAttrs("window-icon"),
                 class: `flex shrink-0 items-center ${margin} ${isFocused ? "" : "opacity-dimmed"}`,
               },
-              m.trust(appGlyph(app, isCompact ? COMPACT_APP_GLYPH_SIZE : APP_GLYPH_SIZE)),
+              m.trust(iconMarkup(isCompact ? COMPACT_APP_GLYPH_SIZE : APP_GLYPH_SIZE)),
             );
           case "title":
             return titleSpan(margin);
@@ -382,7 +392,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
                 ...partAttrs("window-icon"),
                 class: `flex shrink-0 items-center ${isFocused ? "" : "opacity-dimmed"}`,
               },
-              m.trust(appGlyph(app, APP_GLYPH_SIZE)),
+              m.trust(iconMarkup(APP_GLYPH_SIZE)),
             ),
             m(
               "span",
@@ -409,8 +419,10 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
             "cursor-grab " +
             (isCompact
               ? `pr-1.5 pl-2.5 bg-surface ${isFocused ? "text-content" : "text-content-subtle"}`
-              : "border-b border-border px-(--desk-window-control-inset) " +
-                (isFocused ? "bg-(--desk-title-bar-surface) text-content" : "bg-surface-sunken text-content-subtle")),
+              : isPreview
+                ? "px-(--desk-window-control-inset) bg-surface-warning text-content-on-warning"
+                : "border-b border-border px-(--desk-window-control-inset) " +
+                  (isFocused ? "bg-(--desk-title-bar-surface) text-content" : "bg-surface-sunken text-content-subtle")),
           ondblclick: settings.can_maximize
             ? (event: MouseEvent) => {
                 if ((event.target as Element).closest("[data-window-control]") !== null) return;

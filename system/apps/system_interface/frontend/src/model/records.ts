@@ -35,8 +35,9 @@ export type PinStyle = "plain" | "avatar";
 /** Where one client shows a pinned entry: in the taskbar, or floating above the windows. */
 export type EntryMode = "bar" | "floating";
 
-/** The title bar over an app's windows: the standard one, or a compact one for a small panel beside the work. */
-export type TitleBarStyle = "standard" | "compact";
+/** The title bar over an app's windows: the standard one, a compact one for a small panel beside the work, or a
+ *  preview frame's, in the frame's pale warning colour. */
+export type TitleBarStyle = "standard" | "compact" | "preview";
 
 /** How the shell draws an app's windows and what a person may do with them: the manifest's ``[window]`` table
  *  (desktop contracts.md section 2). Each setting stands on its own. */
@@ -647,7 +648,7 @@ function parseWindowSettings(raw: unknown): WindowSettings {
   if (raw === undefined) return STANDARD_WINDOW_SETTINGS;
   const record = asObject(raw, "app.window");
   return {
-    title_bar: asOneOf(record.title_bar, ["standard", "compact"], "app.window.title_bar"),
+    title_bar: asOneOf(record.title_bar, ["standard", "compact", "preview"], "app.window.title_bar"),
     can_maximize: asBoolean(record.can_maximize, "app.window.can_maximize"),
   };
 }
