@@ -44,6 +44,9 @@ def test_the_records_are_read_from_the_host_directory(tmp_path: Path) -> None:
 
 
 class _Listing:
+    """Answers each read of the agent records with the next of ``answers``: an exception is raised, and a callable is
+    called for the records, so a test can have something happen while the read runs."""
+
     def __init__(self, *answers: Any) -> None:
         self.answers = list(answers)
 
@@ -51,7 +54,14 @@ class _Listing:
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
-        return answer
+        return answer() if callable(answer) else answer
+
+
+def _records_a_pick_overtook(keeper: WorkspaceColorKeeper, pick: str, records: Any) -> Any:
+    """What a read of the agent records answers when ``pick`` was announced while it ran: ``records``, as they stood
+    when the read began."""
+    keeper.refresh_until(pick)
+    return records
 
 
 def test_a_changed_label_is_kept_and_announced_once(tmp_path: Path) -> None:
@@ -105,3 +115,22 @@ def test_a_pick_the_label_never_comes_to_say_gives_way_to_the_label(tmp_path: Pa
 
     assert announced == ["#9fbbd3", "#492222"]
     assert keeper.read() == WorkspaceColorRecord(hex="#492222")
+
+
+def test_a_label_read_before_a_pick_was_announced_does_not_replace_the_pick(tmp_path: Path) -> None:
+    announced: list[str | None] = []
+    keeper = WorkspaceColorKeeper(
+        state_path=tmp_path / "workspace_color.json",
+        on_changed=lambda: announced.append(keeper.read().hex),
+        # The first read is the refresh's, and the second the pick's own, by when the label says the pick.
+        list_agents=_Listing(
+            lambda: _records_a_pick_overtook(keeper, "#9fbbd3", [_primary("#492222")]), [_primary("#9fbbd3")]
+        ),
+        reread_interval_seconds=0.001,
+        reread_window_seconds=1.0,
+    )
+
+    keeper.refresh()
+
+    assert announced == ["#9fbbd3"]
+    assert keeper.read() == WorkspaceColorRecord(hex="#9fbbd3")
