@@ -365,7 +365,7 @@ describe("App", () => {
     const root = mountView(() => m(App, { model }));
 
     const scroller = root.querySelector("[data-scroller]");
-    expect(scroller?.classList.contains("h-screen")).toBe(true);
+    expect(scroller?.classList.contains("h-svh")).toBe(true);
     expect(scroller?.classList.contains("overflow-y-auto")).toBe(true);
     expect(scroller?.querySelector("h1")?.textContent).toBe(detailOf().row.title);
     model.dispose();

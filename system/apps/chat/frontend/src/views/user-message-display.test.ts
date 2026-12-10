@@ -349,7 +349,7 @@ describe("user-message-display other people's turns", () => {
     const root = mounted(turn({ author: "name:Someone Else", author_name: "Someone Else" }));
 
     expect(root.querySelector(".message-author")?.textContent).toBe("Someone Else");
-    expect(root.querySelector("[data-participant-picture]")?.textContent).toBe("S");
+    expect(root.querySelector("[data-participant-picture]")?.textContent).toBe("SE");
   });
 
   it("reads the owner's turns as the viewer's own on an owner page that still calls itself owner", () => {
@@ -405,7 +405,7 @@ describe("user-message-display sent-again line", () => {
     const collapsed = renderRow(true);
     expect(collapsed.querySelector(".message-user-bubble")?.textContent).toBe("did you get this?");
     const note = collapsed.querySelector(".message-resent-note");
-    expect(note?.textContent).toBe("Sent again?");
+    expect(note?.textContent).toBe("Sent again");
     const help = collapsed.querySelector<HTMLButtonElement>(".message-resent-note-help");
     expect(help?.getAttribute("aria-expanded")).toBe("false");
 

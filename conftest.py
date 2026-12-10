@@ -86,8 +86,14 @@ def module_browser(browser_type_launch_args: dict[str, Any]) -> Iterator[Browser
 
 @pytest.fixture
 def phone_context(module_browser: Browser) -> Iterator[BrowserContext]:
-    """A touch-enabled browser context the size of a phone."""
-    context = module_browser.new_context(viewport=_PHONE_VIEWPORT, has_touch=True)
+    """A touch-enabled mobile browser context the size of a phone.
+
+    ``is_mobile`` makes Chromium honour the page's viewport tag, as a phone does;
+    without it the page is laid out at the context's width whatever the tag says.
+    """
+    context = module_browser.new_context(
+        viewport=_PHONE_VIEWPORT, has_touch=True, is_mobile=True
+    )
     try:
         yield context
     finally:

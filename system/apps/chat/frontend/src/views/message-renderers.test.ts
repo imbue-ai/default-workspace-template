@@ -512,6 +512,34 @@ describe("renderAssistantRun", () => {
     );
     expect(chipRows(children)).toEqual([["t1"], ["t3"]]);
   });
+
+  it("draws the card for any harness's delegating call, by the fields its parser stamped", () => {
+    const taskCall: ToolCall = {
+      tool_call_id: "t2",
+      tool_name: "Task",
+      input_chars: 10,
+      description: "stub subagent fg",
+      subagent_type: "general-purpose",
+      subagent_metadata: { agent_type: "general-purpose", description: "stub subagent fg", session_id: "s-1" },
+    };
+    const children = renderAssistantRun(
+      [assistantEvent("a1", "", [call("t1", "Shell"), taskCall])],
+      new Map(),
+      "agent-x",
+    );
+    expect(chipRows(children)).toEqual([["t1"]]);
+    expect(allText(children)).toContain("stub subagent fg");
+    expect(collectClasses(children)).not.toContain("subagent-card-link--pending");
+  });
+
+  it("keeps a call with no sub-agent fields among the chips, whatever its tool is named", () => {
+    const children = renderAssistantRun(
+      [assistantEvent("a1", "", [call("t1"), call("t2", "Agent")])],
+      new Map(),
+      "agent-x",
+    );
+    expect(chipRows(children)).toEqual([["t1", "t2"]]);
+  });
 });
 
 // Walk a mithril vnode tree and collect every element's class string, so tests can assert
@@ -622,20 +650,29 @@ describe("thinking disclosure", () => {
         },
       },
     };
+    let ariaExpanded = (toggle?.attrs as { "aria-expanded": string })["aria-expanded"];
+    expect(ariaExpanded).toBe("true");
     const click = () =>
       (toggle?.attrs as { onclick: (e: unknown) => void }).onclick({
-        currentTarget: { parentElement: disclosureStub },
+        currentTarget: {
+          parentElement: disclosureStub,
+          setAttribute(name: string, value: string): void {
+            if (name === "aria-expanded") ariaExpanded = value;
+          },
+        },
       });
 
     mockRequestDetail.mockReset();
     click();
     expect(classes.has("thinking-disclosure--expanded")).toBe(false);
+    expect(ariaExpanded).toBe("false");
     // A collapse fetches nothing and needs no redraw -- the class flip IS the collapse.
     expect(mockRequestDetail).not.toHaveBeenCalled();
     expect(redraw).not.toHaveBeenCalled();
 
     click();
     expect(classes.has("thinking-disclosure--expanded")).toBe(true);
+    expect(ariaExpanded).toBe("true");
     expect(mockRequestDetail).toHaveBeenCalledWith("agent-1", "th-7");
 
     // The recorded state followed both flips, so a fresh mount agrees with the DOM.

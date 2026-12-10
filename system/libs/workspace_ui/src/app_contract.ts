@@ -49,7 +49,7 @@ export const SHELL_SHOWN = "shell:shown";
 export const SHELL_HIDDEN = "shell:hidden";
 /** Shell to app: the close chord fired while this window was focused. */
 export const SHELL_CLOSE_REQUEST = "shell:close-request";
-/** Shell to app: the theme the shell wears, the desktop on screen's (or one Desktop settings is previewing), its
+/** Shell to app: the theme the shell wears, the desktop on screen's (or one the theme chooser is previewing), its
  *  revision, and whether it is such a preview (docs/system/blueprint/workspace-themes/, section 5.3), sent after the
  *  handshake and on every change; the page wears it, and remembers it unless it is a preview
  *  (`themes/themeClient.ts`). */
@@ -255,8 +255,10 @@ export interface ShellConnectionHandlers {
   onHidden?: () => void;
   onCloseRequest?: () => void;
   onNavigate?: (path: string) => void;
-  /** `isPreview`: the shell shows the theme without having saved it; a page wears it and does not remember it. */
-  onTheme?: (theme: string, revision: string, isPreview: boolean) => void;
+  /** `isPreview`: the shell shows the theme without having saved it; a page wears it and does not remember it.
+   *  `workspaceColor`: the revision of the workspace colour's keys the theme wears, "" when it takes none, null from
+   *  a shell that does not say (docs/system/blueprint/design-system-rollout/). */
+  onTheme?: (theme: string, revision: string, isPreview: boolean, workspaceColor: string | null) => void;
   /** Somebody changed a keybinding; re-fetch the resolved chords from this app's own backend. */
   onKeybindingsChanged?: () => void;
   capabilities?: ShellCapabilities;
@@ -354,12 +356,15 @@ function checkedCapabilities(handlers: ShellConnectionHandlers): ShellCapabiliti
   return capabilities;
 }
 
-function readTheme(message: Record<string, unknown>): { theme: string; revision: string; isPreview: boolean } | null {
+function readTheme(
+  message: Record<string, unknown>,
+): { theme: string; revision: string; isPreview: boolean; workspaceColor: string | null } | null {
   if (typeof message.theme !== "string") return null;
   return {
     theme: message.theme,
     revision: typeof message.revision === "string" ? message.revision : "",
     isPreview: message.isPreview === true,
+    workspaceColor: typeof message.workspaceColor === "string" ? message.workspaceColor : null,
   };
 }
 
@@ -367,7 +372,9 @@ function readTheme(message: Record<string, unknown>): { theme: string; revision:
  * Follow the shell's `shell:theme` without connecting to it: for the page kit, which runs beside whatever
  * `connectToShell` the page makes itself. Answers a function that stops following.
  */
-export function followShellTheme(onTheme: (theme: string, revision: string, isPreview: boolean) => void): () => void {
+export function followShellTheme(
+  onTheme: (theme: string, revision: string, isPreview: boolean, workspaceColor: string | null) => void,
+): () => void {
   const boundWindow = window;
   if (boundWindow.parent === boundWindow) return () => undefined;
 
@@ -378,7 +385,7 @@ export function followShellTheme(onTheme: (theme: string, revision: string, isPr
     const message = data as Record<string, unknown>;
     if (message.type !== SHELL_THEME) return;
     const theme = readTheme(message);
-    if (theme !== null) onTheme(theme.theme, theme.revision, theme.isPreview);
+    if (theme !== null) onTheme(theme.theme, theme.revision, theme.isPreview, theme.workspaceColor);
   }
 
   boundWindow.addEventListener("message", onMessage);
@@ -531,7 +538,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
         return;
       case SHELL_THEME: {
         const theme = readTheme(message);
-        if (theme !== null) handlers.onTheme?.(theme.theme, theme.revision, theme.isPreview);
+        if (theme !== null) handlers.onTheme?.(theme.theme, theme.revision, theme.isPreview, theme.workspaceColor);
         return;
       }
       case SHELL_KEYBINDINGS_CHANGED:

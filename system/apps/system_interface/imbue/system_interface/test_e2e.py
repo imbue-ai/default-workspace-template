@@ -63,6 +63,7 @@ from imbue.system_interface.shell.testing import write_registry
 from imbue.system_interface.shell.testing import write_rollback_point
 from imbue.system_interface.shell.testing import write_stub_update_self_script
 from imbue.system_interface.shell.tour import OFFER_TOUR_FILENAME
+from imbue.system_interface.shell.wallpapers import DEFAULT_WALLPAPER_FILES_DIRECTORY
 from imbue.system_interface.testing import build_test_state
 from imbue.system_interface.testing import is_e2e_browser_installed
 from imbue.system_interface.testing import is_server_answering
@@ -293,6 +294,7 @@ def _running_e2e_server(
                 shell_state_directory=state_dir,
                 repo_root=repo_root,
                 agent_events_path=agent_events_path,
+                wallpaper_files_directory=repo_root / DEFAULT_WALLPAPER_FILES_DIRECTORY,
             )
             app = create_application(state)
             # Started here, inside the stubs' contexts, so the shutdown below owns it whatever fails first.
@@ -585,7 +587,14 @@ def _broadcast_op(base_url: str, op: str, args: dict[str, Any]) -> dict[str, Any
 
 
 def _client_id(page: Page) -> str:
-    client_id = page.evaluate("() => localStorage.getItem('si-client-id')")
+    """The client the page is: the one the shell names for the page's browser and whoever its requests come as."""
+    answer = page.evaluate(
+        """async () => {
+            const browserId = encodeURIComponent(localStorage.getItem("si-client-id"));
+            return (await fetch(`/api/browsers/${browserId}/client`)).json();
+        }"""
+    )
+    client_id = answer["client_id"]
     assert isinstance(client_id, str) and client_id
     return client_id
 
@@ -866,7 +875,7 @@ def _second_client(
 def test_fresh_browser_lands_on_home_with_the_seeded_shortcut_and_registers_as_a_client(
     e2e_server: E2EServer, page: Page
 ) -> None:
-    """A fresh browser lands on the home desktop over the bundled wallpaper: the seeded shortcut sits in the first
+    """A fresh browser lands on the home desktop over the default wallpaper: the seeded shortcut sits in the first
     cell, nothing is open, the taskbar carries the launcher field and the overview button, and the shell soon
     knows the client with home as its active desktop."""
     _land(page, e2e_server)
@@ -878,11 +887,11 @@ def test_fresh_browser_lands_on_home_with_the_seeded_shortcut_and_registers_as_a
     expect(page.locator("[data-taskbar] [data-launcher-field]")).to_be_visible()
     expect(page.locator('[data-taskbar] [data-tray-widget="overview"]')).to_be_visible()
     expect(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible()
-    # The wallpaper is the app layout's, so it spans the taskbar too; the backdrop is clear over it.
+    # The wallpaper is the desktop's, above the taskbar, so the default's wordmark sits on its bottom edge.
     assert (
-        page.locator(".app-layout")
+        page.locator(".backdrop-area")
         .evaluate("(el) => getComputedStyle(el).backgroundImage")
-        .endswith('/wallpapers/bundled/arcs")')
+        .endswith('/_static/desktop_wallpaper.svg")')
     )
     client_id = _client_id(page)
     wait_for(
@@ -922,13 +931,13 @@ def test_the_tray_stacks_four_people_and_opens_a_persons_card_on_hover(e2e_serve
     expect(entries.last).to_have_attribute("data-tray-self", "true")
     expect(page.locator("[data-tray-agent]")).to_be_visible()
     expect(page.locator("[data-tray-share]")).to_have_count(0)
-    expect(page.locator("[data-tray-card]")).to_have_count(0)
+    expect(page.locator(".tray-card-menu")).to_have_count(0)
 
     # The row spreads under the pointer, which slides the first entry out from under it (the row's right end stays
     # put); the second hover lands on the spread row.
     entries.first.hover()
     entries.first.hover()
-    card = page.locator("[data-tray-card]")
+    card = page.locator(".tray-card-menu")
     expect(card).to_be_visible(timeout=5000)
     expect(card.locator("[data-tray-card-name]")).to_have_text(entries.first.get_attribute("aria-label") or "")
     page.mouse.move(0, 0)
@@ -2128,11 +2137,16 @@ def test_shortcut_drag_lifts_the_icon_and_sends_the_shortcut_in_its_way_aside(tm
 
 @pytest.mark.timeout(60, func_only=False)
 def test_shortcut_menu_changes_mode_and_removes(e2e_server: E2EServer, page: Page) -> None:
-    """The shortcut's menu flips its mode and removes it."""
+    """The shortcut's menu states its default mode, changes it from its submenu, and removes the shortcut."""
     _land(page, e2e_server)
     shortcut = page.locator(f'[data-shortcut="{_STUB_SHORTCUT_KEY}"]')
     shortcut.click(button="right")
-    page.locator('[data-menu-row="change-mode"]').click()
+    default_mode = page.locator('[data-menu-row="default-mode"]')
+    expect(default_mode).to_contain_text("Default")
+    expect(default_mode).to_contain_text("Open last used")
+    default_mode.click()
+    expect(page.locator('[data-menu-part="submenu"]')).to_be_visible()
+    page.locator('[data-menu-row="default-mode-new"]').click()
     wait_for(
         lambda: _desktop(e2e_server.base_url)["shortcuts"][0]["mode"] == "new",
         timeout=10.0,
@@ -2273,15 +2287,18 @@ def test_the_overview_reorders_the_viewers_desktops_and_the_backdrop_menu_change
     page.keyboard.press("Escape")
     expect(overview).to_have_count(0)
 
+    wallpaper_files = e2e_server.repo_root / DEFAULT_WALLPAPER_FILES_DIRECTORY
+    wallpaper_files.mkdir(parents=True, exist_ok=True)
+    (wallpaper_files / "harbour.png").write_bytes(b"png")
     page.locator(".shortcut-grid").click(button="right", position={"x": 400, "y": 300})
     page.locator('[data-menu-row="change-wallpaper"]').click()
     chooser = page.locator(f'[data-wallpaper-chooser="{created["id"]}"]')
     expect(chooser).to_be_visible(timeout=5000)
-    chooser.locator('[data-wallpaper="bundled:arcs"]').click()
+    chooser.locator('[data-wallpaper="file:harbour"]').click()
     chooser.locator(".wallpaper-chooser-save").click()
     expect(chooser).to_be_hidden(timeout=5000)
     wait_for(
-        lambda: _desktop(e2e_server.base_url, created["id"])["wallpaper"] == {"kind": "bundled", "name": "arcs"},
+        lambda: _desktop(e2e_server.base_url, created["id"])["wallpaper"] == {"kind": "file", "name": "harbour"},
         timeout=10.0,
         poll_interval=0.1,
         error_message="the wallpaper never landed",
@@ -2689,6 +2706,40 @@ def test_a_pinned_app_has_one_window_on_every_desktop_whose_entry_restores_minim
         assert answer["window_id"] == born["id"]
         _assert_no_further_window(page, server, [pinned["id"]])
         assert [window["id"] for window in _windows(server.base_url, created["id"])] == [born["id"]]
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_a_pinned_window_first_shows_centred_at_its_largest_size_on_a_large_screen(tmp_path: Path, page: Page) -> None:
+    """On a screen with room to spare, the first show of the pinned window for a client (an agent's ``show`` of a
+    chat, as a new workspace's welcome chat is shown) lands centred over the backdrop at 1400 by 1000 pixels, not
+    at most of the backdrop."""
+    page.set_viewport_size({"width": 2400, "height": 1500})
+    with _running_e2e_server(tmp_path, pin=("plain", "independent", "bar")) as server:
+        _land(page, server)
+        pinned = _pinned_window(server.base_url)
+        client_id = _client_id(page)
+        backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
+        # The shell sizes the window by the backdrop the page reports once it has arrived.
+        wait_for(
+            lambda: any(
+                client["id"] == client_id and client["viewport"] is not None
+                for client in _get_json(f"{server.base_url}/api/clients")["clients"]
+            ),
+            timeout=15.0,
+            poll_interval=0.1,
+            error_message="the page never reported its backdrop size",
+        )
+
+        _broadcast_op(
+            server.base_url, "show", {"app": _PINNED_APP_NAME, "path": "/?chat=welcome", "client": client_id}
+        )
+        window = _window(page, pinned["id"])
+        expect(window).to_be_visible(timeout=15000)
+        shown = _box(window)
+        _assert_close(shown["width"], 1400, "pinned window width")
+        _assert_close(shown["height"], 1000, "pinned window height")
+        _assert_close(_center(shown)[0], _center(backdrop)[0], "pinned window centre x")
+        _assert_close(_center(shown)[1], _center(backdrop)[1], "pinned window centre y")
 
 
 # Flaky: failed once in CI on a navigate the page never followed (the window showed no "Stub /?doc=1"), and
@@ -3387,6 +3438,65 @@ def test_a_visiting_user_lands_on_a_desktop_of_their_own_seeded_from_home(e2e_se
         expect(visitor.locator("[data-replaced-desktop-notice]")).to_have_count(0)
 
 
+@pytest.mark.timeout(90, func_only=False)
+def test_switching_accounts_in_one_browser_lands_each_person_where_they_left_it(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """One browser keeps one id whoever is signed in. The owner loads the shell, a visitor signs in there and loads
+    it, and the owner signs back in: each lands on a desktop of their own, the owner is not left viewing the
+    visitor's, and the visitor coming back finds the window she had shown still shown."""
+    alice = identity_headers(RequestIdentity(owner=False, user_id="user-alice", email="alice@example.com"))
+    # She is granted the workspace, so the owner's page knows whose her desktop is and would show it as a viewed one.
+    grants_path = e2e_server.repo_root / DEFAULT_SHARE_GRANTS_PATH
+    grants_path.parent.mkdir(parents=True, exist_ok=True)
+    (e2e_server.repo_root / DEFAULT_SHARE_ENV_PATH).write_text("SHARE_BROKER_URL=https://broker.example\n")
+    grants_path.write_text('[workspace]\nusers = ["user-alice"]\n')
+    _land(page, e2e_server)
+    _open_via_shortcut(page, e2e_server)
+
+    page.context.set_extra_http_headers(alice)
+    _land(page, e2e_server, desktop_id="alice")
+    (copied,) = _windows(e2e_server.base_url, "alice")
+    _taskbar_entry(page, copied["id"]).click()
+    expect(_window(page, copied["id"])).to_be_visible(timeout=15000)
+    _wait_for_stored_placement(
+        e2e_server,
+        _client_id(page),
+        copied["id"],
+        lambda placement: not placement["is_minimized"],
+        "alice's copied-window restore",
+        desktop_id="alice",
+    )
+
+    page.context.set_extra_http_headers({})
+    _land(page, e2e_server)
+    expect(page.locator('[data-tray-widget="viewing"]')).to_have_count(0)
+    expect(page.locator('[data-tray-widget="overview"]')).to_be_visible()
+
+    page.context.set_extra_http_headers(alice)
+    _land(page, e2e_server, desktop_id="alice")
+    expect(_window(page, copied["id"])).to_be_visible(timeout=15000)
+    expect(page.locator('[data-tray-widget="viewing"]')).to_have_count(0)
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_a_page_the_shell_does_not_name_a_client_for_says_so_and_boots_once_it_does(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """A page draws nothing until the shell says which client it is. While the shell answers neither its arrival
+    nor its lookup the page says the workspace is not responding, and it boots as soon as the lookup answers."""
+    browser_routes = re.compile(r".*/api/browsers/.*")
+    page.route(browser_routes, lambda route: route.fulfill(status=503, json={"detail": "the shell is restarting"}))
+    page.goto(f"{e2e_server.base_url}/")
+    notice = page.locator("[data-boot-notice]")
+    expect(notice).to_be_visible(timeout=15000)
+    expect(page.locator("[data-desktop-id]")).to_have_count(0)
+
+    page.unroute(browser_routes)
+    expect(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=40000)
+    expect(notice).to_have_count(0)
+
+
 def _css_rgb(hex_color: str) -> str:
     """A ``#rrggbb`` colour as a computed style spells it."""
     red, green, blue = (int(hex_color[index : index + 2], 16) for index in (1, 3, 5))
@@ -3434,10 +3544,10 @@ def test_a_persons_card_lists_their_desktops_and_a_click_views_one_with_the_chro
         entry = page.locator('[data-tray-person="user:user-alice"]')
         expect(entry).to_be_visible(timeout=15000)
         entry.hover()
-        card = page.locator("[data-tray-card]")
+        card = page.locator(".tray-card-menu")
         expect(card).to_be_visible(timeout=5000)
-        expect(card.locator("[data-tray-card-desktops]")).to_contain_text("desktops")
-        card.locator('[data-tray-card-desktop="alice"]').click()
+        expect(card.locator('[data-menu-part="section"]')).to_contain_text("desktops")
+        card.locator('[data-menu-row="desktop:alice"] button').click()
         _expect_on_desktop(page, "alice")
         expect(page.locator("[data-overview]")).to_have_count(0)
         expect(page.locator('[data-tray-widget="overview"]')).to_have_count(0)
