@@ -226,8 +226,8 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     return channel;
   };
 
-  /** Ask the workspace's other pages whether the worker holds the engine; settles once one has said so and the
-   *  worker has greeted this page, or once ``PEER_ANSWER_WAIT_MS`` passes with no answer. */
+  /** Ask the workspace's other pages whether the worker holds the engine; settles once one has said it holds or is
+   *  loading it and the worker has greeted this page, or once ``PEER_ANSWER_WAIT_MS`` passes with no answer. */
   const askPeers = (opened: SpeechModelChannel, engineId: EngineId): Promise<void> =>
     new Promise((resolve) => {
       const timer = setTimeout(() => {
