@@ -91,7 +91,11 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   details", the surface's own way out (`action`: "Try again", "Start",
   "Reload") and `FailureRemedies`. Page-sized it is `emptyState`'s sibling,
   centred in the space it fills; `inline: true` is the same inside a section,
-  a sidebar, a column or a dialog body, left-aligned at caption size:
+  a sidebar, a column or a dialog body, left-aligned at caption size.
+  `onInverse: true` draws it on the inverse surface (a dark cover): the
+  sentence in `content-inverse`, See details in the inverse colours, and the
+  remedies as `ghost-inverse` buttons, the surface's own way out staying the
+  secondary button that leads (`mountFailureState` takes the same options):
 
   ```ts
   m(FailureState, {
