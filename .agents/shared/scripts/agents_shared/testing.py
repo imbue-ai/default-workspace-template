@@ -151,11 +151,16 @@ def serving_on_loopback(handler: type[BaseHTTPRequestHandler]) -> Generator[str]
         thread.join()
 
 
+def box_of(locator: Locator) -> FloatRect:
+    """Where ``locator``'s element is drawn; it must be."""
+    box = locator.bounding_box()
+    assert box is not None, locator
+    return box
+
+
 def settled_box(locator: Locator) -> FloatRect:
     """Where ``locator``'s element is once its entrance animations have finished, which move and scale it."""
     locator.evaluate(
         "element => Promise.all(element.getAnimations().map(animation => animation.finished))"
     )
-    box = locator.bounding_box()
-    assert box is not None
-    return box
+    return box_of(locator)

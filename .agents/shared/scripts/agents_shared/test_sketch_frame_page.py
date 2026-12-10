@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, FloatRect, Page, Route, expect
+from playwright.sync_api import Browser, BrowserContext, Page, Route, expect
 
 from agents_shared import preview_wrapper_server
 from agents_shared.preview_frame import (
@@ -23,7 +23,12 @@ from agents_shared.preview_frame import (
     NOT_BUILT_MESSAGE_TYPE,
     FrameKind,
 )
-from agents_shared.testing import RecordingChatSender, opened_frame_page, settled_box
+from agents_shared.testing import (
+    RecordingChatSender,
+    box_of,
+    opened_frame_page,
+    settled_box,
+)
 
 pytestmark = [pytest.mark.browser, pytest.mark.timeout(30)]
 
@@ -123,12 +128,6 @@ def test_the_frame_holds_the_app_with_no_text_but_its_answers_under_it(
         assert page.title() == "UI Preview · Inbox"
 
 
-def _box(page: Page, selector: str) -> FloatRect:
-    box = page.locator(selector).bounding_box()
-    assert box is not None, selector
-    return box
-
-
 def test_a_control_that_is_not_built_is_labelled_above_it_while_the_pointer_rests_on_it(
     desktop_context: BrowserContext, tmp_path: Path
 ) -> None:
@@ -138,9 +137,8 @@ def test_a_control_that_is_not_built_is_labelled_above_it_while_the_pointer_rest
 
         expect(page.locator("#not-built-tip")).to_have_text("Not built yet")
         expect(page.locator("#not-built-tip")).to_be_visible()
-        tip = _box(page, "#not-built-tip")
-        control = archive.bounding_box()
-        assert control is not None
+        tip = box_of(page.locator("#not-built-tip"))
+        control = box_of(archive)
         assert tip["y"] + tip["height"] <= control["y"]
         assert (
             abs((tip["x"] + tip["width"] / 2) - (control["x"] + control["width"] / 2))
@@ -158,8 +156,7 @@ def test_using_a_control_that_is_not_built_says_so_by_the_click_and_the_callout_
         archive = page.frame_locator("#preview-frame").locator("#archive")
         archive.hover()
         expect(page.locator("#not-built-tip")).to_be_visible()
-        control = archive.bounding_box()
-        assert control is not None
+        control = box_of(archive)
         click_x, click_y = control["x"] + 10, control["y"] + 5
         page.mouse.click(click_x, click_y)
 

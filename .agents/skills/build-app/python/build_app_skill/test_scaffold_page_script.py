@@ -14,7 +14,12 @@ from typing import Final
 from urllib.parse import urlsplit
 
 import pytest
-from agents_shared.testing import RecordingChatSender, opened_frame_page, settled_box
+from agents_shared.testing import (
+    RecordingChatSender,
+    box_of,
+    opened_frame_page,
+    settled_box,
+)
 from playwright.sync_api import Browser, Page, Route, expect
 
 from build_app_skill import scaffold_flask_lib
@@ -132,8 +137,7 @@ def test_in_its_frame_a_control_not_built_is_labelled_on_hover_and_answered_by_t
         archive = page.frame_locator("#preview-frame").locator("#archive")
         archive.hover()
         expect(page.locator("#not-built-tip")).to_be_visible()
-        control = archive.bounding_box()
-        assert control is not None
+        control = box_of(archive)
         page.mouse.click(control["x"] + 10, control["y"] + 5)
 
         expect(page.locator("#not-built-callout")).to_be_visible()
@@ -159,8 +163,7 @@ def test_in_its_frame_a_control_not_built_pressed_from_the_keyboard_is_answered_
         page.keyboard.press("Enter")
 
         expect(page.locator("#not-built-callout")).to_be_visible()
-        control = archive.bounding_box()
+        control = box_of(archive)
         callout = settled_box(page.locator("#not-built-callout"))
-        assert control is not None
         assert abs(callout["x"] - (control["x"] + 12)) <= 1
         assert abs(callout["y"] - (control["y"] + control["height"] + 12)) <= 1
