@@ -6,6 +6,6 @@ The `caretaker` skill is the nightly Caretaker's: it reads the brief its check l
 
 - It leads harden passes itself, one at a time and oldest unhardened work first, through `crystallize-creation` or `update-creation`: it commits unsaved work first, answers the worker's questions, merges and marks a finished pass without asking, resumes a pass an earlier night left in flight, and audits creations with no marker against what their earlier passes left. A critical app's result lands through the update apply.
 
-- The night ends with a summary as the chat's last message, which offers to put any pass back, and a notification.
+- The night ends with a summary as the chat's last message, which offers to put any pass back, and a notification unless there is no news.
 
 - Every harden pass records what it covered: the shared lead reference and `update-app`'s careful flow run `app-manifest mark-hardened` after the merge or the apply. `manage-routines` describes the nightly check-up.

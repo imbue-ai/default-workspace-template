@@ -177,4 +177,5 @@ python3 .agents/skills/notify-user/python/notify_user_skill/notify_user.py "<wha
 ```
 
 If it fails, leave it: do not retry and do not mention it. A night that ended
-at Step 2 sends its notification the same way, before its question.
+at Step 2 sends its notification the same way, before its question. A night
+with no news sends none, as `references/repairs.md` ("The weekly note") says.
