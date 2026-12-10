@@ -1381,7 +1381,10 @@ class LatchkeyGatewayUnconfiguredResponse(ErrorResponse):
     backend (a proxy, the share gateway, a parked app starting) and is worth retrying.
     """
 
-    is_gateway_unconfigured: Literal[True] = Field(default=True, description="The marker itself")
+    is_gateway_unconfigured: Literal[True] = Field(
+        default=True,
+        description="Always true: this 503 is the backend's own answer, not one from a proxy in front of it",
+    )
 
 
 class SubagentKey(FrozenModel):
