@@ -6,9 +6,9 @@ Four parts, each printed as a section of one report:
    status and how long it has been in that state, asked over supervisord's control
    socket (``/var/run/supervisor.sock``; ``MINDS_SUPERVISOR_SOCKET`` names another).
    A program that never started (``autostart=false``), that was stopped on request,
-   or that exited with a status its ``[program:]`` section's ``exitcodes`` lists
-   (read from ``system/supervisord.conf.d/``), is marked as expected and is not a
-   finding.
+   or that exited with a status its ``[program:]`` section's ``exitcodes`` allows
+   (read from ``system/supervisord.conf.d/``; 0 when it names none), is marked as
+   expected and is not a finding.
 2. Error lines: every ``/var/log/supervisor/*.log`` scanned for hard errors
    (``Traceback|ERROR|Exception|CRITICAL|Fatal``, case-sensitive) and soft failures
    (case-insensitive ``failed``, ``refused``, ``timed out``, ``keeping last``,

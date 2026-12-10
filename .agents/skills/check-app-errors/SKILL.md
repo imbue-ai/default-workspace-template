@@ -57,8 +57,8 @@ unreadable). The other parts' results above it still stand. A wrong
 
 - **A program not `RUNNING`.** One marked `(expected: ...)` never started
   (`autostart=false`, such as the screen programs), was stopped on request, or
-  exited with a status its conf lists in `exitcodes` (the one-shot
-  `env-converge` exits 0 or 3); it is not a finding. Stopped on request is
+  exited with a status its conf's `exitcodes` allows (0 when it names none;
+  the one-shot `env-converge` allows 0 or 3); it is not a finding. Stopped on request is
   normal for an app: the shell stops one whose windows all closed and starts it
   again on the next visit, and the screen programs stop when the screen ends.
   It is worth a look only for a background service that should be running.
