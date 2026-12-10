@@ -76,7 +76,8 @@ const TILE_SIZE = 216;
 const TILE_RADIUS = 69.12;
 // A tenth of the tile: 2 pixels in the title bar's 20.
 const OUTLINE_WIDTH = 21.6;
-// Dashes counted round the whole outline rather than measured, so they close evenly at every size.
+// Dashes counted round the whole outline rather than measured, so they close evenly at every size; each one, its
+// rounded ends included, takes this much of its share of the outline.
 const OUTLINE_DASH_COUNT = 12;
 const OUTLINE_DASH_FRACTION = 0.6;
 
@@ -85,13 +86,16 @@ const OUTLINE_DASH_FRACTION = 0.6;
 export function previewOutlineGlyph(size: number): string {
   const inset = OUTLINE_WIDTH / 2;
   const side = TILE_SIZE - OUTLINE_WIDTH;
-  const dash = OUTLINE_DASH_FRACTION;
+  const radius = TILE_RADIUS - inset;
+  // A round cap reaches half the line's width past each end of its dash, and the dash pattern does not count it.
+  const share = (4 * (side - 2 * radius) + 2 * Math.PI * radius) / OUTLINE_DASH_COUNT;
+  const dash = OUTLINE_DASH_FRACTION - OUTLINE_WIDTH / share;
   return (
     `<svg xmlns="${XMLNS}" data-preview-outline="" width="${size}" height="${size}" ` +
     `viewBox="0 0 ${TILE_SIZE} ${TILE_SIZE}" fill="none" aria-hidden="true" style="opacity: var(--opacity-dimmed)">` +
-    `<rect x="${inset}" y="${inset}" width="${side}" height="${side}" rx="${TILE_RADIUS - inset}" ` +
-    `stroke="currentColor" stroke-width="${OUTLINE_WIDTH}" pathLength="${OUTLINE_DASH_COUNT}" ` +
-    `stroke-dasharray="${dash} ${1 - dash}"/></svg>`
+    `<rect x="${inset}" y="${inset}" width="${side}" height="${side}" rx="${radius}" ` +
+    `stroke="currentColor" stroke-width="${OUTLINE_WIDTH}" stroke-linecap="round" ` +
+    `pathLength="${OUTLINE_DASH_COUNT}" stroke-dasharray="${dash.toFixed(3)} ${(1 - dash).toFixed(3)}"/></svg>`
   );
 }
 
