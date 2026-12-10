@@ -64,6 +64,8 @@ export const SHELL_NAVIGATE = "shell:navigate";
 export const SHELL_ATTACH_FILES = "shell:attach-files";
 /** App to shell: the page took the files of the hand-over `id`. */
 export const SHELL_FILES_ATTACHED = "shell:files-attached";
+/** Shell to app: the shell raised this page's window and asks it to take the keyboard (posted by `terminalFocus.ts`). */
+export const FRAME_FOCUS_REQUEST = "ttyd-focus";
 /** App to shell: what this page can do, sent once on connect. */
 export const SHELL_CAPABILITIES = "shell:capabilities";
 /** App to shell: the page received focus; the shell raises its window. */
@@ -265,6 +267,9 @@ export interface ShellConnectionHandlers {
   /** The shell hands over files to attach to what the page is composing. Answer whether they were taken: the shell
    *  is told so, and sends a hand-over that was not taken again (the page may not be ready for it yet). */
   onAttachFiles?: (files: readonly File[]) => boolean;
+  /** The shell raised this page's window and asks it to take the keyboard (``terminalFocus.ts``'s request, posted
+   *  again a beat later in case the page was still loading); put it where typing belongs. */
+  onFocusRequest?: () => void;
   capabilities?: ShellCapabilities;
 }
 
@@ -540,6 +545,9 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
       }
       case SHELL_KEYBINDINGS_CHANGED:
         handlers.onKeybindingsChanged?.();
+        return;
+      case FRAME_FOCUS_REQUEST:
+        handlers.onFocusRequest?.();
         return;
       case SHELL_NAVIGATE: {
         const path = message.path;

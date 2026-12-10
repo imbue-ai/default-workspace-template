@@ -80,6 +80,14 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   on the `shell:keybindings-changed` message of `src/app_contract.ts`; its
   contract test holds the named-key vocabulary to the desktop's (the vendored
   `workspace_profile_contract.json`).
+- `src/character/`: the imbue character, the workspace's default avatar, which
+  is a rig running in the page rather than a picture (`docs/system/avatar-designs.md`):
+  the spring rig and its blob path (`rig.ts`, `spring.ts`, `blobPath.ts`), the
+  poses that drive it (`poses.ts`), the frame loop that paints it
+  (`characterView.ts`), and `ImbueCharacter.ts`, the Mithril component the shell
+  draws as the avatar. Its fill is a plain value in `appearance.ts`, which
+  imports nothing, so the shell's build-time generator of the still reads it
+  without the component.
 - `src/onboarding_pointers.ts`: the words of the two onboarding pointers more
   than one app shows (building an app, connecting some data), which the chat's
   new-chat suggestions and the onboarding checklist both send, so they are
@@ -95,7 +103,9 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   page's search, and the chat's send picker narrow their lists with.
 - `src/testing/`: what a Mithril view test needs beyond jsdom, imported by every
   frontend's view tests: `dom.ts` (the `requestAnimationFrame` polyfill, imported
-  before mithril) and `mount.ts` (`mountView` and `unmountViews`).
+  before mithril), `mount.ts` (`mountView` and `unmountViews`), and `tap.ts`
+  (`tap`, the pointer and mouse events a browser sends an element for one
+  touchscreen tap).
 
 ```bash
 cd system && npm ci      # every frontend's dependencies

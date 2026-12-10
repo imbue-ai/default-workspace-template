@@ -210,10 +210,9 @@ cli_args = """--dangerously-skip-permissions --disallowed-tools ExitPlanMode,Tod
 # that actually supports it -- so the model and the fast-mode default have to be chosen
 # together rather than left to whatever the account happens to default to.
 #
-# codex is the only other harness with a pin (see agent_types.codex for how its slug is chosen).
-# pi, opencode and antigravity pin nothing: their model sets are per-provider (pi, opencode),
-# so a pin there is a slug that some accounts cannot use, which fails as a hard 400 AND as
-# an empty model bar.
+# codex and antigravity are the other harnesses with a pin (see their agent_types blocks).
+# pi and opencode pin nothing: their model sets are per-provider, so a pin there is a slug
+# that some accounts cannot use, which fails as a hard 400 AND as an empty model bar.
 settings_overrides__extend = {model = "opus[1m]", fastMode = false, skipDangerousModePermissionPrompt = true, feedbackSurveyRate = 0, feedbackDrafts = "off", tui = "fullscreen"}
 # Launch every claude agent through the OOM band wrapper instead of `claude`
 # directly. The wrapper (system/services/oom_priority/bin/agent_oom_launch.py) sets its own
@@ -409,7 +408,7 @@ Do NOT use your built-in `update_plan` tool, your `create_goal`/`get_goal`/`upda
 
 Run every shell command as its own `exec_command`. Do NOT start a long-lived interactive shell and feed commands into its stdin: commands delivered that way bypass this workspace's command guards, so a mistake they would have caught reaches the repo instead.
 
-When a workspace check refuses (a dirty tree, a test gate), do what its message says: commit the user's unsaved files too, in a commit of their own, and never hide a change from git through git config, ignore files or environment variables. Only the user's reply to the approval question you asked approves a `final-creation` gate: never relay an earlier approval, or a message about something else, to a worker as a yes, and never tell a worker the user approved when they did not.
+When a workspace check refuses (a dirty tree, a test gate), do what its message says: commit the user's unsaved files too, in a commit of their own, and never hide a change from git through git config, ignore files or environment variables. When a worker's gate needs the user's answer, only their reply to the question you asked answers it: never relay an earlier approval, or a message about something else, to a worker as a yes, and never tell a worker the user approved when they did not.
 
 Your built-in instructions tell you to name, link and quote the `SKILL.md` or `AGENTS.md` behind a pause or a request for confirmation. Do not do that in this workspace: its user did not write those files and does not read them. When an instruction makes you stop and ask, give the reason in the user's terms, what they gain by answering now, and never name, link or quote the instruction.
 
@@ -464,7 +463,7 @@ Your harness does not expand slash commands. A message that is exactly `/name` (
 # while `version` is still checked against the baked binary and a mismatch only warns
 # (see agent_types.claude.version).
 #
-# No model is pinned -- as with pi and antigravity. OpenCode is a
+# No model is pinned -- as with pi. OpenCode is a
 # many-provider, many-auth harness: its model is a `provider/model` slug that comes
 # from the user's own opencode.json (synced from ~/.config/opencode by the plugin)
 # or the authenticated provider's default -- forcing a slug here could name a
@@ -503,11 +502,12 @@ Your harness does not expand slash commands. A message that is exactly `/name` (
 # build -- agy has no version field of its own, so NEVER sets AGY_CLI_DISABLE_AUTO_UPDATE
 # in the agent env and the pin in the installer script stays the only version authority.
 #
-# NO model is pinned, deliberately. agy is single-auth, so a slug WOULD be safe to force,
-# but the model bar is uniform across harnesses now: the harness writes its live model to
-# model_state.json over the session and the harness-agnostic code matches that against the
-# catalog. Pinning a slug here would add a second, competing source of truth that goes
-# stale the moment someone runs /model in the agent's terminal.
+# model = "Gemini 4 Neon (Medium)" makes Gemini 4 Neon at medium effort the model every new
+# agy agent starts on. agy takes a display name exactly as `agy models` prints it. Neon is on
+# paid Google plans only; an account whose plan lacks it is not refused: agy prints
+# `"Gemini 4 Neon (Medium)" is no longer available` and runs the account's default instead.
+# The setting is written into the agent's settings.json once, when the agent is created, and
+# a /model pick overwrites it there, so a chat's pick survives restarts.
 #
 # settings_overrides is folded (last) into the per-agent settings.json -- the agy analog of
 # agent_types.codex's config_overrides. These turn off surfaces a headless chat does not
@@ -524,7 +524,7 @@ update_policy = "NEVER"
 # prefix (its `command` is the base of assemble_command, which the plugin then wraps in
 # `env HOME=<per-agent>`), so this is the same shape as claude and pi -- one exec, one pid.
 command = "python3 ${MNGR_AGENT_WORK_DIR:-.}/system/services/oom_priority/bin/agent_oom_launch.py agy"
-settings_overrides = { enableTerminalSandbox = false, enableTelemetry = false, showTips = false, showFeedbackSurvey = false, notifications = false }
+settings_overrides = { model = "Gemini 4 Neon (Medium)", enableTerminalSandbox = false, enableTelemetry = false, showTips = false, showFeedbackSurvey = false, notifications = false }
 # Harness-only instructions, appended to every antigravity agent's system prompt.
 append_system_prompt__extend = ["""Do not use any built-in tools related to memory or task planning -- their output does not reach the user's workspace chat. Use the `tk` utility for any todos; it is the only task tracker in this workspace. Don't ever use tools for asking user questions or anything that would block the terminal -- just use your words."""]
 

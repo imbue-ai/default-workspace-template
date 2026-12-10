@@ -70,7 +70,7 @@ def test_every_suggestion_is_offered_in_the_fixed_order_with_its_words_and_actio
         {
             "suggestion_id": "connect_data",
             "label": "Connect some data",
-            "action": "connect_data_coach",
+            "action": "connect_data_request",
             "is_recommended": False,
         },
     ]
@@ -78,7 +78,7 @@ def test_every_suggestion_is_offered_in_the_fixed_order_with_its_words_and_actio
         SuggestionAction.NEW_CHAT_COACH,
         SuggestionAction.PHONE_ACCESS,
         SuggestionAction.BUILD_APP_COACH,
-        SuggestionAction.CONNECT_DATA_COACH,
+        SuggestionAction.CONNECT_DATA_REQUEST,
     ]
 
 

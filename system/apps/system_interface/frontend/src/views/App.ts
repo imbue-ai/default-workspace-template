@@ -70,6 +70,7 @@ import {
   floatingEntries,
   isEntryFloating,
   pinnedWindowOf,
+  windowSettingsOf,
 } from "../reducers/desktopState";
 import {
   defaultHighlightIndex,
@@ -713,11 +714,15 @@ export function App(): m.Component<AppAttrs> {
     return [windowSizeRow(actions, () => menu.close())];
   }
 
-  /** Spread onto a window's maximize control: resting on it opens that window's size menu. */
+  /** Spread onto a window's maximize control: resting on it opens that window's size menu. A tap only presses the
+   *  control: the window menu holds the same grid for a touchscreen. */
   function sizeMenuTrigger(windowId: string): m.Attributes {
-    return menu.hoverTriggerAttrs(() => {
-      openMenu = { kind: "size", windowId };
-    });
+    return menu.hoverTriggerAttrs(
+      () => {
+        openMenu = { kind: "size", windowId };
+      },
+      { opensOnTap: false },
+    );
   }
 
   function rowsOfWindowMenu(current: DesktopStore, windowId: string): MenuRow[] | null {
@@ -726,17 +731,21 @@ export function App(): m.Component<AppAttrs> {
     if (window === undefined) return null;
     const app = appByName(state, window.app);
     const isImmersive = current.getImmersive() !== null;
+    // A window whose app declares it cannot maximize is never snapped, maximized, or made fullscreen.
+    const canMaximize = windowSettingsOf(state, windowId).can_maximize;
     return windowMenuRows(app, {
-      size: sizeActionsOf(current, windowId),
+      size: canMaximize ? sizeActionsOf(current, windowId) : null,
       onSized: () => menu.close(),
-      fullscreen: {
-        isFullscreen: placementOf(state.layout, windowId).state === "FULLSCREEN",
-        toggleFullscreen: () => current.toggleFullscreen(windowId),
-        isImmersive,
-        immersive: current.getCanImmerse()
-          ? () => (isImmersive ? current.leaveImmersive(windowId) : current.requestImmersive(windowId))
-          : null,
-      },
+      fullscreen: canMaximize
+        ? {
+            isFullscreen: placementOf(state.layout, windowId).state === "FULLSCREEN",
+            toggleFullscreen: () => current.toggleFullscreen(windowId),
+            isImmersive,
+            immersive: current.getCanImmerse()
+              ? () => (isImmersive ? current.leaveImmersive(windowId) : current.requestImmersive(windowId))
+              : null,
+          }
+        : null,
       share: isAppShareable(app) ? () => openShareSettings(app) : null,
       quit: app !== undefined && current.canStopApp(app) ? () => void current.quitApp(app.name) : null,
       popOut: current.getCanPopOut() ? () => void current.detachWindow(windowId) : null,
@@ -769,7 +778,9 @@ export function App(): m.Component<AppAttrs> {
       bringBack: () => void current.reattachWindow(windowId, null),
       restore: () => current.restoreWindow(windowId),
       minimize: () => current.minimizeWindow(windowId),
-      maximize: () => current.setWindowState(windowId, "MAXIMIZED"),
+      maximize: windowSettingsOf(state, windowId).can_maximize
+        ? () => current.setWindowState(windowId, "MAXIMIZED")
+        : null,
       unmaximize: () => current.toggleMaximized(windowId),
       close: () => void current.closeOrMinimizeWindow(windowId),
       presentation:

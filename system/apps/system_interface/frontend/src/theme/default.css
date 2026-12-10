@@ -27,6 +27,9 @@
   --desk-cell-gap: 4px;
   --desk-window-min-width: 320px;
   --desk-window-min-height: 240px;
+  /* A window under the compact title bar is a small panel, and may be smaller than a standard one. */
+  --desk-compact-window-min-width: 200px;
+  --desk-compact-window-min-height: 120px;
   --desk-title-min-visible: 120px;
   --desk-snap-threshold: 16px;
   --desk-unsnap-distance: 12px;
