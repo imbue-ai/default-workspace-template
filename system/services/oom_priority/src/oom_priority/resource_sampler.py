@@ -32,12 +32,8 @@ from typing import Final, NamedTuple
 
 from oom_priority import registry, supervisor_rpc
 from oom_priority.cgroup_meminfo import HOST_MEMINFO_PATH, write_replacing
-from oom_priority.meminfo import (
-    KIB,
-    PROC,
-    read_meminfo,
-    read_process_anonymous_kib,
-)
+from oom_priority.meminfo import PROC, read_meminfo
+from oom_priority.processes import read_rollup, read_smaps
 
 # Where the sampler writes and the app reads, relative to the repo root (the cwd of every
 # supervised program): machine state the app rebuilds nothing from.
@@ -351,9 +347,8 @@ def read_roots(
     roots: dict[int, Root] = {}
     for program, pid in supervisor_rpc.supervised_pids(supervisor_socket).items():
         roots[pid] = {"kind": "program", "program": program}
-    for agent_id, pids in registry.live_pids_by_agent_id(proc).items():
-        for pid in pids:
-            roots[pid] = {"kind": "chat", "agent_id": agent_id}
+    for pid, agent_id in registry.agent_ids_by_pid(proc).items():
+        roots[pid] = {"kind": "chat", "agent_id": agent_id}
     return roots
 
 
@@ -532,10 +527,13 @@ HoldersReader = Callable[[], MemoryHolders]
 def read_anonymous_bytes(pids: Iterable[int], proc: Path = PROC) -> dict[int, int]:
     """Each process's anonymous memory in bytes; a process that is gone or unreadable is left out."""
     sizes: dict[int, int] = {}
+    counted_segment_kib: dict[str, int] = {}
     for pid in pids:
-        kib = read_process_anonymous_kib(pid, proc)
-        if kib is not None:
-            sizes[pid] = kib * KIB
+        memory = read_rollup(proc / str(pid)) or read_smaps(
+            pid, proc, counted_segment_kib
+        )
+        if memory is not None and memory.anonymous is not None:
+            sizes[pid] = memory.anonymous
     return sizes
 
 

@@ -154,6 +154,8 @@ class FlowShape(StrEnum):
     URL_THEN_CODE = "url_then_code"
     # Here is a link and a one-time code; type it there and we will wait.
     CODE_THEN_WAIT = "code_then_wait"
+    # Here is a link; approve there and we will wait. The CLI learns of the approval itself.
+    URL_THEN_WAIT = "url_then_wait"
     # Paste a key.
     PASTE = "paste"
     # Here is a page to finish in a browser; the sign-in completes by itself. Only a relay from
@@ -165,7 +167,9 @@ class FlowStart(FrozenModel):
     """What starting a sign-in answers: the flow's id and what it asks the user for next."""
 
     flow_id: str = Field(description="The flow, for the polls and the submit that follow")
-    shape: FlowShape = Field(description="What the dialog renders: a link and a code, a code to type, or a paste")
+    shape: FlowShape = Field(
+        description="What the dialog renders: a link and a code, a link to approve, a code to type, or a paste"
+    )
     url: str | None = Field(default=None, description="The sign-in page to open, when the shape has one")
     code: str | None = Field(
         default=None, description="The one-time code the user types on that page, when there is one"
@@ -210,7 +214,7 @@ def flow_shape(method: SignInMethod) -> FlowShape:
         return FlowShape.PASTE
     if isinstance(method, AppServerMethod):
         return FlowShape.BROWSER if method.login is CodexLogin.BROWSER else FlowShape.CODE_THEN_WAIT
-    return FlowShape.URL_THEN_CODE
+    return FlowShape.URL_THEN_CODE if method.is_code_pasted_back else FlowShape.URL_THEN_WAIT
 
 
 def _never_done(_buffer: str) -> bool:
@@ -459,8 +463,7 @@ class AuthFlowService:
         session.scratch_dir = Path(tempfile.mkdtemp(prefix="minds-sign-in-"))
         socket_path = session.scratch_dir / APP_SERVER_SOCKET_FILENAME
         env = {
-            **os.environ,
-            **build_account_binding(session.lane.harness).cli_env(account_path),
+            **build_account_binding(session.lane.harness).process_env(account_path),
             BROWSER_ENV_VAR: str(self._work_dir / BROWSER_SHIM_RELATIVE_PATH),
             SIGN_IN_URL_FILE_ENV_VAR: str(session.scratch_dir / SIGN_IN_URL_FILENAME),
             SIGN_IN_FLOW_ENV_VAR: "1",
@@ -519,7 +522,7 @@ class AuthFlowService:
 
     def _drive_locked(self, session: _Session, method: PtyMethod, account_path: Path) -> tuple[str | None, str | None]:
         """Spawn the CLI, get it to the point of showing something, and scrape it."""
-        env = {**os.environ, **build_account_binding(session.lane.harness).cli_env(account_path)}
+        env = build_account_binding(session.lane.harness).process_env(account_path)
         url_file: Path | None = None
         if method.relays_browser_sign_in:
             session.scratch_dir = Path(tempfile.mkdtemp(prefix="minds-sign-in-"))
@@ -620,7 +623,7 @@ class AuthFlowService:
         with self._lock:
             session = self._require_locked(flow_id, must_be_pending=True)
             method = session.method
-            if not isinstance(method, PtyMethod):
+            if not isinstance(method, PtyMethod) or not method.is_code_pasted_back:
                 raise FlowError("this sign-in does not take a code")
             # Two writes: the code, then Enter separately, or the paste heuristic swallows it.
             session.process.send(code)

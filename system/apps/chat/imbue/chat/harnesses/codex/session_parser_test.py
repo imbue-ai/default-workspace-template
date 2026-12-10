@@ -192,6 +192,20 @@ def test_assistant_message_id_dedups_reserialised_copies() -> None:
     assert first[0]["text"] == "hi"
 
 
+def test_an_assistant_text_block_that_is_not_a_string_is_left_out() -> None:
+    line = {
+        "timestamp": "2026-07-19T10:00:02Z",
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "role": "assistant",
+            "id": "msg_abc",
+            "content": [{"type": "output_text", "text": {"a": 1}}, {"type": "output_text", "text": "hi"}],
+        },
+    }
+    assert [event["text"] for event in parse_lines(line, {})] == ["hi"]
+
+
 def test_response_item_user_role_is_dropped() -> None:
     """The model-facing role=user item carries injected AGENTS.md / environment
     context; user bubbles come from event_msg, so this is skipped."""
@@ -813,6 +827,13 @@ def test_a_generation_that_outlives_its_yield_window_is_marked_on_the_wait_that_
     assert "image_count" not in results["c1"]
     assert results["w1"]["image_count"] == 1
     assert results["w1"]["is_generated_image"] is True
+
+
+def test_a_wait_whose_arguments_nest_deeper_than_the_json_decoder_recurses_still_parses() -> None:
+    line = _wait_call_line("w1", "7")
+    line["payload"]["arguments"] = '{"cell_id": ' + "[" * 100_000 + "]" * 100_000 + "}"
+    events = _parse_all([_exec_call_line("c1", _IMAGEGEN_PROGRAM), _result_line("c1", _yielded_output("7")), line])
+    assert events[-1]["tool_calls"][0]["tool_call_id"] == "w1"
 
 
 def test_a_wait_on_a_cell_that_only_viewed_an_image_is_not_marked_generated() -> None:

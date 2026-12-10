@@ -117,9 +117,12 @@ from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import START_IDEAS_LABEL
+from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 from imbue.chat.harnesses.antigravity.queue_tracker import OUTBOX_FILENAME
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
 from imbue.chat.harnesses.antigravity.queue_tracker import get_tracker
+from imbue.chat.harnesses.antigravity.testing import agy_models_output
+from imbue.chat.harnesses.antigravity.testing import write_agent_model_list
 from imbue.chat.harnesses.codex.activity import CodexActivityTracker
 from imbue.chat.harnesses.codex.model import codex_models_to_options
 from imbue.chat.harnesses.codex.model import get_codex_model_options_path
@@ -3371,6 +3374,24 @@ def test_a_created_agent_the_observe_stream_never_reports_is_let_go(
         assert created_id not in agent_manager._activity_tracked_agents
     # ...and a let-go one is not.
     assert created_id not in agent_manager._list_model_state_paths()
+
+
+def test_an_agent_the_observe_stream_listed_before_its_create_returned_keeps_its_listed_state(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """A first turn that ends inside the create (a credential refused at once) is listed before the create returns."""
+    created_id = MngrAgentId()
+    _seed_creating_chat(agent_manager, ChatId(str(created_id)), "Chat 1")
+    agent_manager._handle_observe_event(
+        make_agent_state_event(_agent_details("chat-1", agent_id=created_id, state=AgentLifecycleState.WAITING))
+    )
+
+    agent_manager._run_creation(
+        ChatId(str(created_id)), str(created_id), "chat-1", ["true"], tmp_path, {}, HarnessType.CLAUDE
+    )
+
+    agent = agent_manager.get_agent_by_id(str(created_id))
+    assert agent is not None and agent.state == "WAITING"
 
 
 def test_the_observe_stream_owns_a_created_agent_once_it_reports_it(
@@ -6693,6 +6714,19 @@ def test_a_pick_for_an_antigravity_agent_is_held_for_its_worker_to_type(agent_ma
     agy_info = agent_manager.get_agent_info_by_id("agent-agy")
     assert agy_info is not None
     drop_tracker(agy_info.id)
+    write_agent_model_list(
+        agy_info,
+        AgyModelListSnapshot(
+            models_output=agy_models_output(
+                (
+                    ("gemini-3.8-flash-high", "Gemini 3.8 Flash (High)"),
+                    ("gemini-3.8-flash-low", "Gemini 3.8 Flash (Low)"),
+                )
+            ),
+            effort_output_by_slug={},
+            fetched_at=datetime.now(timezone.utc),
+        ),
+    )
 
     agent_manager.apply_model_pick(agy_info, ModelPick(model_id="gemini-3.8-flash", effort="low"))
 

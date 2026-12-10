@@ -1060,6 +1060,38 @@ describe("a sign-in finished in the browser", () => {
     expect(note?.querySelector("a")?.getAttribute("href")).toBe("https://example.com/settings");
   });
 
+  it("shows Grok's page and waits for it to be approved, with nothing to type back", async () => {
+    const page = "https://cursor.com/loginDeepControl?challenge=CHALLENGE&uuid=0&mode=login";
+    state.lanes = [
+      lane({
+        id: "grok",
+        provider_name: "Grok",
+        harness: "grok",
+        methods: [
+          {
+            id: "cursor",
+            label: "Continue with Cursor",
+            description: "",
+            signup_url: "",
+            note: "",
+            shape: "url_then_wait",
+            is_primary: true,
+          },
+        ],
+      }),
+    ];
+    state.flow = { ...(startedFlow("url_then_wait", null) as object), url: page };
+
+    const root = await clickLane("grok");
+
+    expect(startFlow).toHaveBeenCalledExactlyOnceWith("grok", "cursor", undefined);
+    expect(requestProviderRelay).not.toHaveBeenCalled();
+    expect(root.querySelector(`a[href="${page}"]`)).not.toBeNull();
+    expect(root.textContent).toContain("Approve the sign-in on that page");
+    expect(root.textContent).not.toContain(PASTE_STEP_LABEL);
+    expect(root.querySelector("input")).toBeNull();
+  });
+
   it("shows no note on the one-time code, which carries none of its own", async () => {
     requestProviderRelay.mockResolvedValue("unavailable");
     state.lanes = [CHATGPT_WITH_NOTE];

@@ -20,6 +20,7 @@ import type {
   UpdateNoticeWire,
   WindowRecord,
 } from "../model/records";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { cascadeFrame } from "../geometry/frames";
 import type { ThemeMetrics } from "../theme/metrics";
 import type { AvatarState } from "../reducers/desktopState";
@@ -75,6 +76,7 @@ export function appRecord(name: string, overrides: Partial<AppRecord> = {}): App
     default_shortcuts: [{ launch: "new", mode: "focus" }],
     launcher_rank: null,
     pin: null,
+    window: STANDARD_WINDOW_SETTINGS,
     message_handlers: [],
     is_running: true,
     share_url: null,
@@ -317,6 +319,8 @@ export function themeMetricsRecord(overrides: Partial<ThemeMetrics> = {}): Theme
     gridInset: 16,
     windowMinWidth: 320,
     windowMinHeight: 240,
+    compactWindowMinWidth: 200,
+    compactWindowMinHeight: 120,
     titleMinVisible: 120,
     snapThreshold: 16,
     unsnapDistance: 12,
