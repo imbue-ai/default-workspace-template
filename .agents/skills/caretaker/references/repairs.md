@@ -58,7 +58,8 @@ say plainly in the summary what they need to do.
 Kind `SERVICE`, key `service:<program>`: supervisord gave up on the program
 (`FATAL`), keeps restarting it (`BACKOFF`), or saw it exit with a status its
 program file does not allow (`EXITED`). Use the `check-app-errors` skill to
-read why (`--service <program>` narrows its scan to that program). Then:
+read why (`--service <program>` narrows its log lines to that program's logs).
+Then:
 
 - An app: restart and check it in one call, `uv run --no-sync
   system/scripts/workspace_scripts/verify_app.py <name> --restart`. Never
