@@ -126,9 +126,9 @@ own state and stay as they are, and one that is the user's
 (`memories/MEMORY.md`, a setting they chose) is merged, or takes the old
 workspace's version. Say in your report which you changed.
 
-It also lists as `state_left_behind` what of the old workspace's
-`data/.state/` it did not copy. Bring one over only when one of the user's
-own creations kept something there that it cannot rebuild.
+Once the copy is done, copy over by hand each unsorted `data/.state/` entry
+`decisions.md` says the user chose to bring, to the same path under
+`/home/user/workspace/data/.state/`.
 
 `references/data-left-behind.md` says what each excluded file is and why:
 look there before you report anything as missing.

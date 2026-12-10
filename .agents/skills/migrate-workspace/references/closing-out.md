@@ -23,8 +23,10 @@ four things:
 - **What was deliberately excluded by design**, each with its one-line
   reason: the backup and tunnel secrets, the old workspace's published share
   and its grantees (this workspace is shared, and admits people, from its own
-  Share panel), the old workspace's services agent, and the template
-  machinery. Never let an exclusion read as an oversight.
+  Share panel), the old workspace's services agent, the template machinery,
+  and what the old workspace's programs kept about that machine (its app
+  registry, its screen and terminal records, its update runs). Never let an
+  exclusion read as an oversight.
   `references/data-left-behind.md` has the reason for each file the data
   copy left behind.
 

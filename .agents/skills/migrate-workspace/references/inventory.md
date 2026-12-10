@@ -42,6 +42,7 @@ uv run --no-sync $M list-agents        $S --host-dir <host_dir> --accounts-dir <
 uv run --no-sync $M classify-branches  $S --repo-root <repo_root>
 uv run --no-sync $M list-ports         $S --repo-root <repo_root>
 uv run --no-sync $M list-jobs          $S --repo-root <repo_root>
+uv run --no-sync $M state-entries      $S --repo-root <repo_root> --layout <layout>
 uv run --no-sync $M audit-scan         $S --paths-from /tmp/baseline-paths.txt
 ```
 
@@ -74,6 +75,11 @@ One message with the whole picture:
   any the user names comes back as a chat.
 - **Billing-relevant AI decisions** (the `ai` findings, which Step 8 acts on)
   and any scheduled job whose purpose is unclear.
+- **Anything in the old workspace's machine state no one has sorted**
+  (`state-entries`' `unclassified`). Read each entry on the old workspace
+  first, then say in a line what it holds and whether you would bring it:
+  bring one only when it records something the user chose or made, not what
+  a program keeps about that machine.
 
 ## File the migrated call sites' latchkey grants now
 

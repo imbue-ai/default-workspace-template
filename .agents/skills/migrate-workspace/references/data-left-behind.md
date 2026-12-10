@@ -38,19 +38,31 @@ and what their routines have run:
   (`system_interface/avatar_selection.json`, `tour.json`,
   `resource_gauge_state.json`);
 - each routine's switch, schedule and run history (`routines/`), without its
-  locks, and with a run that was in flight on the old machine closed.
+  locks, and without the run it had in flight or the chat it ran in on the
+  old machine;
+- the history of the scheduled jobs routines were made from (`jobs/`, which
+  `routines migrate-cron` reads);
+- what the owner allowed the caretaker to do, with its logs (`caretaker/`).
 
-`copy-data` lists the rest as `state_left_behind`. The shell's desktop
-files (`system_interface/`) are among it: this workspace's desktop reads
-those files live, and they name browsers and chats that do not exist here,
-so the lead brings the desktops across through the desktop itself, once the
-branch is merged.
+The lead sorted the old workspace's entries (`state-entries.json`) and
+settled each one nobody had sorted with the user (`decisions.md`): the copy
+leaves those behind too, and the worker brings the ones the user chose.
+
+The shell's desktop files (`system_interface/`) are among what stays: this
+workspace's desktop reads those files live, and they name browsers and chats
+that do not exist here, so the lead brings the desktops across through the
+desktop itself, once the branch is merged.
 
 **What the old workspace's agents kept of their own runs.**
 
 - The scratch of the update and migration flows (`data/.tasks/update-self/`,
   `data/.tasks/migrate-workspace/`), whose single-flight checks would take it
   for a run in flight here.
+- Its background workers' and harden passes' task files and reports
+  (`data/.tasks/launch-task/`, `data/.tasks/harden/`), each naming an agent
+  and a branch of the old workspace.
+- The worktrees of its careful app edits (`data/.tasks/critical-live/`): a
+  git worktree is bound to the repository it was made in.
 - The records of the background commands its chats started
   (`data/.tasks/run-in-background/`).
 - Every step record in `data/.tickets/` (`*-step-*`): the progress markers
