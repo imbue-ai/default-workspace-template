@@ -62,12 +62,12 @@
       "reason": "The ink of the workspace character's ground shadow is its artwork (a theme hook: themes recolour the character); its body is the primary."
     },
     {
-      "path": "system/apps/system_interface/frontend/src/views/character/ImbueCharacter.ts",
+      "path": "system/libs/workspace_ui/src/character/ImbueCharacter.ts",
       "match": "SHADOW_INK",
       "reason": "The workspace character's ground-shadow ink is its artwork."
     },
     {
-      "path": "system/apps/system_interface/frontend/src/views/character/stillFrame.ts",
+      "path": "system/libs/workspace_ui/src/character/appearance.ts",
       "match": "CHARACTER_COLOR",
       "reason": "The workspace character's body colour is its artwork."
     },
