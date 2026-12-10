@@ -522,7 +522,7 @@ effect on the next process start. Rebuild-only ones -- a `[create_templates.*]` 
 container cannot adopt -- are **reported as needing a workspace recreate**, never
 implied to be live.
 
-**Scheduled jobs.** `list-jobs` already rewrote each command's paths. Scheduled
+**Scheduled jobs.** `list-jobs` reports each line as the source wrote it. Scheduled
 work here is a routine (the `manage-routines` skill), never a cron entry: the
 source's lines name `system/libs/automations/run_job.sh` and
 `run_automation.sh`, which no longer exist, so a line installed live under
