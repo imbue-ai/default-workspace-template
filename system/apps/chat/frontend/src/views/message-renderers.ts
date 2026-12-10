@@ -565,9 +565,10 @@ function renderSignedInAgain(event: AssistantMessageEvent, chatId: string, text:
 /** What a failed turn says when the provider's servers failed or nothing named the cause, in place of text that is
  *  not a sentence for people, and under a provider's own sentence about its servers failing. No blame either way:
  *  the turn may have gone through Imbue's own model proxy. */
-const PROVIDER_TROUBLE_LINE = "The model provider is having trouble. Try again in a moment.";
-const CONTEXT_TOO_LONG_LINE =
-  "This conversation is too long for the model to take in. Start a new chat, or send /compact to shorten it.";
+const PROVIDER_TROUBLE_REMEDY = "Try again in a moment.";
+const PROVIDER_TROUBLE_LINE = `The model provider is having trouble. ${PROVIDER_TROUBLE_REMEDY}`;
+const CONTEXT_TOO_LONG_REMEDY = "Start a new chat, or send /compact to shorten it.";
+const CONTEXT_TOO_LONG_LINE = `This conversation is too long for the model to take in. ${CONTEXT_TOO_LONG_REMEDY}`;
 /** A request the provider refused for a reason of ours rather than its servers', with the provider's own message
  *  for it when the failure carried one: that message is the one part of the refusal a person can act on. */
 function requestRefusedLine(providerMessage: string | null): string {
@@ -811,7 +812,11 @@ function appendEventParts(
                 }),
             // A provider's own sentence says what went wrong but not, for these, what to do about it.
             !isRaw && (event.is_provider_fault || event.api_error_kind === "context_too_long")
-              ? m("div", { class: API_ERROR_NOTE_CLASS }, failedTurnLine(event))
+              ? m(
+                  "div",
+                  { class: API_ERROR_NOTE_CLASS },
+                  event.is_provider_fault ? PROVIDER_TROUBLE_REMEDY : CONTEXT_TOO_LONG_REMEDY,
+                )
               : null,
             event.is_auth_error ? renderReauthAction(chatId) : null,
             isRaw ? m("div", { class: "mt-1.5 type-caption" }, m(SeeDetails, { details: textContent })) : null,

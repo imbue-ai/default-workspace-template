@@ -92,8 +92,8 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
             "p",
             { class: "handoff-failed-reason type-caption" },
             handoff.failed_step === "model"
-              ? `${harness} is running, but the model you picked couldn't be set on it.`
-              : `Imbue Studio couldn't start this chat on ${harness}. Try again, or start a new chat.`,
+              ? `${harness} is running, on another model than the one you picked. Try again, or start a new chat instead.`
+              : "Try again, or start a new chat instead.",
           ),
           m("div", { class: "type-caption" }, m(SeeDetails, { details: handoff.error })),
           m("div", { class: "flex flex-wrap items-center gap-2" }, [

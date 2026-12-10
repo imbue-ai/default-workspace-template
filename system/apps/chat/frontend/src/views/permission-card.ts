@@ -497,7 +497,7 @@ export function renderPermissionCard(
             m(
               "span",
               { class: "type-caption text-content-subtle" },
-              "Couldn't complete -- this request wasn't answered, so the agent didn't get permission.",
+              "This request wasn't answered, so the agent didn't get permission.",
             ),
             onAskAgentAgain === null
               ? null

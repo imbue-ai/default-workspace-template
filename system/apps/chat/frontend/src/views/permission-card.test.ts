@@ -567,7 +567,7 @@ describe("renderPermissionCard", () => {
       (v) =>
         v.tag === "#" &&
         String((v as { children?: unknown }).children ?? "").includes(
-          "this request wasn't answered, so the agent didn't get permission.",
+          "This request wasn't answered, so the agent didn't get permission.",
         ),
     );
     expect(note).not.toBeNull();

@@ -205,14 +205,15 @@ describe("renderAssistantMessageChildren API errors", () => {
     expect(seeDetailsOf(children)).toBe("API Error: 529 Overloaded");
   });
 
-  it("keeps a provider's own sentence on screen, with a plain note when its servers failed", () => {
+  it("keeps a provider's own sentence on screen, with only what to do under it when its servers failed", () => {
     const children = renderAssistantMessageChildren(
       apiErrorEvent("The service is overloaded right now.", "overloaded", true),
       new Map(),
       "agent-1",
     );
     expect(collectClasses(children)).toContain("message-api-error-note");
-    expect(allText(children)).toContain("The model provider is having trouble. Try again in a moment.");
+    expect(allText(children)).toContain("Try again in a moment.");
+    expect(allText(children)).not.toContain("having trouble");
     expect(seeDetailsOf(children)).toBeNull();
   });
 
@@ -220,18 +221,21 @@ describe("renderAssistantMessageChildren API errors", () => {
     const body =
       'API Error: 400 {"type":"error","error":{"type":"invalid_request_error",' +
       '"message":"prompt is too long: 214332 tokens > 200000 maximum"}}';
-    for (const [text, failedTurnText] of [
-      [body, RAW_TEXT],
-      ["Prompt is too long", A_SENTENCE],
+    for (const [text, failedTurnText, line] of [
+      [
+        body,
+        RAW_TEXT,
+        "This conversation is too long for the model to take in. Start a new chat, or send /compact to shorten it.",
+      ],
+      // The provider's own sentence already says it is too long, so the note under it carries only the way out.
+      ["Prompt is too long", A_SENTENCE, "Start a new chat, or send /compact to shorten it."],
     ] as const) {
       const children = renderAssistantMessageChildren(
         apiErrorEvent(text, "context_too_long", false, failedTurnText),
         new Map(),
         "agent-1",
       );
-      expect(allText(children)).toContain(
-        "This conversation is too long for the model to take in. Start a new chat, or send /compact to shorten it.",
-      );
+      expect(allText(children)).toContain(line);
       expect(allText(children)).not.toContain("having trouble");
     }
   });

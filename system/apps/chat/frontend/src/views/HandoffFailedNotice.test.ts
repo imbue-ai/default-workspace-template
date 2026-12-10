@@ -103,7 +103,7 @@ describe("the failed-switch notice", () => {
     render();
     expect(ROOT().querySelector(".handoff-failed-title")?.textContent).toBe("Could not start Codex");
     expect(ROOT().querySelector(".handoff-failed-reason")?.textContent).toBe(
-      "Imbue Studio couldn't start this chat on Codex. Try again, or start a new chat.",
+      "Try again, or start a new chat instead.",
     );
     expect(ROOT().querySelector(".see-details-text")?.textContent).toContain("no such template");
     expect(TRIGGER()?.textContent).toBe("OpenAI (Codex)");
@@ -121,7 +121,7 @@ describe("the failed-switch notice", () => {
     render();
     expect(ROOT().querySelector(".handoff-failed-title")?.textContent).toBe("Could not set the model on Codex");
     expect(ROOT().querySelector(".handoff-failed-reason")?.textContent).toBe(
-      "Codex is running, but the model you picked couldn't be set on it.",
+      "Codex is running, on another model than the one you picked. Try again, or start a new chat instead.",
     );
     expect(ROOT().querySelector(".see-details-text")?.textContent).toContain("Unknown model 'gpt-6-astra'");
     expect(ROOT().querySelector(".handoff-retry-button")).not.toBeNull();
@@ -158,7 +158,7 @@ describe("the failed-switch notice", () => {
     render();
     expect(ROOT().querySelector(".handoff-failed-title")?.textContent).toBe("Could not set the model on Claude Code");
     expect(ROOT().querySelector(".handoff-failed-reason")?.textContent).toBe(
-      "Claude Code is running, but the model you picked couldn't be set on it.",
+      "Claude Code is running, on another model than the one you picked. Try again, or start a new chat instead.",
     );
   });
 
