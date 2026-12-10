@@ -130,6 +130,23 @@ def test_a_send_to_a_grok_that_is_down_goes_to_mngr_which_starts_it(tmp_path: Pa
     assert agent.queued() == []
 
 
+@pytest.mark.parametrize("unobserved_state", ["UNKNOWN", None])
+def test_a_send_after_a_workspace_restart_goes_to_mngr_which_starts_grok(
+    tmp_path: Path, unobserved_state: str | None
+) -> None:
+    """After a workspace restart the chat reads a young chat's stopped grok as UNKNOWN: neither free nor in a turn."""
+    agent = _agent(tmp_path)
+    session = agent.session()
+    session.send("before the restart", "m1")
+    agent.lifecycle_state = unobserved_state
+
+    assert session.send("after the restart", "m2") is SendOutcome.OK
+    agent.outbox().flush_automatically()
+
+    assert agent.typed == ["before the restart", "after the restart"]
+    assert agent.queued() == []
+
+
 def test_a_send_to_a_grok_that_would_not_start_fails_with_mngrs_reason(tmp_path: Path) -> None:
     agent = _agent(tmp_path, "STOPPED")
     agent.send_failures.append(
