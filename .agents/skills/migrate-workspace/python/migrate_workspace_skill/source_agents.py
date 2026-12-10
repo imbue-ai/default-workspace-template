@@ -57,10 +57,17 @@ LABELS_NOT_CARRIED = frozenset(
 )
 
 # The other labels the workspace's own chat creates set: the creation band, the
-# project a chat is filed in, its idle compaction setting, and the app a chat about
-# an app is about.
+# project a chat is filed in, its idle compaction setting, the app a chat about an
+# app is about, and the folder a custom coding agent works on.
 CHAT_CREATE_LABELS = frozenset(
-    {"user_created", "agent_created", "project", "autocompact", "app_chat"}
+    {
+        "user_created",
+        "agent_created",
+        "project",
+        "autocompact",
+        "app_chat",
+        "custom_source",
+    }
 )
 
 
