@@ -206,17 +206,22 @@ def test_the_cron_line_skips_the_tick_the_gate_finds_nothing_for_and_runs_it_onc
     assert [revival[:2] for revival in _revivals(staged)] == [[lead_id, "-m"]]
 
 
+def _stamp_of_a_tick(staged: StagedUpdateWorkspace) -> tuple[float, float, str]:
+    """Run one tick in this process; ``(ticked_at, due_at, the snapshot's lines)`` of the stamp it leaves."""
+    tick.main()
+    stamp = staged.read_tick_gate_stamp()
+    assert stamp is not None
+    return stamp
+
+
 def test_the_tick_stamps_the_next_minute_for_a_run_it_watches(
     staged: StagedUpdateWorkspace,
 ) -> None:
     _stage_a_run_whose_lead_stopped(staged)
     before = time.time()
 
-    tick.main()
+    ticked_at, due_at, _ = _stamp_of_a_tick(staged)
 
-    stamp = staged.read_tick_gate_stamp()
-    assert stamp is not None
-    ticked_at, due_at, _ = stamp
     assert before <= ticked_at == due_at <= time.time()
 
 
@@ -225,11 +230,8 @@ def test_a_tick_in_a_workspace_with_no_update_state_stamps_the_gates_longest_hol
 ) -> None:
     before = time.time()
 
-    tick.main()
+    ticked_at, due_at, snapshot_lines = _stamp_of_a_tick(staged)
 
-    stamp = staged.read_tick_gate_stamp()
-    assert stamp is not None
-    ticked_at, due_at, snapshot_lines = stamp
     assert snapshot_lines == ""
     assert due_at == ticked_at + tick.MAX_GATED_SECONDS
     assert before <= ticked_at <= time.time()
@@ -241,11 +243,8 @@ def test_a_tick_that_finds_update_state_written_moments_before_stamps_the_next_m
     """File times may not show a write in the same few milliseconds as the snapshot, so the next minute looks."""
     staged.write_state("dismissals.json", {})
 
-    tick.main()
+    ticked_at, due_at, _ = _stamp_of_a_tick(staged)
 
-    stamp = staged.read_tick_gate_stamp()
-    assert stamp is not None
-    ticked_at, due_at, _ = stamp
     assert due_at == ticked_at
 
 
