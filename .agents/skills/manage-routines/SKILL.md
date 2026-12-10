@@ -76,8 +76,8 @@ not apply it. The exit code says what comes next:
   printed. Ask for it as the `imbue-studio` skill says, end your turn, and run
   `set` again once the user approves. If they deny it, tell them the zone was
   not changed, and do not ask again unless they do.
-- `4`: applying it locally failed. Tell the user what it printed; the zone on
-  record is unchanged.
+- `4`: applying it locally failed. Tell the user what it printed, which says
+  what was and was not changed.
 
 ## Add a routine
 

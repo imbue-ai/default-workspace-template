@@ -16,7 +16,7 @@ agent's id, which needs the ``minds-workspaces-update`` grant on that id). Studi
 applies it inside the workspace and records it as the user's choice. Only when Studio cannot be
 reached, or answers without applying it, does the script apply the zone itself, with the writes
 Studio's own program makes: the container first (``/etc/localtime``, then ``/etc/timezone``), then
-the two state files, so a failed apply leaves the recorded zone as it was.
+the two state files, so a failed container write leaves the recorded zone as it was.
 
 Usage:
     uv run --no-sync .agents/skills/manage-routines/python/manage_routines_skill/workspace_timezone.py show
@@ -28,7 +28,8 @@ Exit codes:
        printed. Nothing was changed.
     2  A usage error, or a zone this workspace does not know.
     3  The ``minds-workspaces-update`` grant on the printed workspace id is needed first.
-    4  Applying the zone locally failed (for example, not root); the recorded zone was not changed.
+    4  Applying the zone locally failed (for example, not root); what was and was not changed is
+       printed.
 
 Environment:
     LATCHKEY_GATEWAY, LATCHKEY_GATEWAY_PASSWORD, LATCHKEY_GATEWAY_PERMISSIONS_OVERRIDE
@@ -479,18 +480,26 @@ def _point_localtime_at_zone(zone_file: Path, localtime_path: Path) -> None:
 def apply_timezone_locally(zone_name: str, paths: TimezonePaths) -> None:
     """Apply ``zone_name`` to the container, then record it as the user's choice.
 
-    Raises TimezoneApplyError. The container is changed first, so when that fails the state files
-    stay as they were and the next boot does not switch to a zone the user was told failed.
+    Raises TimezoneApplyError, whose message says how far the apply got. The container is changed
+    first, so when that fails the state files stay as they were and the next boot does not switch
+    to a zone the user was told failed.
     """
     try:
         _point_localtime_at_zone(paths.zoneinfo_dir / zone_name, paths.localtime)
         _write_text_atomically(paths.timezone_name, zone_name + "\n")
+    except OSError as exc:
+        raise TimezoneApplyError(
+            f"could not apply {zone_name!r} to the container: {exc}. The recorded zone was not changed."
+        ) from exc
+    try:
         _write_text_atomically(paths.user_timezone, zone_name + "\n")
         _write_text_atomically(
             paths.user_timezone_source, USER_TIMEZONE_SOURCE_CHOSEN_BY_USER + "\n"
         )
     except OSError as exc:
-        raise TimezoneApplyError(f"could not apply {zone_name!r}: {exc}") from exc
+        raise TimezoneApplyError(
+            f"applied {zone_name!r} to the container, but could not record it as the user's choice: {exc}"
+        ) from exc
 
 
 def set_timezone(
@@ -540,8 +549,7 @@ def set_timezone(
                 apply_timezone_locally(zone_name, paths)
             except TimezoneApplyError as exc:
                 print(
-                    f"Imbue Studio did not set the timezone ({answer.detail}), and applying it locally failed: "
-                    f"{exc}. The recorded zone was not changed."
+                    f"Imbue Studio did not set the timezone ({answer.detail}), and applying it locally failed: {exc}"
                 )
                 return EXIT_APPLY_FAILED
             print(
