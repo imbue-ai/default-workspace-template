@@ -3162,7 +3162,9 @@ def test_a_soft_keyboard_on_a_desktop_sized_touchscreen_keeps_the_desktop_and_it
         live_page = tablet.locator(f'iframe[data-live-page="{window_id}"]')
         expect(live_page).to_be_visible(timeout=15000)
         live_page.evaluate("(frame) => { frame.dataset.keptAcrossKeyboard = 'yes'; }")
-        tablet.locator("[data-taskbar] [data-launcher-field]").focus()
+        field = tablet.locator("[data-taskbar] [data-launcher-field] textarea")
+        field.tap()
+        expect(field).to_be_focused()
 
         tablet.set_viewport_size({"width": 980, "height": 440})
         tablet.wait_for_function("() => window.innerHeight === 440")
@@ -3173,6 +3175,7 @@ def test_a_soft_keyboard_on_a_desktop_sized_touchscreen_keeps_the_desktop_and_it
         expect(tablet.locator("html")).not_to_have_attribute("data-phone", "")
         expect(tablet.locator("[data-phone-bar]")).to_have_count(0)
         expect(live_page).to_have_attribute("data-kept-across-keyboard", "yes")
+        expect(field).to_be_focused()
 
         tablet.set_viewport_size({"width": 440, "height": 980})
         expect(tablet.locator("html")).to_have_attribute("data-phone", "")
