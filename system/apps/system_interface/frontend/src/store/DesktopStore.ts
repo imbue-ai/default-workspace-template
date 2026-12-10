@@ -2189,9 +2189,9 @@ export class DesktopStore {
    *  place in the stack too. The height is kept, and the window fitted to it again whenever the fit stopped holding
    *  (``fitAgain``), until the window closes.
    *
-   *  A window whose height a person set by resizing it keeps that height until the page's content changes: the page
-   *  says a new height at the width it last measured. A new height at a new width is the same content rewrapped, as
-   *  the window's width changed or a scrollbar came or went, and leaves the person's height in place. */
+   *  A height a person set (``heightsSetByHand``) is let go here when the page's content changes: the page says a
+   *  new height at the width it last measured. A new height at a new width is the same content rewrapped, as the
+   *  window's width changed or a scrollbar came or went, and leaves the person's height in place. */
   noteContentHeight(windowId: string, height: number, width: number): void {
     if (!windowSettingsOf(this.state, windowId).fits_content_height) return;
     const said = this.contentSizes.get(windowId);
