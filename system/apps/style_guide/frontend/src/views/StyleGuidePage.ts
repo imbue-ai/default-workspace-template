@@ -6,6 +6,7 @@
 
 import m from "mithril";
 
+import type { ColorPreview } from "../models/colorPreview";
 import type { DesignTokens } from "../models/tokens";
 import { renderSection, type CatalogGroup } from "./catalog";
 import { ComponentDemos, componentsGroup } from "./components";
@@ -14,24 +15,37 @@ import { themingGroup, wornThemeId } from "./theming";
 
 export interface StyleGuidePageAttrs {
   readonly tokens: DesignTokens;
+  readonly preview: ColorPreview;
 }
 
 const SCROLL_ID = "catalog-scroll";
 
 function scrollTo(id: string): void {
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  document.getElementById(id)?.scrollIntoView({ behavior: "instant", block: "start" });
 }
 
-function tocLink(id: string, label: string, className: string, isActive: boolean): m.Vnode {
+/** A contents entry: its own type and resting text colour, and when it is the current one, the selected fill with
+ *  full text (in place of the resting colour, which would otherwise win). */
+export function tocLink(
+  id: string,
+  label: string,
+  className: string,
+  restingColor: string,
+  isActive: boolean,
+): m.Vnode {
   return m(
     "a",
     {
       href: `#${id}`,
       "data-toc-target": id,
       "aria-current": isActive ? "location" : undefined,
-      class: `toc-link block rounded-md px-2 hover:bg-fill-hover hover:text-primary ${className} ${
-        isActive ? "bg-fill-hover text-primary" : ""
-      }`,
+      class:
+        "toc-link block rounded-md px-2 transition-colors duration-base ease-out focus-ring-inside " +
+        `${className} ${
+          isActive
+            ? "bg-surface-selected text-content"
+            : `${restingColor} hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed`
+        }`,
       onclick: (event: MouseEvent) => {
         event.preventDefault();
         scrollTo(id);
@@ -102,18 +116,19 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
         window.removeEventListener("resize", onScroll);
         if (frame !== null) cancelAnimationFrame(frame);
       };
-      update();
+      // On the next frame: a synchronous redraw from inside this render is refused.
+      onScroll();
     },
     onremove() {
       stopTracking?.();
       demos.dispose();
     },
-    view({ attrs: { tokens } }) {
-      const catalog: readonly CatalogGroup[] = [foundationsGroup(tokens), componentsGroup(demos)];
+    view({ attrs: { tokens, preview } }) {
+      const catalog: readonly CatalogGroup[] = [foundationsGroup(tokens, preview), componentsGroup(demos)];
       const labels = new Map(catalog.flatMap((group) => group.sections.map((section) => [section.id, section.toc])));
       // The page kit is the Theming group's own section, so it is named here rather than looked up.
       labels.set("page-kit", "Plain pages");
-      const groups: readonly CatalogGroup[] = [...catalog, themingGroup((id) => labels.get(id) ?? id)];
+      const groups: readonly CatalogGroup[] = [...catalog, themingGroup((id) => labels.get(id) ?? id, preview)];
       return m("div", { class: "style-guide flex h-svh bg-surface" }, [
         m(
           "nav",
@@ -122,24 +137,19 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
             // A full-height column of its own, scrolling on its own in a short window: a thin bar, in a gutter of its
             // own with room before it, so a system that always shows scrollbars never lays one over the labels.
             class:
-              "toc hidden h-full w-60 shrink-0 overflow-y-auto py-10 pr-3 pl-8 " +
+              "toc hidden h-full w-60 shrink-0 overflow-y-auto border-r border-border px-3 py-10 " +
               "[scrollbar-gutter:stable] [scrollbar-width:thin] md:block",
           },
           groups.map((group) =>
             m("div", { class: "mb-5" }, [
-              tocLink(group.id, group.label, "type-section py-1 text-faint", activeId === group.id),
+              tocLink(group.id, group.label, "type-title py-1.5", "text-content-subtlest", activeId === group.id),
               m(
                 "ul",
                 { class: "mt-1 flex flex-col gap-px" },
                 group.sections.map((section) =>
                   m(
                     "li",
-                    tocLink(
-                      section.id,
-                      section.toc,
-                      "py-1 text-(length:--font-size-row) text-secondary",
-                      activeId === section.id,
-                    ),
+                    tocLink(section.id, section.toc, "py-1 type-body", "text-content-subtle", activeId === section.id),
                   ),
                 ),
               ),
@@ -151,17 +161,21 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
           { id: SCROLL_ID, class: "h-full min-w-0 flex-1 overflow-y-auto" },
           m("main", { class: "mx-auto max-w-5xl px-8 py-10" }, [
             m("header", { class: "mb-10" }, [
-              m("h1", { class: "type-heading-lg text-primary" }, "Workspace Style Guide"),
-              m("p", { class: "type-body mt-1 max-w-[640px] text-secondary" }, [
-                "The design system every workspace app draws with. Tokens live in ",
-                m("code", { class: "font-mono text-primary" }, "system/libs/workspace_ui/src/base.css"),
-                ", components in ",
-                m("code", { class: "font-mono text-primary" }, "system/libs/workspace_ui/src/components/"),
-                ". A convention for the default look, not a rule: a restyle to your own taste is always welcome.",
+              m("h1", { class: "type-display text-content" }, "Workspace Style Guide"),
+              m("p", { class: "type-body mt-1 max-w-[640px] text-content-subtle" }, [
+                "The design system every workspace app draws with, live. Every value is in ",
+                m("code", { class: "type-literal text-content" }, "system/libs/workspace_ui/src/tokens.css"),
+                ", named as utilities in ",
+                m("code", { class: "type-literal text-content" }, "base.css"),
+                ", and built into the shared pieces in ",
+                m("code", { class: "type-literal text-content" }, "components/"),
+                "; ",
+                m("code", { class: "type-literal text-content" }, "docs/system/design-system.md"),
+                " says how to use them.",
               ]),
-              m("p", { id: "worn-theme", class: "type-helper mt-2 text-secondary" }, [
+              m("p", { id: "worn-theme", class: "type-caption mt-2 text-content-subtle" }, [
                 "Showing the ",
-                m("code", { class: "font-mono text-primary" }, wornThemeId()),
+                m("code", { class: "type-literal text-content" }, wornThemeId()),
                 " theme, the one this desktop wears; values a theme changed show the standard one struck through.",
               ]),
             ]),
@@ -170,11 +184,11 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
                 "div",
                 {
                   id: group.id,
-                  class: `catalog-group mb-8 scroll-mt-8 ${index === 0 ? "" : "mt-16 border-t border-default pt-12"}`,
+                  class: `catalog-group mb-8 scroll-mt-8 ${index === 0 ? "" : "mt-16 border-t border-border pt-12"}`,
                 },
                 [
-                  m("h2", { class: "type-heading-lg text-primary" }, group.label),
-                  m("p", { class: "type-body mt-1 text-secondary" }, group.description),
+                  m("h2", { class: "type-heading text-content" }, group.label),
+                  m("p", { class: "type-body mt-1 text-content-subtle" }, group.description),
                 ],
               ),
               group.sections.map(renderSection),

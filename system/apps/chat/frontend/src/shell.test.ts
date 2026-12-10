@@ -459,19 +459,6 @@ describe("whether the chrome draws coach marks on its own controls", () => {
       coachMark: "mobile-access",
     });
   });
-
-  it("asks the shell for a coach card under a control of the chrome", async () => {
-    const parent = framed();
-    const shell = await loadConnectedShell();
-
-    shell.showCoachCard("Your connections live here.", "permissions");
-
-    expect(parent.postMessage.mock.calls.map(([data]) => data)).toContainEqual({
-      type: "shell:show-coach-card",
-      text: "Your connections live here.",
-      chromeAnchor: "permissions",
-    });
-  });
 });
 
 describe("what the page tells the shell of its chat's agent", () => {

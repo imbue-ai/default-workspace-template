@@ -25,6 +25,7 @@ from imbue.chat.harnesses.model import ModelAxis
 from imbue.chat.harnesses.model import ModelChoice
 from imbue.chat.harnesses.model import ModelOption
 from imbue.chat.primitives import AGENT_ID_PATTERN
+from imbue.chat.primitives import AgentKind
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
@@ -132,6 +133,16 @@ class AgentListItem(FrozenModel):
     )
     background_tasks: tuple[BackgroundTask, ...] = Field(
         description="The chat's pending background tasks, oldest first; empty unless the agent is the chat's active agent"
+    )
+    kind: AgentKind = Field(
+        description="What the agent is: a chat's, a worker, a room's reader, or the services agent"
+    )
+    title: str = Field(description="The name the user sees: the ``display_name`` label, else the mngr name")
+    is_main_chat: bool = Field(description="Whether the agent belongs to the workspace's main chat")
+    last_engaged_at: float | None = Field(
+        description="Epoch seconds of the latest engagement with the agent's chat (a message to it, a key or pointer "
+        "press in its page, a turn starting or ending) or of its process starting, whichever is later; None when "
+        "neither is known"
     )
 
 
@@ -437,6 +448,12 @@ class ShoulderTapAtomicResponse(FrozenModel):
 
 class AgentRestartError(RuntimeError):
     """Raised when the ``mngr start --restart`` a queue action depends on fails."""
+
+    ...
+
+
+class AgentInterruptError(AgentRestartError):
+    """Raised when the key press a stop depends on is refused while the turn runs on; its text is mngr's reason."""
 
     ...
 
@@ -900,7 +917,11 @@ class ChatSnapshot(FrozenModel):
     )
     active_agent: ActiveAgentSnapshot = Field(description="The agent the chat currently runs on")
     last_messaged_at: float | None = Field(
-        description="Epoch seconds of the chat's most recent message, or None when it has never been messaged; the chat list orders on it",
+        description="Epoch seconds of the chat's most recent message from the UI, or None when it has never been messaged",
+    )
+    last_active_at: float | None = Field(
+        description="Epoch seconds of the later of that message and its agent's most recent finished turn, or None when "
+        "neither has happened; the chat list orders on it and shows it",
     )
     resent_sends: tuple[ResentSendSnapshot, ...] = Field(
         default=(), description="The chat's recent messages delivered by sending them a second time, oldest first"

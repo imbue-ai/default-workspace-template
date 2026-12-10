@@ -72,6 +72,12 @@ function backdropMenuRow(key: string): HTMLElement | null {
   return document.querySelector(`.backdrop-menu [data-menu-row="${key}"]`);
 }
 
+function menuRowKeys(): string[] {
+  return Array.from(document.body.querySelectorAll('[data-menu-part="menu"] [data-menu-row]')).map(
+    (row) => row.getAttribute("data-menu-row") ?? "",
+  );
+}
+
 /** A fresh fake shell whose home desktop holds win-1 (pulled out when ``isDetached``) and any ``laterWindowIds``
  *  stacked in front of it, a store started over it (opened to show ``soloWindowId`` alone when given), and the
  *  App mounted over the store. */
@@ -528,7 +534,7 @@ describe("Escape", () => {
     expect(stage().contains(host)).toBe(true);
     // The band around the stage is the backdrop's own ground; the floating entries stay outside the stage.
     const backdrop = document.querySelector(".backdrop") as HTMLElement;
-    expect(backdrop.getAttribute("style") ?? "").toMatch(/color-mix\(in srgb, \S+ 12%, var\(--c-bg\)\)/);
+    expect(backdrop.getAttribute("style") ?? "").toMatch(/color-mix\(in srgb, \S+ 12%, var\(--color-surface\)\)/);
     expect(stage().querySelector(".floating-entries, [data-pinned-entry]")).toBeNull();
 
     // Stop viewing: the stage is the whole backdrop again.
@@ -659,6 +665,45 @@ describe("the window menu's Theming submenu", () => {
     expect(api.calls).toContain(
       `launch:home:buddy:draft:${JSON.stringify({ message: enableThemingPrompt("Docs") })}:window:win-9:without-page`,
     );
+  });
+});
+
+describe("a window whose app cannot maximize", () => {
+  function entryMenuRowKeys(): string[] {
+    const entry = document.querySelector('[data-taskbar-entry="win-1"]') as HTMLElement;
+    entry.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+    m.redraw.sync();
+    const keys = menuRowKeys();
+    pressEscape();
+    return keys;
+  }
+
+  it("offers no Maximize from its taskbar entry, and no Move and resize or Fullscreen from its window menu", () => {
+    socket.deliver().onAppsUpdated([appRecord("docs", { window: { title_bar: "standard", can_maximize: false } })]);
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-title-bar")).toBe("standard");
+
+    expect(entryMenuRowKeys()).toContain("minimize");
+    expect(entryMenuRowKeys()).not.toContain("maximize");
+
+    (document.querySelector('[data-window-id="win-1"] [data-window-control="menu"]') as HTMLElement).click();
+    m.redraw.sync();
+    expect(menuRowKeys()).toContain("close");
+    expect(menuRowKeys()).not.toContain("size");
+    expect(menuRowKeys()).not.toContain("fullscreen");
+  });
+
+  it("offers them all under the compact title bar when the app can maximize, from a long press", () => {
+    socket.deliver().onAppsUpdated([appRecord("docs", { window: { title_bar: "compact", can_maximize: true } })]);
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-title-bar")).toBe("compact");
+
+    expect(entryMenuRowKeys()).toContain("maximize");
+
+    (gestureListener as GestureListener).onLongPress({ kind: "window-move", windowId: "win-1" }, { x: 100, y: 60 });
+    m.redraw.sync();
+    expect(menuRowKeys()).toContain("size");
+    expect(menuRowKeys()).toContain("fullscreen");
   });
 });
 
@@ -799,12 +844,6 @@ describe("sharing a window's app", () => {
 });
 
 describe("the element menu", () => {
-  function menuRowKeys(): string[] {
-    return Array.from(document.body.querySelectorAll('[data-menu-part="menu"] [data-menu-row]')).map(
-      (row) => row.getAttribute("data-menu-row") ?? "",
-    );
-  }
-
   it("opens over the shell's own chrome on a right-click the views leave alone, with the reference rows", () => {
     const area = document.querySelector("[data-backdrop-area]") as HTMLElement;
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 30, clientY: 40 });
@@ -1154,7 +1193,7 @@ describe("the desktop shortcut rows", () => {
     const row = document.querySelector('[data-menu-part="menu"] [data-menu-row="remove-from-desktop"]') as HTMLElement;
     expect(row.textContent?.trim()).toBe("Remove from desktop");
     // Taking an icon off the desktop deletes nothing, so it reads as an ordinary verb: no danger tone, no trash.
-    expect(row.outerHTML).not.toContain("text-danger");
+    expect(row.outerHTML).not.toContain("text-content-danger");
     expect(row.querySelector("svg")).toBeNull();
     chooseRow("remove-from-desktop");
     expect(store.getState().desktops[0].shortcuts).toEqual([]);
@@ -1361,8 +1400,8 @@ describe("a solo shell", () => {
 });
 
 describe("the desktop's wallpaper", () => {
-  function layoutStyle(): string {
-    return (document.querySelector(".app-layout") as HTMLElement).getAttribute("style") ?? "";
+  function backdropAreaStyle(): string {
+    return (document.querySelector(".backdrop-area") as HTMLElement).getAttribute("style") ?? "";
   }
 
   function chooseWallpaper(name: string): void {
@@ -1376,13 +1415,13 @@ describe("the desktop's wallpaper", () => {
   }
 
   it("paints nothing of its own when the desktop has chosen none, leaving the default the class carries", () => {
-    expect(layoutStyle()).not.toContain("background-image");
+    expect(backdropAreaStyle()).not.toContain("background-image");
   });
 
   it("paints a chosen wallpaper over the default, so a reference whose file is gone shows the default", () => {
-    chooseWallpaper("arcs");
-    expect(layoutStyle()).toContain('url("/wallpapers/bundled/arcs")');
-    expect(layoutStyle()).toContain("var(--desk-default-wallpaper)");
+    chooseWallpaper("harbour");
+    expect(backdropAreaStyle()).toContain('url("/wallpapers/bundled/harbour")');
+    expect(backdropAreaStyle()).toContain("var(--desk-default-wallpaper)");
   });
 });
 
@@ -1519,6 +1558,24 @@ describe("a fullscreen window", () => {
     m.redraw.sync();
     expect(document.querySelector("[data-fullscreen-window]")).toBeNull();
     expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-window-state")).toBe("NORMAL");
+  });
+});
+
+describe("a tray entry's card", () => {
+  it("opens as the desktop's menu while the pointer rests on the entry, and its rows act and close it", async () => {
+    const entry = document.querySelector("[data-tray-agent]") as HTMLElement;
+    entry.dispatchEvent(new MouseEvent("mouseenter"));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    m.redraw.sync();
+    const card = document.querySelector('.tray-card-menu[data-menu-part="menu"]') as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card.querySelector("[data-tray-card-name]")).not.toBeNull();
+    // Opened by the pointer, it lays no sheet: the tray beside it stays hoverable.
+    expect(document.querySelector('[data-menu-part="sheet"]')).toBeNull();
+    (card.querySelector('[data-menu-row="change-avatar"]') as HTMLElement).click();
+    m.redraw.sync();
+    expect(document.querySelector(".tray-card-menu")).toBeNull();
+    expect(document.querySelector("[data-avatar-chooser]") ?? document.querySelector(".modal-card")).not.toBeNull();
   });
 });
 

@@ -1094,8 +1094,8 @@ class InlineExecutor(Executor):
 class RecordingMngrMessenger(MngrMessenger):
     """A `MngrMessenger` that records sends, key-chord presses and compaction requests and never contacts mngr.
 
-    Overrides `send_to_agent` (records each `(agent_id, message)`), `press_key_chord_to_agent`
-    (records each `(agent_id, key)`) and `request_compaction` (records each
+    Overrides `send_to_agent` (records each `(agent_id, message)`), `press_key_chord_to_agent` and
+    `press_key_reporting_failure` (record each `(agent_id, key)`) and `request_compaction` (records each
     `(agent_id, instructions)`), returning fixed results, so a test exercises the manager's send /
     keypress / compaction paths without building a real mngr context or hitting the network. Inject via
     `AgentManager.build(broadcaster, messenger=RecordingMngrMessenger())`.
@@ -1132,6 +1132,12 @@ class RecordingMngrMessenger(MngrMessenger):
     def press_key_chord_to_agent(self, agent_id: AgentId, key: str, known_locations: Sequence[AgentMatch]) -> bool:
         self.pressed.append((str(agent_id), key))
         return self.press_succeeds
+
+    def press_key_reporting_failure(
+        self, agent_id: AgentId, key: str, known_locations: Sequence[AgentMatch]
+    ) -> SendFailure | None:
+        self.pressed.append((str(agent_id), key))
+        return None if self.press_succeeds else SendFailure(reason=self.failure_reason, kind=self.failure_kind)
 
     def request_compaction(self, agent_id: AgentId, instructions: str | None) -> None:
         self.compactions.append((str(agent_id), instructions))
@@ -1826,6 +1832,7 @@ def make_chat_snapshot(chat_id: str, last_messaged_at: float | None = None, name
             is_interrupted=False,
         ),
         last_messaged_at=last_messaged_at,
+        last_active_at=last_messaged_at,
     )
 
 
@@ -1881,13 +1888,16 @@ def _write_fake_binaries(tmp_path: Path) -> Path:
     fake_mngr = fake_bin_dir / "mngr"
     # A create takes a beat, so a page opened on a chat being created is seen in that phase;
     # ``FAKE_MNGR_CREATE_RELEASE_FILE`` in the environment holds it until that file exists, and
-    # ``FAKE_MNGR_CREATE_EXIT_CODE`` makes it fail with that status.
+    # ``FAKE_MNGR_CREATE_EXIT_CODE`` makes it fail with that status. One that succeeds leaves the new agent's state
+    # dir under the host dir, as mngr does, so the chat tracks the agent's activity from its first listing.
     fake_mngr.write_text(
         '#!/bin/sh\ncase "$1" in create) sleep 2; '
         'if [ -n "$FAKE_MNGR_CREATE_RELEASE_FILE" ]; then '
         'while [ ! -e "$FAKE_MNGR_CREATE_RELEASE_FILE" ]; do sleep 0.1; done; fi; '
         'echo "create failed on purpose" >&2; '
-        'exit "${FAKE_MNGR_CREATE_EXIT_CODE:-0}" ;; esac\nexit 0\n'
+        'if [ "${FAKE_MNGR_CREATE_EXIT_CODE:-0}" -ne 0 ]; then exit "$FAKE_MNGR_CREATE_EXIT_CODE"; fi; '
+        'while [ $# -gt 0 ]; do if [ "$1" = "--id" ]; then mkdir -p "$MNGR_HOST_DIR/agents/$2"; fi; shift; done; '
+        "exit 0 ;; esac\nexit 0\n"
     )
     fake_mngr.chmod(0o755)
     return fake_bin_dir

@@ -1,15 +1,37 @@
-"""Test helpers for the grok harness: its recorded transcripts, and records built in the shape mngr writes."""
+"""Test helpers for the grok harness: its recorded transcripts and model list, records built in the shape mngr writes,
+the model bar's commands, and a scripted agent for its session to send to."""
 
 import json
+import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from typing import Final
+from typing import NoReturn
 
+from imbue.chat.activity_state import ACTIVE_MARKER_FILENAME
 from imbue.chat.agent_discovery import AgentInfo
+from imbue.chat.agent_discovery import SendFailedError
+from imbue.chat.agent_discovery import SendFailure
+from imbue.chat.harnesses.grok.account_models import MODELS_CACHE_RELATIVE_PATH
+from imbue.chat.harnesses.grok.activity import GrokActivityTracker
+from imbue.chat.harnesses.grok.model import GROK_CATALOG
+from imbue.chat.harnesses.grok.outbox import GrokControlCommand
+from imbue.chat.harnesses.grok.outbox import GrokControlCommandKind
+from imbue.chat.harnesses.grok.outbox import GrokOutbox
+from imbue.chat.harnesses.grok.outbox import drop_outbox
+from imbue.chat.harnesses.grok.outbox import get_outbox
+from imbue.chat.harnesses.grok.session import GrokHarnessSession
 from imbue.chat.harnesses.grok.transcript import GrokTranscriptParser
 from imbue.chat.harnesses.grok.transcript import guard_refusals_path
 from imbue.chat.harnesses.grok.transcript import parse_guard_refusals
 from imbue.chat.harnesses.grok.transcript import transcript_path
+from imbue.chat.harnesses.harness_type import HarnessType
+from imbue.chat.harnesses.session import SendOutcome
+from imbue.chat.harnesses.session import SessionDeps
+from imbue.mngr_grok.resources.grok_statusline import MODEL_STATE_FILENAME
+from imbue.mngr_grok.resources.grok_statusline import build_model_state
+from imbue.mngr_grok.resources.grok_statusline import write_model_state
 
 _FIXTURES_DIR: Final[Path] = Path(__file__).parent / "fixtures"
 SESSION_ID: Final[str] = "11111111-1111-4111-8111-111111111111"
@@ -53,6 +75,7 @@ def build_agent_info(state_dir: Path) -> AgentInfo:
         state="RUNNING",
         agent_state_dir=state_dir,
         claude_config_dir=state_dir / "unused",
+        harness=HarnessType.GROK,
     )
 
 
@@ -114,3 +137,146 @@ def observation_record(
             }
         ],
     }
+
+
+def model_command(model_id: str) -> GrokControlCommand:
+    """The model bar's `/model <model_id>`."""
+    return GrokControlCommand(kind=GrokControlCommandKind.MODEL, value=model_id)
+
+
+def effort_command(level: str) -> GrokControlCommand:
+    """The model bar's `/effort <level>`."""
+    return GrokControlCommand(kind=GrokControlCommandKind.EFFORT, value=level)
+
+
+def record_model_state(state_dir: Path, model_id: str, effort: str | None) -> None:
+    """Record grok's model and effort as mngr's status line does from grok's status-line payload."""
+    payload: dict[str, Any] = {"model": {"id": model_id}, "effort": None if effort is None else {"level": effort}}
+    model_state = build_model_state(payload)
+    assert model_state is not None
+    write_model_state(state_dir, model_state)
+
+
+def read_models_cache_fixture() -> dict[str, Any]:
+    """A model list grok cached for a Cursor sign-in, cut to a few models (see ``fixtures/README.md``)."""
+    return json.loads((_FIXTURES_DIR / "models_cache.json").read_text())
+
+
+def write_models_cache(grok_home: Path, models_cache: dict[str, Any]) -> None:
+    """Leave ``models_cache`` in ``grok_home`` where grok caches its model list."""
+    path = grok_home / MODELS_CACHE_RELATIVE_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(models_cache))
+
+
+def _unused(*args: object, **kwargs: object) -> NoReturn:
+    raise AssertionError("unused")
+
+
+class ScriptedGrokAgent:
+    """A grok agent as its session reaches it: the state mngr reports, and what mngr was asked to type and press."""
+
+    state_dir: Path
+    lifecycle_state: str | None
+    is_tracked: bool
+    typed: list[str]
+    pressed: list[str]
+    # What the next typed messages fail with, in order; a message typed with none left is delivered.
+    send_failures: list[SendFailedError]
+    send_outcome: SendOutcome
+    # What the next pressed keys fail with, in order; a key pressed with none left lands.
+    press_failures: list[SendFailure]
+    published: list[list[dict[str, Any]]]
+    change_notices: list[None]
+    # Run inside the send and the press, before either answers.
+    on_typed: Callable[[str], object] | None
+    on_pressed: Callable[[str], object] | None
+
+    @classmethod
+    def build(cls, state_dir: Path, lifecycle_state: str | None = "WAITING") -> "ScriptedGrokAgent":
+        self = cls.__new__(cls)
+        state_dir.mkdir(parents=True, exist_ok=True)
+        (state_dir / GrokActivityTracker.marker_filename).touch()
+        drop_outbox(state_dir)
+        self.state_dir = state_dir
+        self.lifecycle_state = lifecycle_state
+        self.is_tracked = True
+        self.typed = []
+        self.pressed = []
+        self.send_failures = []
+        self.send_outcome = SendOutcome.OK
+        self.press_failures = []
+        self.published = []
+        self.change_notices = []
+        self.on_typed = None
+        self.on_pressed = None
+        return self
+
+    def start_turn(self) -> None:
+        """A top-level turn starts, as mngr reports one: its ``active`` marker and RUNNING."""
+        (self.state_dir / ACTIVE_MARKER_FILENAME).touch()
+        self.lifecycle_state = "RUNNING"
+
+    def end_turn(self, lifecycle_state: str = "WAITING") -> None:
+        (self.state_dir / ACTIVE_MARKER_FILENAME).unlink(missing_ok=True)
+        self.lifecycle_state = lifecycle_state
+
+    def restart_process(self) -> None:
+        """mngr starts grok again, which moves its process-start marker."""
+        marker = self.state_dir / GrokActivityTracker.marker_filename
+        started = marker.stat()
+        # Set explicitly: a touch within the same clock tick would leave the mtime as it was.
+        os.utime(marker, ns=(started.st_atime_ns, started.st_mtime_ns + 1_000_000_000))
+        self.end_turn()
+
+    def _send(self, text: str, is_resent_when_unsure: bool) -> SendOutcome:
+        self.typed.append(text)
+        if self.on_typed is not None:
+            self.on_typed(text)
+        if self.send_failures:
+            raise self.send_failures.pop(0)
+        return self.send_outcome
+
+    def _press(self, key: str) -> SendFailure | None:
+        self.pressed.append(key)
+        if self.on_pressed is not None:
+            self.on_pressed(key)
+        return self.press_failures.pop(0) if self.press_failures else None
+
+    def deps(self) -> SessionDeps:
+        return SessionDeps(
+            harness=HarnessType.GROK,
+            state_dir=self.state_dir,
+            model_state_path=self.state_dir / MODEL_STATE_FILENAME,
+            send_to_harness=self._send,
+            notify_agents_changed=lambda: self.change_notices.append(None),
+            is_harness_starting_up=lambda: False,
+            is_tracked=lambda: self.is_tracked,
+            on_queue_snapshot=self.published.append,
+            on_user_turn=lambda event: None,
+            recompute_activity=lambda: None,
+            clear_queue_state=lambda: None,
+            catalog_options=lambda: GROK_CATALOG.options,
+            build_interrupter=_unused,
+            build_shoulder_tap=lambda agent_info: None,
+            read_lifecycle_state=lambda: self.lifecycle_state,
+            press_key_reporting_failure=self._press,
+        )
+
+    def session(self) -> GrokHarnessSession:
+        return GrokHarnessSession.build(self.deps())
+
+    def outbox(self) -> GrokOutbox:
+        """The agent's outbox, the instance its session and watcher share, bound to this agent as a session binds it."""
+        outbox = get_outbox(self.state_dir)
+        outbox.bind(
+            deliver=self._send,
+            read_lifecycle_state=lambda: self.lifecycle_state,
+            is_tracked=lambda: self.is_tracked,
+            publish=self.published.append,
+            notify_changed=lambda: self.change_notices.append(None),
+        )
+        return outbox
+
+    def queued(self) -> list[str]:
+        return [str(entry["content"]) for entry in self.outbox().queue.snapshot()]

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type m from "mithril";
+import type { TranscriptScrollEngineConfig } from "./transcript-scroll-engine";
 
 // vi.mock factories are hoisted above module scope, so anything they close over must come from
 // vi.hoisted. Mithril captures requestAnimationFrame at import time, and jsdom has none.
@@ -29,7 +30,7 @@ const mocks = vi.hoisted(() => {
     reportChatOnScreenOnce: vi.fn(),
     isChatListReceived: true,
     // What the panel last made its scroll engine from.
-    engineConfig: null as { getEndOverlayEl?: () => HTMLElement | null } | null,
+    engineConfig: null as TranscriptScrollEngineConfig | null,
     // The ids the account list holds, and the one a new chat would start on.
     accountIds: ["acct-1"] as string[],
     selectedAccountId: "acct-1" as string | null,
@@ -90,7 +91,7 @@ vi.mock("../models/StreamingMessage", () => ({
 }));
 vi.mock("../models/ComposerAttachments", () => ({ uploadFilesToComposer: () => undefined }));
 vi.mock("./transcript-scroll-engine", () => ({
-  createTranscriptScrollEngine: (config: { getEndOverlayEl?: () => HTMLElement | null }) => {
+  createTranscriptScrollEngine: (config: TranscriptScrollEngineConfig) => {
     mocks.engineConfig = config;
     return {
       setChat: () => undefined,
@@ -122,6 +123,7 @@ vi.mock("./OutgoingMessageView", async (importOriginal) => ({
 vi.mock("./fast-mode-limit", () => ({ maybeApplyFastModeLimit: () => undefined }));
 vi.mock("./FastModeNotice", () => ({ FastModeNotice: { view: () => null } }));
 
+import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { ChatPanel } from "./ChatPanel";
 import { ChatSuggestions } from "./ChatSuggestions";
@@ -641,5 +643,19 @@ describe("where ChatPanel draws a chat's suggestions", () => {
     expect(mocks.engineConfig?.getEndOverlayEl?.()).toBe(element);
     onElement(null);
     expect(mocks.engineConfig?.getEndOverlayEl?.()).toBeNull();
+  });
+});
+
+describe("ChatPanel's scroll engine", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the transcript's bottom edge through a change in the viewport's height on a touchscreen only", () => {
+    ChatPanel();
+    for (const isTouchscreen of [false, true]) {
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: isTouchscreen && query === TOUCH_MEDIA_QUERY }));
+      expect(mocks.engineConfig?.isBottomKeptOnViewportResize?.()).toBe(isTouchscreen);
+    }
   });
 });

@@ -8,6 +8,8 @@
  * true, which a neko with a relative-move event makes so.
  */
 
+import { stripButtonClass } from "./strip";
+
 export const IS_RELATIVE_MOTION_SUPPORTED = false;
 
 export interface PointerLockOptions {
@@ -24,7 +26,7 @@ export class PointerLockControl {
   private isLocked = false;
 
   constructor(private readonly options: PointerLockOptions) {
-    this.button.className = "screen-button";
+    this.button.className = stripButtonClass("ghost");
     this.button.textContent = "Lock pointer";
     this.button.dataset.screenPointerLock = "true";
     this.button.hidden = true;

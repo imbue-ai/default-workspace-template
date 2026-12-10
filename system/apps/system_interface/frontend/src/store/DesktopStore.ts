@@ -106,7 +106,7 @@ import {
   snapZoneForRelease,
   unsnapFrame,
 } from "../geometry/frames";
-import type { PixelPoint, PixelRect, PixelSize, ResizeEdge, SnapZone } from "../geometry/frames";
+import type { FitMetrics, PixelPoint, PixelRect, PixelSize, ResizeEdge, SnapZone } from "../geometry/frames";
 import { letterboxFor } from "../geometry/letterbox";
 import type { Letterbox } from "../geometry/letterbox";
 import { defaultFloatingPosition, floatingEntryRect, floatingPositionFromPixels } from "../geometry/floating";
@@ -150,6 +150,7 @@ import {
   pinnedWindowOf,
   reduceDesktopState,
   shownHistoryEntry,
+  windowSettingsOf,
   withShownRecorded,
 } from "../reducers/desktopState";
 import type {
@@ -532,7 +533,7 @@ interface ReleasedWatchedDrag {
 
 type Listener = () => void;
 
-/** The theme this client wears, and whether it is a choice Desktop settings shows without having saved it. */
+/** The theme this client wears, and whether it is a choice the theme chooser shows without having saved it. */
 export interface ShownTheme {
   readonly record: ThemeRecord;
   readonly isPreview: boolean;
@@ -550,7 +551,7 @@ export class DesktopStore {
   private isLauncherSendingNow = false;
   // Set when the shell had to seed a fresh desktop for this user at arrival; the notice shows once.
   private replacedDesktop: ReplacedDesktop | null = null;
-  /** A theme picked in a desktop's settings and not yet saved: shown while that desktop is on screen. */
+  /** A theme picked in the theme chooser and not yet saved: shown while that desktop is on screen. */
   private themePreview: { readonly desktopId: string; readonly choice: string | null } | null = null;
   /** The workspace's themes as the shell last answered or pushed them. */
   private themeCatalog: ThemeCatalog = EMPTY_THEME_CATALOG;
@@ -973,8 +974,20 @@ export class DesktopStore {
    *  owner's backdrop alone, and the viewer's taskbar keeps "Stop viewing" (the multiplayer spec, 8.3). */
   renderedRect(placement: Placement): PixelRect {
     const stateFrame = frameForState(placement.frame, placement.state);
-    if (this.viewedDesktop() === null) return fitStateFrame(stateFrame, this.backdrop, this.metrics);
-    return fitFrameToBackdrop(backdropFrameOf(stateFrame), this.frameBackdrop(), this.metrics);
+    const metrics = this.fitMetricsOf(placement.window_id);
+    if (this.viewedDesktop() === null) return fitStateFrame(stateFrame, this.backdrop, metrics);
+    return fitFrameToBackdrop(backdropFrameOf(stateFrame), this.frameBackdrop(), metrics);
+  }
+
+  /** The metrics a window is fitted and resized by: a window under the compact title bar has the smaller minimum
+   *  size. */
+  private fitMetricsOf(windowId: string): FitMetrics {
+    if (windowSettingsOf(this.state, windowId).title_bar !== "compact") return this.metrics;
+    return {
+      ...this.metrics,
+      windowMinWidth: this.metrics.compactWindowMinWidth,
+      windowMinHeight: this.metrics.compactWindowMinHeight,
+    };
   }
 
   /** Whether a fullscreen window is on the active desktop's screen: the desktop then paints over the taskbar's
@@ -3124,10 +3137,15 @@ export class DesktopStore {
     this.dispatch({ type: "window_frame_set", windowId, frame });
   }
 
+  /** Maximize a window, or bring a maximized one back to its kept frame. A window whose app declares it cannot
+   *  maximize never is, so for one this only brings it back, from whatever state its stored placement holds. */
   toggleMaximized(windowId: string): void {
     const placement = placementOf(this.state.layout, windowId);
-    if (placement.state === "MAXIMIZED") this.dispatch({ type: "window_restored", windowId });
-    else this.dispatch({ type: "window_state_set", windowId, state: "MAXIMIZED" });
+    if (placement.state === "MAXIMIZED" || !windowSettingsOf(this.state, windowId).can_maximize) {
+      this.dispatch({ type: "window_restored", windowId });
+    } else {
+      this.dispatch({ type: "window_state_set", windowId, state: "MAXIMIZED" });
+    }
   }
 
   /** Fill the viewport with a window (the title bar's and the menu's "Fullscreen"), or bring a fullscreen window
@@ -3314,7 +3332,7 @@ export class DesktopStore {
         y: pointer.y / Math.max(this.backdrop.height, 1),
       };
       const frame = unsnapFrame(placement.frame, pointerFraction, grabFraction, grabOffsetY);
-      const unsnappedRect = fitFrameToBackdrop(frame, this.backdrop, this.metrics);
+      const unsnappedRect = fitFrameToBackdrop(frame, this.backdrop, this.fitMetricsOf(start.windowId));
       start = { ...gesture, startRect: unsnappedRect, startPointer: pointer, isUnsnapped: true };
       // The window the chrome would pull out is a different size now, held elsewhere.
       if (start.isWatched) this.announceWindowDrag(start.windowId, unsnappedRect, pointer);
@@ -3322,8 +3340,12 @@ export class DesktopStore {
     const delta = { x: pointer.x - start.startPointer.x, y: pointer.y - start.startPointer.y };
     const currentRect = movedRect(start.startRect, delta, this.backdrop, this.metrics);
     // While the chrome has the window out, no zone is offered; whether it is out is the chrome's word
-    // (``setTearOut``), since the pointer events here stop at the chrome window's edge on some platforms.
-    const zone = start.isTearingOut ? null : snapZoneForRelease(pointer, this.backdrop, this.metrics.snapThreshold);
+    // (``setTearOut``), since the pointer events here stop at the chrome window's edge on some platforms. A window
+    // that cannot maximize is never snapped either.
+    const zone =
+      start.isTearingOut || !windowSettingsOf(this.state, start.windowId).can_maximize
+        ? null
+        : snapZoneForRelease(pointer, this.backdrop, this.metrics.snapThreshold);
     this.gesture = { ...start, currentRect, zone };
   }
 
@@ -3376,7 +3398,8 @@ export class DesktopStore {
   updateWindowResize(delta: PixelPoint): void {
     const gesture = this.gesture;
     if (gesture === null || gesture.kind !== "resize") return;
-    this.gesture = { ...gesture, currentRect: resizedRect(gesture.startRect, gesture.edge, delta, this.metrics) };
+    const currentRect = resizedRect(gesture.startRect, gesture.edge, delta, this.fitMetricsOf(gesture.windowId));
+    this.gesture = { ...gesture, currentRect };
   }
 
   endWindowResize(delta: PixelPoint): void {

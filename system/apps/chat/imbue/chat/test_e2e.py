@@ -140,6 +140,8 @@ _HOME_DESKTOP_ID = slugify_desktop_name(DEFAULT_DESKTOP_NAME)
 _FIXTURE_ROOT_PATH = chat_root_path(ChatId(FIXTURE_AGENT_ID))
 # A second agent beside the fixture's, for the flows that need a choice of chats.
 _SECOND_AGENT_ID = "agent-5e2e5e2e5e2e5e2e5e2e5e2e5e2e5e2e"
+# The request for help connecting data the chat sends its agent (``CONNECT_DATA_REQUEST_TEXT`` in onboarding_pointers).
+_CONNECT_DATA_REQUEST_TEXT = "Can you help me connect my data?"
 
 
 def _chat_root(page: Page) -> FrameLocator:
@@ -369,22 +371,29 @@ def _taskbar_entry(page: Page, window_id: str) -> Locator:
 
 
 @pytest.mark.timeout(60, func_only=False)
-def test_chat_transcript_area_is_pure_white(e2e_server: RunningWorkspace, page: Page) -> None:
-    """The chat conversation panel renders on a pure-white background, scoped to the chat token."""
+def test_chat_transcript_area_is_on_the_page_surface(e2e_server: RunningWorkspace, page: Page) -> None:
+    """The chat conversation panel and its composer footer render on the design system's page surface."""
     _open_fixture_chat(page, e2e_server)
 
     content = _chat(page).locator(".app-content")
     expect(content).to_be_visible(timeout=15000)
     expect(content.locator(".message-list")).to_have_count(1)
 
-    content_bg = _chat_frame(page).eval_on_selector(".app-content", "e => getComputedStyle(e).backgroundColor")
-    assert content_bg == "rgb(255, 255, 255)", f"chat transcript area should be pure white, got {content_bg}"
-    footer_bg = _chat_frame(page).eval_on_selector(".app-footer", "e => getComputedStyle(e).backgroundColor")
-    assert footer_bg == "rgb(255, 255, 255)", f"composer footer should be pure white, got {footer_bg}"
-    shell_bg = page.eval_on_selector("html", "e => getComputedStyle(e).getPropertyValue('--color-bg').trim()")
-    assert shell_bg not in ("#ffffff", "#fff", "rgb(255, 255, 255)"), (
-        f"shared shell --color-bg should stay off-white, got {shell_bg}"
+    surface = _chat_frame(page).evaluate(
+        """() => {
+            const probe = document.createElement("div");
+            probe.style.backgroundColor = "var(--color-surface)";
+            document.body.appendChild(probe);
+            const color = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            return color;
+        }"""
     )
+    assert surface not in ("", "rgba(0, 0, 0, 0)"), "the page surface token resolves to no colour"
+    content_bg = _chat_frame(page).eval_on_selector(".app-content", "e => getComputedStyle(e).backgroundColor")
+    assert content_bg == surface, f"chat transcript area should be on the page surface {surface}, got {content_bg}"
+    footer_bg = _chat_frame(page).eval_on_selector(".app-footer", "e => getComputedStyle(e).backgroundColor")
+    assert footer_bg == surface, f"composer footer should be on the page surface {surface}, got {footer_bg}"
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -649,8 +658,10 @@ def test_things_to_try_are_offered_on_a_chat_nobody_has_spoken_in_and_go_for_goo
         disable = strip.locator(".suggestion-line .suggestion-strip-disable")
         composer = chat.locator(".message-input-box")
 
-        # No Imbue Studio app frames this workspace, so the two suggestions that need one are not offered.
-        expect(pills).to_have_text(["Work in parallel by starting a new chat", "Build an app"], timeout=15000)
+        # No Imbue Studio app frames this workspace, so the one suggestion that needs one is not offered.
+        expect(pills).to_have_text(
+            ["Work in parallel by starting a new chat", "Build an app", "Connect some data"], timeout=15000
+        )
         expect(shown).to_have_attribute("aria-label", "Things to try")
         expect(disable).to_have_text("Disable new chat suggestions")
         # The strip's line is the column's one quiet line, and holds the link alone.
@@ -676,6 +687,29 @@ def test_things_to_try_are_offered_on_a_chat_nobody_has_spoken_in_and_go_for_goo
         expect(line).to_have_count(1)
         expect(line).to_have_text("")
         page.screenshot(path=str(tmp_path / "new-chat-strip-gone.png"))
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_the_connect_some_data_suggestion_asks_the_chats_agent_for_help_connecting_data(
+    tmp_path: Path, page: Page
+) -> None:
+    """ "Connect some data" among the Things to try sends the chat's agent "Can you help me connect my data?" as the
+    chat's first message, which takes the strip away."""
+    with _running_e2e_server(tmp_path, session_events=_WELCOME_ONLY_SESSION_EVENTS) as server:
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
+        mark(Marker.TOUR_FINISHED)
+        _open_fixture_chat(page, server)
+        chat = _chat(page)
+        pills = chat.locator('.suggestion-layer [data-placement="new_chat"] .suggestion-strip-pills .suggestion-pill')
+        expect(pills.last).to_have_text("Connect some data", timeout=15000)
+
+        pills.last.click()
+
+        wait_for(lambda: (FIXTURE_AGENT_ID, _CONNECT_DATA_REQUEST_TEXT) in messenger.sent, timeout=10.0)
+        assert len(messenger.sent) == 1
+        expect(chat.locator('.suggestion-strip[data-placement="new_chat"]')).to_have_count(0)
+        expect(chat.locator(".message-input-textbox")).to_have_value("")
 
 
 # Whether the pills in the layer over the transcript have finished rising in, so their boxes are where they stay.
@@ -748,9 +782,9 @@ def _show_start_pills(page: Page, server: RunningWorkspace, labels: Sequence[str
 def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_the_footer_as_it_is(
     tmp_path: Path, page: Page
 ) -> None:
-    """At the end of a chat, the last reply's done mark ends some 20px above what follows it: the footer's quiet line,
-    or the first pill once pills are shown. The pills are drawn over the transcript's area, above the footer, whose
-    box and composer stay where they are as the pills come and go."""
+    """At the end of a chat, the line under the last reply saying when it was ends some 20px above what follows it:
+    the footer's quiet line, or the first pill once pills are shown. The pills are drawn over the transcript's area,
+    above the footer, whose box and composer stay where they are as the pills come and go."""
     with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(12)) as server:
         _open_long_idle_chat(page, server)
         chat = _chat(page)
@@ -760,15 +794,15 @@ def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_th
         line = chat.locator(".chat-suggestions .suggestion-line")
         toggle = chat.locator(".chat-suggestions .suggestion-line-toggle")
         composer = chat.locator(".message-input-box")
-        done_mark = chat.locator(".turn-done-mark")
+        end_mark = chat.locator(".last-message-mark")
 
         footer_box, composer_box, line_box = _box(footer), _box(composer), _box(line)
-        assert 12 <= line_box["top"] - _box(done_mark)["bottom"] <= 32
+        assert 12 <= line_box["top"] - _box(end_mark)["bottom"] <= 32
 
         pills = _show_start_pills(page, server)
 
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
-        assert 12 <= _box(pills.first)["top"] - _box(done_mark)["bottom"] <= 32
+        assert 12 <= _box(pills.first)["top"] - _box(end_mark)["bottom"] <= 32
         area_box = _box(area)
         for index in range(pills.count()):
             pill_box = _box(pills.nth(index))
@@ -786,7 +820,7 @@ def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_th
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
         assert _box(footer) == footer_box, "the footer keeps its box with the pills hidden"
         assert _box(composer) == composer_box
-        assert 12 <= _box(line)["top"] - _box(done_mark)["bottom"] <= 32
+        assert 12 <= _box(line)["top"] - _box(end_mark)["bottom"] <= 32
         page.screenshot(path=str(tmp_path / "2-pills-hidden-at-the-end.png"))
 
 
@@ -803,7 +837,7 @@ def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or
         transcript = chat.locator(".transcript-scroll")
         message_list = chat.locator(".message-list")
         toggle = chat.locator(".chat-suggestions .suggestion-line-toggle")
-        done_mark = chat.locator(".turn-done-mark")
+        end_mark = chat.locator(".last-message-mark")
         pills = _show_start_pills(page, server)
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
         top_at_the_end = frame.evaluate(_TRANSCRIPT_SCROLL_TOP_ONCE_STILL_JS)
@@ -837,7 +871,7 @@ def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or
         expect(pills).to_have_count(3)
         frame.wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
         assert frame.evaluate(_MAX_TRANSCRIPT_BOTTOM_GAP_JS) <= 1
-        assert 12 <= _box(pills.first)["top"] - _box(done_mark)["bottom"] <= 32
+        assert 12 <= _box(pills.first)["top"] - _box(end_mark)["bottom"] <= 32
 
         # A press on the transcript stops it following its end, and the reader there is still kept at the end.
         toggle.click()
@@ -847,7 +881,7 @@ def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or
         expect(pills).to_have_count(3)
         frame.wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
         assert frame.evaluate(_MAX_TRANSCRIPT_BOTTOM_GAP_JS) <= 1
-        assert 12 <= _box(pills.first)["top"] - _box(done_mark)["bottom"] <= 32
+        assert 12 <= _box(pills.first)["top"] - _box(end_mark)["bottom"] <= 32
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -905,7 +939,7 @@ def test_a_tall_list_of_suggestion_pills_keeps_to_its_share_of_the_transcript_an
         assert layer_box["bottom"] - layer_box["top"] <= 0.6 * area_height + 1
         assert layer_box["bottom"] - layer_box["top"] >= 0.4 * area_height
         assert abs(layer_box["bottom"] - area_box["bottom"]) <= 1
-        assert 8 <= layer_box["top"] - _box(chat.locator(".turn-done-mark"))["bottom"] <= 32
+        assert 8 <= layer_box["top"] - _box(chat.locator(".last-message-mark"))["bottom"] <= 32
         assert _box(pills.last)["top"] >= layer_box["bottom"], "the last pill waits below the layer's edge"
         page.screenshot(path=str(tmp_path / "1-ten-pills.png"))
 
@@ -950,7 +984,7 @@ def test_suggestion_pills_float_over_the_transcript_in_the_phone_layout_in_line_
         assert _box(pills.last)["bottom"] <= footer_box["top"]
         assert _box(pills.first)["top"] >= _box(chat.locator(".chat-transcript-area"))["top"]
         assert _box(footer) == footer_box
-        assert 12 <= _box(pills.first)["top"] - _box(chat.locator(".turn-done-mark"))["bottom"] <= 32
+        assert 12 <= _box(pills.first)["top"] - _box(chat.locator(".last-message-mark"))["bottom"] <= 32
         page.screenshot(path=str(tmp_path / "phone-pills-shown.png"))
 
 
@@ -1030,9 +1064,9 @@ def test_the_first_run_chat_opens_on_its_suggestions_docked_above_the_composer_a
         expect(textarea).to_be_focused()
 
         assert frame.evaluate(_OPENING_PILL_ANIMATIONS_JS) == [
-            ["opening-pill-rise", "0.67s", "0.22s"],
-            ["opening-pill-rise", "0.56s", "0.22s"],
-            ["opening-pill-rise", "0.45s", "0.22s"],
+            ["opening-pill-rise", "0.67s", "0.2s"],
+            ["opening-pill-rise", "0.56s", "0.2s"],
+            ["opening-pill-rise", "0.45s", "0.2s"],
         ]
         frame.wait_for_function(_OPENING_PILLS_HAVE_RISEN_JS, timeout=5000)
         assert frame.evaluate(_OPENING_PILL_VISIBILITIES_AS_THE_RISE_STARTS_JS) == ["hidden"] * 3
@@ -1151,10 +1185,7 @@ def _leave_the_provider_page_over_the_first_run_chat(
 ) -> float:
     """With the first-run chat on screen under the provider page, press Next, and see the chat dock its pills,
     rising, with the keyboard in the composer, no sooner than the page leaves the shell's document. Returns when it
-    left, in epoch milliseconds.
-
-    The caller holds the create that Next starts (``FAKE_MNGR_CREATE_RELEASE_FILE``): the fake agent it makes reports
-    no activity, and a chat listed on one never reads as waiting on its user, which takes the pills away."""
+    left, in epoch milliseconds."""
     client_id = shell.evaluate("() => localStorage.getItem('si-client-id')")
     _post_chat_json(server, "/api/focus-chat", {"type": "minds:focus-chat", "client_id": client_id})
     cover = shell.locator("#first-run-cover")
@@ -1184,47 +1215,49 @@ def _leave_the_provider_page_over_the_first_run_chat(
 
 
 @pytest.mark.timeout(120, func_only=False)
-def test_the_first_run_chat_docks_its_suggestions_once_the_provider_page_over_it_is_left(
-    tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The first-run chat is on screen under the first run's provider page: it draws no start suggestions while the
-    page is up, and docks them as the owner leaves the page and the shell takes it down."""
-    release_create = tmp_path / "release-create"
-    monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
-    with running_workspace(tmp_path, is_chat_pinned=True) as server:
-        manager = server.chat_state.agent_manager
-        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
-        try:
-            _land(page, server)
-            _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
-        finally:
-            release_create.touch()
-
-
-@pytest.mark.timeout(120, func_only=False)
 def test_the_first_run_chats_suggestions_wait_out_a_chrome_washing_the_provider_pages_exit(
-    tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, page: Page
 ) -> None:
     """Under a chrome that washes the provider page's exit, the shell keeps the page up after the owner leaves it,
     for the chrome's colour to cover the window, and the first-run chat under it draws its start suggestions only
     once the page is down."""
-    release_create = tmp_path / "release-create"
-    monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
     with running_workspace(tmp_path, is_chat_pinned=True) as server, serve_app(_washing_chrome_app()) as chrome:
         manager = server.chat_state.agent_manager
         main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
-        try:
-            page.goto(f"{chrome.http_url}/?" + urllib.parse.urlencode({"workspace": f"{server.shell_url}/"}))
-            shell = page.frame_locator("#workspace")
-            expect(shell.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=15000)
-            shell_frame = next(frame for frame in page.frames if frame.url.startswith(f"{server.shell_url}/"))
+        page.goto(f"{chrome.http_url}/?" + urllib.parse.urlencode({"workspace": f"{server.shell_url}/"}))
+        shell = page.frame_locator("#workspace")
+        expect(shell.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=15000)
+        shell_frame = next(frame for frame in page.frames if frame.url.startswith(f"{server.shell_url}/"))
 
-            cover_left_at = _leave_the_provider_page_over_the_first_run_chat(page, server, shell_frame, main_chat_id)
+        cover_left_at = _leave_the_provider_page_over_the_first_run_chat(page, server, shell_frame, main_chat_id)
 
-            step_ended_at = page.evaluate("() => window.__providerStepEndedAt")
-            assert cover_left_at - step_ended_at > _HEARD_APART_MS, "the wash kept the page up"
-        finally:
-            release_create.touch()
+        step_ended_at = page.evaluate("() => window.__providerStepEndedAt")
+        assert cover_left_at - step_ended_at > _HEARD_APART_MS, "the wash kept the page up"
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_chat_docks_its_suggestions_as_the_provider_page_is_left_and_keeps_them_past_its_agents_create(
+    tmp_path: Path, page: Page
+) -> None:
+    """The first-run chat is on screen under the first run's provider page: it draws no start suggestions while the
+    page is up, and docks them as the owner leaves the page and the shell takes it down. Leaving the page also
+    creates the chat's agent; once the create is done and the chat lists the agent, idle with no turn taken, the
+    suggestions are still docked and the composer still offers something else."""
+    with running_workspace(tmp_path, is_chat_pinned=True) as server:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        _land(page, server)
+        _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
+        chat = _chat_frame(page, main_chat_id)
+
+        # The composer offers the source view once the chat lists its agent, in the same update that would take the
+        # pills away.
+        expect(chat.get_by_role("switch", name="Source view")).to_be_visible(timeout=15000)
+
+        expect(chat.locator(".app-footer .opening-suggestions .suggestion-pill")).to_have_text(_START_LABELS)
+        textarea = chat.locator(".message-input-textbox")
+        expect(textarea).to_have_attribute("placeholder", "Or something else...")
+        expect(textarea).to_be_focused()
 
 
 # Run in a chat page that holds its welcome's messages: records whether the welcome is staged, now or at any later
@@ -1483,8 +1516,8 @@ def _box(locator: Locator) -> dict[str, float]:
 
 @pytest.mark.timeout(60, func_only=False)
 def test_composer_buttons_move_under_text_that_wraps(e2e_server: RunningWorkspace, page: Page) -> None:
-    """Text that fits on one line sits between the composer's attach button and its send button. Text that
-    needs a second line, by wrapping or by a line break, gets the composer's full width, with attach at the
+    """Text that fits on one line sits between the composer's + button and its send button. Text that
+    needs a second line, by wrapping or by a line break, gets the composer's full width, with the + at the
     bottom left and send at the bottom right under it, and they come back beside it once the text fits on
     one line again."""
     page.set_viewport_size({"width": 1200, "height": 900})
@@ -1494,26 +1527,26 @@ def test_composer_buttons_move_under_text_that_wraps(e2e_server: RunningWorkspac
     expect(textarea).to_be_visible(timeout=15000)
     row = chat.locator(".message-input-row")
     toolbar = chat.locator(".message-input-toolbar")
-    attach = chat.locator(".message-input-attach-button")
+    add = chat.locator(".message-input-add-button")
 
     def assert_buttons_beside_text() -> None:
         expect(row).not_to_have_attribute("data-stacked", "")
-        text_box, toolbar_box, attach_box = _box(textarea), _box(toolbar), _box(attach)
+        text_box, toolbar_box, add_box = _box(textarea), _box(toolbar), _box(add)
         assert toolbar_box["left"] >= text_box["right"] - 1
-        assert attach_box["right"] <= text_box["left"] + 1
+        assert add_box["right"] <= text_box["left"] + 1
         assert toolbar_box["top"] < text_box["bottom"]
-        assert attach_box["top"] < text_box["bottom"]
+        assert add_box["top"] < text_box["bottom"]
 
     def assert_buttons_under_text() -> None:
         expect(row).to_have_attribute("data-stacked", "")
         row_box, text_box = _box(row), _box(textarea)
-        toolbar_box, attach_box = _box(toolbar), _box(attach)
+        toolbar_box, add_box = _box(toolbar), _box(add)
         assert text_box["right"] - text_box["left"] >= row_box["right"] - row_box["left"] - 1
-        for button_box in (toolbar_box, attach_box):
+        for button_box in (toolbar_box, add_box):
             assert button_box["top"] >= text_box["bottom"] - 1
             assert abs(button_box["bottom"] - row_box["bottom"]) <= 1
         assert abs(toolbar_box["right"] - row_box["right"]) <= 1
-        assert abs(attach_box["left"] - row_box["left"]) <= 1
+        assert abs(add_box["left"] - row_box["left"]) <= 1
 
     textarea.fill("short message")
     assert_buttons_beside_text()
@@ -1526,6 +1559,81 @@ def test_composer_buttons_move_under_text_that_wraps(e2e_server: RunningWorkspac
 
     textarea.fill("short message")
     assert_buttons_beside_text()
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_composer_plus_opens_a_menu_whose_attach_files_opens_the_file_picker(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """The composer's + opens a menu above the composer's box, its icons lined up under the + glyph, and still
+    clear of the box once the + has moved under text that runs to several lines. It offers Connect your data, then
+    Attach files, which opens the file picker. A keyboard opens it on its first row, and Escape closes it with focus
+    back on the +."""
+    page.set_viewport_size({"width": 1200, "height": 900})
+    _open_fixture_chat(page, e2e_server)
+    chat = _chat(page)
+    add = chat.locator(".message-input-add-button")
+    expect(add).to_be_visible(timeout=15000)
+    expect(add).to_have_attribute("aria-label", "Add")
+
+    add.click()
+    menu = chat.locator(".composer-add-menu")
+    expect(menu).to_be_visible()
+    expect(add).to_have_attribute("aria-expanded", "true")
+    rows = menu.locator("[data-menu-row]")
+    expect(rows).to_have_text(["Connect your data", "Attach files"])
+    connect = menu.locator('[data-menu-row="connect-data"]')
+    attach = menu.locator('[data-menu-row="attach-files"]')
+    composer_box = chat.locator(".message-input-box")
+    add_box, menu_box = _box(add), _box(menu)
+    assert menu_box["bottom"] <= _box(composer_box)["top"]
+    for row in (connect, attach):
+        icon_box = _box(row.locator("svg"))
+        assert abs((icon_box["left"] + icon_box["right"]) / 2 - (add_box["left"] + add_box["right"]) / 2) <= 1
+
+    page.keyboard.press("Escape")
+    chat.locator(".message-input-textbox").fill("one\ntwo\nthree")
+    expect(chat.locator(".message-input-row")).to_have_attribute("data-stacked", "")
+    add.click()
+    expect(menu).to_be_visible()
+    assert _box(menu)["bottom"] <= _box(composer_box)["top"]
+    page.keyboard.press("Escape")
+    chat.locator(".message-input-textbox").fill("")
+    add.click()
+    expect(menu).to_be_visible()
+
+    with page.expect_file_chooser() as chooser:
+        attach.click()
+    assert chooser.value.is_multiple()
+    expect(menu).to_have_count(0)
+
+    add.press("Enter")
+    expect(connect).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    expect(add).to_be_focused()
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_the_composer_menus_connect_your_data_asks_the_chats_agent_for_help_connecting_data(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """Connect your data in the composer's + menu closes the menu and sends the chat's agent "Can you help me
+    connect my data?" as the user's message."""
+    messenger = e2e_server.chat_state.agent_manager._messenger
+    assert isinstance(messenger, RecordingMngrMessenger)
+    _open_fixture_chat(page, e2e_server)
+    chat = _chat(page)
+    add = chat.locator(".message-input-add-button")
+    expect(add).to_be_visible(timeout=15000)
+    add.click()
+
+    chat.locator('.composer-add-menu [data-menu-row="connect-data"]').click()
+
+    expect(chat.locator(".composer-add-menu")).to_have_count(0)
+    wait_for(lambda: (FIXTURE_AGENT_ID, _CONNECT_DATA_REQUEST_TEXT) in messenger.sent, timeout=10.0)
+    assert len(messenger.sent) == 1
+    expect(chat.locator(".message-input-textbox")).to_have_value("")
 
 
 _TOOL_CALL_SESSION_EVENTS: list[dict[str, Any]] = [
@@ -1664,7 +1772,7 @@ def test_a_stretch_of_the_agents_output_is_prose_bubbles_and_work_on_one_line(tm
         assert abs(face["top"] - first["top"]) <= 1, "the agent's face is not level with its first bubble"
         assert first["left"] > face["right"], "the agent's bubble starts under its face, not beside it"
         assert bubbles.nth(0).evaluate("b => getComputedStyle(b).borderTopLeftRadius") == "4px"
-        assert bubbles.nth(1).evaluate("b => getComputedStyle(b).borderTopLeftRadius") == "18px"
+        assert bubbles.nth(1).evaluate("b => getComputedStyle(b).borderTopLeftRadius") == "16px"
         for selector in (".tool-chip-group", ".message-notice", ".pv-tl-bullet"):
             expect(chat.locator(f"[data-machine-bubble] {selector}")).to_have_count(0)
 
@@ -1674,7 +1782,7 @@ def test_a_stretch_of_the_agents_output_is_prose_bubbles_and_work_on_one_line(tm
             ("the background task's tick", chat.locator(".message-notice [data-rail-node]").first),
             ("the step's bullet", chat.locator(".pv-tl-bullet [data-rail-node]").first),
         )
-        line_x = text_edge + 6.5
+        line_x = text_edge + 8
         for name, locator in marks:
             box = _box(locator)
             assert abs((box["left"] + box["right"]) / 2 - line_x) <= 1, f"{name} is not on the line"
@@ -3707,11 +3815,12 @@ def test_a_chat_changes_account_in_place_from_the_page(tmp_path: Path, page: Pag
         chat.locator(".message-input-switch-change").click()
         dialog = chat.locator(".modal-card")
         expect(dialog).to_contain_text("Switch to Anthropic 2 (Claude Code)?")
-        model = dialog.locator("select.switch-dialog-model")
-        expect(model).to_have_value("")
-        expect(model.locator("option").first).to_have_text("Keep the current model")
-        model.select_option("haiku")
-        dialog.locator("select.switch-dialog-effort").select_option("high")
+        model = dialog.locator('.switch-dialog-model[data-dropdown-part="trigger"]')
+        expect(model).to_have_text("Keep the current model")
+        model.click()
+        chat.locator('[data-dropdown-option="haiku"]').click()
+        dialog.locator('.switch-dialog-effort[data-dropdown-part="trigger"]').click()
+        chat.locator('[data-dropdown-option="high"]').click()
         dialog.get_by_role("button", name="Switch this chat").click()
         expect(chat.locator(".message-input-switch-strip")).to_contain_text(
             "Your next message switches this chat to Anthropic 2 (Claude Code), Haiku 5.5 · High"
@@ -4021,7 +4130,8 @@ def test_a_failed_switch_shows_its_reason_and_retries_on_a_third_account(
 
         # Retry on the third account, with the create working again.
         monkeypatch.delenv("FAKE_MNGR_CREATE_EXIT_CODE")
-        notice.locator(".handoff-retry-account").select_option(server.account_ids[2])
+        notice.locator('.handoff-retry-account[data-dropdown-part="trigger"]').click()
+        chat.locator(f'[data-dropdown-option="{server.account_ids[2]}"]').click()
         notice.locator(".handoff-retry-button").click()
 
         expect(chat.locator('[data-handoff-status="done"]')).to_contain_text(
@@ -4343,8 +4453,12 @@ def test_a_narrow_window_under_a_mouse_opens_the_rail_in_the_drawer_at_its_dragg
     drawer = page.locator("[data-chat-drawer]")
     expect(drawer).to_be_visible()
     expect(drawer.locator(".chat-rail-new")).to_have_text("New chat")
-    # Under a mouse the rows keep the hover kebab (hidden until hover), never the touch layout's always-shown one.
-    expect(drawer.locator("[data-chat-row-menu]:visible")).to_have_count(0)
+    # Under a mouse the rows keep the hover kebab (narrowed to nothing until hover), never the touch layout's
+    # always-shown one.
+    kebab_slot_widths = drawer.locator("[data-chat-row-menu]").evaluate_all(
+        "kebabs => kebabs.map((kebab) => kebab.parentElement.getBoundingClientRect().width)"
+    )
+    assert kebab_slot_widths and all(width == 0 for width in kebab_slot_widths)
     panel = page.locator(".chat-drawer-panel").bounding_box()
     row = drawer.locator(f'.chat-rail-row[data-chat-id="{FIXTURE_AGENT_ID}"]').bounding_box()
     # The panel's box is measured in fractional pixels.
@@ -4669,6 +4783,114 @@ def test_a_draft_typed_on_the_phone_is_back_after_a_reload(e2e_server: RunningWo
     )
 
 
+# Playwright has no soft keyboard. To the chat a phone's keyboard is a shorter window, which the root's `100svh`
+# follows (phone-layout.md), so the window getting this much shorter stands in for one opening.
+_SOFT_KEYBOARD_PX = 336
+
+# The transcript row that the transcript's bottom edge cuts through or sits under.
+_ROW_AT_TRANSCRIPT_BOTTOM_JS = """
+() => {
+  const el = document.querySelector('.transcript-scroll');
+  const edgePx = el.getBoundingClientRect().bottom;
+  return Array.from(el.querySelectorAll('.message-list > [id]')).reverse()
+    .find((row) => row.getBoundingClientRect().top < edgePx).id;
+}
+"""
+
+# Record how far a row's top sits above the composer each time the transcript's viewport is resized, as it will be
+# painted (see _START_RESIZE_GAP_RECORDER_JS).
+_START_ROW_DISTANCE_RECORDER_JS = """
+(rowId) => {
+  const el = document.querySelector('.transcript-scroll');
+  const composer = document.querySelector('.message-input-box');
+  window.__rowDistances = [];
+  window.__rowDistanceObserver = new ResizeObserver(() => {
+    const row = document.getElementById(rowId);
+    window.__rowDistances.push(composer.getBoundingClientRect().top - row.getBoundingClientRect().top);
+  });
+  window.__rowDistanceObserver.observe(el);
+}
+"""
+_STOP_ROW_DISTANCE_RECORDER_JS = "() => { window.__rowDistanceObserver.disconnect(); return window.__rowDistances; }"
+
+_AFTER_TWO_FRAMES_JS = (
+    "async () => { for (let frame = 0; frame < 2; frame++) await new Promise((r) => requestAnimationFrame(r)); }"
+)
+
+
+def _tap(page: Page, locator: Locator) -> None:
+    """A finger's tap at the middle of ``locator``, on the touchscreen ``_emulate_touchscreen`` gave the page."""
+    box = _box(locator)
+    point = {"x": (box["left"] + box["right"]) / 2, "y": (box["top"] + box["bottom"]) / 2}
+    session = page.context.new_cdp_session(page)
+    session.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
+    session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    session.detach()
+
+
+def _move_soft_keyboard(page: Page, frame: Frame, is_up: bool) -> None:
+    """Open or close the stand-in keyboard, and wait for the transcript's redraw at its new height."""
+    height_before_px = frame.evaluate("() => document.querySelector('.transcript-scroll').clientHeight")
+    window_height_px = _PHONE_VIEWPORT["height"] - (_SOFT_KEYBOARD_PX if is_up else 0)
+    page.set_viewport_size({"width": _PHONE_VIEWPORT["width"], "height": window_height_px})
+    frame.wait_for_function(
+        "(heightPx) => document.querySelector('.transcript-scroll').clientHeight !== heightPx",
+        arg=height_before_px,
+        timeout=5000,
+    )
+    frame.evaluate(_AFTER_TWO_FRAMES_JS)
+
+
+def _row_distance_above_composer(chat: FrameLocator, row_id: str) -> float:
+    return _box(chat.locator(".message-input-box"))["top"] - _box(chat.locator(f'[id="{row_id}"]'))["top"]
+
+
+def _assert_keyboard_keeps_row_above_composer(page: Page, chat: FrameLocator, frame: Frame, row_id: str) -> None:
+    """Open the keyboard, then close it: before every paint and after each redraw, the row sits as far above the
+    composer as it did."""
+    distance_px = _row_distance_above_composer(chat, row_id)
+    frame.evaluate(_START_ROW_DISTANCE_RECORDER_JS, row_id)
+    # The recorder's first observation, of the view before the keyboard, lands on the next frame.
+    frame.evaluate(_AFTER_TWO_FRAMES_JS)
+    for is_up in (True, False):
+        _move_soft_keyboard(page, frame, is_up)
+        assert abs(_row_distance_above_composer(chat, row_id) - distance_px) <= 1, (
+            f"the keyboard {'opening' if is_up else 'closing'} moved row {row_id} from {distance_px}px above the "
+            f"composer to {_row_distance_above_composer(chat, row_id)}px"
+        )
+    painted_distances_px = frame.evaluate(_STOP_ROW_DISTANCE_RECORDER_JS)
+    assert len(painted_distances_px) >= 3, f"the transcript was not resized twice: {painted_distances_px}"
+    assert all(abs(painted_px - distance_px) <= 1 for painted_px in painted_distances_px), (
+        f"row {row_id} was painted away from {distance_px}px above the composer: {painted_distances_px}"
+    )
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_phone_keyboard_keeps_what_sat_just_above_the_composer_there(tmp_path: Path, page: Page) -> None:
+    """On a touchscreen the soft keyboard opening keeps the message that sat just above the composer just above it,
+    already in the frame that first paints the shorter transcript, whether the reader is at the newest message after a
+    tap on the transcript (which stops it following) or scrolled up into the history; closing it does the same."""
+    with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(60)) as server:
+        _open_phone_chat_root(page, server)
+        chat = _shown_chat_of_root(page)
+        frame = _chat_frame(page)
+        frame.wait_for_function(
+            "() => { const el = document.querySelector('.transcript-scroll'); "
+            "return el && el.scrollHeight > el.clientHeight * 4 "
+            "&& el.scrollHeight - el.scrollTop - el.clientHeight <= 1; }",
+            timeout=15000,
+        )
+        last_reply = chat.locator(".message-assistant", has_text="reply-59")
+
+        _tap(page, last_reply)
+        _assert_keyboard_keeps_row_above_composer(page, chat, frame, frame.evaluate(_ROW_AT_TRANSCRIPT_BOTTOM_JS))
+        assert frame.evaluate(_TRANSCRIPT_AT_BOTTOM_JS), "the newest message left the bottom of the transcript"
+
+        frame.evaluate("() => { document.querySelector('.transcript-scroll').scrollTop -= 1500; }")
+        frame.evaluate(_AFTER_TWO_FRAMES_JS)
+        _assert_keyboard_keeps_row_above_composer(page, chat, frame, frame.evaluate(_ROW_AT_TRANSCRIPT_BOTTOM_JS))
+
+
 # the onboarding checklist, opened by the shell's tour and asking the shell and the chat for its pointers
 
 _CHECKLIST_APP_NAME = "onboarding-checklist"
@@ -4900,8 +5122,8 @@ def test_the_onboarding_checklist_lists_the_four_items_and_checks_one_once_it_is
     tmp_path: Path, page: Page
 ) -> None:
     """The checklist is an app in the launcher with no shortcut on the desktop. Its page lists the four onboarding
-    items in order under its heading, none checked in a workspace where none is done; the two whose pointers need the
-    Imbue Studio chrome are plain rows here, where no chrome frames the workspace. An item that becomes done is
+    items in order under its heading, none checked in a workspace where none is done; the one whose pointer needs the
+    Imbue Studio chrome is a plain row here, where no chrome frames the workspace. An item that becomes done is
     checked the next time the page reads."""
     with _running_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
@@ -4924,13 +5146,11 @@ def test_the_onboarding_checklist_lists_the_four_items_and_checks_one_once_it_is
             expect(checklist.locator(f'[data-checklist-item="{item_id}"]')).to_have_attribute("data-done", "false")
         expect(checklist.locator("[data-checklist-check] svg")).to_have_count(0)
         expect(checklist.locator("button[data-checklist-item]")).to_have_text(
-            [_CHECKLIST_LABELS[0], _CHECKLIST_LABELS[2]]
+            [_CHECKLIST_LABELS[0], _CHECKLIST_LABELS[2], _CHECKLIST_LABELS[3]]
         )
-        expect(checklist.locator("div[data-checklist-item]")).to_have_text(
-            [_CHECKLIST_LABELS[1], _CHECKLIST_LABELS[3]]
-        )
+        expect(checklist.locator("div[data-checklist-item]")).to_have_text([_CHECKLIST_LABELS[1]])
         # A row that can be clicked ends in an arrow; a plain one has none.
-        expect(checklist.locator("button[data-checklist-item] [data-checklist-arrow] svg")).to_have_count(2)
+        expect(checklist.locator("button[data-checklist-item] [data-checklist-arrow] svg")).to_have_count(3)
         expect(checklist.locator("div[data-checklist-item] [data-checklist-arrow]")).to_have_count(0)
         page.locator(f'[data-window-id="{checklist_id}"]').screenshot(path=str(tmp_path / "checklist-none-done.png"))
 
@@ -5006,6 +5226,41 @@ def test_the_checklists_build_an_app_and_new_chat_entries_point_from_the_tours_l
         checklist.locator('button[data-checklist-item="new_chat"]').click()
         expect(mark_text).to_have_text(_NEW_CHAT_COACH_TEXT, timeout=15000)
         _wait_for_window_in_front(page, chat_id)
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_the_checklists_connect_some_data_entry_asks_the_main_chat_for_help_and_brings_it_to_the_front(
+    tmp_path: Path, page: Page
+) -> None:
+    """A click on "Connect some data" sends the main chat's agent "Can you help me connect my data?" as the user's
+    message, and the chat's window comes to the front showing the main chat, although the click raised the
+    checklist's, with nothing said in a notice."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
+        # The fixture's chat is the workspace's only chat, so it is the main chat.
+        assert server.chat_state.agent_manager.get_main_chat_id() == ChatId(FIXTURE_AGENT_ID)
+        _land_on_the_desktop(page, server)
+        chat_window_id = _pinned_chat_window_id(server)
+        page.locator("[data-launcher-field] textarea").click()
+        page.locator(f'[data-launcher-overlay] [data-launch="{_CHECKLIST_APP_NAME}:open"]').click()
+        checklist_id = _checklist_window_id(server)
+        checklist = _page_of_window(page, checklist_id)
+        connect_data = checklist.locator('button[data-checklist-item="connect_data"]')
+        expect(connect_data).to_have_text(_CHECKLIST_LABELS[3], timeout=15000)
+        _wait_for_window_in_front(page, checklist_id)
+
+        connect_data.click()
+
+        wait_for(lambda: (FIXTURE_AGENT_ID, _CONNECT_DATA_REQUEST_TEXT) in messenger.sent, timeout=15.0)
+        assert len(messenger.sent) == 1
+        _wait_for_window_in_front(page, chat_window_id)
+        expect(
+            _page_of_window(page, chat_window_id).locator(f'iframe.chat-root-frame[data-chat-id="{FIXTURE_AGENT_ID}"]')
+        ).to_be_visible(timeout=15000)
+        expect(page.locator("[data-toast]")).to_have_count(0)
+        page.screenshot(path=str(tmp_path / "connect-data-request-sent.png"))
 
 
 @_needs_the_checklist_frontend

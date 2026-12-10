@@ -142,6 +142,7 @@ from imbue.chat.main_chat import MAIN_CHAT_INTRODUCTION
 from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.main_chat import MainChatStore
 from imbue.chat.message_stamps import MessageStampStore
+from imbue.chat.message_stamps import REPLY_STAMPS_KEY
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentDestroyError
 from imbue.chat.models import AgentNameConflictError
@@ -867,13 +868,20 @@ def test_a_seeded_chats_launch_carries_the_conversation_the_chat_opened_on(
     assert recorded.endswith(f"</{SEED_CONTEXT_TAG}> 1")
 
 
+# The notice the desktop sends a chat when the user grants a permission request it filed.
+_WORKSPACE_LIST_GRANTED = (
+    "Your cross-workspace permission request was granted (List and read workspaces) for all workspaces. "
+    "(resolution: granted, request_id: 03bf6adc890a41f88b57b8d65cbf89ae)"
+)
+
+
 def test_a_seeded_chat_launched_as_the_user_signs_in_starts_silent_and_its_first_send_carries_the_conversation(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The sign-in that makes the workspace's first account launches the welcome chat's agent before the user has
     typed: the create carries no message, the record marks the seed as pending, and the first send since carries
     the conversation ahead of the user's words, once it has gone through; a slash command goes as typed and leaves
-    the seed pending, and so do a send to a room and one the harness could not take yet."""
+    the seed pending, and so do a request's verdict, a send to a room and one the harness could not take yet."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
@@ -909,6 +917,15 @@ def test_a_seeded_chat_launched_as_the_user_signs_in_starts_silent_and_its_first
             is SendOutcome.OK
         )
         assert delivered[-1] == "just say hi"
+        assert _is_seed_pending(store, chat_id) is True
+        # A verdict on a request the agent filed is not the user's words: it goes as sent, and the seed waits.
+        assert (
+            manager.carry_pending_seed(
+                chat_id, HarnessType.CLAUDE, _WORKSPACE_LIST_GRANTED, _delivering(delivered, SendOutcome.OK)
+            )
+            is SendOutcome.OK
+        )
+        assert delivered[-1] == _WORKSPACE_LIST_GRANTED
         assert _is_seed_pending(store, chat_id) is True
         assert (
             manager.carry_pending_seed(chat_id, HarnessType.CLAUDE, "1", _delivering(delivered, SendOutcome.NOT_READY))
@@ -3376,6 +3393,24 @@ def test_a_created_agent_the_observe_stream_never_reports_is_let_go(
         assert created_id not in agent_manager._activity_tracked_agents
     # ...and a let-go one is not.
     assert created_id not in agent_manager._list_model_state_paths()
+
+
+def test_an_agent_the_observe_stream_listed_before_its_create_returned_keeps_its_listed_state(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """A first turn that ends inside the create (a credential refused at once) is listed before the create returns."""
+    created_id = MngrAgentId()
+    _seed_creating_chat(agent_manager, ChatId(str(created_id)), "Chat 1")
+    agent_manager._handle_observe_event(
+        make_agent_state_event(_agent_details("chat-1", agent_id=created_id, state=AgentLifecycleState.WAITING))
+    )
+
+    agent_manager._run_creation(
+        ChatId(str(created_id)), str(created_id), "chat-1", ["true"], tmp_path, {}, HarnessType.CLAUDE
+    )
+
+    agent = agent_manager.get_agent_by_id(str(created_id))
+    assert agent is not None and agent.state == "WAITING"
 
 
 def test_the_observe_stream_owns_a_created_agent_once_it_reports_it(
@@ -6691,6 +6726,64 @@ def test_message_stamps_follow_the_chats_they_stamp(broadcaster: WebSocketBroadc
         manager.stop()
 
 
+def test_a_finished_turn_stamps_the_chat_as_last_active_even_when_no_page_watches_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A helper chat is messaged by the agent that started it, never from the UI, and often never opened: its turn,
+    read off the ``active`` marker alone, stamps it when it ends, so the list orders and dates it by that reply."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    reply_stamps_path = tmp_path / "last_replied.json"
+    manager = AgentManager.build(
+        broadcaster, reply_stamps=MessageStampStore(path=reply_stamps_path, key=REPLY_STAMPS_KEY)
+    )
+    state_dir = tmp_path / "agents" / "agent-1"
+    state_dir.mkdir(parents=True)
+    try:
+        seed_agent_state(manager, "agent-1", name="Chat-1", state="WAITING")
+        manager._ensure_activity_tracking("agent-1")
+        assert [snapshot.last_active_at for snapshot in manager.get_chat_snapshots()] == [None]
+
+        (state_dir / "active").touch()
+        manager._recompute_activity_state("agent-1", broadcast_on_change=False)
+        assert [snapshot.last_active_at for snapshot in manager.get_chat_snapshots()] == [None]
+
+        before_end = time.time()
+        (state_dir / "active").unlink()
+        manager._recompute_activity_state("agent-1", broadcast_on_change=False)
+        stamps = MessageStampStore(path=reply_stamps_path, key=REPLY_STAMPS_KEY).read()
+        assert set(stamps) == {ChatId("agent-1")} and stamps[ChatId("agent-1")] >= before_end
+        (snapshot,) = manager.get_chat_snapshots()
+        assert snapshot.last_messaged_at is None
+        assert snapshot.last_active_at == stamps[ChatId("agent-1")]
+
+        manager.record_message_sent(ChatId("agent-1"))
+        (snapshot,) = manager.get_chat_snapshots()
+        assert snapshot.last_active_at == snapshot.last_messaged_at
+        assert snapshot.last_messaged_at is not None and snapshot.last_messaged_at >= stamps[ChatId("agent-1")]
+
+        manager.remove_agent("agent-1")
+        assert MessageStampStore(path=reply_stamps_path, key=REPLY_STAMPS_KEY).read() == {}
+    finally:
+        manager.stop()
+
+
+def test_an_idle_agent_found_at_startup_is_not_stamped_as_just_active(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A restart finds every agent idle; only a turn this process saw end stamps a chat, so a restart never makes
+    every chat read as active just now."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    manager = AgentManager.build(broadcaster)
+    (tmp_path / "agents" / "agent-1").mkdir(parents=True)
+    try:
+        seed_agent_state(manager, "agent-1", name="Chat-1", state="WAITING")
+        manager._ensure_activity_tracking("agent-1")
+        manager._recompute_activity_state("agent-1", broadcast_on_change=False)
+        assert [snapshot.last_active_at for snapshot in manager.get_chat_snapshots()] == [None]
+    finally:
+        manager.stop()
+
+
 def _age_process_start_marker(manager: AgentManager, agent_id: str, seconds_ago: float) -> None:
     """Backdate the agent's ``claude_process_started`` marker, so it reads as idle."""
     state_dir = manager._get_agent_state_dir(agent_id)
@@ -6918,6 +7011,30 @@ def test_note_agent_alive_leaves_live_and_unknown_states_alone(agent_manager: Ag
 
     agent_manager.note_agent_alive("never-tracked")
     assert agent_manager.get_agent_by_id("never-tracked") is None
+
+
+def test_the_manager_reports_an_agents_lifecycle_state(agent_manager: AgentManager) -> None:
+    _seed_agent(agent_manager, "waiting-on-a-task", state="RUNNING_BACKGROUND")
+
+    assert agent_manager.lifecycle_state_of("waiting-on-a-task") == "RUNNING_BACKGROUND"
+    assert agent_manager.lifecycle_state_of("never-tracked") is None
+
+
+@pytest.mark.parametrize("is_pressed", [True, False])
+def test_the_manager_reports_why_a_key_was_not_pressed(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, is_pressed: bool
+) -> None:
+    messenger = RecordingMngrMessenger(
+        press_succeeds=is_pressed, failure_reason="refused to press C-c: grok is idle", failure_kind="input_blocked"
+    )
+    manager = AgentManager.build(broadcaster, messenger=messenger, chat_files_root=tmp_path / "chats")
+    agent_id = MngrAgentId("agent-00000000000000000000000000000001")
+
+    failure = manager.press_key_reporting_failure(agent_id, "C-c")
+
+    refusal = SendFailure(reason="refused to press C-c: grok is idle", kind="input_blocked")
+    assert failure == (None if is_pressed else refusal)
+    assert messenger.pressed == [(str(agent_id), "C-c")]
 
 
 def test_a_filed_permission_request_is_pending_until_its_verdict_lands(

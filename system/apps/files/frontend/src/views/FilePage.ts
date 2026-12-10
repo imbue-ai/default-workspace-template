@@ -25,6 +25,7 @@ import { LazyPdfViewer } from "../pdf/LazyPdfViewer";
 import { Dialogs } from "./dialogs";
 import { FileIcon } from "./FileIcon";
 import { iconButton } from "./iconButton";
+import { emptyState, TOOLBAR_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { ZoomableImage } from "./ZoomableImage";
 
 export interface FilePageOptions {
@@ -135,16 +136,17 @@ function body(page: FilePageModel): m.Children {
   const name = nameOf(path);
   const url = server.urlOf(path);
   const preview = previewKindOf(name, page.options.isText);
-  const centred = "flex h-full items-center justify-center overflow-auto bg-page p-6";
+  const centred = "flex h-full items-center justify-center overflow-auto bg-surface p-6";
   if (page.isDeleted) {
-    return m("div.files-file-deleted", { class: `${centred} flex-col gap-1 text-center` }, [
-      m("div", { class: "type-label text-secondary" }, `"${name}" was deleted`),
-      m("div", { class: "type-helper text-faint" }, "You can close this window."),
-    ]);
+    return m(
+      "div.files-file-deleted",
+      { class: centred },
+      emptyState("", `"${name}" was deleted`, "You can close this window."),
+    );
   }
   switch (preview) {
     case "image":
-      return m(ZoomableImage, { src: url, alt: name, frameClass: "h-full bg-page" });
+      return m(ZoomableImage, { src: url, alt: name, frameClass: "h-full bg-surface" });
     case "video":
       return m("div", { class: centred }, m("video", { src: url, controls: true, class: "max-h-full max-w-full" }));
     case "audio":
@@ -162,11 +164,12 @@ function body(page: FilePageModel): m.Children {
     case "text":
       return textBody(page, centred, () => textEditor(page));
     case "none":
-      return m("div", { class: `${centred} flex-col gap-3 text-center` }, [
+      return m("div", { class: `${centred} flex-col gap-3` }, [
         m(FileIcon, { entry: { name, path, isFolder: false, isSymlink: false, size: 0, mtime: 0 }, size: 128 }),
-        m("div", { class: "type-label text-secondary" }, "No preview available"),
-        m("div", { class: "type-helper text-faint" }, "This file is too large to show, or isn't text."),
-        m(Button, { sm: true, extra: "mt-2", onclick: () => downloadFile(page, path) }, "Download"),
+        emptyState("", "No preview available", "This file is too large to show, or isn't text.", {
+          label: "Download",
+          onclick: () => downloadFile(page, path),
+        }),
       ]);
   }
 }
@@ -175,7 +178,7 @@ function body(page: FilePageModel): m.Children {
 function textBody(page: FilePageModel, centred: string, ready: (saved: string) => m.Children): m.Children {
   const text = page.text;
   if (text.status === "loading") return m("div", { class: centred }, m("div.spinner"));
-  if (text.status === "error") return m("div", { class: `${centred} type-body text-danger` }, text.error);
+  if (text.status === "error") return m("div", { class: `${centred} type-body text-content-danger` }, text.error);
   return ready(text.saved);
 }
 
@@ -189,7 +192,7 @@ function textEditor(page: FilePageModel): m.Children {
     spellcheck: false,
     "aria-label": kind === "edit" ? `Editing ${name}` : name,
     class:
-      "block h-full w-full resize-none border-0 bg-surface px-6 py-4 font-mono text-(length:--font-size-body) leading-relaxed text-primary outline-none",
+      "block h-full w-full resize-none border-0 bg-surface-raised px-6 py-4 type-body type-literal text-content outline-none",
     oninput: (event: InputEvent) => {
       page.draft = (event.target as HTMLTextAreaElement).value;
     },
@@ -230,15 +233,21 @@ export function FilePage(): m.Component<{ page: FilePageModel }> {
       const name = nameOf(path);
       // The server calls any small file that decodes as text editable; Edit is offered only on one named as text.
       const canEdit = page.showsText && page.text.status === "ready" && isTextLike(name);
-      return m("div.files-file-page", { class: "flex h-svh min-h-0 flex-col bg-surface text-primary" }, [
-        m("header.files-toolbar", { class: "flex shrink-0 items-center gap-2 px-3 py-1" }, [
+      return m("div.files-file-page", { class: "flex h-svh min-h-0 flex-col bg-surface text-content" }, [
+        m("header.files-toolbar", { class: TOOLBAR_CLASS }, [
           m("div", { class: "flex min-w-0 flex-1 items-center gap-2" }, [
             m(FileIcon, { entry: { name, path, isFolder: false, isSymlink: false, size: 0, mtime: 0 }, size: 20 }),
-            m("span.files-file-name", { class: "truncate text-(length:--font-size-row) font-semibold" }, name),
-            page.isDirty ? m("span.files-file-dirty", { class: "type-helper text-faint" }, "Edited") : null,
+            m("span.files-file-name", { class: "truncate type-title" }, name),
+            page.isDirty
+              ? m("span.files-file-dirty", { class: "type-caption text-content-subtlest" }, "Edited")
+              : null,
             page.size === null
               ? null
-              : m("span.files-file-size", { class: "shrink-0 type-helper text-faint" }, formatSize(page.size)),
+              : m(
+                  "span.files-file-size",
+                  { class: "shrink-0 type-caption text-content-subtlest" },
+                  formatSize(page.size),
+                ),
           ]),
           kind === "edit"
             ? [
