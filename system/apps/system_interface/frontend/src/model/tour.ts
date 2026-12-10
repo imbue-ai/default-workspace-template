@@ -11,8 +11,8 @@
  * workspace's first conversation is still following its script (``shell:first-conversation-step``), nor before any
  * page has said anything of it, for up to ``FIRST_CONVERSATION_WORD_WAIT_MS`` from the record's read. The controller
  * reads and writes the workspace's tour record through ``/api/tour``, tells the Imbue Studio chrome which of its
- * controls to ring while a card is about one, and has the avatar's window put on screen in front as a card about
- * it shows.
+ * controls to ring while a card is about one, and has the avatar's window put on screen in front as a card about a
+ * control in it shows.
  *
  * The record also says whether the tour is finished, which the rest of the workspace reads as "nothing of the tour is
  * left to show" (and the checklist as its tour item done): written as the last card shows, when Exit is pressed, and
@@ -24,7 +24,7 @@
  * onboarding checklist put on screen, where it already is or where it opens; the pause notice opens nothing.
  *
  * The same box shows a coach card for a page that asks (``shell:show-coach-card``): the page's own words under a
- * control of the chrome, ringed while the card is up, or popping out of the agent's avatar. It is shown while the
+ * control of the chrome, ringed while the card is up, or said by the agent's avatar. It is shown while the
  * tour is idle, in place of another coach card, and in place of the tour's end (its last card, or the badge it
  * leaves when exited), which it closes as that card's own button would; it gives way to a tour that starts.
  */
@@ -32,7 +32,7 @@
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { postJson, requestJson } from "@imbue/workspace-ui/src/models/http";
 import type { ChromeAnchor, CoachPlace, TourAction, TourCard } from "./tourCards";
-import { TOUR_CARDS } from "./tourCards";
+import { TOUR_CARDS, isPageTarget } from "./tourCards";
 
 export type TourState =
   | { readonly phase: "idle" }
@@ -454,7 +454,7 @@ export class TourController {
       this.lastAnchor = anchor;
       this.deps.highlightChrome(anchor);
     }
-    if (cardNow !== null && cardNow !== cardBefore && cardNow.target === "avatar-window") {
+    if (cardNow !== null && cardNow !== cardBefore && cardNow.target !== null && isPageTarget(cardNow.target)) {
       this.deps.performAction?.("show-avatar-window");
     }
     this.deps.redraw();

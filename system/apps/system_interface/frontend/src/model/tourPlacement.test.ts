@@ -2,28 +2,29 @@ import { describe, expect, it } from "vitest";
 import {
   TOUR_EDGE,
   TOUR_GAP,
+  chromeControlCentre,
+  placeAtAvatar,
   placeBeside,
   placeBesideOrOver,
-  placeByAvatar,
   placeUnderChrome,
-  placeUpAndRightOf,
 } from "./tourPlacement";
 
 const VIEWPORT = { width: 1200, height: 800 };
 const CARD = { width: 360, height: 160 };
 
-describe("placeByAvatar", () => {
-  it("puts the card's bottom-left corner at the avatar's top-right, inside the viewport", () => {
-    const avatar = { left: 24, top: 700, width: 72, height: 72 };
-    expect(placeByAvatar(avatar, CARD, VIEWPORT)).toEqual({ left: 24 + 72 + TOUR_GAP, top: 700 - 160, arrow: null });
-    const atTheEdge = { left: 1100, top: 40, width: 72, height: 72 };
-    const placed = placeByAvatar(atTheEdge, CARD, VIEWPORT);
+describe("placeAtAvatar", () => {
+  it("speaks from the avatar as a speech bubble: beside it, with the arrow's tail at it", () => {
+    // The avatar's home, at the desktop's bottom-right: no room below it, so the card stands above it.
+    const avatar = { left: 1100, top: 700, width: 72, height: 72 };
+    const placed = placeAtAvatar(avatar, CARD, VIEWPORT);
+    expect(placed).toEqual(placeBeside(avatar, CARD, VIEWPORT));
+    expect(placed.top).toBe(700 - TOUR_GAP - 160);
     expect(placed.left).toBe(VIEWPORT.width - CARD.width - TOUR_EDGE);
-    expect(placed.top).toBe(TOUR_EDGE);
+    expect(placed.arrow).toEqual({ side: "above", offset: 1136 - placed.left });
   });
 
-  it("falls to the bottom-left corner when there is no avatar on screen", () => {
-    expect(placeByAvatar(null, CARD, VIEWPORT)).toEqual({ left: TOUR_EDGE, top: 800 - 160 - TOUR_EDGE, arrow: null });
+  it("falls to the bottom-left corner, with no arrow, when there is no avatar on screen", () => {
+    expect(placeAtAvatar(null, CARD, VIEWPORT)).toEqual({ left: TOUR_EDGE, top: 800 - 160 - TOUR_EDGE, arrow: null });
   });
 });
 
@@ -103,35 +104,46 @@ describe("placeBesideOrOver", () => {
   });
 });
 
-describe("placeUpAndRightOf", () => {
-  it("sits past the target's right end and above its top, over neither its row nor what is above it, with no arrow", () => {
-    const field = { left: 8, top: 758, width: 288, height: 36 };
-    const placed = placeUpAndRightOf(field, CARD, VIEWPORT);
-    expect(placed).toEqual({ left: 8 + 288 + TOUR_GAP, top: 758 - TOUR_GAP - 160, arrow: null });
-    expect(placed.top + CARD.height).toBeLessThan(field.top);
-    expect(placed.left).toBeGreaterThan(field.left + field.width);
+describe("chromeControlCentre", () => {
+  it("measures each control at the right end of the Studio title bar from that end, as a Mac lays the bar out", () => {
+    expect(chromeControlCentre("share", true, 1200)).toBe(1200 - 47);
+    expect(chromeControlCentre("settings", true, 1200)).toBe(1200 - 108);
+    expect(chromeControlCentre("permissions", true, 1200)).toBe(1200 - 108);
+    expect(chromeControlCentre("help", true, 1200)).toBe(1200 - 140);
   });
 
-  it("falls back to beside the target when the card fits neither past its right end nor above it", () => {
-    const field = { left: 8, top: 758, width: 288, height: 36 };
-    const narrow = { width: 600, height: 800 };
-    expect(placeUpAndRightOf(field, CARD, narrow)).toEqual(placeBeside(field, CARD, narrow));
-    const atTheTop = { left: 8, top: 6, width: 288, height: 36 };
-    expect(placeUpAndRightOf(atTheTop, CARD, VIEWPORT)).toEqual(placeBeside(atTheTop, CARD, VIEWPORT));
+  it("moves those controls left of the window buttons the chrome draws off a Mac", () => {
+    expect(chromeControlCentre("share", false, 1200)).toBe(1200 - 47 - 112);
+    expect(chromeControlCentre("help", false, 1200)).toBe(1200 - 140 - 112);
+  });
+
+  it("knows no place for the workspace switcher, which follows the account's name", () => {
+    expect(chromeControlCentre("workspace-switcher", true, 1200)).toBeNull();
+    expect(chromeControlCentre("workspace-switcher", false, 1200)).toBeNull();
   });
 });
 
 describe("placeUnderChrome", () => {
-  it("sits at the top edge on the control's side with the arrow pointing up", () => {
-    expect(placeUnderChrome("left", CARD, VIEWPORT)).toEqual({
-      left: 160,
-      top: TOUR_EDGE,
-      arrow: { side: "below", offset: 40 },
-    });
-    expect(placeUnderChrome("right", CARD, VIEWPORT)).toEqual({
+  it("sits at the top edge under the control, its arrow pointing up at the control's middle", () => {
+    // Report a bug on a Mac: far enough right that the card is held inside the viewport, the arrow still under it.
+    expect(placeUnderChrome("help", true, CARD, VIEWPORT)).toEqual({
       left: 1200 - 360 - TOUR_EDGE,
       top: TOUR_EDGE,
-      arrow: { side: "below", offset: 320 },
+      arrow: { side: "below", offset: 1200 - 140 - (1200 - 360 - TOUR_EDGE) },
+    });
+    // The same control elsewhere, left of the window buttons: centred under it.
+    expect(placeUnderChrome("help", false, CARD, VIEWPORT)).toEqual({
+      left: 1200 - 140 - 112 - 180,
+      top: TOUR_EDGE,
+      arrow: { side: "below", offset: 180 },
+    });
+  });
+
+  it("stands in the top-left corner with no arrow under the workspace switcher, which the chrome's ring shows", () => {
+    expect(placeUnderChrome("workspace-switcher", true, CARD, VIEWPORT)).toEqual({
+      left: TOUR_EDGE,
+      top: TOUR_EDGE,
+      arrow: null,
     });
   });
 });

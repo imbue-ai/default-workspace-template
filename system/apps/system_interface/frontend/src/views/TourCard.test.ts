@@ -2,15 +2,19 @@
 import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TourController } from "../model/tour";
-import type { TourCard as TourCardRecord } from "../model/tourCards";
+import type { PageTourTarget, TourCard as TourCardRecord } from "../model/tourCards";
 import { TOUR_PAUSED_TEXT } from "../model/tourCards";
 import type { Box } from "../model/tourPlacement";
 import { FAKE_TOUR_CARDS as CARDS, FakeTourApi } from "../testing/fakeTour";
-import { TourCard, TourRing, chromeSideOf, placeCard } from "./TourCard";
+import type { PageTargets } from "./TourCard";
+import { TourCard, TourRing, placeCard } from "./TourCard";
 
-afterEach(unmountViews);
+afterEach(() => {
+  unmountViews();
+  vi.useRealTimers();
+});
 
 function controller(cards: readonly TourCardRecord[] = CARDS): {
   tour: TourController;
@@ -28,11 +32,26 @@ function controller(cards: readonly TourCardRecord[] = CARDS): {
   return { tour, highlights };
 }
 
-/** The fake tour's cards with a card about the avatar's window first. */
-const CARDS_FROM_THE_AVATARS_WINDOW: readonly TourCardRecord[] = [
-  { ...CARDS[0], id: "window", text: "Switch models here.", target: "avatar-window" },
+/** The fake tour's cards after two about controls of the agent's chat. */
+const CARDS_ABOUT_THE_CHAT: readonly TourCardRecord[] = [
+  { ...CARDS[0], id: "models", text: "Switch models here.", target: "model-picker" },
+  { ...CARDS[0], id: "connect", text: "Connect your data here.", target: "composer-plus" },
   ...CARDS,
 ];
+
+/** The chat's page as the card sees it: where it last said each control is, and every ask, in order. */
+function fakePageTargets(): PageTargets & {
+  readonly boxes: Map<PageTourTarget, Box>;
+  readonly asked: PageTourTarget[];
+} {
+  const boxes = new Map<PageTourTarget, Box>();
+  const asked: PageTourTarget[] = [];
+  return { boxes, asked, boxOf: (target) => boxes.get(target) ?? null, locate: (target) => asked.push(target) };
+}
+
+/** Where the chat's page says its model picker is, under the composer of the chat's window below. */
+const MODEL_PICKER_BOX = { left: 300, top: 440, width: 120, height: 24 };
+const CHAT_WINDOW_BOX = { left: 100, top: 100, width: 500, height: 400 };
 
 const VIEWPORT = { width: 1200, height: 800 };
 
@@ -50,17 +69,23 @@ interface MountOptions {
   /** Where the shell's markers are looked up; the document by default. */
   readonly root?: ParentNode;
   readonly avatarWindowId?: string | null;
+  readonly pageTargets?: PageTargets;
 }
 
 /** Mount the ring and the card over the tour, which draw nothing once the tour is idle. */
 function mountCard(tour: TourController, options: MountOptions = {}): void {
-  const { openLink = () => undefined, root = document, avatarWindowId = null } = options;
+  const {
+    openLink = () => undefined,
+    root = document,
+    avatarWindowId = null,
+    pageTargets = fakePageTargets(),
+  } = options;
   mountView(() =>
     tour.getState().phase === "idle"
       ? null
       : [
-          m(TourRing, { tour, avatarWindowId, root }),
-          m(TourCard, { tour, avatarWindowId, openLink, root, viewport: VIEWPORT }),
+          m(TourRing, { tour, avatarWindowId, pageTargets, isMac: true, root }),
+          m(TourCard, { tour, avatarWindowId, pageTargets, isMac: true, openLink, root, viewport: VIEWPORT }),
         ],
   );
 }
@@ -147,20 +172,39 @@ describe("TourCard", () => {
     // worked out from the height of the card before.
     document.querySelector<HTMLElement>("[data-tour-next]")?.click();
 
-    // The last card points at the launcher, which is not drawn here, so it pops out of the avatar's place: its
-    // bottom at the viewport's bottom edge, less the margin.
+    // The last card points at the launcher, which is not drawn here, and there is no avatar to speak from either, so
+    // it stands in the bottom-left corner: its bottom at the viewport's bottom edge, less the margin.
     expect(card()?.getAttribute("data-tour-card")).toBe("c");
     expect(box?.style.top).toBe(`${800 - 12 - 3 * 50}px`);
   });
 
-  it("rings the avatar's window beside a card about it, and nothing beside any other card", () => {
-    const { tour } = controller(CARDS_FROM_THE_AVATARS_WINDOW);
+  it("speaks from the avatar as a speech bubble, its arrow's tail at the avatar", () => {
+    const { tour } = controller();
     const root = document.createElement("div");
-    root.append(shellElement("data-window-id", "chat-window", { left: 100, top: 100, width: 500, height: 400 }));
+    root.append(shellElement("data-pinned-entry", "chat", { left: 1100, top: 700, width: 72, height: 72 }));
     tour.start();
-    mountCard(tour, { root, avatarWindowId: "chat-window" });
-    const ring = document.querySelector<HTMLElement>("[data-tour-ring]");
-    expect(ring?.getAttribute("data-tour-ring")).toBe("avatar-window");
+    mountCard(tour, { root });
+    // jsdom lays nothing out: the card is given a height, which leaves it no room below the avatar. The first draw
+    // measures it, the next draws the arrow for that height.
+    Object.defineProperty(card(), "offsetHeight", { get: () => 160 });
+    m.redraw.sync();
+    m.redraw.sync();
+    expect(card()?.getAttribute("data-tour-card")).toBe("a");
+    // The avatar sits at the bottom of the desktop, so the card stands above it with its arrow on its bottom edge.
+    expect(card()?.querySelector("[data-tour-arrow]")?.getAttribute("data-tour-arrow")).toBe("above");
+    expect(document.querySelector("[data-tour-ring]")).toBeNull();
+  });
+
+  it("rings the chat's window until its page says where the control is, then rings the control", () => {
+    const { tour } = controller(CARDS_ABOUT_THE_CHAT);
+    const root = document.createElement("div");
+    root.append(shellElement("data-window-id", "chat-window", CHAT_WINDOW_BOX));
+    const pageTargets = fakePageTargets();
+    tour.start();
+    mountCard(tour, { root, avatarWindowId: "chat-window", pageTargets });
+    expect(pageTargets.asked).toEqual(["model-picker"]);
+    let ring = document.querySelector<HTMLElement>("[data-tour-ring]");
+    expect(ring?.getAttribute("data-tour-ring")).toBe("window");
     // The window's own box: the stylesheet draws the band just outside it.
     expect([ring?.style.left, ring?.style.top, ring?.style.width, ring?.style.height]).toEqual([
       "100px",
@@ -170,18 +214,59 @@ describe("TourCard", () => {
     ]);
     // The card sits to the window's right, arrow at it.
     expect(card()?.style.left).toBe(`${100 + 500 + 12}px`);
-    expect(card()?.querySelector(".tour-arrow")).not.toBeNull();
+    expect(card()?.querySelector("[data-tour-arrow]")?.getAttribute("data-tour-arrow")).toBe("right");
+
+    pageTargets.boxes.set("model-picker", MODEL_PICKER_BOX);
+    m.redraw.sync();
+    ring = document.querySelector<HTMLElement>("[data-tour-ring]");
+    expect(ring?.getAttribute("data-tour-ring")).toBe("model-picker");
+    // The control's box, a pixel clear of it all round.
+    expect([ring?.style.left, ring?.style.top, ring?.style.width, ring?.style.height]).toEqual([
+      "299px",
+      "439px",
+      "122px",
+      "26px",
+    ]);
+    // The card stands below the control, centred on it, arrow up at it.
+    expect(card()?.style.top).toBe(`${440 + 24 + 12}px`);
+    expect(card()?.style.left).toBe(`${360 - 180}px`);
+    expect(card()?.querySelector("[data-tour-arrow]")?.getAttribute("data-tour-arrow")).toBe("below");
+
+    // The next card is about another control, which the card asks the page for at once.
+    press("data-tour-next");
+    expect(card()?.getAttribute("data-tour-card")).toBe("connect");
+    expect(pageTargets.asked).toEqual(["model-picker", "composer-plus"]);
+    expect(document.querySelector("[data-tour-ring]")?.getAttribute("data-tour-ring")).toBe("window");
 
     press("data-tour-next");
     expect(card()?.getAttribute("data-tour-card")).toBe("a");
     expect(document.querySelector("[data-tour-ring]")).toBeNull();
   });
 
-  it("draws no ring while the avatar's window is not on screen", () => {
-    const { tour } = controller(CARDS_FROM_THE_AVATARS_WINDOW);
+  it("asks the chat's page again on every follow tick while a card about one of its controls is up", () => {
+    vi.useFakeTimers();
+    const { tour } = controller(CARDS_ABOUT_THE_CHAT);
+    const pageTargets = fakePageTargets();
+    tour.start();
+    mountCard(tour, { pageTargets });
+    expect(pageTargets.asked).toEqual(["model-picker"]);
+    vi.advanceTimersByTime(400);
+    expect(pageTargets.asked).toEqual(["model-picker", "model-picker"]);
+
+    // A card about no control of the chat's asks nothing.
+    tour.next();
+    tour.next();
+    const asked = pageTargets.asked.length;
+    vi.advanceTimersByTime(800);
+    expect(card()?.getAttribute("data-tour-card")).toBe("a");
+    expect(pageTargets.asked).toHaveLength(asked);
+  });
+
+  it("draws no ring while neither the chat's control nor its window is on screen", () => {
+    const { tour } = controller(CARDS_ABOUT_THE_CHAT);
     tour.start();
     mountCard(tour, { root: document.createElement("div"), avatarWindowId: "chat-window" });
-    expect(card()?.getAttribute("data-tour-card")).toBe("window");
+    expect(card()?.getAttribute("data-tour-card")).toBe("models");
     expect(document.querySelector("[data-tour-ring]")).toBeNull();
   });
 
@@ -249,11 +334,10 @@ describe("TourCard", () => {
     expect(document.querySelector("[data-tour-next]")?.textContent).toBe("Got it");
     expect(document.querySelector("[data-tour-exit]")).toBeNull();
     expect(document.querySelector("[data-tour-back]")).toBeNull();
-    // Under the title bar, at the end its control is at (the right, where Settings holds a workspace's
-    // permissions), arrow up.
+    // Under the title bar's Settings, which holds a workspace's permissions, held inside the viewport, arrow up.
     expect(card()?.style.top).toBe("12px");
     expect(card()?.style.left).toBe("828px");
-    expect(card()?.querySelector(".tour-arrow")).not.toBeNull();
+    expect(card()?.querySelector("[data-tour-arrow]")?.getAttribute("data-tour-arrow")).toBe("below");
     expect(highlights).toEqual(["permissions"]);
 
     press("data-tour-next");
@@ -261,7 +345,7 @@ describe("TourCard", () => {
     expect(highlights).toEqual(["permissions", null]);
   });
 
-  it("shows a coach card at the avatar with its one button, no arrow, and no control of the chrome ringed", () => {
+  it("shows a coach card at the avatar with its one button, and no control of the chrome ringed", () => {
     const { tour, highlights } = controller();
     tour.showCoachCard("Tell me what to build.", { target: "avatar" });
     mountCard(tour);
@@ -269,7 +353,8 @@ describe("TourCard", () => {
     expect(card()?.textContent).toContain("Tell me what to build.");
     expect(card()?.querySelectorAll("button")).toHaveLength(1);
     expect(document.querySelector("[data-tour-next]")?.textContent).toBe("Got it");
-    expect(card()?.querySelector(".tour-arrow")).toBeNull();
+    // No avatar is drawn here, so it stands in the bottom-left corner with no arrow.
+    expect(card()?.querySelector("[data-tour-arrow]")).toBeNull();
     expect(highlights).toEqual([]);
 
     press("data-tour-next");
@@ -293,10 +378,10 @@ describe("TourCard", () => {
 });
 
 const CARD_SIZE = { width: 360, height: 120 };
-/** The avatar's box, and where a card of ``CARD_SIZE`` pops out of it: its bottom-left corner at the avatar's
- *  top-right, a gap past it. */
+/** The avatar's box, and where a card of ``CARD_SIZE`` it says goes: above it, as the viewport's bottom leaves no
+ *  room below it, held inside the viewport's left edge, its arrow at the avatar's middle. */
 const AVATAR_BOX = { left: 24, top: 680, width: 72, height: 72 };
-const BY_THE_AVATAR = { left: 24 + 72 + 12, top: 680 - 120, arrow: null };
+const BY_THE_AVATAR = { left: 12, top: 680 - 12 - 120, arrow: { side: "above", offset: 24 + 36 - 12 } };
 
 /** A root holding the avatar and ``others``, as the shell draws them. */
 function rootWithTheAvatar(...others: HTMLElement[]): HTMLElement {
@@ -310,61 +395,68 @@ describe("placeCard", () => {
     const root = rootWithTheAvatar(
       shellElement("data-launcher-field", "", { left: 100, top: 760, width: 300, height: 32 }),
     );
-    const lookup = { root, avatarWindowId: null };
+    const lookup = { root, avatarWindowId: null, pageTargets: fakePageTargets(), isMac: true };
 
-    // A card at the launcher sits up and to the right of the field, clear of the taskbar's entries beside the field
-    // and of the onboarding checklist above it.
+    // A card at the launcher stands above the field, centred on it, its arrow down at it.
     expect(placeCard(CARDS[2], CARD_SIZE, lookup, VIEWPORT)).toEqual({
-      left: 100 + 300 + 12,
+      left: 250 - 180,
       top: 760 - 12 - 120,
-      arrow: null,
+      arrow: { side: "above", offset: 180 },
     });
-    // The fake tour's chrome card is about Share, at the bar's right end.
+    // The fake tour's chrome card is about Share, at the bar's right end: the card is held inside the viewport, its
+    // arrow still under Share.
     expect(placeCard(CARDS[1], CARD_SIZE, lookup, VIEWPORT)).toEqual({
       left: 1200 - 360 - 12,
       top: 12,
-      arrow: { side: "below", offset: 320 },
+      arrow: { side: "below", offset: 1200 - 47 - (1200 - 360 - 12) },
+    });
+    // Off a Mac, the chrome's own window buttons stand at the right of Share.
+    expect(placeCard(CARDS[1], CARD_SIZE, { ...lookup, isMac: false }, VIEWPORT)).toEqual({
+      left: 1200 - 360 - 12,
+      top: 12,
+      arrow: { side: "below", offset: 1200 - 47 - 112 - (1200 - 360 - 12) },
     });
     expect(placeCard(CARDS[0], CARD_SIZE, lookup, VIEWPORT)).toEqual(BY_THE_AVATAR);
-    // The badge stands where a card at the launcher does; the pause notice pops out of the avatar.
+    // The badge stands where a card at the launcher does; the pause notice is said by the avatar.
     expect(placeCard("badge", CARD_SIZE, lookup, VIEWPORT)).toEqual(placeCard(CARDS[2], CARD_SIZE, lookup, VIEWPORT));
     expect(placeCard("paused", CARD_SIZE, lookup, VIEWPORT)).toEqual(BY_THE_AVATAR);
-    // A coach card sits under the end of the title bar its control is at, wherever the shell's own markers are.
+    // A coach card sits under the control of the title bar it names, wherever the shell's own markers are: in the
+    // top-left corner, with no arrow, for the workspace switcher, whose place follows the account's name.
     expect(placeCard({ coachPlace: { chromeAnchor: "workspace-switcher" } }, CARD_SIZE, lookup, VIEWPORT)).toEqual({
-      left: 160,
+      left: 12,
       top: 12,
-      arrow: { side: "below", offset: 40 },
+      arrow: null,
     });
     expect(placeCard({ coachPlace: { chromeAnchor: "permissions" } }, CARD_SIZE, lookup, VIEWPORT)).toEqual({
       left: 1200 - 360 - 12,
       top: 12,
-      arrow: { side: "below", offset: 320 },
+      arrow: { side: "below", offset: 1200 - 108 - (1200 - 360 - 12) },
     });
-    // A coach card at the avatar pops out of it as the tour's own avatar cards do, with no arrow.
-    expect(placeCard({ coachPlace: { target: "avatar" } }, CARD_SIZE, lookup, VIEWPORT)).toEqual(
-      placeCard(CARDS[0], CARD_SIZE, lookup, VIEWPORT),
-    );
-    // Only the workspace's name is at the bar's left end; every other control a card names is at its right end.
-    expect(chromeSideOf("workspace-switcher")).toBe("left");
-    for (const anchor of ["permissions", "settings", "share", "help"] as const) {
-      expect(chromeSideOf(anchor), anchor).toBe("right");
-    }
+    // A coach card at the avatar is said by it as the tour's own avatar cards are.
+    expect(placeCard({ coachPlace: { target: "avatar" } }, CARD_SIZE, lookup, VIEWPORT)).toEqual(BY_THE_AVATAR);
   });
 
-  it("sits beside the avatar's window for a card about it, and pops out of the avatar while the window is not drawn", () => {
-    const root = rootWithTheAvatar(
-      shellElement("data-window-id", "chat-window", { left: 100, top: 100, width: 500, height: 400 }),
-    );
-    const windowCard = CARDS_FROM_THE_AVATARS_WINDOW[0];
+  it("sits beside a control of the chat where its page says it is, beside the chat's window until it says", () => {
+    const root = rootWithTheAvatar(shellElement("data-window-id", "chat-window", CHAT_WINDOW_BOX));
+    const pageTargets = fakePageTargets();
+    const lookup = { root, avatarWindowId: "chat-window", pageTargets, isMac: true };
+    const modelsCard = CARDS_ABOUT_THE_CHAT[0];
 
-    expect(placeCard(windowCard, CARD_SIZE, { root, avatarWindowId: "chat-window" }, VIEWPORT)).toEqual({
+    expect(placeCard(modelsCard, CARD_SIZE, lookup, VIEWPORT)).toEqual({
       left: 100 + 500 + 12,
       top: 100 + 200 - 60,
       arrow: { side: "right", offset: 60 },
     });
-    expect(placeCard(windowCard, CARD_SIZE, { root, avatarWindowId: null }, VIEWPORT)).toEqual(BY_THE_AVATAR);
-    expect(placeCard(windowCard, CARD_SIZE, { root, avatarWindowId: "another-window" }, VIEWPORT)).toEqual(
+    expect(placeCard(modelsCard, CARD_SIZE, { ...lookup, avatarWindowId: null }, VIEWPORT)).toEqual(BY_THE_AVATAR);
+    expect(placeCard(modelsCard, CARD_SIZE, { ...lookup, avatarWindowId: "another-window" }, VIEWPORT)).toEqual(
       BY_THE_AVATAR,
     );
+
+    pageTargets.boxes.set("model-picker", MODEL_PICKER_BOX);
+    expect(placeCard(modelsCard, CARD_SIZE, lookup, VIEWPORT)).toEqual({
+      left: 360 - 180,
+      top: 440 + 24 + 12,
+      arrow: { side: "below", offset: 180 },
+    });
   });
 });

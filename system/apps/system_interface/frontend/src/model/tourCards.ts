@@ -1,17 +1,27 @@
 /**
  * The show-around tour's cards (the new-onboarding spec, section 2.6): what each says, what it points at, and the
- * picture or link it carries. A card points at something the shell draws itself (``target``), names a control of
- * the Imbue Studio chrome for the chrome to ring (``chromeAnchor``), or neither, in which case it pops out of the
- * agent's avatar. The pictures are hosted under content-addressed names; nothing is bundled.
+ * picture or link it carries. A card points at something on screen (``target``), names a control of the Imbue Studio
+ * chrome for the chrome to ring (``chromeAnchor``), or neither, in which case the agent's avatar says it. The
+ * pictures are hosted under content-addressed names; nothing is bundled.
  */
 
-import type { ShellChromeAnchor, ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
+import type { ShellChromeAnchor, ShellCoachCardPlace, ShellTourTarget } from "@imbue/workspace-ui/src/app_contract";
+import { SHELL_TOUR_TARGETS } from "@imbue/workspace-ui/src/app_contract";
 import { LAUNCHER_PLACEHOLDER } from "./launch";
 
-/** What the shell draws that a card can point at: the agent's avatar, the launcher, or the window the avatar stands
- *  for (the agent's chat), which the shell puts on screen in front as the card shows and rings while it is up. A
- *  control inside that window's page is out of the shell's reach, so a card about one points at the window. */
-export type TourTarget = "avatar" | "launcher" | "avatar-window";
+/** A control in the page of the window the avatar stands for (the agent's chat) a card can point at, which that page
+ *  marks and says the place of when the shell asks (``shell:locate-tour-target``): the model under the composer, and
+ *  the composer's "+". The shell puts the window on screen in front as the card shows, and rings the control. */
+export type PageTourTarget = ShellTourTarget;
+
+/** What a card can point at: what the shell draws itself (the agent's avatar, the launcher's field), or a control in
+ *  the agent's chat. */
+export type TourTarget = "avatar" | "launcher" | PageTourTarget;
+
+/** Whether ``target`` is a control in the agent's chat rather than something the shell draws. */
+export function isPageTarget(target: TourTarget): target is PageTourTarget {
+  return SHELL_TOUR_TARGETS.some((known) => known === target);
+}
 
 /** A control of the Imbue Studio chrome a card talks about, as the embed contract names it (minds:highlight-chrome). */
 export type ChromeAnchor = ShellChromeAnchor;
@@ -21,8 +31,8 @@ export type ChromeAnchor = ShellChromeAnchor;
 export type CoachPlace = ShellCoachCardPlace;
 
 /** What the shell does for the tour, naming no app. ``show-avatar-window``, as a coach card pops out of the
- *  avatar and as a card about the avatar's window shows: put the window the avatar's pinned entry stands for on
- *  screen, in front (the avatar's window is the pinned one whose pin declares the avatar style,
+ *  avatar and as a card about a control in the avatar's window shows: put the window the avatar's pinned entry stands
+ *  for on screen, in front (the avatar's window is the pinned one whose pin declares the avatar style,
  *  ``reducers/desktopState.ts`` ``avatarPinnedWindow``). ``show-onboarding-checklist``, as the agent first works and
  *  as the tour ends: send ``ONBOARDING_CHECKLIST_MESSAGE_TYPE`` to whichever app registered it, whose window shows
  *  where its app says its windows first open (``store/tourActions.ts``). */
@@ -96,15 +106,15 @@ export const TOUR_CARDS: readonly TourCard[] = [
   card({
     id: "providers",
     text: "You can switch AI providers and models here, even mid-chat.",
-    target: "avatar-window",
+    target: "model-picker",
   }),
   card({
     id: "connect",
     text:
-      "Bring in info from the apps and folders you already use: “Connect your data”, under the + in our chat.\n\n" +
+      "Bring in info from the apps and folders you already use: “Connect your data”, under this +.\n\n" +
       "Or just ask me to connect them. Your logins stay secure.",
     bullets: ["Apps like Gmail, Slack, and 100’s more", "Folders on your computer, or in Google Drive, Dropbox, etc"],
-    target: "avatar-window",
+    target: "composer-plus",
     image: {
       url: `${ONBOARDING_MEDIA_BASE_URL}/e8d3b6777dd115923888f1486459766765c0822a44a2b429a7db7b118b8b49f5.gif`,
       alt: "Logos of services a workspace can connect to, sliding by: Gmail, Slack, Google Calendar, Notion, GitHub, and more",
@@ -165,21 +175,18 @@ export const TOUR_PAUSED_BUTTON_LABEL = "OK";
 /** The one button of a coach card, whose words come from the page that asked for it. */
 export const COACH_CARD_BUTTON_LABEL = "Got it";
 
-/** Whether the shell rings a target while a card points at it: the avatar's window, whose card would otherwise
- *  point at a whole window. The avatar and the launcher are small and pointed at closely enough already. */
-export function isTargetRinged(target: TourTarget): boolean {
-  return target === "avatar-window";
-}
-
-/** The selectors, in order of preference, of the shell's own markers a target is found at (contracts.md section 12);
- *  the avatar's window by its id, none when there is no such window. */
-export function tourTargetSelectors(target: TourTarget, avatarWindowId: string | null): readonly string[] {
+/** The selectors, in order of preference, of the shell's own markers a target it draws is found at (contracts.md
+ *  section 12). */
+export function tourTargetSelectors(target: Exclude<TourTarget, PageTourTarget>): readonly string[] {
   switch (target) {
     case "avatar":
       return ['[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]', "[data-pinned-entry]"];
     case "launcher":
       return ["[data-launcher-field]"];
-    case "avatar-window":
-      return avatarWindowId === null ? [] : [`[data-window-id="${CSS.escape(avatarWindowId)}"]`];
   }
+}
+
+/** The selector of the window the avatar stands for, by its id. */
+export function avatarWindowSelector(avatarWindowId: string): string {
+  return `[data-window-id="${CSS.escape(avatarWindowId)}"]`;
 }

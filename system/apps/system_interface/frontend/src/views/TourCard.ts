@@ -2,36 +2,38 @@
  * The show-around tour's card, the badge the tour leaves when exited early, the pause notice it shows when the
  * agent's reply interrupted it (the new-onboarding spec, section 2.6), and the coach card a page asks for
  * (``shell:show-coach-card``): that page's words and one button, under the control of the Imbue Studio chrome it
- * names, or popped out of the avatar as the tour's own avatar cards are. One fixed box over the desktop, filled with
- * the inverse surface: the card's words, its bullets, a picture or a link when the card has one, and a footer with
- * Exit, Back, how far along the tour is, and Next (Done on the last card). Where it sits comes from
- * ``model/tourPlacement``: beside the shell's own target when the card has one (up and to the right of the launcher
- * field, clear of the taskbar's entries beside the field and of the onboarding checklist above it; beside the
- * avatar's window, or over its right edge when the window leaves no room), popped out of the avatar otherwise, and
- * under the Imbue Studio chrome for a card about one of its controls. Targets move (a window opens, the avatar is
- * dragged), so the card measures again on every redraw, on resize, and on a short interval, and slides from one
- * place to the next where motion is welcome. ``TourRing`` rings the avatar's window while a card points at it.
+ * names, or said by the avatar as the tour's own avatar cards are. One fixed box over the desktop, filled with the
+ * accent's solid, with an arrow at what it is about: the card's words, its bullets, a picture or a link when the card has
+ * one, and a footer with Exit, Back, how far along the tour is, and Next (Done on the last card). Where it sits comes
+ * from ``model/tourPlacement``: beside the avatar as a speech bubble; beside the launcher's field; beside a control
+ * in the agent's chat where the chat's page says it is
+ * (``shell:tour-target``), and beside the chat's window, or over its right edge, until it says; and under the Imbue
+ * Studio chrome's control for a card about one. Targets move (a window opens, the avatar is dragged), so the card
+ * measures again on every redraw, on resize, and on a short interval, asking the chat's page again each time, and
+ * slides from one place to the next where motion is welcome. ``TourRing`` rings the chat's control, or its window
+ * until the page has said where the control is.
  * Markers the tests use: ``data-tour-card``, ``data-tour-badge``, ``data-tour-paused``, ``data-tour-coach``,
  * ``data-tour-exit``, ``data-tour-back``, ``data-tour-count``, ``data-tour-next``, ``data-tour-link``,
- * ``data-tour-ring``.
+ * ``data-tour-arrow``, ``data-tour-ring``.
  */
 
 import m from "mithril";
 import { Button, buttonClass } from "@imbue/workspace-ui/src/components/Button";
-import { popoverArrowStyle } from "@imbue/workspace-ui/src/components/popover";
+import type { PopoverSide } from "@imbue/workspace-ui/src/components/popover";
 import type { TourController, TourState } from "../model/tour";
-import type { ChromeAnchor, CoachPlace, TourCard as TourCardRecord, TourTarget } from "../model/tourCards";
+import type { CoachPlace, PageTourTarget, TourCard as TourCardRecord, TourTarget } from "../model/tourCards";
 import {
   COACH_CARD_BUTTON_LABEL,
   TOUR_EXIT_BADGE_BUTTON_LABEL,
   TOUR_EXIT_BADGE_TEXT,
   TOUR_PAUSED_BUTTON_LABEL,
   TOUR_PAUSED_TEXT,
-  isTargetRinged,
+  avatarWindowSelector,
+  isPageTarget,
   tourTargetSelectors,
 } from "../model/tourCards";
 import type { Box, Size, TourPlacement } from "../model/tourPlacement";
-import { placeBesideOrOver, placeByAvatar, placeUnderChrome, placeUpAndRightOf } from "../model/tourPlacement";
+import { placeAtAvatar, placeBeside, placeBesideOrOver, placeUnderChrome } from "../model/tourPlacement";
 
 const CARD_WIDTH_PX = 360;
 const IMAGE_CARD_WIDTH_PX = 440;
@@ -40,23 +42,40 @@ const FOLLOW_INTERVAL_MS = 400;
 /** The height the box's arrow is worked out at in its first draw, which is invisible, before ``place`` has measured
  *  the box. */
 const UNMEASURED_HEIGHT_PX = 160;
-/** The box's look. Its 1px edge is transparent, under the box's own fill: ``popoverArrowStyle`` holds the arrow out
- *  past a card's 1px edge, and without one the arrow's widest point would stand clear of the box. */
 const CARD_CLASS =
-  "tour-card fixed z-popover rounded-xl border border-transparent bg-surface-inverse p-5 text-content-inverse " +
-  "shadow-overlay";
+  "tour-card fixed z-popover rounded-xl bg-surface-accent-bold p-6 text-content-inverse shadow-overlay";
 const SLIDE_CLASS = "motion-safe:transition-[left,top] motion-safe:duration-gesture motion-safe:ease-emphasized";
+/** The arrow: a square this wide turned on its corner, filled as the card is, its centre this far inside the card's
+ *  edge, so what stands out past the edge reads as a speech bubble's tail. */
+const ARROW_SIZE_PX = 14;
+const ARROW_CENTRE_INSET_PX = 2;
+const ARROW_CLASS = "absolute size-3.5 rotate-45 bg-surface-accent-bold";
+/** How far a control's ring stands clear of the control, and the band's inner corner radius. */
+const CONTROL_RING_GAP_PX = 1;
 
-/** Where the card's targets are looked up: the root the shell's markers are under, and the window the avatar's
- *  pinned entry stands for (null when there is none). */
+/** The controls of the agent's chat a card can point at: where the chat's page last said one is, on this document's
+ *  viewport (null until it says, when it shows none, and when its window is not on screen here), and how to ask it
+ *  again (its answer redraws). */
+export interface PageTargets {
+  readonly boxOf: (target: PageTourTarget) => Box | null;
+  readonly locate: (target: PageTourTarget) => void;
+}
+
+/** Where the card's targets are looked up: the root the shell's markers are under, the window the avatar's pinned
+ *  entry stands for (null when there is none), the controls of that window's page, and whether the Imbue Studio
+ *  chrome runs on a Mac, which decides where its controls are along its title bar. */
 export interface TourTargetLookup {
   readonly root: ParentNode;
   readonly avatarWindowId: string | null;
+  readonly pageTargets: PageTargets;
+  readonly isMac: boolean;
 }
 
 export interface TourCardAttrs {
   readonly tour: TourController;
   readonly avatarWindowId: string | null;
+  readonly pageTargets: PageTargets;
+  readonly isMac: boolean;
   /** Opens the card's link where a link of the shell's own chrome opens (the store's link routing). */
   readonly openLink: (url: string) => void;
   /** Where the shell's markers are looked up; the document by default. */
@@ -80,22 +99,13 @@ export function findTargetBox(root: ParentNode, selectors: readonly string[]): B
   return null;
 }
 
-function findTourTarget(lookup: TourTargetLookup, target: TourTarget): Box | null {
-  return findTargetBox(lookup.root, tourTargetSelectors(target, lookup.avatarWindowId));
+function findShellTarget(lookup: TourTargetLookup, target: Exclude<TourTarget, PageTourTarget>): Box | null {
+  return findTargetBox(lookup.root, tourTargetSelectors(target));
 }
 
-/** Which end of the chrome's title bar a control is at: the workspace's name is at the left end; Settings (which
- *  holds a workspace's permissions and its settings), Share and Report a bug are at the right end. */
-export function chromeSideOf(anchor: ChromeAnchor): "left" | "right" {
-  switch (anchor) {
-    case "workspace-switcher":
-      return "left";
-    case "permissions":
-    case "settings":
-    case "share":
-    case "help":
-      return "right";
-  }
+function findAvatarWindow(lookup: TourTargetLookup): Box | null {
+  const id = lookup.avatarWindowId;
+  return id === null ? null : findTargetBox(lookup.root, [avatarWindowSelector(id)]);
 }
 
 /** A paragraph's words, each run between a pair of ``**`` in bold. */
@@ -128,21 +138,20 @@ export function placeCard(
   viewport: Size,
 ): TourPlacement {
   if (typeof subject === "object" && "coachPlace" in subject && "chromeAnchor" in subject.coachPlace) {
-    return placeUnderChrome(chromeSideOf(subject.coachPlace.chromeAnchor), cardSize, viewport);
+    return placeUnderChrome(subject.coachPlace.chromeAnchor, lookup.isMac, cardSize, viewport);
   }
-  const avatar = findTourTarget(lookup, "avatar");
-  if (typeof subject === "object" && "coachPlace" in subject) return placeByAvatar(avatar, cardSize, viewport);
-  if (subject === "paused") return placeByAvatar(avatar, cardSize, viewport);
+  const avatar = findShellTarget(lookup, "avatar");
+  if (typeof subject === "object" && "coachPlace" in subject) return placeAtAvatar(avatar, cardSize, viewport);
+  if (subject === "paused") return placeAtAvatar(avatar, cardSize, viewport);
   if (subject === "badge") return placeAtTarget("launcher", avatar, cardSize, lookup, viewport);
   const card = subject;
-  if (card.chromeAnchor !== null) return placeUnderChrome(chromeSideOf(card.chromeAnchor), cardSize, viewport);
-  if (card.target === null || card.target === "avatar") return placeByAvatar(avatar, cardSize, viewport);
+  if (card.chromeAnchor !== null) return placeUnderChrome(card.chromeAnchor, lookup.isMac, cardSize, viewport);
+  if (card.target === null || card.target === "avatar") return placeAtAvatar(avatar, cardSize, viewport);
   return placeAtTarget(card.target, avatar, cardSize, lookup, viewport);
 }
 
-/** By the shell's own ``target``, or out of the avatar when it is not drawn. A card at the launcher goes up and to
- *  the right of the field: the taskbar's entries stand beside the field and take the user's clicks, and the
- *  onboarding checklist stands above it at the end of the tour. */
+/** Beside ``target``, or said by the avatar when it is not on screen. A control of the chat's is where its page says
+ *  it is; until the page says, the card stands beside the chat's window, or over its right edge. */
 function placeAtTarget(
   target: Exclude<TourTarget, "avatar">,
   avatar: Box | null,
@@ -150,13 +159,30 @@ function placeAtTarget(
   lookup: TourTargetLookup,
   viewport: Size,
 ): TourPlacement {
-  const box = findTourTarget(lookup, target);
-  if (box === null) return placeByAvatar(avatar, cardSize, viewport);
-  switch (target) {
-    case "launcher":
-      return placeUpAndRightOf(box, cardSize, viewport);
-    case "avatar-window":
-      return placeBesideOrOver(box, cardSize, viewport);
+  if (!isPageTarget(target)) {
+    const field = findShellTarget(lookup, target);
+    return field === null ? placeAtAvatar(avatar, cardSize, viewport) : placeBeside(field, cardSize, viewport);
+  }
+  const control = lookup.pageTargets.boxOf(target);
+  if (control !== null) return placeBeside(control, cardSize, viewport);
+  const window = findAvatarWindow(lookup);
+  return window === null ? placeAtAvatar(avatar, cardSize, viewport) : placeBesideOrOver(window, cardSize, viewport);
+}
+
+/** Where the arrow sits in the card: on the edge that faces the target (the card is on ``side`` of it), its centre
+ *  ``offset`` px along that edge from the edge's start and ``ARROW_CENTRE_INSET_PX`` inside it. */
+function arrowStyle(side: PopoverSide, offset: number): Record<string, string> {
+  const along = `${offset - ARROW_SIZE_PX / 2}px`;
+  const out = `${ARROW_CENTRE_INSET_PX - ARROW_SIZE_PX / 2}px`;
+  switch (side) {
+    case "below":
+      return { top: out, left: along };
+    case "above":
+      return { bottom: out, left: along };
+    case "right":
+      return { left: out, top: along };
+    case "left":
+      return { right: out, top: along };
   }
 }
 
@@ -199,29 +225,39 @@ function noticeShown(state: TourState): NoticeShown | null {
   }
 }
 
-/** A card's footer: Exit and Back quiet, together; how far along the tour is; Next (or the card's own label). */
+/** A card's footer: Exit and Back quiet, together; how far along the tour is; Next (or the card's own label). Their
+ *  colours on the accent are the stylesheet's (``.tour-card``). */
 function cardFooter(tour: TourController, state: TourState): m.Children {
   const index = state.phase === "card" ? state.index : null;
   const cards = tour.getCards();
   const isLast = index === cards.length - 1;
   return m("div", { class: "mt-4 flex items-center gap-1" }, [
-    m(Button, { variant: "ghost-inverse", sm: true, "data-tour-exit": "", onclick: () => tour.exit() }, "Exit"),
+    m(Button, { variant: "ghost", sm: true, round: true, "data-tour-exit": "", onclick: () => tour.exit() }, "Exit"),
     index !== null && index > 0
-      ? m(Button, { variant: "ghost-inverse", sm: true, "data-tour-back": "", onclick: () => tour.back() }, "Back")
+      ? m(
+          Button,
+          { variant: "ghost", sm: true, round: true, "data-tour-back": "", onclick: () => tour.back() },
+          "Back",
+        )
       : null,
     index === null
       ? null
-      : m(
-          "span",
-          { "data-tour-count": "", class: "ml-auto pr-2 type-caption text-content-inverse-subtle" },
-          `${index + 1} of ${cards.length}`,
-        ),
+      : m("span", { "data-tour-count": "", class: "ml-auto pr-2 type-caption" }, `${index + 1} of ${cards.length}`),
     m(
       Button,
-      { variant: "secondary", sm: true, "data-tour-next": "", onclick: () => tour.next() },
+      { variant: "secondary", sm: true, round: true, "data-tour-next": "", onclick: () => tour.next() },
       tour.shownCard()?.buttonLabel ?? (isLast ? "Done" : "Next"),
     ),
   ]);
+}
+
+function lookupOf(attrs: TourCardAttrs | TourRingAttrs): TourTargetLookup {
+  return {
+    root: attrs.root ?? document,
+    avatarWindowId: attrs.avatarWindowId,
+    pageTargets: attrs.pageTargets,
+    isMac: attrs.isMac,
+  };
 }
 
 /** Where the box goes, and how wide it is, for what the tour shows now at ``height``. */
@@ -232,9 +268,17 @@ function boxPlacement(
   const card = attrs.tour.shownCard();
   const notice = noticeShown(attrs.tour.getState());
   const width = card?.image !== null && card?.image !== undefined ? IMAGE_CARD_WIDTH_PX : CARD_WIDTH_PX;
-  const lookup = { root: attrs.root ?? document, avatarWindowId: attrs.avatarWindowId };
   const viewport = attrs.viewport ?? { width: window.innerWidth, height: window.innerHeight };
-  return { placement: placeCard(notice?.subject ?? card ?? "badge", { width, height }, lookup, viewport), width };
+  return {
+    placement: placeCard(notice?.subject ?? card ?? "badge", { width, height }, lookupOf(attrs), viewport),
+    width,
+  };
+}
+
+/** The control of the chat's the card on screen is about, or null. */
+function shownPageTarget(tour: TourController): PageTourTarget | null {
+  const target = tour.shownCard()?.target ?? null;
+  return target !== null && isPageTarget(target) ? target : null;
 }
 
 export function TourCard(): m.Component<TourCardAttrs> {
@@ -243,7 +287,19 @@ export function TourCard(): m.Component<TourCardAttrs> {
    *  first placing is not a move anyone should see. */
   let isPlaced = false;
   let followTimer: ReturnType<typeof setInterval> | null = null;
+  /** The attributes of the latest draw, which the follow timer asks with. */
+  let latest: TourCardAttrs | null = null;
+  /** The control of the chat's last asked about, so a card that comes up about another one asks at once. */
+  let askedTarget: PageTourTarget | null = null;
   const onResize = (): void => m.redraw();
+
+  /** Ask the chat's page where the control the card is about is: on every follow tick, and at once when the card
+   *  on screen comes to be about another one. */
+  function askForPageTarget(attrs: TourCardAttrs, isTick: boolean): void {
+    const target = shownPageTarget(attrs.tour);
+    if (target !== null && (isTick || target !== askedTarget)) attrs.pageTargets.locate(target);
+    askedTarget = target;
+  }
 
   /** Measure the box and put it where that size places it before the frame is painted, so it never shows at, or
    *  slides toward, a place worked out from the size of what it held before. A new size draws the box again, for
@@ -261,11 +317,18 @@ export function TourCard(): m.Component<TourCardAttrs> {
 
   return {
     oncreate(vnode) {
+      latest = vnode.attrs;
+      askForPageTarget(vnode.attrs, false);
       place(vnode);
-      followTimer = setInterval(() => m.redraw(), FOLLOW_INTERVAL_MS);
+      followTimer = setInterval(() => {
+        if (latest !== null) askForPageTarget(latest, true);
+        m.redraw();
+      }, FOLLOW_INTERVAL_MS);
       window.addEventListener("resize", onResize);
     },
     onupdate(vnode) {
+      latest = vnode.attrs;
+      askForPageTarget(vnode.attrs, false);
       if (size !== null) isPlaced = true;
       place(vnode);
     },
@@ -308,8 +371,9 @@ export function TourCard(): m.Component<TourCardAttrs> {
             ? null
             : m("span", {
                 "aria-hidden": "true",
-                class: "tour-arrow absolute size-2.5 rotate-45 bg-surface-inverse",
-                style: popoverArrowStyle(arrow.side, arrow.offset),
+                "data-tour-arrow": arrow.side,
+                class: ARROW_CLASS,
+                style: arrowStyle(arrow.side, arrow.offset),
               }),
           ...textParagraphs(text),
           bullets === null
@@ -337,7 +401,7 @@ export function TourCard(): m.Component<TourCardAttrs> {
                     href: link.url,
                     target: "_blank",
                     rel: "noopener",
-                    class: buttonClass("secondary", { sm: true }),
+                    class: buttonClass("secondary", { round: true }),
                     onclick: (event: MouseEvent) => {
                       // A plain click goes the shell's way; a modified or middle click keeps the browser's.
                       if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
@@ -354,7 +418,13 @@ export function TourCard(): m.Component<TourCardAttrs> {
             ? m("div", { class: "mt-4 flex justify-end" }, [
                 m(
                   Button,
-                  { variant: "secondary", sm: true, "data-tour-next": "", onclick: () => notice.dismiss(tour) },
+                  {
+                    variant: "secondary",
+                    sm: true,
+                    round: true,
+                    "data-tour-next": "",
+                    onclick: () => notice.dismiss(tour),
+                  },
                   notice.buttonLabel,
                 ),
               ])
@@ -368,28 +438,39 @@ export function TourCard(): m.Component<TourCardAttrs> {
 export interface TourRingAttrs {
   readonly tour: TourController;
   readonly avatarWindowId: string | null;
+  readonly pageTargets: PageTargets;
+  readonly isMac: boolean;
   /** Where the shell's markers are looked up; the document by default. */
   readonly root?: ParentNode;
 }
 
-/** The ring around what the card on screen points at, when the shell rings that target (``isTargetRinged``): an
- *  element at that target's box, whose band the stylesheet draws just outside it (``.tour-ring``), taking no
- *  clicks. It is drawn on the layer just above the windows, so menus, notices and the card stay over it. It follows
- *  the target on the redraws the card asks for. */
+/** The ring around the control of the chat's the card on screen points at, or around the chat's window until its
+ *  page has said where the control is: an element at that box (a control's grown by ``CONTROL_RING_GAP_PX``),
+ *  whose band the stylesheet draws just outside it (``.tour-ring``), taking no clicks. It is drawn on the layer just
+ *  above the windows, so menus, notices and the card stay over it. It follows the target on the redraws the card
+ *  asks for. The avatar and the launcher's field are not ringed: the card's arrow is on them, and the Imbue Studio
+ *  chrome rings its own controls. */
 export function TourRing(): m.Component<TourRingAttrs> {
   return {
     view(vnode) {
-      const target = vnode.attrs.tour.shownCard()?.target ?? null;
-      if (target === null || !isTargetRinged(target)) return null;
-      const box = findTourTarget(
-        { root: vnode.attrs.root ?? document, avatarWindowId: vnode.attrs.avatarWindowId },
-        target,
-      );
+      const target = shownPageTarget(vnode.attrs.tour);
+      if (target === null) return null;
+      const lookup = lookupOf(vnode.attrs);
+      const control = lookup.pageTargets.boxOf(target);
+      const box =
+        control === null
+          ? findAvatarWindow(lookup)
+          : {
+              left: control.left - CONTROL_RING_GAP_PX,
+              top: control.top - CONTROL_RING_GAP_PX,
+              width: control.width + 2 * CONTROL_RING_GAP_PX,
+              height: control.height + 2 * CONTROL_RING_GAP_PX,
+            };
       if (box === null) return null;
       return m("div", {
         "aria-hidden": "true",
-        "data-tour-ring": target,
-        class: "tour-ring pointer-events-none fixed z-floating",
+        "data-tour-ring": control === null ? "window" : target,
+        class: `tour-ring ${control === null ? "" : "tour-ring-control "}pointer-events-none fixed z-floating`,
         style: { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` },
       });
     },

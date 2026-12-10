@@ -83,6 +83,8 @@ import { findShortcut } from "../reducers/shortcuts";
 import { PINNED_ENTRY_ATTRIBUTE, SHORTCUT_ATTRIBUTE } from "../gestures/pointerGestures";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
 import { LivePagesLayer, WINDOW_ID_ATTRIBUTE } from "../pages/livePages";
+import type { PageBox } from "@imbue/workspace-ui/src/app_contract";
+import type { PageTourTarget } from "../model/tourCards";
 import { firstRunCoverView } from "./FirstRunCover";
 import type { MountPolicy } from "../pages/livePages";
 import type { DesktopStore } from "../store/DesktopStore";
@@ -105,6 +107,7 @@ import { PhoneLayout, phoneMountPolicy } from "./phone/PhoneLayout";
 import { SoloView } from "./SoloView";
 import { Taskbar } from "./Taskbar";
 import { TourCard, TourRing } from "./TourCard";
+import type { PageTargets } from "./TourCard";
 import type { WindowControl } from "./TitleBar";
 import { UpdateNoticeBanner } from "./UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "./UpdateStalenessBanner";
@@ -223,9 +226,15 @@ export interface AppAttrs {
   readonly protocol: string;
 }
 
-/** Whether the secondary chord reads as Cmd+Enter: the browser runs on an Apple platform. */
+/** Whether the browser runs on an Apple platform: the secondary chord reads as Cmd+Enter, and the Imbue Studio
+ *  chrome draws no window buttons of its own. */
 function isApplePlatform(): boolean {
   return /Mac|iPhone|iPad|iPod/.test(navigator.platform) || /Mac OS/.test(navigator.userAgent);
+}
+
+function isSameBox(a: PageBox | null, b: PageBox | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
 }
 
 export function App(): m.Component<AppAttrs> {
@@ -249,6 +258,13 @@ export function App(): m.Component<AppAttrs> {
   let launcherFieldRise = 0;
   let selectedShortcutKey: string | null = null;
   let pages: LivePagesLayer | null = null;
+  /** Where a window's page last said a control of its a tour card points at is (``shell:tour-target``), in the page's
+   *  own viewport; null for a page that showed none, and before any page has said. */
+  let pageTourTarget: {
+    readonly windowId: string;
+    readonly target: PageTourTarget;
+    readonly box: PageBox | null;
+  } | null = null;
   // The window the last redraw painted as dragged, for one more paint once the gesture is gone.
   let draggedWindowId: string | null = null;
   let backdropArea: HTMLElement | null = null;
@@ -450,6 +466,14 @@ export function App(): m.Component<AppAttrs> {
         // As for a coach card: only the desktop layout draws the tour.
         if (current.isPhoneLayout() || current.getSoloWindowId() !== null) return;
         attrs.tour.start();
+      },
+      noteTourTarget: (windowId, target, box) => {
+        const known = pageTourTarget;
+        if (known !== null && known.windowId === windowId && known.target === target && isSameBox(known.box, box)) {
+          return;
+        }
+        pageTourTarget = { windowId, target, box };
+        m.redraw();
       },
     });
     // Before the first reconcile: under the desktop's policy a phone's first pass would create a page for every
@@ -1350,15 +1374,29 @@ export function App(): m.Component<AppAttrs> {
   }
 
   /** The tour's card, its exit badge or pause notice, or a page's coach card over the desktop, while one is shown,
-   *  and the ring around the window a card points at. */
+   *  and the ring around the control of the agent's chat a card points at. */
   function tourCardView(current: DesktopStore, shownTour: TourController): m.Children {
     if (shownTour.getState().phase === "idle") return null;
     const avatarWindowId = avatarPinnedWindow(current.getState())?.id ?? null;
+    const pageTargets: PageTargets = {
+      boxOf: (target) => {
+        const known = pageTourTarget;
+        if (pages === null || known === null || known.box === null) return null;
+        if (known.windowId !== avatarWindowId || known.target !== target) return null;
+        return pages.pageBoxOnScreen(known.windowId, known.box);
+      },
+      locate: (target) => {
+        if (avatarWindowId !== null) pages?.locateTourTarget(avatarWindowId, target);
+      },
+    };
+    const isMac = isApplePlatform();
     return [
-      m(TourRing, { tour: shownTour, avatarWindowId }),
+      m(TourRing, { tour: shownTour, avatarWindowId, pageTargets, isMac }),
       m(TourCard, {
         tour: shownTour,
         avatarWindowId,
+        pageTargets,
+        isMac,
         openLink: (url) => void current.openLink(url, window.location.host, SHELL_APP_NAME),
       }),
     ];

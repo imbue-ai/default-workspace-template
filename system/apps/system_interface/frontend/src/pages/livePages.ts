@@ -21,8 +21,9 @@
  * page that declared navigation, a ``src`` reassignment otherwise; an independent window's page follows
  * this client's own stored path, which arrives with the layout), and the pages' own
  * ``shell:capabilities``, ``shell:location``, ``shell:focused``, ``shell:open``, ``shell:start-with-text``,
- * ``shell:message``, ``shell:open-link``, ``shell:show-coach-card``, and ``shell:agent-working``. Messages cross
- * through ``relay.ts``.
+ * ``shell:message``, ``shell:open-link``, ``shell:show-coach-card``, and ``shell:agent-working``; and the tour's
+ * question of where a page's control is (``shell:locate-tour-target``) and the page's answer (``shell:tour-target``).
+ * Messages cross through ``relay.ts``.
  *
  * The phone layout mounts differently (plan-phone-interface.md): under the ``shown`` policy only the shown
  * window's page lives, laid over the whole host, plus the pages it keeps (the pinned chat window's, created
@@ -58,9 +59,13 @@ import {
   SHELL_THEME,
   SHELL_START_TOUR,
   SHELL_START_WITH_TEXT,
+  SHELL_LOCATE_TOUR_TARGET,
+  SHELL_TOUR_TARGET,
+  SHELL_TOUR_TARGETS,
   coachCardPlaceOf,
+  pageBoxOf,
 } from "@imbue/workspace-ui/src/app_contract";
-import type { ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
+import type { PageBox, ShellCoachCardPlace, ShellTourTarget } from "@imbue/workspace-ui/src/app_contract";
 import { requestFrameFocus } from "@imbue/workspace-ui/src/terminalFocus";
 import { viewportRect } from "../geometry/frames";
 import type { PixelRect } from "../geometry/frames";
@@ -249,6 +254,9 @@ export interface LivePagesOptions {
   ) => void;
   /** Starts the show-around tour from its first card (``shell:start-tour``). */
   readonly startTour: () => void;
+  /** Told where the page of window ``windowId`` says its control ``target`` is (``shell:tour-target``), in the page's
+   *  own viewport, or that it shows none (null). */
+  readonly noteTourTarget: (windowId: string, target: ShellTourTarget, box: PageBox | null) => void;
 }
 
 /** The phone's pages: the shown window's, and the ones it keeps beside it. */
@@ -327,6 +335,7 @@ export class LivePagesLayer implements PageDriver {
     );
     setChildFrameMessageHandler(SHELL_START_TOUR, (frame) => this.takeStartTour(frame));
     setChildFrameMessageHandler(SHELL_CONTENT_HEIGHT, (frame, payload) => this.takeContentHeight(frame, payload));
+    setChildFrameMessageHandler(SHELL_TOUR_TARGET, (frame, payload) => this.takeTourTarget(frame, payload));
     // The newest layer takes these seats too: whatever the pages of a layer it replaces said went with them.
     this.tellPagesAgentWorking();
     this.tellPagesFirstConversationPending(false);
@@ -397,6 +406,35 @@ export class LivePagesLayer implements PageDriver {
   /** Whether a window's page has been created in this client. */
   hasPage(windowId: string): boolean {
     return this.pages.has(windowId);
+  }
+
+  /** Ask the page of window ``windowId`` where its control ``target`` is (``shell:locate-tour-target``); its answer
+   *  goes to ``noteTourTarget``. Nothing is asked of a window with no page in this client. */
+  locateTourTarget(windowId: string, target: ShellTourTarget): void {
+    const page = this.pages.get(windowId);
+    if (page !== undefined) sendToChildFrame(page.frame, SHELL_LOCATE_TOUR_TARGET, { target });
+  }
+
+  /** Where ``box``, a box in the viewport of window ``windowId``'s page, is in this document's viewport, or null when
+   *  that page is not on screen here (no page, hidden, behind the windows in front of it, or not laid out) or the box
+   *  lies outside it. The page's frame may be drawn scaled (an overview tile), so the box is scaled with it. */
+  pageBoxOnScreen(windowId: string, box: PageBox): PageBox | null {
+    const page = this.pages.get(windowId);
+    if (page === undefined || page.isHidden || page.isCovered || page.frame.offsetWidth === 0) return null;
+    const frameBox = page.frame.getBoundingClientRect();
+    const scale = frameBox.width / page.frame.offsetWidth;
+    const onScreen = {
+      left: frameBox.left + box.left * scale,
+      top: frameBox.top + box.top * scale,
+      width: box.width * scale,
+      height: box.height * scale,
+    };
+    const isInsideFrame =
+      onScreen.left >= frameBox.left &&
+      onScreen.top >= frameBox.top &&
+      onScreen.left + onScreen.width <= frameBox.left + frameBox.width &&
+      onScreen.top + onScreen.height <= frameBox.top + frameBox.height;
+    return isInsideFrame ? onScreen : null;
   }
 
   /** Take the document's focus back from any page other than ``windowId``'s (null: from every page) that holds
@@ -1139,6 +1177,16 @@ export class LivePagesLayer implements PageDriver {
   private activePage(): LivePage | undefined {
     const active = document.activeElement;
     return active instanceof HTMLIFrameElement ? this.pageOfFrame(active) : undefined;
+  }
+
+  /** ``shell:tour-target {target, box}`` from a page: where its control ``target`` is, or null for none. The frame has
+   *  to be one the shell created; a target this shell does not know is dropped, and a box that is not one reads as
+   *  none. */
+  private takeTourTarget(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
+    const page = this.pageOfFrame(frame);
+    const target = SHELL_TOUR_TARGETS.find((known) => known === payload.target);
+    if (page === undefined || target === undefined) return;
+    this.options.noteTourTarget(page.windowId, target, pageBoxOf(payload.box));
   }
 
   private pageOfFrame(frame: HTMLIFrameElement): LivePage | undefined {

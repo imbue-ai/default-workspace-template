@@ -22,7 +22,7 @@ import {
 } from "./tour";
 import type { TourRecord } from "./tour";
 import type { TourAction, TourCard } from "./tourCards";
-import { TOUR_CARDS } from "./tourCards";
+import { TOUR_CARDS, isPageTarget } from "./tourCards";
 import { makeAgentWorkingSignal } from "./agentWorking";
 import { FAKE_TOUR_CARDS as CARDS, FakeTourApi } from "../testing/fakeTour";
 
@@ -81,10 +81,16 @@ describe("the tour's state machine", () => {
       "To take it again, click “Open an app or send a message” at the bottom of the screen and choose Show me around.",
       "Click on any of the entries in the onboarding checklist to learn more!",
     ]);
-    // The cards about controls in the agent's chat point at its window, the nearest the shell can reach.
-    expect(TOUR_CARDS.filter((card) => card.target === "avatar-window").map((card) => card.id)).toEqual([
-      "providers",
-      "connect",
+    // The cards about controls in the agent's chat point at those controls: the model picker under the composer, and
+    // the composer's "+".
+    expect(
+      TOUR_CARDS.filter((card) => card.target !== null && isPageTarget(card.target)).map((card) => [
+        card.id,
+        card.target,
+      ]),
+    ).toEqual([
+      ["providers", "model-picker"],
+      ["connect", "composer-plus"],
     ]);
     expect(TOUR_CARDS.filter((card) => card.image !== null).map((card) => card.id)).toEqual(["connect", "devices"]);
     for (const card of TOUR_CARDS) {
@@ -431,8 +437,8 @@ describe("TourController", () => {
   it("has the avatar's window put on screen as each card about it shows, and not while one stays up", async () => {
     const aboutTheWindow: readonly TourCard[] = [
       CARDS[0],
-      { ...CARDS[0], id: "models", target: "avatar-window" },
-      { ...CARDS[0], id: "connect", target: "avatar-window" },
+      { ...CARDS[0], id: "models", target: "model-picker" },
+      { ...CARDS[0], id: "connect", target: "composer-plus" },
       CARDS[2],
     ];
     const { tour, actions } = controller(new FakeTourApi({ isSeen: true }), { cards: aboutTheWindow });

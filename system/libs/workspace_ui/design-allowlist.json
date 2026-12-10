@@ -88,8 +88,18 @@
     },
     {
       "path": "system/apps/system_interface/frontend/src/style.css",
-      "match": "border-radius: calc(var(--desk-window-radius) + var(--tour-ring-band))",
-      "reason": "The tour's ring is a band just outside a window: its outer corner is the window's radius plus the band's width, so that its inner corner meets the window's own."
+      "match": "border-radius: calc(var(--tour-ring-inner-radius, var(--desk-window-radius)) + var(--tour-ring-band))",
+      "reason": "The tour's ring is a band just outside a window or a chat control: its outer corner is the inner one (the window's radius, or a control's small one) plus the band's width, so that its inner corner meets what it rings."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "background-color: #5865f2;",
+      "reason": "The tour card's link to Discord wears Discord's own colour, as Discord's own buttons do."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "background-color: #4752c4;",
+      "reason": "Discord's own colour for its buttons on hover, on the tour card's link to Discord."
     },
     {
       "path": "system/apps/system_interface/frontend/src/views/tray/BubbleLayer.ts",

@@ -206,13 +206,23 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   The launcher's "Show me around" row, and a page's `shell:start-tour` (the
   checklist's "Take a quick tour"), run the tour from the first card any time
   on the desktop layout; a page's request is ignored in the phone layout and
-  in a pulled-out window. A card about a control of the Imbue Studio chrome
-  asks the chrome to ring it (`minds:highlight-chrome`). A card about a
-  control in the agent's chat, whose page the shell cannot reach into, points
-  at the chat's window instead: the shell puts the window the avatar stands
-  for on screen, in front, as the card shows, rings it while the card is up,
-  and sets the card beside it, or over its right edge when the window leaves
-  no room. The page records the tour as finished as its last card shows and
+  in a pulled-out window. Each card points an arrow at what it is about. A
+  card the avatar says stands beside the avatar, as a speech bubble. A card
+  about a control of the Imbue Studio chrome asks the chrome to ring it
+  (`minds:highlight-chrome`) and stands under it, its arrow at where the
+  chrome draws the control (`chromeControlCentre` in
+  `frontend/src/model/tourPlacement.ts`: the chrome does not say where its
+  controls are, so the places are its title bar's on a Mac, moved left by its
+  own window buttons elsewhere; the workspace switcher, which follows the
+  account's name, gets the top-left corner and no arrow). A card about a
+  control in the agent's chat (the model under the composer, the composer's
+  "+") has the shell put the window the avatar stands for on screen, in
+  front, as it shows, and ask that window's page where the control is
+  (`shell:locate-tour-target`, which the app contract answers with
+  `shell:tour-target`) as it shows and every 400 ms while it is up. The card
+  points at the control and rings it; until the page answers, or while the
+  window is not on screen, it stands beside the window, or over its right
+  edge when the window leaves no room, and rings the window. The page records the tour as finished as its last card shows and
   when Exit is pressed, and the owner's page does so for a record that reads
   seen with nothing to resume, when it is a page the tour could begin on (the
   desktop layout, not a pulled-out window). As the last card shows, and when
@@ -224,9 +234,9 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   says its windows first open (the desktop's bottom-left corner), and one
   already open raised where this client has it
   (`frontend/src/store/tourActions.ts`, and the store's `showRegisteredPage`).
-  The last card and the exit badge stand up and to the right of the launcher
-  field, with no arrow, clear of that window and of the taskbar's entries, on a
-  desktop wide enough for them (`frontend/src/model/tourPlacement.ts`). The
+  The last card and the exit badge stand above the launcher field, their
+  arrow at it, which puts them over the checklist window's lower rows while
+  they are up. The
   shell holds the message's type, never an app's name, nothing happens when no
   app registered it, and a relay that fails is logged to the console with no
   notice.
@@ -253,9 +263,9 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
 - A coach card for a page that asks (`shell:show-coach-card`, with exactly one
   place): the page's words (a paragraph per blank line, bold between a pair
   of `**`) and a Got it button, under the control of the Imbue
-  Studio chrome it names (`chromeAnchor`: at the left end of the title bar
-  for the workspace's name, at the right end for every other control), which
-  the chrome rings until the card goes, or popping out of the agent's avatar (`target: "avatar"`), whose
+  Studio chrome it names (`chromeAnchor`), placed as a tour card about that
+  control is, which the chrome rings until the card goes, or said by the
+  agent's avatar (`target: "avatar"`), beside it with its arrow at it, whose
   window the shell first brings forward. It is drawn in the tour's box: while
   the tour shows nothing, in place of a coach card that is up, and in place of
   the tour's last card or its exit badge, which it closes as that card's own
