@@ -1,5 +1,6 @@
 """The shell's page names the app whose first-run provider page is owed, as the app that serves that page says."""
 
+import html
 import json
 import re
 from pathlib import Path
@@ -46,7 +47,7 @@ def _shell_page_client(
 def _app_named_in(page: str) -> dict[str, Any] | None:
     """The app the page's meta tag names as owing the provider page, or None when the page carries no such tag."""
     found = _META_PATTERN.search(page)
-    return None if found is None else json.loads(found.group(1).replace("&quot;", '"'))
+    return None if found is None else json.loads(html.unescape(found.group(1)))
 
 
 def test_the_page_names_the_app_that_says_the_provider_page_is_owed(
