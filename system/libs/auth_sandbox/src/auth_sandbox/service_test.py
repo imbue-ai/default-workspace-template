@@ -18,6 +18,7 @@ from auth_sandbox.mock_latchkey_test import FakeScreenProbe
 from auth_sandbox.mock_sign_in_program_test import (
     CRASH_EXIT_CODE,
     FakeSignInPlan,
+    FakeSignInRecord,
     read_record,
 )
 from auth_sandbox.primitives import CHROME_ORIGIN_ENV_VAR
@@ -90,6 +91,19 @@ def _start(client: FlaskClient, **overrides: object) -> None:
     )
     assert response.status_code == 202, response.get_data(as_text=True)
     assert response.get_json() == {}
+
+
+def _start_in_own_browser(
+    client: FlaskClient,
+    files: FakeSignInFiles,
+    authorization_url: str | None,
+    **plan_overrides: object,
+) -> FakeSignInRecord:
+    """Start a sign-in in the owner's own browser whose latchkey opens ``authorization_url``, or none for None, and
+    wait until it has: the login then stands as one that waits for its callback."""
+    files.plan(_plan(files, authorization_url=authorization_url, **plan_overrides))
+    _start(client, browser="OWN")
+    return files.wait_for_the_browser()
 
 
 def _status(client: FlaskClient) -> dict[str, object]:
@@ -943,10 +957,7 @@ def test_a_sign_in_in_the_owners_own_browser_answers_the_address_once_the_stand_
 ) -> None:
     address = authorization_url_for(45123)
     put_session(own_browser_client)
-    fake_sign_in.plan(_plan(fake_sign_in, authorization_url=address))
-
-    _start(own_browser_client, browser="OWN")
-    record = fake_sign_in.wait_for_the_browser()
+    record = _start_in_own_browser(own_browser_client, fake_sign_in, address)
 
     assert _status(own_browser_client) == _stands(
         "RUNNING", browser="OWN", authorization_url=address
@@ -977,10 +988,7 @@ def test_a_sign_in_in_the_owners_own_browser_answers_no_address_until_latchkey_h
     fake_sign_in: FakeSignInFiles,
 ) -> None:
     put_session(own_browser_client)
-    fake_sign_in.plan(_plan(fake_sign_in, authorization_url=None))
-
-    _start(own_browser_client, browser="OWN")
-    fake_sign_in.wait_for_the_browser()
+    _start_in_own_browser(own_browser_client, fake_sign_in, None)
 
     assert _status(own_browser_client) == _stands("RUNNING", browser="OWN")
     assert not sandbox_paths.authorization_url_path.exists()
@@ -1016,9 +1024,7 @@ def test_a_second_sign_in_never_answers_the_address_of_the_first(
     assert sandbox_paths.authorization_url_path.read_text() == first_address
 
     # The owner tries again, with no second session, and the new login has not opened its address yet.
-    fake_sign_in.plan(_plan(fake_sign_in, authorization_url=None, is_stored=False))
-    _start(own_browser_client, browser="OWN")
-    fake_sign_in.wait_for_the_browser()
+    _start_in_own_browser(own_browser_client, fake_sign_in, None, is_stored=False)
     assert _status(own_browser_client) == _stands("RUNNING", browser="OWN")
     fake_sign_in.close_the_browser()
     assert wait_for_sign_in_to_end(own_browser_session) == SignInState.FAILED
@@ -1043,11 +1049,9 @@ def test_a_callback_is_handed_to_latchkey_on_the_port_the_recorded_address_names
     # reached it, and how the sign-in ended is read from its status.
     with latchkey_loopback(received, status=400) as port:
         put_session(own_browser_client)
-        fake_sign_in.plan(
-            _plan(fake_sign_in, authorization_url=authorization_url_for(port))
+        _start_in_own_browser(
+            own_browser_client, fake_sign_in, authorization_url_for(port)
         )
-        _start(own_browser_client, browser="OWN")
-        fake_sign_in.wait_for_the_browser()
 
         delivered = _deliver(
             own_browser_client,
@@ -1080,11 +1084,9 @@ def test_a_callback_with_another_state_is_refused_and_reaches_nothing(
     received: list[list[tuple[str, str]]] = []
     with latchkey_loopback(received) as port:
         put_session(own_browser_client)
-        fake_sign_in.plan(
-            _plan(fake_sign_in, authorization_url=authorization_url_for(port))
+        _start_in_own_browser(
+            own_browser_client, fake_sign_in, authorization_url_for(port)
         )
-        _start(own_browser_client, browser="OWN")
-        fake_sign_in.wait_for_the_browser()
 
         for parameters in (
             # A state that names the same port, which is where a forged callback would want to go.
@@ -1106,11 +1108,9 @@ def test_a_callback_is_refused_when_latchkeys_server_is_gone_or_the_address_name
 ) -> None:
     put_session(own_browser_client)
     for port in (_a_port_nothing_listens_on(), "not-a-port"):
-        fake_sign_in.plan(
-            _plan(fake_sign_in, authorization_url=authorization_url_for(port))
+        _start_in_own_browser(
+            own_browser_client, fake_sign_in, authorization_url_for(port)
         )
-        _start(own_browser_client, browser="OWN")
-        fake_sign_in.wait_for_the_browser()
 
         refused = _deliver(
             own_browser_client, f"code=c&state={authorization_state(port)}"
@@ -1149,11 +1149,9 @@ def test_a_callback_is_refused_unless_a_sign_in_in_the_owners_own_browser_is_run
         own_browser_session.cancel_sign_in()
 
         # After a sign-in in the owner's own browser was cancelled.
-        fake_sign_in.plan(
-            _plan(fake_sign_in, authorization_url=authorization_url_for(port))
+        _start_in_own_browser(
+            own_browser_client, fake_sign_in, authorization_url_for(port)
         )
-        _start(own_browser_client, browser="OWN")
-        fake_sign_in.wait_for_the_browser()
         own_browser_session.cancel_sign_in()
         assert _refusal_code(_deliver(own_browser_client, callback)) == (
             409,
