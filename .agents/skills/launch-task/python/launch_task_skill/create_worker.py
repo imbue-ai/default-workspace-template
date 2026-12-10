@@ -2468,17 +2468,21 @@ def _run_await(args: argparse.Namespace) -> int:
     # is a required argument here rather than something re-derived from the task
     # file or the directory layout.
     buffer = io.StringIO()
-    await_rc = await_report(
-        report_path=report_path,
-        timeout_seconds=args.timeout,
-        poll_interval_seconds=args.poll_interval,
-        out=buffer,
-        worker_name=args.name,
-        pending_shed_check=_worker_has_pending_shed,
-        idle_check=functools.partial(_worker_is_idle, runner=Runner()),
-    )
-    text = buffer.getvalue()
-    sys.stdout.write(text)
+    try:
+        await_rc = await_report(
+            report_path=report_path,
+            timeout_seconds=args.timeout,
+            poll_interval_seconds=args.poll_interval,
+            out=buffer,
+            worker_name=args.name,
+            pending_shed_check=_worker_has_pending_shed,
+            idle_check=functools.partial(_worker_is_idle, runner=Runner()),
+        )
+    finally:
+        # A report is written before it is archived, and stdout is the only
+        # place the lead is shown it, so it is printed even if archiving raised.
+        text = buffer.getvalue()
+        sys.stdout.write(text)
     if await_rc == 0 and parse_report(text).report_type == "status":
         # A lead that merged a milestone earlier tends to handle the terminal
         # report as one more such merge, and so skips what only it carries.

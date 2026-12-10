@@ -2295,6 +2295,25 @@ def test_main_await_points_only_a_final_report_at_its_handling(
     assert ("Terminal status: act and stop polling" in captured.err) is is_final
 
 
+def test_main_await_prints_a_report_it_cannot_archive(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A report whose archive step fails still reaches stdout, which is the
+    only place the lead is shown it."""
+    report = tmp_path / "reports" / "report.md"
+    report.parent.mkdir(parents=True)
+    text = "---\ntype: status\nname: done\n---\n\nbody\n"
+    report.write_text(text)
+    (report.parent / "consumed").write_text("a file where the archive goes")
+    task = tmp_path / "task.md"
+    _write_await_task(task, report)
+
+    with pytest.raises(FileExistsError):
+        create_worker_mod.main(_await_argv(task))
+
+    assert capsys.readouterr().out == text
+
+
 def test_main_await_missing_finish_report_path_raises(tmp_path: Path) -> None:
     """await raises (full traceback) when the required field is absent, rather
     than swallowing it into a terse exit-2 message."""
