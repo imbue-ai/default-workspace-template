@@ -65,6 +65,11 @@ def frpc_config_path(relay_id: str) -> Path:
     return STATE_DIR / f"frpc-{relay_id}.toml"
 
 
+def relay_tls_cert_path(relay_id: str) -> Path:
+    """Where the certificate this workspace pins for one relay is written for its frpc."""
+    return STATE_DIR / f"relay-{relay_id}.crt"
+
+
 _EXPORT_LINE_PATTERN = re.compile(r"""^export\s+([A-Z0-9_]+)=["']?([^"'\n]*)["']?\s*$""", re.MULTILINE)
 # What a web client's origin is: a scheme, a host and at most a port. The value is written into caddy matchers and
 # a response header, where a space, a ``*`` or a ``{placeholder}`` would mean something else than an origin.

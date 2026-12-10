@@ -68,7 +68,7 @@ export interface HarnessCatalog {
   // The harness's user-facing name ("Claude Code"), from the backend's one table of them.
   label: string;
   // The static catalog options. A "dynamic" picker's rows are per agent, fetched from /model-options on
-  // open: codex carries none here, and grok the models its pinned binary embeds.
+  // open: codex and antigravity carry none here, and grok the models its pinned binary embeds.
   options: CatalogModelOption[];
   // "eager_then_reconcile" (optimistic) | "on_change" (no overlay)
   switch_mode: string;
