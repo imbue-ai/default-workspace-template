@@ -3631,8 +3631,15 @@ def test_a_workspace_colour_studio_announces_is_kept_served_and_broadcast(client
 
     before = client.get("/api/themes").get_json()
     answered = client.post("/api/workspace-color/refresh", json={"hex": "#0B292B"})
+    # The colour is kept before it is broadcast, on the refresh's own thread, so wait for the broadcast itself.
+    changed: list[dict[str, Any]] = []
+
+    def is_broadcast() -> bool:
+        changed.extend(message for message in drain_messages(client_queue) if message["type"] == "themes_changed")
+        return bool(changed) and changed[-1]["catalog"]["workspace_color"] == "3-0b292b"
+
     try:
-        wait_for(lambda: shell.workspace_color.read().hex == "#0b292b", timeout=5.0)
+        wait_for(is_broadcast, timeout=5.0)
     finally:
         # No label will come to say the colour here; end the rereads that wait for it.
         shell.workspace_color.stop()
@@ -3640,8 +3647,7 @@ def test_a_workspace_colour_studio_announces_is_kept_served_and_broadcast(client
     assert before["workspace_color"] == "3-default"
     assert {theme["id"]: theme["workspace_color"] for theme in before["themes"]} == {"standard": True, "paper": True}
     assert answered.status_code == 200 and answered.get_json() == {"is_started": True}
-    changed = [message for message in drain_messages(client_queue) if message["type"] == "themes_changed"]
-    assert changed and changed[-1]["catalog"]["workspace_color"] == "3-0b292b"
+    assert shell.workspace_color.read().hex == "#0b292b"
     sheet = client.get("/_static/workspace_color.css?v=1-0b292b")
     assert sheet.status_code == 200 and "  --color-key-primary: #0b292b;\n" in sheet.get_data(as_text=True)
 
