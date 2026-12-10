@@ -215,7 +215,8 @@ def _initialize_repository(env_values: Mapping[str, str]) -> _ResticFailure | No
 
 class BackupSetupProgram:
     """One run of ``backup-setup``: what it holds in memory between passes is only when it next checks the
-    credentials in use, so a new one takes up whatever the last one left."""
+    credentials in use and what the files it reads looked like at its last full pass, so a new one takes up
+    whatever the last one left."""
 
     def __init__(
         self,
