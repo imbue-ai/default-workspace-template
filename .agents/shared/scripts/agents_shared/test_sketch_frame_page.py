@@ -10,12 +10,12 @@ repo root.
 
 import contextlib
 import json
-from collections.abc import Generator, Iterator
+from collections.abc import Generator
 from pathlib import Path
 from typing import Final
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page, Route, expect
+from playwright.sync_api import BrowserContext, Page, Route, expect
 
 from agents_shared import preview_wrapper_server
 from agents_shared.preview_frame import (
@@ -64,16 +64,6 @@ def _refusing_sender() -> RecordingChatSender:
             False, "the chat is being handed off"
         )
     )
-
-
-@pytest.fixture
-def desktop_context(module_browser: Browser) -> Iterator[BrowserContext]:
-    """A browser context the size of a desktop window."""
-    context = module_browser.new_context(viewport={"width": 900, "height": 700})
-    try:
-        yield context
-    finally:
-        context.close()
 
 
 @contextlib.contextmanager
