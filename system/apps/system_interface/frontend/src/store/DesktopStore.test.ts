@@ -2408,6 +2408,7 @@ describe("a window whose app fits it to its page's height", () => {
       },
       (store) => store.reattachWindow("win-2", null),
     ],
+    ["on a desktop not shown", (store) => store.switchDesktop("work"), (store) => store.switchDesktop("home")],
   ])("is drawn at the height its page said while it was %s, once it is back", async (_, away, back) => {
     const store = await storeWithFittedWindow();
     const bottom = drawnBottom(store);
@@ -2439,18 +2440,6 @@ describe("a window whose app fits it to its page's height", () => {
 
     expect(placed.height).toBeCloseTo(250 + CHROME);
     expect(placed.y + placed.height).toBeCloseTo(BACKDROP.height);
-  });
-
-  it("is drawn at the height its page said while its desktop was not shown, once it is", async () => {
-    const store = await storeWithFittedWindow();
-    const bottom = drawnBottom(store);
-    await store.switchDesktop("work");
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-
-    await store.switchDesktop("home");
-
-    expect(drawnRect(store).height).toBeCloseTo(250 + CHROME);
-    expect(drawnBottom(store)).toBeCloseTo(bottom);
   });
 
   it("keeps its height in pixels when the backdrop changes size, its bottom edge where the frame has it", async () => {
