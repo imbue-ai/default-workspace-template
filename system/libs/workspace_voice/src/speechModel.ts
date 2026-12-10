@@ -3,8 +3,8 @@
  * page asks for a model in one place and draws the load's state from one place. The worker that holds the model
  * (``workerHost.ts``) is the authority: what it tells the page's port is mirrored into the cache, so a page
  * learns a model came ready whichever page asked for it. The workspace's pages stay in step by each hearing the
- * one worker; all they say to one another is that a model was asked for, or that one is loaded, so a page not yet
- * connected connects.
+ * one worker; all they say to one another is that a model was asked for, whether one is loaded, and that one is, so
+ * a page not yet connected connects.
  *
  * A load is a query a surface observes without fetching (a ``QueryObserver`` given ``enabled: false``) and asks
  * for with ``request``; its progress sits under a key of its own. Nothing here cancels a load or knows of any
@@ -105,7 +105,8 @@ export interface SpeechModels {
    *  load: a caller that stops caring just stops listening. */
   request(options: PageDictationOptions): Promise<SpeechModel>;
   /** Find out, without loading anything, what the workspace's worker already holds; resolves once the page
-   *  knows. ``isDownloaded`` is the download probe's answer for this device. */
+   *  knows. ``isDownloaded`` is the download probe's answer for this device; where it is false, the page asks the
+   *  workspace's other pages instead, and waits up to ``PEER_ANSWER_WAIT_MS`` for one to say the model is loaded. */
   discover(options: PageDictationOptions, isDownloaded: boolean): Promise<void>;
   /** The page's port to the engine's worker, which dictation transcribes on; connected on first use, and
    *  connected again after a loss. */
