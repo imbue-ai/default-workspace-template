@@ -24,3 +24,11 @@ def paths(tmp_path: Path) -> TimezonePaths:
     return make_workspace_timezone_paths(
         tmp_path, container_zone=OTHER_ZONE, recorded_zone=OTHER_ZONE
     )
+
+
+@pytest.fixture
+def unwritable_dir(tmp_path: Path) -> Path:
+    """A directory path that is a regular file, so creating anything under it fails."""
+    blocker = tmp_path / "not-a-directory"
+    blocker.write_text("")
+    return blocker

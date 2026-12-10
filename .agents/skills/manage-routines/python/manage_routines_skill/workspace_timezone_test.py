@@ -4,6 +4,7 @@ Imbue Studio, with every file under a temporary root."""
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -242,17 +243,9 @@ def test_without_a_listed_primary_agent_the_workspace_is_this_agent(
 
 
 def test_a_failed_container_write_leaves_the_recorded_zone_as_it_was(
-    paths: TimezonePaths, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    paths: TimezonePaths, unwritable_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    blocker = tmp_path / "not-a-directory"
-    blocker.write_text("")
-    failing = TimezonePaths(
-        localtime=paths.localtime,
-        timezone_name=blocker / "timezone",
-        zoneinfo_dir=paths.zoneinfo_dir,
-        user_timezone=paths.user_timezone,
-        user_timezone_source=paths.user_timezone_source,
-    )
+    failing = replace(paths, timezone_name=unwritable_dir / "timezone")
 
     exit_code = _set(ZONE, failing, unreachable_gateway_environ())
 
@@ -266,17 +259,9 @@ def test_a_failed_container_write_leaves_the_recorded_zone_as_it_was(
 
 
 def test_a_failed_localtime_swap_changes_nothing(
-    paths: TimezonePaths, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    paths: TimezonePaths, unwritable_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    blocker = tmp_path / "not-a-directory"
-    blocker.write_text("")
-    failing = TimezonePaths(
-        localtime=blocker / "localtime",
-        timezone_name=paths.timezone_name,
-        zoneinfo_dir=paths.zoneinfo_dir,
-        user_timezone=paths.user_timezone,
-        user_timezone_source=paths.user_timezone_source,
-    )
+    failing = replace(paths, localtime=unwritable_dir / "localtime")
     before = _snapshot(paths)
 
     exit_code = _set(ZONE, failing, unreachable_gateway_environ())
@@ -287,16 +272,10 @@ def test_a_failed_localtime_swap_changes_nothing(
 
 
 def test_a_failed_record_write_says_the_container_was_changed(
-    paths: TimezonePaths, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    paths: TimezonePaths, unwritable_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    blocker = tmp_path / "not-a-directory"
-    blocker.write_text("")
-    failing = TimezonePaths(
-        localtime=paths.localtime,
-        timezone_name=paths.timezone_name,
-        zoneinfo_dir=paths.zoneinfo_dir,
-        user_timezone=paths.user_timezone,
-        user_timezone_source=blocker / "user_timezone_source",
+    failing = replace(
+        paths, user_timezone_source=unwritable_dir / "user_timezone_source"
     )
 
     exit_code = _set(ZONE, failing, unreachable_gateway_environ())
