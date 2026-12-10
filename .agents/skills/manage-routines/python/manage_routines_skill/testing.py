@@ -12,7 +12,10 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from manage_routines_skill.workspace_timezone import PrimaryAgentFinder, TimezonePaths
+from manage_routines_skill.workspace_timezone import (
+    PrimaryAgentFinderInterface,
+    TimezonePaths,
+)
 
 GATEWAY_PASSWORD = "pw-gateway-58213"
 ZONE = "America/Los_Angeles"
@@ -111,7 +114,7 @@ def unreachable_gateway_environ() -> dict[str, str]:
 
 
 @dataclass(frozen=True)
-class FixedPrimaryAgentFinder(PrimaryAgentFinder):
+class FixedPrimaryAgentFinder(PrimaryAgentFinderInterface):
     agent_id: str | None
 
     def find_primary_agent_id(self) -> str | None:

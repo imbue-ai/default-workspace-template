@@ -207,7 +207,7 @@ class TimezonePaths:
         )
 
 
-class PrimaryAgentFinder(ABC):
+class PrimaryAgentFinderInterface(ABC):
     """Finds the workspace's primary agent, whose id Imbue Studio addresses the workspace by."""
 
     @abstractmethod
@@ -215,7 +215,7 @@ class PrimaryAgentFinder(ABC):
         """The primary agent's id, or None when none is listed."""
 
 
-class MngrPrimaryAgentFinder(PrimaryAgentFinder):
+class MngrPrimaryAgentFinder(PrimaryAgentFinderInterface):
     """Asks ``mngr ls`` for the agent carrying the ``is_primary`` label."""
 
     def find_primary_agent_id(self) -> str | None:
@@ -508,7 +508,7 @@ def set_timezone(
     *,
     paths: TimezonePaths,
     gateway: Gateway | None,
-    primary_agent_finder: PrimaryAgentFinder,
+    primary_agent_finder: PrimaryAgentFinderInterface,
     environ: Mapping[str, str],
 ) -> int:
     """Set the workspace's zone through Imbue Studio, or locally when Studio cannot; return the exit code."""
@@ -565,7 +565,7 @@ def main(
     argv: Sequence[str] | None = None,
     *,
     paths: TimezonePaths | None = None,
-    primary_agent_finder: PrimaryAgentFinder | None = None,
+    primary_agent_finder: PrimaryAgentFinderInterface | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(
