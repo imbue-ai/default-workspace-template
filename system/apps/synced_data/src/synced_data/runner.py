@@ -62,6 +62,7 @@ from synced_data.library import (
     start_sync,
     sync_log_text,
 )
+from synced_data.new_chat import NewChatError, start_new_chat
 
 # Persistent state for this app lives under DATA_DIR. It defaults to
 # ``data/.apps/synced-data/`` but is overridable via the ``SYNCED_DATA_DATA_DIR`` env var
@@ -117,6 +118,8 @@ SHELL_PAGE_SCRIPT_BODY = """
   installElementContextMenu({ connection, handshake: () => handshake });
   // The page's own script starts a chat about a failed sync through it ("Debug in a chat" in a sync's log).
   window.shellConnection = connection;
+  // Which screen this page is on, so a chat it starts opens there.
+  window.shellClientId = () => (handshake ? handshake.clientId : null);
 """
 SHELL_PAGE_SCRIPT = f'<script type="module">{SHELL_PAGE_SCRIPT_BODY}</script>'
 
@@ -172,6 +175,24 @@ class SyncResponse(FrozenModel):
     )
 
 
+class NewChatRequest(FrozenModel):
+    """A new chat to start."""
+
+    text: str = Field(min_length=1, description="The new chat's first message")
+    client_id: str | None = Field(
+        default=None,
+        description="The screen to open it on (the page's shell client); null lets the shell pick",
+    )
+
+
+class NewChatResponse(FrozenModel):
+    """The new chat was asked for."""
+
+    is_started: bool = Field(
+        description="Always true: a failure answers an error instead"
+    )
+
+
 class HealthResponse(FrozenModel):
     """What the health probe answers."""
 
@@ -192,6 +213,9 @@ ROUTE_TABLE: RouteTable = {
     ("GET", "/api/syncs/{request_id}/log"): RouteModels(response_model=SyncLogResponse),
     ("GET", "/api/syncs/{request_id}/log.txt"): SchemalessRoute(
         reason="one sync's whole log as a plain-text file to download"
+    ),
+    ("POST", "/api/chats"): RouteModels(
+        request_model=NewChatRequest, response_model=NewChatResponse, success_status=201
     ),
     ("POST", "/api/sync"): RouteModels(
         request_model=SyncRequest, response_model=SyncResponse, success_status=202
@@ -279,6 +303,17 @@ def sync_log_download(request_id: str) -> Response:
         f'attachment; filename="sync-{request_id}.log"'
     )
     return response
+
+
+@app.route("/api/chats", methods=["POST"])
+def new_chat() -> Response:
+    """Start a new chat with a first message, on the screen of the person who asked, through the workspace shell."""
+    body = parse_request_body(NewChatRequest)
+    try:
+        start_new_chat(body.text, body.client_id)
+    except NewChatError as error:
+        return error_response(str(error), 503)
+    return model_response(NewChatResponse(is_started=True), 201)
 
 
 @app.route("/api/sync", methods=["POST"])

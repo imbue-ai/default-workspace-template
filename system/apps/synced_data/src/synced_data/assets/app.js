@@ -148,16 +148,19 @@
     return source.is_syncing || starting.has(source.source_id);
   }
 
-  // Starts a chat with ``text`` through the workspace, which owns chats; says why not when the page is open on its own.
-  function startChat(text, errorLine) {
-    const shell = window.shellConnection;
-    if (!shell?.hasShell()) {
-      errorLine.textContent = "Open Synced data in the workspace to start a chat from here.";
+  // Starts a new chat whose first message is ``text``, on this screen; says why not on ``errorLine`` when it can't.
+  async function startChat(text, errorLine) {
+    const clientId = window.shellClientId ? window.shellClientId() : null;
+    try {
+      const response = await fetch("/api/chats", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, client_id: clientId }) });
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || `HTTP ${response.status}`);
+      if (errorLine.classList.contains("action-error")) errorLine.hidden = true;
+      return true;
+    } catch (error) {
+      errorLine.textContent = `Couldn't start a chat: ${error.message}`;
       errorLine.hidden = false;
       return false;
     }
-    shell.startWithText(text);
-    return true;
   }
 
   const ADD_SOURCE_PROMPT = "I'd like to add a new source to Synced data. Which of my accounts can you copy here, and how do we set one up?";
@@ -505,7 +508,7 @@
 
   byId("sync-log-debug").addEventListener("click", () => {
     if (!shownLog?.log) return;
-    if (startChat(debugPrompt(shownLog.source, shownLog.log), byId("sync-log-count"))) byId("sync-log").close();
+    startChat(debugPrompt(shownLog.source, shownLog.log), byId("sync-log-count")).then((isStarted) => isStarted && byId("sync-log").close());
   });
 
   async function startSync(sourceId) {
