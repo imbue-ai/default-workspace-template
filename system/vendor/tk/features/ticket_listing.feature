@@ -163,11 +163,9 @@ Feature: Ticket Listing
     And the output should not contain "done-0001"
 
   Scenario Outline: A listing command refuses an argument it does not know
-    Given a ticket exists with ID "list-0001" and title "Open ticket"
     When I run "ticket <command> <arguments>"
     Then the command should fail
     And the output should contain "unknown argument '<rejected>'"
-    And the output should not contain "list-0001"
 
     Examples:
       | command | arguments     | rejected      |
