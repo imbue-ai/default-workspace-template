@@ -22,6 +22,7 @@ from app_manifest.hardening import HardeningStatus
 from app_manifest.hardening import compute_hardening_status
 from caretaker.check import CheckDecision
 from caretaker.check import decide
+from caretaker.check import give_consent
 from caretaker.check import select_passes
 from caretaker.errors import CaretakerError
 from caretaker.errors import UnknownRecordError
@@ -227,21 +228,9 @@ def consent_command(answer: str) -> None:
     is_given = answer == "yes"
 
     def change(state: CaretakerState) -> CaretakerState:
-        answered = state.model_copy_update(to_update(state.field_ref().consent, is_given))
-        if not is_given or state.consent is True:
-            return answered
-        # What was only reported while waiting for the answer is acted on at the next check after a yes.
-        return answered.model_copy_update(
-            to_update(
-                answered.field_ref().findings,
-                tuple(
-                    record.model_copy_update(to_update(record.field_ref().reported_at, None))
-                    if record.status is FindingStatus.OPEN
-                    else record
-                    for record in state.findings
-                ),
-            )
-        )
+        if is_given:
+            return give_consent(state)
+        return state.model_copy_update(to_update(state.field_ref().consent, False))
 
     try:
         _store().update(change)

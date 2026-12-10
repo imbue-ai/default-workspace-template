@@ -178,6 +178,26 @@ def _record_findings(
 
 
 @pure
+def give_consent(state: CaretakerState) -> CaretakerState:
+    """The state of a user who says yes. What was only reported while waiting for the answer is acted on at
+    the next check, so its record forgets that it was reported."""
+    if state.consent is True:
+        return state
+    return state.model_copy_update(
+        to_update(state.field_ref().consent, True),
+        to_update(
+            state.field_ref().findings,
+            tuple(
+                record.model_copy_update(to_update(record.field_ref().reported_at, None))
+                if record.status is FindingStatus.OPEN
+                else record
+                for record in state.findings
+            ),
+        ),
+    )
+
+
+@pure
 def decide(
     state: CaretakerState,
     findings: Sequence[Finding],
@@ -203,6 +223,10 @@ def decide(
             summary="First run: the Caretaker starts with the next nightly check.",
         )
 
+    # A user who said no turned the routine off; one who has since turned it back on has changed their answer.
+    if state.consent is False and is_routine_enabled:
+        state = give_consent(state)
+
     problems = tuple(finding for finding in findings if not finding.is_for_weekly_note)
     gathered = tuple(finding for finding in findings if finding.is_for_weekly_note)
     new_problems = tuple(finding for finding in problems if _is_new(finding, state.finding(finding.key)))
@@ -211,10 +235,6 @@ def decide(
         for finding in problems
         if (record := state.finding(finding.key)) is not None and not _is_new(finding, record)
     )
-
-    # A user who said no turned the routine off; one who has since turned it back on has changed their answer.
-    if state.consent is False and is_routine_enabled:
-        state = state.model_copy_update(to_update(state.field_ref().consent, True))
 
     reasons: list[WakeReason] = []
     selection = PassSelection(creations_to_audit=(), runnable=())

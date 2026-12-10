@@ -121,7 +121,8 @@ def test_a_new_problem_before_an_answer_wakes_the_chat_that_night_and_restarts_t
 
 
 def test_a_user_who_said_no_is_left_alone_until_they_turn_the_routine_back_on() -> None:
-    introduced = _introduced()
+    # The introduction told the user of the crashed service before they said no.
+    introduced = _introduced((_CRASHED_SERVICE,))
     refused = introduced.model_copy_update(to_update(introduced.field_ref().consent, False))
 
     # A check run by hand while the routine is off finds a refusal and does nothing.
@@ -129,9 +130,11 @@ def test_a_user_who_said_no_is_left_alone_until_they_turn_the_routine_back_on() 
     assert not left_alone.is_waking
     assert left_alone.state.consent is False
 
+    # Turning it back on is a yes, so what was only reported before the answer is now repaired.
     turned_back_on = _decide(refused, (_CRASHED_SERVICE,), _UNHARDENED_APP, is_routine_enabled=True)
     assert turned_back_on.state.consent is True
     assert turned_back_on.briefing.reasons == (WakeReason.PROBLEM, WakeReason.HARDEN)
+    assert turned_back_on.briefing.problems == (_CRASHED_SERVICE,)
 
 
 def test_a_problem_reported_once_wakes_the_chat_again_only_when_it_changes() -> None:
