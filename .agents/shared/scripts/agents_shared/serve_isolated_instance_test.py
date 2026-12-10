@@ -2507,15 +2507,20 @@ def test_a_rebuild_of_a_frame_lasts_through_a_reframe_and_ends_on_rebuilt(
 
 
 def test_a_refresh_leaves_a_previews_rebuild_showing_until_it_is_rebuilt(
-    tmp_path: Path,
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The agent checks the refreshed build on its own port before the user sees it."""
+    """The agent checks the refreshed build on its own port before the user sees it, and is
+    pointed at ending the rebuild rather than reloading the window."""
     assert _up_preview(tmp_path) == 0
     assert mod.mark_rebuilding(_NAME, tmp_path, "chat-a") == 0
     marker = mod.rebuilding_marker_path(tmp_path, _NAME)
+    capsys.readouterr()
 
     assert _refresh(tmp_path, spawner=_FakeSpawner(detached_pid=5555)) == 0
     assert read_rebuilding_marker(marker) == RebuildingMarker(chat_id="chat-a")
+    refresh_note = capsys.readouterr().err
+    assert "'rebuilt'" in refresh_note
+    assert "reload the window" not in refresh_note
 
     assert mod.end_rebuilding(_NAME, tmp_path) is True
     assert read_rebuilding_marker(marker) is None

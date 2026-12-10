@@ -1873,7 +1873,8 @@ def refresh(
     exact command recorded at ``up`` time on the same port, and re-probe health.
     The wrapper (``pids[1]``, if any) and both service registrations are left
     untouched -- since the port is unchanged, they keep routing to the new
-    process. The caller reloads the window's iframe itself (this never touches it).
+    process. The caller reloads the window's iframe itself (this never touches it),
+    or, while a rebuild shows, ends the rebuild, which loads it in place.
 
     An instance booted from a standalone project has the project's venv linked
     again first.
@@ -1981,6 +1982,13 @@ def refresh(
             f"{_log_excerpt(Path(inner_log))}"
         )
         return 1
+    if rebuilding_marker_path(repo_root, name).exists():
+        sys.stderr.write(
+            f"refresh: inner server for '{name}' rebooted on port {port}; the frame "
+            "still shows the rebuild, so check the round on that port, then end the "
+            "rebuild ('rebuilt') and the window loads it in place.\n"
+        )
+        return 0
     sys.stderr.write(
         f"refresh: inner server for '{name}' rebooted on port {port}; reload the "
         "window to see the current build.\n"
