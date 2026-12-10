@@ -16,6 +16,7 @@ import os
 import re
 import tomllib
 from collections.abc import Sequence
+from contextlib import suppress
 from datetime import datetime
 from datetime import timezone
 from enum import auto
@@ -236,11 +237,18 @@ def read_marker(repo_root: Path, spec: CreationSpec) -> HardenedMarker | None:
 
 
 def write_marker(repo_root: Path, spec: CreationSpec, marker: HardenedMarker) -> Path:
-    """Write the creation's marker, replacing the one it had in a single step."""
+    """Write the creation's marker, replacing the one it had in a single step.
+
+    Raises MarkerWriteError when the file cannot be written."""
     path = marker_path(repo_root, spec)
     scratch = path.with_name(f"{MARKER_FILENAME}.{os.getpid()}.tmp")
-    scratch.write_text(f"{json.dumps(marker.model_dump(mode='json'), indent=2)}\n", encoding="utf-8")
-    scratch.replace(path)
+    try:
+        scratch.write_text(f"{json.dumps(marker.model_dump(mode='json'), indent=2)}\n", encoding="utf-8")
+        scratch.replace(path)
+    except OSError as e:
+        with suppress(OSError):
+            scratch.unlink(missing_ok=True)
+        raise MarkerWriteError(f"cannot write {path}: {e}") from e
     return path
 
 
@@ -251,7 +259,8 @@ def mark_hardened(
     reference, which keeps none. Returns the markers written.
 
     Raises ScopeComputationError when the repository holds no such commit, and MarkerWriteError,
-    once every other marker is written, when a creation is no longer there to mark."""
+    once every other marker is written, when a creation is no longer there to mark or its marker
+    cannot be written."""
     sha = find_commit(repo_root, commit)
     if sha is None:
         raise ScopeComputationError(f"{commit!r} names no commit in {repo_root}, so nothing was hardened at it")
@@ -263,10 +272,10 @@ def mark_hardened(
             continue
         try:
             written[write_marker(repo_root, spec, marker)] = None
-        except ScopeComputationError as e:
+        except (ScopeComputationError, MarkerWriteError) as e:
             problems.append(f"{_spec_text(spec)}: {e}")
     if problems:
-        raise MarkerWriteError("not marked, because the creation is not there: " + "; ".join(problems))
+        raise MarkerWriteError("not marked: " + "; ".join(problems))
     return tuple(written)
 
 

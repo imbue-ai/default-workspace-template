@@ -350,15 +350,21 @@ def test_marking_skips_a_shared_reference_and_reports_a_creation_that_is_gone(tm
     _build_app(tmp_path, "news", _NOW - timedelta(days=3))
     write_repo_file(tmp_path, ".agents/shared/references/feeds.md", "# feeds\n")
     commit_everything(tmp_path, "Add a shared reference")
-    specs = [parse_creation_spec(spec) for spec in ("shared:references/feeds.md", "service:deleted", "app:news")]
+    # A marker whose path something else holds cannot be written.
+    (tmp_path / "system/services/backup" / MARKER_FILENAME).mkdir()
+    specs = [
+        parse_creation_spec(spec)
+        for spec in ("shared:references/feeds.md", "service:deleted", "service:backup", "app:news")
+    ]
 
-    with pytest.raises(MarkerWriteError, match="service:deleted"):
+    with pytest.raises(MarkerWriteError, match=r"service:deleted.*service:backup"):
         mark_hardened(tmp_path, specs, "HEAD", HardenOperation.UPDATE, _NOW)
 
-    # The creation that is still there was marked all the same.
+    # The creation that is still there was marked all the same, and the failed write left no scratch file.
     marker = read_marker(tmp_path, _NEWS)
     assert marker is not None and marker.operation is HardenOperation.UPDATE
     assert not list(tmp_path.glob(f".agents/shared/**/{MARKER_FILENAME}"))
+    assert not list((tmp_path / "system/services/backup").glob(f"{MARKER_FILENAME}.*"))
 
 
 def test_marking_refuses_a_commit_the_repository_lacks(tmp_path: Path) -> None:
