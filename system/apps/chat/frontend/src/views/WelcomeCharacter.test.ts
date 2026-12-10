@@ -197,7 +197,7 @@ describe("the welcome's character", () => {
     expect(fade.cancel).not.toHaveBeenCalled();
     const [keyframes] = animate.mock.calls[1] as [Keyframe[]];
     expect(keyframes[0].transform).toBe("translate(130px, 75px) scale(0.5)");
-    expect(keyframes.at(-1)?.transform).toBe(character().style.transform);
+    expect(keyframes[keyframes.length - 1].transform).toBe(character().style.transform);
     expect(placeOf(character()).y).toBeCloseTo(90 + 2.4);
   });
 
