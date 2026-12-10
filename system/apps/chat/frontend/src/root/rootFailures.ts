@@ -53,6 +53,9 @@ export function describeRunVerbFailure(error: unknown, title: string, verb: RunV
   return { body: [told.message], details: told.details, isHelpOwed: told.isHelpOwed };
 }
 
+// The chat app's kind for a delete that ended the chat's agents but could not remove its folder.
+const PARTLY_DELETED_KIND = "partly_deleted";
+
 /** A Delete chat from the list, refused or unanswered. */
 export function describeDeleteFailure(error: unknown, title: string): FailureLines {
   const failure = describeRequestFailure(error);
@@ -62,6 +65,17 @@ export function describeDeleteFailure(error: unknown, title: string): FailureLin
       body: [`The workspace didn't answer. ${named} may not have been deleted.`],
       details: failure.details,
       isHelpOwed: false,
+    };
+  }
+  if (failure.cause === "user_facing" && failure.kind === PARTLY_DELETED_KIND) {
+    // The chat app's sentence for this says "This chat", which a toast landing after the person moved on cannot.
+    return {
+      body: [
+        `${named} was only partly deleted: its agent is gone, but its conversation couldn't be removed. If it comes ` +
+          "back later, delete it again.",
+      ],
+      details: failure.details,
+      isHelpOwed: !failure.isRoutine,
     };
   }
   const told = failureSentence(failure, `Couldn't delete ${named}. It's still here`);

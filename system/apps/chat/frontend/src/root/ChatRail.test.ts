@@ -510,6 +510,40 @@ describe("ChatRail delete", () => {
     expect(noticeText()).toContain(`Couldn't delete "Renamed since".`);
   });
 
+  it("names the chat a delete only partly removed, keeping the chat app's reason behind See details", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    mount([first, second]);
+    verbs.destroyChat.mockRejectedValueOnce(
+      new HttpError(
+        readFailure({
+          status: 500,
+          body: {
+            detail: "Destroyed the agents of chat 'agent-first', but its folder could not be removed",
+            user_facing_message:
+              "This chat was only partly deleted: its agent is gone, but its conversation could not be removed. " +
+              "If the chat comes back later, delete it again.",
+            kind: "partly_deleted",
+          },
+          rawText: null,
+          requestKind: "change",
+        }),
+      ),
+    );
+
+    deleteFromMenu(chatRailAttrsFixture({ rows: [first, second] }), first);
+
+    await vi.waitFor(() => expect(noticeText()).not.toBeNull());
+    expect(chatToasts.current().map((toast) => toast.message)).toEqual([
+      `"${first.title}" was only partly deleted: its agent is gone, but its conversation couldn't be removed. ` +
+        "If it comes back later, delete it again.",
+    ]);
+    expect(latestToast()!.querySelector(".see-details-text")?.textContent).toContain(
+      "its folder could not be removed",
+    );
+    expect(noticeButton("Ask an agent to fix this")).toBeDefined();
+    expect(() => noticeButton("Try again")).toThrow();
+  });
+
   it("says the chat may not have been deleted when nothing answered, with nothing to try again", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     mount([first, second]);
