@@ -1,1 +1,0 @@
-Marked the checklist-tour e2e test (`test_the_checklists_build_an_app_and_new_chat_entries_point_from_the_tours_last_card`) flaky: it timed out waiting for the chat window to come to the front in CI on a change that does not touch the chat app.
