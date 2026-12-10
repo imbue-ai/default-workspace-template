@@ -48,10 +48,10 @@ that is no longer in the live log.
 
 Exit 0: nothing found. Exit 1: findings. Exit 3 (which wins over 1): part of
 the survey could not run, and the end of the report says which (supervisord
-unreachable, the log directory or one log unreadable, no log under the
-`--service` name given, the routines unreadable). The other parts' results
-above it still stand. A wrong `--service` name is a typo to fix; anything else
-there is a finding in itself.
+unreachable, a program file unreadable, the log directory or one log
+unreadable, no log under the `--service` name given, the routines
+unreadable). The other parts' results above it still stand. A wrong
+`--service` name is a typo to fix; anything else there is a finding in itself.
 
 ## Step 2: Judge each finding
 

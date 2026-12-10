@@ -37,10 +37,10 @@ Exit codes:
     1  findings: a program not RUNNING and not expected to be, an error line, or a
        routine needing attention
     2  usage error
-    3  part of the survey could not run (supervisord unreachable, the log directory
-       or one log unreadable, no log of the program asked for, the routines
-       unreadable); it wins over 1, and the report says which part and still prints
-       what the other parts found
+    3  part of the survey could not run (supervisord unreachable, a program file
+       unreadable, the log directory or one log unreadable, no log of the program
+       asked for, the routines unreadable); it wins over 1, and the report says
+       which part and still prints what the other parts found
 """
 
 from __future__ import annotations
@@ -120,23 +120,30 @@ def _program_name(info: Mapping[str, Any]) -> str:
 
 
 def read_expected_exit_codes(conf_dir: Path) -> dict[str, frozenset[int]]:
-    """Each program's ``exitcodes`` from its ``[program:<name>]`` section; a file that does not parse is skipped,
-    leaving its programs at supervisord's default."""
+    """Each program's ``exitcodes`` from its ``[program:<name>]`` section; raises SurveyPartError when a program
+    file cannot be read or parsed, or names exit codes that are not integers."""
     codes_by_program: dict[str, frozenset[int]] = {}
     for path in sorted(conf_dir.glob("*.conf")):
         parser = configparser.ConfigParser(interpolation=None, strict=False)
         try:
-            parser.read(path)
-        except configparser.Error:
-            continue
+            with path.open(encoding="utf-8") as conf:
+                parser.read_file(conf)
+        except (OSError, UnicodeDecodeError, configparser.Error) as error:
+            raise SurveyPartError(
+                f"cannot read the program file {path}: {error}"
+            ) from error
         for section in parser.sections():
             if not section.startswith("program:"):
                 continue
-            words = parser[section].get("exitcodes", "0").replace(",", " ").split()
-            if all(word.isdigit() for word in words):
-                codes_by_program[section.removeprefix("program:")] = frozenset(
-                    int(word) for word in words
+            value = parser[section].get("exitcodes", "0")
+            words = value.replace(",", " ").split()
+            if not all(word.isdigit() for word in words):
+                raise SurveyPartError(
+                    f"{path} [{section}] names exitcodes={value!r}, not a list of integers"
                 )
+            codes_by_program[section.removeprefix("program:")] = frozenset(
+                int(word) for word in words
+            )
     return codes_by_program
 
 
@@ -199,10 +206,14 @@ def run_survey(
     programs: ProgramSurvey | None = None
     logs: LogSurvey | None = None
     routines: RoutineSurvey | None = None
+    expected_exit_codes: dict[str, frozenset[int]] = {}
     try:
-        programs = survey_programs(
-            socket_path, read_expected_exit_codes(supervisor_conf_dir)
-        )
+        expected_exit_codes = read_expected_exit_codes(supervisor_conf_dir)
+    except SurveyPartError as error:
+        # The programs are still listed, each held to supervisord's default exit code.
+        failures.append(f"services: {error}")
+    try:
+        programs = survey_programs(socket_path, expected_exit_codes)
     except SurveyPartError as error:
         failures.append(f"services: {error}")
     try:

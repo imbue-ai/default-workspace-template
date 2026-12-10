@@ -149,6 +149,45 @@ def test_an_unreachable_supervisord_leaves_the_survey_incomplete_and_the_rest_st
     assert report.endswith(f"part of the survey could not run (exit 3) ==\n  {failure}")
 
 
+def test_a_program_file_it_cannot_understand_is_reported_and_the_programs_still_listed(
+    log_dir: Path, workspace_root: Path
+) -> None:
+    conf_dir = workspace_root / SUPERVISOR_CONF_DIR
+    (conf_dir / "news.conf").write_text(
+        "[program:news]\ncommand=news\nexitcodes=zero\n"
+    )
+    programs = [
+        process_info(
+            "env-converge",
+            "EXITED",
+            start=SUPERVISOR_NOW - 70,
+            stop=SUPERVISOR_NOW - 60,
+            exitstatus=3,
+        ),
+    ]
+
+    with fake_supervisord(getAllProcessInfo=lambda: programs) as sock:
+        survey = run_survey(
+            socket_path=sock,
+            supervisor_conf_dir=conf_dir,
+            log_dir=log_dir,
+            read_routines=lambda: RoutineSurvey(routine_count=0, problems=()),
+            now_epoch=time.time(),
+            is_rotated_included=False,
+            program_name=None,
+        )
+
+    assert exit_code_of(survey) == EXIT_INCOMPLETE
+    assert survey.failures == (
+        f"services: {conf_dir / 'news.conf'} [program:news] names exitcodes='zero', not a list of integers",
+    )
+    # Held to supervisord's default, env-converge's exit 3 is a finding the failure above explains.
+    assert survey.programs is not None
+    assert survey.programs.problems == (
+        ProgramProblem("env-converge", ProcessState.EXITED, 3, 60, "", None),
+    )
+
+
 def test_line_numbers_print_bare_so_they_paste_into_sed_as_addresses(
     log_dir: Path,
 ) -> None:
