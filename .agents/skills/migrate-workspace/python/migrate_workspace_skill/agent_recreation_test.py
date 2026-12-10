@@ -62,6 +62,7 @@ def test_derive_recreate_labels_carries_what_an_app_finds_its_chat_by_and_nothin
             "chat_id": "agent-d10a7b7a",
             "chat_seq": "2",
             "workspace": "agent-5a3a04b2",
+            "remote": "https://github.com/acme/old-template.git",
             "routine": "daily-digest",
             "automation": "daily-digest",
             "auto_open": "true",
