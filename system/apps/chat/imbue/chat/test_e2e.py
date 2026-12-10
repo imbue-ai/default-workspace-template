@@ -1544,7 +1544,7 @@ def test_another_persons_queued_message_is_drawn_under_their_name_without_the_pr
 
 @pytest.mark.timeout(60, func_only=False)
 def test_chat_recovers_from_a_failed_transcript_load(tmp_path: Path, page: Page) -> None:
-    """A chat whose transcript fetch failed recovers on Refresh, without reloading the page."""
+    """A chat whose transcript fetch failed recovers on Try again, without reloading the page."""
     with _running_e2e_server(tmp_path) as server:
         events_url = "**/api/chats/*/events"
         page.route(
@@ -1555,10 +1555,12 @@ def test_chat_recovers_from_a_failed_transcript_load(tmp_path: Path, page: Page)
 
         error = _chat(page).locator(".message-list-error")
         expect(error).to_be_visible(timeout=15000)
-        expect(error.locator("p")).to_have_text("The workspace didn't answer. Try again in a moment.")
+        expect(error.locator(".failure-state-message")).to_have_text(
+            "The workspace didn't answer. Try again in a moment."
+        )
 
         page.unroute(events_url)
-        error.locator(".message-list-reload").click()
+        error.get_by_role("button", name="Try again").click()
 
         expect(_chat(page).locator(".message-user", has_text="Hello agent!").first).to_be_visible(timeout=15000)
         expect(_chat(page).locator(".message-list-error")).to_have_count(0)
@@ -2313,10 +2315,10 @@ def test_a_send_refused_for_a_removed_account_offers_a_provider_instead_of_retry
         chat.locator(".message-input-textbox").fill("are you still there?")
         chat.locator(".message-input-textbox").press("Enter")
 
-        notice = chat.locator(".modal-card")
-        expect(notice).to_contain_text("Couldn't send your message", timeout=15000)
-        expect(notice).to_contain_text("You signed out of the account this chat runs on.")
-        expect(notice.get_by_role("button", name="Retry")).to_have_count(0)
+        notice = chat.locator(".composer-notice")
+        expect(notice).to_contain_text("You signed out of the account this chat runs on.", timeout=15000)
+        expect(chat.locator(".modal-card")).to_have_count(0)
+        expect(notice.get_by_role("button", name="Try again")).to_have_count(0)
         expect(notice.get_by_role("button", name="Restart")).to_have_count(0)
         notice.get_by_role("button", name="Choose a provider").click()
         expect(chat.locator('[data-e2e="provider-chooser"]')).to_be_visible(timeout=15000)
@@ -2358,7 +2360,7 @@ def test_a_send_mngr_could_not_confirm_is_sent_again_and_says_so_under_the_messa
         chat.locator(".message-input-textbox").press("Enter")
         wait_for(lambda: len(sent) == 2, timeout=15.0, error_message="the unconfirmed send was never sent again")
         expect(chat.locator(".message-input-textbox")).to_have_value("")
-        expect(chat.locator(".modal-card")).to_have_count(0)
+        expect(chat.locator(".composer-notice")).to_have_count(0)
 
         _append_user_turn(server.session_file, "resent-u-first", text)
         bubble = chat.locator(".message-user", has_text=text)
@@ -2501,22 +2503,23 @@ def test_a_send_still_unconfirmed_when_sent_again_asks_the_user_to_check_before_
         chat.locator(".message-input-textbox").fill(text)
         chat.locator(".message-input-textbox").press("Enter")
 
-        notice = chat.locator(".modal-card")
-        expect(notice).to_contain_text("Couldn't confirm your message arrived", timeout=15000)
+        notice = chat.locator(".composer-notice")
         expect(notice).to_contain_text(
-            "The agent may already have it, so check its terminal before you send it again."
+            "Your message may not have arrived, and the agent may already have it. Check its terminal before you "
+            "send it again.",
+            timeout=15000,
         )
         # A closed <details> is not rendered, so the notice's inner text is what the user sees before opening it.
         expect(notice).not_to_contain_text("Timeout waiting", use_inner_text=True)
         expect(notice.locator(".see-details-text")).to_contain_text("Timeout waiting")
-        expect(notice.get_by_role("button", name="Retry")).to_have_count(0)
+        expect(notice.get_by_role("button", name="Try again")).to_have_count(0)
         expect(notice.get_by_role("button", name="Restart")).to_have_count(0)
         expect(chat.locator(".message-input-textbox")).to_have_value(text)
         assert sent == [text, text]
 
         notice.get_by_role("button", name="Send again").click()
         wait_for(lambda: len(sent) == 3, timeout=15.0, error_message="Send again never sent the message")
-        expect(chat.locator(".modal-card")).to_have_count(0, timeout=15000)
+        expect(chat.locator(".composer-notice")).to_have_count(0, timeout=15000)
         assert sent == [text, text, text]
 
 
@@ -2539,13 +2542,13 @@ def test_an_unconfirmed_message_whose_turn_lands_leaves_the_composer_and_closes_
         expect(chat.locator(".message-input-textbox")).to_be_editable(timeout=15000)
         chat.locator(".message-input-textbox").fill(text)
         chat.locator(".message-input-textbox").press("Enter")
-        notice = chat.locator(".modal-card")
-        expect(notice).to_contain_text("Couldn't confirm your message arrived", timeout=15000)
+        notice = chat.locator(".composer-notice")
+        expect(notice).to_contain_text("Your message may not have arrived", timeout=15000)
         expect(chat.locator(".message-input-textbox")).to_have_value(text)
 
         _append_user_turn(server.session_file, "unconfirmed-u-landed", text)
 
-        expect(chat.locator(".modal-card")).to_have_count(0, timeout=15000)
+        expect(chat.locator(".composer-notice")).to_have_count(0, timeout=15000)
         expect(chat.locator(".message-input-textbox")).to_have_value("")
         assert sent == [text, text]
 
@@ -2866,7 +2869,7 @@ def test_a_message_held_for_a_new_chat_deleted_elsewhere_comes_back_to_the_compo
         finally:
             release_create.touch()
 
-        notice = chat.locator(".modal-card")
+        notice = chat.locator(".composer-notice")
         expect(notice).to_contain_text("Your message wasn't delivered.", timeout=15000)
         expect(chat.locator(".message-input-textbox")).to_have_value("hello")
         expect(chat.locator(".outgoing-message")).to_have_count(0)
@@ -3080,17 +3083,20 @@ def test_add_another_on_the_first_run_provider_page_explains_itself_on_hover_and
 def test_a_create_that_fails_keeps_the_window_with_the_reason_and_a_retry(
     tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failed ``mngr create`` is a notice in the chat's own window, with what mngr printed and a
-    "Try again" on the same account, not a window that vanishes; the retry lands the chat under
+    """A failed ``mngr create`` is the in-page failure state in the chat's own window, with what mngr printed behind
+    See details and a "Try again" on the same account, not a window that vanishes; the retry lands the chat under
     the same id once mngr cooperates."""
     monkeypatch.setenv("FAKE_MNGR_CREATE_EXIT_CODE", "3")
     with _running_e2e_server(tmp_path) as server:
         chat = _start_new_chat(page, server)
         failed = chat.locator(".message-list-create-failed")
-        expect(failed).to_contain_text("This chat could not be started", timeout=45000)
-        expect(failed).to_contain_text("exited with code 3")
-        expect(failed).to_contain_text("create failed on purpose")
-        expect(failed.locator(".message-list-create-retry")).to_be_visible()
+        expect(failed.locator(".failure-state-message")).to_have_text(
+            "This chat's agent couldn't be started. Try again, or start a new chat on a different provider.",
+            timeout=45000,
+        )
+        expect(failed.locator(".see-details-text")).to_contain_text("exited with code 3")
+        expect(failed.locator(".see-details-text")).to_contain_text("create failed on purpose")
+        expect(failed.get_by_role("button", name="Try again")).to_be_visible()
         # The composer stays under the notice: a message held through the failure is back in it.
         expect(chat.locator(".message-input-textbox")).to_be_visible()
         # The instance stays listed, in the error state, so the window survives a reload.
@@ -3105,7 +3111,7 @@ def test_a_create_that_fails_keeps_the_window_with_the_reason_and_a_retry(
         # The retry runs the create again on the same account (the fake mngr reads its exit
         # status per run), and the composer replaces the notice when the agent registers.
         monkeypatch.delenv("FAKE_MNGR_CREATE_EXIT_CODE")
-        chat.locator(".message-list-create-retry").click()
+        chat.locator(".message-list-create-failed").get_by_role("button", name="Try again").click()
         expect(chat.locator(".message-input-textbox")).to_be_visible(timeout=20000)
         expect(chat.locator(".message-list-create-failed")).to_have_count(0, timeout=15000)
 
@@ -3640,7 +3646,7 @@ def test_a_failed_switch_shows_its_reason_and_retries_on_a_third_account(
         expect(notice).to_be_visible(timeout=30000)
         expect(notice.locator(".handoff-failed-title")).to_have_text("Could not start Codex")
         expect(notice.locator(".handoff-failed-reason")).to_have_text(
-            "Imbue Studio couldn't start this chat on Codex. Try again, or start a new chat."
+            "Try again, or start a new chat instead."
         )
         expect(notice.locator(".see-details-text")).to_contain_text("mngr create exited with code 3")
         expect(chat.locator(".held-send", has_text="Carry on in Codex")).to_be_visible()
@@ -4063,9 +4069,9 @@ def _expect_window_title_to_follow_a_refused_rename(page: Page, row: Locator, ti
     expect(page).to_have_title("Typed name")
     _refuse_held_verb(page, held, "the name is taken")
     expect(page).to_have_title(title)
-    notice = page.locator(".modal-card")
-    expect(notice).to_contain_text(f'"{title}" was not renamed to "Typed name".')
-    expect(notice).to_contain_text("the name is taken")
+    toast = page.locator("[data-toast]")
+    expect(toast).to_contain_text(f'Couldn\'t rename "{title}" to "Typed name". Try again.')
+    expect(toast.locator(".see-details-text")).to_contain_text("the name is taken")
 
 
 @pytest.mark.timeout(60, func_only=False)
@@ -4098,7 +4104,7 @@ def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_th
 ) -> None:
     """The last chat leaves the list and the selection the moment its delete is confirmed, and no new chat is asked
     for while the delete is on its way, since the chat could yet come back. A refusal puts it back on screen and says
-    so in a notice, with the chat app's reason behind See details."""
+    so in a lasting toast naming the chat, with the chat app's reason behind See details."""
     dialogs: list[str] = []
     awaiting_requests: list[str] = []
 
@@ -4128,9 +4134,10 @@ def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_th
     expect(rows).to_have_count(1)
     expect(page.locator(".chat-root-empty")).to_have_count(0)
     assert _selection_of(page.url) == FIXTURE_AGENT_ID
-    notice = page.locator(".modal-card")
-    expect(notice).to_contain_text("Couldn't delete the chat")
-    expect(notice.locator(".see-details-text")).to_contain_text("mngr failed")
+    toast = page.locator("[data-toast]")
+    expect(toast).to_contain_text("It's still here. Try again.")
+    expect(toast.locator(".see-details-text")).to_contain_text("mngr failed")
+    expect(page.locator(".modal-card")).to_have_count(0)
     assert dialogs == ["confirm"]
     assert awaiting_requests == []
 
