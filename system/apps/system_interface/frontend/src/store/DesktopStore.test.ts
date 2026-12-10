@@ -2381,9 +2381,13 @@ describe("a window whose app fits it to its page's height", () => {
     passFitInterval();
     const bottom = fittedRect(store).y + fittedRect(store).height;
 
-    // A theme with a shorter title bar is worn, and the shell takes its metrics.
+    // A theme with a shorter title bar is worn, and the shell takes its metrics: nothing is measured until the
+    // redraw has drawn the chrome in the new look, after which the page layer asks.
     chromeHeight = 20;
+    measured = [];
     store.setThemeMetrics(METRICS, MODES);
+    expect(measured).toEqual([]);
+    store.fitDueWindows();
 
     expect(fittedRect(store).height).toBeCloseTo(250 + 20);
     expect(fittedRect(store).y + fittedRect(store).height).toBeCloseTo(bottom);

@@ -1302,8 +1302,9 @@ export class DesktopStore {
     if (modes.isPhone) this.cancelGesture();
     // The modes event always yields a new state, so the dispatch notifies and redraws.
     this.dispatch({ type: "render_modes_changed", modes });
-    // A theme sets the title bar's height, so a fitted window's chrome may be another height now.
-    this.fitAgain(this.contentSizes.keys());
+    // A theme sets the title bar's height, so a fitted window's chrome may be another height now. The page layer fits
+    // the windows after the redraw, once the chrome is drawn in the new look (the phone layout's, until then).
+    this.markFitsDue(this.contentSizes.keys());
     this.landPhone();
     void this.leaveOthersDesktopOnPhone();
     // A report waiting when the phone layout came must not go out; one that is due goes once it is gone.
@@ -2199,10 +2200,16 @@ export class DesktopStore {
   /** Fit each of ``windowIds`` whose page said a height to that height again, now or as soon as it can be, but for
    *  a window whose height a person set. */
   private fitAgain(windowIds: Iterable<string>): void {
+    this.markFitsDue(windowIds);
+    this.fitDueWindows();
+  }
+
+  /** Make each of ``windowIds`` whose page said a height due its fit, but for a window whose height a person set;
+   *  ``fitDueWindows`` fits it. */
+  private markFitsDue(windowIds: Iterable<string>): void {
     for (const windowId of windowIds) {
       if (this.contentSizes.has(windowId) && !this.heightsSetByHand.has(windowId)) this.fitsDue.add(windowId);
     }
-    this.fitDueWindows();
   }
 
   /** Fit every window that is due its page's height and can take it now; one that cannot stays due. Nothing is
