@@ -171,6 +171,9 @@ class SweepMngrConfig(MutableModel):
                 return loaded.model_copy_update(to_update(loaded.field_ref().concurrency_group, cg))
             mngr_ctx = _load_live_mngr_config(cg)
             sources_after = _read_config_sources(mngr_ctx)
+            if loaded is not None:
+                # Every copy handed out shares the retired context's watchdog, and sweeps run one at a time.
+                loaded.suspension_watchdog.shutdown()
             self._loaded = mngr_ctx
             # Unless the sources read the same before and after the load, the load may have read a file mid-edit,
             # so nothing is reused and the next tick loads again.

@@ -738,6 +738,18 @@ def test_the_sweep_reuses_the_loaded_config_while_nothing_it_was_read_from_chang
     assert third.concurrency_group is not second.concurrency_group
 
 
+def test_a_reload_shuts_down_the_retired_contexts_suspension_watchdog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_mngr_settings('[plugins.autocompact]\nmode = "proactive_timer"\n', tmp_path, monkeypatch)
+    sweep_config = SweepMngrConfig()
+
+    first, second = (_sweep_context(sweep_config) for _ in range(2))
+
+    assert first.suspension_watchdog._shutdown_event.is_set()
+    assert not second.suspension_watchdog._shutdown_event.is_set()
+
+
 def test_a_settings_edit_takes_effect_at_the_next_sweep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The kill switch included: the local layer turns compaction off, and removing it turns it back on."""
     use_mngr_settings('[plugins.autocompact]\nmode = "proactive_timer"\n', tmp_path, monkeypatch)
