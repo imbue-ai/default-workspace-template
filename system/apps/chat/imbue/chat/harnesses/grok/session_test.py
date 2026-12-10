@@ -140,30 +140,16 @@ def test_a_send_mngr_refuses_fails_with_mngrs_reason_and_kind(tmp_path: Path) ->
     assert agent.queued() == []
 
 
-@pytest.mark.parametrize("dead_state", ["STOPPED", "DONE"])
-def test_a_send_to_a_grok_that_is_down_goes_to_mngr_which_starts_it(tmp_path: Path, dead_state: str) -> None:
-    agent = _agent(tmp_path, dead_state)
+@pytest.mark.parametrize("lifecycle_state", ["STOPPED", "DONE", "UNKNOWN", None])
+def test_a_send_to_a_grok_neither_free_nor_in_a_turn_goes_to_mngr_which_starts_it(
+    tmp_path: Path, lifecycle_state: str | None
+) -> None:
+    """After a workspace restart the chat reads a young chat's stopped grok as UNKNOWN."""
+    agent = _agent(tmp_path, lifecycle_state)
 
     assert agent.session().send("wake up", "m1") is SendOutcome.OK
 
     assert agent.typed == ["wake up"]
-    assert agent.queued() == []
-
-
-@pytest.mark.parametrize("unobserved_state", ["UNKNOWN", None])
-def test_a_send_after_a_workspace_restart_goes_to_mngr_which_starts_grok(
-    tmp_path: Path, unobserved_state: str | None
-) -> None:
-    """After a workspace restart the chat reads a young chat's stopped grok as UNKNOWN: neither free nor in a turn."""
-    agent = _agent(tmp_path)
-    session = agent.session()
-    session.send("before the restart", "m1")
-    agent.lifecycle_state = unobserved_state
-
-    assert session.send("after the restart", "m2") is SendOutcome.OK
-    agent.outbox().flush_automatically()
-
-    assert agent.typed == ["before the restart", "after the restart"]
     assert agent.queued() == []
 
 
