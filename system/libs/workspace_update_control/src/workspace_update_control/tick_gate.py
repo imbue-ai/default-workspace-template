@@ -82,7 +82,9 @@ def is_settled(snapshot: list[WatchedEntry], now: float) -> bool:
 
 def _render_snapshot(snapshot: list[WatchedEntry]) -> str:
     """One line per watched entry, each ending in a newline."""
-    return "".join("\t".join(str(field) for field in entry) + "\n" for entry in snapshot)
+    return "".join(
+        "\t".join(str(field) for field in entry) + "\n" for entry in snapshot
+    )
 
 
 def render_stamp(ticked_at: float, due_at: float, snapshot: list[WatchedEntry]) -> str:
