@@ -1,7 +1,7 @@
 /**
  * The show-around tour's test doubles: a fake of its two routes (``GET`` and ``POST /api/tour``), whose record is set
  * by hand, whose read and writes can be made to fail, and whose every write is recorded; and a short list of cards,
- * one of each kind the tour draws.
+ * one of each kind the tour draws but a card about the avatar's window, which the tests that need one add to it.
  */
 
 import type { TourApi, TourRecord } from "../model/tour";
