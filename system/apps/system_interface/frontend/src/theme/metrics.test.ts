@@ -65,6 +65,8 @@ const CONTRACT_TOKENS: Record<string, string> = {
   "--desk-grid-inset": "16px",
   "--desk-window-min-width": "320px",
   "--desk-window-min-height": "240px",
+  "--desk-compact-window-min-width": "200px",
+  "--desk-compact-window-min-height": "120px",
   "--desk-title-min-visible": "120px",
   "--desk-snap-threshold": "16px",
   "--desk-unsnap-distance": "12px",
