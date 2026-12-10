@@ -282,9 +282,9 @@ function renderKeyIcon(): m.Vnode {
 }
 
 /** How many times a mark that failed to load is fetched again, with growing
- *  jittered waits (about 30s in all), before the badge settles on the cube. A
- *  burst of cards can briefly overwhelm the proxy between the page and the
- *  workspace, and a failed `<img>` never loads again on its own. */
+ *  jittered waits, before the badge settles on the cube. A burst of cards can
+ *  briefly overwhelm the proxy between the page and the workspace, and a
+ *  failed `<img>` never loads again on its own. */
 const MARK_LOAD_RETRY_LIMIT = 5;
 
 /** A mark's failed loads, keyed by its URL so every card showing it shares one

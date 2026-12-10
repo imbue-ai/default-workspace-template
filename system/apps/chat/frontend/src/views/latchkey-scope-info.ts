@@ -9,10 +9,9 @@
  * Only a definitive answer is cached forever: a 404 (no such catalog entry) or
  * the backend's marked 503 (this backend has no gateway, e.g. the dev sandbox)
  * caches null and the card keeps showing the raw scope. A transient failure --
- * the gateway restarting (502), a 503 from something in front of the backend
- * (a proxy, the share gateway, a parked app starting), a network blip -- is
- * retried after a delay, so one bad window does not pin every card to raw
- * scope ids for the life of the page.
+ * the gateway restarting (502), a 503 from something in front of the backend,
+ * a network blip -- is retried after a delay, so one bad window does not pin
+ * every card to raw scope ids for the life of the page.
  */
 import m from "mithril";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
