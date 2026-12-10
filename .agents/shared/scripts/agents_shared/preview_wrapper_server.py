@@ -100,7 +100,7 @@ IMBUE_CHARACTER_DESIGN_ID: Final[str] = "imbue-character"
 # How long the frame waits on the shell for the avatar: the page asks again a second later.
 _SHELL_TIMEOUT_SECONDS: Final[float] = 3.0
 # A catalog id as the shell mints them (``DesignId``): what may be put into the shell's URL.
-_DESIGN_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+_DESIGN_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"[a-z][a-z0-9-]{0,47}")
 
 
 class ChatSendResult(NamedTuple):
