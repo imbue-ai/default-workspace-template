@@ -34,6 +34,11 @@ ACCOUNT_LABEL = "account"
 HARNESS_CLAUDE = "claude"
 HARNESS_CODEX = "codex"
 
+# Where the chat app keeps one folder per signed-in provider account; a chat's
+# transcripts sit under its account's folder, and a recreated chat is bound to
+# the same folder here.
+DEFAULT_ACCOUNTS_DIR = "/home/user/.minds/accounts"
+
 
 class SourceAgent(NamedTuple):
     """One agent found on the source host, with the sessions it should resume."""
