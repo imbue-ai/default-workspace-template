@@ -18,6 +18,7 @@ from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session import ShoulderTapOutcome
 from imbue.chat.harnesses.session_watcher import AgentSessionWatcher
 from imbue.chat.models import AgentInterruptError
+from imbue.imbue_common.model_update import to_update
 from imbue.mngr.errors import SendFailureKind
 from imbue.mngr.utils.polling import poll_until
 
@@ -104,6 +105,25 @@ def test_a_send_during_a_turn_is_held_as_a_chip(tmp_path: Path) -> None:
     assert agent.typed == []
     assert agent.queued() == ["first", "second"]
     assert session.is_tap_available(has_queued=True)
+
+
+def test_a_send_that_reads_the_turn_ending_is_typed_behind_what_is_held(tmp_path: Path) -> None:
+    agent, _ = _session_holding(tmp_path, "held")
+
+    def read_lifecycle_state_ending_the_turn() -> str | None:
+        reading = agent.lifecycle_state
+        agent.end_turn()
+        return reading
+
+    deps = agent.deps()
+    session = GrokHarnessSession.build(
+        deps.model_copy_update(to_update(deps.field_ref().read_lifecycle_state, read_lifecycle_state_ending_the_turn))
+    )
+
+    assert session.send("after", "m2") is SendOutcome.OK
+
+    assert agent.typed == ["held\nafter"]
+    assert agent.queued() == []
 
 
 def test_a_send_mngr_refuses_fails_with_mngrs_reason_and_kind(tmp_path: Path) -> None:
