@@ -138,23 +138,41 @@ REPLACED_LIFECYCLE_STATE: str = "REPLACED"
 # wiped on its account.
 UNKNOWN_LIFECYCLE_STATE: str = "UNKNOWN"
 
+# The lifecycle of an agent a mngr create or start is still bringing up: its harness process is not running yet.
+STARTING_LIFECYCLE_STATE: str = "STARTING"
+
 
 @pure
 def is_lifecycle_dead(lifecycle_state: str) -> bool:
     """True iff the observe-reported lifecycle positively says the agent process is dead.
 
     Dead is everything outside the RUNNING states, WAITING (alive between turns),
-    RUNNING_BACKGROUND (alive, carrying work past its turn), and UNKNOWN (unobservable --
-    non-evidence, never treated as death). A dead process's
-    in-memory queue and in-flight turn died with it, so its activity must settle to IDLE
-    no matter what the transcript tail says; the manager applies that override in
-    ``_recompute_activity_state``.
+    RUNNING_BACKGROUND (alive, carrying work past its turn), STARTING (being brought up by a
+    mngr operation that is still running) and UNKNOWN (unobservable -- non-evidence, never
+    treated as death).
     """
-    if lifecycle_state in RUNNING_LIFECYCLE_STATES:
+    if is_lifecycle_alive(lifecycle_state):
         return False
-    if lifecycle_state in (WAITING_LIFECYCLE_STATE, BACKGROUND_LIFECYCLE_STATE):
-        return False
-    return lifecycle_state != UNKNOWN_LIFECYCLE_STATE
+    return lifecycle_state not in (STARTING_LIFECYCLE_STATE, UNKNOWN_LIFECYCLE_STATE)
+
+
+@pure
+def is_lifecycle_alive(lifecycle_state: str) -> bool:
+    """True iff the observe-reported lifecycle positively says the agent's harness process is up."""
+    return lifecycle_state in RUNNING_LIFECYCLE_STATES or lifecycle_state in (
+        WAITING_LIFECYCLE_STATE,
+        BACKGROUND_LIFECYCLE_STATE,
+    )
+
+
+@pure
+def is_harness_process_absent(lifecycle_state: str) -> bool:
+    """True iff the lifecycle says no harness process runs: a dead one, or one still being started.
+
+    Its in-memory queue and in-flight turn are gone or not yet there, so its activity settles to IDLE no
+    matter what the transcript tail or a turn marker left by an earlier process says.
+    """
+    return is_lifecycle_dead(lifecycle_state) or lifecycle_state == STARTING_LIFECYCLE_STATE
 
 
 @pure

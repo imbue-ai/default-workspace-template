@@ -140,7 +140,7 @@ def test_a_send_mngr_refuses_fails_with_mngrs_reason_and_kind(tmp_path: Path) ->
     assert agent.queued() == []
 
 
-@pytest.mark.parametrize("lifecycle_state", ["STOPPED", "DONE", "UNKNOWN", None])
+@pytest.mark.parametrize("lifecycle_state", ["STOPPED", "DONE", "STARTING", "UNKNOWN", None])
 def test_a_send_to_a_grok_neither_free_nor_in_a_turn_goes_to_mngr_which_starts_it(
     tmp_path: Path, lifecycle_state: str | None
 ) -> None:

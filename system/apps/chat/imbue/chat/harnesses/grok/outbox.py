@@ -23,8 +23,7 @@ from loguru import logger
 
 from imbue.chat.activity_state import ACTIVE_MARKER_FILENAME
 from imbue.chat.activity_state import BACKGROUND_LIFECYCLE_STATE
-from imbue.chat.activity_state import UNKNOWN_LIFECYCLE_STATE
-from imbue.chat.activity_state import is_lifecycle_dead
+from imbue.chat.activity_state import is_lifecycle_alive
 from imbue.chat.activity_state import resolve_is_turn_in_flight
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.harnesses.antigravity.queue_tracker import AntigravityQueueTracker
@@ -226,12 +225,11 @@ class GrokOutbox:
         return lifecycle_state is not None and self._is_turn_in_flight(lifecycle_state)
 
     def is_free(self) -> bool:
-        """Whether mngr reports grok alive with no turn running; an untracked or unobservable agent is not."""
+        """Whether mngr reports grok alive with no turn running; an untracked, unobservable or starting agent is not."""
         lifecycle_state = self._lifecycle_state()
         return (
             lifecycle_state is not None
-            and lifecycle_state != UNKNOWN_LIFECYCLE_STATE
-            and not is_lifecycle_dead(lifecycle_state)
+            and is_lifecycle_alive(lifecycle_state)
             and not self._is_turn_in_flight(lifecycle_state)
         )
 

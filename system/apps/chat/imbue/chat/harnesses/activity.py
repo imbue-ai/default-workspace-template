@@ -47,7 +47,7 @@ from typing import ClassVar
 from imbue.chat.activity_state import ACTIVE_MARKER_FILENAME
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.activity_state import RunningToolCall
-from imbue.chat.activity_state import is_lifecycle_dead
+from imbue.chat.activity_state import is_harness_process_absent
 from imbue.chat.activity_state import is_non_turn_tail_event
 from imbue.chat.activity_state import is_transcript_tail_stale
 from imbue.chat.activity_state import parse_iso_timestamp_to_epoch
@@ -297,16 +297,16 @@ class HarnessActivityTracker(ABC):
     ) -> ActivityState:
         """Derive this agent's activity state from the cached signals.
 
-        The two universal gates run first, for every harness: a positively-dead
-        lifecycle (STOPPED and friends -- never UNKNOWN, which is non-evidence)
-        settles to IDLE (the process's in-memory queue and in-flight turn died
-        with it), and a transcript tail predating the current process's marker
+        The two universal gates run first, for every harness: a lifecycle with no
+        harness process (STOPPED and friends, or STARTING -- never UNKNOWN, which is
+        non-evidence) settles to IDLE (no in-memory queue or in-flight turn can be
+        running), and a transcript tail predating the current process's marker
         (``process_started_at``, the mtime of :attr:`marker_filename`, or None
         when absent) is a turn a dead process abandoned, which
         :meth:`_derive_past_stale_tail` reads. Only then does the harness's own
         :meth:`_derive_working` decide what a live turn reads as.
         """
-        if is_lifecycle_dead(lifecycle_state):
+        if is_harness_process_absent(lifecycle_state):
             return ActivityState.IDLE
         if is_transcript_tail_stale(tail_event_at=self._tail_event_at, process_started_at=process_started_at):
             return self._derive_past_stale_tail(is_active_marker_present=is_active_marker_present)
