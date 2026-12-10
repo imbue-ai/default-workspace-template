@@ -255,9 +255,8 @@ _extract_title() {
     awk '/^# / { print substr($0, 3); exit }' "$file"
 }
 
-# A listing refuses what it does not recognize instead of skipping it: a
-# skipped filter silently widens the listing, and a caller acting on the
-# result (`tk start $(tk ls ...)`) then acts on tickets it never asked for.
+# Refused rather than skipped: a skipped filter silently widens a listing, and
+# a caller acting on the result acts on tickets it never asked for.
 _reject_unknown_arg() {
     local arg="$1" usage="$2"
     echo "Error: unknown argument '$arg'" >&2
@@ -266,10 +265,8 @@ _reject_unknown_arg() {
 
 # Steps are private to the chat that created them: its progress view draws
 # every step its agent's output names, so changing another chat's step shows
-# it in the wrong chat and corrupts the other chat's record. A step stamped
-# with the agent's name (from before steps were scoped by chat id) still
-# matches that name. No check outside an mngr agent, or on a step with no
-# recorded creator.
+# it in the wrong chat and corrupts the other chat's record. The agent's name
+# also matches because steps made before chat-id scoping carry it.
 _require_own_step() {
     local file="$1"
     [[ "$(yaml_field "$file" "step" || true)" == "true" ]] || return 0

@@ -163,8 +163,6 @@ Feature: Ticket Listing
     And the output should not contain "done-0001"
 
   Scenario Outline: A listing command refuses an argument it does not know
-    # A listing used to skip what it did not recognize, so `tk ls --status open`
-    # (a space, not `=`) listed every ticket in every status.
     Given a ticket exists with ID "list-0001" and title "Open ticket"
     When I run "ticket <command> <arguments>"
     Then the command should fail

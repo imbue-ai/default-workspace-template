@@ -226,10 +226,8 @@ Feature: Step records (turn-bound progress markers)
     And ticket "tt-shared" should have field "status" with value "in_progress"
 
   Scenario: Starting the first step of a mistyped listing leaves another chat's step alone
-    # A real chat ran this to start its first new step. `--status open` (not
-    # `--status=open`) and `--format id` used to be skipped, so the listing held
-    # every step in the workspace and `start` took the first: another chat's
-    # finished step.
+    # Neither `--status open` nor `--format id` is a `tk ls` argument; a listing
+    # that skipped them would hand `start` every chat's steps to pick from.
     Given a step record exists with ID "chtdc-step-7s70" and title "Get the plan approved" created by "chat-other"
     And ticket "chtdc-step-7s70" has status "closed"
     And a step record exists with ID "wor-step-n5i0" and title "Find the projects" created by "chat-mine"
