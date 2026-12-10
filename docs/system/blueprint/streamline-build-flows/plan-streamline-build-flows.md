@@ -398,9 +398,9 @@ Paths are in this repository. Every edited skill must pass
     - keep closing the sketch window before changing it and pointing at the
       banner's buttons.
   - Step 5: entered on the button, an explicit yes, or a first reaction that
-    is not one of the three exceptions. In the last case the reaction's
-    changes are built into the real app and the agent says the line from
-    `after-a-sketch.md`.
+    is not one of step 4's three exceptions. In the last case the reaction's
+    changes are built into the real app and the agent says in a line that the
+    core seems solid, so it is building it for real.
   - Steps 6 and 7: unchanged.
 - **`.agents/skills/build-app/references/sketch-content.md`**
   - The sketch's note says when a kind of record is made up, and carries the
