@@ -36,7 +36,7 @@ export class FrozenFrame {
     private readonly video: HTMLVideoElement,
     private readonly painter: FramePainter = canvasPainter,
   ) {
-    this.element.className = "screen-frozen-frame";
+    this.element.className = "screen-frozen-frame absolute inset-0 size-full bg-surface-inverse object-contain";
     this.element.dataset.screenFrozenFrame = "true";
     this.element.hidden = true;
     this.watchFrames();

@@ -180,7 +180,7 @@ describe("ChatDrawer under a mouse", () => {
     expect(panel.querySelector(".chat-rail-new")?.textContent).toBe("New chat");
     expect(panel.querySelector(".chat-rail-row")?.className).not.toContain("min-h-11");
     expect(panel.querySelector(".chat-rail-rename")).not.toBeNull();
-    expect(panel.querySelector("[data-chat-row-menu]")?.className).toContain("group-hover:opacity-100");
+    expect(panel.querySelector("[data-chat-row-menu]")?.parentElement?.className).toContain("group-hover:opacity-100");
   });
 
   it("picks the chat on screen again when its row is clicked, which is what closes the drawer", () => {
