@@ -239,8 +239,8 @@ For verify-only flows (no new worker commits), substitute "Verified on branch
 `<branch-name>`. Ready to merge." and optionally add: "No follow-up commits
 needed; the substantive change is already on the branch from the live commit."
 
-`Decisions made:` lists the choices this file's rule for a `question` had you
-make yourself, so that each can still be changed. A flow whose guide gives
+`Decisions made:` lists the choices this file's rule for a `question` has you
+name there, so that each can still be changed. A flow whose guide gives
 `done` a body of its own names them in that body too.
 
 ### `name: stuck`
