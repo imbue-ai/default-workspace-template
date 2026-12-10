@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { TourController } from "../model/tour";
 import type { TourCard as TourCardRecord } from "../model/tourCards";
 import { TOUR_PAUSED_TEXT } from "../model/tourCards";
+import type { Box } from "../model/tourPlacement";
 import { FAKE_TOUR_CARDS as CARDS, FakeTourApi } from "../testing/fakeTour";
 import { TourCard, TourRing, chromeSideOf, placeCard } from "./TourCard";
 
@@ -33,10 +34,12 @@ const CARDS_FROM_THE_AVATARS_WINDOW: readonly TourCardRecord[] = [
   ...CARDS,
 ];
 
-/** A window of the desktop at ``box``, as the shell draws one. */
-function windowElement(id: string, box: { left: number; top: number; width: number; height: number }): HTMLElement {
+const VIEWPORT = { width: 1200, height: 800 };
+
+/** An element the shell draws at ``box``, found by its marker ``attribute`` holding ``value``. */
+function shellElement(attribute: string, value: string, box: Box): HTMLElement {
   const element = document.createElement("div");
-  element.setAttribute("data-window-id", id);
+  element.setAttribute(attribute, value);
   element.getBoundingClientRect = () => box as DOMRect;
   return element;
 }
@@ -57,7 +60,7 @@ function mountCard(tour: TourController, options: MountOptions = {}): void {
       ? null
       : [
           m(TourRing, { tour, avatarWindowId, root }),
-          m(TourCard, { tour, avatarWindowId, openLink, root, viewport: { width: 1200, height: 800 } }),
+          m(TourCard, { tour, avatarWindowId, openLink, root, viewport: VIEWPORT }),
         ],
   );
 }
@@ -150,7 +153,7 @@ describe("TourCard", () => {
   it("rings the avatar's window beside a card about it, and nothing beside any other card", () => {
     const { tour } = controller(CARDS_FROM_THE_AVATARS_WINDOW);
     const root = document.createElement("div");
-    root.append(windowElement("chat-window", { left: 100, top: 100, width: 500, height: 400 }));
+    root.append(shellElement("data-window-id", "chat-window", { left: 100, top: 100, width: 500, height: 400 }));
     tour.start();
     mountCard(tour, { root, avatarWindowId: "chat-window" });
     const ring = document.querySelector<HTMLElement>("[data-tour-ring]");
@@ -286,51 +289,57 @@ describe("TourCard", () => {
   });
 });
 
+const CARD_SIZE = { width: 360, height: 120 };
+/** The avatar's box, and where a card of ``CARD_SIZE`` pops out of it: its bottom-left corner at the avatar's
+ *  top-right, a gap past it. */
+const AVATAR_BOX = { left: 24, top: 680, width: 72, height: 72 };
+const BY_THE_AVATAR = { left: 24 + 72 + 12, top: 680 - 120, arrow: null };
+
+/** A root holding the avatar and ``others``, as the shell draws them. */
+function rootWithTheAvatar(...others: HTMLElement[]): HTMLElement {
+  const root = document.createElement("div");
+  root.append(shellElement("data-pinned-entry", "chat", AVATAR_BOX), ...others);
+  return root;
+}
+
 describe("placeCard", () => {
   it("sits beside the shell's marker a card names, under the chrome for a chrome card, and by the avatar otherwise", () => {
-    const root = document.createElement("div");
-    const launcher = document.createElement("div");
-    launcher.setAttribute("data-launcher-field", "");
-    launcher.getBoundingClientRect = () => ({ left: 100, top: 760, width: 300, height: 32 }) as DOMRect;
-    const avatar = document.createElement("button");
-    avatar.setAttribute("data-pinned-entry", "chat");
-    avatar.getBoundingClientRect = () => ({ left: 24, top: 680, width: 72, height: 72 }) as DOMRect;
-    root.append(launcher, avatar);
+    const root = rootWithTheAvatar(
+      shellElement("data-launcher-field", "", { left: 100, top: 760, width: 300, height: 32 }),
+    );
     const lookup = { root, avatarWindowId: null };
-    const viewport = { width: 1200, height: 800 };
-    const size = { width: 360, height: 120 };
 
     // A card at the launcher sits up and to the right of the field, clear of the taskbar's entries beside the field
     // and of the onboarding checklist above it.
-    expect(placeCard(CARDS[2], size, lookup, viewport)).toEqual({
+    expect(placeCard(CARDS[2], CARD_SIZE, lookup, VIEWPORT)).toEqual({
       left: 100 + 300 + 12,
       top: 760 - 12 - 120,
       arrow: null,
     });
     // The fake tour's chrome card is about Share, at the bar's right end.
-    expect(placeCard(CARDS[1], size, lookup, viewport)).toEqual({
+    expect(placeCard(CARDS[1], CARD_SIZE, lookup, VIEWPORT)).toEqual({
       left: 1200 - 360 - 12,
       top: 12,
       arrow: { side: "below", offset: 320 },
     });
-    expect(placeCard(CARDS[0], size, lookup, viewport)).toEqual({ left: 24 + 72 + 12, top: 680 - 120, arrow: null });
+    expect(placeCard(CARDS[0], CARD_SIZE, lookup, VIEWPORT)).toEqual(BY_THE_AVATAR);
     // The badge stands where a card at the launcher does; the pause notice pops out of the avatar.
-    expect(placeCard("badge", size, lookup, viewport)).toEqual(placeCard(CARDS[2], size, lookup, viewport));
-    expect(placeCard("paused", size, lookup, viewport)).toEqual({ left: 24 + 72 + 12, top: 680 - 120, arrow: null });
+    expect(placeCard("badge", CARD_SIZE, lookup, VIEWPORT)).toEqual(placeCard(CARDS[2], CARD_SIZE, lookup, VIEWPORT));
+    expect(placeCard("paused", CARD_SIZE, lookup, VIEWPORT)).toEqual(BY_THE_AVATAR);
     // A coach card sits under the end of the title bar its control is at, wherever the shell's own markers are.
-    expect(placeCard({ coachPlace: { chromeAnchor: "workspace-switcher" } }, size, lookup, viewport)).toEqual({
+    expect(placeCard({ coachPlace: { chromeAnchor: "workspace-switcher" } }, CARD_SIZE, lookup, VIEWPORT)).toEqual({
       left: 160,
       top: 12,
       arrow: { side: "below", offset: 40 },
     });
-    expect(placeCard({ coachPlace: { chromeAnchor: "permissions" } }, size, lookup, viewport)).toEqual({
+    expect(placeCard({ coachPlace: { chromeAnchor: "permissions" } }, CARD_SIZE, lookup, VIEWPORT)).toEqual({
       left: 1200 - 360 - 12,
       top: 12,
       arrow: { side: "below", offset: 320 },
     });
     // A coach card at the avatar pops out of it as the tour's own avatar cards do, with no arrow.
-    expect(placeCard({ coachPlace: { target: "avatar" } }, size, lookup, viewport)).toEqual(
-      placeCard(CARDS[0], size, lookup, viewport),
+    expect(placeCard({ coachPlace: { target: "avatar" } }, CARD_SIZE, lookup, VIEWPORT)).toEqual(
+      placeCard(CARDS[0], CARD_SIZE, lookup, VIEWPORT),
     );
     // Only the workspace's name is at the bar's left end; every other control a card names is at its right end.
     expect(chromeSideOf("workspace-switcher")).toBe("left");
@@ -340,22 +349,19 @@ describe("placeCard", () => {
   });
 
   it("sits beside the avatar's window for a card about it, and pops out of the avatar while the window is not drawn", () => {
-    const root = document.createElement("div");
-    const avatar = document.createElement("button");
-    avatar.setAttribute("data-pinned-entry", "chat");
-    avatar.getBoundingClientRect = () => ({ left: 24, top: 680, width: 72, height: 72 }) as DOMRect;
-    root.append(avatar, windowElement("chat-window", { left: 100, top: 100, width: 500, height: 400 }));
-    const viewport = { width: 1200, height: 800 };
-    const size = { width: 360, height: 120 };
+    const root = rootWithTheAvatar(
+      shellElement("data-window-id", "chat-window", { left: 100, top: 100, width: 500, height: 400 }),
+    );
     const windowCard = CARDS_FROM_THE_AVATARS_WINDOW[0];
 
-    expect(placeCard(windowCard, size, { root, avatarWindowId: "chat-window" }, viewport)).toEqual({
+    expect(placeCard(windowCard, CARD_SIZE, { root, avatarWindowId: "chat-window" }, VIEWPORT)).toEqual({
       left: 100 + 500 + 12,
       top: 100 + 200 - 60,
       arrow: { side: "right", offset: 60 },
     });
-    const byTheAvatar = { left: 24 + 72 + 12, top: 680 - 120, arrow: null };
-    expect(placeCard(windowCard, size, { root, avatarWindowId: null }, viewport)).toEqual(byTheAvatar);
-    expect(placeCard(windowCard, size, { root, avatarWindowId: "another-window" }, viewport)).toEqual(byTheAvatar);
+    expect(placeCard(windowCard, CARD_SIZE, { root, avatarWindowId: null }, VIEWPORT)).toEqual(BY_THE_AVATAR);
+    expect(placeCard(windowCard, CARD_SIZE, { root, avatarWindowId: "another-window" }, VIEWPORT)).toEqual(
+      BY_THE_AVATAR,
+    );
   });
 });
