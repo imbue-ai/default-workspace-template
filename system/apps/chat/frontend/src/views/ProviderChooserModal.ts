@@ -50,6 +50,7 @@ import { Dropdown } from "@imbue/workspace-ui/src/components/dropdown";
 import { renderMarkdown } from "../markdown";
 import { providerMark } from "./providerMarks";
 import { removeAccountDialog } from "./removeAccountDialog";
+import { toastChatFailure } from "../chatToasts";
 import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
 import { FailureRemedies } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
@@ -57,7 +58,7 @@ import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-e
 import { getShellConnection } from "../shellConnection";
 import { plainFailureLines, plainFailureSentence } from "./failure-lines";
 import * as css from "./providerSignInStyles";
-import type { Lane, LaneMethod, UnpickableReason } from "../models/Providers";
+import type { Lane, LaneMethod, ProviderAccount, UnpickableReason } from "../models/Providers";
 import {
   abortFlow,
   areLanesLoaded,
@@ -444,6 +445,25 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     }
   }
 
+  /** Remove ``account``. A failure is a toast naming it; the account's remove button, still in the dialog, is how it
+   *  is tried again. */
+  async function removeAccount(account: ProviderAccount): Promise<void> {
+    busy = true;
+    m.redraw();
+    try {
+      await deleteAccount(account.id);
+    } catch (e) {
+      toastChatFailure(
+        plainFailureLines(e, `Couldn't remove "${account.label}"`, {
+          notAnswered: `The workspace didn't answer, so "${account.label}" may not have been removed.`,
+        }),
+      );
+    } finally {
+      busy = false;
+      m.redraw();
+    }
+  }
+
   /** Back: a deep screen returns to the menu, an entry screen to the chooser. */
   function back(): void {
     abortFlow();
@@ -693,18 +713,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             confirming,
             () => {
               confirmingDelete = null;
-              void send(
-                () => deleteAccount(confirming.id),
-                false,
-                (e) => {
-                  const lines = plainFailureLines(e, "That account couldn't be removed");
-                  return {
-                    message: plainFailureSentence(lines),
-                    details: lines.details,
-                    isHelpOwed: lines.isHelpOwed,
-                  };
-                },
-              );
+              void removeAccount(confirming);
             },
             () => {
               confirmingDelete = null;

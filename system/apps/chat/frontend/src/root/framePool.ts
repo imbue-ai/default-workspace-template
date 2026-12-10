@@ -15,6 +15,7 @@
 import type { ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import { getBasePath } from "@imbue/workspace-ui/src/base-path";
 import type { ChatPageEmbedApi } from "../embedApi";
+import type { FailureLines } from "../views/failure-lines";
 import { handHandshakeDown } from "./relay";
 import type { TranscriptPrefetch } from "./transcriptPrefetch";
 
@@ -152,6 +153,14 @@ export class InnerFramePool {
     const api = this.api(chatId);
     if (api === null) return false;
     api.prependDraft(text);
+    return true;
+  }
+
+  /** Tell ``failure`` in the notice over ``chatId``'s composer; false when its page is not loaded. */
+  tellFailure(chatId: string, failure: FailureLines): boolean {
+    const api = this.api(chatId);
+    if (api === null) return false;
+    api.tellFailure(failure);
     return true;
   }
 

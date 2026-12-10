@@ -52,7 +52,6 @@ import {
   launchChat,
   removeChatsUpdatedListener,
 } from "../models/Chats";
-import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
 import { isNothingSignedIn, makeRootFirstSendChooser } from "../models/firstSendChooser";
 import { noteProviderRelayDeclined } from "../models/providerRelay";
 import type { AppliedIntake, PendingIntake } from "../models/Chats";
@@ -111,7 +110,9 @@ import type { SlotFill } from "./selection";
 import { prependToComposer, setComposerHint } from "../views/MessageInput";
 import { plainFailureLines } from "../views/failure-lines";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
-import { RootNoticeView, describeIntakeApplyFailure, isRootNoticeUp, raiseRootNotice } from "./rootNotice";
+import { ChatToasts, toastChatFailure, tryAgainToastAction } from "../chatToasts";
+import { describeNewChatFailure } from "../views/composer-failures";
+import { describeIntakeApplyFailure } from "./rootFailures";
 import { wearThemeFromMessage } from "@imbue/workspace-ui/src/themes/themeClient";
 
 const ROOT_TITLE = "Chats";
@@ -247,7 +248,11 @@ function openChatForEmptyList(): void {
 async function openNewChat(): Promise<void> {
   const outcome = await startNewChat();
   if (outcome.kind === "refused") {
-    raiseRootNotice({ title: "Couldn't start a new chat", body: [outcome.detail], retry: null });
+    // A create nothing answered may have made the chat, so it is not offered again.
+    const isRepeatable = describeRequestFailure(outcome.error).cause !== "not_answered";
+    toastChatFailure(describeNewChatFailure(outcome.error), {
+      actions: isRepeatable ? [tryAgainToastAction(() => void openNewChat())] : [],
+    });
     return;
   }
   if (outcome.kind === "created") startedHere.add(outcome.chatId);
@@ -353,12 +358,16 @@ async function applyIntake(token: string, pickedChatId: string | null, intake: P
     // it may have arrived, so it is not put there too.
     const isDrafted = failure.cause !== "not_answered" && chatId !== null;
     settleIntake(chatId ?? selectedChatId);
-    if (isDrafted && chatId !== null) draftInto(chatId, intake.message);
-    raiseRootNotice({
-      title: "Couldn't send your message",
-      body: describeIntakeApplyFailure(error, isDrafted).body,
-      retry: null,
-    });
+    if (isDrafted && chatId !== null) {
+      draftInto(chatId, intake.message);
+      // Told over that chat's composer, where the message now is, once its page is loaded; else in a toast naming it.
+      if (pool?.tellFailure(chatId, describeIntakeApplyFailure(error, { kind: "here" })) === true) return;
+      const title = allRows().find((row) => row.chatId === chatId)?.title ?? "its chat";
+      toastChatFailure(describeIntakeApplyFailure(error, { kind: "chat", title }), { isAgentWithheld: true });
+      return;
+    }
+    // An ask would reach its chat through the same intake route the message did.
+    toastChatFailure(describeIntakeApplyFailure(error, { kind: "none" }), { isAgentWithheld: true });
   }
 }
 
@@ -374,16 +383,14 @@ async function takeIntake(token: string): Promise<void> {
     settleIntake(selectedChatId);
     if (!(error instanceof PendingIntakeGoneError)) {
       // A failed read leaves the message held, so reading it again can pick it up.
-      raiseRootNotice({
-        title: "Couldn't pick up your message",
-        body: plainFailureLines(error, "Couldn't pick up the message you sent", { requestKind: "read" }).body,
-        retry: {
-          label: "Try again",
-          run: () => {
+      toastChatFailure(plainFailureLines(error, "Couldn't pick up the message you sent", { requestKind: "read" }), {
+        isAgentWithheld: true,
+        actions: [
+          tryAgainToastAction(() => {
             pendingToken = token;
             void takeIntake(token);
-          },
-        },
+          }),
+        ],
       });
     }
     return;
@@ -436,7 +443,9 @@ async function makeRoom(chatId: string | null): Promise<void> {
     }
     await launchChat(roomId, "", "", "room");
   } catch (error) {
-    raiseRootNotice({ title: "Couldn't make a room", body: [describeRequestError(error)], retry: null });
+    toastChatFailure(plainFailureLines(error, "The room couldn't be made"), {
+      actions: [tryAgainToastAction(() => void makeRoom(chatId))],
+    });
   }
   m.redraw();
 }
@@ -583,7 +592,7 @@ const ChatRoot: m.Component = {
         isCompact && isDrawerOpen
           ? m(ChatDrawer, {
               rail,
-              isCovered: pendingPick !== null || isRootNoticeUp(),
+              isCovered: pendingPick !== null,
               onDismiss: () => {
                 isDrawerOpen = false;
               },
@@ -598,7 +607,7 @@ const ChatRoot: m.Component = {
               onPick: pickFor,
               onDismiss: dismissPick,
             }),
-        m(RootNoticeView),
+        m(ChatToasts, { connection }),
         // Opened over the whole root when its URL asks for it, and for a chat on screen with no provider to start on;
         // a chat page opens its own for its other asks (the model bar's "+ Add a provider", a provider-fault notice).
         isProviderChooserOpen() ? m(ProviderChooserModal, { onDismiss: closeProviderChooser }) : null,

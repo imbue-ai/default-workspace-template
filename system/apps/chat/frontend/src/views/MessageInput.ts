@@ -5,13 +5,13 @@ import type { SendFailureKind } from "@imbue/workspace-ui/src/models/request-err
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
 import { startChatOnAccount } from "../shell";
 import { getShellConnection } from "../shellConnection";
+import { toastNewChatFailure } from "../chatToasts";
 import { ComposerNotice } from "./ComposerNotice";
 import type { ComposerNoticeButton } from "./ComposerNotice";
 import {
   composerFailureKindOf,
   describeCancelSwitchFailure,
   describeLaunchFailure,
-  describeNewChatFailure,
   describeSendFailure,
   describeStopFailure,
   describeSwitchFailure,
@@ -306,27 +306,16 @@ export function raiseFailureNotice(chatId: string, notice: PendingFailureNotice)
   m.redraw();
 }
 
-/** Tell a new chat started from inside ``chatId`` (the switch dialog's or the failed-switch notice's "Start a new
- *  chat") that was refused or got no answer, with ``retry`` to start it again. A create nothing answered may have
- *  made the chat, so it is not offered again. */
-export function raiseNewChatFailure(chatId: string, error: unknown, retry: () => Promise<void>): void {
-  raiseFailureNotice(chatId, {
-    describe: describeNewChatFailure,
-    error,
-    retry: describeRequestFailure(error).cause === "not_answered" ? undefined : retry,
-  });
-}
-
-/** Open a new chat beside ``chatId``, on the account a new chat would start on, in place of a chat the app no longer
- *  has; with nothing signed in, the provider chooser. A failure is told on ``chatId``'s composer. */
-export function startNewChatInPlaceOf(chatId: string): void {
+/** Open a new chat, on the account a new chat would start on, in place of a chat the app no longer has; with nothing
+ *  signed in, the provider chooser. A failure is told in a toast. */
+export function startReplacementChat(): void {
   const account = getSelectedAccount();
   if (account === null) {
     openProviderChooser();
     return;
   }
   const startNewChat = (): Promise<void> => startChatOnAccount(account.id);
-  startNewChat().catch((error: unknown) => raiseNewChatFailure(chatId, error, startNewChat));
+  startNewChat().catch((error: unknown) => toastNewChatFailure(error, startNewChat));
 }
 
 // Chats whose draft was taken out of the composer by a sibling view (the switch dialog's "Start a
@@ -2235,7 +2224,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           isOnSignedOutAccount: kind === "account_signed_out",
           actions:
             kind === "chat_gone"
-              ? [closingButton(recovery.chatId, "Start a new chat", () => startNewChatInPlaceOf(recovery.chatId))]
+              ? [closingButton(recovery.chatId, "Start a new chat", () => startReplacementChat())]
               : [],
         });
       }

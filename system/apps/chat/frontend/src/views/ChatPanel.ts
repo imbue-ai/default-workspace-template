@@ -66,7 +66,7 @@ import { FastModeNotice } from "./FastModeNotice";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { EmptySlot } from "./EmptySlot";
 import { uploadFilesToComposer } from "../models/ComposerAttachments";
-import { MessageInput, startNewChatInPlaceOf } from "./MessageInput";
+import { MessageInput, startReplacementChat } from "./MessageInput";
 import { isAgentProcessDead } from "./agentLiveness";
 import { getShellConnection } from "../shellConnection";
 import { destroyChat, startChat } from "../root/verbs";
@@ -114,13 +114,19 @@ import {
   plainFailureSentence,
   shownFailureOfLines,
 } from "./failure-lines";
-import type { FailureLines } from "./failure-lines";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
+import { toastChatFailure, tryAgainToastAction } from "../chatToasts";
 
 // The one quiet line an empty conversation shows while its chat starts, and once it is up.
 const STARTING_STATUS = "Starting your chat…";
 const READY_STATUS = "Your chat is ready.";
 // Claude deleted some of the chat's session files; an agent elsewhere can rebuild them from mngr's copy.
+/** ``chatId`` as a toast names it: its title in quotes, or "this chat" before it has one. */
+function namedChat(chatId: string): string {
+  const title = getChatById(chatId)?.title ?? getProvisionalChat(chatId)?.name ?? null;
+  return title === null || title === "" ? "this chat" : `"${title}"`;
+}
+
 const HISTORY_MISSING_NOTICE =
   "Some of this chat's messages are no longer available. Ask an agent in another chat to restore them.";
 const EMPTY_CONVERSATION_STATUS_CLASS =
@@ -379,14 +385,10 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
   // unbounded request loop rather than the one-shot capture the view wants.
   let screenAttemptedChatId: string | null = null;
 
-  // A launch of this provisional chat (the page's Try again) in flight, and how the last one
-  // was refused.
+  // A launch of this provisional chat (the page's Try again) in flight.
   let launchInFlight = false;
-  let launchError: FailureLines | null = null;
-  // A Remove this chat (a failed create) or a Start this chat (a stopped agent with nothing to show) in flight, and
-  // how the last one failed.
+  // A Remove this chat (a failed create) or a Start this chat (a stopped agent with nothing to show) in flight.
   let pageActionInFlight = false;
-  let pageActionError: FailureLines | null = null;
 
   async function fetchScreenCapture(chatId: string): Promise<void> {
     if (screenAttemptedChatId === chatId) {
@@ -417,7 +419,6 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
   async function relaunch(chatId: string, mintedAccountId: string): Promise<void> {
     if (launchInFlight) return;
     launchInFlight = true;
-    launchError = null;
     m.redraw();
     await whenAccountsReadyToChoose();
     const account = accountForFirstSend(mintedAccountId);
@@ -435,44 +436,38 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     try {
       await launchChat(chatId, accountId);
     } catch (error) {
-      launchError = plainFailureLines(error, "This chat couldn't be started", {
-        notAnswered: "The workspace didn't answer. This chat may not have started.",
-      });
+      const named = namedChat(chatId);
+      toastChatFailure(
+        plainFailureLines(error, `Couldn't start ${named}`, {
+          notAnswered: `The workspace didn't answer, so ${named} may not have started.`,
+        }),
+        { actions: [tryAgainToastAction(() => void launchOn(chatId, accountId))] },
+      );
     } finally {
       launchInFlight = false;
       m.redraw();
     }
   }
 
-  /** Run a page-level action (``run``), telling its failure with ``whatFailed``. */
-  function runPageAction(run: () => Promise<void>, whatFailed: string): void {
+  /** Run a button of the page (``run``) on ``chatId``: a failure is told in a toast naming the chat, with
+   *  ``whatFailed`` (with ``{chat}`` for the chat) and ``unanswered`` for one nothing answered, and Try again. */
+  function runPageAction(chatId: string, run: () => Promise<void>, whatFailed: string, unanswered: string): void {
     if (pageActionInFlight) return;
     pageActionInFlight = true;
-    pageActionError = null;
     run()
       .catch((error: unknown) => {
-        pageActionError = plainFailureLines(error, whatFailed);
+        const named = namedChat(chatId);
+        toastChatFailure(
+          plainFailureLines(error, whatFailed.replace("{chat}", named), {
+            notAnswered: unanswered.replace("{chat}", named),
+          }),
+          { actions: [tryAgainToastAction(() => runPageAction(chatId, run, whatFailed, unanswered))] },
+        );
       })
       .finally(() => {
         pageActionInFlight = false;
         m.redraw();
       });
-  }
-
-  /** A failure line under a page's controls, with its details collapsed beneath it. */
-  function renderFailureLines(lines: FailureLines | null, extraClass: string): m.Children {
-    if (lines === null) return null;
-    return m("div", { class: `${extraClass} flex flex-col items-center gap-1 text-center` }, [
-      m("p", { class: "type-caption text-content-danger" }, plainFailureSentence(lines)),
-      m("div", { class: "type-caption text-content-subtle" }, m(SeeDetails, { details: lines.details })),
-      lines.isHelpOwed
-        ? m(
-            "div",
-            { class: "flex flex-wrap items-center justify-center gap-2" },
-            m(FailureRemedies, { connection: getShellConnection(), failure: shownFailureOfLines(lines), sm: true }),
-          )
-        : null,
-    ]);
   }
 
   /** A conversation with nothing in it yet -- being created, loading, or empty -- drawn as the
@@ -621,10 +616,6 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
   /** The page of a chat that is not an agent yet, by its phase. */
   function renderProvisional(chatId: string, provisional: ProvisionalChat): m.Vnode {
     if (provisional.phase === "creating") {
-      // The create is running, whoever started it: a refusal this page recorded from an earlier
-      // attempt (another page's Try again won the race) is over, and must not be shown under a
-      // later failure's own reason.
-      launchError = null;
       return renderStarting(chatId);
     }
     if (provisional.phase === "awaiting_first_send") {
@@ -647,8 +638,6 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
             : "Sign in to a provider to start this chat.",
         ),
         m("div", { class: "type-caption text-content-subtle" }, m(SeeDetails, { details: provisional.error })),
-        renderFailureLines(launchError, "message-list-create-retry-failed"),
-        renderFailureLines(pageActionError, "message-list-remove-failed"),
         m("div", { class: "flex items-center gap-2" }, [
           hasAccount
             ? m(
@@ -675,7 +664,13 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
             {
               extra: "message-list-remove-chat",
               readonly: pageActionInFlight,
-              onclick: () => runPageAction(() => destroyChat(chatId), "This chat couldn't be removed"),
+              onclick: () =>
+                runPageAction(
+                  chatId,
+                  () => destroyChat(chatId),
+                  "Couldn't remove {chat}",
+                  "The workspace didn't answer, so {chat} may not have been removed.",
+                ),
             },
             "Remove this chat",
           ),
@@ -840,7 +835,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
       isGone
         ? m(
             Button,
-            { sm: true, extra: "message-list-new-chat", onclick: () => startNewChatInPlaceOf(chatId) },
+            { sm: true, extra: "message-list-new-chat", onclick: () => startReplacementChat() },
             "Start a new chat",
           )
         : isStopped
@@ -850,12 +845,17 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 sm: true,
                 extra: "message-list-start-chat",
                 readonly: pageActionInFlight,
-                onclick: () => runPageAction(() => startChat(chatId), "This chat couldn't be started"),
+                onclick: () =>
+                  runPageAction(
+                    chatId,
+                    () => startChat(chatId),
+                    "Couldn't start {chat}",
+                    "The workspace didn't answer, so {chat} may not have started.",
+                  ),
               },
               pageActionInFlight ? "Starting…" : "Start this chat",
             )
           : null,
-      renderFailureLines(pageActionError, "message-list-start-failed"),
       m("div", { class: "type-caption text-content-subtle" }, m(SeeDetails, { details: screenDetails })),
     ]);
   }

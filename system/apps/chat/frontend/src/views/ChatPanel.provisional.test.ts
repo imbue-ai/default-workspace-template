@@ -127,6 +127,7 @@ vi.mock("./FastModeNotice", () => ({ FastModeNotice: { view: () => null } }));
 
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { ChatPanel } from "./ChatPanel";
+import { chatToasts } from "../chatToasts";
 import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { ChatSuggestions } from "./ChatSuggestions";
@@ -453,7 +454,7 @@ describe("ChatPanel over a provisional chat", () => {
     expect(mocks.launchChat).toHaveBeenCalledWith(AGENT_ID, "acct-new");
   });
 
-  it("shows a refused relaunch's reason beside the create's, and forgets it once the chat is being created", async () => {
+  it("tells a refused relaunch in a lasting toast naming the chat, and draws nothing under the page's buttons", async () => {
     failed("acct-1", "mngr create exited with code 1");
     mocks.launchChat.mockImplementationOnce(async () => {
       throw new Error("account acct-1 is on a lane this build does not have");
@@ -463,26 +464,14 @@ describe("ChatPanel over a provisional chat", () => {
     await flushAsync();
 
     const refused = render();
-
-    expect(detailsShown(refused)).toContain("mngr create exited with code 1");
-    expect(renderedText(refused)).toContain("This chat couldn't be started. Try again.");
-    expect(detailsShown(refused)).toContain("account acct-1 is on a lane this build does not have");
-
-    mocks.proto = {
-      chat_id: AGENT_ID,
-      name: "Chat 1",
-      account_id: "acct-1",
-      phase: "creating",
-      error: null,
-      is_seeded: false,
-      held_sends: [],
-    };
-    render();
-    failed("acct-1", "mngr create exited with code 2");
-    const tree = render();
-
-    expect(detailsShown(tree)).toContain("mngr create exited with code 2");
-    expect(detailsShown(tree)).not.toContain("is on a lane this build does not have");
+    expect(renderedText(refused)).not.toContain("Couldn't start");
+    expect(detailsShown(refused)).not.toContain("is on a lane this build does not have");
+    const [toast] = chatToasts.current();
+    expect(toast!.message).toBe(`Couldn't start "Chat 1". Try again.`);
+    expect(toast!.isLasting).toBe(true);
+    expect(toast!.details).toContain("account acct-1 is on a lane this build does not have");
+    expect(toast!.actions.map((action) => action.label)).toEqual(["Try again"]);
+    chatToasts.dismiss(toast!.id);
   });
 });
 

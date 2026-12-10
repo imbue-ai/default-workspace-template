@@ -5,7 +5,6 @@
 
 import { getClientId } from "@imbue/workspace-ui/src/models/ClientIdentity";
 import { HttpError } from "@imbue/workspace-ui/src/models/http";
-import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
 import { awaitingChatForEmptyList, createChat } from "../models/Chats";
 import { getSelectedAccount, whenAccountsReadyToChoose } from "../models/Providers";
 
@@ -13,12 +12,12 @@ import { getSelectedAccount, whenAccountsReadyToChoose } from "../models/Provide
 // ``NO_PROVIDER_ACCOUNT_CREATE_REFUSAL_KIND``).
 const NO_PROVIDER_ACCOUNT_KIND = "no_provider_account";
 
-/** What a click on New chat came to: a chat that is being created, the chat awaiting a provider, or the reason the
- *  chat app gave for starting neither. */
+/** What a click on New chat came to: a chat that is being created, the chat awaiting a provider, or why the chat app
+ *  started neither. */
 export type NewChatOutcome =
   | { kind: "created"; chatId: string }
   | { kind: "awaiting_provider"; chatId: string }
-  | { kind: "refused"; detail: string };
+  | { kind: "refused"; error: unknown };
 
 export async function startNewChat(): Promise<NewChatOutcome> {
   await whenAccountsReadyToChoose();
@@ -31,13 +30,13 @@ export async function startNewChat(): Promise<NewChatOutcome> {
       return { kind: "created", chatId: created.chatId };
     } catch (error) {
       if (!(error instanceof HttpError) || error.failure.kind !== NO_PROVIDER_ACCOUNT_KIND) {
-        return { kind: "refused", detail: describeRequestError(error) };
+        return { kind: "refused", error };
       }
     }
   }
   try {
     return { kind: "awaiting_provider", chatId: await awaitingChatForEmptyList() };
   } catch (error) {
-    return { kind: "refused", detail: describeRequestError(error) };
+    return { kind: "refused", error };
   }
 }

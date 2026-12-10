@@ -33,10 +33,14 @@ observe`, its own supervised service) writes, and serves:
   A chat leaves the list the moment its delete is confirmed and comes back if
   the delete is refused, and with no chats left the one awaiting its first send
   is only asked for once no delete is on its way. A name another chat has keeps
-  the rename field open with a line under it. Any other refused delete or rename
-  says why in a notice over the list (the chat app's reason, or that the
-  workspace didn't answer, so whether it happened isn't known), with Try again
-  or Rename again; the list's notices wait while a chat's name is being typed.
+  the rename field open with a line under it. Any other failed stop, restart,
+  rename, delete or make-main says why in a lasting toast that names the chat
+  (`frontend/src/chatToasts.ts`; the chat app's reason behind See details, or that
+  the workspace didn't answer, so whether it happened isn't known), with Try
+  again where it can help (a rename's opens the field again on the name typed)
+  and "Ask an agent to fix this" for a failure that owes help. A chat page has
+  its own toasts, for its failure page's buttons failing again and for a "Start
+  a new chat" that was refused.
   With nothing signed in, a chat awaiting its first send shows "Connect an AI
   provider to start chatting." and a "Choose a provider" button above its
   composer, which stays in view (holding any draft) but disabled. The root opens
@@ -63,8 +67,8 @@ observe`, its own supervised service) writes, and serves:
   anything is signed in is decided from a fresh read of the account list; the
   New chat button then names no account, so the chat app picks it as the create
   runs and an account signed out since the page read the list is never the one
-  a new chat starts on. A create the chat app refuses for any other reason shows
-  its reason in a notice rather than opening a chat. Every page is told when the
+  a new chat starts on. A create the chat app refuses for any other reason says
+  why in a toast rather than opening a chat. Every page is told when the
   account list changes (`accounts_updated` on `/api/ws`, from a poll of the
   account index) and reads it again, so a chat whose account was removed
   elsewhere shows the signed-out notice at once; a send refused for it anyway

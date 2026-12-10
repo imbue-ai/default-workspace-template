@@ -46,7 +46,8 @@ import { getEventsForChat, isTranscriptLoaded, mintMessageId, whenTranscriptLoad
 import { startChatOnAccount } from "../shell";
 import { harnessLabel } from "./harness-labels";
 import { capitalizeEffort, modelPickLabel } from "./model-pick-label";
-import { raiseFailureNotice, raiseNewChatFailure, restoreComposerDraft, takeComposerDraft } from "./MessageInput";
+import { raiseFailureNotice, restoreComposerDraft, takeComposerDraft } from "./MessageInput";
+import { toastNewChatFailure } from "../chatToasts";
 import type { TakenComposerDraft } from "./MessageInput";
 import { hasUserTurn } from "./turn-grouping";
 
@@ -367,7 +368,7 @@ export async function startNewChatWithDraft(
   try {
     await startWith(draft);
   } catch (error) {
-    raiseNewChatFailure(chatId, error, async () => {
+    toastNewChatFailure(error, async () => {
       const again = await takeComposerDraft(chatId);
       if (again !== null) await startWith(again);
     });

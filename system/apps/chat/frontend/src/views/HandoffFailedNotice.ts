@@ -20,7 +20,7 @@ import { getAccounts } from "../models/Providers";
 import type { ProviderAccount } from "../models/Providers";
 import { startChatOnAccount } from "../shell";
 import { getShellConnection } from "../shellConnection";
-import { raiseNewChatFailure } from "./MessageInput";
+import { toastNewChatFailure } from "../chatToasts";
 import { harnessLabel } from "./harness-labels";
 import { plainFailureLines, plainFailureSentence, shownFailureOfLines } from "./failure-lines";
 import type { FailureLines } from "./failure-lines";
@@ -126,7 +126,7 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
                 readonly: isRetrying,
                 onclick: () => {
                   const startNewChat = (): Promise<void> => startChatOnAccount(chosenAccountId ?? failedTargetId);
-                  startNewChat().catch((error: unknown) => raiseNewChatFailure(chatId, error, startNewChat));
+                  startNewChat().catch((error: unknown) => toastNewChatFailure(error, startNewChat));
                 },
               },
               "Start a new chat instead",

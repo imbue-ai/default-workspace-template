@@ -85,7 +85,9 @@ vi.mock("./MessageInput", () => ({
   },
   restoreComposerDraft: (_chatId: string, taken: unknown) => state.restored.push(taken),
   raiseFailureNotice: (_chatId: string, notice: unknown) => state.notices.push(notice),
-  raiseNewChatFailure: (_chatId: string, error: unknown) => state.notices.push({ newChatFailure: error }),
+}));
+vi.mock("../chatToasts", () => ({
+  toastNewChatFailure: (error: unknown) => state.notices.push({ newChatFailure: error }),
 }));
 vi.mock("../models/AccountModelOptions", () => ({
   fetchAccountModelOptions: () =>
