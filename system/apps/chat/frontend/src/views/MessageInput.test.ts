@@ -758,6 +758,7 @@ describe("MessageInput on the first-run chat's opening", () => {
     mocks.openingSet = LABELS.map((label) => ({ label }));
     mocks.hasUserMessage = false;
     mocks.accountsLoaded = true;
+    mocks.isFirstRunProviderPageUp = false;
     resetOpeningKeysForTests();
     localStorage.clear();
   });
