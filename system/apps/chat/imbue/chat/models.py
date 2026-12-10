@@ -1373,6 +1373,16 @@ class LatchkeyScopeInfo(FrozenModel):
     )
 
 
+class LatchkeyGatewayUnconfiguredResponse(ErrorResponse):
+    """The 503 GET /api/latchkey/scopes/{scope} answers when this backend has no latchkey gateway configured.
+
+    The marker is what makes it definitive to the page: a 503 without it came from something in front of the
+    backend (a proxy, the share gateway, a parked app starting) and is worth retrying.
+    """
+
+    is_gateway_unconfigured: bool = Field(default=True, description="Always true: the marker itself")
+
+
 class SubagentKey(FrozenModel):
     """The three parts of a subagent view's key, ``<chat-id>.<agent-id>.<session-id>``."""
 

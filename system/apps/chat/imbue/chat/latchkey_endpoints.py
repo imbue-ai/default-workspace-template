@@ -32,10 +32,12 @@ from flask import Response
 from latchkey_access.gateway import GatewayAccess
 from loguru import logger as _loguru_logger
 
+from imbue.app_sdk.api_schema import AlternateResponse
 from imbue.app_sdk.api_schema import RouteModels
 from imbue.app_sdk.api_schema import RouteTable
 from imbue.app_sdk.routes import error_response
 from imbue.app_sdk.routes import model_response
+from imbue.chat.models import LatchkeyGatewayUnconfiguredResponse
 from imbue.chat.models import LatchkeyPermissionInfo
 from imbue.chat.models import LatchkeyScopeInfo
 from imbue.chat.state import get_state
@@ -176,13 +178,13 @@ def resolve_scope_service_names(
 def get_scope_info(scope: str) -> Response:
     """GET /api/latchkey/scopes/{scope} -- catalog info for a permission scope.
 
-    503 when the gateway env isn't configured (e.g. running outside an agent
-    container); 502 when the gateway can't be reached or errors; 404 when the
-    scope isn't in the gateway catalog.
+    503 with ``LatchkeyGatewayUnconfiguredResponse`` when the gateway env isn't
+    configured (e.g. running outside an agent container); 502 when the gateway
+    can't be reached or errors; 404 when the scope isn't in the gateway catalog.
     """
     gateway = GatewayAccess.from_environ(os.environ)
     if gateway is None:
-        return error_response("latchkey gateway is not configured", 503)
+        return model_response(LatchkeyGatewayUnconfiguredResponse(detail="latchkey gateway is not configured"), 503)
     state = get_state()
     client: httpx.Client = state.latchkey_http_client
     cache: CatalogCache = state.latchkey_catalog_cache
@@ -200,7 +202,10 @@ def get_scope_info(scope: str) -> Response:
 
 
 ROUTE_TABLE: Final[RouteTable] = {
-    ("GET", "/api/latchkey/scopes/{scope}"): RouteModels(response_model=LatchkeyScopeInfo),
+    ("GET", "/api/latchkey/scopes/{scope}"): RouteModels(
+        response_model=LatchkeyScopeInfo,
+        alternate_responses=(AlternateResponse(status=503, model=LatchkeyGatewayUnconfiguredResponse),),
+    ),
 }
 
 

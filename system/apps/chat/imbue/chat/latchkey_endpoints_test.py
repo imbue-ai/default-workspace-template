@@ -188,4 +188,7 @@ def test_returns_503_when_gateway_unconfigured(monkeypatch: pytest.MonkeyPatch) 
     for name in _GATEWAY_ENV:
         monkeypatch.delenv(name, raising=False)
     client = create_application(build_test_state()).test_client()
-    assert client.get("/api/latchkey/scopes/slack-api").status_code == 503
+    response = client.get("/api/latchkey/scopes/slack-api")
+    assert response.status_code == 503
+    # The page treats only a marked 503 as definitive; any other 503 came from something in front of the backend.
+    assert response.get_json()["is_gateway_unconfigured"] is True

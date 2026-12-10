@@ -24,14 +24,19 @@ function okResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200 });
 }
 
-function errorResponse(status: number, headers: Record<string, string> = {}): Response {
-  return new Response("{}", { status, headers });
+function errorResponse(status: number, body = '{"detail":"failed"}'): Response {
+  return new Response(body, { status });
+}
+
+/** The backend's own answer when it has no latchkey gateway configured. */
+function gatewayUnconfiguredResponse(): Response {
+  return errorResponse(503, '{"detail":"latchkey gateway is not configured","is_gateway_unconfigured":true}');
 }
 
 // What Imbue Studio's forward proxy answers with when it cannot reach the
-// workspace (mngr_forward's proxy_pages.py): the request never got to the chat
-// backend, so it says nothing about whether this workspace has a gateway.
-const FORWARD_PROXY_UNREACHABLE = { "X-Mngr-Forward-Reason": "LOCAL_CONNECTION_FAILED" };
+// workspace (mngr_forward's proxy_pages.py): a page of its own, so the request
+// never got to the chat backend and says nothing about its gateway.
+const PROXY_UNREACHABLE_PAGE = "<!doctype html><title>Workspace unreachable</title>";
 
 /** Let the fire-and-forget fetch chain inside getScopeInfo settle. */
 async function flushFetches(): Promise<void> {
@@ -75,7 +80,7 @@ describe("getScopeInfo", () => {
   });
 
   it("caches the backend's own 503 (no gateway configured) as a definitive null", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(errorResponse(503));
+    const fetchMock = vi.fn().mockResolvedValue(gatewayUnconfiguredResponse());
     vi.stubGlobal("fetch", fetchMock);
 
     expect(getScopeInfo("google-gmail-api")).toBeNull();
@@ -86,22 +91,26 @@ describe("getScopeInfo", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("retries a 503 the forward proxy answered with, and resolves once the backend is reachable", async () => {
+  it("retries a 503 something in front of the backend answered with, and resolves once it gets through", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(errorResponse(503, FORWARD_PROXY_UNREACHABLE))
+      .mockResolvedValueOnce(errorResponse(503, PROXY_UNREACHABLE_PAGE))
+      .mockResolvedValueOnce(errorResponse(503))
       .mockResolvedValue(okResponse(GMAIL_INFO));
     vi.stubGlobal("fetch", fetchMock);
 
-    expect(getScopeInfo("google-gmail-api")).toBeNull();
-    await flushFetches();
-    vi.advanceTimersByTime(SCOPE_INFO_RETRY_DELAY_MS);
+    // A proxy's HTML page, then a JSON 503 without the backend's marker: both transient.
+    for (let failure = 0; failure < 2; failure += 1) {
+      expect(getScopeInfo("google-gmail-api")).toBeNull();
+      await flushFetches();
+      vi.advanceTimersByTime(SCOPE_INFO_RETRY_DELAY_MS);
+    }
 
     expect(getScopeInfo("google-gmail-api")).toBeNull();
     await flushFetches();
 
     expect(getScopeInfo("google-gmail-api")).toEqual(GMAIL_INFO);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("retries a transient gateway failure and resolves once the gateway is back", async () => {
