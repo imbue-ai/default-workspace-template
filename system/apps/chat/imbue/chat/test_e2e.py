@@ -1071,6 +1071,69 @@ def _box(locator: Locator) -> dict[str, float]:
     return {"left": box["x"], "top": box["y"], "right": box["x"] + box["width"], "bottom": box["y"] + box["height"]}
 
 
+# A room titled Lounge, as the chat app makes once someone besides the owner is in the workspace.
+_LOUNGE_ID = "agent-10e510e510e510e510e510e510e510e5"
+_LOUNGE_ROW_HINT_TEXT = (
+    "The Lounge is a room for chatting with the other people in this workspace. "
+    "Messages here don't go to an agent unless you @mention one."
+)
+_LOUNGE_COMPOSER_HINT_TEXT = "Type @ to mention a person or an agent. An agent only replies when mentioned."
+# What this browser records of the Lounge's hints, the row's then the composer's (``models/loungeHints.ts``).
+_LOUNGE_HINT_KEYS = ["chat-lounge-row-hint-seen", "chat-lounge-composer-hint-seen"]
+_LOUNGE_HINTS_SEEN_JS = "(keys) => keys.map((key) => localStorage.getItem(key) !== null)"
+_FORGET_LOUNGE_HINTS_JS = "(keys) => keys.forEach((key) => localStorage.removeItem(key))"
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_the_lounge_is_explained_once_at_its_row_and_once_at_its_composer(tmp_path: Path, page: Page) -> None:
+    """The first sight of the chat list with the Lounge in it points a coach mark at the Lounge's row, and opening
+    the Lounge points one at its composer, which goes when something is typed. A browser that opens the Lounge before
+    it has seen the list is shown the composer's alone, and is not owed the row's afterwards."""
+    with _running_e2e_server(tmp_path, additional_agents=[(_LOUNGE_ID, "Lounge")]) as server:
+        seed_agent_state(server.chat_state.agent_manager, _LOUNGE_ID, name="Lounge", harness=HarnessType.ROOM)
+        _open_fixture_chat(page, server)
+        chat_root = _chat_root(page)
+        lounge_row = chat_root.locator(f'.chat-rail-row[data-chat-id="{_LOUNGE_ID}"]')
+        row_hint = chat_root.locator(".coach-mark")
+
+        expect(row_hint.locator(".coach-mark-text")).to_have_text(_LOUNGE_ROW_HINT_TEXT, timeout=15000)
+        hint_box, row_box = _box(row_hint), _box(lounge_row)
+        assert hint_box["top"] >= row_box["bottom"] or hint_box["bottom"] <= row_box["top"], (hint_box, row_box)
+        assert _chat_frame(page).evaluate(_LOUNGE_HINTS_SEEN_JS, _LOUNGE_HINT_KEYS) == [True, False]
+        page.screenshot(path=str(tmp_path / "lounge-row-hint.png"))
+
+        lounge_row.click()
+
+        lounge = _chat(page, _LOUNGE_ID)
+        composer_hint = lounge.locator(".coach-mark")
+        textbox = lounge.locator(".message-input-textbox")
+        expect(composer_hint.locator(".coach-mark-text")).to_have_text(_LOUNGE_COMPOSER_HINT_TEXT, timeout=15000)
+        expect(row_hint).to_have_count(0)
+        assert _box(composer_hint)["bottom"] <= _box(textbox)["top"]
+        assert _chat_frame(page).evaluate(_LOUNGE_HINTS_SEEN_JS, _LOUNGE_HINT_KEYS) == [True, True]
+        page.screenshot(path=str(tmp_path / "lounge-composer-hint.png"))
+
+        textbox.press_sequentially("@")
+
+        expect(lounge.locator("[data-mention-popover]")).to_be_visible()
+        expect(composer_hint).to_have_count(0)
+
+        # Another browser, which opens the Lounge first: the root at the chat app's own URL, with nothing recorded.
+        _chat_frame(page).evaluate(_FORGET_LOUNGE_HINTS_JS, _LOUNGE_HINT_KEYS)
+        page.goto(f"{server.chat_url}{chat_root_path(ChatId(_LOUNGE_ID))}")
+        lounge = _shown_chat_of_root(page)
+
+        expect(lounge.locator(".coach-mark .coach-mark-text")).to_have_text(_LOUNGE_COMPOSER_HINT_TEXT, timeout=15000)
+        assert page.evaluate(_LOUNGE_HINTS_SEEN_JS, _LOUNGE_HINT_KEYS) == [True, True]
+        expect(page.locator(".coach-mark")).to_have_count(0)
+
+        lounge.locator(".coach-mark").get_by_role("button", name="Got it").click()
+        page.locator(f'.chat-rail-row[data-chat-id="{FIXTURE_AGENT_ID}"]').click()
+
+        expect(_shown_chat_of_root(page).locator(".message-list").first).to_be_visible(timeout=15000)
+        expect(page.locator(".coach-mark")).to_have_count(0)
+
+
 @pytest.mark.timeout(60, func_only=False)
 def test_composer_buttons_move_under_text_that_wraps(e2e_server: RunningWorkspace, page: Page) -> None:
     """Text that fits on one line sits between the composer's attach button and its send button. Text that
