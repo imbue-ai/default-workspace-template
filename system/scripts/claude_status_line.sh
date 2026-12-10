@@ -4,18 +4,16 @@ set -euo pipefail
 # stays blank; its job is recording the session's live model state for the chat
 # model bar. See docs/system/blueprint/live-model-state/plan-live-model-state.md.
 #
-# .claude/settings.json sets no refreshInterval: Claude Code runs it at session
-# start, after each /model, /effort and /fast, and after each assistant
-# message, which is every moment the state can change. It still runs often
-# across many sessions, so it uses shell builtins and spawns one jq per run,
-# plus an mv only when the state changed.
+# Claude Code runs it in every claude session on each model, effort or fast-mode
+# change and after each assistant message, so it uses shell builtins and spawns
+# one jq per run, plus an mv only when the state changed.
 
 # Only inside an mngr agent (MNGR_AGENT_STATE_DIR set), and only for the
 # agent's MAIN session -- a nested interactive claude in the same pane
 # environment would otherwise fight over the file. The main session's id is
 # recorded by mngr's SessionStart hook, which can finish after the session-start
-# run; until it has, fall back to the id mngr launched claude with, as mngr's
-# launch command does, so a new chat's model bar is filled before its first turn.
+# run; until it has, fall back to the id mngr launched claude with, so a new
+# chat's model bar is filled before its first turn.
 if [[ -z "${MNGR_AGENT_STATE_DIR:-}" ]]; then
     exit 0
 fi
@@ -27,9 +25,7 @@ MAIN_SID="${MAIN_SID:-${MAIN_CLAUDE_SESSION_ID:-}}"
 
 # Claude Code pipes a JSON payload on stdin (model.id, effort.level, fast_mode,
 # session_id, ...). jq reads it directly: bash's read builtin would take it one
-# byte per syscall. select() drops it when the main session's id is unknown,
-# when it is from another session, or when it has no model id, yielding empty
-# output.
+# byte per syscall.
 STATE=$(jq -c --arg sid "$MAIN_SID" 'select($sid != "" and .session_id == $sid
         and .model.id != null and .model.id != "")
     | {model: .model.id, effort: (.effort.level // null), fast: (.fast_mode == true)}' \

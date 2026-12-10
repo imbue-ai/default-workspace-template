@@ -125,8 +125,7 @@ def test_statusline_spawns_nothing_but_jq_and_rewrites_only_on_change(tmp_path: 
 
 def test_statusline_writes_before_the_session_id_is_recorded(tmp_path: Path) -> None:
     # Claude Code's session-start run can come before mngr's SessionStart hook has written
-    # claude_session_id, and nothing re-runs the script until the first turn. The script
-    # then matches the session id mngr launched claude with, so a new chat's bar is filled.
+    # claude_session_id; the script then matches the session id mngr launched claude with.
     _run_statusline(tmp_path, _PAYLOAD_FIXTURE.read_text(), "/usr/bin:/bin", main_session_id=_PAYLOAD_SESSION_ID)
     assert read_model_identity(tmp_path / "model_state.json") == ModelIdentity(
         model_id="claude-fable-5", effort="high", fast=False
