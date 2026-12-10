@@ -493,12 +493,6 @@ export class LivePagesLayer implements PageDriver {
     return this.pages.get(windowId)?.isCloseChordCapable === true;
   }
 
-  chromeHeightOf(windowId: string): number | null {
-    const windowBox = this.windowBox(windowId);
-    const contentBox = this.contentBox(windowId);
-    return windowBox === null || contentBox === null ? null : windowBox.height - contentBox.height;
-  }
-
   /** Put one shown page over its window's content box as it is now, leaving its stacking and
    *  interactivity alone: the per-move step of a drag or resize, which redraws nothing. While the
    *  overview is up the box is a tile's, and the page keeps the tile's scale. */
@@ -580,6 +574,9 @@ export class LivePagesLayer implements PageDriver {
         return;
       }
       page.wrapper.classList.toggle(PAGE_CORNERS_CLASS, placement.state !== "FULLSCREEN");
+      // Not only while normal: the chrome is drawn alike in every state but fullscreen, and a drag that un-snaps
+      // a maximized or snapped window carries it at its page's height before it is normal again.
+      if (placement.state !== "FULLSCREEN" && app.window.fits_content_height) this.noteChromeHeight(window.id, box);
       shown.push({
         page,
         box,
@@ -605,8 +602,6 @@ export class LivePagesLayer implements PageDriver {
     }
     this.followIfRevised(windowsById);
     this.focusIfChanged(focused);
-    // The chrome of every shown window is drawn now, a window just brought back included.
-    this.store.fitDueWindows();
   }
 
   /** The overview (the multiplayer spec, section 8.2): every window of the active desktop the overview has a tile
@@ -1311,8 +1306,16 @@ export class LivePagesLayer implements PageDriver {
     );
   }
 
+  /** Tell the store how much taller than its content box ``contentBox`` a window whose app fits it to its page is
+   *  drawn: the height its content fit adds to its page's (``DesktopStore.noteWindowChromeHeight``). */
+  private noteChromeHeight(windowId: string, contentBox: HostRect): void {
+    const windowBox = this.windowBox(windowId);
+    if (windowBox === null) return;
+    this.store.noteWindowChromeHeight(windowId, Math.round(windowBox.height - contentBox.height));
+  }
+
   /** ``shell:content-height {height, width}`` from a page: how tall its content is, in pixels, at the width it
-   *  measured it at. A window whose app declares ``fits_content_height`` is fitted to it
+   *  measured it at. A window whose app declares ``fits_content_height`` is drawn that tall
    *  (``DesktopStore.noteContentHeight``); any other window keeps its size. The frame has to be one the shell
    *  created; a report whose height or width is not a positive number is dropped. */
   private takeContentHeight(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {

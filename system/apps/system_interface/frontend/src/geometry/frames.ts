@@ -196,6 +196,23 @@ export function fitStateFrame(stateFrame: StateFrame, backdrop: PixelSize, metri
   return fitFrameToBackdrop(stateFrame, backdrop, metrics);
 }
 
+/** The content fit (render only): ``rect``, a frame as the fit rule renders it, made ``height`` tall, at least the
+ *  minimum window height and at most the backdrop's, its bottom edge kept, then nudged into the backdrop as the fit
+ *  rule nudges any window. Browser only: what a window renders at whose page says how tall its content is. */
+export function contentFittedRect(
+  rect: PixelRect,
+  height: number,
+  backdrop: PixelSize,
+  metrics: Pick<FitMetrics, "windowMinHeight" | "titleMinVisible" | "titleBarHeight">,
+): PixelRect {
+  const fittedHeight = clampNumber(height, metrics.windowMinHeight, backdrop.height);
+  return clampRectIntoBackdrop(
+    { ...rect, y: rect.y + rect.height - fittedHeight, height: fittedHeight },
+    backdrop,
+    metrics,
+  );
+}
+
 /** The state a drag released at the pointer snaps to, or null outside every zone; the top edge wins a corner. */
 export function snapZoneForRelease(pointer: PixelPoint, backdrop: PixelSize, threshold: number): SnapZone | null {
   if (pointer.y <= threshold) return "MAXIMIZED";

@@ -58,6 +58,15 @@ from imbue.chat.harnesses.codex.session import CodexHarnessSession
 from imbue.chat.harnesses.codex.watcher import CodexSessionWatcher
 from imbue.chat.harnesses.codex.watcher import CodexTranscriptLoader
 from imbue.chat.harnesses.events import SpecialEventKind
+from imbue.chat.harnesses.grok.account_binding import GrokAccountBinding
+from imbue.chat.harnesses.grok.activity import GrokActivityTracker
+from imbue.chat.harnesses.grok.model import GROK_CATALOG
+from imbue.chat.harnesses.grok.model import GrokModelResolver
+from imbue.chat.harnesses.grok.one_shot import GrokOneShotCompletion
+from imbue.chat.harnesses.grok.session import GROK_CANCEL_KEY
+from imbue.chat.harnesses.grok.session import GrokHarnessSession
+from imbue.chat.harnesses.grok.watcher import GrokSessionWatcher
+from imbue.chat.harnesses.grok.watcher import GrokTranscriptLoader
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.interrupt import InterruptToComposer
 from imbue.chat.harnesses.interrupt import RestartDrainInterruptToComposer
@@ -95,6 +104,7 @@ from imbue.chat.harnesses.session_watcher import TranscriptLoader
 from imbue.chat.harnesses.startup_readiness import StartupReadyMarker
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.mngr_grok.resources.grok_hook import SESSION_STARTED_FILENAME as GROK_SESSION_STARTED_FILENAME
 
 
 class PopupTrigger(StrEnum):
@@ -272,6 +282,64 @@ _PI_DECLINED_COMMANDS: Final[tuple[str, ...]] = (
     "/scoped-models",
     "/session",
     "/tree",
+)
+
+# grok slash commands the chat declines to send. A chat message is typed into grok's terminal through
+# mngr, so a command that opens a view or picker, changes how Enter or the screen works, or moves grok
+# to another session or view keeps the next message from reaching the agent's conversation (/status
+# completes to /statusline, which takes that message as its argument). The rest change grok's
+# permission or input mode, end or delete its session, open an editor, reach outside the workspace,
+# or start work mngr cannot track.
+_GROK_DECLINED_COMMANDS: Final[tuple[str, ...]] = (
+    "/always-approve",
+    "/auto-review",
+    "/clear",
+    "/compact-mode",
+    "/config-agents",
+    "/context",
+    "/dashboard",
+    "/deep-research",
+    "/delete",
+    "/density",
+    "/docs",
+    "/edit-prompt",
+    "/exit",
+    "/feedback",
+    "/fork",
+    "/help",
+    "/history",
+    "/home",
+    "/hooks",
+    "/imagine",
+    "/imagine-video",
+    "/import-claude",
+    "/loop",
+    "/marketplace",
+    "/mcps",
+    "/memory",
+    "/minimal",
+    "/ml",
+    "/multiline",
+    "/new",
+    "/personas",
+    "/plan",
+    "/plugins",
+    "/privacy",
+    "/quit",
+    "/remember",
+    "/resume",
+    "/rewind",
+    "/session-info",
+    "/settings",
+    "/skills",
+    "/status",
+    "/statusline",
+    "/tutorial",
+    "/undo",
+    "/usage",
+    "/vim-mode",
+    "/workflow",
+    "/workflows",
 )
 
 # The auth-intercept commands every auth-declaring harness shares: typing either opens
@@ -536,9 +604,9 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         tracker_class=AntigravityActivityTracker,
         process_started_marker_filename=AntigravityActivityTracker.marker_filename,
         binding_class=AntigravityAccountBinding,
-        # A pick is held for the flush worker, which types agy's `/model` between turns (see
-        # antigravity/model.py). The session subclass also absorbs catalog staleness -- see
-        # its switch_options.
+        # The models come from the agent's own agy (see antigravity/model_list.py), so the picker
+        # is dynamic. A pick is held for the flush worker, which types agy's `/model` between
+        # turns (see antigravity/model.py).
         resolver_class=AntigravityModelResolver,
         catalog_factory=lambda: ANTIGRAVITY_CATALOG,
         session_class=AntigravityHarnessSession,
@@ -564,6 +632,33 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         popups=(_MODEL_BAR_POPUP,),
         # No `/login` popup, unlike codex and pi: agy has no such command. Signing in is what
         # a bare `agy` does on first launch, which is what the instructions below say.
+    ),
+    # Reads mngr's common transcript of the agent, holds the messages sent while a turn runs (no hook, file or
+    # documented interface records grok's own queue), and stops and sends-now with one Ctrl+C through mngr.
+    HarnessType.GROK: HarnessSpec(
+        name=HarnessType.GROK,
+        watcher_class=GrokSessionWatcher,
+        loader_class=GrokTranscriptLoader,
+        tracker_class=GrokActivityTracker,
+        process_started_marker_filename=GrokActivityTracker.marker_filename,
+        # mngr's grok launch deletes the marker and grok's SessionStart hook writes it.
+        startup_ready_marker=StartupReadyMarker(filename=GROK_SESSION_STARTED_FILENAME, is_deleted_at_launch=True),
+        binding_class=GrokAccountBinding,
+        one_shot_completion_class=GrokOneShotCompletion,
+        resolver_class=GrokModelResolver,
+        catalog_factory=lambda: GROK_CATALOG,
+        model_state_relative_path=Path("."),
+        special_kinds=frozenset(),
+        session_class=GrokHarnessSession,
+        cancel_chord=GROK_CANCEL_KEY,
+        popups=(
+            # grok's own /login and /logout would sign every agent on the account in or out.
+            HarnessPopup(trigger=PopupTrigger.COMPOSER_COMMAND, commands=_AUTH_COMMANDS, action=PopupAction.OPEN_AUTH),
+            HarnessPopup(
+                trigger=PopupTrigger.COMPOSER_COMMAND, commands=_GROK_DECLINED_COMMANDS, action=PopupAction.NOTICE
+            ),
+            _MODEL_BAR_POPUP,
+        ),
     ),
     # The seed segment of a seeded chat (``chat_seed.py``): turns written before any agent joined
     # it, read like an archived segment. No agent ever runs

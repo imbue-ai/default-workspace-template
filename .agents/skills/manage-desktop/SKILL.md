@@ -215,6 +215,12 @@ manifest's `[window]` table (a small companion panel, the onboarding checklist
 for one): such a window is never snapped, maximized, or made fullscreen. Give
 it a `--frame` instead.
 
+A window whose app declares `fits_content_height = true` is drawn at the
+height its page says its content needs. `place --frame` still moves it, but it
+is drawn at its page's height, the frame's bottom edge kept, unless the user
+has resized it; a height the user sets is kept until the page's content
+changes.
+
 `navigate` and `refresh` reach the page itself: `navigate` sets the window's
 path as if its page had reported it (the client's page follows), and `refresh`
 reloads the page (on the target client, or on every client for `--app`). On a

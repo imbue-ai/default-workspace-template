@@ -40,7 +40,7 @@ import {
 import { avatarImageUrl } from "../model/api";
 import { STANDARD_WINDOW_SETTINGS, type AppRecord } from "../model/records";
 import { chromeOf, resolveDesktopTheme, type ThemeCatalog, type ThemeRecord } from "../model/themes";
-import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "./character/ImbueCharacter";
+import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 import { appGlyph } from "./glyphs";
 import { LauncherField } from "./LauncherField";
 import { TaskbarEntry } from "./TaskbarEntry";
