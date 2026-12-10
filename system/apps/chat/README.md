@@ -103,7 +103,7 @@ observe`, its own supervised service) writes, and serves:
   (`frontend/src/embedApi.ts`), and through `frontend/src/root/relay.ts`, the
   one module the embed ratchet allows, hands them the shell's handshake and
   forwards their `minds:`, `shell:focused`, `shell:open`, `shell:draft-text`,
-  `shell:show-coach-card`, `shell:message`, and `shell:open-link` messages, and passes the desktop
+  `shell:message`, and `shell:open-link` messages, and passes the desktop
   app's answers to them (`minds:provider-sign-in-ack`,
   `minds:permission-resolutions`) back down. Their `shell:agent-working` it keeps, and sends
   the shell one of its own for all of them (see "Telling the shell a reply is under way").
@@ -496,8 +496,9 @@ created with a pick (`POST /api/chats/create` takes `model` too) is set up the
 same way. `GET /api/accounts/<account-id>/model-options` is where the dialog
 gets the target account's models, for a handoff's successor and a rebound agent
 alike: the catalog for a static harness, for codex the options an agent of
-the account was last offered, and for Grok Build the Grok models of the list
-`grok models` leaves in the account folder. An antigravity pick is typed into the agent as
+the account was last offered, for antigravity the models the account's own
+agy lists, and for Grok Build the Grok models of the list `grok models` leaves in
+the account folder. An antigravity pick is typed into the agent as
 `/model <slug>` by the same worker that delivers its held messages, once no turn
 is open, so a pick made mid-turn takes effect when that turn ends. A Grok Build
 pick works the same way as `/model <id>` and `/effort <level>`, each typed alone
@@ -640,6 +641,15 @@ where the caret is (read from memory, or from the uploaded copy after a
 reload) and deletes the upload. A pasted image is still attached as an image,
 and a shorter paste stays text. The sent bubble names the paste by its file
 name, a link that opens it in Files.
+
+The composer's "+" (`views/ComposerAddMenu.ts`) opens a small menu above it.
+"Connect your data" sends the chat's agent "Can you help me connect my data?"
+(`CONNECT_DATA_REQUEST_TEXT` in `system/libs/workspace_ui/src/onboarding_pointers.ts`),
+as a picked suggestion is sent (`submitSuggestion`): with a draft in the composer,
+the draft goes too, on the line above, and so do attached files. It is left out of
+a room, where a message reaches an agent only when it tags one. "Attach files"
+opens the file picker; a paste or a drop of files on the chat attaches them
+without it.
 
 The create route is likewise how a chat is made from outside the chat page:
 `message_chat.py --create` posts to `/api/chats/create` (the Imbue Studio app's assist
@@ -844,8 +854,8 @@ for a reply that has been answered, in the transcript under it
 (`suggestions.py`; `specs/chat-suggestions` in the mngr repository). They are offered at two
 placements: under an agent's reply (`next_step`), and on a chat with no message yet
 (`new_chat`). A reply suggestion sends its label when clicked. An action suggestion carries an
-`action` and sends nothing: its click does what the action names. Only the new-chat placement
-offers those, and a next-step set never does.
+`action` and never sends its label: its click does what the action names. Only the new-chat
+placement offers those, and a next-step set never does.
 
 A chat's next-step
 suggestions are the replies offered under one assistant message, kept whole as one file in the
@@ -1058,7 +1068,7 @@ its item is done:
 | `new_chat` | Work in parallel by starting a new chat | `new_chat_coach` | `second_chat_started` is set |
 | `phone_access` | Access Studio from your phone | `phone_access` | `phone_layout_used` is set |
 | `build_app` | Build an app | `build_app_coach` | the registry holds an app the user built |
-| `connect_data` | Connect some data | `connect_data_coach` | `permission_request_filed` is set |
+| `connect_data` | Connect some data | `connect_data_request` | `permission_request_filed` is set |
 
 `build_app` is also held back while a build may be under way, which is while
 `app_build_started` was last set within the past hour. The onboarding checklist app
@@ -1126,24 +1136,24 @@ never drawn together: a chat nobody has spoken in has no reply to suggest answer
 first-run chat is offered no new-chat suggestions. Should both ever be there, the next-step
 strip is the one drawn.
 
-A click on a new-chat suggestion sends nothing and records nothing. It points the user at a
-control, every time it is clicked, and the layer that owns the control draws the bubble
-(`views/suggestion-actions.ts`); every bubble has one button, "Got it". The words of the
-`build_app_coach` and `connect_data_coach` bubbles are the shared library's
-(`system/libs/workspace_ui/src/onboarding_pointers.ts`), which the onboarding checklist shows
-too:
+A click on a new-chat suggestion records nothing, and only `connect_data_request` sends
+anything. The others point the user at a control, every time they are clicked, and the layer
+that owns the control draws the bubble (`views/suggestion-actions.ts`); every bubble has one
+button, "Got it". The words of the `build_app_coach` bubble and of the `connect_data_request`
+message are the shared library's (`system/libs/workspace_ui/src/onboarding_pointers.ts`),
+which the onboarding checklist uses too:
 
 | Action | Who draws | What the page does |
 |---|---|---|
 | `new_chat_coach` | the chat list | calls `showNewChatCoachMark()` on the chat root that frames it (`window.parent.chatRootEmbed`); the root points a coach mark at its New chat button, which pulses, and in the phone layout opens the list's drawer first (`root/newChatCoachMark.ts`) |
 | `build_app_coach` | the chat page | points a coach mark at the composer's text area, and focuses it |
-| `connect_data_coach` | the shell | posts `shell:show-coach-card {text, chromeAnchor: "permissions"}`, which the chat root forwards; the shell shows the words as a card under the right end of the Imbue Studio app's title bar and rings the Settings button there, which holds a workspace's permissions |
+| `connect_data_request` | the chat page | sends the chat's agent "Can you help me connect my data?", as the composer's "+" menu does |
 | `phone_access` | the Imbue Studio app | posts `minds:open-share-settings {coachMark: "mobile-access"}`, naming no app; the Imbue Studio app opens its share panel on the workspace with a bubble at its phone-access control |
 
 Before it takes the first three, the page drops the suggestions whose click needs a layer it
-cannot reach: `new_chat` in a chat page no chat list frames, and `phone_access` and
-`connect_data` unless the shell's handshake says `showsCoachMarks`, which is what an Imbue
-Studio app that draws coach marks announces (the chat root keeps the handshake it hands its
+cannot reach: `new_chat` in a chat page no chat list frames, and `phone_access` unless the
+shell's handshake says `showsCoachMarks`, which is what an Imbue Studio app that draws coach
+marks announces (the chat root keeps the handshake it hands its
 pages up to date when the app speaks after the shell did).
 
 Every create a person presses a button for names the browser it came from (`client_id`, the

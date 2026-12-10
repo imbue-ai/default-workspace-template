@@ -3,7 +3,7 @@
 Every app has a manifest at `system/apps/<package>/app.toml`. This file covers
 what the scaffolder writes there, `stop_when_no_windows`, how the app runs and
 the files generated from that, what belongs in the app's directory, a pinned
-window, and renaming the app.
+window, window settings, and renaming the app.
 
 The app's program registers the manifest at every start, so a restart is what
 applies an edit. After editing it, check it:
@@ -19,6 +19,7 @@ uv run --no-sync app-manifest validate-manifest system/apps/<package>/app.toml
 - How the app runs
 - What the app owns, and what only uses it
 - A pinned window (`[pin]`)
+- Window settings (`[window]`)
 - Renaming an app
 
 ## What the scaffold writes
@@ -181,6 +182,26 @@ the app one window at that path on every desktop that is never closed, and
 whose taskbar entry each client may draw in the bar or floating above the
 windows. Almost no app wants one (the chat's root window is the case it exists
 for), so leave it out unless the user asked for an always-present window.
+
+## Window settings (`[window]`)
+
+A `[window]` table changes how the app's windows are drawn and what the user may
+do with them. Each key is optional and stands on its own:
+
+- `title_bar = "compact"` (default `"standard"`): a quieter title bar, the icon
+  and title at the left, then the window controls, no window menu or Refresh,
+  and, under the standard theme, no rule under it; the window may be smaller
+  than a standard one. Paint the page's body in the surface colour
+  (`bg-surface`, or `var(--color-surface)`) so the bar runs on into it.
+- `can_maximize = false` (default `true`): no maximize control, and no way to
+  maximize, snap, or go fullscreen, for the user or for you: `workspace-layout
+  maximize` and `place --state` are refused for such a window (`place --frame`
+  still applies).
+
+Both together suit a compact companion that sits beside the user's work (a
+checklist, a status panel); declare them only when the user asked for one, and
+leave the table out for an app the user works in. Nothing removes the title
+bar: it is how the user moves and closes a window and sees which app it is.
 
 ## Renaming an app
 

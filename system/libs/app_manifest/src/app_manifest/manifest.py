@@ -151,6 +151,30 @@ class EntryMode(LowerCaseStrEnum):
     FLOATING = auto()
 
 
+class TitleBarStyle(LowerCaseStrEnum):
+    """The title bar the shell draws over an app's windows: the standard one, or a compact one for a small panel
+    that sits beside the work."""
+
+    STANDARD = auto()
+    COMPACT = auto()
+
+
+class WindowSettings(FrozenModel):
+    """The manifest's ``[window]`` table: how the shell draws the app's windows and what a person may do with them.
+    Each key stands on its own, and the defaults are the standard window's."""
+
+    title_bar: TitleBarStyle = Field(
+        default=TitleBarStyle.STANDARD,
+        description="The title bar over the app's windows: the standard one, or a compact one (the icon and title at "
+        "the left, the window controls, no rule under it) that also lets a window be smaller",
+    )
+    can_maximize: bool = Field(
+        default=True,
+        description="Whether a person may maximize, snap, or make fullscreen the app's windows; they move and "
+        "resize either way",
+    )
+
+
 class Pin(FrozenModel):
     """An app's pinned taskbar entry (pinned-taskbar-entries plan section 3.1): one window of the app on every
     desktop, never closed, drawn in the bar or floating."""
@@ -813,6 +837,10 @@ class AppManifest(FrozenModel):
         "an app without one follows every ranked app",
     )
     pin: Pin | None = Field(default=None, description="The app's pinned taskbar entry, when it declares one")
+    window: WindowSettings = Field(
+        default_factory=WindowSettings,
+        description="How the shell draws the app's windows and what a person may do with them",
+    )
     window_closed_path: LaunchPathValue | None = Field(
         default=None,
         description="The path under the app's origin the shell posts to when a window of the app closes; "
