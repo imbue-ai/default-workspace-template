@@ -1617,13 +1617,19 @@ describe("the contract", () => {
   /** win-1's chrome drawn around the 400-high content box ``renderChrome`` stands in: 36 taller. */
   const FITTED_CHROME_RECT = { left: 100, top: 24, width: 500, height: 436 };
 
-  it("draws a window whose app asks as tall as its page's content, its chrome as drawn added, its bottom kept", () => {
+  /** Have win-1's app fit it to its page: its chrome drawn at ``FITTED_CHROME_RECT`` and measured by a reconcile,
+   *  and its page saying its content is ``height`` high at 480 wide. */
+  function fitFirstWindowTo(height: number): void {
     socket.deliver().onAppsUpdated([fittedDocs, notes]);
-    const before = firstWindowRect();
     drawChromeAt("win-1", FITTED_CHROME_RECT);
     layer.reconcile();
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height, width: 480 });
+  }
 
-    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250.4, width: 480 });
+  it("draws a window whose app asks as tall as its page's content, its chrome as drawn added, its bottom kept", () => {
+    const before = firstWindowRect();
+
+    fitFirstWindowTo(250.4);
 
     const after = firstWindowRect();
     expect(after.height).toBeCloseTo(251 + 36);
@@ -1665,10 +1671,7 @@ describe("the contract", () => {
   });
 
   it("measures no chrome while the window is fullscreen, which draws no title bar, so it comes back at its page's height and the chrome measured before", () => {
-    socket.deliver().onAppsUpdated([fittedDocs, notes]);
-    drawChromeAt("win-1", FITTED_CHROME_RECT);
-    layer.reconcile();
-    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
+    fitFirstWindowTo(250);
 
     store.toggleFullscreen("win-1");
     drawChromeAt("win-1", { left: 100, top: 60, width: 500, height: 400 });
@@ -1705,10 +1708,7 @@ describe("the contract", () => {
   });
 
   it("hands the store the width the page measured at, so a height a person set holds until the content changes", () => {
-    socket.deliver().onAppsUpdated([fittedDocs, notes]);
-    drawChromeAt("win-1", FITTED_CHROME_RECT);
-    layer.reconcile();
-    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
+    fitFirstWindowTo(250);
     store.beginWindowResize("win-1", "s");
     store.endWindowResize({ x: 0, y: 60 });
     const setByHand = firstWindowRect();
