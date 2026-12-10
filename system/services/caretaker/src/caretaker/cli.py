@@ -297,7 +297,7 @@ def consent_command(answer: str) -> None:
     except (CaretakerError, RoutinesError) as e:
         _fail(str(e))
     click.echo(
-        "Recorded yes: the Caretaker works from the next check on."
+        "Recorded yes: the Caretaker looks after this workspace from now on."
         if is_given
         else "Recorded no, and turned the routine off. It can be turned back on in the Routines app."
     )
@@ -352,16 +352,22 @@ def finding_command(key: str, outcome: str) -> None:
     A failed one does not wake the chat again while the problem stays as it is; a resolved one that the next
     check still finds wakes it as a new problem."""
     status = FindingStatus.RESOLVED if outcome == "resolved" else FindingStatus.REPAIR_FAILED
+    now = _now()
 
     def change(state: CaretakerState) -> CaretakerState:
         if state.finding(key) is None:
             known = ", ".join(record.key for record in state.findings) or "none"
             raise UnknownRecordError(f"no finding {key!r} is recorded (recorded: {known})")
+        # The chat that records an outcome has told the user of the problem, including one a yes had left to
+        # be acted on at the next check and that the chat repaired in the same turn.
         return state.model_copy_update(
             to_update(
                 state.field_ref().findings,
                 tuple(
-                    record.model_copy_update(to_update(record.field_ref().status, status))
+                    record.model_copy_update(
+                        to_update(record.field_ref().status, status),
+                        to_update(record.field_ref().reported_at, record.reported_at or now),
+                    )
                     if record.key == key
                     else record
                     for record in state.findings

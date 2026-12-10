@@ -179,6 +179,17 @@ def test_the_outcome_of_a_repair_is_recorded_and_an_unknown_finding_is_refused(c
     assert "service:notes" in unknown.output
 
 
+def test_a_repair_that_failed_right_after_the_yes_does_not_wake_the_chat_again(caretaker_workspace: Path) -> None:
+    _start(caretaker_workspace)
+    assert _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(0))
+
+    # The yes and the repair the introduction left alone, in one turn.
+    assert _run_cli("consent", "yes").exit_code == 0
+    assert _run_cli("finding", "service:notes", "failed").exit_code == 0
+
+    assert not _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(days=1))
+
+
 def test_passes_are_handed_out_one_at_a_time_and_a_failed_one_waits_for_a_change(caretaker_workspace: Path) -> None:
     _start(caretaker_workspace)
     _build_app(caretaker_workspace, "news")
