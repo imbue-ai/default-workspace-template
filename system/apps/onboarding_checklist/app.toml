@@ -24,6 +24,12 @@ system = true
 launch = "open"
 mode = "focus"
 
+# A small panel beside the work rather than a window to work in: the compact title bar, and never maximized, snapped,
+# or made fullscreen.
+[window]
+title_bar = "compact"
+can_maximize = false
+
 # The desktop's tour opens the checklist as it ends, by this message's type rather than by the app's name.
 [[message_handlers]]
 type = "onboarding:show-checklist"

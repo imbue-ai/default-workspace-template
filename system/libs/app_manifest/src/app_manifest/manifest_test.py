@@ -16,6 +16,8 @@ from app_manifest.manifest import PreviewSpec
 from app_manifest.manifest import RESERVED_LAUNCH_PARAM_NAMES
 from app_manifest.manifest import ShortcutMode
 from app_manifest.manifest import ThemingMode
+from app_manifest.manifest import TitleBarStyle
+from app_manifest.manifest import WindowSettings
 from app_manifest.manifest import load_manifest
 from app_manifest.manifest import manifest_icon_path
 from app_manifest.manifest import scaffold_preview_spec
@@ -63,6 +65,7 @@ def _full_manifest_data() -> dict[str, object]:
             "scope": "independent",
             "default_mode": "floating",
         },
+        "window": {"title_bar": "compact", "can_maximize": False},
         "window_closed_path": "/api/window-closed",
         "suggestion_settings_path": "/api/settings/suggestions",
         "cloud_connections_path": "/api/cloud-connections",
@@ -98,6 +101,58 @@ def test_full_manifest_round_trips_every_field() -> None:
     assert manifest.chat_message_path == "/api/chats/{chat_id}/message"
     assert manifest.stop_when_no_windows is True
     assert manifest.uses_microphone is True
+    assert manifest.window == WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False)
+
+
+def test_an_apps_windows_are_standard_unless_its_window_table_says_otherwise() -> None:
+    bare = {"name": "news", "display_name": "News", "icon": "icon.svg"}
+
+    standard = AppManifest.model_validate(bare).window
+    assert (standard.title_bar, standard.can_maximize) == (TitleBarStyle.STANDARD, True)
+    assert AppManifest.model_validate({**bare, "window": {}}).window == standard
+
+
+def test_each_window_setting_is_declared_on_its_own() -> None:
+    bare = {"name": "news", "display_name": "News", "icon": "icon.svg"}
+
+    compact = AppManifest.model_validate({**bare, "window": {"title_bar": "compact"}}).window
+    assert (compact.title_bar, compact.can_maximize) == (TitleBarStyle.COMPACT, True)
+    no_maximize = AppManifest.model_validate({**bare, "window": {"can_maximize": False}}).window
+    assert (no_maximize.title_bar, no_maximize.can_maximize) == (TitleBarStyle.STANDARD, False)
+
+
+_NOT_A_TITLE_BAR = r"window\.title_bar\n +Input should be 'standard' or 'compact'"
+_NOT_A_BOOLEAN = r"window\.can_maximize\n +Input should be a valid boolean"
+
+
+@pytest.mark.parametrize(
+    ("window", "complaint"),
+    [
+        ({"title_bar": "tall"}, _NOT_A_TITLE_BAR),
+        ({"title_bar": "COMPACT"}, _NOT_A_TITLE_BAR),
+        ({"title_bar": ""}, _NOT_A_TITLE_BAR),
+        ({"title_bar": True}, _NOT_A_TITLE_BAR),
+        ({"can_maximize": "sometimes"}, _NOT_A_BOOLEAN),
+        ({"can_maximize": 0.5}, _NOT_A_BOOLEAN),
+        ({"shape": "round"}, r"window\.shape\n +Extra inputs are not permitted"),
+        ("compact", r"window\n +Input should be a valid dictionary"),
+    ],
+)
+def test_a_window_table_outside_its_vocabulary_is_refused(window: object, complaint: str) -> None:
+    with pytest.raises(ValidationError, match=complaint):
+        AppManifest.model_validate({"name": "news", "display_name": "News", "icon": "icon.svg", "window": window})
+
+
+def test_a_manifest_file_with_a_window_table_loads_in_the_strict_mode(tmp_path: Path) -> None:
+    manifest_path = _write_manifest_beside_its_icon(
+        tmp_path,
+        'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\n[window]\ntitle_bar = "compact"\n'
+        "can_maximize = false\n",
+    )
+
+    assert load_manifest(manifest_path, mode=ManifestReadMode.STRICT).window == WindowSettings(
+        title_bar=TitleBarStyle.COMPACT, can_maximize=False
+    )
 
 
 def test_an_app_seeds_its_shortcuts_unless_its_manifest_says_otherwise() -> None:
@@ -1059,6 +1114,12 @@ _UNKNOWN_KEY_MANIFESTS = (
         "future_rule = true\n",
         "scope.future_rule",
         id="table",
+    ),
+    pytest.param(
+        _NEWS_MANIFEST_HEAD + '[window]\ntitle_bar = "compact"\nfuture_setting = true\n',
+        "future_setting = true\n",
+        "window.future_setting",
+        id="window-table",
     ),
     pytest.param(
         _NEWS_MANIFEST_HEAD + '[default_shortcut]\nlaunch = "open"\nmode = "focus"\nfuture_flag = true\n',

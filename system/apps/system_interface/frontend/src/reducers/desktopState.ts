@@ -22,9 +22,10 @@ import type {
   Placement,
   StoredWindowPath,
   WindowRecord,
+  WindowSettings,
   WindowState,
 } from "../model/records";
-import { EMPTY_LAYOUT, SHOWN_HOME } from "../model/records";
+import { EMPTY_LAYOUT, SHOWN_HOME, STANDARD_WINDOW_SETTINGS } from "../model/records";
 import type { UpdateNotice } from "../model/UpdateNotice";
 import {
   effectivePlacements,
@@ -330,6 +331,9 @@ export function reduceDesktopState(state: DesktopState, event: DesktopEvent): De
     case "window_restored":
       return withLayoutEdited(state, withWindowRestored(state.layout, event.windowId));
     case "window_state_set":
+      // A window whose app declares it cannot maximize is never snapped, maximized, or made fullscreen from this
+      // client.
+      if (event.state !== "NORMAL" && !windowSettingsOf(state, event.windowId).can_maximize) return state;
       return withLayoutEdited(state, withWindowState(state.layout, event.windowId, event.state));
     case "window_frame_set":
       return withLayoutEdited(state, withWindowFrame(state.layout, event.windowId, event.frame));
@@ -432,6 +436,14 @@ export function findWindow(state: DesktopState, windowId: string): { desktop: De
     if (window !== undefined) return { desktop, window };
   }
   return null;
+}
+
+/** The window settings of the app a window shows, as its manifest declares them; the standard window's for a
+ *  window, or an app, this client does not know. */
+export function windowSettingsOf(state: DesktopState, windowId: string): WindowSettings {
+  const found = findWindow(state, windowId);
+  const app = found === null ? undefined : appByName(state, found.window.app);
+  return app?.window ?? STANDARD_WINDOW_SETTINGS;
 }
 
 /** Whether an app registered for the Imbue Studio chrome's messages of ``type``, so the shell relays them. */
