@@ -1,13 +1,11 @@
 """The routines that need attention, read through the routines library (the data `routines list` prints)."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
-from check_app_errors_skill.data_types import RoutineProblem, RoutineSurvey
-from check_app_errors_skill.errors import SurveyPartError
+from app_error_scan.data_types import RoutineProblem, RoutineSurvey
+from app_error_scan.errors import SurveyPartError
 from routines.data_types import RoutineState
 from routines.errors import RoutinesError
 from routines.paths import REPO_ROOT_ENV, RoutinesPaths

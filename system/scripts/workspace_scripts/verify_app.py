@@ -35,6 +35,7 @@ from supervisord_client.errors import (
     SupervisorUnreachableError,
 )
 from supervisord_client.rpc import (
+    SUPERVISOR_LOG_DIR,
     process_info,
     restart_program,
     supervisor_socket_path,
@@ -49,7 +50,6 @@ LOCALHOST_PORT_RE = re.compile(r"http://(?:localhost|127\.0\.0\.1):(\d+)")
 SUPERVISOR_URL_RE = re.compile(r"--url\s+http://(?:localhost|127\.0\.0\.1):(\d+)")
 PORT_ASSIGN_RE = re.compile(r"PORT\s*=\s*(?:int\(.*,\s*)?(\d+)")
 DEFAULT_FORTRESS_PATH = Path("/opt/fortress/tilion-fortress/tilion")
-SUPERVISOR_LOG_DIR = Path("/var/log/supervisor")
 # After a start, any of these means the program died (or never ran) instead
 # of settling: supervisord reports BACKOFF within a tenth of a second of a
 # crash, long before the startsecs window would have made supervisorctl

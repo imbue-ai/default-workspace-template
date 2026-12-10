@@ -29,6 +29,8 @@ from supervisord_client.errors import (
 # supervisord's control socket (system/supervisord.conf's [unix_http_server]); the env var names another.
 SUPERVISOR_SOCKET: Final[Path] = Path("/var/run/supervisor.sock")
 SUPERVISOR_SOCKET_ENV: Final[str] = "MINDS_SUPERVISOR_SOCKET"
+# Where supervisord writes each program's `<name>-stdout.log` and `<name>-stderr.log` (childlogdir).
+SUPERVISOR_LOG_DIR: Final[Path] = Path("/var/log/supervisor")
 # Both ends are on this machine, so a call slower than this is a supervisord that is effectively down.
 DEFAULT_TIMEOUT_SECONDS: Final[float] = 2.0
 # supervisord's fault codes (supervisor.xmlrpc.Faults), pinned because the supervisor package is not a

@@ -1,3 +1,5 @@
+"""Shared helpers for the tests of this package and of the check-app-errors skill's scan built on it."""
+
 import os
 import time
 from collections.abc import Sequence
@@ -6,12 +8,19 @@ from typing import Final
 
 from imbue.imbue_common.model_update import to_update
 
-from check_app_errors_skill.data_types import LogSurvey
-from check_app_errors_skill.log_scan import survey_logs
+from app_error_scan.data_types import LogSurvey
+from app_error_scan.log_scan import survey_logs
+from app_error_scan.program_states import SUPERVISOR_CONF_DIR
 from routines.data_types import CurrentRun, RoutineDefinition
+from routines.mock_chat_app_test import ScriptedChatApp
+from routines.mock_clock_test import FakeClock
+from routines.mock_notifier_test import RecordingNotifier
+from routines.mock_repository_test import RecordingRepository
+from routines.paths import RoutinesPaths
 from routines.primitives import RoutineId, RunId, RunTrigger
 from routines.service import RoutinesService
-from routines.testing import TEST_NOW
+from routines.state import FileStateStore
+from routines.testing import TEST_NOW, TEST_ZONE, build_test_service
 
 # The time supervisord reports as "now" unless a test gives another.
 SUPERVISOR_NOW: Final[int] = 1_800_000_000
@@ -98,3 +107,32 @@ def start_run_in_flight(
         ),
     )
     return run
+
+
+def write_workspace_program_files(repo_root: Path) -> Path:
+    """A repo root whose supervisord program files name a one-shot that may exit 0 or 3, a program supervisord
+    never starts on its own, and a daemon, and which holds no routines; returns ``repo_root``."""
+    conf_dir = repo_root / SUPERVISOR_CONF_DIR
+    conf_dir.mkdir(parents=True)
+    (conf_dir / "env-converge.conf").write_text(
+        "[program:env-converge]\ncommand=env-converge\nautorestart=false\nexitcodes=0,3 ; 3 is converged with packages missing\n"
+    )
+    (conf_dir / "screen-xorg.conf").write_text(
+        "[program:screen-xorg]\ncommand=Xorg\nautostart=false\n"
+    )
+    (conf_dir / "budget.conf").write_text("[program:budget]\ncommand=budget\n")
+    (repo_root / "system" / "routines").mkdir()
+    return repo_root
+
+
+def build_routines_service(paths: RoutinesPaths) -> RoutinesService:
+    """The service over the workspace's real definition, state and ledger files, which runs routines' commands
+    for real, at a fixed time."""
+    return build_test_service(
+        paths,
+        RecordingRepository(repo_root=paths.repo_root),
+        FileStateStore(paths=paths),
+        FakeClock(current=TEST_NOW, zone=TEST_ZONE),
+        ScriptedChatApp(),
+        RecordingNotifier(),
+    )

@@ -139,6 +139,7 @@ override-dependencies = ["paramiko==5.0.1"]
 # scripts/ is the standard Agent Skills dir name, so the glob names a dir only this
 # layout uses. The shared skill scripts and system/scripts are a project each too.
 members = [
+    "system/libs/app_error_scan",
     "system/libs/app_install",
     "system/libs/app_manifest",
     "system/libs/app_registration",
@@ -205,6 +206,7 @@ share-grants = { workspace = true }
 event-streams = { workspace = true }
 oom-priority = { workspace = true }
 supervisord-client = { workspace = true }
+app-error-scan = { workspace = true }
 app-install = { workspace = true }
 app-manifest = { workspace = true }
 app-registration = { workspace = true }

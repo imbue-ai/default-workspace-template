@@ -3,16 +3,16 @@
 from pathlib import Path
 
 import pytest
-from supervisord_client.testing import fake_supervisord
-
-from check_app_errors_skill.scan_app_errors import main
-from check_app_errors_skill.testing import (
+from app_error_scan.testing import (
     TRACEBACK_LINES,
     add_command_routine,
     process_info,
     run_routine,
     write_log,
 )
+from supervisord_client.testing import fake_supervisord
+
+from check_app_errors_skill.scan_app_errors import main
 from routines.paths import RoutinesPaths
 from routines.service import RoutinesService
 
