@@ -339,6 +339,26 @@ def test_recreate_agents_brings_an_app_made_chat_back_with_its_template_and_labe
     assert "assistant=true" in _flag_values(create, "--label")
 
 
+def test_recreate_agents_skips_a_chat_whose_extra_templates_is_not_a_list(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # A bare string would otherwise be stacked one character per --template.
+    checkout = tmp_path / "workspace"
+    checkout.mkdir()
+    chat = _checkout_chat("agent-4e2331f5", "Assistant", {"assistant": "true"})
+    chat["extra_templates"] = "assistant"
+
+    code, calls = _run_recreate_agents(
+        tmp_path, checkout, [chat], ("agent-4e2331f5.jsonl",)
+    )
+
+    assert code == 0
+    assert [argv for argv in calls if argv[0] == "create"] == []
+    (result,) = json.loads(capfd.readouterr().out)["results"]
+    assert result["status"] == "skipped"
+    assert "extra_templates" in result["reason"]
+
+
 def test_recreate_agents_leaves_the_records_of_a_chat_that_ran_on_several_agents(
     tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
