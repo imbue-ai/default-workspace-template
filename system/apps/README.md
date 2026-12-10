@@ -60,9 +60,10 @@ Built-in apps:
   `system/libs/workspace_ui` in its variants, drawn by the library itself.
   Served on port 8060 by the `style-guide-app` package; it stores nothing.
 - `system_monitor/` - System Monitor: how much CPU, memory and disk the
-  workspace is using, on an overview and a view per resource: which chats,
-  code checkers, and apps use them, the busy stretches, which programs the
-  memory guard stopped in the last 24 hours, and the state of the backups.
+  workspace is using, on an overview and a view per resource: which chats
+  (with their code helpers and tests) and apps use them, the busy stretches,
+  which programs the memory guard stopped in the last 24 hours, and the state
+  of the backups.
   Served on port 8040 by the `system-monitor` package; it keeps nothing on
   disk (its graphs come from the `resource_sampler` program beside the memory
   guard, `system/services/oom_priority/`).
