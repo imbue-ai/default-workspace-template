@@ -38,7 +38,12 @@ import {
 import type { ChatPageEmbedApi } from "./embedApi";
 import { setCompactFromRoot } from "./compactLayout";
 import { rootPathFor } from "./root/selection";
-import { focusComposer, prependToComposer, setComposerHint, stopDictationWhenHidden } from "./views/MessageInput";
+import {
+  focusComposerUnasked,
+  prependToComposer,
+  setComposerHint,
+  stopDictationWhenHidden,
+} from "./views/MessageInput";
 import { mirrorParentTheme, wearThemeFromMessage } from "@imbue/workspace-ui/src/themes/themeClient";
 
 /** The path of a sub-agent view: the chat, the agent whose session it is, and the session. */
@@ -229,7 +234,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
         m.redraw();
       },
       focus: () => {
-        if (!focusComposer()) window.focus();
+        if (!focusComposerUnasked()) window.focus();
       },
     };
     window.chatPageEmbed = embedApi;

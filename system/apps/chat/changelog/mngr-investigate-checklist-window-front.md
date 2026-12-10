@@ -1,0 +1,1 @@
+The onboarding checklist's tour e2e test is no longer marked flaky (MIND-950): the shell bug behind it is fixed, and the test now clicks "Build an app" with the keyboard in the chat's message box, the case that used to fail.

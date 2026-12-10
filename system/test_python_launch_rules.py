@@ -1715,7 +1715,9 @@ def _command_word(words: list[object]) -> str | None:
     return command if isinstance(command, str) else None
 
 
-def _names_own_program(node: ast.expr, programs: _OwnPrograms) -> bool:
+def _names_own_program(
+    node: ast.expr, programs: _OwnPrograms, callables: frozenset[str]
+) -> bool:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return _names_own_script(node.value, programs.scripts, is_path_part=False)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
@@ -1733,9 +1735,12 @@ def _names_own_program(node: ast.expr, programs: _OwnPrograms) -> bool:
         return _names_own_script(
             node.args[0].value, programs.scripts, is_path_part=True
         )
-    # A list or tuple holding another is a record (a route table's row), not a command line.
+    # A list or tuple holding another, or a function or class, is a record (a route or method
+    # table's row), not a command line.
     if isinstance(node, (ast.List, ast.Tuple)) and not any(
-        isinstance(element, (ast.List, ast.Tuple)) for element in node.elts
+        isinstance(element, (ast.List, ast.Tuple, ast.Lambda))
+        or (isinstance(element, ast.Name) and element.id in callables)
+        for element in node.elts
     ):
         words: list[object] = [
             element.value if isinstance(element, ast.Constant) else None
@@ -1776,6 +1781,11 @@ _FILE_ONLY_METHODS = frozenset(
 
 
 def _program_launch_lines(tree: ast.AST, programs: _OwnPrograms) -> list[int]:
+    callables = frozenset(
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+    )
     file_only = {
         id(part)
         for node in ast.walk(tree)
@@ -1790,7 +1800,7 @@ def _program_launch_lines(tree: ast.AST, programs: _OwnPrograms) -> list[int]:
             for node in ast.walk(tree)
             if isinstance(node, ast.expr)
             and id(node) not in file_only
-            and _names_own_program(node, programs)
+            and _names_own_program(node, programs, callables)
         }
     )
 
@@ -1941,6 +1951,10 @@ def test_the_launch_scan_sees_each_way_of_naming_an_own_program(tmp_path: Path) 
                 'subprocess.run(["uv", *GLOBAL_OPTIONS, "run", "tool-cmd"])',
                 'subprocess.run(["timeout", "60", "tool-cmd"])',
                 'subprocess.run(["uv", "run", "-p", "3.12", "tool-cmd"])',
+                "def get_tool(): pass",
+                'METHODS = [("tool-cmd", get_tool)]',
+                'HANDLERS = [("tool-cmd", lambda: None)]',
+                'subprocess.run(["tool-cmd", TOOL])',
             ]
         )
     )
@@ -1978,6 +1992,7 @@ def test_the_launch_scan_sees_each_way_of_naming_an_own_program(tmp_path: Path) 
         "pkg/caller.py:25",
         "pkg/caller.py:26",
         "pkg/caller.py:27",
+        "pkg/caller.py:31",
         "pkg/formatted.py:2",
         "pkg/runner.py:2",
         "pkg/runner.py:3",
