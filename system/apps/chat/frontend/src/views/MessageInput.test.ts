@@ -5013,12 +5013,12 @@ describe("MessageInput tells each way a send can fail", () => {
     expect(labels.indexOf("Ask an agent to fix this")).toBeGreaterThan(labels.indexOf("Retry"));
 
     (findButton(after, "Ask an agent to fix this")!.attrs!.onclick as () => void)();
-    const [text, options] = vi.mocked(connection.askAgent).mock.calls[0]!;
+    const [text, delivery] = vi.mocked(connection.askAgent).mock.calls[0]!;
     expect(text).toMatch(
       /^Imbue Studio showed the user this failure: Your message wasn't delivered\. Your text is back in the box\. Try again\.\n\n/,
     );
     expect(text).toContain('HTTP 500\n{"oops":true}');
-    expect(options).toEqual({ showsOutcome: true });
+    expect(delivery).toBeUndefined();
     const asking = render();
     expect(findButton(asking, "Asking an agent…")).toBeDefined();
     expect(findButton(asking, "Retry")!.attrs!["aria-disabled"]).toBe("true");
@@ -5053,7 +5053,7 @@ describe("MessageInput tells each way a send can fail", () => {
     vi.mocked(connection.askAgent).mockResolvedValueOnce({ isOpened: true });
     (findButton(told, "Draft it in a chat")!.attrs!.onclick as () => void)();
     const [asked, drafted] = vi.mocked(connection.askAgent).mock.calls;
-    expect(drafted).toEqual([asked![0], { showsOutcome: true }, "draft"]);
+    expect(drafted).toEqual([asked![0], "draft"]);
     await flushAsync();
     expect(renderedText(render())).not.toContain("Your message wasn't delivered");
   });

@@ -1,0 +1,1 @@
+System Monitor has a frontend on the shared library and the design system, replacing its hand-written page: overview tiles, per-resource views, the memory guard's stopped programs and backups, with chart colours from the colour families. Its meters, status dots and trail are the shared components. The trail ends at the parent page, since the title sits right below it.

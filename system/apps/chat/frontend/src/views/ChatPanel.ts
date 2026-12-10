@@ -38,6 +38,7 @@ import {
   getTotalEventCount,
   hasMoreAfter,
   isConversationNotFound,
+  isHistoryMissing,
   noteLoadedArrivals,
   removeMessageSentListener,
   type ToolResultEvent,
@@ -85,6 +86,7 @@ import {
 import { ActivityIndicator, runningToolCall, turnStatusPlacement } from "./ActivityIndicator";
 import { authorOfTurn } from "./user-message-display";
 import { TurnDoneMark } from "./TurnDoneMark";
+import { LastMessageMark } from "./LastMessageMark";
 import type { AssistantMessageEvent, TranscriptEvent } from "../models/Response";
 import { getResentSendsKey, resentTurnsIn } from "../models/ResentSends";
 import { requestFrameFocus } from "@imbue/workspace-ui/src/terminalFocus";
@@ -96,8 +98,10 @@ import { AgentWorkingReport } from "./AgentWorkingReport";
 import { answeredReplySuggestions } from "./AnsweredReplySuggestions";
 import { ChatSuggestions } from "./ChatSuggestions";
 import { SuggestionLayer } from "./SuggestionLayer";
+import { InterruptedNotice } from "./InterruptedNotice";
 import { renderHandoffTailNode } from "./handoff-node";
 import { SwitchDialog } from "./SwitchDialog";
+import { CloudConnectionsDialog } from "./CloudConnectionsDialog";
 import { hasLandedLiveSwitch, hasOpenHandoffRequest, isTailTurnSettled, liveCompactionOf } from "./turn-grouping";
 import { closeRunningCompactionChips } from "./compaction-chips";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
@@ -111,12 +115,16 @@ import {
   shownFailureOfLines,
 } from "./failure-lines";
 import type { FailureLines } from "./failure-lines";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 
 // The one quiet line an empty conversation shows while its chat starts, and once it is up.
 const STARTING_STATUS = "Starting your chat…";
 const READY_STATUS = "Your chat is ready.";
+// Claude deleted some of the chat's session files; an agent elsewhere can rebuild them from mngr's copy.
+const HISTORY_MISSING_NOTICE =
+  "Some of this chat's messages are no longer available. Ask an agent in another chat to restore them.";
 const EMPTY_CONVERSATION_STATUS_CLASS =
-  "message-list-status pointer-events-none absolute inset-x-0 top-1/3 text-center text-sm text-secondary";
+  "message-list-status pointer-events-none absolute inset-x-0 top-1/3 text-center type-body text-content-subtle";
 
 function getChatTerminalUrl(chatId: string): string {
   // The ttyd dispatch script is invoked as `bash -c "$SCRIPT" <args...>` where
@@ -471,10 +479,17 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
    *  transcript's own empty list, so a new chat is ready to type into at once. ``stateClass`` names
    *  the state for tests and styles; ``nodes`` are messages already on their way (a send typed while
    *  the chat is created), laid out where the transcript will put them. ``status`` is one quiet line
-   *  over an empty list saying where the chat stands; it gives way to the first message. */
-  function renderEmptyConversation(stateClass: string, nodes: m.Children[], status: string | null = null): m.Vnode {
+   *  over an empty list saying where the chat stands; it gives way to the first message. ``notice`` is a
+   *  strip above the list. */
+  function renderEmptyConversation(
+    stateClass: string,
+    nodes: m.Children[],
+    status: string | null = null,
+    notice: m.Children = null,
+  ): m.Vnode {
     const isStatusShown = status !== null && nodes.length === 0;
     return m("div", { class: `message-list-wrapper ${stateClass}` }, [
+      notice,
       isStatusShown ? m("p", { class: EMPTY_CONVERSATION_STATUS_CLASS }, status) : null,
       m("div", { class: MESSAGE_LIST_CLASS }, nodes),
     ]);
@@ -623,15 +638,15 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
       { class: "message-list-create-failed flex flex-col items-center justify-center h-full gap-4 p-8" },
       [
         ...renderFailedCreateHeldSends(chatId),
-        m("p", { class: "type-heading text-primary" }, "This chat could not be started"),
+        m("p", { class: "type-heading text-content" }, "This chat could not be started"),
         m(
           "p",
-          { class: "message-list-create-failed-text text-secondary text-center" },
+          { class: "message-list-create-failed-text text-content-subtle text-center" },
           hasAccount
             ? "The agent for this chat couldn't be started. Try again, or start a new chat on a different provider."
             : "Sign in to a provider to start this chat.",
         ),
-        m("div", { class: "text-secondary" }, m(SeeDetails, { details: provisional.error })),
+        m("div", { class: "type-caption text-content-subtle" }, m(SeeDetails, { details: provisional.error })),
         renderFailureLines(launchError, "message-list-create-retry-failed"),
         renderFailureLines(pageActionError, "message-list-remove-failed"),
         m("div", { class: "flex items-center gap-2" }, [
@@ -900,12 +915,12 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     if (hasNothingToShow && load.error !== null) {
       const lines = plainFailureLinesOf(load.error, "This conversation couldn't be loaded", { requestKind: "read" });
       return m("div", { class: "message-list-error flex flex-col items-center justify-center h-full gap-3 p-8" }, [
-        m("p", { class: "message-list-error-text text-danger text-center" }, plainFailureSentence(lines)),
+        m("p", { class: "message-list-error-text text-content-danger text-center" }, plainFailureSentence(lines)),
         m("div", { class: "flex flex-wrap items-center justify-center gap-2" }, [
           m(Button, { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) }, "Refresh"),
           m(FailureRemedies, { connection: getShellConnection(), failure: shownFailureOfLines(lines), sm: true }),
         ]),
-        m("div", { class: "text-secondary" }, m(SeeDetails, { details: lines.details })),
+        m("div", { class: "type-caption text-content-subtle" }, m(SeeDetails, { details: lines.details })),
       ]);
     }
 
@@ -922,12 +937,12 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
             "div",
             {
               class:
-                "message-list-stale-notice flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-default px-3 py-1.5",
+                "message-list-stale-notice flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5",
             },
             [
               m(
                 "span",
-                { class: "text-sm text-danger" },
+                { class: "type-body text-content-danger" },
                 "Couldn't refresh this conversation -- what you see may be out of date.",
               ),
               m(
@@ -937,7 +952,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
               ),
               m(
                 "div",
-                { class: "basis-full text-secondary" },
+                { class: "basis-full type-caption text-content-subtle" },
                 m(SeeDetails, {
                   details: joinDetailLines([
                     load.error.cause === "user_facing" ? load.error.userFacingMessage : null,
@@ -948,6 +963,17 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
             ],
           );
 
+    const historyMissingNotice = isHistoryMissing(chatId)
+      ? m(
+          "div",
+          {
+            class:
+              "message-list-history-missing sticky top-0 z-(--layer-floating) border-b border-border bg-surface px-3 py-1.5 type-body text-content-subtle",
+          },
+          HISTORY_MISSING_NOTICE,
+        )
+      : null;
+
     const events = getEventsForChat(chatId);
 
     if (events.length === 0) {
@@ -955,10 +981,16 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
         // An empty chat can still be busy (a compaction, a switch, a background task): the status row
         // says so in place of the ready line.
         const nodes = isAgentBusy(chatId) ? turnStatusNodes(chatId, events) : [];
-        return renderEmptyConversation("message-list-empty", nodes, READY_STATUS);
+        return renderEmptyConversation(
+          "message-list-empty",
+          nodes,
+          historyMissingNotice === null ? READY_STATUS : null,
+          historyMissingNotice,
+        );
       }
       return m("div", { class: "message-list-wrapper" }, [
         failedReloadNotice,
+        historyMissingNotice,
         m("div", { class: MESSAGE_LIST_CLASS }, [...tailNodes, ...turnStatusNodes(chatId, events)]),
       ]);
     }
@@ -1019,6 +1051,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     const liveEnd = renderLiveEndAfterRows(chatId, events, rows);
     return m("div", { class: "message-list-wrapper" }, [
       failedReloadNotice,
+      historyMissingNotice,
       // The queued-message group renders after the virtualized rows so it sits at
       // the live tail, below the last committed turn. It is a full snapshot from
       // the harness, replaced wholesale on each push.
@@ -1031,10 +1064,11 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
         // The agent's output past the transcript and the status row end the last row's stretch when
         // that row is the agent's and ends the transcript; otherwise they follow it.
         ...liveEnd.nodes,
-        // The latest turn's done mark once it has finished; anything queued behind it follows, then
-        // the messages the chat app holds while the chat switches harness, then this page's own
-        // not-yet-delivered sends.
+        // The latest turn's done mark once it has finished, and when the last message was; anything
+        // queued behind them follows, then the messages the chat app holds while the chat switches
+        // harness, then this page's own not-yet-delivered sends.
         m(TurnDoneMark, { key: "turn-done", chatId, events }),
+        m(LastMessageMark, { key: "last-message", chatId, events }),
         ...renderPendingSends(chatId, pendingRunAfterRows(chatId, rows, liveEnd)),
         // The status row under the user's own send while it waits on the agent or opens the turn the row reports.
         ...(isTurnStatusAfterSends ? turnStatusNodes(chatId, events) : []),
@@ -1112,20 +1146,16 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
             ? m(
                 "div",
                 {
-                  // z-50: design-system-exception -- a mid-layer overlay above
-                  // chat content but below the modal stack; the z scale has no
-                  // name for it.
+                  // On the overlay layer: above everything in the chat, the suggestions' floating layer
+                  // included; a modal opened later still stacks over it.
                   class:
-                    "chat-drop-overlay absolute inset-0 z-50 m-2 flex items-center justify-center rounded-lg " +
-                    "border-2 border-dashed border-accent bg-accent-light/70 pointer-events-none",
+                    "chat-drop-overlay absolute inset-0 z-overlay m-2 flex items-center justify-center rounded-md " +
+                    "border-2 border-dashed border-border-selected bg-surface-selected pointer-events-none",
                 },
                 m(
                   "div",
-                  {
-                    class:
-                      "chat-drop-overlay-label rounded-full border border-accent bg-surface px-4.5 py-2.5 " +
-                      "text-(length:--font-size-body) font-medium text-accent shadow-overlay",
-                  },
+                  // Shown only while files are dragged over the chat: a status, so the floating notice (a toast).
+                  { class: bannerClass("chat-drop-overlay-label", "neutral-bold", { floating: true }) },
                   "Drop files to attach",
                 ),
               )
@@ -1151,7 +1181,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                     // transcript too. No padding at its end: what the transcript ends on brings its own margin,
                     // which is all that stands between it and the footer's line or the first pill.
                     class:
-                      "app-content transcript-scroll flex flex-1 flex-col overflow-y-auto bg-chat *:shrink-0 " +
+                      "app-content transcript-scroll flex flex-1 flex-col overflow-y-auto bg-surface *:shrink-0 " +
                       (isCompact ? "px-4 pt-4" : "px-6 pt-6"),
                     // Focusable so native keyboard scrolling (PageUp/Down, Home/End)
                     // works; the engine's listeners classify the input source.
@@ -1187,20 +1217,24 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                         class:
                           "message-list-window-loading absolute inset-0 flex items-center justify-center p-6 pointer-events-none",
                       },
-                      m("p", { class: "text-secondary" }, "Loading messages..."),
+                      m("p", { class: "text-content-subtle" }, "Loading messages..."),
                     )
                   : null,
               ]),
               // Present for every chat, a create in flight included: a message typed while the
               // chat is being created is held and delivered when it lands.
-              m("footer", { class: `app-footer shrink-0 bg-chat ${isCompact ? "px-4" : "px-6"}` }, [
+              m("footer", { class: `app-footer shrink-0 bg-surface ${isCompact ? "px-4" : "px-6"}` }, [
                 m(EmptySlot, { name: "conversation-before-input" }),
                 // The switch dialog a provider choice opens (spec 5.1), and why a switch
                 // failed, with a retry on any account (spec 5.10).
                 m(SwitchDialog, { chatId }),
+                // What a permission card's review button asks first, while the account's own
+                // cloud connections are on offer.
+                m(CloudConnectionsDialog, { chatId }),
                 m(HandoffFailedNotice, { chatId }),
                 m(AgentWorkingReport, { chatId }),
                 m(ChatSuggestions, { chatId, isGutterHeld }),
+                m(InterruptedNotice, { chatId }),
                 m(MessageInput, {
                   chatId,
                   onTurnOnSourceView: isListed ? turnOnSourceView : undefined,
@@ -1225,7 +1259,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
           // on the composer and sits evenly in its own band.
           m(
             "div",
-            { class: `chat-under-bar shrink-0 bg-chat pb-2 ${isCompact ? "px-4" : "px-6"}` },
+            { class: `chat-under-bar shrink-0 bg-surface pb-2 ${isCompact ? "px-4" : "px-6"}` },
             m(
               "div",
               {
@@ -1234,7 +1268,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 // whether or not anything in it has rendered yet, so the composer never moves;
                 // on a phone, where the chip is the settings button, only as tall as a notice in it.
                 class:
-                  `composer-under-bar relative mx-auto mt-1 flex w-full ${isCompact ? "" : "min-h-[30px]"} ` +
+                  `composer-under-bar relative mx-auto mt-1 flex w-full ${isCompact ? "" : "min-h-control-sm"} ` +
                   `max-w-(--width-message-column) items-center gap-2${faceGutterInset(isGutterHeld)}`,
               },
               [

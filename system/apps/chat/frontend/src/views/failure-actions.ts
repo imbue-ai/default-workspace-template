@@ -12,8 +12,8 @@ import {
   ASKING_AN_AGENT_LABEL,
   ASK_AGENT_TO_FIX_LABEL,
   DRAFT_ASK_LABEL,
-} from "@imbue/workspace-ui/src/components/FailureButtons";
-import { REPORT_A_BUG_LABEL } from "@imbue/workspace-ui/src/models/failure";
+  REPORT_A_BUG_LABEL,
+} from "@imbue/workspace-ui/src/app_contract";
 import { reportedFailureOfLines } from "./failure-lines";
 import type { FailureLines } from "./failure-lines";
 

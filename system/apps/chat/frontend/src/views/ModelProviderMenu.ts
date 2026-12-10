@@ -31,6 +31,7 @@
  * own: the phone's under-bar carries the switch only while the terminal face is up, to turn back.
  */
 
+import { switchKnobClass, switchTrackClass } from "@imbue/workspace-ui/src/components/Switch";
 import m from "mithril";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { getChatById, getProvisionalChat, setLaunchChoice } from "../models/Chats";
@@ -95,7 +96,9 @@ import {
 } from "./SwitchDialog";
 import type { ProviderAccount, ProviderChooserIntent } from "../models/Providers";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { SegmentedControl } from "@imbue/workspace-ui/src/components/segmentedControl";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import {
   createMenu,
@@ -145,10 +148,9 @@ function convergingPickLabel(chat: ChatSnapshot): string | null {
 /** Past this many rows, a query rather than a scroll is the way to a model. */
 const MODEL_SEARCH_CAP = 100;
 
-/** The slider's filled portion, deepening with effort. It stops at 40% lightness: darker than
- *  that reads as near-black rather than as a deep green. */
+/** The slider's filled portion, deepening with effort: from the success family's pale step toward its solid. */
 function effortFillColor(fraction: number): string {
-  return `hsl(152 39% ${Math.round(70 - 30 * fraction)}%)`;
+  return `color-mix(in oklab, var(--color-content-success) ${Math.round(40 + 60 * fraction)}%, var(--color-surface-success))`;
 }
 
 /** The chip with no provider signed in: it says so, and a press opens the provider chooser with ``intent``. */
@@ -413,7 +415,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
             value: position,
             style:
               `background: linear-gradient(to right, ${effortFillColor(pct / 100)} ${pct}%, ` +
-              `var(--color-fill-hover) ${pct}%)`,
+              `var(--color-border) ${pct}%)`,
             oninput: (event: Event) => {
               draggingEffortIndex = Number((event.target as HTMLInputElement).value);
             },
@@ -436,28 +438,18 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
     if (shown.length < 2) return null;
     return m("div", { class: css.EFFORT_SEGMENTS_ROW }, [
       m("span", { class: css.ROW_LABEL }, "Effort"),
-      m(
-        "div",
-        { class: css.EFFORT_SEGMENTS, role: "radiogroup", "aria-label": "Reasoning effort" },
-        shown.map((effort) => {
-          const isCurrent = effort.level === opts.current;
-          return m(
-            "button",
-            {
-              type: "button",
-              key: effort.level,
-              role: "radio",
-              "aria-checked": isCurrent ? "true" : "false",
-              "data-effort-level": effort.level,
-              class: isCurrent ? css.EFFORT_SEGMENT_ON : css.EFFORT_SEGMENT,
-              onclick: () => {
-                if (!isCurrent) opts.onPick(effort.level);
-              },
-            },
-            capitalizeEffort(effort.level),
-          );
-        }),
-      ),
+      m(SegmentedControl<string>, {
+        label: "Reasoning effort",
+        stretch: true,
+        size: "lg",
+        value: opts.current ?? "",
+        segments: shown.map((effort) => ({
+          value: effort.level,
+          label: capitalizeEffort(effort.level),
+          attrs: { "data-effort-level": effort.level },
+        })),
+        onSelect: opts.onPick,
+      }),
     ]);
   }
 
@@ -470,7 +462,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         type: "button",
         role: "switch",
         "aria-checked": sourceView.on ? "true" : "false",
-        class: menuRowClass({ extra: "text-primary" }),
+        class: menuRowClass({ extra: "text-content" }),
         ...MENU_ITEM_PART,
         onclick: (event: MouseEvent) => {
           event.stopPropagation();
@@ -482,8 +474,8 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         m("span", { class: css.ROW_LABEL }, "Source view"),
         m(
           "span",
-          { class: `ml-auto ${css.switchClass("sm")} ${sourceView.on ? css.SWITCH_ON : css.SWITCH_OFF}` },
-          m("span", { class: css.switchKnobClass("sm", sourceView.on) }),
+          { class: `ml-auto ${switchTrackClass(sourceView.on)}` },
+          m("span", { class: switchKnobClass(sourceView.on) }),
         ),
       ],
     );
@@ -498,7 +490,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       "button",
       {
         type: "button",
-        class: menuRowClass({ extra: "text-primary" }),
+        class: menuRowClass({ extra: "text-content" }),
         ...MENU_ITEM_PART,
         ...hoverTooltipAttrs(opts.tooltip, "above"),
         onclick: (event: MouseEvent) => {
@@ -511,7 +503,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         m("span", { class: css.ROW_LABEL }, opts.label),
         m("span", { class: css.ROW_VALUE_STATIC }, [
           m("span", { class: "truncate" }, opts.value),
-          m("span", { class: css.ROW_CHEVRON }, m.trust(icon("chevron-right", { size: 13 }))),
+          m("span", { class: css.ROW_CHEVRON }, m.trust(icon("chevron-right", { size: 16 }))),
         ]),
       ],
     );
@@ -576,13 +568,13 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                   // without it this row would read "Auto" while the row that opened the submenu,
                   // stating the same mode, reads "Auto (off now)".
                   isCurrent && mode === "auto" && state.is_switched
-                    ? m("span", { class: "ml-1.5 type-helper text-faint" }, "(off now)")
+                    ? m("span", { class: "ml-1.5 type-caption text-content-subtlest" }, "(off now)")
                     : null,
                 ]),
                 m("span", { class: css.FAST_ROW_DETAIL }, fastModeDetail(mode, limit)),
               ]),
               isCurrent
-                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 13, strokeWidth: 2.5 })))
+                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16, strokeWidth: 2.5 })))
                 : null,
             ],
           );
@@ -654,31 +646,23 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
   }): m.Vnode {
     return m("div", { class: `${opts.markerClass} ${css.DEFAULT_ROW}` }, [
       m("span", { class: css.ROW_LABEL }, "New chats start with"),
-      m(
-        "div",
-        { class: css.DEFAULT_SEGMENTS, role: "radiogroup", "aria-label": opts.groupLabel },
-        opts.choices.map((choice) => {
-          const isSelected = opts.selected === choice.value;
-          return m(
-            "button",
-            {
-              type: "button",
-              key: choice.label,
-              role: "radio",
-              "aria-checked": isSelected ? "true" : "false",
-              ...choice.marker,
-              class: isSelected ? css.DEFAULT_SEGMENT_ON : css.DEFAULT_SEGMENT,
-              disabled: opts.selected === null,
-              onclick: () => {
-                const current = getChatSettings();
-                if (current === null || isSelected) return;
-                void opts.onPick(current, choice.value);
-              },
-            },
-            choice.label,
-          );
-        }),
-      ),
+      m(SegmentedControl<string>, {
+        label: opts.groupLabel,
+        extra: "ml-auto",
+        value: opts.selected === null ? "" : String(opts.selected),
+        segments: opts.choices.map((choice) => ({
+          value: String(choice.value),
+          label: choice.label,
+          disabled: opts.selected === null,
+          attrs: choice.marker,
+        })),
+        onSelect: (value) => {
+          const current = getChatSettings();
+          const choice = opts.choices.find((candidate) => String(candidate.value) === value);
+          if (current === null || choice === undefined) return;
+          void opts.onPick(current, choice.value);
+        },
+      }),
     ]);
   }
 
@@ -724,7 +708,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
             [
               m("span", { class: css.SUBMENU_ROW_NAME }, autocompactLabel(isEnabled)),
               isCurrent
-                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 13, strokeWidth: 2.5 })))
+                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16, strokeWidth: 2.5 })))
                 : null,
             ],
           );
@@ -732,7 +716,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       ),
       m(
         "p",
-        { class: "autocompact-help px-3 py-1.5 type-helper text-faint" },
+        { class: "autocompact-help px-3 py-1.5 type-caption text-content-subtlest" },
         "Saves ~50% by compacting right before the cache expires.",
       ),
       m("div", { role: "separator", class: menuDividerClass(), ...MENU_SEPARATOR_PART }),
@@ -782,7 +766,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
   /** A row of the submenu that is still fetching its contents. */
   function loadingRow(): m.Vnode {
     return m("div", { class: `${css.SUBMENU_EMPTY} flex items-center gap-2` }, [
-      m("span", { class: "pv-spinner" }),
+      m("span", { class: "spinner spinner--sm" }),
       "Loading models...",
     ]);
   }
@@ -931,7 +915,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
             kind: "action" as const,
             key: `model-${option.id}`,
             label: option.label,
-            trailing: option.id === picked?.id ? m.trust(icon("check", { size: 14 })) : undefined,
+            trailing: option.id === picked?.id ? m.trust(icon("check", { size: 16 })) : undefined,
             onSelect: () => choose(account.id, { model_id: option.id, effort: startingEffort(option), fast: false }),
           })),
       },
@@ -979,7 +963,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       // it stays put while the list scrolls beneath it.
       hasSearchField
         ? m("div", { class: css.SEARCH_WRAP }, [
-            m("span", { class: css.SEARCH_ICON }, m.trust(icon("search", { size: 13 }))),
+            m("span", { class: css.SEARCH_ICON }, m.trust(icon("search", { size: 16 }))),
             m("input", {
               class: inputClass({ extra: css.SEARCH_INPUT_EXTRA }),
               ...FIELD_PART,
@@ -1025,7 +1009,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                     // Front-truncated: an openrouter id is a path whose tail tells rows apart.
                     startTruncated(option.label),
                     isCurrent
-                      ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 13, strokeWidth: 2.5 })))
+                      ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16, strokeWidth: 2.5 })))
                       : null,
                   ],
                 );
@@ -1157,10 +1141,13 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       // do not fit beside a phone's composer.
       const opener = isCompact
         ? m(
-            "button",
+            Button,
             {
-              type: "button",
-              class: `composer-settings-button ${css.SETTINGS_BUTTON}`,
+              variant: "ghost",
+              icon: true,
+              touch: true,
+              pressed: menu.isOpen(),
+              extra: "composer-settings-button",
               "data-composer-settings": "",
               "aria-label": "Chat settings",
               ...menu.triggerAttrs(),

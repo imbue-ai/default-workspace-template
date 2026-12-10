@@ -337,6 +337,10 @@ class ChatTranscript:
             return self._segment_start(position.segment_index) + self._count(position.segment_index)
         return self._segment_start(position.segment_index) + position.local_offset
 
+    def is_history_missing(self) -> bool:
+        """Whether a segment read so far reports history that existed and is gone; unread segments are not loaded to ask."""
+        return any(reader.is_history_missing() for reader in self._reader_by_index.values())
+
     def get_total_event_count(self) -> int:
         """How many events the whole chat holds, the switch markers included."""
         last = len(self._segments) - 1

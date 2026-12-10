@@ -1,11 +1,13 @@
 """Tests for the Flask server."""
 
 import fcntl
+import gc
 import io
 import json
 import os
 import threading
 import time
+import weakref
 from collections.abc import Callable
 from collections.abc import Generator
 from collections.abc import Mapping
@@ -15,6 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from typing import Final
+from typing import IO
 from unittest.mock import patch
 from urllib.parse import parse_qs
 from urllib.parse import quote
@@ -26,7 +29,9 @@ import pytest
 from app_manifest.manifest import load_manifest
 from app_manifest.testing import assert_document_policy_admits_page
 from chat_background_tasks.listing import chats_from_agents_payload
+from disk_headroom.full import DISK_FULL_MESSAGE
 from flask import Flask
+from flask import Request
 from flask.testing import FlaskClient
 from latchkey_access.gateway import GatewayAccess
 from mngr_cli_contract.contract import assert_mngr_argv_valid
@@ -78,6 +83,7 @@ from imbue.chat.agent_manager import HandoffCapabilities
 from imbue.chat.agent_manager import PENDING_COMPACTION_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import _build_chat_destroy_command
 from imbue.chat.agent_manager import _build_chat_stop_command
+from imbue.chat.attachments import get_uploads_directory
 from imbue.chat.authors import author_prefix
 from imbue.chat.authors import text_sha256
 from imbue.chat.background_tasks import BackgroundTaskReader
@@ -103,6 +109,7 @@ from imbue.chat.harnesses.claude.tap import ClaudeInterruptToComposer
 from imbue.chat.harnesses.claude.tap import PERMISSIONS_WAITING_MARKER_FILENAME
 from imbue.chat.harnesses.codex.ledger import CodexMessageLedger
 from imbue.chat.harnesses.codex.ledger import ShoulderTapResult
+from imbue.chat.harnesses.codex.live_connection import CodexConnectTimings
 from imbue.chat.harnesses.codex.live_connection import CodexLiveConnection
 from imbue.chat.harnesses.codex.model import codex_models_to_options
 from imbue.chat.harnesses.codex.model import get_codex_model_options_path
@@ -145,6 +152,7 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.send_ledger import SendLedger
 from imbue.chat.send_ledger import SendStillUnderWayError
 from imbue.chat.server import COMPACT_WHILE_STOPPED_DETAIL
+from imbue.chat.server import NAME_TAKEN_RENAME_REFUSAL_KIND
 from imbue.chat.server import _DEFAULT_TAIL_COUNT
 from imbue.chat.server import _agent_switch_options
 from imbue.chat.server import _attributed_send
@@ -162,6 +170,7 @@ from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
 from imbue.chat.suggestions import SuggestionSource
 from imbue.chat.suggestions import write_chat_suggestions
+from imbue.chat.testing import DiskFullStream
 from imbue.chat.testing import InlineExecutor
 from imbue.chat.testing import ONE_PIXEL_PNG
 from imbue.chat.testing import RecordingGateway
@@ -172,7 +181,7 @@ from imbue.chat.testing import build_test_state
 from imbue.chat.testing import close_ws
 from imbue.chat.testing import codex_image_generation_rollout_lines
 from imbue.chat.testing import compact_summary_record
-from imbue.chat.testing import drain_is_connecting_pushes
+from imbue.chat.testing import drain_connecting_pushes
 from imbue.chat.testing import drain_pushes
 from imbue.chat.testing import is_chat_connecting
 from imbue.chat.testing import make_agent_fixture
@@ -508,6 +517,26 @@ def test_a_chat_being_created_can_be_renamed_and_deleted_through_the_routes() ->
     assert manager.get_provisional_chat(chat_id) is None
 
 
+def test_a_rename_to_another_chats_name_is_refused_with_the_name_taken_kind() -> None:
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    other_id = ChatId(f"agent-{uuid4().hex}")
+    manager, client = _creating_chat_and_client(chat_id)
+    with manager._lock:
+        manager._provisional_chats[other_id] = ProvisionalChat(
+            chat_id=other_id, name="Trip plans", account_id="acct-1", phase=ProvisionalChatPhase.CREATING
+        )
+
+    refused = client.post(f"/api/chats/{chat_id}/rename", json={"title": "trip-plans"})
+
+    assert refused.status_code == 409
+    assert refused.get_json() == {
+        "detail": "A chat named 'trip-plans' already exists; pick another name",
+        "kind": NAME_TAKEN_RENAME_REFUSAL_KIND,
+    }
+    proto = manager.get_provisional_chat(chat_id)
+    assert proto is not None and proto.name == "Chat 1"
+
+
 def test_the_launch_choice_route_sets_the_account_and_model_of_a_chat_being_created(signed_in_account: str) -> None:
     chat_id = ChatId(f"agent-{uuid4().hex}")
     manager, client = _creating_chat_and_client(chat_id)
@@ -690,6 +719,39 @@ def test_a_chat_upload_refuses_an_id_that_is_not_a_chats(client: FlaskClient) ->
     assert response.status_code == 404
     assert client.get("/api/chats/not-a-chat/uploads/abc/pasted-text-1.txt").status_code == 404
     assert client.delete("/api/chats/not-a-chat/uploads/abc/pasted-text-1.txt").status_code == 404
+
+
+class _DiskFullUploadRequest(Request):
+    def _get_file_stream(
+        self,
+        total_content_length: int | None,
+        content_type: str | None,
+        filename: str | None = None,
+        content_length: int | None = None,
+    ) -> IO[bytes]:
+        return DiskFullStream()
+
+
+@pytest.mark.parametrize("is_chat_scoped", [False, True], ids=["workspace", "chat"])
+def test_an_upload_the_full_disk_refuses_answers_the_disk_full_line(app: Flask, is_chat_scoped: bool) -> None:
+    """Both upload routes answer 507 with the one line the composer shows, and leave no partial copy behind."""
+    app.request_class = _DiskFullUploadRequest
+    if is_chat_scoped:
+        route = f"/api/chats/{_UPLOAD_CHAT_ID}/uploads"
+        uploads_directory = state_of(app).agent_manager.chat_files_root / _UPLOAD_CHAT_ID / "uploads"
+    else:
+        route = "/api/uploads"
+        uploads_directory = get_uploads_directory()
+
+    response = app.test_client().post(
+        route,
+        data={"file": (io.BytesIO(b"too big"), "big.bin")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 507
+    assert response.get_json()["detail"] == DISK_FULL_MESSAGE
+    assert list(uploads_directory.iterdir()) == []
 
 
 def test_a_chats_uploads_go_with_the_chat_when_it_is_destroyed(tmp_path: Path) -> None:
@@ -940,6 +1002,21 @@ def test_stop_and_remove_watcher_evicts_and_rebuilds_on_demand(tmp_path: Path) -
     state.shutdown()
 
 
+def test_an_evicted_watcher_of_a_removed_agent_is_released(tmp_path: Path) -> None:
+    """Once a removed agent's watcher is evicted and its tracking stopped, nothing the manager registered for it keeps
+    the watcher, and the transcript it holds, in memory."""
+    state = build_test_state()
+    agent_info = _claude_agent_info_with_one_message(tmp_path, "removed-agent", "RUNNING")
+    try:
+        evicted = weakref.ref(state.get_or_create_watcher(agent_info))
+        state.stop_and_remove_watcher("removed-agent")
+        state.agent_manager._stop_activity_tracking("removed-agent")
+        gc.collect()
+        assert evicted() is None
+    finally:
+        state.shutdown()
+
+
 def _presence(sequence: int, state: PresenceState, is_focused: bool) -> PresenceReport:
     return PresenceReport(
         instance_id="page-4417", client_id="client-4417", state=state, is_focused=is_focused, sequence=sequence
@@ -995,7 +1072,7 @@ def test_a_stopped_chat_read_after_its_stop_is_released_once_nobody_streams_it(t
 
         # So does a send reviving it, which built the watcher before starting the agent.
         with state.agent_manager.track_connecting_send("stopped-agent", "reviving-send", "hello") as mark_connecting:
-            mark_connecting()
+            mark_connecting(True)
             state.release_unviewed_stopped_transcripts()
             assert set(state.watchers) == {"stopped-agent", "running-agent"}
 
@@ -1179,6 +1256,7 @@ def _fake_watcher(
         notify_busy=lambda: None,
         set_flush_hooks=lambda _send, _is_alive, _note_resent: None,
         set_watch_observer=lambda _watch_observer: None,
+        is_main_session_event=lambda _event: True,
         get_all_events=get_all_events,
         start=start,
         stop=stop,
@@ -1280,6 +1358,23 @@ def test_a_watcher_released_while_it_starts_is_stopped_once_after_its_start() ->
         assert calls == ["start", "started", "stop"]
     finally:
         state.shutdown()
+
+
+def test_get_events_says_when_part_of_the_chats_history_was_deleted(
+    client: FlaskClient, app: Flask, tmp_path: Path
+) -> None:
+    """The page can only explain a chat that shows less than it had if the read says so."""
+    claude_config_dir = tmp_path / "claude_config"
+    agent_state_dir = _track_claude_agent(app, "agent-123", "test-agent", claude_config_dir)
+    (claude_config_dir / "projects").mkdir(parents=True)
+    (agent_state_dir / "claude_session_id_history").write_text("deleted-session\n")
+    raw_copy = agent_state_dir / "logs" / "claude_transcript" / "events.jsonl"
+    raw_copy.parent.mkdir(parents=True)
+    raw_copy.write_text(json.dumps({"type": "user", "sessionId": "deleted-session"}) + "\n")
+
+    data = client.get("/api/chats/agent-123/events").get_json()
+    assert data["events"] == []
+    assert data["history_missing"] is True
 
 
 def test_get_events_caps_initial_load_to_tail(client: FlaskClient, app: Flask, tmp_path: Path) -> None:
@@ -1681,6 +1776,53 @@ def test_a_secret_request_notice_still_reaches_a_chat_whose_account_was_signed_o
     assert messenger.sent == [(agent_id, "The secret you asked for is ready.")]
 
 
+def test_the_cloud_connections_bridge_sends_through_the_ordinary_send_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The notice answers the agent's own permission request, so it reaches the agent whatever became of its account."""
+    agent_id = "agent-00000000000000000000000000000738"
+    client, messenger = _client_with_account_labeled_chat(tmp_path, monkeypatch, agent_id, "signed-out-account-8816")
+    bridge = state_of(client.application).cloud_connections_bridge
+    assert bridge is not None
+
+    with client.application.app_context():
+        bridge.send(agent_id, "The user chose to enable cloud MCP connections instead.")
+
+    assert messenger.sent == [(agent_id, "The user chose to enable cloud MCP connections instead.")]
+
+
+def test_the_cloud_connections_bridge_restarts_the_agent_and_hands_back_what_was_queued(client: FlaskClient) -> None:
+    agent_info = _agent_info()
+    fake_watcher = _fake_queue_watcher("queued text")
+    bridge = state_of(client.application).cloud_connections_bridge
+    assert bridge is not None
+
+    with (
+        patch.object(ChatAppState, "get_or_create_watcher", return_value=fake_watcher),
+        patch("imbue.chat.server.run_local_command_modern_version", return_value=_restart_ok()) as mock_run,
+        patch.object(AgentManager, "reset_activity_state"),
+        client.application.app_context(),
+    ):
+        assert bridge.refuse_restart(agent_info.id, agent_info) is None
+        block = bridge.restart(agent_info.id, agent_info)
+
+    assert block == "queued text"
+    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", "claude-agent", "--restart", "--no-resume"]
+    assert fake_watcher.clear_calls == [True]
+
+
+def test_the_cloud_connections_bridge_refuses_to_restart_the_services_agent(client: FlaskClient) -> None:
+    primary = _agent_info(agent_id="services-1", name="system-services", labels={"is_primary": "true"})
+    bridge = state_of(client.application).cloud_connections_bridge
+    assert bridge is not None
+
+    with client.application.app_context():
+        refusal = bridge.refuse_restart(primary.id, primary)
+
+    assert refusal is not None
+    assert refusal.status_code == 400
+
+
 def test_a_rooms_mention_is_refused_by_a_chat_whose_account_was_signed_out(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1765,6 +1907,32 @@ def test_send_message_to_a_stopped_file_agent_marks_it_alive() -> None:
     assert tracked is not None and tracked.state == "WAITING"
 
 
+def test_a_message_delivered_to_an_interrupted_agent_ends_its_interrupted_state() -> None:
+    """A chat whose process died mid-turn reads interrupted until a message reaches its agent, Resume's or any other."""
+    agent_id = "agent-00000000000000000000000000000004"
+    agent_info = AgentInfo(
+        id=agent_id,
+        name="interrupted-agent",
+        state="DONE",
+        agent_state_dir=Path("/tmp/test"),
+        claude_config_dir=Path("/tmp/.claude"),
+    )
+    messenger = RecordingMngrMessenger()
+    manager = AgentManager.build(WebSocketBroadcaster(), messenger=messenger)
+    manager.note_agent_list_known()
+    seed_agent_state(manager, agent_id, name="interrupted-agent", state="DONE")
+    manager._interrupted_agent_ids.add(agent_id)
+    client = create_application(build_test_state(agent_manager=manager)).test_client()
+    with patch("imbue.chat.server._find_active_agent", return_value=agent_info):
+        response = client.post(
+            f"/api/chats/{agent_id}/message", json={"message": "Please continue where you left off."}
+        )
+
+    assert response.status_code == 200
+    assert messenger.sent == [(agent_id, "Please continue where you left off.")]
+    assert agent_id not in manager._interrupted_agent_ids
+
+
 def test_a_send_into_a_stopped_room_appends_and_leaves_the_room_stopped(tmp_path: Path) -> None:
     """A room's send appends to its transcript and starts nothing (the multiplayer spec, section 11): the room
     keeps reading as stopped, and its reader is revived by ``mngr message``, the start verb, or boot, not by a page."""
@@ -1794,7 +1962,7 @@ class _ReleasingAsEachSendEndsAgentManager(AgentManager):
     @contextmanager
     def track_connecting_send(
         self, agent_id: str, message_id: str, text: str
-    ) -> Generator[Callable[[], None], None, None]:
+    ) -> Generator[Callable[[bool], None], None, None]:
         with super().track_connecting_send(agent_id, message_id, text) as mark_connecting:
             yield mark_connecting
         if self.release is not None:
@@ -1820,9 +1988,11 @@ def test_a_send_reviving_a_stopped_chat_keeps_the_chats_watcher(tmp_path: Path) 
         state.shutdown()
 
 
-def _send_and_record_connecting_pushes(state: str, *, is_ready_marker_written: bool) -> tuple[int, list[bool]]:
+def _send_and_record_connecting_pushes(
+    state: str, *, is_ready_marker_written: bool
+) -> tuple[int, list[tuple[bool, bool]]]:
     """Send one message to a claude agent in ``state`` and return the response status and every
-    ``is_connecting`` the page was pushed for its chat, in order."""
+    ``(is_connecting, is_waking_up)`` the page was pushed for its chat, in order."""
     agent_id = f"agent-{uuid4().hex}"
     state_dir = agent_state_dir(Path(os.environ["MNGR_HOST_DIR"]), agent_id)
     state_dir.mkdir(parents=True)
@@ -1846,7 +2016,7 @@ def _send_and_record_connecting_pushes(state: str, *, is_ready_marker_written: b
     client = create_application(build_test_state(agent_manager=manager)).test_client()
     with patch("imbue.chat.server._find_active_agent", return_value=agent_info):
         response = client.post(f"/api/chats/{agent_id}/message", json={"message": "hello", "message_id": "m-1"})
-    return response.status_code, drain_is_connecting_pushes(pushes, agent_id)
+    return response.status_code, drain_connecting_pushes(pushes, agent_id)
 
 
 def test_a_send_to_a_claude_agent_still_starting_reads_as_connecting_until_it_resolves() -> None:
@@ -1856,24 +2026,25 @@ def test_a_send_to_a_claude_agent_still_starting_reads_as_connecting_until_it_re
     status, connecting_pushes = _send_and_record_connecting_pushes("RUNNING", is_ready_marker_written=False)
 
     assert status == 200
-    assert True in connecting_pushes
-    assert connecting_pushes[-1] is False
+    assert (True, False) in connecting_pushes
+    assert connecting_pushes[-1] == (False, False)
+    assert (True, True) not in connecting_pushes
 
 
 def test_a_send_to_a_ready_claude_agent_never_reads_as_connecting() -> None:
     status, connecting_pushes = _send_and_record_connecting_pushes("RUNNING", is_ready_marker_written=True)
 
     assert status == 200
-    assert True not in connecting_pushes
+    assert all(not is_connecting for is_connecting, _is_waking_up in connecting_pushes)
 
 
-def test_a_send_to_a_stopped_agent_reads_as_connecting_while_the_send_starts_it() -> None:
+def test_a_send_to_a_stopped_agent_reads_as_waking_up_while_the_send_starts_it() -> None:
     """A stopped agent is started by the send itself, whatever its markers say from its last run."""
     status, connecting_pushes = _send_and_record_connecting_pushes("STOPPED", is_ready_marker_written=True)
 
     assert status == 200
-    assert True in connecting_pushes
-    assert connecting_pushes[-1] is False
+    assert (True, True) in connecting_pushes
+    assert connecting_pushes[-1] == (False, False)
 
 
 class _FakeCodexLedger(CodexMessageLedger):
@@ -1941,6 +2112,8 @@ def _file_session_for(agent_info: AgentInfo, in_flight: str = "") -> FileHarness
         catalog_options=lambda: (),
         build_interrupter=build_interrupt_to_composer,
         build_shoulder_tap=build_shoulder_tap,
+        read_lifecycle_state=lambda: None,
+        press_key_reporting_failure=lambda key: None,
     )
     file_session = FileHarnessSession.build(deps)
     if in_flight:
@@ -1983,9 +2156,9 @@ def test_send_message_codex_routes_through_the_ledger(tmp_path: Path) -> None:
 
 
 def test_a_send_whose_agent_cannot_be_started_is_not_called_not_ready(tmp_path: Path) -> None:
-    """A NOT_READY send first tries to revive the agent through the same start path the start
-    endpoint uses; when that start fails (here: mngr cannot start it), nothing is starting, so the
-    answer is an agent that could not be started rather than a wait."""
+    """A NOT_READY send first tries to revive the agent the way ``mngr message`` does; when that
+    start fails (here: mngr cannot start it), nothing is starting, so the answer is an agent that
+    could not be started rather than a wait."""
     agent_id = "codex-agent-2"
     agent_info = _model_agent_info(agent_id, tmp_path, harness=HarnessType.CODEX)
     client = _codex_client(agent_info)
@@ -1997,7 +2170,7 @@ def test_a_send_whose_agent_cannot_be_started_is_not_called_not_ready(tmp_path: 
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", failing_start),
+        patch("imbue.chat.server.start_agent_for_send", failing_start),
         patch.object(AgentManager, "get_or_create_session", return_value=_codex_session_over(None)),
     ):
         response = client.post(f"/api/chats/{agent_id}/message", json={"message": "hi"})
@@ -2044,7 +2217,7 @@ def test_send_message_codex_revives_a_stopped_agent_then_sends(tmp_path: Path) -
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", fake_start),
+        patch("imbue.chat.server.start_agent_for_send", fake_start),
         patch.object(AgentManager, "get_or_create_session", return_value=session),
     ):
         response = client.post(f"/api/chats/{agent_id}/message", json={"message": "hi", "message_id": "m9"})
@@ -2077,7 +2250,7 @@ def test_a_codex_send_with_no_live_connection_reads_as_connecting_while_it_reviv
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", fake_start),
+        patch("imbue.chat.server.start_agent_for_send", fake_start),
         patch.object(AgentManager, "get_or_create_session", return_value=session),
         patch.object(session, "ensure_live", record_connecting_at_connect),
     ):
@@ -2098,7 +2271,7 @@ def test_revive_and_retry_send_gives_up_after_the_budget(tmp_path: Path, agent_m
     sleeps: list[float] = []
     request_body = SendMessageRequest(message="hi", message_id="m10")
 
-    with patch("imbue.chat.server.start_agent", lambda name: None):
+    with patch("imbue.chat.server.start_agent_for_send", lambda name: None):
         outcome = _revive_and_retry_send(
             agent_info, agent_manager, session, request_body, "m10", sleep=sleeps.append, budget_seconds=0.0
         )
@@ -2115,7 +2288,7 @@ def test_revive_and_retry_send_keeps_the_senders_choice_on_repeating_it(
     request_body = SendMessageRequest(message="hi", message_id="m11", is_single_send=is_single_send)
 
     with (
-        patch("imbue.chat.server.start_agent", lambda name: None),
+        patch("imbue.chat.server.start_agent_for_send", lambda name: None),
         patch.object(session, "send", return_value=SendOutcome.OK) as mock_send,
     ):
         outcome = _revive_and_retry_send(agent_info, agent_manager, session, request_body, "m11", sleep=lambda _: None)
@@ -2132,7 +2305,7 @@ def test_a_send_delivered_by_a_second_send_on_the_revive_path_is_noted_on_its_ch
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", lambda name: None),
+        patch("imbue.chat.server.start_agent_for_send", lambda name: None),
         patch.object(AgentManager, "get_or_create_session", return_value=session),
         patch.object(session, "is_starting_up", return_value=False),
         patch.object(session, "send", side_effect=[SendOutcome.NOT_READY, SendOutcome.RESENT]),
@@ -2761,6 +2934,13 @@ class _FakeCodexConnection:
         self.codex_models = models
         self.is_alive = True
         self.ledger = None
+        self.connect_timings = CodexConnectTimings(
+            connect_seconds=0.0,
+            initialize_seconds=0.0,
+            thread_resume_seconds=0.0,
+            thread_read_seconds=0.0,
+            model_list_seconds=0.0,
+        )
 
     def stop(self) -> None:
         pass
@@ -3687,19 +3867,21 @@ class _TestClientHttp(update_runtime.HttpClient):
 
 def test_update_selfs_agent_restarts_restart_only_the_idle_chats_this_app_lists(tmp_path: Path) -> None:
     """update-self's restart pass, run against this app: it restarts the idle chat, leaves the busy ones and
-    the switching one running and says why, and skips its own chat, a stopped chat and a room.
+    the switching one running and says why, and skips its own chat, a stopped chat, an interrupted chat and a room.
 
     The pass is standard-library only and reads this app's chat list and interrupt answers from its
     own copies of their wire names, so this is what fails when the two drift apart. With the update's agent
     upgrade off it asks no restart to upgrade an agent's files, so each is the plain restart."""
     app, _log_path = _recording_app(tmp_path)
     manager: AgentManager = state_of(app).agent_manager
-    own, idle, working, backgrounded, stopped, room = (f"agent-{uuid4().hex}" for _ in range(6))
+    own, idle, working, backgrounded, stopped, interrupted, room = (f"agent-{uuid4().hex}" for _ in range(7))
     _register_agent(app, own, "Chat-own", "WAITING")
     _register_agent(app, idle, "Chat-idle", "WAITING")
     _register_agent(app, working, "Chat-working", "RUNNING")
     _register_agent(app, backgrounded, "Chat-backgrounded", BACKGROUND_LIFECYCLE_STATE)
     _register_agent(app, stopped, "Chat-stopped", "STOPPED")
+    _register_agent(app, interrupted, "Chat-interrupted", "DONE")
+    manager._interrupted_agent_ids.add(interrupted)
     seed_agent_state(manager, room, name="Lounge", harness=HarnessType.ROOM)
     switching, _successor = _converging_claude_chat(app, tmp_path, HandoffPhase.SUMMARIZING)
     workspace = tmp_path / "workspace"
@@ -5890,11 +6072,10 @@ def test_start_unknown_agent_returns_404(client: FlaskClient) -> None:
 
 
 def test_start_invokes_in_process_start_with_agent_name(client: FlaskClient, app: Flask) -> None:
-    """The endpoint delegates to the in-process ``start_agent`` keyed by name.
+    """The endpoint delegates to the in-process additive ``start_agent`` keyed by name.
 
-    Opening a terminal must go through the same in-process mngr start path that
-    messaging an agent uses, so the two cannot diverge. The endpoint therefore
-    calls ``start_agent(<name>)`` rather than shelling out to ``mngr start``.
+    It calls ``start_agent(<name>)`` in this process, so mngr's config, env and cwd apply as
+    they do to every other in-process mngr call here, rather than shelling out to ``mngr start``.
     """
     _register_agent(app, "agent-running", "running-agent", "RUNNING")
 
@@ -8105,6 +8286,27 @@ def test_the_path_the_manifest_names_reads_and_changes_the_suggestion_switches_a
     switches = ("is_next_step_suggestions_enabled", "is_new_chat_suggestions_enabled")
     assert [read.get_json()["settings"][switch] for switch in switches] == [True, True]
     assert [changed.get_json()["settings"][switch] for switch in switches] == [False, True]
+    assert client.get(path).get_json() == changed.get_json()
+
+
+def test_the_path_the_manifest_names_reads_and_changes_the_cloud_connections_setting_as_the_shell_asks(
+    client: FlaskClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The shell's workspace routes pass the owner's read and write to the manifest's ``cloud_connections_path``,
+    and read ``is_enabled`` out of what comes back."""
+    path = load_manifest(Path(__file__).resolve().parents[2] / "app.toml").cloud_connections_path
+    assert path is not None
+    host_dir = tmp_path / "host"
+    host_dir.mkdir()
+    (host_dir / "env").write_text("ENABLE_CLAUDEAI_MCP_SERVERS=false\n")
+    monkeypatch.setenv("MNGR_HOST_DIR", str(host_dir))
+
+    read = client.get(path)
+    changed = client.put(path, json={"is_enabled": True})
+
+    assert (read.status_code, changed.status_code) == (200, 200)
+    assert read.get_json() == {"is_enabled": False}
+    assert changed.get_json() == {"is_enabled": True}
     assert client.get(path).get_json() == changed.get_json()
 
 

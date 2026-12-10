@@ -10,6 +10,7 @@
  */
 
 import m from "mithril";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
 import { postJson } from "@imbue/workspace-ui/src/models/http";
@@ -88,15 +89,11 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
             {
               class:
                 "agent-terminal-stopped agent-terminal-switching flex h-full w-full flex-col items-center " +
-                "justify-center gap-3 bg-surface",
+                "justify-center gap-3 bg-surface-raised",
             },
             [
-              m("div", { class: "text-[15px] font-medium text-primary" }, chat.name),
-              m(
-                "div",
-                { class: "text-(length:--font-size-row) text-faint" },
-                handoffPhaseText(chat.handoff, agent.harness),
-              ),
+              m("div", { class: "type-title text-content" }, chat.name),
+              m("div", { class: "type-body text-content-subtlest" }, handoffPhaseText(chat.handoff, agent.harness)),
             ],
           );
         }
@@ -104,16 +101,16 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
           "div",
           {
             class:
-              "agent-terminal-stopped flex h-full w-full flex-col items-center justify-center gap-3 bg-surface px-6",
+              "agent-terminal-stopped flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-raised px-6",
           },
           [
-            m("div", { class: "text-[15px] font-medium text-primary" }, chat.name),
+            m("div", { class: "type-title text-content" }, chat.name),
             // The explanation sets the column's width and the error wraps inside it (a zero
             // width that grows to the column's), so a long error stays under the line it follows.
             m("div", { class: "flex w-fit max-w-full flex-col items-center gap-3 text-center" }, [
               m(
                 "div",
-                { class: "text-(length:--font-size-row) text-faint" },
+                { class: "type-body text-content-subtlest" },
                 "This agent isn't running, so there's nothing to show here yet.",
               ),
               // A failed start leaves the agent dead, which lands back on this face --
@@ -123,19 +120,20 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
                 : m("div", { class: "flex w-0 min-w-full flex-col items-center gap-1" }, [
                     m(
                       "div",
-                      { class: "agent-terminal-start-error text-(length:--font-size-row) text-danger" },
+                      { class: "agent-terminal-start-error type-body text-content-danger" },
                       plainFailureSentence(startError),
                     ),
-                    m("div", { class: "text-secondary" }, m(SeeDetails, { details: startError.details })),
+                    m(
+                      "div",
+                      { class: "type-caption text-content-subtle" },
+                      m(SeeDetails, { details: startError.details }),
+                    ),
                   ]),
             ]),
             m(
-              "button",
+              Button,
               {
-                type: "button",
-                class:
-                  "agent-terminal-start mt-1 flex h-8 cursor-pointer items-center rounded-md border " +
-                  "border-default px-4 text-(length:--font-size-row) font-medium text-primary hover:bg-fill-hover",
+                extra: "agent-terminal-start mt-1",
                 onclick: () => {
                   starting = true;
                   startError = null;
@@ -163,18 +161,14 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
       // Even if the start attempt errored, still mount the terminal iframe so
       // the user sees ttyd's own output; the error is surfaced just above it.
       if (startError !== null) {
-        return m("div", { style: "display: flex; flex-direction: column; height: 100%;" }, [
+        return m("div", { class: "flex h-full flex-col" }, [
+          m("div", { class: "agent-terminal-start-error flex-none px-2 py-1 type-caption text-content-danger" }, [
+            plainFailureSentence(startError),
+            m(SeeDetails, { details: startError.details }),
+          ]),
           m(
             "div",
-            {
-              class: "agent-terminal-start-error text-danger",
-              style: "font-size: 0.85em; padding: 4px 8px; flex: 0 0 auto;",
-            },
-            [plainFailureSentence(startError), m(SeeDetails, { details: startError.details })],
-          ),
-          m(
-            "div",
-            { style: "flex: 1 1 auto; min-height: 0;" },
+            { class: "min-h-0 flex-auto" },
             m(TerminalFrame, { url: vnode.attrs.url, title: vnode.attrs.title }),
           ),
         ]);

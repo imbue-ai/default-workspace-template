@@ -1,125 +1,97 @@
 /**
- * The chat root's one notice: a failure of something done from the chat list (stop, restart, delete) or of a
- * message sent from outside a chat, told in a styled dialog over the list rather than a browser alert. Our sentence
- * on screen, the server's text behind "See details", Try again where repeating the operation can help, and, for a
- * failure that owes help, "Ask an agent to fix this", or "Report a bug" where no agent can be asked.
+ * The chat root's notice: a failure of something done from the chat list, told in a dialog over the list rather
+ * than a browser alert. A fixed line saying what did not happen, the chat app's reason under it, and a button to
+ * try again where trying again can help. Notices raised while one is up wait their turn behind it, and none shows
+ * while held.
  */
 
 import m from "mithril";
-import { askAgentToFix } from "@imbue/workspace-ui/src/app_contract";
-import type { AgentFixRequest, ShellConnection, ShownFailure } from "@imbue/workspace-ui/src/app_contract";
 import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
+import { HttpError } from "@imbue/workspace-ui/src/models/http";
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
-import { failureRemedyActions } from "../views/failure-actions";
-import { plainFailureSentence, withRefusedAsk } from "../views/failure-lines";
 import type { FailureLines } from "../views/failure-lines";
+
+export interface RootNoticeRetry {
+  readonly label: string;
+  readonly run: () => void;
+}
 
 export interface RootNotice {
   readonly title: string;
-  readonly lines: FailureLines;
-  /** Repeats the operation; null when repeating it cannot help or is not safe. */
-  readonly retry: (() => void) | null;
-  /** Offer no agent: the ask would go through what failed (an ask reaches its chat through the same intake route a
-   *  message from outside a chat does). */
-  readonly isAgentWithheld?: boolean;
+  readonly body: readonly (string | null)[];
+  readonly retry: RootNoticeRetry | null;
 }
 
-let current: RootNotice | null = null;
-// The notice's "Ask an agent to fix this" while it is under way, and why it was refused once it was.
-let isAsking = false;
-let askFailure: ShownFailure | null = null;
+interface QueuedNotice {
+  readonly id: number;
+  readonly notice: RootNotice;
+}
+
+let queue: readonly QueuedNotice[] = [];
+let nextId = 1;
+let isHeld = false;
 
 export function raiseRootNotice(notice: RootNotice): void {
-  current = notice;
-  isAsking = false;
-  askFailure = null;
+  queue = [...queue, { id: nextId, notice }];
+  nextId += 1;
   m.redraw();
+}
+
+/** Keep notices off screen while ``held``; they show, in order, once released. */
+export function holdRootNotices(held: boolean): void {
+  isHeld = held;
+}
+
+/** Whether a notice is up, so what lies under it leaves Escape to it. */
+export function isRootNoticeUp(): boolean {
+  return !isHeld && queue.length > 0;
 }
 
 function closeRootNotice(): void {
-  current = null;
-  isAsking = false;
-  askFailure = null;
-  m.redraw();
+  queue = queue.slice(1);
 }
 
-function fixRequestOf(notice: RootNotice): AgentFixRequest {
-  return { whatFailed: plainFailureSentence(notice.lines), details: notice.lines.details };
-}
-
-/** Hand ``notice``'s failure to an agent through the shell, which shows its chat; that closes the notice. A refused
- *  ask is told in the notice, under the failure it was about. */
-async function askAgentAbout(notice: RootNotice, connection: Pick<ShellConnection, "askAgent">): Promise<void> {
-  if (isAsking) return;
-  isAsking = true;
-  askFailure = null;
-  m.redraw();
-  const outcome = await askAgentToFix(connection, fixRequestOf(notice), { showsOutcome: true });
-  // Another notice took this one's place meanwhile.
-  if (current !== notice) return;
-  isAsking = false;
-  if (outcome.isOpened) {
-    closeRootNotice();
-    return;
-  }
-  askFailure = outcome.failure;
-  m.redraw();
-}
-
-/** Leave the request a refused ask would have sent in a chat's message box, unsent; a draft that was made closes the
- *  notice, and the shell tells one that could not be. */
-async function draftAskAbout(notice: RootNotice, connection: Pick<ShellConnection, "askAgent">): Promise<void> {
-  const outcome = await askAgentToFix(connection, fixRequestOf(notice), { showsOutcome: true }, "draft");
-  if (current === notice && outcome.isOpened) closeRootNotice();
-}
-
-export interface RootNoticeViewAttrs {
-  /** The root's connection to the shell, null before it connects. */
-  readonly connection: Pick<ShellConnection, "hasShell" | "askAgent" | "canReportBug" | "reportBug"> | null;
+/** A notice's body for a list action that failed: ``refused``, a fixed line saying what did not happen, with the chat
+ *  app's reason under it; or ``unanswered`` when no answer came, so whether it happened is not known. */
+export function failureBody(
+  error: unknown,
+  lines: { readonly refused: string; readonly unanswered: string },
+): readonly string[] {
+  return error instanceof HttpError ? [lines.refused, error.message] : [lines.unanswered];
 }
 
 /** Mounted once by the chat root, over everything else. */
-export function RootNoticeView(): m.Component<RootNoticeViewAttrs> {
+export function RootNoticeView(): m.Component {
   const dialog = makeNoticeDialog();
   return {
-    view(vnode) {
-      const notice = current;
-      if (notice === null) return null;
-      const { connection } = vnode.attrs;
+    view() {
+      const queued = queue[0];
+      if (isHeld || queued === undefined) return null;
+      const { notice } = queued;
       const retry = notice.retry;
-      const told = withRefusedAsk(notice.lines, askFailure);
-      const ask =
-        !notice.lines.isHelpOwed || notice.isAgentWithheld === true || connection === null || !connection.hasShell()
-          ? null
-          : {
-              isAsking,
-              run: () => void askAgentAbout(notice, connection),
-              refusal: askFailure,
-              draft: () => void draftAskAbout(notice, connection),
-            };
-      return m(dialog, {
-        title: notice.title,
-        body: told.body,
-        details: told.details,
-        dismissLabel: retry === null && ask === null ? "OK" : "Cancel",
-        isDismissable: !isAsking,
-        onDismiss: closeRootNotice,
-        actions: [
-          ...failureRemedyActions(connection, told, ask),
-          ...(retry === null
-            ? []
-            : [
-                {
-                  label: "Try again",
-                  run: () => {
-                    closeRootNotice();
-                    retry();
+      // In a keyed list, so the next notice in the queue mounts afresh and takes the focus.
+      return [
+        m(dialog, {
+          key: queued.id,
+          title: notice.title,
+          body: notice.body,
+          dismissLabel: "OK",
+          onDismiss: closeRootNotice,
+          actions:
+            retry === null
+              ? []
+              : [
+                  {
+                    label: retry.label,
+                    run: () => {
+                      closeRootNotice();
+                      retry.run();
+                    },
                   },
-                },
-              ]),
-        ].map((action) => (isAsking ? { ...action, isDisabled: true } : action)),
-      });
+                ],
+        }),
+      ];
     },
   };
 }

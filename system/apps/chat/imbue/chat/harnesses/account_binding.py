@@ -108,6 +108,15 @@ class AccountBinding(ABC):
         destroyed. The folder itself is all a harness with nothing to seed needs.
         """
         account_dir.mkdir(parents=True, exist_ok=True)
+        self.ensure_account_settings(account_dir)
+
+    def ensure_account_settings(self, account_dir: Path) -> None:  # noqa: B027
+        """Bring an existing account folder's harness settings up to what this build needs.
+
+        Unlike ``seed_account``, which runs once at sign-in, this also runs for every account at
+        each chat app boot, so an account signed in on an older build gets a setting added later.
+        It only adds a setting the folder does not have, so a value the user set is kept.
+        """
 
     @abstractmethod
     def create_args(self, account_dir: Path, agent_state_dir: Path) -> list[str]:
