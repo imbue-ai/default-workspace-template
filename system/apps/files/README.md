@@ -67,7 +67,8 @@ download loads in can read, unless the request accepts JSON (the page asking
 again why). A refusal to a page the browser loads (a window opening on a folder
 it cannot list, or a file it cannot read) is `refused.html`, which the server
 fills in, like `404.html` copied into the build as-is: the in-page failure
-state, drawn with the page kit and the app contract's `mountFailureState`, that
+state, drawn with the page kit and the app contract's `mountFailureState`
+(`fillsWindow`, so it is centred in the window it is the whole of), that
 says what could not be opened and why, with what was tried and the status
 behind "See details", Try again, and the remedies unless it is routine.
 

@@ -584,6 +584,34 @@ def test_a_download_the_server_refuses_stays_as_a_toast_with_what_was_tried(
     expect(toast.locator(".see-details pre")).to_contain_text("Tried to download /notes.txt\nHTTP 403")
 
 
+# The page kit and app contract the shell's build writes, which a workspace serves from its own files at this path.
+_SHELL_STATIC = Path(__file__).resolve().parents[1] / "system_interface/imbue/system_interface/static/_static"
+_SHELL_STATIC_IN_WORKSPACE = "home/user/workspace/system/apps/system_interface/imbue/system_interface/static/_static"
+
+
+def test_a_window_on_a_folder_it_cannot_read_is_a_failure_page_that_fills_the_window(
+    open_files_page: OpenFilesPage, files_root: Path, unreadable_paths: set[str]
+) -> None:
+    if not (_SHELL_STATIC / "app_contract.js").is_file():
+        pytest.fail("The shell is not built: run `npm run build` at system/ first")
+    (files_root / _SHELL_STATIC_IN_WORKSPACE).parent.mkdir(parents=True)
+    (files_root / _SHELL_STATIC_IN_WORKSPACE).symlink_to(_SHELL_STATIC)
+    (files_root / "private").mkdir()
+    unreadable_paths.add("/private/")
+
+    page = open_files_page("/private/", height=760)
+
+    expect(page.locator(".failure-state-message")).to_have_text(
+        "Couldn't open this folder. You don't have permission to open this."
+    )
+    expect(page.get_by_role("button", name="Try again")).to_be_visible()
+    # The state is the whole page: centred in the window, with nothing to scroll.
+    state = page.locator(".failure-state").bounding_box()
+    assert state is not None
+    assert abs(state["y"] + state["height"] / 2 - 380) < 2
+    assert page.evaluate("document.scrollingElement.scrollHeight <= window.innerHeight")
+
+
 def test_add_makes_a_new_folder_and_names_it(open_files_page: OpenFilesPage, files_root: Path) -> None:
     page = open_files_page("/")
     page.locator('[data-action="add"]').click()

@@ -9,11 +9,6 @@
        stylesheet of its own. -->
   <link rel="stylesheet"
     href="/home/user/workspace/system/apps/system_interface/imbue/system_interface/static/_static/workspace_theme.css" />
-  <style>
-    body {
-      padding: calc(var(--space-unit) * 20) calc(var(--space-unit) * 6);
-    }
-  </style>
 </head>
 
 <body>
@@ -36,6 +31,7 @@
     failed = mountFailureState(document.getElementById("failed"), connection, {
       failure: { message: refusal.message, details: refusal.details, isHelpOwed: refusal.isHelpOwed },
       action: { label: "Try again", onclick: () => location.reload() },
+      fillsWindow: true,
     });
   </script>
 </body>
