@@ -223,7 +223,9 @@ reports dir `data/.tasks/migrate-workspace/reports/`.
 - **`stuck`, or a dead-worker timeout**: follow
   `.agents/shared/references/lead-proxy/worker-failure.md`. Nothing has been
   applied here, and the source is untouched either way.
-- **`done`**: Step 8. Keep the worker until Step 9's teardown.
+- **`done`**: Step 8, whose apply is the merge: do not run lead-proxy's
+  `git merge` first, or the apply finds the branch landed and rebuilds and
+  restarts nothing. Keep the worker until Step 9's teardown.
 
 ## 8. Merge, then verify
 
