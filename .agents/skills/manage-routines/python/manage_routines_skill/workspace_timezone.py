@@ -54,7 +54,7 @@ import urllib.request
 from abc import ABC, abstractmethod
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum, auto
 from pathlib import Path
@@ -135,8 +135,8 @@ class Gateway:
     """The latchkey gateway the environment names, and the headers every request to it carries."""
 
     base_url: str
-    password: str
-    permissions_override: str
+    password: str = field(repr=False)
+    permissions_override: str = field(repr=False)
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, str]) -> Gateway | None:
