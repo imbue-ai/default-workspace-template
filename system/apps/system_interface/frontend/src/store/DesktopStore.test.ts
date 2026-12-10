@@ -2223,19 +2223,10 @@ describe("a window whose app declares where its windows first show", () => {
     socket.deliver().onDesktopsUpdated(api.desktops);
   }
 
-  /** Hold the shell's answers to layout reads until the returned function is called, so what a window draws at once
-   *  is seen before the refetch after its open lands. */
-  function holdLayoutReads(): () => void {
-    let answer: () => void = () => undefined;
-    api.layoutReadGate = new Promise((resolve) => {
-      answer = resolve;
-    });
-    return answer;
-  }
-
   it("opens there at once, where the shell places it", async () => {
     const store = await startedStore();
-    const answerLayout = holdLayoutReads();
+    // The layout read after the open is held, so what the window draws at once is seen before it lands.
+    const answerLayout = api.holdLayoutReads();
     const windowId = await store.openWindowAt("checklist", "/", "new");
     const atOnce = last(activePlacements(store.getState()));
     answerLayout();
@@ -2306,7 +2297,7 @@ describe("a window whose app declares where its windows first show", () => {
     api.desktops = [{ ...home, windows: home.windows.filter((window) => window.id !== "win-3") }, ...rest];
     socket.deliver().onDesktopsUpdated(api.desktops);
 
-    const answerLayout = holdLayoutReads();
+    const answerLayout = api.holdLayoutReads();
     const windowId = await store.openWindowAt("docs", "/new", "new");
     const atOnce = last(activePlacements(store.getState()));
     answerLayout();
@@ -3961,10 +3952,7 @@ describe("the phone layout", () => {
       }),
     ];
     api.clients = [clientRecord(CLIENT, { active_desktop: "home", shown_history: ["win-1"] })];
-    let answerLayout: () => void = () => undefined;
-    api.layoutReadGate = new Promise((resolve) => {
-      answerLayout = resolve;
-    });
+    const answerLayout = api.holdLayoutReads();
     const store = makeStore();
     store.setThemeMetrics(METRICS, PHONE);
     const starting = store.start(NO_LINK);

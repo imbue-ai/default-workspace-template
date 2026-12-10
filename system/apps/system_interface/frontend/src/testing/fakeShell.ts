@@ -109,6 +109,15 @@ export class FakeDesktopApi implements DesktopApi {
   }
   /** While set, a layout read alone answers only once this settles: a test sees what happens before it does. */
   layoutReadGate: Promise<void> | null = null;
+
+  /** Hold the layout reads open until the answered function is called. */
+  holdLayoutReads(): () => void {
+    let answer: () => void = () => undefined;
+    this.layoutReadGate = new Promise((resolve) => {
+      answer = resolve;
+    });
+    return answer;
+  }
   /** While set, a placements save is recorded at once but answers only once this settles: a test holds a save
    *  open to see what happens before it lands. */
   writeGate: Promise<void> | null = null;
