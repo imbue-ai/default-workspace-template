@@ -63,8 +63,13 @@ and own text behind "See details". A refusal that is ordinary operation its
 sentence fully explains says `routine: true`, so the page offers no agent for
 it: in use, a name too long, and a computer that isn't answering. A refusal to a
 `?download` or a `?zip` stays plain text, which is all the hidden frame a
-download loads in can read, and so does one to a page the browser loads (a
-window opening on a folder it cannot list).
+download loads in can read, unless the request accepts JSON (the page asking
+again why). A refusal to a page the browser loads (a window opening on a folder
+it cannot list, or a file it cannot read) is `refused.html`, which the server
+fills in, like `404.html` copied into the build as-is: the in-page failure
+state, drawn with the page kit and the app contract's `mountFailureState`, that
+says what could not be opened and why, with what was tried and the status
+behind "See details", Try again, and the remedies unless it is routine.
 
 `/__files/assets/` is the frontend's build, and `/__files/api/connections` lists
 what the user has shared with the workspace from their computers, read through
@@ -178,10 +183,12 @@ shared by every window.
   which the + button offers too.
 - Download, here and on a file's page, loads the file's `?download` (a folder's
   `?zip`) in a hidden frame (`workspace_ui`'s `startDownload`), so the request
-  carries the workspace's session inside Imbue Studio; what the server says
-  instead of sending the file shows as a toast. Those words cannot say whether
-  the item is gone, so the page then asks the server (`?json`), and for one that
-  is says it isn't there anymore and reads its folder again.
+  carries the workspace's session inside Imbue Studio. The frame reads only the
+  words of a refusal, so the page asks the server again for it in full (the
+  same URL, accepting JSON, its answer left unread if the file comes this
+  time) and tells it as any failed action: a toast that stays with its
+  remedies where it owes help, a note that goes where it does not, and for an
+  item that is gone that it isn't there anymore, its folder read again.
 - Files dragged in from outside upload into the folder under the pointer (a
   folder's tile or row, a column, a shortcut, a path segment) or else the folder
   on show, folders included; entries dragged onto a folder move into it, except
@@ -225,9 +232,8 @@ A full disk leaves a toast that stays with "Ask an agent to free up space" in
 place of the toasts' own ask. It goes to the main chat (the `main-chat`
 delivery: that chat is already running, and one made for the ask would need
 disk) with freeing up space as its task. The button reads "Asking an agent…"
-until the shell says the chat opened and leaves its toast up; when it could
-not, a note says why, with "Draft it in a chat" (the same request, unsent, for
-the person to send) and "Report a bug".
+until the shell answers and leaves its toast up; the shell toasts an ask it
+could not send.
 
 An item the server says is gone (`not_found`, never the sentence) is not told
 as a refusal. Deleting it is not a failure at all: no note, and the folder is

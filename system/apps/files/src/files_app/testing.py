@@ -166,16 +166,24 @@ class RefusingLocalFiles(LocalFiles):
     tests run as root (CI), since root passes any mode.
 
     Both sets are read at each request, so a test can add to them after the app is built; a path is a folder's
-    (``/reports/``) or a file's (``/notes.txt``), as the server is asked for it.
+    (``/reports/``) or a file's (``/notes.txt``), as the server is asked for it. A refused read fails with
+    ``read_error_number`` (a permission refusal unless a test names another, such as an I/O error).
     """
 
-    def __init__(self, root: Path, unwritable_folders: set[str], unreadable_paths: set[str]) -> None:
+    def __init__(
+        self,
+        root: Path,
+        unwritable_folders: set[str],
+        unreadable_paths: set[str],
+        read_error_number: int = errno.EACCES,
+    ) -> None:
         super().__init__(root)
         self._unwritable_folders = unwritable_folders
         self._unreadable_paths = unreadable_paths
+        self._read_error_number = read_error_number
 
-    def _refused(self, path: str) -> PermissionError:
-        return PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(self._on_disk(path)))
+    def _refused(self, path: str, error_number: int = errno.EACCES) -> OSError:
+        return OSError(error_number, os.strerror(error_number), str(self._on_disk(path)))
 
     def _is_in_unwritable_folder(self, path: str) -> bool:
         return not self.is_folder_writable(self._on_disk(path.rstrip("/")).parent)
@@ -187,7 +195,7 @@ class RefusingLocalFiles(LocalFiles):
 
     def _check_readable(self, path: str) -> None:
         if path in self._unreadable_paths:
-            raise self._refused(path)
+            raise self._refused(path, self._read_error_number)
 
     def describe(self, path: str) -> PageData:
         self._check_readable(path)

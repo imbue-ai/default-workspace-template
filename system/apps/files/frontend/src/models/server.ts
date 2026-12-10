@@ -9,7 +9,6 @@
 import { readFailure, type RequestKind } from "@imbue/workspace-ui/src/models/failure";
 import { HttpError, fetchOrNotAnswered, readResponseFailure } from "@imbue/workspace-ui/src/models/http";
 
-import { filesFailureKindOf } from "./failures";
 import { childPath, encodePath } from "./paths";
 
 /** One entry of a folder as the server lists it. A folder's `size` is how many entries it holds; `mtime` is in
@@ -143,13 +142,19 @@ export async function exists(path: string): Promise<boolean> {
   return response.ok;
 }
 
-/** Whether the server says nothing is at `path` any more; false when something is, and when it could not say. */
-export async function isGone(path: string): Promise<boolean> {
+/** Why a download of `path` did not start, asked of the server again: its refusal in full, where the frame a download
+ *  loads in reads only its words. Null when the server answers with the download this time, which is not read. */
+export async function downloadRefusal(path: string, isFolder: boolean): Promise<HttpError | null> {
+  const request = new AbortController();
   try {
-    await send(`${urlOf(path)}?json`, {}, "read");
-    return false;
+    const headers = { Accept: "application/json" };
+    await send(downloadUrlOf(path, isFolder), { signal: request.signal, headers }, "read");
+    return null;
   } catch (error) {
-    return error instanceof HttpError && filesFailureKindOf(error.failure.kind) === "not_found";
+    if (error instanceof HttpError) return error;
+    throw error;
+  } finally {
+    request.abort();
   }
 }
 

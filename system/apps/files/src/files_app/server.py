@@ -120,8 +120,11 @@ def _is_page_asked() -> bool:
 
 def _is_plain_text_asked() -> bool:
     """Whether a refusal is read as plain text: a download, of a file or a folder's zip, loads in a hidden frame that
-    can read only that (workspace_ui's ``startDownload``), and a page load shows the body as the whole window."""
-    return bool(_DOWNLOAD_QUERIES & request.args.keys()) or _is_page_asked()
+    can read only that (workspace_ui's ``startDownload``). The frontend asking again why a download was refused
+    accepts JSON, and is answered in full."""
+    if "application/json" in request.headers.get("Accept", ""):
+        return False
+    return bool(_DOWNLOAD_QUERIES & request.args.keys())
 
 
 def _refusal(
@@ -130,7 +133,7 @@ def _refusal(
     """A refusal as the ``ErrorResponse`` the page reads: ``sentence`` for the person (naming only the cause, as the
     page's own words name what failed), ``kind`` for a page that reads the case, ``detail`` for a script (the
     sentence when there is nothing more to say), and ``is_routine`` for a refusal that is ordinary operation the
-    sentence fully explains. A download or a page load is answered with the sentence in plain text instead."""
+    sentence fully explains. A download is answered with the sentence in plain text instead."""
     if _is_plain_text_asked():
         return _text(sentence, status)
     return error_response(
@@ -188,19 +191,60 @@ def create_app(
         response.headers["Cache-Control"] = "no-cache"
         return response
 
+    def refused_page(sentence: str | None, status: int, detail: str | None, is_routine: bool) -> Response:
+        """Files' page for a window opened on a path it refuses (``refused.html``): what could not be opened and why
+        (``sentence``, else to try again), what was tried and the status behind "See details", Try again, and the
+        remedies of a refusal that is not routine."""
+        path = _requested_path()
+        noun = "folder" if path.endswith("/") else "file"
+        stem = "Couldn't open this folder" if noun == "folder" else "This file couldn't be opened"
+        shown = {
+            "title": PurePosixPath(path).name or path,
+            "message": f"{stem}. {sentence or 'Try again.'}",
+            "details": "\n".join(
+                part
+                for part in (f"Tried to open the {noun} {path}", f"HTTP {status}", detail)
+                if part and part != sentence
+            ),
+            "isHelpOwed": not is_routine,
+        }
+        encoded = base64.b64encode(json.dumps(shown).encode()).decode()
+        html = (static_directory / "refused.html").read_text().replace("__REFUSAL_DATA__", encoded)
+        response = Response(html, status=status, mimetype="text/html")
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+    def refuse(
+        sentence: str,
+        status: int,
+        kind: FailureKind | None = None,
+        detail: str | None = None,
+        is_routine: bool = False,
+    ) -> Response:
+        """A refusal (``_refusal``), or Files' refusal page for a window opened on the path."""
+        if _is_page_asked():
+            return refused_page(sentence, status, detail, is_routine)
+        return _refusal(sentence, status, kind=kind, detail=detail, is_routine=is_routine)
+
+    def fail_unexplained(detail: str) -> Response:
+        """A failure no sentence explains (``_unexplained_failure``), or the refusal page for a window."""
+        if _is_page_asked():
+            return refused_page(None, 500, detail, is_routine=False)
+        return _unexplained_failure(detail)
+
     def failure(error: FilesError) -> Response:
-        """The error in plain words; a page asked for that isn't there is Files' own "not found" page."""
+        """The refusal ``error`` is; a page asked for that isn't there is Files' own "not found" page."""
         if error.status == 404 and _is_page_asked():
             response = send_from_directory(static_directory, "404.html", max_age=None)
             response.status_code = 404
             return response
-        return _refusal(error.message, error.status, kind=error.kind, detail=error.detail, is_routine=error.is_routine)
+        return refuse(error.message, error.status, kind=error.kind, detail=error.detail, is_routine=error.is_routine)
 
     def answer(source: FileSource, prefix: str, path: str) -> Response:
         # A gateway client drops dot segments, so `..` would climb out of a computer's file server to the gateway's
         # own API; nothing is reached that way in the workspace either.
         if any(segment in (".", "..") for segment in path.split("/")):
-            return _refusal(
+            return refuse(
                 "That isn't a path to a file or folder.", 400, detail=f"{path} isn't a path to a file or folder."
             )
         query = request.args
@@ -231,7 +275,7 @@ def create_app(
                 return _text("", 204)
             destination = _destination_path()
             if prefix == "" and destination.startswith(f"{REMOTE_PREFIX}/"):
-                return _refusal(_NO_MOVE_TO_COMPUTER, 501)
+                return refuse(_NO_MOVE_TO_COMPUTER, 501)
             source.move(path, destination[len(prefix) :])
             return _text("", 201)
         except FilesError as error:
@@ -241,13 +285,13 @@ def create_app(
             refusal = refusal_for_os_error(error, is_read=request.method in ("GET", "HEAD"))
             if refusal is None:
                 logger.warning("{} {} failed: {}", request.method, path, error)
-                return _unexplained_failure(detail)
+                return fail_unexplained(detail)
             if request.method == "MOVE" and isinstance(source, LocalFiles) and refusal.kind in WRITE_REFUSAL_KINDS:
                 side = source.unwritable_side(path, _destination_path()[len(prefix) :])
                 if side is not None:
                     refusal = MOVE_REFUSAL_BY_SIDE[side]
             logger.debug("{} {} refused as {}: {}", request.method, path, refusal.kind, error)
-            return _refusal(
+            return refuse(
                 refusal.sentence, refusal.status, kind=refusal.kind, detail=detail, is_routine=refusal.is_routine
             )
 
@@ -304,7 +348,7 @@ def create_app(
         while the workspace is not connected to Imbue Studio, and moving onto or off a computer is not supported.
         """
         if gateway is None:
-            return _refusal(_NO_GATEWAY, 503)
+            return refuse(_NO_GATEWAY, 503)
         prefix = f"{REMOTE_PREFIX}/{device}"
         source = DeviceFiles(gateway, device, device_paths.get(device))
         try:
@@ -325,8 +369,8 @@ def create_app(
         renames, DELETE removes. A refusal is an ``ErrorResponse`` under its status: ``detail``, with
         ``user_facing_message`` when the cause is one a person can act on, a ``kind`` (``os_refusals.FailureKind``) for
         the cases the page tells apart, and ``routine`` when it is ordinary operation the sentence fully explains. A
-        refused ``?download`` or ``?zip``, or a page the browser loads, is answered with the sentence as plain text
-        instead.
+        refused ``?download`` or ``?zip`` is answered with the sentence as plain text instead, unless the request
+        accepts JSON, and a refused page the browser loads is Files' refusal page, which says why with Try again.
         """
         return answer(local, "", _requested_path())
 

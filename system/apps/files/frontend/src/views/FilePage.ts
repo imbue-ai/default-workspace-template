@@ -17,15 +17,8 @@ import { startDownload } from "@imbue/workspace-ui/src/download";
 
 import { isLiveShared } from "../models/connections";
 import * as server from "../models/server";
-import {
-  goneSentence,
-  reportBugAction,
-  toastFailures,
-  toldFailure,
-  type FailureHost,
-  type FilesFailure,
-} from "../models/failures";
-import { nameTakenAt, renameOnServer } from "../models/FilesModel";
+import { reportBugAction, toastFailures, toldFailure, type FailureHost, type FilesFailure } from "../models/failures";
+import { downloadFailure, nameTakenAt, renameOnServer } from "../models/FilesModel";
 import { isTextLike, previewKindOf } from "../models/fileKinds";
 import { formatSize } from "../models/format";
 import { matchesKeybinding } from "../models/keybindings";
@@ -149,6 +142,14 @@ export class FilePageModel {
     window.location.replace(server.pageUrlOf(target, this.options.page));
   }
 
+  /** Say that a download of the file did not start: in `note`, its own words, unless the server, asked again, says
+   *  why in full (a failure that owes help stays with its remedies). */
+  async tellDownloadFailure(note: string): Promise<void> {
+    const failure = await downloadFailure(this.options.path, false);
+    if (failure === null) this.toasts.show(note);
+    else toastFailures(this.toasts, [failure], this.reporter, () => m.redraw());
+  }
+
   async copyPath(): Promise<void> {
     try {
       await navigator.clipboard.writeText(this.options.path);
@@ -262,12 +263,13 @@ function textEditor(page: FilePageModel): m.Children {
   });
 }
 
-/** Download the file; a download that did not start says so in its own words, which cannot say whether the file is
- *  gone, so the server is asked that. */
 function downloadFile(page: FilePageModel, path: string): void {
-  startDownload(document, server.downloadUrlOf(path, false), nameOf(path), (note) => {
-    void server.isGone(path).then((isGone) => page.toasts.show(isGone ? goneSentence(nameOf(path)) : note));
-  });
+  startDownload(
+    document,
+    server.downloadUrlOf(path, false),
+    nameOf(path),
+    (note) => void page.tellDownloadFailure(note),
+  );
 }
 
 export function FilePage(): m.Component<{ page: FilePageModel }> {

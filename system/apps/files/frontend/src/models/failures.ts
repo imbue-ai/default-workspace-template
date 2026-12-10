@@ -95,7 +95,7 @@ const DO_IT_INSTRUCTION =
   "Do what the user was trying to do if you can; otherwise tell them why it can't be done and what they can do instead.";
 
 /** What is said of an item an operation found gone. */
-export function goneSentence(name: string): string {
+function goneSentence(name: string): string {
   return `"${name}" isn't there anymore. It may have been moved or deleted.`;
 }
 

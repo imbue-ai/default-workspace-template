@@ -17,7 +17,7 @@ vi.mock("./server", async (importOriginal) => {
     listFolder: vi.fn(),
     folderStamps: vi.fn(),
     exists: vi.fn(),
-    isGone: vi.fn(),
+    downloadRefusal: vi.fn(),
     movePath: vi.fn(),
     deletePath: vi.fn(),
     createFolder: vi.fn(),
@@ -819,24 +819,52 @@ describe("telling a failed change", () => {
 describe("telling a download that did not start", () => {
   const NOTE = "Couldn't download \"b.txt\". You don't have permission to open this.";
 
-  it("says the download's own words when the item is still there", async () => {
+  it("keeps a refusal that owes help up with its remedies, asking the server again why", async () => {
     const { model } = harness();
-    vi.mocked(server.isGone).mockResolvedValueOnce(false);
+    vi.mocked(server.downloadRefusal).mockResolvedValueOnce(
+      httpFailure(
+        403,
+        {
+          detail: "GET /home/b.txt: [Errno 13]",
+          user_facing_message: "You don't have permission to open this.",
+          kind: "permission_denied",
+        },
+        "read",
+      ),
+    );
 
-    await model.tellDownloadFailure("/home/b.txt", NOTE);
+    await model.tellDownloadFailure("/home/b.txt", false, NOTE);
 
-    expect(model.toasts.current().map((toast) => toast.message)).toEqual([NOTE]);
+    expect(server.downloadRefusal).toHaveBeenCalledWith("/home/b.txt", false);
+    const [toast] = model.toasts.current();
+    expect([toast.message, toast.isLasting, toast.isAgentOffered]).toEqual([NOTE, true, true]);
+    expect(toast.details).toBe("Tried to download /home/b.txt\nHTTP 403\nGET /home/b.txt: [Errno 13]");
     expect(server.listFolder).not.toHaveBeenCalled();
+  });
+
+  it("says the download's own words in a note that goes when the server now answers with it", async () => {
+    const { model } = harness();
+    vi.mocked(server.downloadRefusal).mockResolvedValueOnce(null);
+
+    await model.tellDownloadFailure("/home/b.txt", false, NOTE);
+
+    expect(model.toasts.current().map((toast) => [toast.message, toast.isLasting])).toEqual([[NOTE, false]]);
   });
 
   it("says an item the server calls gone isn't there anymore, and reads its folder again", async () => {
     const { model } = harness();
-    vi.mocked(server.isGone).mockResolvedValueOnce(true);
+    vi.mocked(server.downloadRefusal).mockResolvedValueOnce(
+      httpFailure(
+        404,
+        { detail: "It's no longer there.", user_facing_message: "It's no longer there.", kind: "not_found" },
+        "read",
+      ),
+    );
 
-    await model.tellDownloadFailure("/home/b.txt", "Couldn't download \"b.txt\". It's no longer there.");
+    await model.tellDownloadFailure("/home/b.txt", false, "Couldn't download \"b.txt\". It's no longer there.");
 
-    expect(model.toasts.current().map((toast) => toast.message)).toEqual([
-      '"b.txt" isn\'t there anymore. It may have been moved or deleted.',
+    expect(model.toasts.current().map((toast) => [toast.message, toast.isLasting])).toEqual([
+      ['"b.txt" isn\'t there anymore. It may have been moved or deleted.', false],
     ]);
     expect(server.listFolder).toHaveBeenCalledWith(HOME, expect.anything());
   });

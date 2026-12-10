@@ -32,14 +32,7 @@ import {
 } from "./preferences";
 import { UploadQueue, type UploadSource } from "./uploads";
 import { fetchConnections, isLiveShared, targetOf, type Connections } from "./connections";
-import {
-  goneSentence,
-  plainFailure,
-  toastFailures,
-  toldFailure,
-  type FailureHost,
-  type FilesFailure,
-} from "./failures";
+import { plainFailure, toastFailures, toldFailure, type FailureHost, type FilesFailure } from "./failures";
 
 export const WORKSPACE = "/home/user/workspace/";
 
@@ -153,6 +146,19 @@ export async function renameOnServer(path: string, target: string, name: string)
     const tried = `rename ${path} to ${target}`;
     return toldFailure(error, { whatFailed, operation: "in-place", tried, item: nameOf(path) });
   }
+}
+
+/** Why a download of `path` did not start, as the page tells it; null when the server now answers with it. */
+export async function downloadFailure(path: string, isFolder: boolean): Promise<FilesFailure | null> {
+  const refusal = await server.downloadRefusal(path, isFolder);
+  if (refusal === null) return null;
+  const name = nameOf(path);
+  return toldFailure(refusal, {
+    whatFailed: `Couldn't download "${name}"`,
+    operation: "open",
+    tried: `download ${path}`,
+    item: name,
+  });
 }
 
 export class FilesModel {
@@ -603,16 +609,18 @@ export class FilesModel {
     }
   }
 
-  /** Say that a download of `path` did not start, in `note`, the download's own words for it. They cannot say
-   *  whether the item is gone, so the server is asked: one that is gone is told as that, and its folder read again. */
-  async tellDownloadFailure(path: string, note: string): Promise<void> {
-    if (!(await server.isGone(path))) {
+  /** Say that a download of `path` did not start. The download's own words for it (`note`) cannot say whether it
+   *  owes help or is gone, so the server is asked again: a failure that owes help stays with its remedies, and an item
+   *  that is gone is told as that and its folder read again. */
+  async tellDownloadFailure(path: string, isFolder: boolean, note: string): Promise<void> {
+    const failure = await downloadFailure(path, isFolder);
+    if (failure === null) {
       this.toasts.show(note);
       return;
     }
-    this.toasts.show(goneSentence(nameOf(path)));
+    toastFailures(this.toasts, [failure], this.host, () => this.host.redraw());
     const folder = parentOf(path) ?? ROOT;
-    if (this.folders.has(folder)) await this.load(folder);
+    if (failure.isGone && this.folders.has(folder)) await this.load(folder);
   }
 
   /** Send files into a folder, asking first about names that are already taken there. */

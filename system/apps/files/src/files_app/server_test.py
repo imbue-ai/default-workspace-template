@@ -1,4 +1,5 @@
 import base64
+import errno
 import io
 import json
 import os
@@ -27,6 +28,7 @@ from imbue.app_sdk.app_testing import assert_request_guard_refuses_unknown_prove
 
 NARROW_NAME = "Screenshot at 4.16.34\u202fPM.png"
 _MANIFEST_PATH = Path(__file__).resolve().parents[2] / "app.toml"
+_REFUSED_PAGE = Path(__file__).resolve().parents[2] / "frontend" / "public" / "refused.html"
 
 
 def _app(computer: FakeComputer | None, tmp_path: Path, local: LocalFiles | None = None) -> FlaskClient:
@@ -36,6 +38,7 @@ def _app(computer: FakeComputer | None, tmp_path: Path, local: LocalFiles | None
     (static / "index.html").write_text('<script src="/__files/assets/index-AbCd1234.js"></script>__INDEX_DATA__')
     (static / "index-AbCd1234.js").write_text("app()")
     (static / "404.html").write_text("<h1>Not found</h1>")
+    (static / "refused.html").write_text(_REFUSED_PAGE.read_text())
     root = tmp_path / "root"
     root.mkdir(exist_ok=True)
     return create_app(
@@ -307,12 +310,14 @@ def test_a_move_never_replaces_what_is_there_nor_puts_a_folder_inside_itself(tmp
     assert (root / "box").is_dir()
 
 
-def _refusing_app(tmp_path: Path, unwritable_folders: set[str], unreadable_paths: set[str]) -> FlaskClient:
+def _refusing_app(
+    tmp_path: Path, unwritable_folders: set[str], unreadable_paths: set[str], read_error_number: int = errno.EACCES
+) -> FlaskClient:
     """The app over files where those folders refuse to be written and those paths to be read, as they would to
-    anyone but root."""
+    anyone but root (or with ``read_error_number``)."""
     root = tmp_path / "root"
     root.mkdir(exist_ok=True)
-    return _app(None, tmp_path, RefusingLocalFiles(root, unwritable_folders, unreadable_paths))
+    return _app(None, tmp_path, RefusingLocalFiles(root, unwritable_folders, unreadable_paths, read_error_number))
 
 
 def test_a_move_into_a_folder_that_cannot_be_written_says_that_folder_refused_without_naming_the_file(
@@ -376,9 +381,19 @@ def test_a_download_that_cannot_be_read_says_it_cannot_be_opened(tmp_path: Path)
     assert response.status_code == 403
     # Plain text, which the page quotes as written after: Couldn't download "notes.txt".
     assert response.get_data(as_text=True) == "You don't have permission to open this."
+    # The page asks again for the refusal in full, to know whether it owes the person help.
+    asked_again = client.get("/notes.txt?download", headers={"Accept": "application/json"})
+    assert asked_again.status_code == 403
+    assert asked_again.get_json()["kind"] == "permission_denied"
 
 
-def test_a_window_opened_on_a_folder_that_cannot_be_listed_reads_the_refusal_while_the_frontend_gets_json(
+def _refusal_shown(page: TestResponse) -> dict:
+    """What Files' refusal page was filled in with."""
+    encoded = page.get_data(as_text=True).split('<template id="refusal-data">')[1].split("</template>")[0]
+    return json.loads(base64.b64decode(encoded))
+
+
+def test_a_window_opened_on_a_folder_that_cannot_be_listed_is_a_refusal_page_while_the_frontend_gets_json(
     tmp_path: Path,
 ) -> None:
     client = _refusing_app(tmp_path, set(), {"/reports/"})
@@ -388,10 +403,27 @@ def test_a_window_opened_on_a_folder_that_cannot_be_listed_reads_the_refusal_whi
     fetched = client.get("/reports/?json", headers={"Accept": "*/*"})
 
     assert page.status_code == 403
-    assert page.content_type.startswith("text/plain")
-    assert page.get_data(as_text=True) == "You don't have permission to open this."
+    assert page.content_type.startswith("text/html")
+    shown = _refusal_shown(page)
+    assert shown["title"] == "reports"
+    assert shown["message"] == "Couldn't open this folder. You don't have permission to open this."
+    assert shown["details"].startswith("Tried to open the folder /reports/\nHTTP 403\nGET /reports/: ")
+    assert shown["isHelpOwed"] is True
     assert fetched.status_code == 403
     assert fetched.get_json()["kind"] == "permission_denied"
+
+
+def test_a_window_on_a_file_that_failed_for_no_reason_it_can_explain_says_to_try_again(tmp_path: Path) -> None:
+    client = _refusing_app(tmp_path, set(), {"/notes.txt"}, read_error_number=errno.EIO)
+    (tmp_path / "root" / "notes.txt").write_text("a")
+
+    page = client.get("/notes.txt?view", headers={"Accept": "text/html,*/*"})
+
+    assert page.status_code == 500
+    shown = _refusal_shown(page)
+    assert shown["message"] == "This file couldn't be opened. Try again."
+    assert shown["details"].startswith("Tried to open the file /notes.txt\nHTTP 500\nGET /notes.txt: ")
+    assert shown["isHelpOwed"] is True
 
 
 def test_a_move_from_the_workspace_onto_a_computer_is_refused(tmp_path: Path) -> None:

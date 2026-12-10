@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { HttpError } from "@imbue/workspace-ui/src/models/http";
 
-import { exists, isGone, listFolder, movePath } from "./server";
+import { downloadRefusal, exists, listFolder, movePath } from "./server";
 
 function answering(status: number, body: string, contentType: string): void {
   vi.stubGlobal(
@@ -70,17 +70,26 @@ describe("a refused request to the Files server", () => {
     expect(failure).toMatchObject({ cause: "not_answered", requestKind: "read", details: "Failed to fetch" });
   });
 
-  it("tells an item that is gone by the server's kind for it, not by the status", async () => {
-    const said = "It's no longer there.";
-    answering(404, JSON.stringify({ detail: said, user_facing_message: said, kind: "not_found" }), "application/json");
-    expect(await isGone("/home/notes.txt")).toBe(true);
+  it("asks again for a refused download's refusal in full, and leaves a download that now starts unread", async () => {
+    const said = "You don't have permission to open this.";
+    answering(
+      403,
+      JSON.stringify({ detail: "GET: [Errno 13]", user_facing_message: said, kind: "permission_denied" }),
+      "application/json",
+    );
 
-    const pipe = "It isn't a file that can be read.";
-    answering(404, JSON.stringify({ detail: pipe, user_facing_message: pipe }), "application/json");
-    expect(await isGone("/home/notes.txt")).toBe(false);
+    const refusal = await downloadRefusal("/home/notes.txt", false);
 
-    answering(200, JSON.stringify({ kind: "file", is_text: true }), "application/json");
-    expect(await isGone("/home/notes.txt")).toBe(false);
+    expect(refusal?.failure).toMatchObject({ cause: "user_facing", kind: "permission_denied", requestKind: "read" });
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe("/home/notes.txt?download");
+    expect(init?.headers).toEqual({ Accept: "application/json" });
+
+    answering(200, "the file's bytes", "application/octet-stream");
+    expect(await downloadRefusal("/home/zeta/", true)).toBeNull();
+    const [zipUrl, zipInit] = vi.mocked(fetch).mock.calls[0];
+    expect(zipUrl).toBe("/home/zeta/?zip");
+    expect(zipInit?.signal?.aborted).toBe(true);
   });
 
   it("lists a folder that is not there as missing rather than failed", async () => {

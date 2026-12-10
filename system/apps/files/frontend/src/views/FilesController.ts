@@ -263,7 +263,7 @@ export class FilesController {
         this.win.document,
         downloadUrlOf(entry.path, entry.isFolder),
         entry.name,
-        (note) => void this.model.tellDownloadFailure(entry.path, note),
+        (note) => void this.model.tellDownloadFailure(entry.path, entry.isFolder, note),
       );
     }
   }
