@@ -19,7 +19,7 @@ from pydantic import Field
 
 from app_error_scan.data_types import LineKind
 from app_error_scan.data_types import LogSurvey
-from app_error_scan.data_types import ProgramProblem
+from app_error_scan.data_types import ProgramSurvey
 from app_error_scan.errors import SurveyPartError
 from app_error_scan.log_scan import survey_logs
 from app_error_scan.program_states import SUPERVISOR_CONF_DIR
@@ -86,7 +86,7 @@ def find_routine_findings(rows: Sequence[RoutineRow], own_routine_id: RoutineId)
 
 
 @pure
-def find_service_findings(problems: Sequence[ProgramProblem]) -> tuple[Finding, ...]:
+def find_service_findings(survey: ProgramSurvey) -> tuple[Finding, ...]:
     """The programs supervisord gave up on, keeps restarting, or that exited as their section does not allow;
     a program stopped on request, never started, or that exited as it should is none."""
     return tuple(
@@ -99,8 +99,8 @@ def find_service_findings(problems: Sequence[ProgramProblem]) -> tuple[Finding, 
             ),
             fingerprint=problem.state.value,
         )
-        for problem in problems
-        if problem.expected_reason is None and problem.state in _BAD_SERVICE_STATES
+        for problem in survey.unexpected_problems
+        if problem.state in _BAD_SERVICE_STATES
     )
 
 
@@ -186,7 +186,7 @@ def _read_service_findings(repo_root: Path) -> tuple[Finding, ...]:
     except SurveyPartError as e:
         logger.warning("Could not ask supervisord for its programs: {}", e)
         return ()
-    return find_service_findings(survey.problems)
+    return find_service_findings(survey)
 
 
 def _read_log_findings(since: datetime) -> tuple[Finding, ...]:

@@ -51,7 +51,7 @@ def test_only_programs_down_when_they_should_be_running_are_findings() -> None:
     with fake_supervisord(getAllProcessInfo=lambda: programs) as socket_path:
         survey = survey_programs(socket_path, {"env-converge": frozenset((0, 3))})
 
-    findings = find_service_findings(survey.problems)
+    findings = find_service_findings(survey)
 
     # Never started, stopped on request, an exit its section allows, or on its way up: none is a problem.
     assert [(finding.key, finding.fingerprint) for finding in findings] == [
