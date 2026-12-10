@@ -63,7 +63,8 @@ describe("launch", () => {
   it.each([
     "chat could not be reached for the launch: [Errno 111] Connection refused",
     "chat was started for the launch but did not answer in time",
-    "chat answered the launch with 503 instead of a page path",
+    "chat answered the launch with 503: agent list not read",
+    "chat answered the launch with 503 and no reason",
   ])("says no app took a launch the shell answered 502 '%s'", async (detail) => {
     const failure = await launchFailure(502, detail);
     expect(failure).toBeInstanceOf(LaunchNotTakenError);
@@ -73,9 +74,10 @@ describe("launch", () => {
   it.each([
     "chat could not be reached for the launch: timed out",
     "chat could not be reached for the launch: [Errno 104] Connection reset by peer",
-    "chat answered the launch with 500 instead of a page path",
+    "chat answered the launch with 500: boom",
+    "chat answered the launch with 500 and no reason",
     "chat answered the launch with no page path",
-    "chat answered the launch with 404 and no refusal detail",
+    "chat answered the launch with 404 and no reason",
     "chat is stopped and could not be started for the launch",
   ])("leaves in doubt a launch the shell answered 502 '%s', which its app may have acted on", async (detail) => {
     const failure = await launchFailure(502, detail);
