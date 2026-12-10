@@ -117,9 +117,12 @@ from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import START_IDEAS_LABEL
+from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 from imbue.chat.harnesses.antigravity.queue_tracker import OUTBOX_FILENAME
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
 from imbue.chat.harnesses.antigravity.queue_tracker import get_tracker
+from imbue.chat.harnesses.antigravity.testing import agy_models_output
+from imbue.chat.harnesses.antigravity.testing import write_agent_model_list
 from imbue.chat.harnesses.codex.activity import CodexActivityTracker
 from imbue.chat.harnesses.codex.model import codex_models_to_options
 from imbue.chat.harnesses.codex.model import get_codex_model_options_path
@@ -6642,6 +6645,19 @@ def test_a_pick_for_an_antigravity_agent_is_held_for_its_worker_to_type(agent_ma
     agy_info = agent_manager.get_agent_info_by_id("agent-agy")
     assert agy_info is not None
     drop_tracker(agy_info.id)
+    write_agent_model_list(
+        agy_info,
+        AgyModelListSnapshot(
+            models_output=agy_models_output(
+                (
+                    ("gemini-3.8-flash-high", "Gemini 3.8 Flash (High)"),
+                    ("gemini-3.8-flash-low", "Gemini 3.8 Flash (Low)"),
+                )
+            ),
+            effort_output_by_slug={},
+            fetched_at=datetime.now(timezone.utc),
+        ),
+    )
 
     agent_manager.apply_model_pick(agy_info, ModelPick(model_id="gemini-3.8-flash", effort="low"))
 

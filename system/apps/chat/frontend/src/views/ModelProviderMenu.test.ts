@@ -254,6 +254,14 @@ const LOW_MEDIUM_HIGH = [
   { level: "medium", in_picker: true },
   { level: "high", in_picker: true },
 ];
+// A model of a harness with no catalog, which only an account's own answer names.
+const NEON = {
+  ...OPUS,
+  id: "gemini-4-neon",
+  label: "Gemini 4 Neon",
+  efforts: LOW_MEDIUM_HIGH,
+  default_effort: "high",
+};
 const ACCOUNT = {
   id: "acct-1",
   lane: "anthropic",
@@ -350,6 +358,102 @@ describe("the combo card", () => {
 
     // At the model's own starting effort: a harness refuses a model that has efforts picked without one.
     expect(launchChoices).toEqual([["a1", "acct-1", { model_id: "sonnet", effort: "medium", fast: false }]]);
+  });
+
+  it("asks the account for the models a chat with no agent yet can start on, when its harness has no catalog", async () => {
+    agentState.agent = null;
+    agentState.provisional = { account_id: "", phase: "creating", model_pick: null };
+    catalogState.catalog = catalogOf({ picker_mode: "dynamic", options: [] });
+    const request = vi.spyOn(m, "request").mockResolvedValue({ models: null, options: [NEON] });
+    launchChoices.length = 0;
+    render();
+
+    click(".model-selector-trigger");
+    click('[data-menu-row="model"]');
+    expect(screenText()).toContain("Loading models...");
+    await vi.waitFor(() => {
+      render();
+      expect(screenText()).toContain("Gemini 4 Neon");
+    });
+    clickSubmenuRow("Gemini 4 Neon");
+
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: expect.stringContaining("/api/accounts/:accountId/model-options"),
+        params: { accountId: "acct-1" },
+      }),
+    );
+    expect(launchChoices).toEqual([["a1", "acct-1", { model_id: "gemini-4-neon", effort: "high", fast: false }]]);
+  });
+
+  it("asks the account again on the next open when its first answer did not come", async () => {
+    agentState.agent = null;
+    agentState.provisional = { account_id: "", phase: "creating", model_pick: null };
+    catalogState.catalog = catalogOf({ picker_mode: "dynamic", options: [] });
+    let answerSecondAsk: (value: unknown) => void = () => {};
+    vi.spyOn(m, "request")
+      .mockRejectedValueOnce(new Error("agy is still listing"))
+      .mockReturnValueOnce(new Promise((resolve) => (answerSecondAsk = resolve)));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    render();
+
+    click(".model-selector-trigger");
+    click('[data-menu-row="model"]');
+    await vi.waitFor(() => {
+      render();
+      expect(screenText()).toContain("No models available.");
+    });
+
+    click(".model-selector-trigger");
+    click(".model-selector-trigger");
+    click('[data-menu-row="model"]');
+    render();
+    expect(screenText()).toContain("Loading models...");
+    expect(screenText()).not.toContain("No models available.");
+
+    answerSecondAsk({ models: null, options: [NEON] });
+    await vi.waitFor(() => {
+      render();
+      expect(screenText()).toContain("Gemini 4 Neon");
+    });
+  });
+
+  it("offers a dynamic harness's catalog to a chat with no agent yet until its account answers", async () => {
+    agentState.agent = null;
+    agentState.provisional = {
+      account_id: "",
+      phase: "creating",
+      model_pick: { model_id: "opus", effort: null, fast: false },
+    };
+    catalogState.catalog = catalogOf({ picker_mode: "dynamic", options: [OPUS] });
+    let answerAsk: (value: unknown) => void = () => {};
+    vi.spyOn(m, "request").mockReturnValueOnce(new Promise((resolve) => (answerAsk = resolve)));
+    render();
+    expect(ROOT().querySelector(".model-selector-provisional")?.textContent).toBe("Opus");
+
+    click(".model-selector-trigger");
+    click('[data-menu-row="model"]');
+    render();
+    expect(screenText()).not.toContain("Loading models...");
+    expect(screenText()).toContain("Opus");
+
+    answerAsk({ models: null, options: [NEON] });
+    await vi.waitFor(() => {
+      render();
+      expect(screenText()).toContain("Gemini 4 Neon");
+    });
+  });
+
+  it("names a new chat's picked model by its id before its account's models have loaded, when its harness has no catalog", () => {
+    agentState.agent = null;
+    agentState.provisional = {
+      account_id: "",
+      phase: "creating",
+      model_pick: { model_id: "gemini-4-neon", effort: "high", fast: false },
+    };
+    catalogState.catalog = catalogOf({ picker_mode: "dynamic", options: [] });
+    render();
+    expect(ROOT().querySelector(".model-selector-provisional")?.textContent).toBe("gemini-4-neon");
   });
 
   it("keeps the plain chip for a chat whose create failed", () => {

@@ -144,8 +144,8 @@ natural steps. For `[ai-script]` steps, read and follow the
 
 - `argparse` entry point; no interactive prompts.
 - Stateless across runs by default. Transient per-step I/O between subcommands
-  is fine; durable cross-run state is not. If it is needed, flag it at Gate 2
-  rather than inventing a persistence scheme.
+  is fine; durable cross-run state is not. If it is needed, say so before you
+  build it rather than inventing a persistence scheme.
 - Fail loudly: exit non-zero on error, write the error to stderr.
 - Document the invocation in SKILL.md:
   `uv run --no-sync .agents/skills/<name>/python/<name_with_underscores>_skill/run.py <args>`
