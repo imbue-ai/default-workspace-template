@@ -282,14 +282,36 @@ def test_a_held_block_delivered_on_a_later_try_is_noted_as_sent_again_only_when_
     assert noted == (["held"] if is_noted else [])
 
 
-def test_a_new_grok_process_starts_with_nothing_held(tmp_path: Path) -> None:
+def test_a_new_grok_process_returns_what_was_held_for_the_old_one_and_types_none_of_it(tmp_path: Path) -> None:
     agent = _agent_holding(tmp_path, "for the old process")
 
     agent.restart_process()
     agent.outbox().flush_automatically()
+    notices_after_the_return = len(agent.change_notices)
+    agent.outbox().flush_automatically()
 
     assert agent.typed == []
     assert agent.queued() == []
+    assert agent.returned() == ["for the old process"]
+    assert [entry["is_returned"] for entry in agent.published[-1]] == [True]
+    assert len(agent.change_notices) == notices_after_the_return, "a returned message gives the worker nothing to do"
+
+
+def test_a_message_held_then_the_workspace_restarted_is_returned_when_grok_next_starts(tmp_path: Path) -> None:
+    """The restart sequence: a message held behind a turn, the workspace stopped (grok down, the chat app rebuilt
+    from its journal), then grok started again, which moves its process-start marker."""
+    agent = _agent_holding(tmp_path, "held during a turn")
+    agent.end_turn("STOPPED")
+    drop_outbox(agent.state_dir)
+    assert agent.queued() == ["held during a turn"]
+
+    agent.restart_process()
+    agent.outbox().send_or_hold("sent after the start", True)
+
+    assert agent.typed == ["sent after the start"]
+    assert agent.returned() == ["held during a turn"]
+    assert agent.session().take_returned_block() == "held during a turn"
+    assert agent.returned() == []
 
 
 def test_held_messages_survive_a_chat_app_restart_while_the_same_grok_runs(tmp_path: Path) -> None:

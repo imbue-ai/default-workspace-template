@@ -1289,6 +1289,16 @@ export async function shoulderTap(chatId: string): Promise<{ status: string; blo
   return { status: result.status, block: result.block ?? "" };
 }
 
+/** Take back, for the composer, the messages the chat held for an agent process that ended before it took them.
+ *  Each is handed to one page only; another gets "". */
+export async function takeReturnedMessages(chatId: string): Promise<{ block: string }> {
+  return await m.request<{ block: string }>({
+    method: "POST",
+    url: apiUrl("/api/chats/:chatId/take-returned-messages"),
+    params: { chatId },
+  });
+}
+
 /** Interrupt to composer: restart the agent and get the queued messages back as
  *  one concatenated block to drop into the composer, unsent. */
 export async function drainToComposer(chatId: string): Promise<{ block: string }> {

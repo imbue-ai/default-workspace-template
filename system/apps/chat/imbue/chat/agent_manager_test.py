@@ -5292,7 +5292,15 @@ def test_stop_activity_tracking_clears_caches(agent_manager: AgentManager, tmp_p
 def _plain_queued_wire(snapshot: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The wire shape of queued entries whose content gets no render decision."""
     return [
-        {**entry, "display": None, "display_label": None, "display_body": None, "author": None, "author_name": None}
+        {
+            "is_returned": False,
+            **entry,
+            "display": None,
+            "display_label": None,
+            "display_body": None,
+            "author": None,
+            "author_name": None,
+        }
         for entry in snapshot
     ]
 
@@ -5468,6 +5476,27 @@ def test_shoulder_tap_available_reflects_queue_and_send_in_flight(agent_manager:
     assert available() is True
 
     agent_manager.stop()
+
+
+def test_a_queue_of_only_returned_messages_offers_no_tap_and_holds_up_no_restart(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """A returned message waits for the composer, not the agent: there is nothing to tap through, and a restart cuts
+    nothing of it short."""
+    (tmp_path / "agents" / "agent-1").mkdir(parents=True)
+    _seed_agent(agent_manager, "agent-1", state="WAITING")
+    agent_manager._ensure_activity_tracking("agent-1")
+    try:
+        agent_manager.update_queued_messages(
+            "agent-1", [{"queued_id": "q1", "content": "hi", "timestamp": "t", "is_returned": True}]
+        )
+
+        [snapshot] = agent_manager.get_chat_snapshots()
+        assert [queued.is_returned for queued in snapshot.active_agent.queued_messages] == [True]
+        assert snapshot.active_agent.shoulder_tap_available is False
+        assert agent_manager.restart_busy_reason_for_chat(ChatId("agent-1")) is None
+    finally:
+        agent_manager.stop()
 
 
 def test_update_queued_messages_no_op_when_not_tracked(agent_manager: AgentManager) -> None:
@@ -6936,10 +6965,10 @@ def test_note_agent_alive_flips_a_dead_state_to_waiting(agent_manager: AgentMana
     assert agent_manager.is_agent_alive("revived")
 
 
-def test_note_agent_alive_leaves_live_and_unknown_states_alone(agent_manager: AgentManager) -> None:
-    """Only a positively-dead state is corrected: RUNNING must not be demoted to WAITING
-    (the fold would lose a turn in flight), UNKNOWN is non-evidence, and an untracked id
-    is not something to invent a record for."""
+def test_note_agent_alive_leaves_a_live_state_alone_and_corrects_an_unknown_one(agent_manager: AgentManager) -> None:
+    """A live state stands: RUNNING must not be demoted to WAITING (the fold would lose a turn
+    in flight). UNKNOWN is corrected like a dead state: the start this server just ran is the
+    evidence it lacked. An untracked id is not something to invent a record for."""
     _seed_agent(agent_manager, "busy", state="RUNNING")
     agent_manager.note_agent_alive("busy")
     busy = agent_manager.get_agent_by_id("busy")
@@ -6950,7 +6979,7 @@ def test_note_agent_alive_leaves_live_and_unknown_states_alone(agent_manager: Ag
     agent_manager.note_agent_alive("unseen")
     unseen = agent_manager.get_agent_by_id("unseen")
     assert unseen is not None
-    assert unseen.state == "UNKNOWN"
+    assert unseen.state == "WAITING"
 
     agent_manager.note_agent_alive("never-tracked")
     assert agent_manager.get_agent_by_id("never-tracked") is None

@@ -130,6 +130,18 @@ def test_a_send_to_a_grok_that_is_down_goes_to_mngr_which_starts_it(tmp_path: Pa
     assert agent.queued() == []
 
 
+@pytest.mark.parametrize("unread_state", ["UNKNOWN", None])
+def test_a_send_to_a_grok_mngr_does_not_report_alive_goes_to_mngr_which_starts_it(
+    tmp_path: Path, unread_state: str | None
+) -> None:
+    agent = _agent(tmp_path, unread_state)
+
+    assert agent.session().send("hello after the restart", "m1") is SendOutcome.OK
+
+    assert agent.typed == ["hello after the restart"]
+    assert agent.queued() == []
+
+
 def test_a_send_to_a_grok_that_would_not_start_fails_with_mngrs_reason(tmp_path: Path) -> None:
     agent = _agent(tmp_path, "STOPPED")
     agent.send_failures.append(
@@ -239,7 +251,7 @@ def test_send_now_cancels_the_turn_and_types_the_held_block(tmp_path: Path) -> N
 
     outcome = _send_now(session, agent)
 
-    assert (outcome.status, outcome.error_detail) == ("flushed", None)
+    assert (outcome.status, outcome.error_detail, outcome.is_agent_started) == ("flushed", None, False)
     assert agent.pressed == [GROK_CANCEL_KEY]
     assert agent.typed == ["first\nsecond"]
     assert agent.queued() == []
@@ -326,6 +338,21 @@ def test_send_now_types_a_block_mngr_refused_earlier_and_reports_why_it_is_refus
     assert (delivered.status, delivered.error_detail) == ("flushed", None)
     assert agent.typed == ["held", "held", "held"]
     assert agent.pressed == []
+    assert agent.queued() == []
+
+
+@pytest.mark.parametrize("down_state", ["STOPPED", "UNKNOWN"])
+def test_send_now_types_the_held_block_through_mngrs_send_which_starts_a_grok_that_is_down(
+    tmp_path: Path, down_state: str
+) -> None:
+    agent, session = _session_holding(tmp_path, "held")
+    agent.end_turn(down_state)
+
+    outcome = _send_now(session, agent)
+
+    assert (outcome.status, outcome.is_agent_started) == ("flushed", True)
+    assert agent.pressed == []
+    assert agent.typed == ["held"]
     assert agent.queued() == []
 
 

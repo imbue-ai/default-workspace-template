@@ -81,6 +81,8 @@ class ShoulderTapOutcome(FrozenModel):
     block: str = ""
     error_detail: str | None = None
     error_status_code: int = 500
+    # Whether the tap delivered through mngr's send to an agent that did not read alive, which that send starts.
+    is_agent_started: bool = False
 
 
 class AtomicShoulderTap(ABC):
@@ -201,6 +203,11 @@ class AgentHarnessSession(ABC):
 
     def in_flight_block(self) -> str:
         """The still-in-flight (Sending) messages as one concatenated block ('' = none)."""
+        return ""
+
+    def take_returned_block(self) -> str:
+        """Remove and return, as one block for the composer, the messages the chat held for an agent process that
+        ended before it took them ('' = none, the default for a harness that holds no queue of its own)."""
         return ""
 
     def read_streamed_reply(self) -> StreamedReply | None:

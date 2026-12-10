@@ -74,6 +74,9 @@ const mocks = vi.hoisted(() => {
     cancelHandoff: vi.fn(async () => ({ returned_block: "" })),
     switching,
     drainToComposer: vi.fn(async () => ({ block: "" })),
+    takeReturnedMessages: vi.fn(async (_chatId: string) => ({ block: "" })),
+    // The chat's queued messages as the chat app last listed them; none at rest.
+    queued: [] as { queued_id: string; content: string; timestamp: string; is_returned?: boolean }[],
     getComposerAttachments: vi.fn(() => [] as unknown[]),
     clearComposerAttachments: vi.fn(),
     uploadDescribedFileToComposer: vi.fn(),
@@ -158,6 +161,7 @@ vi.mock("../models/Response", () => ({
   sentUserTurnIds: () => new Set(["turn-before-the-send"]),
   sendMessage: mocks.sendMessage,
   drainToComposer: mocks.drainToComposer,
+  takeReturnedMessages: (chatId: string) => mocks.takeReturnedMessages(chatId),
   interruptAgent: mocks.interruptAgent,
   mintMessageId: () => `m-${Math.random().toString(36).slice(2)}`,
 }));
@@ -273,6 +277,7 @@ vi.mock("../models/Chats", async (importOriginal) => ({
   getChatById: () =>
     mocks.isChatRegistered ? { active_agent: mocks.agent, handoff: mocks.switching.handoff } : undefined,
   getProvisionalChat: () => mocks.provisional,
+  getQueuedMessagesForChat: () => mocks.queued,
   addHeldSendFailedListener: (listener: (chatId: string, messageId: string, detail: string, kind: string) => void) => {
     mocks.heldSendFailedListener = listener;
   },
@@ -1301,6 +1306,66 @@ describe("MessageInput stop-to-composer handback", () => {
     typeDraft(component, "agent-1", "keep me");
     const textarea = await clickStop(component, "agent-1");
     expect(textarea?.attrs?.value).toBe("keep me");
+  });
+});
+
+describe("MessageInput messages returned for the composer", () => {
+  beforeEach(() => {
+    mocks.takeReturnedMessages.mockReset();
+    mocks.takeReturnedMessages.mockResolvedValue({ block: "" });
+    mocks.agent.harness = "grok";
+    mocks.agent.activity_state = undefined;
+    mocks.queued = [];
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    mocks.queued = [];
+  });
+
+  it("takes them back into the composer once, above the draft, and says why", async () => {
+    mocks.queued = [
+      { queued_id: "grok-1", content: "held during a turn", timestamp: "t0", is_returned: true },
+      { queued_id: "grok-2", content: "still waiting for the agent", timestamp: "t1", is_returned: false },
+    ];
+    mocks.takeReturnedMessages.mockResolvedValueOnce({ block: "held during a turn" });
+    localStorage.setItem("message-text:agent-1", "my draft");
+    const component = MessageInput();
+    const render = () => component.view!({ attrs: { chatId: "agent-1" } } as never);
+
+    render();
+    render();
+    await flushAsync();
+    mocks.queued = [];
+    const after = render();
+
+    expect(mocks.takeReturnedMessages.mock.calls).toEqual([["agent-1"]]);
+    expect(findByTag(after, "textarea")?.attrs?.value).toBe("held during a turn\n\nmy draft");
+    expect(renderedText(after)).toContain("Your queued message wasn't sent");
+  });
+
+  it("asks for nothing while every queued message still waits for the agent", async () => {
+    mocks.queued = [{ queued_id: "grok-1", content: "waiting", timestamp: "t0", is_returned: false }];
+    const component = MessageInput();
+
+    component.view!({ attrs: { chatId: "agent-1" } } as never);
+    await flushAsync();
+
+    expect(mocks.takeReturnedMessages).not.toHaveBeenCalled();
+  });
+
+  it("says nothing when another page took them first", async () => {
+    mocks.queued = [{ queued_id: "grok-1", content: "held during a turn", timestamp: "t0", is_returned: true }];
+    const component = MessageInput();
+    const render = () => component.view!({ attrs: { chatId: "agent-1" } } as never);
+
+    render();
+    await flushAsync();
+    mocks.queued = [];
+    const after = render();
+
+    expect(renderedText(after)).not.toContain("wasn't sent");
+    expect(localStorage.getItem("message-text:agent-1")).toBeNull();
   });
 });
 

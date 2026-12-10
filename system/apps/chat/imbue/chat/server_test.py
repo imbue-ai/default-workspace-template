@@ -115,6 +115,9 @@ from imbue.chat.harnesses.codex.model import get_codex_model_options_path
 from imbue.chat.harnesses.codex.model import read_codex_model_options
 from imbue.chat.harnesses.codex.session import CodexHarnessSession
 from imbue.chat.harnesses.events import DisplayKind
+from imbue.chat.harnesses.grok.activity import GrokActivityTracker
+from imbue.chat.harnesses.grok.outbox import drop_outbox
+from imbue.chat.harnesses.grok.outbox import get_outbox
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import HARNESS_LABEL
 from imbue.chat.harnesses.message_display import BACKGROUND_TASK_REPORT_TAG
@@ -2077,6 +2080,125 @@ def test_a_send_to_a_stopped_agent_reads_as_waking_up_while_the_send_starts_it()
     assert status == 200
     assert (True, True) in connecting_pushes
     assert connecting_pushes[-1] == (False, False)
+
+
+def _move_mtime(path: Path, mtime_ns: int) -> None:
+    path.touch()
+    os.utime(path, ns=(mtime_ns, mtime_ns))
+
+
+@contextmanager
+def _chat_app_with_a_grok_agent(
+    listed_state: str, held_before_the_restart: tuple[str, ...] = ()
+) -> Generator[tuple[str, Path, AgentManager, RecordingMngrMessenger, FlaskClient], None, None]:
+    """A chat app just started, listing a grok agent ``listed_state``, whose files are those of a grok that ran before
+    it, with ``held_before_the_restart`` held for that grok."""
+    agent_id = f"agent-{uuid4().hex}"
+    state_dir = agent_state_dir(Path(os.environ["MNGR_HOST_DIR"]), agent_id)
+    state_dir.mkdir(parents=True)
+    _move_mtime(state_dir / GrokActivityTracker.marker_filename, 1_700_000_000_000_000_000)
+    _move_mtime(state_dir / "grok_session_started", 1_700_000_001_000_000_000)
+    for text in held_before_the_restart:
+        get_outbox(state_dir).queue.enqueue(text, "2026-12-10T02:10:00Z")
+    drop_outbox(state_dir)
+    messenger = RecordingMngrMessenger()
+    manager = AgentManager.build(WebSocketBroadcaster(), messenger=messenger)
+    manager.note_agent_list_known()
+    seed_agent_state(manager, agent_id, name="grok-agent", state=listed_state, harness=HarnessType.GROK)
+    manager._ensure_activity_tracking(agent_id)
+    state = build_test_state(agent_manager=manager)
+    try:
+        yield agent_id, state_dir, manager, messenger, create_application(state).test_client()
+    finally:
+        state.shutdown()
+        drop_outbox(state_dir)
+
+
+def _start_grok_like_mngr(state_dir: Path, started: list[str]) -> Callable[[str], None]:
+    """mngr's start of grok: its launch moves the process-start marker, and its SessionStart hook writes the ready
+    marker."""
+
+    def start(agent_name: str) -> None:
+        started.append(agent_name)
+        _move_mtime(state_dir / GrokActivityTracker.marker_filename, 1_700_000_600_000_000_000)
+        _move_mtime(state_dir / "grok_session_started", 1_700_000_601_000_000_000)
+
+    return start
+
+
+def _grok_agent_info(agent_id: str, state_dir: Path, state: str) -> AgentInfo:
+    return AgentInfo(
+        id=agent_id,
+        name="grok-agent",
+        state=state,
+        agent_state_dir=state_dir,
+        claude_config_dir=state_dir / "unused",
+        harness=HarnessType.GROK,
+    )
+
+
+def test_a_send_to_a_grok_chat_listed_unknown_starts_grok_and_is_delivered() -> None:
+    """After a workspace restart the chat app lists a young stopped chat UNKNOWN; its send must start the agent, not
+    wait for a grok nothing will start."""
+    with _chat_app_with_a_grok_agent("UNKNOWN") as (agent_id, state_dir, manager, messenger, client):
+        started: list[str] = []
+        with (
+            patch(
+                "imbue.chat.server._find_active_agent", return_value=_grok_agent_info(agent_id, state_dir, "UNKNOWN")
+            ),
+            patch("imbue.chat.server.start_agent_for_send", _start_grok_like_mngr(state_dir, started)),
+        ):
+            response = client.post(
+                f"/api/chats/{agent_id}/message", json={"message": "hello after the restart", "message_id": "m-1"}
+            )
+
+        assert response.status_code == 200
+        assert started == ["grok-agent"]
+        assert messenger.sent == [(agent_id, "hello after the restart")]
+        listed = manager.get_agent_by_id(agent_id)
+        assert listed is not None
+        assert listed.state == "WAITING"
+        assert listed.queued_messages == ()
+
+
+def test_a_message_held_for_grok_before_a_workspace_restart_comes_back_for_the_composer_when_grok_next_starts() -> (
+    None
+):
+    """The restart sequence: a message held behind a turn, the workspace stopped, the chat app restarted, then a send
+    starts grok again. The held message is never sent into the new grok and never dropped: it is returned, and the
+    page takes it back once."""
+    with _chat_app_with_a_grok_agent("STOPPED", ("held during a turn",)) as (
+        agent_id,
+        state_dir,
+        manager,
+        messenger,
+        client,
+    ):
+        assert [entry["content"] for entry in get_outbox(state_dir).queue.snapshot()] == ["held during a turn"]
+        started: list[str] = []
+        with (
+            patch(
+                "imbue.chat.server._find_active_agent", return_value=_grok_agent_info(agent_id, state_dir, "STOPPED")
+            ),
+            patch("imbue.chat.server.start_agent_for_send", _start_grok_like_mngr(state_dir, started)),
+        ):
+            sent = client.post(f"/api/chats/{agent_id}/message", json={"message": "next", "message_id": "m-2"})
+            listed = manager.get_agent_by_id(agent_id)
+            first_take = client.post(f"/api/chats/{agent_id}/take-returned-messages")
+            second_take = client.post(f"/api/chats/{agent_id}/take-returned-messages")
+
+        assert sent.status_code == 200
+        assert started == ["grok-agent"]
+        assert messenger.sent == [(agent_id, "next")]
+        assert listed is not None
+        assert [(queued.content, queued.is_returned) for queued in listed.queued_messages] == [
+            ("held during a turn", True)
+        ]
+        assert first_take.get_json() == {"block": "held during a turn"}
+        assert second_take.get_json() == {"block": ""}
+        after = manager.get_agent_by_id(agent_id)
+        assert after is not None
+        assert after.queued_messages == ()
 
 
 class _FakeCodexLedger(CodexMessageLedger):

@@ -1,6 +1,7 @@
 """Unit tests for agy's held queue: claims, settles, journal lifetime and publication."""
 
 import json
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,20 @@ def _tracker(tmp_path: Path, token: str = "session-1") -> AntigravityQueueTracke
 
 
 def _contents(tracker: AntigravityQueueTracker) -> list[str]:
-    return [str(entry["content"]) for entry in tracker.snapshot()]
+    """The entries held for delivery."""
+    return [str(entry["content"]) for entry in tracker.snapshot() if not entry["is_returned"]]
+
+
+def _returned(tracker: AntigravityQueueTracker) -> list[str]:
+    """The entries returned for the composer."""
+    return [str(entry["content"]) for entry in tracker.snapshot() if entry["is_returned"]]
+
+
+def _start_agy(state_dir: Path, started_ns: int) -> None:
+    """mngr stamps the process-start marker as it launches agy, on a first start and on a resume alike."""
+    marker = state_dir / "antigravity_process_started"
+    marker.touch()
+    os.utime(marker, ns=(started_ns, started_ns))
 
 
 def test_enqueue_then_snapshot_preserves_order(tmp_path: Path) -> None:
@@ -157,20 +171,90 @@ def test_the_queue_survives_a_backend_restart(tmp_path: Path) -> None:
     assert _contents(_tracker(tmp_path)) == ["beep"]
 
 
-def test_the_queue_does_not_survive_a_new_session(tmp_path: Path) -> None:
+def test_a_queue_journalled_for_an_ended_session_is_returned_not_replayed(tmp_path: Path) -> None:
     first = _tracker(tmp_path, token="session-1")
     first.enqueue("beep", "t0")
-    assert _contents(_tracker(tmp_path, token="session-2")) == []
+
+    restarted = _tracker(tmp_path, token="session-2")
+
+    assert _contents(restarted) == []
+    assert _returned(restarted) == ["beep"]
+    assert restarted.begin_flush() == ("", (), 0)
 
 
-def test_set_session_discards_rather_than_carrying_the_queue_over(tmp_path: Path) -> None:
+def test_set_session_returns_the_queue_rather_than_carrying_it_over(tmp_path: Path) -> None:
     """Part B: NEVER revived, NEVER auto-sent on resume. Swapping the token in place while
     keeping the entries would deliver a dead session's queue into a fresh agy."""
     tracker = _tracker(tmp_path, token="session-1")
     tracker.enqueue("beep", "t0")
+
     assert tracker.set_session("session-2") is True
-    assert tracker.snapshot() == []
+
+    assert [(entry["content"], entry["is_returned"], entry["is_sending"]) for entry in tracker.snapshot()] == [
+        ("beep", True, False)
+    ]
+    assert tracker.has_entries() is False
+    assert tracker.deliverable_block() == ""
+    assert tracker.begin_flush() == ("", (), 0)
+
+
+def test_returned_entries_are_taken_back_once_and_survive_a_chat_app_restart_until_then(tmp_path: Path) -> None:
+    tracker = _tracker(tmp_path, token="session-1")
+    tracker.enqueue("beep", "t0")
+    tracker.set_session("session-2")
+
+    restarted = _tracker(tmp_path, token="session-2")
+
+    assert _returned(restarted) == ["beep"]
+    assert restarted.take_returned() == "beep"
+    assert restarted.take_returned() == ""
+    assert restarted.snapshot() == []
     assert not (tmp_path / "agy_outbox.jsonl").exists()
+
+
+def test_a_message_held_then_the_workspace_restarted_is_returned_when_agy_next_starts(tmp_path: Path) -> None:
+    """The restart sequence: a message held behind a turn, the chat app restarted with agy down, then agy started
+    again, which moves its process-start marker."""
+    _start_agy(tmp_path, 1_700_000_000_000_000_000)
+    _tracker(tmp_path, token=session_token(tmp_path)).enqueue("held during a turn", "t0")
+    restarted = _tracker(tmp_path, token=session_token(tmp_path))
+    assert _contents(restarted) == ["held during a turn"]
+
+    _start_agy(tmp_path, 1_700_000_600_000_000_000)
+
+    assert restarted.set_session(session_token(tmp_path)) is True
+    assert _contents(restarted) == []
+    assert restarted.take_returned() == "held during a turn"
+
+
+def test_a_new_session_leaves_a_claimed_entry_to_its_flush(tmp_path: Path) -> None:
+    """The flush's send is what starts the new session: a send that lands settles its entry, and one that does not
+    leaves it held to be typed again."""
+    tracker = _tracker(tmp_path, token="session-1")
+    tracker.enqueue("being typed", "t0")
+    _block, claimed, generation = tracker.begin_flush()
+    tracker.enqueue("not yet claimed", "t1")
+
+    tracker.set_session("session-2")
+
+    assert _returned(tracker) == ["not yet claimed"]
+    assert _contents(tracker) == ["being typed"]
+    tracker.finish_flush(claimed, generation, delivered=())
+    assert _contents(tracker) == ["being typed"]
+    assert tracker.deliverable_block() == "being typed"
+
+
+def test_stop_takes_the_returned_entries_back_first(tmp_path: Path) -> None:
+    tracker = _tracker(tmp_path, token="session-1")
+    tracker.enqueue("for the ended session", "t0")
+    tracker.set_session("session-2")
+    tracker.enqueue("for this session", "t1")
+
+    block, taken = tracker.take_unclaimed()
+
+    assert block == "for the ended session\nfor this session"
+    assert len(taken) == 2
+    assert tracker.snapshot() == []
 
 
 def test_set_session_to_the_same_token_is_a_no_op(tmp_path: Path) -> None:

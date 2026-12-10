@@ -36,6 +36,7 @@ import {
   mintMessageId,
   sendMessage,
   sentUserTurnIds,
+  takeReturnedMessages,
 } from "../models/Response";
 import { cancelHandoff, switchChat } from "../models/Handoffs";
 import { addModelChoiceFailureListener } from "../models/ModelSettings";
@@ -84,6 +85,7 @@ import {
   addHeldSendFailedListener,
   getChatById,
   getProvisionalChat,
+  getQueuedMessagesForChat,
   refuseSendToFailedChat,
   isHandoffCancellable,
   isLaunchInFlight,
@@ -346,6 +348,31 @@ addHeldSendFailedListener((chatId, messageId, detail, kind) => {
   restoreComposerDraft(chatId, held.draft);
   raiseFailureNotice(chatId, { title: "Couldn't send your message", detail, kind: sendFailureKindOf(kind) });
 });
+
+// Chats whose returned messages this page is taking back, so a redraw meanwhile does not ask again.
+const returnedMessageTakesInFlight = new Set<string>();
+
+/** Put the messages the chat app returned for ``chatId`` -- held for an agent process that ended before it took
+ *  them -- back in its composer, and say why. */
+async function takeReturnedMessagesBack(chatId: string, count: number): Promise<void> {
+  returnedMessageTakesInFlight.add(chatId);
+  try {
+    const { block } = await takeReturnedMessages(chatId);
+    if (!block) return;
+    prependToComposer(chatId, block);
+    raiseFailureNotice(chatId, {
+      title: count === 1 ? "Your queued message wasn't sent" : "Your queued messages weren't sent",
+      detail:
+        count === 1
+          ? "The agent stopped before it took it, so it's back in the message box."
+          : "The agent stopped before it took them, so they're back in the message box.",
+    });
+  } catch (err) {
+    console.error(`Failed to take back the returned messages of chat ${chatId}: ${describeRequestError(err)}`);
+  } finally {
+    returnedMessageTakesInFlight.delete(chatId);
+  }
+}
 
 /**
  * Put ``text`` and ``attachments`` back in ``chatId``'s composer, above whatever is in it now.
@@ -1329,6 +1356,11 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         actionFailureInFlight = null;
         actionFailureKind = "unknown";
         externalRetry = null;
+      }
+
+      const returnedCount = getQueuedMessagesForChat(chatId).filter((queued) => queued.is_returned === true).length;
+      if (returnedCount > 0 && !returnedMessageTakesInFlight.has(chatId)) {
+        void takeReturnedMessagesBack(chatId, returnedCount);
       }
 
       // A sibling view (a native tap whose resend failed) merged a returned block into this agent's

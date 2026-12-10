@@ -279,4 +279,9 @@ class ScriptedGrokAgent:
         return outbox
 
     def queued(self) -> list[str]:
-        return [str(entry["content"]) for entry in self.outbox().queue.snapshot()]
+        """The held messages that wait for grok."""
+        return [str(entry["content"]) for entry in self.outbox().queue.snapshot() if not entry["is_returned"]]
+
+    def returned(self) -> list[str]:
+        """The held messages returned for the composer: grok's process ended before it took them."""
+        return [str(entry["content"]) for entry in self.outbox().queue.snapshot() if entry["is_returned"]]

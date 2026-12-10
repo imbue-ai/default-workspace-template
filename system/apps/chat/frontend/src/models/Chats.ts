@@ -220,6 +220,9 @@ export interface QueuedMessage extends DisplayDecision, MessageAuthor {
   // interrupt+resend, or a Claude message still queued when the reply landed): it renders as an
   // ordinary send's bubble rather than as a plain queued chip.
   is_sending?: boolean;
+  // True for a message held for an agent process that ended before it took it: it is never sent, and the composer
+  // of the page showing the chat takes it back.
+  is_returned?: boolean;
 }
 
 /** Where a chat that is not an agent yet stands (the backend's ``ProvisionalChatPhase``). */

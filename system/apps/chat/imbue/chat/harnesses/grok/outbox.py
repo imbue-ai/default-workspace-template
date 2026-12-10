@@ -23,8 +23,7 @@ from loguru import logger
 
 from imbue.chat.activity_state import ACTIVE_MARKER_FILENAME
 from imbue.chat.activity_state import BACKGROUND_LIFECYCLE_STATE
-from imbue.chat.activity_state import UNKNOWN_LIFECYCLE_STATE
-from imbue.chat.activity_state import is_lifecycle_dead
+from imbue.chat.activity_state import is_lifecycle_alive
 from imbue.chat.activity_state import resolve_is_turn_in_flight
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.harnesses.antigravity.queue_tracker import AntigravityQueueTracker
@@ -230,8 +229,7 @@ class GrokOutbox:
         lifecycle_state = self._lifecycle_state()
         return (
             lifecycle_state is not None
-            and lifecycle_state != UNKNOWN_LIFECYCLE_STATE
-            and not is_lifecycle_dead(lifecycle_state)
+            and is_lifecycle_alive(lifecycle_state)
             and not self._is_turn_in_flight(lifecycle_state)
         )
 
@@ -278,7 +276,7 @@ class GrokOutbox:
                 self._flush_lock.release()
 
     def adopt_session(self) -> None:
-        """Drop what was held for an earlier grok process: a new one starts with nothing queued."""
+        """Return what was held for an earlier grok process, for the composer: a new one starts with nothing queued."""
         self.queue.set_session(session_token(self._state_dir))
 
     def send_or_hold(self, text: str, is_resent_when_unsure: bool) -> SendOutcome:
@@ -480,7 +478,7 @@ class GrokOutbox:
         held_ids = {
             str(entry["queued_id"])
             for entry in self.queue.snapshot()
-            if not self.queue.is_exhausted(str(entry["queued_id"]))
+            if not entry["is_returned"] and not self.queue.is_exhausted(str(entry["queued_id"]))
         }
         self._automatically_failed_ids &= held_ids
         is_block_due = bool(held_ids) and not held_ids <= self._automatically_failed_ids

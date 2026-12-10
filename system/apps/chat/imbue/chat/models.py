@@ -424,6 +424,13 @@ class DrainToComposerResponse(FrozenModel):
     block: str = Field(description="The queued messages as one concatenated block, or '' if the queue was empty")
 
 
+class TakeReturnedMessagesResponse(FrozenModel):
+    """Response from POST /api/chats/{id}/take-returned-messages: the messages the chat held for an agent process
+    that ended before it took them, for the composer."""
+
+    block: str = Field(description="The returned messages as one concatenated block, or '' if none were left")
+
+
 class ShoulderTapAtomicResponse(FrozenModel):
     """Response from POST /api/chats/{id}/shoulder-tap-atomic.
 
@@ -530,6 +537,13 @@ class QueuedMessageState(DisplayDecisionFields, MessageAuthorFields):
             "visible but is rendered as an ordinary sent message rather than as a plain queued "
             "chip, so it never blinks out (contract A1a). "
             "False for an ordinary parked queue chip."
+        ),
+    )
+    is_returned: bool = Field(
+        default=False,
+        description=(
+            "True for a message held for an agent process that ended before it took it: it is never sent, and the "
+            "page showing the chat takes it back into the composer (POST take-returned-messages)."
         ),
     )
 

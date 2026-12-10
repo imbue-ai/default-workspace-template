@@ -6,7 +6,6 @@ from typing import Final
 
 from loguru import logger
 
-from imbue.chat.activity_state import is_lifecycle_dead
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.harnesses.grok.model import agent_model_options
@@ -64,13 +63,13 @@ class GrokHarnessSession(FileHarnessSession):
         drop_outbox(self._deps.state_dir)
 
     def send(self, text: str, message_id: str, is_resent_when_unsure: bool = True) -> SendOutcome:
-        """Type the message when mngr reports grok free, hold it while a turn runs, and give it to mngr's own send,
-        which starts grok, when grok is down."""
-        lifecycle_state = self._deps.read_lifecycle_state()
-        if lifecycle_state is not None and is_lifecycle_dead(lifecycle_state):
+        """Type the message when mngr reports grok free, hold it while a turn runs, and otherwise give it to mngr's
+        own send, which starts grok when it is down."""
+        outbox = self._outbox()
+        if not (outbox.is_free() or outbox.is_turn_running()):
             return super().send(text, message_id, is_resent_when_unsure)
         try:
-            return self._outbox().send_or_hold(text, is_resent_when_unsure)
+            return outbox.send_or_hold(text, is_resent_when_unsure)
         finally:
             self._deps.notify_agents_changed()
 
@@ -88,8 +87,9 @@ class GrokHarnessSession(FileHarnessSession):
     ) -> ShoulderTapOutcome:
         """Send the held messages now: end the running turn with one Ctrl+C, then type them.
 
-        With no turn running they are typed at once. When mngr does not yet report grok free after the cancel, or a
-        model-bar pick typed ahead of them stays held, the worker types them once it can.
+        With no turn running they are typed at once, through mngr's send, which starts grok when it is down. When mngr
+        does not yet report grok free after the cancel, or a model-bar pick typed ahead of them stays held, the worker
+        types them once it can.
         """
         outbox = self._outbox()
         if not outbox.queue.deliverable_block():
@@ -99,15 +99,20 @@ class GrokHarnessSession(FileHarnessSession):
                 if not is_typist:
                     return ShoulderTapOutcome(status=_SEND_IN_FLIGHT)
                 self._deps.notify_agents_changed()
-                if outbox.is_turn_running():
+                is_turn_cancelled = outbox.is_turn_running()
+                is_down = not is_turn_cancelled and not outbox.is_free()
+                if is_turn_cancelled:
                     failure = self._deps.press_key_reporting_failure(GROK_CANCEL_KEY)
                     if failure is not None and outbox.is_run_marker_present():
                         return ShoulderTapOutcome(
                             status=_PRESS_REFUSED, error_detail=failure.reason, error_status_code=_BLOCKED_STATUS_CODE
                         )
-                if not outbox.is_free() or outbox.type_held() is None:
+                outcome = None if is_turn_cancelled and not outbox.is_free() else outbox.type_held()
+                if outcome is None:
                     outbox.allow_automatic_retry()
-                return ShoulderTapOutcome(status=_FLUSHED)
+                return ShoulderTapOutcome(
+                    status=_FLUSHED, is_agent_started=is_down and outcome is not None and outcome.is_delivered
+                )
         except SendFailedError as failure:
             return ShoulderTapOutcome(
                 status=_NOT_FLUSHED,
@@ -143,6 +148,12 @@ class GrokHarnessSession(FileHarnessSession):
                 else:
                     logger.info("grok: no turn of {} was left to cancel: {}", agent_info.name, failure.reason)
             block, _taken = outbox.queue.take_unclaimed()
+        return block
+
+    def take_returned_block(self) -> str:
+        block = self._outbox().queue.take_returned()
+        if block:
+            self._deps.notify_agents_changed()
         return block
 
     def switch_options(self) -> tuple[ModelOption, ...]:

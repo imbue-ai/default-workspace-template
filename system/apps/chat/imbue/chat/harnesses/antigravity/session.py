@@ -81,6 +81,12 @@ class AntigravityHarnessSession(FileHarnessSession):
         """
         return self._queue().is_sending() or super().is_sending()
 
+    def take_returned_block(self) -> str:
+        block = self._queue().take_returned()
+        if block:
+            self._deps.notify_agents_changed()
+        return block
+
     # ``in_flight_block`` is deliberately NOT overridden. Claimed entries stay in the queue --
     # that is what keeps them on screen -- so stop already accounts for them there, and
     # returning them here too would put every flushing message into the composer twice.

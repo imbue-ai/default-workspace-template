@@ -49,6 +49,7 @@ from imbue.chat.activity_state import EXITED_LIFECYCLE_STATE
 from imbue.chat.activity_state import RUNNING_LIFECYCLE_STATES
 from imbue.chat.activity_state import UNKNOWN_LIFECYCLE_STATE
 from imbue.chat.activity_state import WAITING_LIFECYCLE_STATE
+from imbue.chat.activity_state import is_lifecycle_alive
 from imbue.chat.activity_state import is_lifecycle_dead
 from imbue.chat.activity_state import is_turn_cut_off
 from imbue.chat.activity_state import is_working_activity_state
@@ -688,6 +689,12 @@ def _queued_message_state(entry: Mapping[str, Any]) -> QueuedMessageState:
     past."""
     queued = QueuedMessageState.model_validate(entry)
     return _with_display_decision(queued, classify_delivered_message(queued.content))
+
+
+@pure
+def has_parked_messages(queued_messages: Sequence[QueuedMessageState]) -> bool:
+    """Whether any queued message waits for the agent; a returned one waits for the composer instead."""
+    return any(not queued.is_returned for queued in queued_messages)
 
 
 @pure
@@ -3040,7 +3047,7 @@ class AgentManager:
         with self._lock:
             agent = self._agents.get(agent_id)
             return agent is not None and any(
-                queued.content.strip() == text.strip() for queued in agent.queued_messages
+                queued.content.strip() == text.strip() for queued in agent.queued_messages if not queued.is_returned
             )
 
     def record_presence(self, chat_id: ChatId, report: PresenceReport) -> None:
@@ -3120,7 +3127,7 @@ class AgentManager:
                 is_active_marker_present,
                 bool(self._pending_permission_ids_by_agent.get(agent.id)),
                 bool(self._connecting_message_ids_by_agent.get(agent.id)),
-                bool(agent.queued_messages),
+                has_parked_messages(agent.queued_messages),
                 any(
                     task.source is TaskSource.HARNESS for task in self._background_tasks_by_chat.get(chat.chat_id, ())
                 ),
@@ -4346,14 +4353,14 @@ class AgentManager:
         The observe stream notices a death instantly (a pidfd watcher on the live process)
         but a REVIVAL only on its five-minute full snapshot -- a stopped agent has no pid to
         watch. So after this server itself starts an agent (the start endpoint, or a send
-        reviving a not-ready one), the tracked state would stay dead for minutes while the
-        agent is demonstrably up. This flips a positively-dead tracked state to WAITING and
-        broadcasts; the observe stream stays the authority and overwrites on its next event
-        (the same direct-injection precedent as a successful create).
+        reviving a not-ready one), the tracked state would stay dead or UNKNOWN for minutes while
+        the agent is demonstrably up. This flips a tracked state that does not read alive to
+        WAITING and broadcasts; the observe stream stays the authority and overwrites on its next
+        event (the same direct-injection precedent as a successful create).
         """
         with self._lock:
             agent_state = self._agents.get(agent_id)
-            if agent_state is None or not is_lifecycle_dead(agent_state.state):
+            if agent_state is None or is_lifecycle_alive(agent_state.state):
                 return
             self._agents[agent_id] = agent_state.model_copy_update(to_update(agent_state.field_ref().state, "WAITING"))
         self._broadcast_chats_updated()
@@ -4846,7 +4853,7 @@ class AgentManager:
         session = self._session_by_agent.get(agent_state.id)
         if session is None:
             return False
-        return session.is_tap_available(has_queued=bool(agent_state.queued_messages))
+        return session.is_tap_available(has_queued=has_parked_messages(agent_state.queued_messages))
 
     # Chat-level: provisional chats and naming.
 
@@ -7574,7 +7581,7 @@ class AgentManager:
             # did not change this cycle -- an edge-only backstop leaves such survivors
             # stranded on an idle agent forever.
             is_idle = new_state == ActivityState.IDLE
-            has_idle_queue = is_idle and bool(self._queued_messages_by_agent.get(agent_id))
+            has_idle_queue = is_idle and has_parked_messages(self._queued_messages_by_agent.get(agent_id, ()))
             running_tool_call = tracker.running_tool_call if new_state == ActivityState.TOOL_RUNNING else None
             if (
                 old_state == new_state
@@ -7598,7 +7605,9 @@ class AgentManager:
             # pushes the queue snapshot ahead of that turn's events), so the backstop may have
             # marked what is parked behind it; the working reading that follows undoes that.
             is_leaving_idle = (
-                old_state == ActivityState.IDLE and not is_idle and bool(self._queued_messages_by_agent.get(agent_id))
+                old_state == ActivityState.IDLE
+                and not is_idle
+                and has_parked_messages(self._queued_messages_by_agent.get(agent_id, ()))
             )
             if has_idle_queue:
                 queue_handler = self._queue_idle_handler_by_agent.get(agent_id)

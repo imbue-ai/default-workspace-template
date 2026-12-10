@@ -158,6 +158,12 @@ def is_lifecycle_dead(lifecycle_state: str) -> bool:
 
 
 @pure
+def is_lifecycle_alive(lifecycle_state: str) -> bool:
+    """True iff the observe-reported lifecycle positively says the agent process is alive: neither dead nor UNKNOWN."""
+    return lifecycle_state != UNKNOWN_LIFECYCLE_STATE and not is_lifecycle_dead(lifecycle_state)
+
+
+@pure
 def is_turn_cut_off(lifecycle_state: str, is_active_marker_present: bool, is_tail_mid_turn: bool) -> bool:
     """Whether the agent's process died in the middle of a turn: the one read of "interrupted" the chat makes.
 

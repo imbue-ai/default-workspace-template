@@ -12,8 +12,9 @@ the only typist -- delivers the block once agy is idle. See
 LIFETIME (contract Part B). The queue must survive a chat app restart -- the
 session is still alive, and "never silently dropped while the session lives" applies -- but
 must NOT survive the agy session. Entries are journalled and stamped with the session's
-identity; a new session clears them rather than replaying, because the contract forbids a
-queue being revived or auto-sent on resume.
+identity. A new session never delivers them, because the contract forbids a queue being
+revived or auto-sent on resume: they are RETURNED instead, held for the composer until a page
+takes them back.
 
 OWNERSHIP. Exactly one tracker per agent, for the agent's life, keyed by agent id alone. It is
 the only object the watcher, the session and the tap can all reach, so it also owns the
@@ -54,13 +55,11 @@ def session_token(state_dir: Path) -> str:
 
     mngr stamps ``antigravity_process_started`` on every launch and resume, so its mtime
     changes exactly when a new session begins -- which is precisely when the contract says a
-    queue must be discarded rather than replayed.
+    queue must be returned rather than replayed.
 
-    An absent marker yields "" and means NO SESSION, not "a session whose token is empty".
-    The distinction is load-bearing: "" once compared equal to "" on replay, so a queue
-    journalled while the marker was missing survived every later restart and was auto-sent
-    into a fresh session -- the exact revival Part B forbids. A falsy token now refuses to
-    journal and refuses to replay.
+    An absent marker yields "" and means NO SESSION, not "a session whose token is empty":
+    a falsy token journals no live queue and replays none, since "" compared equal to "" would
+    revive a queue into a fresh session, which Part B forbids.
     """
     try:
         return str((state_dir / "antigravity_process_started").stat().st_mtime_ns)
@@ -82,6 +81,9 @@ class AntigravityQueueTracker:
     queued_id_prefix: ClassVar[str] = "agy"
 
     _queued: QueuedSet
+    # Held for a session that ended before it took them: never typed, shown until a page takes them back for its
+    # composer.
+    _returned: QueuedSet
     _outbox_path: Path
     _session_token: str
     # Reentrant because a mutation publishes while still holding it, and a publish callback
@@ -90,8 +92,8 @@ class AntigravityQueueTracker:
     # Ids currently being flushed. They stay in the snapshot but render as "Sending...", so
     # they are never blanked mid-flush (contract A1a / E1).
     _sending_ids: set[str]
-    # Bumped whenever the claimed work becomes void: a stop took the entries, or the session
-    # changed. A ``finish_flush`` carrying a stale generation is a no-op, which is what makes
+    # Bumped whenever the claimed work becomes void: a restart took the entries, or they were
+    # cleared. A ``finish_flush`` carrying a stale generation is a no-op, which is what makes
     # a detached worker (one that outlived its join) harmless instead of corrupting.
     _generation: int
     # Accepted with no turn to wait behind, so the worker takes them immediately. They are
@@ -116,6 +118,7 @@ class AntigravityQueueTracker:
     def build(cls, outbox_path: Path, session_token: str) -> "AntigravityQueueTracker":
         self = cls.__new__(cls)
         self._queued = QueuedSet.build()
+        self._returned = QueuedSet.build()
         self._outbox_path = outbox_path
         self._session_token = session_token
         self._lock = threading.RLock()
@@ -149,13 +152,11 @@ class AntigravityQueueTracker:
     # Journal
 
     def _replay(self) -> None:
-        """Restore entries written by THIS session; discard a dead session's.
+        """Restore the entries THIS session's queue holds, and return the ones an ended session held.
 
         A torn final line (killed mid-write) is skipped, not fatal. A falsy token means no
-        session, so nothing is replayed -- see :func:`session_token`.
+        session, so every entry is returned -- see :func:`session_token`.
         """
-        if not self._session_token:
-            return
         try:
             lines = self._outbox_path.read_text().splitlines()
         except OSError:
@@ -170,26 +171,32 @@ class AntigravityQueueTracker:
                     "{}: skipping unparsable outbox line in {}", self.harness_label, self._outbox_path
                 )
                 continue
-            if not isinstance(entry, dict) or entry.get("session") != self._session_token:
+            if not isinstance(entry, dict):
                 continue
             queued_id = entry.get("queued_id")
             content = entry.get("content")
             timestamp = entry.get("timestamp")
-            if isinstance(queued_id, str) and isinstance(content, str) and isinstance(timestamp, str):
+            if not (isinstance(queued_id, str) and isinstance(content, str) and isinstance(timestamp, str)):
+                continue
+            is_held_for_this_session = bool(self._session_token) and entry.get("session") == self._session_token
+            if is_held_for_this_session and not entry.get("is_returned"):
                 self._queued.add(queued_id, content, timestamp, False)
+            else:
+                self._returned.add(queued_id, content, timestamp, False)
 
     def _write_journal(self) -> None:
-        """Rewrite the journal from the live queue. Caller holds ``self._lock``."""
-        if not self._session_token:
-            # No session means nothing may be revived later, so nothing is written.
-            self._outbox_path.unlink(missing_ok=True)
-            return
-        entries = self._queued.snapshot()
-        if not entries:
+        """Rewrite the journal from the returned entries and the live queue. Caller holds ``self._lock``.
+
+        The live queue is written only under a session: with no session, nothing may be revived later.
+        """
+        lines = [{"is_returned": True, **entry} for entry in self._returned.snapshot()]
+        if self._session_token:
+            lines.extend({"session": self._session_token, **entry} for entry in self._queued.snapshot())
+        if not lines:
             # Nothing to restore, so leave no file to restore it from.
             self._outbox_path.unlink(missing_ok=True)
             return
-        payload = "".join(json.dumps({"session": self._session_token, **entry}) + "\n" for entry in entries)
+        payload = "".join(json.dumps(line) + "\n" for line in lines)
         try:
             tmp_path = self._outbox_path.with_suffix(self._outbox_path.suffix + ".tmp")
             tmp_path.write_text(payload)
@@ -207,10 +214,11 @@ class AntigravityQueueTracker:
             self._publish(self._snapshot_locked())
 
     def _snapshot_locked(self) -> list[dict[str, Any]]:
-        return [
+        return [{**entry, "is_sending": False, "is_returned": True} for entry in self._returned.snapshot()] + [
             {
                 **entry,
                 "is_sending": entry["queued_id"] in self._sending_ids or entry["queued_id"] in self._pending_send,
+                "is_returned": False,
             }
             for entry in self._queued.snapshot()
         ]
@@ -218,32 +226,31 @@ class AntigravityQueueTracker:
     # Session identity
 
     def set_session(self, token: str) -> bool:
-        """Adopt ``token``; on a CHANGE, discard every held message. Returns True if it changed.
+        """Adopt ``token``; on a CHANGE, return every unclaimed held message. Returns True if it changed.
 
-        Discard rather than carry over: keeping the entries and only swapping the token would
+        Returned rather than carried over: keeping the entries live under the new token would
         deliver a dead session's queue into a fresh agy, which Part B forbids in as many words
-        ("NEVER revived, NEVER auto-sent on resume"). Bumping the generation additionally
-        voids any flush the old session had claimed. A held model switch is kept: the pick
+        ("NEVER revived, NEVER auto-sent on resume"). A claimed entry is left to its flush: that
+        send is what starts a stopped agent. A held model switch is kept: the pick
         still applies to the agy that comes up.
         """
         with self._lock:
             if token == self._session_token:
                 return False
-            dropped = [str(entry["queued_id"]) for entry in self._queued.snapshot()]
-            if dropped:
+            returned = [entry for entry in self._queued.pending if entry.queued_id not in self._sending_ids]
+            if returned:
                 logger.info(
-                    "{}: discarding {} queued message(s) -- the {} session changed",
+                    "{}: returning {} held message(s) for the composer -- a new {} process started",
                     self.harness_label,
-                    len(dropped),
+                    len(returned),
                     self.queued_id_prefix,
                 )
-            self._queued.clear()
-            self._sending_ids.clear()
-            self._pending_send.clear()
-            self._attempts.clear()
-            self._generation += 1
+            for entry in returned:
+                self._queued.resolve(entry.queued_id)
+                self._returned.add(entry.queued_id, entry.content, entry.enqueue_ts, False)
+                self._pending_send.discard(entry.queued_id)
+                self._attempts.pop(entry.queued_id, None)
             self._session_token = token
-            self._outbox_path.unlink(missing_ok=True)
             self._settled()
             return True
 
@@ -395,9 +402,12 @@ class AntigravityQueueTracker:
         and Returned. The generation is bumped so that flush's settle is discarded.
         """
         with self._lock:
-            entries = [e for e in self._queued.snapshot() if str(e["queued_id"]) not in self._sending_ids]
+            entries = self._returned.snapshot() + [
+                e for e in self._queued.snapshot() if str(e["queued_id"]) not in self._sending_ids
+            ]
             taken = tuple(str(entry["queued_id"]) for entry in entries)
             block = "\n".join(str(entry["content"]) for entry in entries)
+            self._returned.clear()
             for queued_id in taken:
                 self._queued.resolve(queued_id)
                 self._pending_send.discard(queued_id)
@@ -420,9 +430,10 @@ class AntigravityQueueTracker:
         left behind here is destroyed with no accounting.
         """
         with self._lock:
-            entries = self._queued.snapshot()
+            entries = self._returned.snapshot() + self._queued.snapshot()
             taken = tuple(str(entry["queued_id"]) for entry in entries)
             block = "\n".join(str(entry["content"]) for entry in entries)
+            self._returned.clear()
             self._queued.clear()
             self._sending_ids.clear()
             self._pending_send.clear()
@@ -449,6 +460,7 @@ class AntigravityQueueTracker:
     def clear(self) -> None:
         """Drop everything. Only for a session that no longer exists."""
         with self._lock:
+            self._returned.clear()
             self._queued.clear()
             self._sending_ids.clear()
             self._pending_send.clear()
@@ -474,10 +486,24 @@ class AntigravityQueueTracker:
             return self._snapshot_locked()
 
     def concatenated_block(self) -> str:
+        """Every entry not delivered, returned ones first: what a restart hands back for the composer."""
         with self._lock:
-            return self._queued.concatenated_block()
+            return "\n".join(
+                part for part in (self._returned.concatenated_block(), self._queued.concatenated_block()) if part
+            )
+
+    def take_returned(self) -> str:
+        """Remove and return the returned entries as one block, for a page's composer ('' = none)."""
+        with self._lock:
+            block = self._returned.concatenated_block()
+            if not block:
+                return ""
+            self._returned.clear()
+            self._settled()
+            return block
 
     def has_entries(self) -> bool:
+        """Whether anything is held for delivery; returned entries are not."""
         with self._lock:
             return bool(self._queued.snapshot())
 

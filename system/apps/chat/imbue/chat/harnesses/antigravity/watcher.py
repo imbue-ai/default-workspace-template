@@ -163,7 +163,7 @@ class AntigravitySessionWatcher(AgentSessionWatcher, TranscriptLoader):
         self._thread = None
         # The session's identity: the marker mngr stamps on every launch/resume. A journal
         # written under a different token belongs to a session that has since restarted, and
-        # the contract says such a queue is gone -- never replayed, never delivered.
+        # the contract says such a queue is never replayed or delivered: it is returned.
         self._queue = get_agent_tracker(self._agent_id, self._state_dir)
         self._turn_state = get_turn_state(self._agent_id)
         self._queue_snapshot_callback = None
@@ -301,9 +301,8 @@ class AntigravitySessionWatcher(AgentSessionWatcher, TranscriptLoader):
         interleave them cannot see the bug (the original depart-before-arrive test ran on a
         watcher whose poll thread was never started, which is why the race shipped green).
         """
-        # The ONLY caller of set_session. Adopting a new agy session discards the old
-        # one's queue, so it must never happen as a side effect of a read -- a broadcast
-        # asking "is the tap available?" used to be able to trigger exactly that.
+        # The ONLY caller of set_session. Adopting a new agy session returns the old one's
+        # queue, so it must never happen as a side effect of a read.
         self._queue.set_session(session_token(self._state_dir))
         with self._lock:
             # THE EMBARGO (contract A3b). While a flush holds the claim, this thread must not
@@ -643,8 +642,8 @@ class AntigravitySessionWatcher(AgentSessionWatcher, TranscriptLoader):
             # this is a background thread with no response, so taking the entries here would
             # not return them anywhere -- it would destroy them (never Delivered, never
             # Returned), which is the swallow rung 2 above exists to forbid. They stay queued
-            # and on screen instead: deliverable if the agent comes back, and recoverable
-            # through stop, which does have somewhere to put them.
+            # and on screen instead: deliverable if the same process reads alive again, and
+            # returned for the composer once a new process starts.
             logger.debug("antigravity: holding the queue for {} -- it is not alive", self._agent_id)
             return
         if self.is_turn_open():

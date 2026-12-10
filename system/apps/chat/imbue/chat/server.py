@@ -81,6 +81,7 @@ from imbue.chat.accounts import AccountError
 from imbue.chat.accounts import account_exists
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.activity_state import CompactionCause
+from imbue.chat.activity_state import is_lifecycle_alive
 from imbue.chat.activity_state import is_lifecycle_dead
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import COMPACT_UNAVAILABLE_SEND_FAILURE_KIND
@@ -96,6 +97,7 @@ from imbue.chat.agent_manager import AgentManager
 from imbue.chat.agent_manager import CHAT_CREATION_WAIT_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import HandoffCapabilities
 from imbue.chat.agent_manager import agent_kind
+from imbue.chat.agent_manager import has_parked_messages
 from imbue.chat.api_models import HarnessCatalogEntry
 from imbue.chat.api_models import HarnessCatalogsResponse
 from imbue.chat.attachments import delete_upload
@@ -246,6 +248,7 @@ from imbue.chat.models import StartAgentResponse
 from imbue.chat.models import StopAgentResponse
 from imbue.chat.models import SwitchChatRequest
 from imbue.chat.models import SwitchChatResponse
+from imbue.chat.models import TakeReturnedMessagesResponse
 from imbue.chat.models import parse_subagent_key
 from imbue.chat.naming import canonical_agent_name
 from imbue.chat.naming import is_name_conflict
@@ -685,7 +688,8 @@ def _wait_until_agent_accepts_input(
     sleep: Callable[[float], None] = time.sleep,
     budget_seconds: float = _CONNECT_WAIT_BUDGET_SECONDS,
 ) -> None:
-    """Bring a stopped or starting agent up before its message is handed over, or until Stop takes it back.
+    """Bring an agent the chat cannot read as alive, or one still starting, up before its message is handed over, or
+    until Stop takes it back.
 
     Waiting here rather than inside mngr's send is what lets Stop withdraw the message: until the
     harness accepts input nothing has reached the agent. Only a harness with a ready marker is
@@ -694,7 +698,7 @@ def _wait_until_agent_accepts_input(
     once, and its revive retries are where Stop reaches it. A start that fails is left to the send,
     which reports the failure the way it always has.
     """
-    if is_lifecycle_dead(agent_info.state):
+    if not is_lifecycle_alive(agent_info.state):
         try:
             start_agent_for_send(agent_info.name)
         except MngrError as e:
@@ -768,7 +772,8 @@ def _request_compaction_from_mngr(
         raise SendFailedError(COMPACT_WHILE_STOPPED_DETAIL, COMPACT_UNAVAILABLE_SEND_FAILURE_KIND)
     agent_state = agent_manager.get_agent_by_id(agent_info.id)
     if agent_state is not None and (
-        agent_state.activity_state not in (None, ActivityState.IDLE) or agent_state.queued_messages
+        agent_state.activity_state not in (None, ActivityState.IDLE)
+        or has_parked_messages(agent_state.queued_messages)
     ):
         raise SendFailedError(COMPACT_WHILE_BUSY_DETAIL, COMPACT_UNAVAILABLE_SEND_FAILURE_KIND)
     requested_at = time.monotonic()
@@ -817,15 +822,16 @@ def _deliver_message(
     # it starts is already running.
     requested_at = time.monotonic()
     sent_after = agent_manager.note_send_begun(agent_info.id)
-    # A send that has to wait for the agent to come up -- a stopped agent the send starts, or a
-    # harness still starting -- reads as Connecting on the chat until it resolves (as waking up,
-    # for the stopped agent). A room's send starts nothing (it appends to the room's transcript),
-    # so a stopped room stays stopped and reads so (the multiplayer spec, section 11).
+    # A send that has to wait for the agent to come up -- an agent the chat cannot read as alive,
+    # which the send starts (mngr's own start is a no-op for one that is running), or a harness
+    # still starting -- reads as Connecting on the chat until it resolves (as waking up, for the
+    # stopped agent). A room's send starts nothing (it appends to the room's transcript), so a
+    # stopped room stays stopped and reads so (the multiplayer spec, section 11).
     is_revived_by_send = get_harness_spec(agent_info.harness).is_revived_by_send
     with agent_manager.track_connecting_send(agent_info.id, message_id, text) as mark_connecting:
-        is_waking_up = is_revived_by_send and is_lifecycle_dead(agent_info.state)
-        if is_waking_up or session.is_starting_up():
-            mark_connecting(is_waking_up)
+        is_start_due = is_revived_by_send and not is_lifecycle_alive(agent_info.state)
+        if is_start_due or session.is_starting_up():
+            mark_connecting(is_revived_by_send and is_lifecycle_dead(agent_info.state))
             _wait_until_agent_accepts_input(agent_info, agent_manager, session, message_id)
         if not agent_manager.claim_send_for_delivery(agent_info.id, message_id):
             return SendOutcome.WITHDRAWN
@@ -2162,7 +2168,21 @@ def _shoulder_tap_atomic_endpoint(chat_id: str) -> Response:
     )
     if outcome.error_detail is not None:
         return error_response(outcome.error_detail, outcome.error_status_code)
+    if outcome.is_agent_started:
+        agent_manager.note_agent_alive(agent_info.id)
     return model_response(ShoulderTapAtomicResponse(status=outcome.status, block=outcome.block))
+
+
+def _take_returned_messages_endpoint(chat_id: str) -> Response:
+    """Hand the page the messages the chat held for an agent process that ended before it took them, for its composer.
+
+    Each is handed to one page only: a second request answers ''. Returns 404 for an unknown chat.
+    """
+    agent_info = _find_active_agent(chat_id)
+    if agent_info is None:
+        return _chat_not_found_response(chat_id)
+    block = get_state().agent_manager.get_or_create_session(agent_info).take_returned_block()
+    return model_response(TakeReturnedMessagesResponse(block=block))
 
 
 def _drain_to_composer_endpoint(chat_id: str) -> Response:
@@ -3484,6 +3504,7 @@ _PER_CHAT_ROUTES: Final[tuple[tuple[str, Callable[..., Response], tuple[str, ...
     ("flush-queue", _flush_queue_endpoint, ("POST",)),
     ("shoulder-tap-atomic", _shoulder_tap_atomic_endpoint, ("POST",)),
     ("drain-to-composer", _drain_to_composer_endpoint, ("POST",)),
+    ("take-returned-messages", _take_returned_messages_endpoint, ("POST",)),
     ("screen", _get_screen_capture, ("GET",)),
     ("handoff", _switch_chat_endpoint, ("POST",)),
     ("handoff/cancel", _cancel_handoff_endpoint, ("POST",)),
@@ -3628,6 +3649,7 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("POST", "/api/chats/{chat_id}/drain-to-composer"): RouteModels(
         response_model=DrainToComposerResponse, alternate_responses=(_CONVERGING,)
     ),
+    ("POST", "/api/chats/{chat_id}/take-returned-messages"): RouteModels(response_model=TakeReturnedMessagesResponse),
     ("GET", "/api/chats/{chat_id}/screen"): RouteModels(response_model=ScreenCaptureResponse),
     ("POST", "/api/chats/{chat_id}/handoff"): RouteModels(
         request_model=SwitchChatRequest,
