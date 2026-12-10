@@ -7,7 +7,7 @@ import { appRecord, avatarStateRecord, windowRecord } from "../testing/records";
 import type { TaskbarEntry } from "../reducers/desktopState";
 import { AvatarImage, entryStyleParts } from "./AvatarImage";
 import type { AvatarImageAttrs } from "./AvatarImage";
-import type { ImbueCharacterAttrs } from "./character/ImbueCharacter";
+import type { ImbueCharacterAttrs } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 
 const chat = appRecord("chat", {
   pin: { path: "/", style: "avatar", scope: "independent", default_mode: "floating" },

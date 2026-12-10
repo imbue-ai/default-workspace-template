@@ -126,9 +126,9 @@ def _join_output_text(content: Any) -> str:
     if not isinstance(content, list):
         return ""
     return "".join(
-        block.get("text", "")
+        block["text"]
         for block in content
-        if isinstance(block, dict) and block.get("type") == "output_text" and block.get("text")
+        if isinstance(block, dict) and block.get("type") == "output_text" and isinstance(block.get("text"), str)
     )
 
 
@@ -217,7 +217,7 @@ def _waited_cell_id(raw_arguments: str) -> str | None:
     """The cell a ``wait`` call resumes, from its JSON arguments."""
     try:
         arguments = json.loads(raw_arguments)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         logger.warning("Could not decode a codex wait call's arguments: {}", exc)
         return None
     cell_id = arguments.get("cell_id") if isinstance(arguments, dict) else None
