@@ -117,9 +117,12 @@ from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import START_IDEAS_LABEL
+from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 from imbue.chat.harnesses.antigravity.queue_tracker import OUTBOX_FILENAME
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
 from imbue.chat.harnesses.antigravity.queue_tracker import get_tracker
+from imbue.chat.harnesses.antigravity.testing import agy_models_output
+from imbue.chat.harnesses.antigravity.testing import write_agent_model_list
 from imbue.chat.harnesses.codex.activity import CodexActivityTracker
 from imbue.chat.harnesses.codex.model import codex_models_to_options
 from imbue.chat.harnesses.codex.model import get_codex_model_options_path
@@ -142,6 +145,7 @@ from imbue.chat.main_chat import MAIN_CHAT_INTRODUCTION
 from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.main_chat import MainChatStore
 from imbue.chat.message_stamps import MessageStampStore
+from imbue.chat.message_stamps import REPLY_STAMPS_KEY
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentDestroyError
 from imbue.chat.models import AgentNameConflictError
@@ -1071,6 +1075,56 @@ def _delivering(delivered_out: list[str], outcome: SendOutcome) -> Callable[[str
     return deliver
 
 
+def test_a_first_run_chat_whose_user_began_with_a_command_gets_the_welcome_without_the_onboarding_instruction(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A first-run chat's owner sends a slash command before anything else (``/migrate-workspace``): it goes as
+    typed and the welcome waits for their next words, which by then answer the work the command began. Those
+    words still carry the welcome, across a restart of the app, but no longer the instruction to start onboarding."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        seeded = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        chat_id = ChatId(seeded.chat_id)
+        manager.finish_first_run_provider_step()
+        wait_until_true(
+            lambda: manager.get_provisional_chat(seeded.chat_id) is None, 10, "the provisional chat's completion"
+        )
+        delivered: list[str] = []
+        assert (
+            manager.carry_pending_seed(
+                chat_id,
+                HarnessType.CLAUDE,
+                "/migrate-workspace from geebspace",
+                _delivering(delivered, SendOutcome.OK),
+            )
+            is SendOutcome.OK
+        )
+        assert delivered == ["/migrate-workspace from geebspace"]
+        assert _is_seed_pending(store, chat_id) is True
+    finally:
+        manager.stop()
+
+    restarted, _store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary, store=store)
+    try:
+        assert (
+            restarted.carry_pending_seed(
+                chat_id, HarnessType.CLAUDE, "yes to all", _delivering(delivered, SendOutcome.OK)
+            )
+            is SendOutcome.OK
+        )
+        carried = delivered[-1]
+        assert carried.startswith(f"<{SEED_CONTEXT_TAG}>") and carried.endswith(f"</{SEED_CONTEXT_TAG}>\nyes to all")
+        for turn in FIRST_RUN_WELCOME:
+            assert turn.text in carried
+        assert FIRST_RUN_SKILL_PATH not in carried
+        assert _is_seed_pending(store, chat_id) is False
+    finally:
+        restarted.stop()
+
+
 def test_a_send_to_an_unseeded_or_unknown_chat_is_delivered_as_given(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
@@ -1892,14 +1946,16 @@ def test_a_first_run_chat_nobody_has_sent_to_takes_a_turn_and_a_first_message_ha
         chat_dir = _seed_files_root(tmp_path) / chat_id
         events = read_seed_events(chat_dir)
         assert [event["text"] for event in events] == [*(turn.text for turn in FIRST_RUN_WELCOME), _HANDED_OVER_TURN]
-        assert [event["event_id"] for event in events] == [seed_event_id(chat_id, index) for index in range(5)]
+        assert [event["event_id"] for event in events] == [
+            seed_event_id(chat_id, index) for index in range(len(FIRST_RUN_WELCOME) + 1)
+        ]
         assert events[-1]["type"] == "assistant_message"
         record = store.read(chat_id)
         assert record is not None and record.is_seed_only
-        assert record.agents[0].final_event_count == 5
+        assert record.agents[0].final_event_count == len(FIRST_RUN_WELCOME) + 1
         assert read_seed_first_message(chat_dir) == _SEED_FIRST_MESSAGE
         moved = offered_at_first.model_copy_update(
-            to_update(offered_at_first.field_ref().after_event_id, seed_event_id(chat_id, 4))
+            to_update(offered_at_first.field_ref().after_event_id, seed_event_id(chat_id, len(FIRST_RUN_WELCOME)))
         )
         assert manager.get_chat_suggestions(chat_id) == moved
         assert manager.get_remembered_suggestions(chat_id) == (moved,)
@@ -1941,7 +1997,7 @@ def test_the_first_launch_of_a_first_run_chat_sends_the_message_handed_to_it_and
         assert _HANDED_OVER_TURN in carried and carried.endswith(f"</{SEED_CONTEXT_TAG}>\nWhat does it do?")
         # The launch took the message: a later handover finds a chat somebody has sent to.
         assert manager.hand_over_to_first_run_chat("Another turn", "/another") is None
-        assert len(read_seed_events(_seed_files_root(tmp_path) / chat_id)) == 5
+        assert len(read_seed_events(_seed_files_root(tmp_path) / chat_id)) == len(FIRST_RUN_WELCOME) + 1
         assert len(_create_lines(argv_log)) == 1
     finally:
         manager.stop()
@@ -3335,6 +3391,24 @@ def test_a_created_agent_the_observe_stream_never_reports_is_let_go(
         assert created_id not in agent_manager._activity_tracked_agents
     # ...and a let-go one is not.
     assert created_id not in agent_manager._list_model_state_paths()
+
+
+def test_an_agent_the_observe_stream_listed_before_its_create_returned_keeps_its_listed_state(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """A first turn that ends inside the create (a credential refused at once) is listed before the create returns."""
+    created_id = MngrAgentId()
+    _seed_creating_chat(agent_manager, ChatId(str(created_id)), "Chat 1")
+    agent_manager._handle_observe_event(
+        make_agent_state_event(_agent_details("chat-1", agent_id=created_id, state=AgentLifecycleState.WAITING))
+    )
+
+    agent_manager._run_creation(
+        ChatId(str(created_id)), str(created_id), "chat-1", ["true"], tmp_path, {}, HarnessType.CLAUDE
+    )
+
+    agent = agent_manager.get_agent_by_id(str(created_id))
+    assert agent is not None and agent.state == "WAITING"
 
 
 def test_the_observe_stream_owns_a_created_agent_once_it_reports_it(
@@ -6572,6 +6646,19 @@ def test_a_pick_for_an_antigravity_agent_is_held_for_its_worker_to_type(agent_ma
     agy_info = agent_manager.get_agent_info_by_id("agent-agy")
     assert agy_info is not None
     drop_tracker(agy_info.id)
+    write_agent_model_list(
+        agy_info,
+        AgyModelListSnapshot(
+            models_output=agy_models_output(
+                (
+                    ("gemini-3.8-flash-high", "Gemini 3.8 Flash (High)"),
+                    ("gemini-3.8-flash-low", "Gemini 3.8 Flash (Low)"),
+                )
+            ),
+            effort_output_by_slug={},
+            fetched_at=datetime.now(timezone.utc),
+        ),
+    )
 
     agent_manager.apply_model_pick(agy_info, ModelPick(model_id="gemini-3.8-flash", effort="low"))
 
@@ -6646,6 +6733,64 @@ def test_message_stamps_follow_the_chats_they_stamp(broadcaster: WebSocketBroadc
         assert snapshot is not None and snapshot.last_messaged_at == stamps[chat_id]
         manager.remove_agent(str(chat.id))
         assert MessageStampStore(path=stamps_path).read() == {}
+    finally:
+        manager.stop()
+
+
+def test_a_finished_turn_stamps_the_chat_as_last_active_even_when_no_page_watches_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A helper chat is messaged by the agent that started it, never from the UI, and often never opened: its turn,
+    read off the ``active`` marker alone, stamps it when it ends, so the list orders and dates it by that reply."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    reply_stamps_path = tmp_path / "last_replied.json"
+    manager = AgentManager.build(
+        broadcaster, reply_stamps=MessageStampStore(path=reply_stamps_path, key=REPLY_STAMPS_KEY)
+    )
+    state_dir = tmp_path / "agents" / "agent-1"
+    state_dir.mkdir(parents=True)
+    try:
+        seed_agent_state(manager, "agent-1", name="Chat-1", state="WAITING")
+        manager._ensure_activity_tracking("agent-1")
+        assert [snapshot.last_active_at for snapshot in manager.get_chat_snapshots()] == [None]
+
+        (state_dir / "active").touch()
+        manager._recompute_activity_state("agent-1", broadcast_on_change=False)
+        assert [snapshot.last_active_at for snapshot in manager.get_chat_snapshots()] == [None]
+
+        before_end = time.time()
+        (state_dir / "active").unlink()
+        manager._recompute_activity_state("agent-1", broadcast_on_change=False)
+        stamps = MessageStampStore(path=reply_stamps_path, key=REPLY_STAMPS_KEY).read()
+        assert set(stamps) == {ChatId("agent-1")} and stamps[ChatId("agent-1")] >= before_end
+        (snapshot,) = manager.get_chat_snapshots()
+        assert snapshot.last_messaged_at is None
+        assert snapshot.last_active_at == stamps[ChatId("agent-1")]
+
+        manager.record_message_sent(ChatId("agent-1"))
+        (snapshot,) = manager.get_chat_snapshots()
+        assert snapshot.last_active_at == snapshot.last_messaged_at
+        assert snapshot.last_messaged_at is not None and snapshot.last_messaged_at >= stamps[ChatId("agent-1")]
+
+        manager.remove_agent("agent-1")
+        assert MessageStampStore(path=reply_stamps_path, key=REPLY_STAMPS_KEY).read() == {}
+    finally:
+        manager.stop()
+
+
+def test_an_idle_agent_found_at_startup_is_not_stamped_as_just_active(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A restart finds every agent idle; only a turn this process saw end stamps a chat, so a restart never makes
+    every chat read as active just now."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    manager = AgentManager.build(broadcaster)
+    (tmp_path / "agents" / "agent-1").mkdir(parents=True)
+    try:
+        seed_agent_state(manager, "agent-1", name="Chat-1", state="WAITING")
+        manager._ensure_activity_tracking("agent-1")
+        manager._recompute_activity_state("agent-1", broadcast_on_change=False)
+        assert [snapshot.last_active_at for snapshot in manager.get_chat_snapshots()] == [None]
     finally:
         manager.stop()
 
@@ -9600,6 +9745,95 @@ def test_a_process_that_dies_mid_turn_reads_interrupted_until_a_message_reaches_
 
     agent_manager.clear_interrupted("agent-1")
     assert _shown_status(agent_manager) is ChatStatus.IDLE
+
+
+def _tracked_codex_agent(manager: AgentManager, tmp_path: Path) -> tuple[str, Path]:
+    """A tracked, live codex agent whose transcript nothing reads: no watcher feeds its tracker."""
+    return _tracked_compaction_agent(manager, tmp_path, harness=HarnessType.CODEX, state="WAITING")
+
+
+def test_a_codex_turn_started_with_nothing_reading_the_chat_reads_working_from_its_marker(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """A codex turn started outside the chat app (``mngr message``, or one codex opens itself) on a chat nothing
+    has read reaches the chat only as mngr's ``active`` marker, which the poller sees appear and go."""
+    agent_id, state_dir = _tracked_codex_agent(agent_manager, tmp_path)
+    agent_manager._active_marker_poller.poll_once()
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.IDLE
+
+    (state_dir / "active").write_text("turn-1\n")
+    agent_manager._active_marker_poller.poll_once()
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.WORKING
+    assert _activity_of(agent_manager, agent_id) == ActivityState.THINKING
+    assert agent_manager.restart_busy_reason_for_chat(ChatId(agent_id)) == "working"
+
+    (state_dir / "active").unlink()
+    agent_manager._active_marker_poller.poll_once()
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.IDLE
+
+
+def test_a_codex_marker_still_down_after_the_transcript_ended_its_turn_reads_idle(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """mngr removes the marker up to a second after the rollout ends the turn; a chat whose transcript is read
+    goes idle with the rollout, and reads working again when the marker names a turn the transcript has not shown."""
+    agent_id, state_dir = _tracked_codex_agent(agent_manager, tmp_path)
+    (state_dir / "active").write_text("turn-1\n")
+    agent_manager.update_session_events(
+        agent_id,
+        [
+            {
+                "type": SPECIAL_EVENT_TYPE,
+                "kind": SpecialEventKind.TURN_STARTED.value,
+                "turn_id": "turn-1",
+                "timestamp": utc_iso_seconds_ago(5.0),
+            }
+        ],
+    )
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.WORKING
+
+    agent_manager.update_session_events(
+        agent_id,
+        [
+            {
+                "type": SPECIAL_EVENT_TYPE,
+                "kind": SpecialEventKind.TURN_COMPLETED.value,
+                "turn_id": "turn-1",
+                "timestamp": utc_iso_seconds_ago(1.0),
+            }
+        ],
+    )
+    snapshot = agent_manager.get_chat_snapshot(agent_id)
+    assert snapshot is not None
+    assert snapshot.status is ChatStatus.IDLE
+    assert not snapshot.active_agent.is_busy
+
+    (state_dir / "active").write_text("turn-2\n")
+    agent_manager._active_marker_poller.poll_once()
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.WORKING
+
+
+def test_a_codex_process_that_dies_in_a_turn_nothing_read_reads_interrupted(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """The marker outlives the process, so the turn it names was cut off; it does not read as still running."""
+    agent_id, state_dir = _tracked_codex_agent(agent_manager, tmp_path)
+    (state_dir / "active").write_text("turn-1\n")
+    agent_manager._active_marker_poller.poll_once()
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.WORKING
+
+    _seed_agent(agent_manager, agent_id, harness=HarnessType.CODEX, state="DONE")
+    agent_manager._recompute_activity_state(agent_id, broadcast_on_change=False)
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.INTERRUPTED
+    assert _activity_of(agent_manager, agent_id) == ActivityState.IDLE
+
+
+def test_only_an_agent_whose_tracker_asks_has_its_active_marker_polled(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    codex_agent_id, codex_state_dir = _tracked_codex_agent(agent_manager, tmp_path)
+    _tracked_compaction_agent(agent_manager, tmp_path, harness=HarnessType.CLAUDE)
+    assert agent_manager._list_polled_active_marker_paths() == {codex_agent_id: codex_state_dir / "active"}
 
 
 def test_a_killed_process_whose_helper_outlives_it_in_the_pane_reads_interrupted(

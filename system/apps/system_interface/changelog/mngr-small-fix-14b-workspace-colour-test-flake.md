@@ -1,0 +1,1 @@
+A workspace colour picked in Imbue Studio is no longer replaced by an older one when two refreshes run at once. A read of the colour label begun before the pick was announced (the shell's startup read, say), an earlier pick whose turn came late, or a read made while the pick waited for its label could leave the shell on the old colour until the next pick or restart.

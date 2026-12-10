@@ -88,8 +88,9 @@ DATA_ROOT="/home/user/workspace/data/.mirrored-data"
 DATALIB_CONFIG="$DATA_ROOT/config.toml"
 # Installs the binaries (pinned to datalib v0.61.0), the agent guide and the
 # Node runtime a sync shells out to (about 160 MB) on the first run, then adds
-# the Datalib app to the workspace and starts it. Later runs only check all of
-# it is in place and running, so run it every time.
+# the Datalib app to the workspace and starts it. Later runs check all of it
+# is in place and running, and move a workspace on an older datalib to the
+# pin, restarting the app, once no sync is running; so run it every time.
 bash /home/user/workspace/.agents/skills/datalib/scripts/install_datalib.sh
 mkdir -p "$DATA_ROOT"
 ```

@@ -19,7 +19,8 @@ observe`, its own supervised service) writes, and serves:
 
 - `GET /`: the chat root, the built `root.html`: the chat list down the left
   (`frontend/src/root/`, grouped by the chat that started each helper and
-  ordered by recency under the main chat, with rename, make main, restart, stop, and delete) beside an inner
+  ordered by recency under the main chat, each row ending in how long ago the chat was last
+  active ("5m", "3d"), with rename, make main, restart, stop, and delete) beside an inner
   frame of the selected chat's page. The selection is the `chat` query parameter,
   so the root's path is `/?chat=<chat-id>`, which it reports to the shell with the
   chat's title. Loading the page sends and writes nothing. With nothing selected
@@ -102,7 +103,7 @@ observe`, its own supervised service) writes, and serves:
   (`frontend/src/embedApi.ts`), and through `frontend/src/root/relay.ts`, the
   one module the embed ratchet allows, hands them the shell's handshake and
   forwards their `minds:`, `shell:focused`, `shell:open`, `shell:draft-text`,
-  `shell:show-coach-card`, `shell:message`, and `shell:open-link` messages, and passes the desktop
+  `shell:message`, and `shell:open-link` messages, and passes the desktop
   app's answers to them (`minds:provider-sign-in-ack`,
   `minds:permission-resolutions`) back down. Their `shell:agent-working` it keeps, and sends
   the shell one of its own for all of them (see "Telling the shell a reply is under way").
@@ -128,7 +129,13 @@ observe`, its own supervised service) writes, and serves:
   connections ("Cloud connections" below).
   `/api/agents` is the plain listing of every mngr agent (the loopback callers'
   view of background agents too); the older `/api/agents/<id>/...` spellings of
-  the per-chat routes are gone.
+  the per-chat routes are gone. Beside each agent's chat and busy verdict it
+  says what the agent is (`kind`: `chat`, `worker`, `room` or `primary`), its
+  `title`, whether it is the main chat's (`is_main_chat`), and `last_engaged_at`,
+  the epoch seconds of the latest engagement with its chat or of its process
+  starting: the clock the chat's memory priority ages on, kept for workers too.
+  The workspace memory command (`system/services/oom_priority/bin/workspace_memory.py`)
+  reads its agents from `?tracked=true`.
 - `POST /api/chats/<chat-id>/interrupt`: restarts the chat's agent with
   `mngr start --restart --no-resume` (each harness resumes its own session),
   refusing the services agent and a chat that is converging. Its optional body
@@ -145,10 +152,12 @@ observe`, its own supervised service) writes, and serves:
   agent unrestarted (current, unsupported, or failed) the plain restart
   follows, so the chat always comes back.
 - `/api/ws`: the chat pages' socket, carrying `chats_updated` (a `ChatSnapshot`
-  per chat, the agent-level facts under `active_agent` and the epoch seconds of
-  its last message as `last_messaged_at`, which the chat root's list orders on;
-  beside them the main chat's id, and `is_first_conversation_pending`, see
-  "Telling the shell the first conversation is under way")
+  per chat, the agent-level facts under `active_agent`, the epoch seconds of
+  its last message from the UI as `last_messaged_at`, and the later of that and
+  its agent's last finished turn as `last_active_at`, which the chat root's list
+  orders on and shows; beside them the main chat's id, and
+  `is_first_conversation_pending`, see "Telling the shell the first
+  conversation is under way")
   the provisional-chat events (`provisional_chat_created`,
   `provisional_chat_completed`), `accounts_updated` whenever the account
   index changes, whichever process wrote it, `settings_updated` whenever a
@@ -360,9 +369,7 @@ leading "Blocked:", and any other call grok
 gave no result for reads "Grok gave no result for this call.". A failed turn
 reads as an error message carrying grok's details: its `rate_limit` (a usage
 limit) as a rate-limit error, and its `authentication_failed` as a sign-in
-error. Grok is not a registered harness yet (`harnesses/registry.py`), so no
-chat reads through this: a grok agent made through mngr still reads as a
-Claude chat.
+error.
 
 Every `/events` read also carries `history_missing`: whether a segment read so
 far holds history that existed and is gone. For Claude that is a session the
@@ -428,7 +435,9 @@ armed switch's next message carries it out); a failed start or a model pick the
 agent cannot take leaves the chat in the `failed` phase, and the retry offers
 the accounts of the same harness and lane.
 `harnesses/binding.py`'s `REBIND_VERIFIED_HARNESSES` names the harnesses a chat
-may be rebound on; a same-lane target on any other harness is a handoff.
+may be rebound on; a same-lane target on any other harness is a handoff. Grok
+is not among them: mngr copies an account's consent answers into a grok agent
+only when it provisions one.
 
 The page drives both from the composer's provider menu: pressing an account on
 another harness opens the switch dialog ("Switch to Codex?"), which takes the
@@ -486,10 +495,24 @@ while since `mngr start` does not wait for the harness to come up. A new chat
 created with a pick (`POST /api/chats/create` takes `model` too) is set up the
 same way. `GET /api/accounts/<account-id>/model-options` is where the dialog
 gets the target account's models, for a handoff's successor and a rebound agent
-alike: the catalog for a static harness, and for codex the options an agent of
-the account was last offered. An antigravity pick is typed into the agent as
+alike: the catalog for a static harness, for codex the options an agent of
+the account was last offered, for antigravity the models the account's own
+agy lists, and for Grok Build the Grok models of the list `grok models` leaves in
+the account folder. An antigravity pick is typed into the agent as
 `/model <slug>` by the same worker that delivers its held messages, once no turn
-is open, so a pick made mid-turn takes effect when that turn ends.
+is open, so a pick made mid-turn takes effect when that turn ends. A Grok Build
+pick works the same way as `/model <id>` and `/effort <level>`, each typed alone
+and ahead of the held messages; one the agent's `model_state.json` already
+records is not typed. A grok chat's picker offers the Grok models grok lists for
+the agent's account (the ids starting `grok-`), with the efforts `/effort` takes
+for each, from the model cache in the agent's grok home
+(`agent-host/models_cache.json`); until that cache lists one it offers the
+built-in model list of the grok binary the workspace pins
+(`harnesses/grok/binary_default_models_v<version>.json`). The other models a
+Cursor sign-in lists (Auto, Composer, Claude, GPT, Gemini and others) are not
+offered, and neither is a Grok model whose id is also its name, since grok's
+composer opens its own model picker for `/model <id>` there; a live model the
+picker does not list shows in the bar with its one effort but is not offered.
 
 The send route is also how anything inside the workspace messages a chat:
 `system/scripts/message_chat.py` posts to it by chat id (the browser app's
@@ -618,6 +641,15 @@ where the caret is (read from memory, or from the uploaded copy after a
 reload) and deletes the upload. A pasted image is still attached as an image,
 and a shorter paste stays text. The sent bubble names the paste by its file
 name, a link that opens it in Files.
+
+The composer's "+" (`views/ComposerAddMenu.ts`) opens a small menu above it.
+"Connect your data" sends the chat's agent "Can you help me connect my data?"
+(`CONNECT_DATA_REQUEST_TEXT` in `system/libs/workspace_ui/src/onboarding_pointers.ts`),
+as a picked suggestion is sent (`submitSuggestion`): with a draft in the composer,
+the draft goes too, on the line above, and so do attached files. It is left out of
+a room, where a message reaches an agent only when it tags one. "Attach files"
+opens the file picker; a paste or a drop of files on the chat attaches them
+without it.
 
 The create route is likewise how a chat is made from outside the chat page:
 `message_chat.py --create` posts to `/api/chats/create` (the Imbue Studio app's assist
@@ -822,8 +854,8 @@ for a reply that has been answered, in the transcript under it
 (`suggestions.py`; `specs/chat-suggestions` in the mngr repository). They are offered at two
 placements: under an agent's reply (`next_step`), and on a chat with no message yet
 (`new_chat`). A reply suggestion sends its label when clicked. An action suggestion carries an
-`action` and sends nothing: its click does what the action names. Only the new-chat placement
-offers those, and a next-step set never does.
+`action` and never sends its label: its click does what the action names. Only the new-chat
+placement offers those, and a next-step set never does.
 
 A chat's next-step
 suggestions are the replies offered under one assistant message, kept whole as one file in the
@@ -877,9 +909,9 @@ are there when its user comes back to it.
 The question goes to the account the chat runs on, as chat naming's does, and never enters the
 chat's transcript. It runs on a mid-sized model (the one-shot call's `medium` tier: the `sonnet`
 alias for Claude, the newest "terra" model of the account's list for Codex, each falling back to
-the account's default model) with an allowance of 20,000 tokens for thinking (for Codex, a
-`medium` reasoning effort where the model offers one), and each model it is asked on has 120
-seconds to answer. The system prompt asks for a draft,
+the account's default model; for Grok, the account's default model) with an allowance of 20,000
+tokens for thinking (for Codex, a `medium` reasoning effort where the model offers one; Grok runs
+at its model's own effort), and each model it is asked on has 120 seconds to answer. The system prompt asks for a draft,
 a critique, and a shorter second list, usually two or three suggestions, each as a
 `<suggestion>` element with `recommended="true"` on a clear best one; a reply whose one main
 question has a few possible answers gets those answers themselves. The prompt is the end of
@@ -900,11 +932,12 @@ chat on a harness with no one-shot call (Pi, Antigravity, OpenCode) gets no gene
 
 A strip's suggestions are drawn as pills in a list on the user's side of the transcript's column
 (`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, the group
-ending at the column's right edge (where the composer's box ends) with each label set in 16px, as
-a bubble sets in its text, and a label too long for the column wrapping inside its pill. A pill
-has a dashed outline, small corners, the body text size, a light shadow and a solid fill, the
-chat's own background (`--c-bg-chat`), and the recommended one (at most one, and the first) is
-green. The pills rise into place over 150 ms.
+ending at the column's right edge (where the composer's box ends), and a label too long for the
+column wrapping inside its pill. A pill has a dashed outline in `--color-neutral-8`, small corners,
+the caption text size (`type-caption`), a light shadow and a solid fill, the raised surface
+(`--color-surface-raised`), and the recommended one (at most one, and the first) is green. A
+pressed pill shrinks a little, except under reduced motion. The pills rise into place over 200 ms
+(`--duration-slow`).
 
 The pills of the strip above the composer float over the end of the transcript, directly above
 the footer, which holds the strip's line and nothing else of it: the footer's height and the
@@ -943,7 +976,7 @@ its right end, as quietly as a strip's disable link. A click shows the pills abo
 turns the words into "Hide", which hides them again; while they are shown the line carries
 "Disable" immediately left of that, 12px away, for the workspace's owner. Each names itself in
 full ("Hide suggestions", "Disable suggestions") in a tooltip and to screen readers, and the
-line's words end 16px in from the column's edge, in line with the pills' labels.
+line's words end 16px in from the column's edge, in line with a bubble's text.
 A fixed set
 starts shown, so the first conversation's choices are never behind a click, and a generated set
 starts hidden. Every suggestion of a shown set is drawn.
@@ -1036,7 +1069,7 @@ its item is done:
 | `new_chat` | Work in parallel by starting a new chat | `new_chat_coach` | `second_chat_started` is set |
 | `phone_access` | Access Studio from your phone | `phone_access` | `phone_layout_used` is set |
 | `build_app` | Build an app | `build_app_coach` | the registry holds an app the user built |
-| `connect_data` | Connect some data | `connect_data_coach` | `permission_request_filed` is set |
+| `connect_data` | Connect some data | `connect_data_request` | `permission_request_filed` is set |
 
 `build_app` is also held back while a build may be under way, which is while
 `app_build_started` was last set within the past hour. The onboarding checklist app
@@ -1104,24 +1137,24 @@ never drawn together: a chat nobody has spoken in has no reply to suggest answer
 first-run chat is offered no new-chat suggestions. Should both ever be there, the next-step
 strip is the one drawn.
 
-A click on a new-chat suggestion sends nothing and records nothing. It points the user at a
-control, every time it is clicked, and the layer that owns the control draws the bubble
-(`views/suggestion-actions.ts`); every bubble has one button, "Got it". The words of the
-`build_app_coach` and `connect_data_coach` bubbles are the shared library's
-(`system/libs/workspace_ui/src/onboarding_pointers.ts`), which the onboarding checklist shows
-too:
+A click on a new-chat suggestion records nothing, and only `connect_data_request` sends
+anything. The others point the user at a control, every time they are clicked, and the layer
+that owns the control draws the bubble (`views/suggestion-actions.ts`); every bubble has one
+button, "Got it". The words of the `build_app_coach` bubble and of the `connect_data_request`
+message are the shared library's (`system/libs/workspace_ui/src/onboarding_pointers.ts`),
+which the onboarding checklist uses too:
 
 | Action | Who draws | What the page does |
 |---|---|---|
 | `new_chat_coach` | the chat list | calls `showNewChatCoachMark()` on the chat root that frames it (`window.parent.chatRootEmbed`); the root points a coach mark at its New chat button, which pulses, and in the phone layout opens the list's drawer first (`root/newChatCoachMark.ts`) |
 | `build_app_coach` | the chat page | points a coach mark at the composer's text area, and focuses it |
-| `connect_data_coach` | the shell | posts `shell:show-coach-card {text, chromeAnchor: "permissions"}`, which the chat root forwards; the shell shows the words as a card under the right end of the Imbue Studio app's title bar and rings the Settings button there, which holds a workspace's permissions |
+| `connect_data_request` | the chat page | sends the chat's agent "Can you help me connect my data?", as the composer's "+" menu does |
 | `phone_access` | the Imbue Studio app | posts `minds:open-share-settings {coachMark: "mobile-access"}`, naming no app; the Imbue Studio app opens its share panel on the workspace with a bubble at its phone-access control |
 
 Before it takes the first three, the page drops the suggestions whose click needs a layer it
-cannot reach: `new_chat` in a chat page no chat list frames, and `phone_access` and
-`connect_data` unless the shell's handshake says `showsCoachMarks`, which is what an Imbue
-Studio app that draws coach marks announces (the chat root keeps the handshake it hands its
+cannot reach: `new_chat` in a chat page no chat list frames, and `phone_access` unless the
+shell's handshake says `showsCoachMarks`, which is what an Imbue Studio app that draws coach
+marks announces (the chat root keeps the handshake it hands its
 pages up to date when the app speaks after the shell did).
 
 Every create a person presses a button for names the browser it came from (`client_id`, the
@@ -1215,6 +1248,9 @@ call to the new model instead of breaking it:
   "luna" model in the account's own model list (the sidecar a model probe keeps
   in the account folder, probed once when there is none) at its lowest reasoning
   effort; the account's default model when it offers no luna, or refuses it.
+- Grok: `grok -p` with no tools, for one turn, on the account's default model
+  (the one its chats start on), from a grok home that holds a copy of the
+  account's `config.toml` and is removed with the call.
 
 The message goes to the model inside `<message>` tags, with the instruction
 repeated after it, and the system prompt says it is text to title: a small model
@@ -1251,8 +1287,8 @@ user sends in it. A
 name the user or an agent chose is left alone. What has been tried is kept in
 `naming.json` in the chat's folder, so a restart neither renames a named chat
 nor retries past the limit. A harness with no `OneShotCompletion` (Pi,
-Antigravity, OpenCode) keeps the minted name, and a secondary chat names
-nothing.
+Antigravity, OpenCode) keeps the minted name, and a secondary chat
+names nothing.
 
 A name a person or an agent gives wins over the automatic one. While their
 rename runs, the chat no longer counts as wearing a placeholder name, so no
@@ -1305,8 +1341,8 @@ describes is not used here, since the sweep is the timer.
 
 Idle compaction applies to the harnesses mngr can compact: Claude, Codex and Pi
 (`supports_compaction` in `harnesses/registry.py`, shipped on `/api/harnesses`).
-Antigravity and OpenCode chats are never compacted or passed to the plugin, and
-their model menu has no Auto-compact row.
+Antigravity, OpenCode and Grok chats are never compacted or passed to the plugin,
+and their model menu has no Auto-compact row.
 
 **The Auto-compact setting.** Each chat is On or Off, chosen in the model menu's
 Auto-compact submenu, which ends with a "New chats start with" row whose On /
@@ -1528,6 +1564,12 @@ removing the pinned account clears the pin. Pressing
 another account in a chat's provider menu switches the chat to it (through the dialog, or at
 once for a chat with nothing to hand over -- see the switch above).
 
+A sign-in in flight ends, its CLI with it, when the chooser closes, when its
+page goes away (the page sends the abandonment on `pagehide`, as a keepalive
+request), and otherwise at its method's deadline (`flow_deadline_s` in
+`harnesses/lanes.py`), so a page that dies without a `pagehide` leaves its CLI
+running until then.
+
 Removing (signing out of) an account deletes its credential files and its index
 row; its chats keep running, since their harness already holds the credential,
 but take no more of the user's messages. The message route and the intake answer
@@ -1601,6 +1643,22 @@ Which messages a sign-in error refused goes by timestamp, on both the page
 (`auth-recovery.ts`) and the chat app: claude can write the error into its
 transcript ahead of the message it refused.
 
+A Grok sign-in has no callback to relay. `grok login` runs with the account
+folder as grok's home and its credential file as `GROK_AUTH_PATH`, with grok's
+sign-in menu pinned off and the server's own `XAI_API_KEY`, `GROK_*` and
+`CURSOR_*` variables left out. It prints Cursor's sign-in page and asks Cursor
+whether the page was approved, so the chooser shows the page with nothing to
+type back (`url_then_wait`) and waits, and the page can be approved from any
+device. grok decides the outcome: its clean exit with its "Signed in" line
+succeeds (on a reworded line, `grok whoami` decides), and its "Sign-in failed"
+line is the failure shown. grok itself waits on the page for longer than the
+flow's own deadline, which ends an unapproved sign-in. A grok chat binds to its account by
+`GROK_AUTH_PATH=<account>/auth.json` in its env file, which every agent on the
+account shares; mngr copies the consent answers in the `config.toml` beside it
+into each agent it provisions. In a grok chat, `/login` and `/logout` open the
+provider chooser instead of being sent, since grok's own would sign every agent
+on the account in or out.
+
 A sign-in error only shows to someone looking at the chat, so the chat app also
 tells the Imbue Studio app's feed (`sign_in_notices.py`,
 `imbue_studio_notifications.py`). A chat's refusals form a run, from its first
@@ -1619,7 +1677,7 @@ create the Imbue Studio app's chats fall back to on a template whose script has 
 create mode -- through `.mngr/settings.local.toml`, mngr's
 git-ignored local config layer (`create_defaults.py`). The account store writes
 it on every index write and at boot: `[commands.create]` with the default
-account's harness as `type`, its binding (`env__extend` for claude, an
+account's harness as `type`, its binding (`env__extend` for claude and grok, an
 `extra_provision_command__extend` credential link over `$MNGR_AGENT_STATE_DIR`
 for codex, agy and pi) and the `account=<id>` label a re-auth restarts agents
 by (only the live ones; a stopped agent picks up the new credentials when it
@@ -1970,7 +2028,10 @@ answer, the snapshot's `active_agent.running_tool_call` (set only while the stat
 `TOOL_RUNNING`): the latest call of the current turn with no result yet, in the agent's own
 conversation, so a call left unanswered when a new turn opens is over and a subagent's
 calls are never the agent's. The status line is the stretch's last piece on the line
-whenever it shows; the done mark sits just under the stretch. A command a person
+whenever it shows; the done mark sits just under the stretch. Under the latest message of
+a chat that is not working, a line says when that message was, from either side and by
+the transcript's own time ("Last message 3 days ago", the exact time on hover); it hides
+while a turn runs, during a switch, and while a message is on its way. A command a person
 runs in bash mode (`!ls`) and its output are theirs, not the agent's: they stand on the
 person's side and end the stretch (display `person_chip`). The reply the agent is still
 writing, and a switch the transcript does not show yet, end the last stretch while it is
@@ -2038,6 +2099,23 @@ making the room when there is no such chat; the manifest's `lounge` launch path
 (`presets = {target = "lounge", is_draft = "true"}`, `mention_param = "message"`) is what
 the shell runs with `@<handle> ` when a person's entry is clicked, so the mention lands in
 the Lounge's composer, unsent. A secondary chat makes no Lounge (403).
+
+Two coach marks explain the Lounge, each shown once per browser (`localStorage`, so every
+person sharing the workspace gets them, and no setting records them; `models/loungeHints.ts`),
+and only for a Lounge that is a room, matched by its title whatever the case. The first is
+the chat root's (`root/loungeHints.ts`), at the Lounge's row the first time the list is seen
+with the Lounge in it: "The Lounge is a room for chatting with the other people in this
+workspace. Messages here don't go to an agent unless you @mention one." It waits for the
+shell to show the root, for a dialog over the root to go, and in the phone layout for the
+user to open the list's drawer, which it does not open itself. The second is the Lounge's own
+page's (`views/LoungeHint.ts`), at its composer the first time the Lounge is on screen: "Type
+@ to mention a person or an agent. An agent only replies when mentioned." It goes as any coach
+mark does, and when something is typed or a message is sent. A Lounge opened before its row's
+hint was shown (a click on a person in the tray) gets the composer's hint alone, which
+records the row's as seen. Neither takes the place of a coach mark that is up (the New chat
+button's, the send button's), nor the row's that of a New chat mark still on its way (in the
+phone layout that one opens the drawer first); it waits for that one to go and is recorded
+only once it is shown, while a mark the user asks for takes its place.
 
 The tray's feed (`tray_feed.py`, sections 6.4 and 6.5): every message a person or a
 visiting agent sends (the send route, an intake's send, a room's first message once it has

@@ -55,7 +55,19 @@ three things running:
    from the connector's `GET /shares/assignment` (relay-token auth), fetched
    at stack start, re-polled on the server-provided interval, and cached under
    `data/.state/share_gateway/assignment.json` so restarts work with the
-   connector down; `share.env` carries no relay endpoint.
+   connector down; `share.env` carries no relay endpoint. Each relay comes with
+   the certificate its frps serves, and that relay's frpc trusts only it
+   (`transport.tls.trustedCaFile`): frpc otherwise accepts any certificate, so
+   anyone on the path to the relay could read the relay token from its Login.
+   A relay the connector has no certificate for gets no tunnel, and a relay
+   whose certificate or endpoint changes has its frpc restarted. When no
+   relay in the connector's answer has a certificate, the stack comes down
+   and retries: the cache stands in only when the connector cannot be
+   reached, never for a certificate it withdrew. frpc
+   logs a refused relay only as `session shutdown`, so on the same interval
+   the runner makes its own TLS handshake to each relay's control port,
+   trusting only the pinned certificate, and reports a relay that presents
+   another one in the status file (below).
 
 The TLS private key is generated in the workspace and never leaves it: the
 runner sends a CSR to the connector, which completes ACME DNS-01 and returns
@@ -146,16 +158,22 @@ written to `data/.state/share_gateway/status.json`:
 
 ```json
 {"state": "retrying", "workspace_domain": "...", "failed_attempt_count": 2,
- "last_error": "certificate provisioning failed: ...",
+ "last_error": "certificate provisioning failed: ...", "is_support_needed": false,
  "next_retry_at": "2026-09-13T12:01:00+00:00", "updated_at": "..."}
 ```
 
-`state` is `up`, `retrying`, or `halted`. While the stack is up the runner
-rewrites the file once a minute, so `updated_at` says whether a runner is alive
-to write it: the Imbue Studio desktop client reads this file to explain a share
-that is not live yet, and disbelieves an `up` stamped more than five minutes
-ago (a container restarted with its services down leaves the last `up` behind
-until the services come back). It is removed at unshare.
+`state` is `up`, `retrying`, or `halted`. `is_support_needed` marks a failure
+only Imbue can clear, which the desktop asks the owner to report: the connector
+refusing a certificate because the share's certificates are bound to another
+key (`csr_key_mismatch`), or, on an `up` status, a relay presenting a
+certificate other than the one pinned for it (that relay's tunnel stays down
+until it presents the pinned one). `last_error` says which. While the
+stack is up the runner rewrites the file once a minute, so `updated_at` says
+whether a runner is alive to write it: the Imbue Studio desktop client reads
+this file to explain a share that is not live yet, and disbelieves an `up`
+stamped more than five minutes ago (a container restarted with its services
+down leaves the last `up` behind until the services come back). It is removed
+at unshare.
 
 The runner also records the share's domain (`SHARE_WORKSPACE_DOMAIN`) in
 `data/.state/share_domain` whenever it reads new materials, and never removes it:
