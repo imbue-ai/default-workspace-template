@@ -366,11 +366,16 @@ const LOCK_RECT = '<rect x="3" y="11"';
 const UNBUNDLED_SERVICE_OUTPUT =
   '{"request_id":"x1","request_type":"predefined","rationale":"look something up","payload":{"scope":"madeup-api"}}';
 
-/** A predefined request for `scope`, whose service has a bundled mark. Each
- *  mark-retry test uses its own scope: a mark's failed loads are shared by
- *  every card on the page, so they outlive one test. */
-function predefinedRequestOutput(scope: string): string {
-  return `{"request_id":"x1","request_type":"predefined","rationale":"look something up","payload":{"scope":"${scope}"}}`;
+/** The card for a predefined request on `scope`, whose service has a bundled
+ *  mark. Each mark-retry test uses its own scope: a mark's failed loads are
+ *  shared by every card on the page, so they outlive one test. */
+function renderPredefinedCard(scope: string): m.Vnode {
+  return renderCardFor(
+    makeToolCall(PERMISSION_INPUT.length, "permission_request"),
+    makeResult(
+      `{"request_id":"x1","request_type":"predefined","rationale":"look something up","payload":{"scope":"${scope}"}}`,
+    ),
+  );
 }
 
 /** Fail the load of the mark `<img>` under `node`, as the browser does: its
@@ -723,9 +728,7 @@ describe("renderPermissionCard", () => {
      *  in order, until a failed load leaves the badge on the cube for good.
      *  Every card reports each failure, as every card's `<img>` would. */
     function markLoadsUntilCube(scope: string, cardsShowingMark: number): string[] {
-      const toolCall = makeToolCall(PERMISSION_INPUT.length, "permission_request");
-      const result = makeResult(predefinedRequestOutput(scope));
-      const badge = (): unknown => findByClass(renderCardFor(toolCall, result), "permission-request-badge");
+      const badge = (): unknown => findByClass(renderPredefinedCard(scope), "permission-request-badge");
       const loads: string[] = [];
       for (let src = markSrc(badge()); src !== null; src = markSrc(badge())) {
         loads.push(src);
@@ -751,14 +754,7 @@ describe("renderPermissionCard", () => {
         expect(new URL(src, "http://chat.invalid").searchParams.get("retry")).toBe(String(index + 1));
       });
       vi.runAllTimers();
-      expect(
-        markSrc(
-          renderCardFor(
-            makeToolCall(PERMISSION_INPUT.length, "permission_request"),
-            makeResult(predefinedRequestOutput("linear-api")),
-          ),
-        ),
-      ).toBeNull();
+      expect(markSrc(renderPredefinedCard("linear-api"))).toBeNull();
     });
 
     it("counts one failed load once however many cards show the mark", () => {
