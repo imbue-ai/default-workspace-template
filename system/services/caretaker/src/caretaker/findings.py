@@ -195,6 +195,8 @@ def _read_log_findings(supervisor_log_dir: Path, since: datetime) -> tuple[Findi
     except SurveyPartError as e:
         logger.warning("Could not scan the services' logs: {}", e)
         return ()
+    for reason in survey.unreadable:
+        logger.warning("Could not read a service log: {}", reason)
     return find_log_findings(survey, since)
 
 
