@@ -97,6 +97,11 @@ the memory guard had to stop. There is nothing to record for these.
 The note is one short paragraph of the summary, under words like "This week I
 also noticed".
 
+Most weeks the gathered output is ordinary noise. When the note was the only
+reason you were woken and nothing in it is a real problem, there is no news:
+send no notification, and make the summary a single line saying the week's
+checks turned up nothing that needs them.
+
 ## What a repair may not do
 
 - Delete the user's files, data, records or apps.
