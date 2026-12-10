@@ -98,13 +98,16 @@ class SourceAgent(NamedTuple):
     extra_templates: tuple[str, ...]
 
 
-def role_labels(labels: Mapping[str, str]) -> dict[str, str]:
+def role_labels(labels: Mapping[str, str], *, is_room: bool) -> dict[str, str]:
     """The labels a recreated agent carries that no chat create of the workspace's own sets.
 
     Something else made such an agent, most often an app of the user's that finds
     it by these labels and created it with a create template of its own, which
     mngr does not record: the worker names that template in ``extra_templates``.
+    None for a room, whose create stacks no template.
     """
+    if is_room:
+        return {}
     return {
         key: value
         for key, value in labels.items()
@@ -408,7 +411,9 @@ def cmd_list_agents(args: argparse.Namespace) -> int:
                     session_files=session_files,
                     unresolved_session_ids=unresolved,
                     excluded_because=excluded_because,
-                    role_labels=role_labels(record.labels),
+                    role_labels=role_labels(
+                        record.labels, is_room=record.harness == HARNESS_ROOM
+                    ),
                     extra_templates=(),
                 )
             )
