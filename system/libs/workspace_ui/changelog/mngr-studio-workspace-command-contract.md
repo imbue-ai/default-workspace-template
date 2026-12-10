@@ -1,1 +1,1 @@
-Carries the design-allowlist fix (dwt 1482): the workspace character's shadow ink and body colour are named at their new home in `system/libs/workspace_ui/src/character/`, so the design-system check passes.
+Carries the design-allowlist fix main needs (dwt 1483): the workspace character's shadow ink and body colour are named at their new home in `system/libs/workspace_ui/src/character/`, and the chat transcript's `bottom-edge-hold` scroll reason is listed as a word that is not a class, so the design-system check passes.
