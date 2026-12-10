@@ -1188,19 +1188,6 @@ def _leave_the_provider_page_over_the_first_run_chat(
 
 
 @pytest.mark.timeout(120, func_only=False)
-def test_the_first_run_chat_docks_its_suggestions_once_the_provider_page_over_it_is_left(
-    tmp_path: Path, page: Page
-) -> None:
-    """The first-run chat is on screen under the first run's provider page: it draws no start suggestions while the
-    page is up, and docks them as the owner leaves the page and the shell takes it down."""
-    with running_workspace(tmp_path, is_chat_pinned=True) as server:
-        manager = server.chat_state.agent_manager
-        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
-        _land(page, server)
-        _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
-
-
-@pytest.mark.timeout(120, func_only=False)
 def test_the_first_run_chats_suggestions_wait_out_a_chrome_washing_the_provider_pages_exit(
     tmp_path: Path, page: Page
 ) -> None:
@@ -1222,12 +1209,13 @@ def test_the_first_run_chats_suggestions_wait_out_a_chrome_washing_the_provider_
 
 
 @pytest.mark.timeout(120, func_only=False)
-def test_the_first_run_chats_docked_suggestions_stay_once_its_first_agent_is_created(
+def test_the_first_run_chat_docks_its_suggestions_as_the_provider_page_is_left_and_keeps_them_past_its_agents_create(
     tmp_path: Path, page: Page
 ) -> None:
-    """Leaving the provider page creates the first-run chat's agent. Once the create is done and the chat lists the
-    agent, idle with no turn taken, the start suggestions are still docked and the composer still offers something
-    else."""
+    """The first-run chat is on screen under the first run's provider page: it draws no start suggestions while the
+    page is up, and docks them as the owner leaves the page and the shell takes it down. Leaving the page also
+    creates the chat's agent; once the create is done and the chat lists the agent, idle with no turn taken, the
+    suggestions are still docked and the composer still offers something else."""
     with running_workspace(tmp_path, is_chat_pinned=True) as server:
         manager = server.chat_state.agent_manager
         main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
