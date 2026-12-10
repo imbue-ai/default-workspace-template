@@ -5,6 +5,8 @@ from pathlib import Path
 
 from flask import Flask
 from flask.testing import FlaskClient
+from workspace_themes.workspace_color import WorkspaceColorRecord
+from workspace_themes.workspace_color import write_workspace_color
 
 from imbue.system_interface.app_context import state_of
 from imbue.system_interface.avatar.designs import BUNDLED_DESIGNS
@@ -49,6 +51,14 @@ def test_the_character_is_served_as_a_still_the_chooser_can_preview(client: Flas
     # It has no face, so the bundled eye treatment must not have drawn one; the shared stylesheet still
     # names the class, which is why this looks for the element rather than the word.
     assert 'class="jelly-eyes"' not in body
+
+
+def test_the_characters_still_and_icon_are_drawn_in_the_kept_workspace_colour(app: Flask, client: FlaskClient) -> None:
+    default_icon = client.get(f"/api/avatars/{LIVE_DESIGN_ID}/icon.png?size=64").get_data()
+    write_workspace_color(state_of(app).shell.workspace_color.state_path, WorkspaceColorRecord(hex="#0b292b"))
+    still = client.get(f"/api/avatars/{LIVE_DESIGN_ID}/image.svg?preview=1").get_data(as_text=True)
+    assert 'fill="#0b292b"' in still
+    assert client.get(f"/api/avatars/{LIVE_DESIGN_ID}/icon.png?size=64").get_data() != default_icon
 
 
 def test_the_image_is_an_isolated_svg_wearing_the_mood(client: FlaskClient) -> None:
