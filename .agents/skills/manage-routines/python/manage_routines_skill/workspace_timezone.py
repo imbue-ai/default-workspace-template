@@ -230,6 +230,12 @@ class MngrPrimaryAgentFinder(PrimaryAgentFinder):
         for line in completed.stdout.splitlines():
             if line.strip():
                 return line.strip()
+        if completed.returncode != 0:
+            error_lines = completed.stderr.strip().splitlines()
+            sys.stderr.write(
+                f"workspace_timezone: could not list the primary agent (mngr ls exited "
+                f"{completed.returncode}: {error_lines[-1] if error_lines else 'no output'})\n"
+            )
         return None
 
 
