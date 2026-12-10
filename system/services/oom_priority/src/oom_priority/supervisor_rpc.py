@@ -41,24 +41,40 @@ class _UnixTransport(xmlrpc.client.Transport):
         return _UnixHTTPConnection(self._path)
 
 
+class SupervisorUnreachableError(OSError):
+    """supervisord could not be asked over its control socket."""
+
+
 def _proxy(sock: Path) -> xmlrpc.client.ServerProxy:
     return xmlrpc.client.ServerProxy("http://localhost", transport=_UnixTransport(sock))
 
 
+def all_process_info(sock: Path = SUPERVISOR_SOCKET) -> list[dict[str, Any]]:
+    """Every program supervisord knows, one dict each: name, group, statename, start, stop, now, exitstatus,
+    spawnerr, pid, and more (supervisor's getProcessInfo). Raises SupervisorUnreachableError when supervisord
+    cannot be asked."""
+    try:
+        infos = _proxy(sock).supervisor.getAllProcessInfo()
+    except (OSError, xmlrpc.client.Error, http.client.HTTPException) as error:
+        raise SupervisorUnreachableError(
+            f"cannot reach supervisord at {sock}: {error}"
+        ) from error
+    return [
+        cast(dict[str, Any], info)
+        for info in (infos if isinstance(infos, list) else [])
+        if isinstance(info, dict)
+    ]
+
+
 def supervised_pids(sock: Path = SUPERVISOR_SOCKET) -> dict[str, int]:
     """supervisord program -> pid, for the programs running now; empty when supervisord cannot be asked."""
-    proxy = _proxy(sock)
     try:
-        infos = proxy.supervisor.getAllProcessInfo()
-    except (OSError, xmlrpc.client.Error, http.client.HTTPException) as error:
-        _logger.debug(
-            "Could not ask supervisord at %s for its programs: %s", sock, error
-        )
+        infos = all_process_info(sock)
+    except SupervisorUnreachableError as error:
+        _logger.debug("Could not ask supervisord for its programs: %s", error)
         return {}
     pids: dict[str, int] = {}
-    for info in infos if isinstance(infos, list) else []:
-        # One dict per program: name, statename, pid, and more (supervisor's getProcessInfo).
-        entry = cast(dict[str, Any], info) if isinstance(info, dict) else {}
+    for entry in infos:
         name, pid = entry.get("name"), entry.get("pid")
         if (
             entry.get("statename") == "RUNNING"

@@ -1,0 +1,114 @@
+"""The scan end to end: main() over a stand-in supervisord, a directory of logs and a workspace's routines."""
+
+from pathlib import Path
+
+import pytest
+from oom_priority.testing import fake_supervisord
+
+from check_app_errors_skill.scan_app_errors import main
+from check_app_errors_skill.testing import (
+    TRACEBACK_LINES,
+    add_command_routine,
+    run_routine,
+    write_log,
+)
+from routines.paths import RoutinesPaths
+from routines.service import RoutinesService
+
+
+def _running(name: str) -> dict[str, object]:
+    return {
+        "name": name,
+        "group": name,
+        "statename": "RUNNING",
+        "start": 1,
+        "stop": 0,
+        "now": 2,
+        "exitstatus": 0,
+        "spawnerr": "",
+    }
+
+
+def test_a_workspace_with_problems_in_every_part_reports_each_and_exits_1(
+    log_dir: Path,
+    routines_paths: RoutinesPaths,
+    routines_service: RoutinesService,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    write_log(
+        log_dir,
+        "budget-stderr.log",
+        ["Serving on port 8090", *TRACEBACK_LINES],
+        age_seconds=60,
+    )
+    write_log(log_dir, "chat-stdout.log", ["ready"], age_seconds=600)
+    add_command_routine(
+        routines_service,
+        "inbox-digest",
+        "sh",
+        "-c",
+        'echo "gws: command not found" >&2; exit 127',
+    )
+    run_routine(routines_service, "inbox-digest")
+    programs = [
+        _running("chat"),
+        {
+            **_running("budget"),
+            "statename": "BACKOFF",
+            "start": 100,
+            "now": 160,
+            "exitstatus": 1,
+        },
+    ]
+
+    with fake_supervisord(getAllProcessInfo=lambda: programs) as sock:
+        exit_code = main(
+            [],
+            {
+                "MINDS_SUPERVISOR_SOCKET": str(sock),
+                "ROUTINES_REPO_ROOT": str(routines_paths.repo_root),
+            },
+            log_dir,
+        )
+
+    report = capsys.readouterr().out
+    assert exit_code == 1
+    assert (
+        "== Services: 1 of 2 supervisord programs are not RUNNING ==\n  budget  BACKOFF  exit status 1, for 1m"
+        in report
+    )
+    assert (
+        f"  {log_dir / 'budget-stderr.log'} (5 lines)\n    error  x1  line 2  Traceback (most recent call last):"
+        in report
+    )
+    assert f"  {log_dir / 'chat-stdout.log'} (changed 10m ago)\n    | ready" in report
+    assert (
+        "inbox-digest (Inbox digest): Failing. Never worked yet; 1 failed try."
+        in report
+    )
+    assert "It has never worked." in report
+    assert "    | gws: command not found" in report
+    assert report.rstrip().endswith("== Result: findings above (exit 1) ==")
+
+
+def test_a_clean_workspace_exits_0(
+    log_dir: Path, routines_paths: RoutinesPaths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_log(log_dir, "chat-stdout.log", ["ready"], age_seconds=60)
+
+    with fake_supervisord(getAllProcessInfo=lambda: [_running("chat")]) as sock:
+        exit_code = main(
+            ["--service", "chat"],
+            {
+                "MINDS_SUPERVISOR_SOCKET": str(sock),
+                "ROUTINES_REPO_ROOT": str(routines_paths.repo_root),
+            },
+            log_dir,
+        )
+
+    assert exit_code == 0
+    assert (
+        capsys.readouterr()
+        .out.rstrip()
+        .endswith("== Result: nothing found (exit 0) ==")
+    )

@@ -1,0 +1,90 @@
+"""What the survey finds, part by part."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+
+
+class LineKind(StrEnum):
+    """Which pattern set a log line matched."""
+
+    ERROR = "error"
+    SOFT = "soft"
+
+
+@dataclass(frozen=True)
+class ProgramProblem:
+    """A supervised program that is not RUNNING."""
+
+    name: str
+    statename: str
+    exit_status: int
+    # None when supervisord has no time for the state (a program that never started).
+    seconds_in_state: int | None
+    spawn_error: str
+
+
+@dataclass(frozen=True)
+class ProgramSurvey:
+    program_count: int
+    problems: tuple[ProgramProblem, ...]
+
+
+@dataclass(frozen=True)
+class ErrorLineGroup:
+    """Every occurrence of one identical matching line in one log."""
+
+    kind: LineKind
+    text: str
+    count: int
+    first_line_number: int
+    last_line_number: int
+
+
+@dataclass(frozen=True)
+class LogErrors:
+    """The matching lines of one log, grouped; only the first groups of a long list are kept."""
+
+    path: Path
+    total_lines: int
+    groups: tuple[ErrorLineGroup, ...]
+    hidden_group_count: int
+
+
+@dataclass(frozen=True)
+class LogTail:
+    path: Path
+    seconds_since_change: int
+    lines: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class LogSurvey:
+    scanned_log_count: int
+    errors: tuple[LogErrors, ...]
+    tails: tuple[LogTail, ...]
+    # The logs that could not be read, each with why.
+    unreadable: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class RoutineProblem:
+    """A routine whose health needs attention."""
+
+    routine_id: str
+    title: str
+    health_text: str
+    health_detail: str
+    last_run_text: str
+    # It has run, and no run of it has ever succeeded.
+    is_never_worked: bool
+    latest_run_id: str | None
+    latest_run_log_lines: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class RoutineSurvey:
+    routine_count: int
+    problems: tuple[RoutineProblem, ...]
