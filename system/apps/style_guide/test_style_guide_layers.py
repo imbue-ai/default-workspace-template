@@ -29,6 +29,8 @@ def test_a_toast_raised_over_an_open_dialog_takes_presses_and_leaves_the_dialog_
         page.locator("#show-lasting-toast").evaluate("button => button.click()")
         toast = page.locator(".toast--lasting")
         expect(toast).to_be_visible()
+        # The toast rises into place: a press aimed while it moves lands beside its controls.
+        toast.evaluate("toast => Promise.all(toast.getAnimations().map((animation) => animation.finished))")
 
         _press_at_centre_of(page, ".toast--lasting .see-details-toggle")
 
