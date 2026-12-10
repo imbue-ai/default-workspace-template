@@ -2486,6 +2486,8 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                       "px-1 py-1 type-body text-content focus:outline-none " +
                       "placeholder:text-content-subtlest group-data-stacked/row:col-span-3 group-data-stacked/row:col-start-1 " +
                       "disabled:cursor-not-allowed disabled:opacity-disabled",
+                    // A name of its own, so a screen reader does not call the composer by whatever its placeholder says.
+                    "aria-label": "Message",
                     // A switch off a room holds the message like any switch, so its wording comes first.
                     placeholder:
                       isSwitchInTheWay && handoff !== null

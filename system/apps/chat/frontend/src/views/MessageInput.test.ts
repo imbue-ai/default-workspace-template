@@ -773,6 +773,30 @@ describe("MessageInput placeholder", () => {
       mocks.switching.handoff = null;
     }
   });
+
+  it("names the composer for a screen reader whatever its placeholder says", () => {
+    const textarea = () => findByTag(MessageInput().view!({ attrs: { chatId: "agent-1" } } as never), "textarea");
+    const idle = textarea();
+    mocks.agent.activity_state = "THINKING";
+    const queueing = textarea();
+    mocks.isRoom = true;
+    try {
+      const room = textarea();
+
+      expect([idle, queueing, room].map((drawn) => drawn?.attrs?.placeholder)).toEqual([
+        "Type a message...",
+        "Type to queue more messages...",
+        "Message (tag @agent to ask the agent)",
+      ]);
+      expect([idle, queueing, room].map((drawn) => drawn?.attrs?.["aria-label"])).toEqual([
+        "Message",
+        "Message",
+        "Message",
+      ]);
+    } finally {
+      mocks.isRoom = false;
+    }
+  });
 });
 
 describe("MessageInput attachment chips", () => {
