@@ -15,9 +15,9 @@ from workspace_layout.primitives import WindowPath
 from workspace_layout.testing import FakeShell
 from workspace_layout.testing import connected_client
 
-from imbue.chat.auto_open import FLUSH_INTERVAL_SECONDS
 from imbue.chat.auto_open import AutoOpenLedger
 from imbue.chat.auto_open import AutoOpenReactor
+from imbue.chat.auto_open import FLUSH_INTERVAL_SECONDS
 from imbue.chat.auto_open import is_auto_open_labeled
 from imbue.chat.primitives import ChatId
 from imbue.chat.shell_client import chat_show_args
@@ -302,7 +302,9 @@ def test_the_flush_thread_delivers_a_chat_owed_while_it_idled_with_nothing_owed(
     reactor.start()
     try:
         reactor.note_appeared(ChatId("chat-1"), _LABELED)
-        assert _wait_until(lambda: reactor.ledger.is_delivered(ChatId("chat-1")), timeout_seconds=FLUSH_INTERVAL_SECONDS)
+        assert _wait_until(
+            lambda: reactor.ledger.is_delivered(ChatId("chat-1")), timeout_seconds=FLUSH_INTERVAL_SECONDS
+        )
     finally:
         reactor.stop()
     assert shell.shows == [_shown("chat-1", "c1")]

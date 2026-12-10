@@ -97,7 +97,9 @@ class SharedWatchObserver:
                 # watchdog registers the handler before starting the emitter that just failed; an inotify
                 # watch-limit error happens before any emitter thread starts, so there is nothing to reap.
                 with suppress(KeyError):
-                    self._observer.remove_handler_for_watch(handler, ObservedWatch(key[0], recursive=is_recursive, event_filter=list(CHANGE_EVENT_CLASSES)))
+                    self._observer.remove_handler_for_watch(
+                        handler, ObservedWatch(key[0], recursive=is_recursive, event_filter=list(CHANGE_EVENT_CLASSES))
+                    )
                 raise
             except RuntimeError:
                 # Under OS thread exhaustion the emitter's helper thread (the InotifyBuffer on Linux) is
@@ -111,7 +113,9 @@ class SharedWatchObserver:
                             thread.stop()
                             thread.join(timeout=_ORPHANED_WATCH_THREAD_JOIN_SECONDS)
                 with suppress(KeyError):
-                    self._observer.remove_handler_for_watch(handler, ObservedWatch(key[0], recursive=is_recursive, event_filter=list(CHANGE_EVENT_CLASSES)))
+                    self._observer.remove_handler_for_watch(
+                        handler, ObservedWatch(key[0], recursive=is_recursive, event_filter=list(CHANGE_EVENT_CLASSES))
+                    )
                 raise
             self._watch_by_key[key] = watch
             self._handlers_by_key[key] = {handler}

@@ -247,7 +247,8 @@ def test_a_group_runs_every_pollers_first_pass_before_start_returns_and_polls_on
         path.write_text("{}")
     changed_by_poller: list[list[str]] = [[] for _ in paths]
     pollers = [
-        _build_poller_over({f"agent-{i}": path}, changed) for i, (path, changed) in enumerate(zip(paths, changed_by_poller))
+        _build_poller_over({f"agent-{i}": path}, changed)
+        for i, (path, changed) in enumerate(zip(paths, changed_by_poller, strict=True))
     ]
     group = AgentFilePollerGroup.build(pollers, thread_name=_THREAD_NAME, poll_interval_seconds=0.01)
 
