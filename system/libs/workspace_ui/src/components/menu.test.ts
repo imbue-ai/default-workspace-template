@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
 import { tap } from "../testing/tap";
-import { createMenu, MENU_PART_ATTR, MENU_ROW_ATTR, type Menu, type MenuRow } from "./menu";
+import { createMenu, MENU_PART_ATTR, MENU_ROW_ATTR, type HoverTriggerOptions, type Menu, type MenuRow } from "./menu";
 
 const ANCHOR = { left: 100, right: 140, top: 100, bottom: 120, width: 40 };
 
@@ -466,11 +466,23 @@ describe("a submenu", () => {
   });
 });
 
-/** What a caller spreading a trigger's attributes onto its element gets: every handler among them, listening. */
-function spreadOnto(element: HTMLElement, attrs: m.Attributes): void {
-  for (const [name, handler] of Object.entries(attrs)) {
-    if (name.startsWith("on")) element.addEventListener(name.slice(2), handler as EventListener);
+/** A button on the page that is a hover trigger of the menu's, as a caller spreading the trigger's attributes onto
+ *  its element has it: every handler among them, listening. */
+function addHoverTrigger(onBeforeOpen?: () => void, hoverOptions?: HoverTriggerOptions): HTMLButtonElement {
+  const trigger = document.createElement("button");
+  document.body.appendChild(trigger);
+  for (const [name, handler] of Object.entries(menu.hoverTriggerAttrs(onBeforeOpen, hoverOptions))) {
+    if (name.startsWith("on")) trigger.addEventListener(name.slice(2), handler as EventListener);
   }
+  return trigger;
+}
+
+/** A fresh menu of one row with a hover trigger on the page, under fake timers; answers the trigger. */
+function setUpHoverTrigger(onBeforeOpen: () => void, hoverOptions?: HoverTriggerOptions): HTMLButtonElement {
+  vi.useFakeTimers();
+  menu = createMenu({ placement: "below", redraw: render });
+  rows = [{ kind: "action", key: "go", label: "Go", onSelect: vi.fn() }];
+  return addHoverTrigger(onBeforeOpen, hoverOptions);
 }
 
 describe("a menu opened from a hover trigger", () => {
@@ -478,13 +490,8 @@ describe("a menu opened from a hover trigger", () => {
   const onBeforeOpen = vi.fn();
 
   beforeEach(() => {
-    vi.useFakeTimers();
     onBeforeOpen.mockClear();
-    menu = createMenu({ placement: "below", redraw: render });
-    rows = [{ kind: "action", key: "go", label: "Go", onSelect: vi.fn() }];
-    trigger = document.createElement("button");
-    document.body.appendChild(trigger);
-    spreadOnto(trigger, menu.hoverTriggerAttrs(onBeforeOpen));
+    trigger = setUpHoverTrigger(onBeforeOpen);
   });
 
   function fire(name: "mouseenter" | "mouseleave"): void {
@@ -570,13 +577,8 @@ describe("a hover trigger that a tap does not open", () => {
   const onBeforeOpen = vi.fn();
 
   beforeEach(() => {
-    vi.useFakeTimers();
     onBeforeOpen.mockClear();
-    menu = createMenu({ placement: "below", redraw: render });
-    rows = [{ kind: "action", key: "go", label: "Go", onSelect: vi.fn() }];
-    trigger = document.createElement("button");
-    document.body.appendChild(trigger);
-    spreadOnto(trigger, menu.hoverTriggerAttrs(onBeforeOpen, { opensOnTap: false }));
+    trigger = setUpHoverTrigger(onBeforeOpen, { opensOnTap: false });
   });
 
   function fire(name: "pointerenter" | "pointerleave", pointerType: string): void {
@@ -627,9 +629,7 @@ describe("a hover trigger that a tap does not open", () => {
   });
 
   it("opens when the mouse arrives straight from a trigger of the menu's that a tap opens", () => {
-    const other = document.createElement("button");
-    document.body.appendChild(other);
-    spreadOnto(other, menu.hoverTriggerAttrs());
+    const other = addHoverTrigger();
     other.dispatchEvent(new MouseEvent("mouseenter"));
     // The browser's order again: this trigger hears the mouse arrive before the other hears it go.
     fire("pointerenter", "mouse");
