@@ -118,23 +118,20 @@ def test_an_apps_windows_are_standard_unless_its_window_table_says_otherwise() -
     assert AppManifest.model_validate({**bare, "window": {}}).window == standard
 
 
-def test_each_window_setting_is_declared_on_its_own() -> None:
+@pytest.mark.parametrize(
+    ("window", "expected"),
+    [
+        pytest.param({"title_bar": "compact"}, WindowSettings(title_bar=TitleBarStyle.COMPACT), id="title-bar"),
+        pytest.param({"can_maximize": False}, WindowSettings(can_maximize=False), id="can-maximize"),
+        pytest.param(
+            {"fits_content_height": True}, WindowSettings(fits_content_height=True), id="fits-content-height"
+        ),
+    ],
+)
+def test_each_window_setting_is_declared_on_its_own(window: dict[str, object], expected: WindowSettings) -> None:
     bare = {"name": "news", "display_name": "News", "icon": "icon.svg"}
 
-    compact = AppManifest.model_validate({**bare, "window": {"title_bar": "compact"}}).window
-    assert (compact.title_bar, compact.can_maximize, compact.fits_content_height) == (
-        TitleBarStyle.COMPACT,
-        True,
-        False,
-    )
-    no_maximize = AppManifest.model_validate({**bare, "window": {"can_maximize": False}}).window
-    assert (no_maximize.title_bar, no_maximize.can_maximize, no_maximize.fits_content_height) == (
-        TitleBarStyle.STANDARD,
-        False,
-        False,
-    )
-    fitted = AppManifest.model_validate({**bare, "window": {"fits_content_height": True}}).window
-    assert (fitted.title_bar, fitted.can_maximize, fitted.fits_content_height) == (TitleBarStyle.STANDARD, True, True)
+    assert AppManifest.model_validate({**bare, "window": window}).window == expected
 
 
 _NOT_A_TITLE_BAR = r"window\.title_bar\n +Input should be 'standard' or 'compact'"
