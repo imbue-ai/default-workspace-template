@@ -218,9 +218,12 @@ Each flag is doing a specific job:
   workspace checkout.
 - **`--adopt`** is repeatable; see the ordering note above.
 - **`--label`** carries the source agent's labels, except the ones recreation
-  sets itself (`display_name`, `account`) and the ones that tie it to the old
+  sets itself (`display_name`, `account`), the ones that tie it to the old
   workspace (`chat_id` and `chat_seq`, its chat's membership by old ids;
-  `is_primary`; `workspace`; `routine`, whose runner makes its own agent here).
+  `is_primary`; `workspace`; `routine` and `automation`, whose runner makes its
+  own agent here; `update_dispatch_attempt`; a background worker's `lead_agent`
+  and `runtime_dir`), and `auto_open` and `assist`, which would have the chat
+  app open the recreated chat on the user's screen.
   The creation label (`user_created` or `agent_created`) drives the OOM shedding
   bands -- a recreated worker chat should still be shed before a user chat -- and
   an agent that had neither defaults to `user_created=true` rather than being
