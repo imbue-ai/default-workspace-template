@@ -88,6 +88,16 @@ def test_a_run_in_flight_needs_the_tick_even_for_a_routine_that_is_off(
     assert _gate(paths) == 0
 
 
+def test_a_switch_the_gate_does_not_understand_runs_the_tick(paths: RoutinesPaths) -> None:
+    _keep_house_on(paths, _today())
+    _define(paths, "digest", "enabled = false")
+    state_path = paths.state_path(RoutineId("digest"))
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(json.dumps({"is_enabled": "yes"}) + "\n")
+
+    assert _gate(paths) == 0
+
+
 def test_a_definition_the_gate_cannot_parse_runs_the_tick(paths: RoutinesPaths) -> None:
     _keep_house_on(paths, _today())
     paths.definitions_dir.mkdir(parents=True, exist_ok=True)
