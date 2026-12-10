@@ -138,7 +138,6 @@ def _register_an_agent(staged: StagedUpdateWorkspace) -> None:
             ),
             id="a-client-rewrites-the-settings",
         ),
-        # What the last tick logged, a failure among it, is followed by another minute.
         pytest.param(_nothing, _append_a_log_line, id="a-line-in-the-dispatchers-log"),
         pytest.param(_nothing, _register_an_agent, id="an-agent-registers"),
         pytest.param(

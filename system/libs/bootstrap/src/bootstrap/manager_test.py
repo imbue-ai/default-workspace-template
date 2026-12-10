@@ -424,7 +424,6 @@ def test_update_recovery_cron_entry_can_run_from_cron(tmp_path: Path) -> None:
 def test_update_recovery_cron_entry_starts_recover_only_while_a_marker_is_there(
     tmp_path: Path,
 ) -> None:
-    # `recover --if-stale` with no marker returns at once, so the line leaves Python unstarted then.
     workspace_root = tmp_path / "workspace"
     workspace_root.mkdir()
     target = tmp_path / "etc-cron-d"

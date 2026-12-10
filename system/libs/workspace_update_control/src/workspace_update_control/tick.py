@@ -47,7 +47,7 @@ def _remove_stamp_and_snapshot_watched() -> list[WatchedEntry] | None:
     stamp, because either could not be done.
 
     Each failure is logged, which writes to a directory the gate watches, so the gate runs every minute
-    while it lasts, whatever stamp is left; the minute's own work goes on regardless.
+    while it lasts.
     """
     # Only a minute that finishes says what the next one needs: until then the gate runs every minute.
     try:

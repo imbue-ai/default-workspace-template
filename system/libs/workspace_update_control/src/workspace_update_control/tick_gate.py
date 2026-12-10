@@ -1,10 +1,10 @@
 """Whether this minute of the update dispatcher has anything to do, decided without starting the dispatcher.
 
 Cron runs this ahead of the tick every minute, from the workspace root, with the system ``python3``. The tick's
-imports alone cost a few hundred milliseconds of CPU under gVisor, and in a workspace with no update running,
-none armed and none to arm it does nothing. Each tick that finishes writes ``TICK_GATE_STAMP_PATH``
-(``tick.main``): when it began, the earliest time its next minute could act on the workspace's files as they
-then stood, and how the directories it reads stood when it began. This exits ``NOTHING_TO_DO_EXIT_CODE`` only
+imports are costly, and in a workspace with no update running, none armed and none to arm it does nothing.
+Each tick that finishes writes ``TICK_GATE_STAMP_PATH`` (``tick.main``): when it began, the earliest time its
+next minute could act on the workspace's files as they then stood, and how the directories it reads stood when
+it began. This exits ``NOTHING_TO_DO_EXIT_CODE`` only
 when that time is past the coming minute and those directories stand exactly as they did; any other exit, a
 crash included, runs the tick.
 
@@ -22,14 +22,13 @@ from workspace_update_control.protocol import (
 )
 
 NOTHING_TO_DO_EXIT_CODE: Final[int] = 3
-# Every file the tick reads in a minute it has nothing to do in: the update state (the run, the schedule, the
-# settings, the channel's version, the dispatcher's log, ...) and the agent-pid registry.
+# Every file the tick reads in a minute it has nothing to do in: the update state and the agent-pid registry.
 WATCHED_DIRS: Final[tuple[str, ...]] = (UPDATE_STATE_DIR, AGENT_PIDS_DIR)
 # Cron starts a minute's tick on the minute, and the tick reads the clock a little later: a due time inside the
 # coming minute may already have passed when the tick reads it.
 _CRON_PERIOD_SECONDS: Final[float] = 60.0
-# File times come from a coarser clock than ``time.time()`` (they trail it by milliseconds here), and some
-# filesystems keep whole seconds: a write this close to the snapshot may leave every time it shows unchanged.
+# File times come from a coarser clock than ``time.time()``, and some filesystems keep whole seconds: a write
+# this close to the snapshot may leave every time it shows unchanged.
 _SETTLED_AFTER_SECONDS: Final[float] = 2.0
 
 
@@ -133,5 +132,4 @@ def is_tick_needed(now: float) -> bool:
 
 
 def main() -> int:
-    # A stamp or a directory the check cannot read raises, and Python exits 1, which runs the tick.
     return 0 if is_tick_needed(time.time()) else NOTHING_TO_DO_EXIT_CODE

@@ -241,7 +241,6 @@ def test_a_tick_in_a_workspace_with_no_update_state_stamps_the_gates_longest_hol
 def test_a_tick_that_finds_update_state_written_moments_before_stamps_the_next_minute(
     staged: StagedUpdateWorkspace,
 ) -> None:
-    """File times may not show a write in the same few milliseconds as the snapshot, so the next minute looks."""
     staged.write_state("dismissals.json", {})
 
     ticked_at, due_at, _ = _stamp_of_a_tick(staged)
