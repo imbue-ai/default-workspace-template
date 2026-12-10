@@ -1625,7 +1625,7 @@ def test_a_window_whose_app_fits_its_height_is_as_tall_as_its_page_says_in_every
         shorter.set_viewport_size({"width": 1280, "height": 600})
         _land(shorter, server)
         expect(_window(shorter, window_id)).to_be_visible(timeout=15000)
-        bottoms = {}
+        bottoms: dict[Page, float] = {}
         for shell_page in (page, shorter):
             opened = _box(_window(shell_page, window_id))
             assert opened["height"] > _GROWN_CONTENT_HEIGHT * 1.2, "the window opened too short to show a fit"
