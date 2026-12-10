@@ -603,14 +603,15 @@ function onceListedAndAccountsLoaded(accountsLoaded: Promise<void>, take: () => 
   addChatsUpdatedListener(onceListed);
 }
 
-/** Whether the person is in a text field of the root, or (while this window holds the keyboard) of the shown chat's
- *  page. The shell's focus request comes again a beat later, when they may already be typing a chat's new name, in
- *  the send picker's search, or in a field of the chat itself. A page's own active element outlives the window losing
+/** Whether the person is in a text field of the root or of the shown chat's page while this window holds the
+ *  keyboard. The shell's focus request comes again a beat later, when they may already be typing a chat's new name, in
+ *  the send picker's search, or in a field of the chat itself. A document's active element outlives the window losing
  *  the keyboard, hence ``hasFocus``. ``matches`` because the page's elements belong to another realm. */
 function isTypingInTextField(): boolean {
+  if (!document.hasFocus()) return false;
   const focused = document.activeElement;
   if (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) return true;
-  if (!(focused instanceof HTMLIFrameElement) || !document.hasFocus()) return false;
+  if (!(focused instanceof HTMLIFrameElement)) return false;
   return focused.contentDocument?.activeElement?.matches("input, textarea") ?? false;
 }
 
