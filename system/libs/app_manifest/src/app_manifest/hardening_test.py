@@ -377,8 +377,13 @@ def test_an_unmarked_creation_carries_what_is_left_of_its_passes(tmp_path: Path)
     run_git(tmp_path, ("checkout", "-q", "-b", "mngr/crystallize-news"))
     commit_changes(tmp_path, {"system/apps/news/server_test.py": "def test_port() -> None:\n    pass\n"}, "Test news")
     run_git(tmp_path, ("checkout", "-q", "main"))
-    run_git(tmp_path, ("merge", "-q", "--no-ff", "mngr/crystallize-news"))
+    run_git(tmp_path, ("merge", "-q", "--no-ff", "-m", "Merge crystallize-news: tested", "mngr/crystallize-news"))
     merge = run_git(tmp_path, ("rev-parse", "HEAD")).strip()
+    # A merge that names no harden worker is not a pass's, even when it changed the app.
+    run_git(tmp_path, ("checkout", "-q", "-b", "redesign"))
+    commit_changes(tmp_path, {"system/apps/news/style.css": "body {}\n"}, "Restyle news")
+    run_git(tmp_path, ("checkout", "-q", "main"))
+    run_git(tmp_path, ("merge", "-q", "--no-ff", "-m", "Merge the news update", "redesign"))
     write_repo_file(
         tmp_path,
         "data/.tickets/t-news1.md",

@@ -81,7 +81,9 @@ _UPDATE_ROLLBACK_SUBJECT_PREFIXES: Final[tuple[str, ...]] = (
 )
 
 _PASS_TICKET_TITLE: Final[re.Pattern[str]] = re.compile(r"(crystallize|update|heal) (.+)")
-_PASS_MERGE_SUBJECT: Final[re.Pattern[str]] = re.compile(r"mngr/(crystallize|update|heal)-([A-Za-z0-9._-]+)")
+# A lead words its own merge message, so only the worker's name is looked for in it: "Merge branch
+# 'mngr/update-news'", "Merge update-news: tested", "Provisional merge of crystallize-news at milestone ...".
+_PASS_MERGE_SUBJECT: Final[re.Pattern[str]] = re.compile(r"(?<![\w-])(crystallize|update|heal)-[A-Za-z0-9._]")
 _DONE_REPORT_SUFFIX: Final[str] = "-status-done.md"
 
 
