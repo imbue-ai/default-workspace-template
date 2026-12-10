@@ -279,7 +279,8 @@ def run_sign_in(
     Raises:
         MissingMaterialError: when ``latchkey`` itself cannot be run, or a sign-in in the owner's own browser is
             asked of a sandbox that was created with no payload for one.
-        LatchkeyError: when the sandbox's latchkey config cannot be read as one.
+        LatchkeyError: when the sandbox's latchkey config cannot be read as one, or the service is one that cannot
+            be signed in to in the owner's own browser.
     """
     latchkey.initialize()
     if request.registration is not None:

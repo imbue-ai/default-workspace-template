@@ -44,7 +44,11 @@ class SignInLatchkeyInterface(MutableModel, ABC):
     ) -> tuple[bool, str]:
         """Sign in to the service in the owner's own browser: latchkey hands the authorization address to
         ``xdg-open``, carries ``state_payload`` in its ``state``, and waits for the callback on loopback;
-        ``(is_stored, detail)``."""
+        ``(is_stored, detail)``.
+
+        Raises:
+            LatchkeyError: for a service that cannot be signed in to this way, before anything is run.
+        """
 
 
 class FinishedCommand(FrozenModel):

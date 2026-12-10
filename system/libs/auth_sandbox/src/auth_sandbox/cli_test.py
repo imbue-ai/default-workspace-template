@@ -348,6 +348,32 @@ def test_a_sign_in_in_the_owners_own_browser_that_the_sandbox_cannot_run_asks_la
     assert not sandbox_paths.authorization_url_path.exists()
 
 
+def test_a_service_latchkeys_wrapper_refuses_the_owners_own_browser_for_is_not_signed_in_to(
+    tmp_path: Path, sandbox_paths: SandboxPaths
+) -> None:
+    _installed_session(sandbox_paths)
+    # Ramp's login returns to a loopback address and a path of its own, whatever preparation it is given.
+    latchkey = _stub_latchkey(tmp_path, f"echo '{json.dumps(_FASTMAIL_INFO)}'")
+
+    exit_code, outcome, _ = _sign_in(
+        sandbox_paths,
+        latchkey,
+        "ramp",
+        OWN_BROWSER_OPTION,
+        SHIMS_DIR_OPTION,
+        str(SHIMS_SOURCE_DIR),
+        environment=_OWN_BROWSER_VARIABLES,
+    )
+
+    assert exit_code == EXIT_MISSING_MATERIAL
+    assert outcome is not None
+    assert outcome.is_signed_in is False
+    assert outcome.detail is not None
+    assert "cannot be signed in to in the owner's own browser" in outcome.detail
+    assert not any(line.startswith("auth browser") for line in _invocations(tmp_path))
+    assert not sandbox_paths.authorization_url_path.exists()
+
+
 def test_a_fresh_sign_in_starts_without_the_machines_session(
     tmp_path: Path, sandbox_paths: SandboxPaths
 ) -> None:
