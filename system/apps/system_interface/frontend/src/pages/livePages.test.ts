@@ -36,6 +36,8 @@ import {
   SHELL_START_WITH_TEXT_RESULT,
 } from "@imbue/workspace-ui/src/app_contract";
 import type { ReportedFailure } from "@imbue/workspace-ui/src/app_contract";
+import { readFailure } from "@imbue/workspace-ui/src/models/failure";
+import { HttpError } from "@imbue/workspace-ui/src/models/http";
 import type { ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
 import { BOTTOM_RIGHT_QUARTER_FRAME } from "../geometry/frames";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
@@ -51,7 +53,9 @@ import {
   desktopRecord,
   launchPathRecord,
   placementRecord,
+  themeCatalog,
   themeMetricsRecord,
+  themeRecord,
   windowRecord,
 } from "../testing/records";
 import {
@@ -816,7 +820,7 @@ describe("the contract", () => {
     spy.mockClear();
     void wearTheme({ id: "mac-classic", revision: "r1" });
     expect(spy.mock.calls.map((call) => call[0])).toEqual([
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false, workspaceColor: null },
     ]);
 
     spy.mockClear();
@@ -843,9 +847,28 @@ describe("the contract", () => {
     void wearTheme({ id: "mac-classic", revision: "r1" });
     const themeMessages = spy.mock.calls.map((call) => call[0]).filter((message) => message.type === SHELL_THEME);
     expect(themeMessages).toEqual([
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true },
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true },
-      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true, workspaceColor: null },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: true, workspaceColor: null },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false, workspaceColor: null },
+    ]);
+  });
+
+  it("tells the pages the workspace colour their theme wears, and again when only the colour changes", () => {
+    const spy = spyOnFrame("win-1");
+    load("win-1");
+    spy.mockClear();
+    const catalogAt = (workspaceColor: string) => ({ ...themeCatalog(themeRecord("mac-classic")), workspaceColor });
+
+    socket.deliver().onThemesChanged(catalogAt("1-0b292b"));
+    socket.deliver().onThemesChanged(catalogAt("1-0b292b"));
+    socket.deliver().onThemesChanged(catalogAt("1-3c3d06"));
+    void wearTheme({ id: "mac-classic", revision: "r1" });
+
+    const themeMessages = spy.mock.calls.map((call) => call[0]).filter((message) => message.type === SHELL_THEME);
+    expect(themeMessages).toEqual([
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: "1-0b292b" },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: "1-3c3d06" },
+      { type: SHELL_THEME, theme: "mac-classic", revision: "r1", isPreview: false, workspaceColor: "" },
     ]);
   });
 
@@ -869,7 +892,7 @@ describe("the contract", () => {
         shellId: expect.any(String),
       },
       // The theme the page wears follows every handshake (workspace-themes plan section 5.3).
-      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
       { type: SHELL_SHOWN },
     ]);
     store.minimizeWindow("win-1");
@@ -893,7 +916,7 @@ describe("the contract", () => {
         isViewing: false,
         shellId: expect.any(String),
       },
-      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
       { type: SHELL_HIDDEN },
     ]);
   });
@@ -951,7 +974,7 @@ describe("the contract", () => {
         isViewing: false,
         shellId,
       },
-      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
     ]);
     store.setCanReportBug(true);
     expect(spy).toHaveBeenCalledTimes(2);
@@ -1461,6 +1484,7 @@ describe("the contract", () => {
         launch_paths: [
           launchPathRecord({ id: "main", path: "/main", params: ["message"], text_param: "message" }),
           appChatLaunchPathRecord(),
+          launchPathRecord({ id: "draft", path: "/draft", params: ["message"], draft_param: "message" }),
         ],
       }),
       notes,
@@ -1494,7 +1518,7 @@ describe("the contract", () => {
     expect(launches()[2]).toMatch(/^launch:home:chat:app-chat:/);
   });
 
-  it("answers a refused ask with the failure, and toasts it only for a page that does not show the outcome", async () => {
+  it("answers a refused ask with the failure and toasts it, whatever the page asks", async () => {
     offerDocsAndAnAppThatTakesAsks();
     api.refusal = "chat refused the launch: no account is signed in";
     const failure = {
@@ -1503,45 +1527,50 @@ describe("the contract", () => {
       isHelpOwed: false,
     };
     const spy = spyOnFrame("win-1");
+    // An older page's "the page shows it" no longer keeps the toast away.
     messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-2", showsOutcome: true });
     await settle();
     expect(spy).toHaveBeenCalledWith(
       { type: SHELL_ASK_AGENT_RESULT, requestId: "req-2", isOpened: false, failure },
       "*",
     );
-    expect(store.toasts.current()).toEqual([]);
-
-    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-3" });
-    await settle();
-    expect(spy).toHaveBeenCalledWith(
-      { type: SHELL_ASK_AGENT_RESULT, requestId: "req-3", isOpened: false, failure },
-      "*",
-    );
     expect(store.toasts.current()).toMatchObject([
-      { message: failure.message, details: failure.details, isLasting: true },
+      { message: failure.message, details: failure.details, isLasting: true, actions: [] },
     ]);
   });
 
-  it("offers a refused ask that owes help as a draft on its toast, for a page that does not show the outcome", async () => {
-    const failure = { message: "Chat couldn't open that. Try again.", details: "HTTP 502", isHelpOwed: true };
-    const askAgent = vi.spyOn(store, "askAgent").mockResolvedValue({ isOpened: false, failure });
+  it("toasts a refused ask that owes help with Draft it in a chat and Report a bug, filing what the agent was asked", async () => {
+    offerDocsAndAnAppThatTakesAsks();
+    api.refusal = new HttpError(
+      readFailure({
+        status: 502,
+        body: { detail: "chat answered the launch with 500 instead of a page path" },
+        rawText: null,
+        requestKind: "change",
+      }),
+    );
     messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-4" });
     await settle();
     const [toast] = store.toasts.current();
-    // The ask's own failure offers no second ask: the same request as a draft, and Report a bug.
-    expect(toast).toMatchObject({ message: failure.message, isLasting: true, isHelpOwed: true });
+    expect(toast).toMatchObject({
+      message: "Chat couldn't open that. Try again.",
+      details:
+        "HTTP 502\nchat answered the launch with 500 instead of a page path\n\nWhat the agent was asked:\nFix this.",
+      isLasting: true,
+      isAgentOffered: false,
+      isBugReportOffered: true,
+    });
     expect(toast.actions.map((action) => action.label)).toEqual(["Draft it in a chat"]);
-    toast.actions[0].run();
-    expect(askAgent.mock.calls).toEqual([
-      ["Fix this.", "win-1", "app-chat"],
-      ["Fix this.", "win-1", "draft"],
-    ]);
 
-    // A draft that could not be made is not offered as a draft again: its toast, saying the same, takes the place
-    // of the first.
-    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-5", delivery: "draft" });
+    // Draft it in a chat leaves the same ask unsent in a chat's message box.
+    api.refusal = null;
+    toast.actions[0].run();
     await settle();
-    expect(store.toasts.current().map((shown) => shown.actions)).toEqual([[]]);
+    expect(api.calls.filter((call) => call.startsWith("launch")).pop()).toBe(
+      `launch:home:chat:draft:${JSON.stringify({
+        message: "/assist This is about the Docs app (`docs`, window `win-1`).\n\nFix this.",
+      })}:new`,
+    );
   });
 
   it("toasts a refused start itself when the page does not show the outcome, as for Routines' add field", async () => {
@@ -1598,7 +1627,7 @@ describe("the contract", () => {
       },
       "*",
     );
-    // Not shown by the page, so the shell's own toast carries it, owing help (with Report a bug where it can open).
+    // The shell's own toast carries it, owing help (with Report a bug where it can open).
     expect(store.toasts.current()).toMatchObject([
       {
         message: "The workspace couldn't do that. Try again.",
@@ -2507,7 +2536,7 @@ describe("the overview (the multiplayer spec, section 8.2)", () => {
       expect(wrapper.style.transform).toBe("scale(0.5)");
       expect(wrapper.style.transformOrigin).toBe("top left");
       expect(wrapper.style.pointerEvents).toBe("none");
-      expect(wrapper.style.zIndex).toBe("calc(var(--z-sticky) + 1)");
+      expect(wrapper.style.zIndex).toBe("calc(var(--layer-floating) + 1)");
     }
     expect(wrapperOf("win-1").style.left).toBe("40px");
     expect(wrapperOf("win-2").style.left).toBe("340px");

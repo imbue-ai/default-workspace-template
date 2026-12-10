@@ -5,20 +5,18 @@
  * notice in the store's state, which the socket keeps current: open (Roll back / Everything
  * seems good), a rollback running (its progress, no verbs), and settled (the outcome, and
  * Close, beside an agent to finish the rollback when the update changed the workspace's own setup).
- * Roll back asks first, naming the update and the apps it restarts. A press that failed says which
+ * Roll back asks first, naming the update and the apps it restarts. A press that failed is toasted, saying which
  * one, with the shell's words behind "See details".
  */
 
 import m from "mithril";
-import { agentFixTask } from "@imbue/workspace-ui/src/app_contract";
-import { ASKING_AN_AGENT_LABEL } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { ASKING_AN_AGENT_LABEL, agentFixTask } from "@imbue/workspace-ui/src/app_contract";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
-import { bannerClass } from "@imbue/workspace-ui/src/components/banner";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { DestroyConfirmDialog } from "@imbue/workspace-ui/src/DestroyConfirmDialog";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { refusalKindOf } from "../model/failures";
-import type { FailureNotice } from "../model/failures";
 import {
   SHELL_APP_NAME,
   SYSTEM_SERVICES_RESTART_COMMAND,
@@ -32,7 +30,6 @@ import type { UpdateNotice } from "../model/UpdateNotice";
 import { appDisplayName } from "../reducers/desktopState";
 import type { DesktopState } from "../reducers/desktopState";
 import type { DesktopStore } from "../store/DesktopStore";
-import { FailureLine } from "./FailureLine";
 
 export const UPDATE_NOTICE_BANNER_MARKER = "update-notice-banner";
 
@@ -115,11 +112,6 @@ function restartedText(state: DesktopState, notice: UpdateNotice): string {
   return `${capitalized(listed(names))} will restart.`;
 }
 
-/** The banner's state, as its progress and outcome define it (open, rolling back, settled). */
-function stateKey(notice: UpdateNotice): string {
-  return JSON.stringify([notice.progress, notice.outcome]);
-}
-
 export interface UpdateNoticeBannerAttrs {
   readonly store: DesktopStore;
 }
@@ -142,19 +134,9 @@ function finishButton(store: DesktopStore, request: string): m.Children {
 export function UpdateNoticeBanner(): m.Component<UpdateNoticeBannerAttrs> {
   let isDialogOpen = false;
   let isRequestInFlight = false;
-  let error: FailureNotice | null = null;
-  // The notice state the error was raised in: it explains why that state's verb did nothing, so it
-  // goes once the notice moves on (a rollback's progress or outcome arriving from another window).
-  let errorState: string | null = null;
 
-  async function run(
-    store: DesktopStore,
-    verb: () => Promise<void>,
-    notice: UpdateNotice,
-    whatFailed: string,
-  ): Promise<void> {
+  async function run(store: DesktopStore, verb: () => Promise<void>, whatFailed: string): Promise<void> {
     isRequestInFlight = true;
-    error = null;
     m.redraw();
     try {
       await verb();
@@ -162,8 +144,7 @@ export function UpdateNoticeBanner(): m.Component<UpdateNoticeBannerAttrs> {
       // A rollback the update-self script refused leaves the notice where it was, which only the workspace can
       // change, so it owes an agent though a refusal with a reason owes none by itself.
       const isStuck = refusalKindOf(describeRequestFailure(caught)) === "rollback_refused";
-      error = store.failureNotice(whatFailed, caught, [], isStuck);
-      errorState = stateKey(notice);
+      store.toastChangeFailure(whatFailed, caught, { isStuck, retry: () => void run(store, verb, whatFailed) });
     } finally {
       isRequestInFlight = false;
       m.redraw();
@@ -181,7 +162,7 @@ export function UpdateNoticeBanner(): m.Component<UpdateNoticeBannerAttrs> {
             sm: true,
             extra: "update-notice-close",
             disabled: isRequestInFlight,
-            onclick: () => void run(store, confirmUpdate, notice, NOTICE_NOT_CLOSED),
+            onclick: () => void run(store, confirmUpdate, NOTICE_NOT_CLOSED),
           },
           "Close",
         ),
@@ -207,7 +188,7 @@ export function UpdateNoticeBanner(): m.Component<UpdateNoticeBannerAttrs> {
           variant: "primary",
           extra: "update-notice-confirm",
           disabled: isRequestInFlight,
-          onclick: () => void run(store, confirmUpdate, notice, NOTICE_NOT_CLOSED),
+          onclick: () => void run(store, confirmUpdate, NOTICE_NOT_CLOSED),
         },
         "Everything seems good",
       ),
@@ -239,7 +220,7 @@ export function UpdateNoticeBanner(): m.Component<UpdateNoticeBannerAttrs> {
       confirmLabel: "Roll back",
       onConfirm() {
         isDialogOpen = false;
-        void run(store, rollbackUpdate, notice, ROLLBACK_FAILED);
+        void run(store, rollbackUpdate, ROLLBACK_FAILED);
       },
       onCancel() {
         isDialogOpen = false;
@@ -252,27 +233,15 @@ export function UpdateNoticeBanner(): m.Component<UpdateNoticeBannerAttrs> {
       const state = vnode.attrs.store.getState();
       const notice = state.updateNotice;
       if (notice === null) return null;
-      if (error !== null && errorState !== stateKey(notice)) {
-        error = null;
-        errorState = null;
-      }
       const marker = UPDATE_NOTICE_BANNER_MARKER;
       const tone = isNoticeSettled(notice) || isRollbackRunning(notice) ? "neutral" : "warning";
       return [
-        m("div", { class: bannerClass(marker, tone) }, [
+        m("div", { class: `${bannerClass(marker, tone)} m-2 flex-none justify-between` }, [
           m("div", { class: `${marker}-text min-w-0` }, [
             text(state, notice),
             isNoticeSettled(notice) && notice.needsSystemServicesRestart
               ? m(SeeDetails, { details: SYSTEM_SERVICES_RESTART_SETTLED_DETAILS })
               : null,
-            error === null
-              ? null
-              : m(FailureLine, {
-                  notice: error,
-                  onReportBug: vnode.attrs.store.reportBugAction(),
-                  marker: `${marker}-error`,
-                  messageClass: "text-danger",
-                }),
           ]),
           m("span", { class: "flex flex-none items-center gap-1.5" }, verbs(vnode.attrs.store, notice)),
         ]),

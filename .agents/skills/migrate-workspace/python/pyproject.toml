@@ -5,6 +5,8 @@ description = "Moves a workspace's work onto a fresh template checkout"
 requires-python = ">=3.12"
 dependencies = [
     "agents-shared",
+    # register_accounts.py indexes the brought-over account folders through the chat app's account store.
+    "chat",
     # convert-packages runs update-self's user-package migration.
     "update-self-skill",
 ]

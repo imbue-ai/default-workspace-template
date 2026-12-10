@@ -107,6 +107,9 @@ describe("the Getting Started page", () => {
 
   it("searching narrows the tiles and the templates, says when nothing matches, and Escape clears", () => {
     const { root } = render();
+    // The field's edge and its themed part are the shell's, which holds the glyph and the input.
+    const shell = root.querySelector("[data-getting-started-search]")!.closest("label.field-shell");
+    expect(shell?.getAttribute("data-part")).toBe("field");
     typeQuery(root, "routine");
     expect(Array.from(root.querySelectorAll("[data-start]")).map((tile) => tile.getAttribute("data-start"))).toEqual([
       "routine",
@@ -157,22 +160,22 @@ describe("the Getting Started page", () => {
     expect(loading.root.querySelector(".getting-started-templates-status")!.textContent).toContain("Loading");
     unmountViews();
     const failed = render({ kind: "failed", details: "HTTP 502" });
-    expect(failed.root.querySelector(".getting-started-templates-status")!.textContent).toBe(
+    // The shared in-page failure state, inline in the section.
+    const state = failed.root.querySelector<HTMLElement>(".getting-started-templates-failed.failure-state")!;
+    expect(state.querySelector(".failure-state-message")!.textContent).toBe(
       "Templates couldn't be loaded. Try again.",
     );
-    // The reason waits behind a collapsed "See details" under the line.
-    const seeDetails = failed.root.querySelector<HTMLDetailsElement>(".getting-started-templates-failed details")!;
+    // The reason waits behind a collapsed "See details".
+    const seeDetails = state.querySelector<HTMLDetailsElement>("details")!;
     expect(seeDetails.open).toBe(false);
     expect(seeDetails.querySelector("summary")!.textContent).toBe("See details");
     expect(seeDetails.querySelector("pre")!.textContent).toBe("HTTP 502");
-    // Its next step is on the line: Try again fetches again, in place.
-    failed.root.querySelector<HTMLElement>(".getting-started-templates-retry")!.click();
+    // Try again leads and fetches again, in place; then an agent, asked in the chat about this page's app.
+    const buttons = [...state.querySelectorAll<HTMLButtonElement>("button")];
+    expect(buttons.map((button) => button.textContent)).toEqual(["Try again", "Ask an agent to fix this"]);
+    buttons[0].click();
     expect(failed.retries).toEqual([1]);
-    // Then an agent, asked in the chat about this page's app with the failure. Report a bug waits for an ask that
-    // was refused, though the shell can open one.
-    const remedies = [...failed.root.querySelectorAll<HTMLElement>(".getting-started-templates-remedy")];
-    expect(remedies.map((button) => button.textContent)).toEqual(["Ask an agent to fix this"]);
-    remedies[0].click();
+    buttons[1].click();
     expect(failed.asks).toHaveLength(1);
     expect(failed.asks[0]).toContain(
       "Imbue Studio showed the user this failure: Templates couldn't be loaded. Try again.",

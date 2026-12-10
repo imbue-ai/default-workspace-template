@@ -319,7 +319,11 @@ _RECOVERY_PAGE_TEMPLATE: Final[str] = """<!doctype html>
            to offer. -->
       <p id="terminal-intro" hidden>You can run that -- or do the repair yourself --
          in this workspace's terminal, below.</p>
-      <p id="terminal-failure" hidden></p>
+      <div id="terminal-failure" hidden>
+        <p id="terminal-failure-sentence"></p>
+        <p><button type="button" class="action" id="terminal-try-again" hidden>Try again</button></p>
+        <details><summary>See details</summary><pre id="terminal-failure-details"></pre></details>
+      </div>
       <div id="terminal-slot" hidden>
         <iframe id="terminal" title="Workspace terminal"></iframe>
       </div>
@@ -412,12 +416,14 @@ _RECOVERY_PAGE_TEMPLATE: Final[str] = """<!doctype html>
         var failure = new Error(["HTTP " + response.status, body.detail || ""].join("\\n").trim());
         failure.sentence = body.user_facing_message ||
           (response.status < 500 ? whatFailed + "." : whatFailed + ". Try again.");
+        failure.isRetryable = !body.user_facing_message && response.status >= 500;
         throw failure;
       });
     }, function (error) {
       // The request may have reached the workspace before the answer was lost.
       var failure = new Error(error && error.message ? error.message : String(error));
       failure.sentence = "The workspace didn't answer. This may not have gone through.";
+      failure.isRetryable = true;
       throw failure;
     });
   }
@@ -437,10 +443,13 @@ _RECOVERY_PAGE_TEMPLATE: Final[str] = """<!doctype html>
     document.getElementById("no-terminal").hidden = true;
     terminalDetails.hidden = false;
   }
+  // Asked once at a time; a failed ask is let go of, so its Try again (or opening the section again) asks anew.
   var isTerminalAsked = false;
-  terminalDetails.addEventListener("toggle", function () {
-    if (!terminalDetails.open || !isTerminalOffered || isTerminalAsked) return;
+  var terminalFailure = document.getElementById("terminal-failure");
+  function openTerminal() {
+    if (!isTerminalOffered || isTerminalAsked) return;
     isTerminalAsked = true;
+    terminalFailure.hidden = true;
     launch("terminal", "The workspace's terminal couldn't be opened here").then(function (answer) {
       var page = pageAt(answer);
       if (!page) return;
@@ -448,11 +457,17 @@ _RECOVERY_PAGE_TEMPLATE: Final[str] = """<!doctype html>
       document.getElementById("terminal-slot").hidden = false;
       document.getElementById("terminal-intro").hidden = false;
     }, function (failure) {
-      var line = document.getElementById("terminal-failure");
-      line.textContent = failure.sentence + " (" + failure.message.replace(/\\n/g, ": ") + ")";
-      line.hidden = false;
+      isTerminalAsked = false;
+      document.getElementById("terminal-failure-sentence").textContent = failure.sentence;
+      document.getElementById("terminal-failure-details").textContent = failure.message;
+      document.getElementById("terminal-try-again").hidden = failure.isRetryable !== true;
+      terminalFailure.hidden = false;
     });
+  }
+  terminalDetails.addEventListener("toggle", function () {
+    if (terminalDetails.open) openTerminal();
   });
+  document.getElementById("terminal-try-again").addEventListener("click", openTerminal);
   // A failed ask leaves the reader the command and the terminal in the open, rather than behind "See details",
   // which keeps only why the ask failed.
   function showFallback() {

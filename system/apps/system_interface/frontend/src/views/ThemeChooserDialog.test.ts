@@ -3,20 +3,17 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { refusedWith, wordFailureAsTheStoreDoes } from "../testing/failures";
+import { refusedWith } from "../testing/failures";
 import { appRecord, desktopRecord, themeCatalog, themeRecord } from "../testing/records";
 import { MAKE_THEME_IN_CHAT_HINT, THEME_PREVIEW_ELSEWHERE_HINT, ThemeChooserDialog } from "./ThemeChooserDialog";
 import type { ThemeChooserDialogAttrs } from "./ThemeChooserDialog";
 
 afterEach(unmountViews);
 
-const reportBug = vi.fn();
-
 function render(overrides: Partial<ThemeChooserDialogAttrs> = {}): ThemeChooserDialogAttrs {
   const attrs: ThemeChooserDialogAttrs = {
     desktop: desktopRecord("home", { name: "Home" }),
-    wordFailure: wordFailureAsTheStoreDoes,
-    onReportBug: reportBug,
+    onFailure: vi.fn(),
     onSave: vi.fn(async () => undefined),
     onCancel: vi.fn(),
     onPreviewTheme: vi.fn(),
@@ -72,13 +69,22 @@ describe("ThemeChooserDialog", () => {
     expect(card().querySelector("[data-theme-preview-hint]")?.textContent).toBe(THEME_PREVIEW_ELSEWHERE_HINT);
   });
 
-  it("lists the workspace default by the theme it is, and a theme that fails its checks as unavailable", () => {
-    render({
+  it("lists the workspace default once, marked and picked for a desktop on it, and a broken theme as unavailable", async () => {
+    const attrs = render({
       themes: { ...themeCatalog(themeRecord("mac-classic", { name: "Classic Mac" })), default: "mac-classic" },
     });
-    const defaultTile = card().querySelector('[data-theme="workspace-default"]') as HTMLButtonElement;
-    expect(defaultTile.textContent).toContain("Workspace default (Classic Mac)");
+    const defaultTiles = card().querySelectorAll('[data-theme="mac-classic"]');
+    expect(defaultTiles).toHaveLength(1);
+    const defaultTile = defaultTiles[0] as HTMLButtonElement;
+    expect(defaultTile.hasAttribute("data-workspace-default-theme")).toBe(true);
+    expect(defaultTile.textContent).toBe("Classic MacDefault");
     expect(defaultTile.getAttribute("aria-pressed")).toBe("true");
+    expect(card().querySelectorAll('[aria-pressed="true"]')).toHaveLength(1);
+    defaultTile.click();
+    (card().querySelector(".theme-chooser-save") as HTMLButtonElement).click();
+    await settled();
+    expect(attrs.onSave).toHaveBeenCalledWith({ theme: null, isWorkspaceDefault: false });
+    unmountViews();
     const brokenAttrs = render({
       themes: themeCatalog(themeRecord("broken", { available: false, problems: ["no icons"] })),
     });
@@ -137,25 +143,15 @@ describe("ThemeChooserDialog", () => {
     expect(card().querySelector("[data-theme-as-workspace-default]")).not.toBeNull();
   });
 
-  it("says the theme couldn't be changed, with the reason behind See details, and lets the user try again", async () => {
-    const refusal = refusedWith(400, { detail: "themes are read-only here" });
+  it("hands a failed save to the shell to toast, draws nothing of it, and stays open to save again", async () => {
+    const refusal = refusedWith(500, null, "boom");
     const attrs = render({ onSave: vi.fn(async () => Promise.reject(refusal)) });
     (card().querySelector(".theme-chooser-save") as HTMLButtonElement).click();
     await settled();
-    expect(card().querySelector(".theme-chooser-error-message")?.textContent).toBe("The theme couldn't be changed.");
-    expect(card().querySelector(".see-details pre")?.textContent).toBe("HTTP 400\nthemes are read-only here");
-    expect((card().querySelector(".theme-chooser-save") as HTMLButtonElement).disabled).toBe(false);
-    expect(attrs.onSave).toHaveBeenCalledTimes(1);
-  });
-
-  it("offers Try again, which saves again, for a save with no reason, and no Report a bug where none opens", async () => {
-    const refusal = refusedWith(500, null, "boom");
-    const attrs = render({ onSave: vi.fn(async () => Promise.reject(refusal)), onReportBug: null });
+    expect(attrs.onFailure).toHaveBeenCalledWith("The theme couldn't be changed", refusal);
+    expect(card().querySelector("[role=alert], .see-details")).toBeNull();
+    expect(card().textContent).not.toContain("couldn't");
     (card().querySelector(".theme-chooser-save") as HTMLButtonElement).click();
-    await settled();
-    const buttons = [...card().querySelectorAll<HTMLButtonElement>(".theme-chooser-error-action")];
-    expect(buttons.map((button) => button.textContent)).toEqual(["Try again"]);
-    buttons[0].click();
     await settled();
     expect(attrs.onSave).toHaveBeenCalledTimes(2);
   });

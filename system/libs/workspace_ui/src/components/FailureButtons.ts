@@ -1,28 +1,29 @@
 import m from "mithril";
-import {
-  ASK_AGENT_TO_FIX_LABEL,
-  ASKING_AN_AGENT_LABEL,
-  DRAFT_ASK_LABEL,
-  REPORT_A_BUG_LABEL,
-  askAgentToFix,
-  withAskFailure,
+import { ASK_AGENT_TO_FIX_LABEL, ASKING_AN_AGENT_LABEL, REPORT_A_BUG_LABEL, askAgentToFix } from "../app_contract";
+import type {
+  AgentFixRequest,
+  FailureStateAction,
+  PageFailureState,
+  ReportedFailure,
+  ShellConnection,
+  ShownFailure,
 } from "../app_contract";
-import type { AgentFixRequest, ReportedFailure, ShellConnection, ShownFailure, StartOutcome } from "../app_contract";
 import { Button } from "./Button";
 import type { ButtonOptions, ButtonVariant } from "./Button";
 import { SeeDetails } from "./SeeDetails";
-import { TEXT_HELPER_SIZE } from "./typography";
 
 /**
- * The buttons a failure in a framed app page offers beside its sentence, which go through the shell that frames the
- * page: "Ask an agent to fix this" sends the failure to an agent as its task, and "Report a bug" opens Imbue Studio's
- * bug report with the failure attached. Each renders nothing where it could not work; it reads the connection at
- * render time, so the page redraws when a handshake arrives (as every page does). ``FailureRemedies`` draws what a
- * failure that owes help gets by default: the agent, and the bug report only where no agent can be asked or the ask
- * was refused. A page without Mithril gets the same from the contract module's ``mountFailureRemedies``.
+ * What a failure in a framed app page offers, through the shell that frames the page: "Ask an agent to fix this"
+ * sends the failure to an agent as its task, and "Report a bug" opens Imbue Studio's bug report with the failure
+ * attached. Each button renders nothing where it could not work; it reads the connection at render time, so the page
+ * redraws when a handshake arrives (as every page does). ``FailureRemedies`` draws what a failure that owes help gets
+ * by default, and ``FailureState`` is the in-page failure state every app shows for a render that failed. A refused
+ * ask is the shell's to tell: it toasts it.
+ *
+ * Keep every utility name a contiguous literal.
  */
 
-export { ASK_AGENT_TO_FIX_LABEL, ASKING_AN_AGENT_LABEL, DRAFT_ASK_LABEL };
+type FailureConnection = Pick<ShellConnection, "hasShell" | "askAgent" | "canReportBug" | "reportBug">;
 
 interface FailureButtonOptions extends Pick<ButtonOptions, "sm" | "extra"> {
   readonly variant?: ButtonVariant;
@@ -30,109 +31,41 @@ interface FailureButtonOptions extends Pick<ButtonOptions, "sm" | "extra"> {
 
 export interface AskAgentToFixButtonAttrs extends FailureButtonOptions {
   /** The page's connection; null before it connects. */
-  readonly connection: Pick<ShellConnection, "hasShell" | "askAgent" | "canReportBug" | "reportBug"> | null;
+  readonly connection: Pick<ShellConnection, "hasShell" | "askAgent"> | null;
   readonly failure: AgentFixRequest;
-  /** The failure the page shows, when the ask is about one: the Report a bug under a refused ask then files both
-   *  (``withAskFailure``), not the ask's failure alone. */
-  readonly reported?: ReportedFailure;
-  /** The page offers its own Report a bug beside this button: a refused ask then shows its sentence and details
-   *  without a Report a bug of its own, and is handed to ``onFailureChange`` (null once it is gone) so the page's one
-   *  report can carry it too (``withAskFailure``). */
-  readonly pageReportBug?: { readonly onFailureChange: (failure: ShownFailure | null) => void };
+  /** The button's words where the request names what the agent is to do ("Ask an agent to rebuild it"). */
+  readonly label?: string;
 }
 
 /** Nothing without a shell (a page opened on its own, a share visitor holding only this app): nothing can carry the
  *  ask. Pressed, it reads "Asking an agent…" and stays disabled until the shell says the chat's window opened or the
- *  ask failed; a failure is shown under it, and the button is back for another try. A failure that owes help offers
- *  to draft the request in a chat instead, and Report a bug (unless the page reports bugs itself). An answer that
- *  comes after the press was settled as not answered replaces what is shown. */
+ *  ask failed, which the shell toasts. */
 export const AskAgentToFixButton: m.ClosureComponent<AskAgentToFixButtonAttrs> = () => {
   let isAsking = false;
-  let failure: ShownFailure | null = null;
-  let latestAsk = 0;
-  let latestAttrs: AskAgentToFixButtonAttrs | null = null;
-
-  function setFailure(next: ShownFailure | null): void {
-    if (next === failure) return;
-    failure = next;
-    latestAttrs?.pageReportBug?.onFailureChange(next);
-  }
-
-  function show(outcome: StartOutcome): void {
-    setFailure(outcome.isOpened ? null : outcome.failure);
-    m.redraw();
-  }
 
   async function ask(attrs: AskAgentToFixButtonAttrs): Promise<void> {
     if (attrs.connection === null || isAsking) return;
-    latestAsk += 1;
-    const thisAsk = latestAsk;
     isAsking = true;
-    setFailure(null);
-    const outcome = await askAgentToFix(attrs.connection, attrs.failure, {
-      showsOutcome: true,
-      onLateAnswer: (late) => {
-        if (thisAsk === latestAsk && !isAsking) show(late);
-      },
-    });
+    await askAgentToFix(attrs.connection, attrs.failure);
     isAsking = false;
-    show(outcome);
+    m.redraw();
   }
 
   return {
-    onremove() {
-      latestAsk += 1;
-      setFailure(null);
-      latestAttrs = null;
-    },
     view(vnode) {
-      latestAttrs = vnode.attrs;
-      const { connection, variant, sm, extra, reported, pageReportBug } = vnode.attrs;
+      const { connection, variant, sm, extra, label } = vnode.attrs;
       if (connection === null || !connection.hasShell()) return null;
-      return [
-        m(
-          Button,
-          {
-            variant,
-            sm,
-            extra: `ask-agent-to-fix ${extra ?? ""}`.trim(),
-            disabled: isAsking,
-            onclick: () => void ask(vnode.attrs),
-          },
-          isAsking ? ASKING_AN_AGENT_LABEL : ASK_AGENT_TO_FIX_LABEL,
-        ),
-        failure === null
-          ? null
-          : m("div", { class: `ask-agent-failure ${TEXT_HELPER_SIZE} basis-full`, role: "alert" }, [
-              m("p", { class: "ask-agent-failure-message" }, failure.message),
-              m(SeeDetails, { details: failure.details }),
-              failure.isHelpOwed
-                ? m("div", { class: "mt-1 flex flex-wrap justify-center gap-1" }, [
-                    m(
-                      Button,
-                      {
-                        sm: true,
-                        extra: "draft-ask",
-                        // The shell tells a draft that could not be made itself.
-                        onclick: () =>
-                          void askAgentToFix(connection, vnode.attrs.failure, { showsOutcome: true }, "draft"),
-                      },
-                      DRAFT_ASK_LABEL,
-                    ),
-                    pageReportBug === undefined
-                      ? m(ReportBugButton, {
-                          connection,
-                          failure:
-                            reported === undefined
-                              ? { message: failure.message, details: failure.details }
-                              : withAskFailure(reported, failure),
-                          sm: true,
-                        })
-                      : null,
-                  ])
-                : null,
-            ]),
-      ];
+      return m(
+        Button,
+        {
+          variant,
+          sm,
+          extra: `ask-agent-to-fix ${extra ?? ""}`.trim(),
+          disabled: isAsking,
+          onclick: () => void ask(vnode.attrs),
+        },
+        isAsking ? ASKING_AN_AGENT_LABEL : (label ?? ASK_AGENT_TO_FIX_LABEL),
+      );
     },
   };
 };
@@ -151,7 +84,13 @@ export const ReportBugButton: m.Component<ReportBugButtonAttrs> = {
     if (connection === null || !connection.canReportBug()) return null;
     return m(
       Button,
-      { variant, sm, extra: `report-bug ${extra ?? ""}`.trim(), onclick: () => connection.reportBug(failure) },
+      {
+        variant,
+        sm,
+        iconStart: "bug",
+        extra: `report-bug ${extra ?? ""}`.trim(),
+        onclick: () => connection.reportBug(failure),
+      },
       REPORT_A_BUG_LABEL,
     );
   },
@@ -159,31 +98,96 @@ export const ReportBugButton: m.Component<ReportBugButtonAttrs> = {
 
 export interface FailureRemediesAttrs extends FailureButtonOptions {
   /** The page's connection; null before it connects. */
-  readonly connection: Pick<ShellConnection, "hasShell" | "askAgent" | "canReportBug" | "reportBug"> | null;
+  readonly connection: FailureConnection | null;
   /** The failure on screen. */
   readonly failure: ShownFailure;
   /** Offer no agent: the ask would go through what failed (the chat app's own server not answering). */
   readonly isAgentWithheld?: boolean;
+  /** What the agent is asked, where that is more than the failure's own sentence and details. */
+  readonly request?: AgentFixRequest;
+  /** The ask button's words where ``request`` names what the agent is to do. */
+  readonly askLabel?: string;
 }
 
-/** What a failure that owes help offers by default: "Ask an agent to fix this", whose refused ask offers the draft
- *  and a "Report a bug" that files both failures, or "Report a bug" in its place where no agent can be asked (the
- *  surface withholds it, or no shell frames the page). Nothing for a failure that owes none, whose surface offers
- *  its own remedy. */
+/** What a failure that owes help offers by default: "Ask an agent to fix this", or "Report a bug" in its place where
+ *  no agent can be asked (the surface withholds it, or no shell frames the page). Nothing for a failure that owes
+ *  none, whose surface offers its own remedy. */
 export const FailureRemedies: m.Component<FailureRemediesAttrs> = {
   view(vnode) {
-    const { connection, failure, isAgentWithheld, variant, sm, extra } = vnode.attrs;
+    const { connection, failure, isAgentWithheld, request, askLabel, variant, sm, extra } = vnode.attrs;
     if (!failure.isHelpOwed) return null;
     const options = { variant, sm, extra };
-    const reported: ReportedFailure = { message: failure.message, details: failure.details };
     if (isAgentWithheld !== true && connection !== null && connection.hasShell()) {
       return m(AskAgentToFixButton, {
         ...options,
         connection,
-        failure: { whatFailed: failure.message, details: failure.details },
-        reported,
+        failure: request ?? { whatFailed: failure.message, details: failure.details },
+        label: askLabel,
       });
     }
-    return m(ReportBugButton, { ...options, connection, failure: reported });
+    return m(ReportBugButton, {
+      ...options,
+      connection,
+      failure: { message: failure.message, details: failure.details },
+    });
   },
 };
+
+export interface FailureStateAttrs extends PageFailureState {
+  /** The page's connection; null before it connects. */
+  readonly connection: FailureConnection | null;
+  /** Places it and carries its marker, as ``emptyState``'s ``extra`` does. */
+  readonly extra?: string;
+}
+
+const PAGE_STATE_CLASS = "failure-state flex flex-col items-center gap-1 text-center";
+const INLINE_STATE_CLASS = "failure-state failure-state--inline flex flex-col items-start gap-1 text-left";
+
+/**
+ * The in-page failure state: what a page, a pane, a list or a section shows when what it was to show could not load.
+ * One sentence, its "See details", the surface's own way out (``action``: "Try again", "Start", "Reload") and the
+ * remedies of a failure that owes help (``FailureRemedies``). Page-sized it is ``emptyState``'s sibling, centred in the
+ * space it fills; ``inline`` is the same inside a section, left-aligned at caption size. A page without Mithril draws
+ * the same with ``mountFailureState`` from the app contract module.
+ */
+export const FailureState: m.Component<FailureStateAttrs> = {
+  view(vnode) {
+    const { connection, failure, request, askLabel, action, inline, isAgentWithheld, onInverse, extra } = vnode.attrs;
+    const isInline = inline === true;
+    const isOnInverse = onInverse === true;
+    return m("div", { class: `${isInline ? INLINE_STATE_CLASS : PAGE_STATE_CLASS} ${extra ?? ""}` }, [
+      m(
+        "p",
+        {
+          class: `${isInline ? "failure-state-message type-caption" : "failure-state-message max-w-[480px] type-body"} ${
+            isOnInverse ? "text-content-inverse" : "text-content-subtle"
+          }`,
+        },
+        failure.message,
+      ),
+      m(SeeDetails, { details: failure.details, onInverse: isOnInverse }),
+      m(
+        "div",
+        {
+          class: `failure-state-actions flex flex-wrap gap-2 empty:hidden ${isInline ? "mt-1" : "mt-3 justify-center"}`,
+        },
+        [
+          action === undefined || action === null ? null : leadAction(action),
+          m(FailureRemedies, {
+            connection,
+            failure,
+            isAgentWithheld,
+            request,
+            askLabel,
+            sm: true,
+            variant: isOnInverse ? "ghost-inverse" : undefined,
+          }),
+        ],
+      ),
+    ]);
+  },
+};
+
+function leadAction(action: FailureStateAction): m.Vnode {
+  return m(Button, { sm: true, extra: "failure-state-action", onclick: action.onclick }, action.label);
+}

@@ -25,10 +25,10 @@ import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import type { PixelRect, ResizeEdge } from "../geometry/frames";
 import { RESIZE_EDGES } from "../geometry/frames";
 import { windowChromeZIndex } from "../geometry/stacking";
-import type { FailureNotice } from "../model/failures";
+import type { PageFailureState, ShownFailure } from "@imbue/workspace-ui/src/app_contract";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import type { AppRecord, WindowRecord, WindowState } from "../model/records";
-import { FailureLine } from "./FailureLine";
-import type { ReportBug } from "./FailureLine";
+import type { FailureConnection } from "../store/DesktopStore";
 import { glyph } from "./glyphs";
 import { rectStyle } from "./pixelStyle";
 import { TitleBar } from "./TitleBar";
@@ -68,7 +68,7 @@ export function fullscreenStripHint(immersive: ImmersiveControls | null): string
   return immersive.isKeyboardLocked ? "Every key reaches this window" : "Immersive, without the keyboard lock";
 }
 
-const STRIP_GLYPH_SIZE = 14;
+const STRIP_GLYPH_SIZE = 16;
 
 export interface WindowAttrs {
   readonly window: WindowRecord;
@@ -94,16 +94,17 @@ export interface WindowAttrs {
   /** Whether the shield covers the content: every window while a menu or the launcher is open, and on a touch
    *  client every unfocused window. */
   readonly isShielded: boolean;
-  /** What the window says in place of its page while the app behind it is stopped and nothing brings it back on a
+  /** What the window shows in place of its page while the app behind it is stopped and nothing brings it back on a
    *  request (a row the workspace cannot start: no supervised program, critical, or inside a critical app's
-   *  program), with the next step the workspace has; null otherwise. A stoppable app's window keeps its page, which
-   *  the shell's parker answers with a loading page until the app is up. */
-  readonly stopped: FailureNotice | null;
-  /** Report a bug about the stopped notice where it offers one; null where no bug report can be opened. */
-  readonly onReportBug: ReportBug;
+   *  program), with the next step the workspace has (the store's ``stoppedFailureState``); null otherwise. A
+   *  stoppable app's window keeps its page, which the shell's parker answers with a loading page until the app is
+   *  up. */
+  readonly stopped: PageFailureState | null;
+  /** What a failure state in the window asks its remedies through (the store's ``windowFailureConnection``). */
+  readonly failureConnection: FailureConnection;
   /** What the window says in place of a page it can never show when its app couldn't be found (the app list has
-   *  landed without it), with its close (the store's ``goneAppNotice``); null otherwise. */
-  readonly gone: FailureNotice | null;
+   *  landed without it; the store's ``goneAppFailure``), with Close window; null otherwise. */
+  readonly gone: ShownFailure | null;
   /** Immersive mode's state and verbs for the fullscreen strip; null hides its control. */
   readonly immersive: ImmersiveControls | null;
   readonly onRaise: () => void;
@@ -114,16 +115,13 @@ export interface WindowAttrs {
   readonly chrome: ThemeChrome;
 }
 
-/** What a window shows in place of its page: why it has none (its app is stopped, or couldn't be found), with the
- *  buttons for the next step. */
-export function windowPlaceholder(marker: string, notice: FailureNotice, onReportBug: ReportBug): m.Vnode {
+/** What a window shows in place of a page it cannot show (its app is stopped, or couldn't be found): the shared
+ *  failure state, with the window's way out and the remedies, marked ``data-<marker>``. */
+export function windowPlaceholder(marker: string, state: PageFailureState, connection: FailureConnection): m.Vnode {
   return m(
     "div",
-    {
-      [`data-${marker}`]: "",
-      class: "flex h-full w-full flex-col items-center justify-center bg-surface px-6 text-center",
-    },
-    m(FailureLine, { notice, onReportBug, marker: `${marker}-notice`, messageClass: "type-label text-primary" }),
+    { [`data-${marker}`]: "", class: "flex h-full w-full items-center justify-center bg-surface px-6" },
+    m(FailureState, { ...state, connection }),
   );
 }
 
@@ -161,13 +159,13 @@ function fullscreenStrip(attrs: WindowAttrs): m.Vnode {
       {
         "data-fullscreen-strip-controls": "",
         class:
-          "hidden h-(--desk-title-bar-height) items-center gap-2 border-b border-default bg-surface px-2 " +
-          "text-primary group-focus-within:flex group-hover:flex",
+          "hidden h-(--desk-title-bar-height) items-center gap-2 border-b border-border bg-surface-raised px-2 " +
+          "text-content group-focus-within:flex group-hover:flex",
       },
       [
         m(
           "span",
-          { "data-fullscreen-hint": "", class: "min-w-0 truncate text-(length:--font-size-row) text-secondary" },
+          { "data-fullscreen-hint": "", class: "min-w-0 truncate type-body text-content-subtle" },
           fullscreenStripHint(immersive),
         ),
         m("span", { class: "flex-1" }),
@@ -190,7 +188,7 @@ export function Window(): m.Component<WindowAttrs> {
   return {
     view(vnode) {
       const attrs = vnode.attrs;
-      const { window, app, title, rect, state, stackIndex, isFocused, isTouch, stopped, gone, onReportBug } = attrs;
+      const { window, app, title, rect, state, stackIndex, isFocused, isTouch, stopped, gone } = attrs;
       const isFullscreen = state === "FULLSCREEN";
       const isResizable = !isTouch && !isFullscreen;
       return m(
@@ -254,8 +252,14 @@ export function Window(): m.Component<WindowAttrs> {
                   class: "window-content relative min-h-0 flex-1 [&>*]:pointer-events-auto",
                 },
                 [
-                  stopped === null ? null : windowPlaceholder("stopped-app", stopped, onReportBug),
-                  gone === null ? null : windowPlaceholder("gone-app", gone, onReportBug),
+                  stopped === null ? null : windowPlaceholder("stopped-app", stopped, attrs.failureConnection),
+                  gone === null
+                    ? null
+                    : windowPlaceholder(
+                        "gone-app",
+                        { failure: gone, action: { label: "Close window", onclick: attrs.onClose } },
+                        attrs.failureConnection,
+                      ),
                   // The shield: the press that closes an open menu or the launcher (or raises the window, on touch)
                   // lands here rather than in the page, and bubbles to the window's own handler and on to
                   // the document. A right-click here is that press and nothing more: handled, so the

@@ -2,7 +2,12 @@
  * The agent permission-request card: a self-contained component that renders a
  * latchkey permission request as a human-readable card (what's being requested,
  * the agent's reason, a review button or the user's verdict, and a raw-request
- * disclosure) rather than a generic "Tool: Bash" block.
+ * disclosure) rather than a generic "Tool: Bash" block. On a pending request for
+ * a service the user's provider account already has connected, the review
+ * button first asks whether to use those connections instead
+ * (`CloudConnectionsDialog.ts`), until the workspace has answered once. In a
+ * chat that started before the workspace turned those connections on, the card
+ * asks nothing and carries a second button that restarts the chat to load them.
  *
  * The card has one seam: `PermissionCard` is the live component (it parses the
  * request once and looks up the gateway catalog so a scope like `slack-api`
@@ -12,17 +17,25 @@
  */
 
 import m from "mithril";
+import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { OPEN_REQUEST_MODAL } from "@minds/embed-contract";
 import type { ContractMessage } from "@minds/embed-contract";
 import { PERMISSION_RESOLUTIONS, sendToEmbedder, setEmbedderMessageHandler } from "@imbue/workspace-ui/src/embed";
 import type { ToolCall, ToolResultEvent } from "../models/Response";
 import { getEventDetailState, requestEventDetail } from "../models/Response";
+import { openCloudConnectionsDialog } from "./CloudConnectionsDialog";
+import type { CloudConnectionsOffer, RequestedService } from "./cloud-connections-offer";
+import {
+  enableCloudConnections,
+  getCloudConnectionsOffer,
+  isCloudConnectionsOfferTaken,
+} from "./cloud-connections-offer";
 import type { ScopeInfo } from "./latchkey-scope-info";
 import { getScopeInfo } from "./latchkey-scope-info";
 import type { PermissionResolution } from "./message-classification";
 import { isPermissionRequestCall } from "./message-classification";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
-import type { IconName } from "@imbue/workspace-ui/src/components/icons";
+import type { IconName, IconSize } from "@imbue/workspace-ui/src/components/icons";
 import { serviceMarkUrl } from "./service-marks";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 
@@ -42,6 +55,10 @@ export interface PermissionRequestDetails {
   /** File-sharing requests: the path and access mode (READ/WRITE). */
   path: string | null;
   access: string | null;
+  /** Custom service requests: the domain to connect, and the endpoint of the
+   *  service's own MCP server when the request signs in to one. */
+  domain: string | null;
+  mcpEndpoint: string | null;
 }
 
 function asObject(value: unknown): Record<string, unknown> | null {
@@ -60,6 +77,7 @@ function detailsFromResponseObject(obj: Record<string, unknown>): PermissionRequ
   const permissions = Array.isArray(payload.permissions)
     ? payload.permissions.filter((p): p is string => typeof p === "string")
     : [];
+  const flowParams = asObject(asObject(payload.login)?.flow_params) ?? {};
   return {
     requestId: obj.request_id,
     requestType: typeof obj.request_type === "string" ? obj.request_type : null,
@@ -68,6 +86,8 @@ function detailsFromResponseObject(obj: Record<string, unknown>): PermissionRequ
     permissions,
     path: typeof payload.path === "string" ? payload.path : null,
     access: typeof payload.access === "string" ? payload.access : null,
+    domain: typeof payload.domain === "string" && payload.domain ? payload.domain : null,
+    mcpEndpoint: typeof flowParams.mcpEndpoint === "string" && flowParams.mcpEndpoint ? flowParams.mcpEndpoint : null,
   };
 }
 
@@ -220,25 +240,43 @@ export function initShellPermissionResolutions(): void {
  * and the two raw-toggle placements can't drift. */
 
 /** The card shell every state shares. */
-const CARD_CLASS = "permission-request max-w-[560px] rounded-lg border bg-composer px-3.5 py-3";
+const CARD_CLASS = cardClass({ extra: "permission-request max-w-[560px] px-3.5 py-3" });
 
 /** The rounded subject badge; the pending body uses the 32px form, the
  *  resolved receipt the 24px one. Size + radius are resolved per call site so
  *  no two utilities fight over one property. */
-const BADGE_BASE = "flex shrink-0 items-center justify-center bg-fill-hover text-secondary";
+const BADGE_BASE = "flex shrink-0 items-center justify-center bg-surface-neutral text-content-subtle";
 
-/** The verdict's color says the outcome: approved reads in the accent green;
- *  denied reads neutral (a decision, not an error); couldn't-complete warns. */
+/** The verdict's color says the outcome: approved reads in the success green;
+ *  denied reads neutral (a decision, not an error), as does a request set aside
+ *  for the account's own connections; couldn't-complete warns. */
 const VERDICT_COLOR: Record<PermissionResolution, string> = {
-  granted: "text-accent",
-  denied: "text-secondary",
-  error: "text-warning",
+  granted: "text-content-success",
+  denied: "text-content-subtle",
+  error: "text-content-warning",
+  cloud_connections: "text-content-subtle",
 };
 
-/** The key that heads every card state's eyebrow. 13px is the size of the
- *  verdict glyphs it sits level with on the receipt row. */
+const VERDICT_ICON: Record<PermissionResolution, IconName> = {
+  granted: "check",
+  denied: "close",
+  error: "alert",
+  cloud_connections: "zap",
+};
+
+/** "error" reads as "Couldn't complete" -- the request didn't finish, distinct
+ *  from a deny decision. */
+const VERDICT_LABEL: Record<PermissionResolution, string> = {
+  granted: "Approved",
+  denied: "Denied",
+  error: "Couldn't complete",
+  cloud_connections: "Cloud connections enabled instead",
+};
+
+/** The key that heads every card state's eyebrow, at the size of the verdict
+ *  glyphs it sits level with on the receipt row. */
 function renderKeyIcon(): m.Vnode {
-  return m.trust(icon("key", { size: 13, className: "permission-request-icon shrink-0" }));
+  return m.trust(icon("key", { size: 16, className: "permission-request-icon shrink-0" }));
 }
 
 /**
@@ -251,7 +289,7 @@ function renderKeyIcon(): m.Vnode {
  * several marks pair a white path with a deliberately unfilled one, so a
  * `fill: currentColor` ancestor would repaint them.
  */
-function renderSubjectMark(details: PermissionRequestDetails | null, size: number): m.Vnode {
+function renderSubjectMark(details: PermissionRequestDetails | null, size: IconSize): m.Vnode {
   const markUrl = details?.scope ? serviceMarkUrl(details.scope) : null;
   if (markUrl === null) {
     return m.trust(icon("box", { size, className: "permission-request-icon shrink-0" }));
@@ -287,19 +325,9 @@ function permissionTitle(details: PermissionRequestDetails | null, scopeInfo: Sc
   return null;
 }
 
-/** A small glyph for the resolved-request verdict: a check (approved), a cross
- *  (denied), or an exclamation (error / couldn't complete). */
+/** A small glyph for the resolved-request verdict. */
 function renderVerdictIcon(resolution: PermissionResolution): m.Vnode {
-  const name: IconName = resolution === "granted" ? "check" : resolution === "denied" ? "close" : "alert";
-  return m.trust(icon(name, { size: 13, className: "permission-request-verdict-icon shrink-0" }));
-}
-
-/** The label shown beside the verdict icon. "error" reads as "Couldn't
- *  complete" -- the request didn't finish, distinct from a deny decision. */
-function verdictLabel(resolution: PermissionResolution): string {
-  if (resolution === "granted") return "Approved";
-  if (resolution === "denied") return "Denied";
-  return "Couldn't complete";
+  return m.trust(icon(VERDICT_ICON[resolution], { size: 16, className: "permission-request-verdict-icon shrink-0" }));
 }
 
 /** The resolved verdict shown at the right of the receipt row (approved,
@@ -312,20 +340,19 @@ function renderPermissionVerdict(resolution: PermissionResolution): m.Vnode {
       // Tailwind scanner); the color utility comes from the literal map above.
       class:
         `permission-request-verdict permission-request-verdict--${resolution} ` +
-        `inline-flex shrink-0 items-center gap-[5px] text-(length:--font-size-helper) font-semibold ` +
+        `inline-flex shrink-0 items-center gap-1 type-caption font-bold ` +
         VERDICT_COLOR[resolution],
     },
-    [renderVerdictIcon(resolution), m("span", verdictLabel(resolution))],
+    [renderVerdictIcon(resolution), m("span", VERDICT_LABEL[resolution])],
   );
 }
 
 /** The eyebrow row every card state shares: a small key + "Permission request". */
 function renderEyebrow(): m.Vnode {
-  return m(
-    "div",
-    { class: "permission-request-eyebrow flex items-center gap-1.5 text-(length:--font-size-helper) text-secondary" },
-    [renderKeyIcon(), m("span", "Permission request")],
-  );
+  return m("div", { class: "permission-request-eyebrow flex items-center gap-1.5 type-caption text-content-subtle" }, [
+    renderKeyIcon(),
+    m("span", "Permission request"),
+  ]);
 }
 
 /** The plain-text "Show raw request" / "Hide raw request" toggle, or null when
@@ -333,12 +360,10 @@ function renderEyebrow(): m.Vnode {
 function renderRawToggle(rawText: string, rawOpen: boolean, onToggleRaw: () => void): m.Vnode | null {
   if (!rawText) return null;
   return m(
-    "button",
+    Button,
     {
-      class:
-        "permission-request-raw-toggle cursor-pointer border-none bg-transparent p-0 " +
-        "text-(length:--font-size-helper) text-faint transition-[color] duration-(--dur-base) hover:text-secondary",
-      type: "button",
+      variant: "quiet",
+      extra: "permission-request-raw-toggle",
       onclick(e: Event) {
         e.preventDefault();
         e.stopPropagation();
@@ -359,10 +384,47 @@ function renderRawBlock(rawText: string, rawOpen: boolean): m.Vnode | null {
       "pre",
       {
         class:
-          "overflow-auto rounded-md bg-sidebar p-2 font-mono text-(length:--font-size-helper) whitespace-pre-wrap text-secondary",
+          "overflow-auto rounded-md bg-surface-sunken p-2 type-caption type-literal whitespace-pre-wrap text-content-subtle",
       },
       m("code", rawText),
     ),
+  );
+}
+
+/** The service a request names, as the backend is asked whether the account
+ *  already has a connection to it: a predefined request's scope, or a custom
+ *  service request's domain. Null for a request that names no service. */
+export function requestedServiceOf(details: PermissionRequestDetails | null): RequestedService | null {
+  if (details?.scope) return { scope: details.scope };
+  if (details?.domain) return { domain: details.domain, mcpEndpoint: details.mcpEndpoint };
+  return null;
+}
+
+/** The restart a card offers in a chat that started before the workspace's
+ *  cloud connections were turned on, as the live component hands it to the
+ *  renderer: whose connectors, the restart's progress, and why it failed. */
+export interface CloudConnectionsRestartView {
+  accountName: string;
+  isBusy: boolean;
+  error: string | null;
+  onRestart: () => void;
+}
+
+/** The restart's button, beside the review button. */
+function renderCloudConnectionsRestart(restart: CloudConnectionsRestartView): m.Vnode {
+  return m(
+    Button,
+    {
+      variant: "secondary",
+      extra: "permission-request-restart",
+      disabled: restart.isBusy,
+      onclick(e: Event) {
+        e.preventDefault();
+        e.stopPropagation();
+        restart.onRestart();
+      },
+    },
+    restart.isBusy ? "Restarting the chat\u2026" : `Restart chat to use ${restart.accountName} connectors`,
   );
 }
 
@@ -370,8 +432,12 @@ function renderRawBlock(rawText: string, rawOpen: boolean): m.Vnode | null {
  * Pure renderer for the permission card, given the already-parsed request
  * `details`, the resolved gateway `scopeInfo` (or null before it lands), the
  * user's `resolution` (or null while pending), the `rawText` for the raw
- * disclosure, and the disclosure's open state (`rawOpen` + `onToggleRaw`,
- * owned by the live component). The live `PermissionCard` component computes
+ * disclosure, the disclosure's open state (`rawOpen` + `onToggleRaw`,
+ * owned by the live component), what the review button does when that is not
+ * opening the request's modal (`onReview`, set while the account's own cloud
+ * connections are on offer), and the restart that loads those connections in a
+ * chat that started before the workspace turned them on (`restart`, drawn only
+ * on a pending, parsed card). The live `PermissionCard` component computes
  * these once and calls here; tests call it directly with an injected
  * `scopeInfo`.
  *
@@ -393,6 +459,8 @@ export function renderPermissionCard(
   hasResult: boolean,
   rawOpen: boolean,
   onToggleRaw: () => void,
+  onReview: (() => void) | null = null,
+  restart: CloudConnectionsRestartView | null = null,
 ): m.Vnode {
   const title = permissionTitle(details, scopeInfo);
   const rawToggle = renderRawToggle(rawText, rawOpen, onToggleRaw);
@@ -407,13 +475,13 @@ export function renderPermissionCard(
       m("div", { class: "permission-request-receipt mt-2.5 flex items-center gap-2" }, [
         m(
           "div",
-          { class: `permission-request-badge permission-request-badge--sm h-6 w-6 rounded-md ${BADGE_BASE}` },
+          { class: `permission-request-badge permission-request-badge--sm h-6 w-6 rounded-sm ${BADGE_BASE}` },
           renderSubjectMark(details, 14),
         ),
         m(
           "div",
           {
-            class: "permission-request-receipt-title min-w-0 truncate type-label text-primary",
+            class: "permission-request-receipt-title min-w-0 truncate type-title text-content",
           },
           title ?? GENERIC_PERMISSION_TITLE,
         ),
@@ -429,7 +497,7 @@ export function renderPermissionCard(
       renderEyebrow(),
       m(
         "div",
-        { class: "permission-request-status mt-[9px] text-(length:--font-size-body) text-secondary" },
+        { class: "permission-request-status mt-2 type-body text-content-subtle" },
         hasResult ? "Couldn't read this request — see the Permissions tab." : "Waiting for the request to register…",
       ),
       rawToggle ? m("div", { class: "permission-request-toggle-row mt-2 flex justify-end" }, rawToggle) : null,
@@ -444,33 +512,37 @@ export function renderPermissionCard(
   return m("div", { class: CARD_CLASS }, [
     renderEyebrow(),
     m("div", { class: "permission-request-body mt-2.5 flex items-start gap-2.5" }, [
-      m("div", { class: `permission-request-badge h-8 w-8 rounded-lg ${BADGE_BASE}` }, renderSubjectMark(details, 16)),
+      m("div", { class: `permission-request-badge h-8 w-8 rounded-md ${BADGE_BASE}` }, renderSubjectMark(details, 16)),
       m("div", { class: "permission-request-info min-w-0 flex-1" }, [
-        bodyTitle !== null ? m("div", { class: "permission-request-title type-label text-primary" }, bodyTitle) : null,
+        bodyTitle !== null ? m("div", { class: "permission-request-title type-title text-content" }, bodyTitle) : null,
         details.rationale
-          ? m(
-              "div",
-              { class: "permission-request-reason text-(length:--font-size-helper) leading-[1.45] text-secondary" },
-              details.rationale,
-            )
+          ? m("div", { class: "permission-request-reason type-caption text-content-subtle" }, details.rationale)
           : null,
       ]),
     ]),
     m("div", { class: "permission-request-actions mt-3 flex items-center justify-between gap-2.5" }, [
-      m(
-        Button,
-        {
-          variant: "primary",
-          onclick(e: Event) {
-            e.preventDefault();
-            e.stopPropagation();
-            openPermissionRequest(details.requestId);
+      // The two ways to go on sit side by side, and wrap on a card too narrow for both.
+      m("div", { class: "permission-request-choices flex min-w-0 flex-wrap items-center gap-2" }, [
+        m(
+          Button,
+          {
+            variant: "primary",
+            onclick(e: Event) {
+              e.preventDefault();
+              e.stopPropagation();
+              if (onReview !== null) onReview();
+              else openPermissionRequest(details.requestId);
+            },
           },
-        },
-        "Review & respond",
-      ),
+          "Review & respond",
+        ),
+        restart !== null ? renderCloudConnectionsRestart(restart) : null,
+      ]),
       rawToggle,
     ]),
+    restart !== null && restart.error !== null
+      ? m("div", { class: "permission-request-restart-error mt-2 type-caption text-content-warning" }, restart.error)
+      : null,
     rawBlock,
   ]);
 }
@@ -482,6 +554,11 @@ export function renderPermissionCard(
  * the raw scope and updates once the catalog resolves -- holds the raw
  * disclosure's open/closed state, and delegates to `renderPermissionCard`.
  * Predefined requests have a scope to resolve; file-sharing requests don't.
+ * It also asks whether the backend offers the account's own cloud connections
+ * for the service the request names (a scope, or a custom service's domain);
+ * while it does, the review button opens the dialog that puts the choice to
+ * the user, which goes on to the request's modal when they keep to Imbue Studio.
+ * Where the offer is only of a restart, it owns that restart's request instead.
  */
 export function PermissionCard(): m.Component<{
   toolCall: ToolCall;
@@ -492,6 +569,28 @@ export function PermissionCard(): m.Component<{
   assistantEventId: string;
 }> {
   let rawOpen = false;
+  let isRestarting = false;
+  let restartError: string | null = null;
+
+  async function restartForConnections(chatId: string, requestId: string): Promise<void> {
+    isRestarting = true;
+    restartError = null;
+    m.redraw();
+    const outcome = await enableCloudConnections(chatId, requestId);
+    isRestarting = false;
+    restartError = outcome.ok ? null : outcome.detail;
+    m.redraw();
+  }
+
+  function restartView(chatId: string, requestId: string, offer: CloudConnectionsOffer): CloudConnectionsRestartView {
+    return {
+      accountName: offer.account_name ?? offer.provider_name ?? "provider",
+      isBusy: isRestarting,
+      error: restartError,
+      onRestart: () => void restartForConnections(chatId, requestId),
+    };
+  }
+
   return {
     view(vnode) {
       const { toolCall, toolResult, resolution, chatId, assistantEventId } = vnode.attrs;
@@ -520,10 +619,22 @@ export function PermissionCard(): m.Component<{
           : "";
       const rawOutput = outputDetail?.state === "loaded" ? (outputDetail.detail.output ?? "") : fallbackRaw;
       const rawText = rawOutput ? `${rawInput}\n\n${rawOutput}` : rawInput;
-      // The transcript-classified resolution wins; before it lands, a verdict
-      // the shell reported for this request (the user just resolved it in the
-      // review popup) flips the card without waiting for the round trip.
-      const effectiveResolution = resolution ?? (details ? shellPermissionResolutionFor(details.requestId) : null);
+      // The transcript-classified resolution wins; before it lands, an offer
+      // this page took, or a verdict the shell reported for this request (the
+      // user just resolved it in the review popup), flips the card without
+      // waiting for the round trip.
+      const pageResolution =
+        details === null
+          ? null
+          : isCloudConnectionsOfferTaken(details.requestId)
+            ? "cloud_connections"
+            : shellPermissionResolutionFor(details.requestId);
+      const effectiveResolution = resolution ?? pageResolution;
+      // Only a pending request for a service can be set aside for the
+      // account's own connection to that service.
+      const requested = requestedServiceOf(details);
+      const offer =
+        effectiveResolution === null && requested !== null ? getCloudConnectionsOffer(chatId, requested) : null;
       return renderPermissionCard(
         details,
         scopeInfo,
@@ -534,6 +645,16 @@ export function PermissionCard(): m.Component<{
         () => {
           rawOpen = !rawOpen;
         },
+        // The dialog puts the choice to the user; where the workspace has already made it there is none to put.
+        details !== null && offer !== null && !offer.is_restart_only
+          ? () =>
+              openCloudConnectionsDialog(chatId, details.requestId, offer, () =>
+                openPermissionRequest(details.requestId),
+              )
+          : null,
+        details !== null && offer !== null && offer.is_restart_only
+          ? restartView(chatId, details.requestId, offer)
+          : null,
       );
     },
   };

@@ -25,8 +25,10 @@ from workspace_themes.flask_routes import register_workspace_theme_route
 
 from app_manifest.content_security_policy import attach_document_policy
 from app_manifest.content_security_policy import url_origin
+from app_manifest.failure_pages import PAGE_KIT_STYLESHEET_ROUTE
 from app_manifest.failure_pages import WORKSPACE_FRONTEND_BUILD
 from app_manifest.failure_pages import not_built_page_response
+from app_manifest.failure_pages import page_kit_stylesheet_response
 from app_manifest.registry import APP_CONTRACT_ROUTE
 from getting_started.template_catalog import CatalogDocument
 from getting_started.template_catalog import TemplateCatalogAvailability
@@ -77,6 +79,7 @@ ROUTE_TABLE: RouteTable = {
     ("GET", HEALTH_PATH): RouteModels(response_model=HealthResponse),
     ("GET", TEMPLATES_CATALOG_PATH): RouteModels(response_model=TemplatesCatalogResponse),
     ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(reason="the app contract module, a JavaScript file"),
+    ("GET", PAGE_KIT_STYLESHEET_ROUTE): SchemalessRoute(reason="the page kit's stylesheet, a CSS file"),
     **THEME_STATIC_ROUTE_TABLE,
 }
 
@@ -153,6 +156,8 @@ def build_pages_blueprint(static_directory: Path, catalog: TemplateCatalogStore,
                 )
             case _ as unreachable:
                 assert_never(unreachable)
+
+    blueprint.add_url_rule(PAGE_KIT_STYLESHEET_ROUTE, view_func=page_kit_stylesheet_response, methods=["GET"])
 
     @blueprint.get(APP_CONTRACT_ROUTE)
     def app_contract() -> ResponseReturnValue:

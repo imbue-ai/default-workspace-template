@@ -5,7 +5,6 @@ import time
 from collections.abc import Callable
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Final
 
 import pytest
 
@@ -26,6 +25,7 @@ from imbue.system_interface.shell.errors import SupervisorProgramActionError
 from imbue.system_interface.shell.inventory import AppInventory
 from imbue.system_interface.shell.liveness import SupervisorProgramState
 from imbue.system_interface.shell.port_parking import ParkedPageKind
+from imbue.system_interface.shell.port_parking import START_BUDGET_SPENT_PAGE_SENTENCE
 from imbue.system_interface.shell.share_grants import GrantedAppsReader
 from imbue.system_interface.shell.testing import FakeLivenessProber
 from imbue.system_interface.shell.testing import build_inventory
@@ -125,10 +125,6 @@ def share_grants() -> FakeShareGrants:
     return FakeShareGrants()
 
 
-# A stand-in for the shell's built app contract module, which a could-not-start page carries to ask an agent with.
-_APP_CONTRACT_MODULE: Final[str] = "export function connectToShell() {}"
-
-
 def _manager_over(
     inventory: AppInventory,
     supervisor: FakeSupervisor,
@@ -150,7 +146,6 @@ def _manager_over(
         start_program=start_program if start_program is not None else supervisor.start,
         stop_program=supervisor.stop,
         read_stderr_tail=supervisor.stderr_tail,
-        read_app_contract_module=lambda: _APP_CONTRACT_MODULE,
         clock=clock if clock is not None else FakeClock(),
     )
 
@@ -420,7 +415,7 @@ def test_a_request_past_the_wake_budget_is_answered_the_failure_page_and_starts_
 
     refused = send_raw_get_over_socket(closed_port)
 
-    assert refused.startswith(b"HTTP/1.1 503") and b"Docs failed to start several times" in refused
+    assert refused.startswith(b"HTTP/1.1 503") and START_BUDGET_SPENT_PAGE_SENTENCE.encode() in refused
     assert len(supervisor.started) == WAKE_BUDGET_COUNT
     manager.sweep_once()
     assert manager.is_app_parked("docs")
@@ -511,8 +506,7 @@ def test_a_wake_that_ends_in_fatal_re_parks_with_the_failure_page(
 
     assert manager.is_app_parked("docs")
     # The next request wakes it again (within the budget) and is told where to look while it waits: the end of the
-    # program's error log as supervisord reads it, and an agent asked to look at it told the command that shows the
-    # rest.
+    # program's error log as supervisord reads it, then the command that shows the rest.
     answer = send_raw_get_over_socket(closed_port)
     assert b"Docs couldn't start." in answer and b"supervisorctl tail docs stderr" in answer
     assert b"ImportError: cannot import name &#x27;serve&#x27; &lt;docs&gt;" in answer
