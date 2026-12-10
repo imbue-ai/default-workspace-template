@@ -760,6 +760,7 @@ describe("renderPermissionCard", () => {
 
     it("counts one failed load once however many cards show the mark", () => {
       const singleCardLoads = markLoadsUntilCube("github-rest-api", 1).length;
+      expect(singleCardLoads).toBeGreaterThan(1);
       expect(markLoadsUntilCube("notion-mcp-api", 3)).toHaveLength(singleCardLoads);
     });
   });
