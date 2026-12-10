@@ -1906,6 +1906,57 @@ def test_on_a_touch_client_the_first_tap_on_an_unfocused_window_only_raises_it(
 
 
 @pytest.mark.timeout(60, func_only=False)
+def test_resting_the_mouse_on_the_maximize_control_opens_the_size_menu_and_leaving_closes_it(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """The mouse resting on a window's maximize control opens the window's size menu under it, the menu stays up
+    while the mouse crosses onto it and straight back onto the control, and the mouse leaving both takes it down."""
+    _land(page, e2e_server)
+    window = _window(page, _open_via_shortcut(page, e2e_server))
+    maximize = window.locator('[data-window-control="maximize"]')
+    size_menu = page.locator(".size-menu")
+    expect(size_menu).to_have_count(0)
+
+    maximize.hover()
+    zone = size_menu.locator("[data-window-zone]").first
+    expect(zone).to_be_visible(timeout=5000)
+
+    zone.hover()
+    maximize.hover()
+    page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+    expect(size_menu).to_have_count(1)
+
+    page.mouse.move(0, 0)
+    expect(size_menu).to_have_count(0, timeout=5000)
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_on_a_touch_client_a_tap_on_the_maximize_or_restore_control_opens_no_size_menu(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """A tap on a window's maximize control maximizes it and a tap on its restore control restores it, and neither
+    leaves the size menu open: a finger does not rest on a control, so a tap is only the press."""
+    with _second_client(page, e2e_server, has_touch=True) as touch_page:
+        expect(touch_page.locator("html")).to_have_attribute("data-touch", "")
+        window_id = _broadcast_op(
+            e2e_server.base_url, "open", {"app": _STUB_APP_NAME, "path": "/", "client": _client_id(touch_page)}
+        )["window_id"]
+        window = _window(touch_page, window_id)
+        expect(window).to_be_visible(timeout=15000)
+        size_menu = touch_page.locator(".size-menu")
+
+        window.locator('[data-window-control="maximize"]').tap()
+        expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+        touch_page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+        expect(size_menu).to_have_count(0)
+
+        window.locator('[data-window-control="restore"]').tap()
+        expect(window).to_have_attribute("data-window-state", "NORMAL")
+        touch_page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+        expect(size_menu).to_have_count(0)
+
+
+@pytest.mark.timeout(60, func_only=False)
 def test_the_wheel_over_an_unfocused_window_scrolls_its_page_without_raising_it(
     e2e_server: E2EServer, page: Page
 ) -> None:
