@@ -257,8 +257,8 @@ export function App(): m.Component<AppAttrs> {
   let launcherFieldRise = 0;
   let selectedShortcutKey: string | null = null;
   let pages: LivePagesLayer | null = null;
-  /** Where a window's page last said a control of its a tour card points at is (``shell:tour-target``), in the page's
-   *  own viewport; null for a page that showed none, and before any page has said. */
+  /** The last ``shell:tour-target`` a page sent: its window, the control of its a tour card points at, and where the
+   *  page said that control is, in its own viewport (a null box when it shows none). Null before any page has said. */
   let pageTourTarget: {
     readonly windowId: string;
     readonly target: PageTourTarget;
