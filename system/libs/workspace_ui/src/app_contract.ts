@@ -40,6 +40,8 @@
  * shell.
  */
 
+import { FRAME_FOCUS_REQUEST } from "./terminalFocus";
+
 /** Shell to app: sent after every `load` of the frame; says which window, desktop, path, and client this page is in. */
 export const SHELL_HANDSHAKE = "shell:handshake";
 /** Shell to app: the window became visible in this client. */
@@ -256,6 +258,9 @@ export interface ShellConnectionHandlers {
   onTheme?: (theme: string, revision: string, isPreview: boolean, workspaceColor: string | null) => void;
   /** Somebody changed a keybinding; re-fetch the resolved chords from this app's own backend. */
   onKeybindingsChanged?: () => void;
+  /** The shell raised this page's window and asks it to take the keyboard (``terminalFocus.ts``'s request, posted
+   *  again a beat later in case the page was still loading); put it where typing belongs. */
+  onFocusRequest?: () => void;
   capabilities?: ShellCapabilities;
 }
 
@@ -530,6 +535,9 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
       }
       case SHELL_KEYBINDINGS_CHANGED:
         handlers.onKeybindingsChanged?.();
+        return;
+      case FRAME_FOCUS_REQUEST:
+        handlers.onFocusRequest?.();
         return;
       case SHELL_NAVIGATE: {
         const path = message.path;

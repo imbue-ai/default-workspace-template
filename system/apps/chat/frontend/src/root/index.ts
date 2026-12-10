@@ -634,6 +634,11 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
       pool?.setRootShown(false);
       m.redraw();
     },
+    onFocusRequest: () => {
+      // The request comes again a beat later, when the person may already be typing in the list's search.
+      const focused = document.activeElement;
+      if (!(focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement)) pool?.focusShown();
+    },
     onNavigate: (path) => {
       const target = new URL(path, window.location.origin);
       const token = intakeTokenFromSearch(target.search);
