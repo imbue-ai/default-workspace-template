@@ -397,18 +397,6 @@
       byId("sync-log-count").textContent = "";
       return;
     }
-    const stages = h(
-      "ul",
-      { class: "sync-log-stages" },
-      log.stages.map((stage) =>
-        h(
-          "li",
-          { class: `stage stage-${stage.state}` },
-          h("span", { class: "stage-name" }, stage.stage),
-          h("span", { class: "stage-state" }, stage.state),
-        ),
-      ),
-    );
     const lines = h(
       "div",
       { class: "sync-log-lines", tabindex: "0", "aria-label": "Log lines, oldest first" },
@@ -425,7 +413,7 @@
     const counts = log.level_counts || {};
     const empty = h("p", { class: "muted sync-log-none" }, Object.keys(counts).length ? "No lines at the levels picked. Pick more to see more." : "This sync wrote no log lines.");
     const logBlock = h("div", { class: "sync-log-block" }, levelFilter(counts), log.lines.length ? lines : empty);
-    body.replaceChildren(stages, logBlock);
+    body.replaceChildren(logBlock);
     byId("sync-log-count").textContent = log.lines_left_out > 0 ? `${log.lines_left_out.toLocaleString()} earlier lines in the download` : "";
     // Errors alone open at the first; a fuller log opens at its end, where the sync stopped.
     if (shownLevels.size > 1 || !shownLevels.has("error")) requestAnimationFrame(() => (lines.scrollTop = lines.scrollHeight));

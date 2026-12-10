@@ -449,42 +449,11 @@
   overflow: hidden;
 }
 
-.sync-log-stages {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 
-.stage {
-  display: inline-flex;
-  gap: 6px;
-  padding: 3px 10px;
-  border: 1px solid var(--c-border-faint);
-  border-radius: var(--radius-xl, 999px);
-  font-size: var(--font-size-helper, 12px);
-}
 
-.stage-state {
-  color: var(--c-text-secondary);
-}
 
-.stage-succeeded .stage-state {
-  color: var(--c-success);
-}
 
-.stage-failed {
-  border-color: var(--c-danger-border, var(--c-border-faint));
-  background: var(--c-danger-bg);
-}
 
-.stage-failed .stage-state {
-  color: var(--c-danger);
-  font-weight: var(--weight-semibold, 600);
-}
 
 
 
