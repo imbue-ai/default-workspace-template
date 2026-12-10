@@ -6,6 +6,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from imbue.chat.harnesses.antigravity.queue_tracker import AntigravityQueueTracker
 from imbue.chat.harnesses.antigravity.queue_tracker import MAX_DELIVERY_ATTEMPTS
 from imbue.chat.harnesses.antigravity.queue_tracker import session_token
@@ -270,6 +272,24 @@ def test_a_restart_drain_captures_and_clears_only_the_held_entries(tmp_path: Pat
     assert _contents(tracker) == []
     assert _returned(tracker) == ["for the ended session"]
     assert _returned(_tracker(tmp_path, token="session-3")) == ["for the ended session"]
+
+
+@pytest.mark.parametrize(
+    ("token_after_the_restart", "held", "returned"),
+    [("session-2", [], ["beep"]), ("session-1", ["beep"], [])],
+)
+def test_a_restart_that_failed_returns_what_it_held_only_if_a_new_process_started(
+    tmp_path: Path, token_after_the_restart: str, held: list[str], returned: list[str]
+) -> None:
+    tracker = _tracker(tmp_path, token="session-1")
+    tracker.enqueue("beep", "t0")
+
+    with tracker.holding_for_restart():
+        tracker.set_session(token_after_the_restart)
+        assert _returned(tracker) == []
+
+    assert _contents(tracker) == held
+    assert _returned(tracker) == returned
 
 
 def test_set_session_to_the_same_token_is_a_no_op(tmp_path: Path) -> None:

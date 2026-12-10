@@ -24,6 +24,7 @@ from abc import ABC
 from abc import abstractmethod
 from collections.abc import Callable
 from collections.abc import Generator
+from contextlib import AbstractContextManager
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -65,6 +66,10 @@ class DrainWatcher(Protocol):
 
     def clear_queue(self) -> None:
         """Drop the tracked queued set (a restart invalidated it)."""
+        ...
+
+    def holding_queue_for_restart(self) -> AbstractContextManager[None]:
+        """Hold the queue in place while the agent restarts: nothing else delivers or returns what was captured."""
         ...
 
 
@@ -174,16 +179,19 @@ def restart_drain(
     The block is captured BEFORE the restart (which drops the harness queue); the restart is then
     run, the tracked queued set the SIGKILL invalidated cleared -- which also pushes the now-empty
     group -- and the transcript-derived activity settled (the caller's own next send re-drives it).
-    Clearing first means the settle's IDLE never meets the returned messages still queued, which
-    the idle backstop would otherwise show as being delivered. No empty-queue short-circuit: a
-    stop with nothing queued still interrupts the turn (callers wanting a no-op on an empty
-    queue, e.g. the flush, check first). Raises :class:`AgentRestartError` if the restart fails.
+    The capture, restart and clear run under the watcher's hold, so a queue the chat holds itself
+    is neither delivered nor returned by anything else in between. Clearing first means the
+    settle's IDLE never meets the returned messages still queued, which the idle backstop would
+    otherwise show as being delivered. No empty-queue short-circuit: a stop with nothing queued
+    still interrupts the turn (callers wanting a no-op on an empty queue, e.g. the flush, check
+    first). Raises :class:`AgentRestartError` if the restart fails.
     """
-    block = watcher.get_queued_block()
-    is_restarted, output = restart_process()
-    if not is_restarted:
-        raise AgentRestartError(f"Failed to restart agent '{agent_info.name}': {output}")
-    watcher.clear_queue()
+    with watcher.holding_queue_for_restart():
+        block = watcher.get_queued_block()
+        is_restarted, output = restart_process()
+        if not is_restarted:
+            raise AgentRestartError(f"Failed to restart agent '{agent_info.name}': {output}")
+        watcher.clear_queue()
     settle_activity()
     return block
 

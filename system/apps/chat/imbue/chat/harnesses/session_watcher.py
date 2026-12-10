@@ -19,6 +19,8 @@ here and none in the caller.
 from abc import ABC
 from abc import abstractmethod
 from collections.abc import Callable
+from contextlib import AbstractContextManager
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 from typing import Final
@@ -247,6 +249,11 @@ class AgentSessionWatcher(TranscriptReader, ABC):
 
     def clear_queue(self) -> None:
         """Drop the queued set (after a flush restart). No-op for a harness with no populator."""
+
+    def holding_queue_for_restart(self) -> AbstractContextManager[None]:
+        """Hold the queue in place while the restart drain restarts the agent. No-op for a harness that holds no
+        queue of its own."""
+        return nullcontext()
 
     def notify_idle(self) -> list[dict[str, Any]]:
         """Apply the working->IDLE backstop and return the resulting snapshot (empty by default)."""

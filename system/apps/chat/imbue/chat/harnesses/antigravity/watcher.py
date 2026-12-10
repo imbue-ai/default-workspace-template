@@ -27,6 +27,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 import time
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 from typing import Callable
@@ -527,6 +528,9 @@ class AntigravitySessionWatcher(AgentSessionWatcher, TranscriptLoader):
         were working, and wiping the latter leaves them in no state at all.
         """
         self._queue.clear()
+
+    def holding_queue_for_restart(self) -> AbstractContextManager[None]:
+        return self._queue.holding_for_restart()
 
     def take_unclaimed_queue(self) -> tuple[str, tuple[str, ...]]:
         """Remove and return the unclaimed queue as one block -- stop's return path."""

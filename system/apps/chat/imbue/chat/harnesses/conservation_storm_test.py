@@ -39,6 +39,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
@@ -993,6 +994,9 @@ class _AgyStormWatcher(_StormWatcherBase):
 
     def clear_queue(self) -> None:
         self._world.queue.clear()
+
+    def holding_queue_for_restart(self) -> AbstractContextManager[None]:
+        return self._world.queue.holding_for_restart()
 
     def take_unclaimed_queue(self) -> tuple[str, tuple[str, ...]]:
         return self._world.queue.take_unclaimed()

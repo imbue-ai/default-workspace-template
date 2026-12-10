@@ -11,6 +11,7 @@ read from their own file, each time it grows, before the transcript lines they e
 from __future__ import annotations
 
 import json
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
@@ -174,6 +175,9 @@ class GrokSessionWatcher(GrokTranscriptLoader, StoreBackedWatcher):
 
     def clear_queue(self) -> None:
         self._outbox.queue.clear()
+
+    def holding_queue_for_restart(self) -> AbstractContextManager[None]:
+        return self._outbox.queue.holding_for_restart()
 
     def notify_idle(self) -> list[dict[str, Any]]:
         """Wake the outbox's worker, which types on its own thread."""

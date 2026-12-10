@@ -2,11 +2,14 @@
 
 import fcntl
 from collections.abc import Generator
+from contextlib import AbstractContextManager
 from contextlib import contextmanager
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
 from imbue.chat.agent_discovery import AgentInfo
+from imbue.chat.harnesses.antigravity.queue_tracker import AntigravityQueueTracker
 from imbue.chat.harnesses.interrupt import MESSAGE_LOCK_FILENAME
 from imbue.chat.harnesses.interrupt import restart_drain
 from imbue.chat.harnesses.interrupt import restart_drain_under_message_lock
@@ -105,6 +108,9 @@ class _ParkingWatcher:
     def clear_queue(self) -> None:
         self.clear_calls += 1
 
+    def holding_queue_for_restart(self) -> AbstractContextManager[None]:
+        return nullcontext()
+
 
 def test_restart_drain_clears_the_mirror_before_settling_activity(tmp_path: Path) -> None:
     # The settle can read the agent as IDLE; were the returned messages still in the mirror then,
@@ -119,6 +125,44 @@ def test_restart_drain_clears_the_mirror_before_settling_activity(tmp_path: Path
     )
     assert block == "queued message"
     assert clear_calls_seen_by_settle == [1]
+
+
+class _HeldQueueWatcher:
+    """The watcher surface of a harness whose queue the chat holds itself (grok, antigravity), over the real tracker."""
+
+    def __init__(self, tracker: AntigravityQueueTracker) -> None:
+        self._tracker = tracker
+
+    def get_all_events(self, session_id: str | None = None) -> list[dict[str, Any]]:
+        return []
+
+    def get_queued_block(self) -> str:
+        return self._tracker.concatenated_block()
+
+    def clear_queue(self) -> None:
+        self._tracker.clear()
+
+    def holding_queue_for_restart(self) -> AbstractContextManager[None]:
+        return self._tracker.holding_for_restart()
+
+
+def test_restart_drain_resends_what_it_captured_once_when_a_new_process_starts_under_it(tmp_path: Path) -> None:
+    """The relaunch moves the process-start marker while mngr's restart still runs, so the new process is adopted
+    then; what the drain captured is neither handed back to a page nor typed by the worker meanwhile."""
+    tracker = AntigravityQueueTracker.build(tmp_path / "agy_outbox.jsonl", "process-1")
+    tracker.enqueue("held during a turn", "t0")
+    seen_mid_restart: list[object] = []
+
+    def restart() -> tuple[bool, str]:
+        tracker.set_session("process-2")
+        seen_mid_restart.extend([tracker.take_returned(), tracker.begin_flush()[1]])
+        return True, "ok"
+
+    block = restart_drain(_agent_info(tmp_path), _HeldQueueWatcher(tracker), restart, lambda: None)
+
+    assert block == "held during a turn"
+    assert seen_mid_restart == ["", ()]
+    assert tracker.snapshot() == []
 
 
 def test_restart_drain_under_message_lock_captures_a_late_parked_message(tmp_path: Path) -> None:

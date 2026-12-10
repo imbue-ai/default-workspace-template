@@ -25,6 +25,8 @@ under one lock, so a stale snapshot can never blank a live chip.
 import json
 import threading
 from collections.abc import Callable
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from typing import ClassVar
@@ -86,6 +88,8 @@ class AntigravityQueueTracker:
     _returned: QueuedSet
     _outbox_path: Path
     _session_token: str
+    # The session token a restart drain's hold began under; None while no drain holds the entries in place.
+    _restart_hold_token: str | None
     # Reentrant because a mutation publishes while still holding it, and a publish callback
     # can re-enter through the manager's own bookkeeping.
     _lock: threading.RLock
@@ -121,6 +125,7 @@ class AntigravityQueueTracker:
         self._returned = QueuedSet.build()
         self._outbox_path = outbox_path
         self._session_token = session_token
+        self._restart_hold_token = None
         self._lock = threading.RLock()
         self._sending_ids = set()
         self._generation = 0
@@ -232,27 +237,55 @@ class AntigravityQueueTracker:
         deliver a dead session's queue into a fresh agy, which Part B forbids in as many words
         ("NEVER revived, NEVER auto-sent on resume"). A claimed entry is left to its flush: that
         send is what starts a stopped agent. A held model switch is kept: the pick
-        still applies to the agy that comes up.
+        still applies to the agy that comes up. Under a restart drain's hold nothing is returned
+        (:meth:`holding_for_restart`).
         """
         with self._lock:
             if token == self._session_token:
                 return False
-            returned = [entry for entry in self._queued.pending if entry.queued_id not in self._sending_ids]
-            if returned:
-                logger.info(
-                    "{}: returning {} held message(s) for the composer -- a new {} process started",
-                    self.harness_label,
-                    len(returned),
-                    self.queued_id_prefix,
-                )
-            for entry in returned:
-                self._queued.resolve(entry.queued_id)
-                self._returned.add(entry.queued_id, entry.content, entry.enqueue_ts, False)
-                self._pending_send.discard(entry.queued_id)
-                self._attempts.pop(entry.queued_id, None)
             self._session_token = token
+            if self._restart_hold_token is None:
+                self._return_unclaimed_locked()
             self._settled()
             return True
+
+    def _return_unclaimed_locked(self) -> None:
+        """Move every held entry no flush has claimed to the returned set. Caller holds ``self._lock``."""
+        returned = [entry for entry in self._queued.pending if entry.queued_id not in self._sending_ids]
+        if returned:
+            logger.info(
+                "{}: returning {} held message(s) for the composer -- a new {} process started",
+                self.harness_label,
+                len(returned),
+                self.queued_id_prefix,
+            )
+        for entry in returned:
+            self._queued.resolve(entry.queued_id)
+            self._returned.add(entry.queued_id, entry.content, entry.enqueue_ts, False)
+            self._pending_send.discard(entry.queued_id)
+            self._attempts.pop(entry.queued_id, None)
+
+    @contextmanager
+    def holding_for_restart(self) -> Generator[None, None, None]:
+        """Hold every entry in place while a restart drain restarts the agent and resends what it captured.
+
+        Meanwhile a session change returns nothing and no flush claims anything. When the hold ends after the
+        session changed, whatever the drain did not clear is returned.
+        """
+        with self._lock:
+            self._restart_hold_token = self._session_token
+        try:
+            yield
+        finally:
+            with self._lock:
+                is_session_changed = self._restart_hold_token != self._session_token
+                self._restart_hold_token = None
+                if is_session_changed:
+                    self._return_unclaimed_locked()
+                self._settled()
+                wake = self._wake
+            if wake is not None:
+                wake()
 
     # Mutations
 
@@ -328,12 +361,13 @@ class AntigravityQueueTracker:
         resolves. Removing them here and re-showing the turn later is exactly the blink
         contract E1 describes.
 
-        Returns an empty claim when there is nothing to flush or a claim is already open.
-        That single check is the mutual exclusion between EVERY typist -- the worker, the tap
-        and stop all claim through here -- so no two of them can be acting on the same block.
+        Returns an empty claim when there is nothing to flush, a claim is already open, or a restart
+        drain holds the entries. That single check is the mutual exclusion between EVERY typist --
+        the worker, the tap and stop all claim through here -- so no two of them can be acting on the
+        same block.
         """
         with self._lock:
-            if self._sending_ids:
+            if self._sending_ids or self._restart_hold_token is not None:
                 return "", (), self._generation
             entries = [
                 entry
