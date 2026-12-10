@@ -3,19 +3,18 @@
 While an app built through ``build-app`` is still a sketch -- made-up content, or a
 sample of real data, with only what the user asked to try working -- the user sees it
 only inside the preview frame, a window titled "UI Preview · <app>" that holds the app
-in a pale frame with the user's two answers as buttons under it: "Looks good, build
-it", sent to the chat that put the sketch up, and "Request changes", which brings that
-chat forward. The
-chat is the caller's (``MINDS_CHAT_ID``, else ``MNGR_AGENT_ID``) when the frame first
-comes up, and stays the recorded one until the frame comes down. ``up`` frames the app's
-live program as the internal ``<name>-sketch`` app (nothing else is booted: the frame
-shows the app the agent is editing), and re-registers the app itself from its manifest
-as internal and never stopped for want of a window. Internal keeps both off the
-launcher, the desktop (the shell draws no shortcut of an internal app) and every share
-surface, so a sketch is only ever seen in the window this script opens; and since only
-the frame has a window, the shell would otherwise stop the app a minute after its own
-window count reached zero. Both overrides on the app's own row last until its next
-registration from its manifest alone, which its program makes on every start.
+in a pale frame with the user's two answers as buttons under it: "Looks good, build it",
+sent to the chat that put the sketch up, and "Request changes", which brings that chat
+forward. The chat is the caller's (``MINDS_CHAT_ID``, else ``MNGR_AGENT_ID``) when the
+frame first comes up, and stays the recorded one until the frame comes down. ``up``
+frames the app's live program as the internal ``<name>-sketch`` app (nothing else is
+booted: the frame shows the app the agent is editing), and re-registers the app itself
+from its manifest as internal and never stopped for want of a window. Internal keeps
+both off the launcher, the desktop (the shell draws no shortcut of an internal app) and
+every share surface, so a sketch is only ever seen in the window this script opens; and
+since only the frame has a window, the shell would otherwise stop the app a minute after
+its own window count reached zero. Both overrides on the app's own row last until its
+next registration from its manifest alone, which its program makes on every start.
 ``status`` says whether a frame is up, since no app list shows a framed app.
 
 The frame records its page and chat, so ``refresh`` needs only the app's name: while a
@@ -244,10 +243,10 @@ def up(
     """Frame the app as a mock, then open (``surface="open"``) or reload (``"refresh"``) its window.
 
     An ``inner_path`` left out is the one the app's frame was last booted with, else
-    ``/``. The answer buttons
-    act on the chat the frame recorded, else on ``caller_chat_id``, so a re-frame from
-    anywhere else (a worker, a later restart) keeps them on the chat that made the
-    sketch. Refused from a git worktree, whose registry the workspace never reads.
+    ``/``. The answer buttons act on the chat the frame recorded, else on
+    ``caller_chat_id``, so a re-frame from anywhere else (a worker, a later restart)
+    keeps them on the chat that made the sketch. Refused from a git worktree, whose
+    registry the workspace never reads.
     """
     if serve_isolated_instance.refuses_registering_from_a_worktree(
         repo_root, "mock frame", ""
