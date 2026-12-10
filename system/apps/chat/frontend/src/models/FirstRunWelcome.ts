@@ -75,7 +75,7 @@ const GAP_MS = 900;
 const RELEASE_AFTER_REST_MS = 250;
 /** The picture's fade in, and the character's fade out, as one takes over from the other: the design system's
  *  `--duration-slow`, which both fades run for. */
-export const HAND_OVER_MS = 200;
+const HAND_OVER_MS = 200;
 
 const PLAYED_KEY_PREFIX = "first-run-welcome-played:";
 
