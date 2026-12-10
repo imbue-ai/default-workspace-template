@@ -37,7 +37,8 @@ const CARD_WIDTH_PX = 360;
 const IMAGE_CARD_WIDTH_PX = 440;
 /** How often the card re-measures what it points at while shown. */
 const FOLLOW_INTERVAL_MS = 400;
-/** The height the box is placed at before it is first measured, while it is drawn invisible. */
+/** The height the box's arrow is worked out at in its first draw, which is invisible, before ``place`` has measured
+ *  the box. */
 const UNMEASURED_HEIGHT_PX = 160;
 /** The box's look. Its 1px edge is transparent, under the box's own fill: ``popoverArrowStyle`` holds the arrow out
  *  past a card's 1px edge, and without one the arrow's widest point would stand clear of the box. */
