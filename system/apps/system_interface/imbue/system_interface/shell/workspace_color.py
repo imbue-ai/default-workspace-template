@@ -4,9 +4,10 @@ label of the workspace's primary agent, read by the shell and kept where every a
 The shell reads the label when it starts, and again whenever Imbue Studio says it changed (the
 ``minds:workspace-color`` embedder message), so a pick in Imbue Studio recolours every open window at once. The
 message names the colour, which the shell wears at once, since Studio announces a pick before its write of the label
-lands; it then rereads the label until the label says that colour, and keeps whatever the label says if it never
-does. Only a later pick or the pick's own rereads replace a pick: what was read of the label before it was announced
-is dropped. A change is announced with ``themes_changed``, whose catalog carries the colour's revision.
+lands; it then rereads the label until the label says that colour or the wait runs out, and keeps what the label says
+then. What was read of the label before a pick was announced is dropped, and so is an earlier pick: the last word
+after a pick is the label its own rereads end on, or a later pick. A change is announced with ``themes_changed``,
+whose catalog carries the colour's revision.
 
 The label is read from mngr's agent records under the host directory, with plain JSON parsing and no mngr import or
 subprocess, as the workspace's name is (workspace_name.py): a read costs a few small file reads, not a run of mngr."""
@@ -133,8 +134,9 @@ class WorkspaceColorKeeper(MutableModel):
             self._keep(label, generation)
 
     def refresh_until(self, announced_hex: str | None) -> None:
-        """Wear the colour Imbue Studio announced at once, then reread the label until it says that colour. A label
-        that never comes to say it within the window is kept as it is: the label has the last word."""
+        """Wear the colour Imbue Studio announced at once, then reread the label until it says that colour, and keep
+        what it says then. A label that never comes to say it within the window is kept as it is: the label has the
+        last word."""
         announced = normalize_hex(announced_hex) if announced_hex is not None else None
         if announced is None:
             self.refresh()
@@ -150,7 +152,8 @@ class WorkspaceColorKeeper(MutableModel):
                 return
             label = self._read_label()
             if label is not None and label.hex == announced:
-                return
+                # Kept below all the same: a read of the label made while the pick waited may have replaced the pick.
+                break
             if self._stop.wait(self.reread_interval_seconds):
                 return
         if label is not None:

@@ -64,6 +64,13 @@ def _records_a_pick_overtook(keeper: WorkspaceColorKeeper, pick: str, records: A
     return records
 
 
+def _records_a_refresh_read_too(keeper: WorkspaceColorKeeper, records: Any) -> Any:
+    """What a read of the agent records answers when a plain refresh read them while it ran: ``records``, after the
+    refresh took the answer that follows this one."""
+    keeper.refresh()
+    return records
+
+
 def test_a_changed_label_is_kept_and_announced_once(tmp_path: Path) -> None:
     announced: list[str] = []
     keeper = WorkspaceColorKeeper(
@@ -133,4 +140,22 @@ def test_a_label_read_before_a_pick_was_announced_does_not_replace_the_pick(tmp_
     keeper.refresh()
 
     assert announced == ["#9fbbd3"]
+    assert keeper.read() == WorkspaceColorRecord(hex="#9fbbd3")
+
+
+def test_a_pick_a_label_read_replaced_while_it_waited_is_worn_again_once_the_label_says_it(tmp_path: Path) -> None:
+    announced: list[str | None] = []
+    old_label = [_primary("#492222")]
+    keeper = WorkspaceColorKeeper(
+        state_path=tmp_path / "workspace_color.json",
+        on_changed=lambda: announced.append(keeper.read().hex),
+        # The pick's first reread and the refresh made during it both read the label before it says the pick.
+        list_agents=_Listing(lambda: _records_a_refresh_read_too(keeper, old_label), old_label, [_primary("#9fbbd3")]),
+        reread_interval_seconds=0.001,
+        reread_window_seconds=1.0,
+    )
+
+    keeper.refresh_until("#9fbbd3")
+
+    assert announced == ["#9fbbd3", "#492222", "#9fbbd3"]
     assert keeper.read() == WorkspaceColorRecord(hex="#9fbbd3")
