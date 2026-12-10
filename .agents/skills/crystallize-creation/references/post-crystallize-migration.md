@@ -76,11 +76,11 @@ ticket is closed.
 
 The worker is *encouraged* to improve the output shape during
 crystallization -- it's the moment to reconsider how the task should
-be done (see its Gate 2 "Shape changes from the sample" line and the
-worker skill). So the merged skill's output may legitimately differ
-from the sample the user confirmed; that's expected, not a defect.
-Skim the worker's commits (`git log <merge-base>..HEAD`) and its Gate 2
-summary for renames or semantic changes. Common kinds:
+be done (see the "Shape changes from the sample" line of its `done`
+report). So the merged skill's output may legitimately differ
+from the sample the surfaces were built on; that's expected, not a defect.
+Skim the worker's commits (`git log <merge-base>..HEAD`) and its `done`
+report for renames or semantic changes. Common kinds:
 
 - **Field renames / restructuring** in the output JSON (e.g.
   `mention_count` → `channel_mention_count`, or a flat list becoming
@@ -97,11 +97,10 @@ Two kinds of consumer to update:
   views, etc.) that render the sample/pipeline output. Point them at the new output
   and update their rendering to the new shape.
 
-**If the shape changed, re-confirm with the user.** They signed off on
-the sample's shape, not the worker's revised one -- so after updating a
-surface, show them the result (or at least describe what changed) and
-let them react, rather than silently swapping in a different-looking
-output.
+**If the shape changed, say so.** After updating a surface, the one line
+you tell the user when the pass is live says what looks different and
+offers to put it back, rather than silently swapping in a
+different-looking output.
 
 ## 4. Restart any service that consumed the old path
 
