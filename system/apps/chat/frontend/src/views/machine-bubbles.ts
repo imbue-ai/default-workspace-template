@@ -112,7 +112,7 @@ const STAGED_FACE_CLASS = "transition-opacity duration-200 ease-out";
 /** The transition rides on the shown state alone: a browser reads it off the style being entered, so a part fades in
  *  when it is shown and is gone at once when it is held back. */
 function stagedClass(isShown: boolean, transition: string): string {
-  return isShown ? ` ${transition}` : " opacity-0";
+  return isShown ? transition : "opacity-0";
 }
 
 /** A stretch of the agent's output: the agent's name over it, its face beside the first piece, and `parts` down
@@ -127,7 +127,7 @@ export function renderAgentTurn(parts: m.Children[], staging: StretchStaging | n
         class:
           `machine-bubbles-header mb-1 ${FACE_COLUMN_CLASS} ${STRETCH_TEXT_EDGE_CLASS} ` +
           "type-caption text-content-subtlest" +
-          (staging === null ? "" : stagedClass(staging.isNameShown, STAGED_NAME_CLASS)),
+          (staging === null ? "" : ` ${stagedClass(staging.isNameShown, STAGED_NAME_CLASS)}`),
         "data-machine-header": "",
       },
       name,
@@ -140,7 +140,7 @@ export function renderAgentTurn(parts: m.Children[], staging: StretchStaging | n
         size: TURN_FACE_SIZE_PX,
         extra:
           "machine-face absolute top-0 left-0" +
-          (staging === null ? "" : stagedClass(staging.isFaceShown, STAGED_FACE_CLASS)),
+          (staging === null ? "" : ` ${stagedClass(staging.isFaceShown, STAGED_FACE_CLASS)}`),
       }),
       m(
         "div",

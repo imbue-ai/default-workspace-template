@@ -99,7 +99,7 @@ function measureRailNodes(host: HTMLElement): RailNode[] {
 }
 
 export interface AgentRailAttrs {
-  /** Classes the line adds, leading with a space. */
+  /** Classes the line adds. */
   readonly extra?: string;
 }
 
@@ -146,7 +146,9 @@ export function AgentRail(): m.Component<AgentRailAttrs> {
     },
     view(vnode) {
       return m("div", {
-        class: `agent-rail pointer-events-none absolute inset-0${vnode.attrs.extra ?? ""}`,
+        class: ["agent-rail pointer-events-none absolute inset-0", vnode.attrs.extra ?? ""]
+          .filter((part) => part !== "")
+          .join(" "),
         "aria-hidden": "true",
       });
     },
