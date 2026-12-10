@@ -12,9 +12,9 @@ from routines.primitives import RoutineId
 from routines.primitives import RunId
 from routines.primitives import RunTrigger
 from routines.state import FileStateStore
+from tick_gate import NOTHING_TO_DO_EXIT_CODE
 
 _GATE = Path(__file__).parent / "tick_gate.py"
-_NOTHING_TO_DO = 3
 
 
 def _gate(paths: RoutinesPaths) -> int:
@@ -41,7 +41,7 @@ def _today() -> datetime:
 def test_a_workspace_with_no_routines_and_the_house_kept_today_has_nothing_to_tick(paths: RoutinesPaths) -> None:
     _keep_house_on(paths, _today())
 
-    assert _gate(paths) == _NOTHING_TO_DO
+    assert _gate(paths) == NOTHING_TO_DO_EXIT_CODE
 
 
 def test_the_tick_runs_until_the_house_has_been_kept_today(paths: RoutinesPaths) -> None:
@@ -62,7 +62,7 @@ def test_a_routine_off_by_its_definition_needs_no_tick(paths: RoutinesPaths) -> 
     _keep_house_on(paths, _today())
     _define(paths, "digest", "enabled = false")
 
-    assert _gate(paths) == _NOTHING_TO_DO
+    assert _gate(paths) == NOTHING_TO_DO_EXIT_CODE
 
 
 def test_the_users_switch_overrides_the_definition(paths: RoutinesPaths, states: FileStateStore) -> None:
@@ -73,7 +73,7 @@ def test_the_users_switch_overrides_the_definition(paths: RoutinesPaths, states:
 
     states.update(RoutineId("digest"), lambda state: state.model_copy(update={"is_enabled": False}))
     _define(paths, "digest", "enabled = true")
-    assert _gate(paths) == _NOTHING_TO_DO
+    assert _gate(paths) == NOTHING_TO_DO_EXIT_CODE
 
 
 def test_a_run_in_flight_needs_the_tick_even_for_a_routine_that_is_off(
@@ -103,4 +103,4 @@ def test_a_definition_the_gate_cannot_parse_runs_the_tick(paths: RoutinesPaths) 
     paths.definitions_dir.mkdir(parents=True, exist_ok=True)
     (paths.definitions_dir / "broken.toml").write_text("this is = = not toml\n")
 
-    assert _gate(paths) != _NOTHING_TO_DO
+    assert _gate(paths) != NOTHING_TO_DO_EXIT_CODE
