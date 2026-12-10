@@ -52,6 +52,7 @@ import {
 } from "./railWidth";
 import type { ChatRow } from "./rows";
 import { LIST_ROW_PART } from "@imbue/workspace-ui/src/themes/parts";
+import { Age, shortAge } from "../views/relativeTime";
 
 export interface ChatRailAttrs {
   /** The rows in display order. */
@@ -598,6 +599,15 @@ function railRow(attrs: ChatRailAttrs, row: ChatRow): m.Vnode {
       ),
       row.hasMention ? mentionMark() : null,
       participantPhotos(row),
+      row.lastActiveMs === null
+        ? null
+        : m(Age, {
+            atMs: row.lastActiveMs,
+            format: shortAge,
+            tooltipLead: "Last message",
+            class:
+              "chat-rail-age flex-none text-(length:--font-size-helper) font-normal text-faint tabular-nums group-hover:hidden",
+          }),
       attrs.isTouch ? rowKebab(row) : [renamePencil(row), hoverKebab(row)],
     ],
   );
