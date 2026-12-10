@@ -687,10 +687,10 @@ def test_things_to_try_are_offered_on_a_chat_nobody_has_spoken_in_and_go_for_goo
 
 
 @pytest.mark.timeout(90, func_only=False)
-def test_the_connect_some_data_suggestion_asks_the_chats_agent_for_help_connecting_data(
+def test_the_connect_your_data_suggestion_asks_the_chats_agent_for_help_connecting_data(
     tmp_path: Path, page: Page
 ) -> None:
-    """ "Connect some data" among the Things to try sends the chat's agent "Can you help me connect my data?" as the
+    """ "Connect your data" among the Things to try sends the chat's agent "Can you help me connect my data?" as the
     chat's first message, which takes the strip away."""
     with _running_e2e_server(tmp_path, session_events=_WELCOME_ONLY_SESSION_EVENTS) as server:
         messenger = server.chat_state.agent_manager._messenger
@@ -699,9 +699,10 @@ def test_the_connect_some_data_suggestion_asks_the_chats_agent_for_help_connecti
         _open_fixture_chat(page, server)
         chat = _chat(page)
         pills = chat.locator('.suggestion-layer [data-placement="new_chat"] .suggestion-strip-pills .suggestion-pill')
-        expect(pills.last).to_have_text("Connect some data", timeout=15000)
+        connect_data = pills.filter(has_text="Connect your data")
+        expect(connect_data).to_have_count(1, timeout=15000)
 
-        pills.last.click()
+        connect_data.click()
 
         wait_for(lambda: (FIXTURE_AGENT_ID, _CONNECT_DATA_REQUEST_TEXT) in messenger.sent, timeout=10.0)
         assert len(messenger.sent) == 1
