@@ -28,6 +28,7 @@ def test_role_labels_are_the_carried_labels_no_chat_app_create_sets() -> None:
             "display_name": "Assistant",
             "account": "7d2cec44336e4fcd88b8865bfdff5a68",
             "chat_id": "agent-d10a7b7a",
+            "remote": "https://github.com/imbue-ai/default-workspace-template.git",
             "app_chat": "work-list",
             "custom_source": "/home/user/projects/site",
             "auto_open": "true",

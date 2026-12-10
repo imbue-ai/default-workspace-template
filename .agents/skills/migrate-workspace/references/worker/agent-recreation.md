@@ -219,7 +219,8 @@ Each flag is doing a specific job:
   workspace checkout.
 - **`--adopt`** is repeatable; see the ordering note above.
 - **`--label`** carries the source agent's labels, except the ones recreation
-  sets itself (`display_name`, `account`), the ones that tie it to the old
+  sets itself (`display_name`, `account`, and `remote`, which mngr derives from
+  this checkout's git remote), the ones that tie it to the old
   workspace (`chat_id` and `chat_seq`, its chat's membership by old ids;
   `is_primary`; `workspace`; `routine` and `automation`, whose runner makes its
   own agent here; `update_dispatch_attempt`; a background worker's `lead_agent`
