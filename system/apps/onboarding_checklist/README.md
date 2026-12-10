@@ -5,12 +5,12 @@ in a new workspace, in order, as a plain compact list: a done item has a filled
 check and its words crossed off, and an item the page has shown not done pops
 its check in when the page next shows it done (not under reduced motion). There
 is no heading and no progress bar. A click on an entry shows where that thing
-is (its pointer), or starts the tour, whether or not it is done. It is an app
-like any other: it is in the launcher, its window can be closed and opened
-again, and no desktop is given a shortcut of it (`seeds_shortcuts = false` in
-`app.toml`). Its `[window]` table gives its window the compact title bar, keeps
-it from being maximized, and lets the page set its height
-(`title_bar = "compact"`, `can_maximize = false`,
+is (its pointer), or for connecting data asks the agent for help, or starts
+the tour, whether or not it is done. It is an app like any other: it is in the
+launcher, its window can be closed and opened again, and no desktop is given a
+shortcut of it (`seeds_shortcuts = false` in `app.toml`). Its `[window]` table
+gives its window the compact title bar, keeps it from being maximized, and lets
+the page set its height (`title_bar = "compact"`, `can_maximize = false`,
 `fits_content_height = true`).
 
 The desktop opens it the first time the workspace's agent goes to work, once
@@ -35,15 +35,15 @@ chat's new-chat suggestions read too. The app stores nothing.
 |---|---|---|---|
 | `tour` | Take a quick tour | the shell's show-around tour starts from its first card, run again when it is done | `shell:start-tour` |
 | `build_app` | Build an app | the chat window comes forward and a card pops out of the agent's avatar | `shell:show-coach-card {text, target: "avatar"}` |
-| `connect_data` | Connect your data | the chrome's Settings button, which holds a workspace's permissions, is ringed, with a card under that end of the title bar | `shell:show-coach-card {text, chromeAnchor: "permissions"}` |
+| `connect_data` | Connect your data | "Can you help me connect my data?" is sent to the main chat, which the chat window shows | `shell:start-with-text {text}`: the shell runs its launcher's first free-text row with it, the chat app's "Send to main chat" |
 | `phone_access` | Access Studio on mobile | the chrome's share panel opens with a bubble at its phone control | `minds:open-share-settings {coachMark: "mobile-access"}` |
 | `new_chat` | Work in parallel | the chat list's New chat button pulses, with a bubble at it | `shell:message` carrying `onboarding:show-new-chat-pointer`, which the chat app registers |
 
-`phone_access` and `connect_data` need a chrome that draws coach marks: where
-the shell's handshake does not say one does, those two entries are listed but
-cannot be clicked. The two card texts are the shared library's
+`phone_access` needs a chrome that draws coach marks: where the shell's
+handshake does not say one does, that entry is listed but cannot be clicked.
+The card text and the request are the shared library's
 (`system/libs/workspace_ui/src/onboarding_pointers.ts`), which the chat app
-sends too.
+uses too.
 
 The page is a build of `frontend/`, one of the npm workspace's frontends
 (`system/package.json`), into `src/onboarding_checklist/static/`. It reads the

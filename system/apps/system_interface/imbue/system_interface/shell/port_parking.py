@@ -68,7 +68,7 @@ def parking_target_of(url: str) -> ParkingTarget | None:
     return ParkingTarget(host=parsed.hostname, port=parsed.port)
 
 
-# The type scales with the window's width, so the page shows whole in a small panel rather than scrolling.
+# The type scales with the window's width, so the page shows whole in a small window rather than scrolling.
 _PAGE_STYLE: Final[str] = (
     "body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;\n"
     "box-sizing:border-box;min-height:100vh;margin:0;padding:1rem;color:#334155}\n"

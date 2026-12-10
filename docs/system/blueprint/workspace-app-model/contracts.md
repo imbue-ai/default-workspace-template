@@ -347,7 +347,7 @@ The shell clears the tab's last reported path when it points the frame at a url 
 The shell reloads a docked tab's frame when the instance's listed `url` differs from the tab's last reported path (with `{tab}` substituted), which is what makes an agent's `replace-url` land and a page's own reports inert.
 
 The dufs frontend carries an inline beacon posting `{"type": "shell:location", "path": ..., "title": ...}` to `window.parent`; the vendored asset (`system/apps/files/assets/index.js`) lies outside the ratchet's scan of the shell frontend and the shared library.
-The vendored ttyd client carries a focus listener for `ttyd-focus`, a payload-free message the shell posts into a terminal frame from `terminalFocus.ts`, which the shell's ratchet allowlists; the terminal's wrapper page passes it on to the `terminal-pty` frame it nests.
+The vendored ttyd client carries a focus listener for `ttyd-focus`, a payload-free message the shell posts into the focused window's frame from `terminalFocus.ts`, which the shell's ratchet allowlists; the terminal's wrapper page passes it on to the `terminal-pty` frame it nests, and an app page receives it through the app contract's `onFocusRequest` (`docs/system/blueprint/desktop-interface/contracts.md` section 7).
 
 ## 11. The embedder relay
 

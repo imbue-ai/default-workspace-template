@@ -73,6 +73,7 @@ const TILE_LINE_BY_LANE: Readonly<Record<string, string>> = {
   anthropic: "Pro, Max or Ultra",
   openai: "ChatGPT plan",
   google: "Google account",
+  grok: "Cursor sign-in",
   "opencode-go": "Open models",
   openrouter: "Many providers",
   "api-key": "Any provider",

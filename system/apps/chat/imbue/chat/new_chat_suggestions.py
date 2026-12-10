@@ -1,11 +1,11 @@
 """New-chat suggestions: the onboarding items this workspace's owner has not done yet, offered on a chat nobody
 has spoken in.
 
-Each is an action suggestion: a click shows the owner where the thing is rather than sending a message. The
-items, their order, their words and what makes one done are the workspace's (``onboarding_activity.items``),
-shared with the onboarding checklist. An item is offered while it is not done, but for the tour, which the
-checklist and the launcher offer instead, and building an app is also held back while a build was started within
-the past hour.
+Each is an action suggestion: a click does something other than send its label. Most show the owner where the
+thing is, and connecting data sends the chat's agent a request for help instead. The items, their order, their
+words and what makes one done are the workspace's (``onboarding_activity.items``), shared with the onboarding
+checklist. An item is offered while it is not done, but for the tour, which the checklist and the launcher offer
+instead, and building an app is also held back while a build was started within the past hour.
 
 A fact that could not be read counts against its suggestion: with the marker directory unreadable nothing is
 offered, rather than everything. The whole set is withheld behind one gate (``reason_no_new_chat_suggestions``).
@@ -76,7 +76,7 @@ def _item_action(item: OnboardingItem) -> SuggestionAction | None:
         case OnboardingItem.BUILD_APP:
             return SuggestionAction.BUILD_APP_COACH
         case OnboardingItem.CONNECT_DATA:
-            return SuggestionAction.CONNECT_DATA_COACH
+            return SuggestionAction.CONNECT_DATA_REQUEST
         case OnboardingItem.PHONE_ACCESS:
             return SuggestionAction.PHONE_ACCESS
         case OnboardingItem.NEW_CHAT:

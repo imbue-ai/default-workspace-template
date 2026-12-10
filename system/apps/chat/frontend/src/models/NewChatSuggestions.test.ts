@@ -102,7 +102,7 @@ describe("the new-chat strip", () => {
     expect(requests).toEqual([{ method: "GET", url: "/api/suggestions/new-chat", params: { chat_id: CHAT } }]);
     expect(getNewChatSuggestions(CHAT)?.map((suggestion) => suggestion.action)).toEqual<SuggestionAction[]>([
       "build_app_coach",
-      "connect_data_coach",
+      "connect_data_request",
       "phone_access",
     ]);
     // Later looks read nothing more.

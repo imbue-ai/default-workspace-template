@@ -6,7 +6,7 @@ export const BUILD_APP = { suggestion_id: "build_app", label: "Build an app", ac
 export const CONNECT_DATA = {
   suggestion_id: "connect_data",
   label: "Connect your data",
-  action: "connect_data_coach",
+  action: "connect_data_request",
 };
 export const PHONE = { suggestion_id: "phone_access", label: "Access Studio on mobile", action: "phone_access" };
 export const NEW_CHAT = { suggestion_id: "new_chat", label: "Work in parallel", action: "new_chat_coach" };

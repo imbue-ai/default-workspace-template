@@ -57,7 +57,7 @@ def test_every_suggestion_is_offered_in_the_fixed_order_with_its_words_and_actio
         {
             "suggestion_id": "connect_data",
             "label": "Connect your data",
-            "action": "connect_data_coach",
+            "action": "connect_data_request",
             "is_recommended": False,
         },
         {
@@ -77,7 +77,7 @@ def test_every_suggestion_is_offered_in_the_fixed_order_with_its_words_and_actio
     assert suggestions[OnboardingItem.TOUR] is None
     assert {item: suggestion.action for item, suggestion in suggestions.items() if suggestion is not None} == {
         OnboardingItem.BUILD_APP: SuggestionAction.BUILD_APP_COACH,
-        OnboardingItem.CONNECT_DATA: SuggestionAction.CONNECT_DATA_COACH,
+        OnboardingItem.CONNECT_DATA: SuggestionAction.CONNECT_DATA_REQUEST,
         OnboardingItem.PHONE_ACCESS: SuggestionAction.PHONE_ACCESS,
         OnboardingItem.NEW_CHAT: SuggestionAction.NEW_CHAT_COACH,
     }

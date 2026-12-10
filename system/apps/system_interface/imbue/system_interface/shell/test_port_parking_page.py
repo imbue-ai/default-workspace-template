@@ -1,5 +1,5 @@
-"""The page a parked app answers with, drawn in a small panel: its type scales down with the window's width, so its
-words show whole there. In a window smaller still, down to the shell's compact minimum, the page scrolls."""
+"""The page a parked app answers with, drawn in a small window: its type scales down with the window's width, so its
+words show whole there. In a window smaller still, the page scrolls."""
 
 import pytest
 from playwright.sync_api import Page
@@ -14,8 +14,8 @@ pytestmark = [
     pytest.mark.skipif(not is_e2e_browser_installed(), reason="Playwright browsers not installed"),
 ]
 
-_SMALL_PANEL_PAGE_WIDTH = 260
-_SMALL_PANEL_PAGE_HEIGHT = 180
+_SMALL_WINDOW_PAGE_WIDTH = 260
+_SMALL_WINDOW_PAGE_HEIGHT = 180
 
 _OVERFLOW_SCRIPT = (
     "() => { const root = document.documentElement;"
@@ -24,7 +24,7 @@ _OVERFLOW_SCRIPT = (
 
 
 @pytest.mark.parametrize("kind", list(ParkedPageKind))
-def test_the_parked_page_shows_whole_in_a_small_panel_without_scrolling(page: Page, kind: ParkedPageKind) -> None:
-    page.set_viewport_size({"width": _SMALL_PANEL_PAGE_WIDTH, "height": _SMALL_PANEL_PAGE_HEIGHT})
+def test_the_parked_page_shows_whole_in_a_small_window_without_scrolling(page: Page, kind: ParkedPageKind) -> None:
+    page.set_viewport_size({"width": _SMALL_WINDOW_PAGE_WIDTH, "height": _SMALL_WINDOW_PAGE_HEIGHT})
     page.set_content(parked_page_html(kind, "Weekly sales report", "weekly-sales-report"))
     assert page.evaluate(_OVERFLOW_SCRIPT) == [0, 0]

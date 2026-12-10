@@ -77,6 +77,7 @@ def test_broadcast_chats_updated() -> None:
         is_waking_up=False,
         is_resending_after_sign_in=False,
         last_messaged_at=None,
+        last_replied_at=None,
         background_tasks=(),
         compaction_cause=None,
         is_interrupted=False,

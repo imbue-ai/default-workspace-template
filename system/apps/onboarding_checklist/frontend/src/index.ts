@@ -2,8 +2,9 @@
  * The Onboarding checklist page's root: it connects to the shell that frames it (reporting ``/`` and its title
  * once greeted; it has one page, so it declares no navigation), keeps the items current (``models/ChecklistItems``),
  * mounts the page, and tells the shell how tall the list is once the items are read (``models/contentHeight``). A
- * click on an entry asks, through the shell or the Imbue Studio chrome above it, for that item's pointer, or the
- * tour (``models/pointers``); the page names no app.
+ * click on an entry asks, through the shell or the Imbue Studio chrome above it, for that item's pointer, the tour,
+ * or for connecting data a request for help the shell takes to the main chat (``models/pointers``); the page names
+ * no app.
  */
 
 import m from "mithril";
@@ -66,6 +67,7 @@ function bootstrap(): void {
     sendMessage: (type, fields) => connection.sendMessage(type, fields),
     showCoachCard: (text, place) => connection.showCoachCard(text, place),
     openShareSettings: (coachMark) => sendToEmbedder(OPEN_SHARE_SETTINGS, { coachMark }),
+    startWithText: (text) => connection.startWithText(text),
     startTour: () => connection.startTour(),
   };
   m.mount(rootElement, {

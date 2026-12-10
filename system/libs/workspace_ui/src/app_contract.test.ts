@@ -26,6 +26,7 @@ import {
   SHELL_CONTENT_HEIGHT,
   SHELL_KEYBINDINGS_CHANGED,
   SHELL_THEME,
+  FRAME_FOCUS_REQUEST,
   ShellContractError,
   coachCardPlaceOf,
   connectToShell,
@@ -108,6 +109,17 @@ describe("connectToShell", () => {
     expect(handlers.onShown).toHaveBeenCalledTimes(1);
     expect(handlers.onHidden).toHaveBeenCalledTimes(1);
     expect(handlers.onCloseRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("delivers the shell's focus request from the parent only", () => {
+    const parent = framed();
+    const onFocusRequest = vi.fn();
+    connection = connectToShell({ onFocusRequest });
+
+    deliver({ type: FRAME_FOCUS_REQUEST }, parent);
+    deliver({ type: FRAME_FOCUS_REQUEST }, {});
+
+    expect(onFocusRequest).toHaveBeenCalledTimes(1);
   });
 
   it("drops a handshake without a client id", () => {
@@ -321,6 +333,96 @@ describe("connectToShell", () => {
     live.disconnect();
     deliver({ type: SHELL_SHOWN }, parent);
     expect(onShown).not.toHaveBeenCalled();
+  });
+});
+
+/** A constructable ResizeObserver stand-in (jsdom has none) whose callback a test runs the way the browser does
+ *  after a layout. */
+class StubResizeObserver {
+  static instances: StubResizeObserver[] = [];
+  readonly observed: [Element, ResizeObserverOptions | undefined][] = [];
+  readonly disconnect = vi.fn();
+  constructor(readonly callback: ResizeObserverCallback) {
+    StubResizeObserver.instances.push(this);
+  }
+  observe(target: Element, options?: ResizeObserverOptions): void {
+    this.observed.push([target, options]);
+  }
+  fire(): void {
+    this.callback([], this as unknown as ResizeObserver);
+  }
+}
+
+describe("a framed page's content height", () => {
+  beforeEach(() => {
+    StubResizeObserver.instances = [];
+    vi.stubGlobal("ResizeObserver", StubResizeObserver);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** An element whose box is ``width`` by ``height`` until it is sized again. */
+  function sizedElement(
+    width: number,
+    height: number,
+  ): { element: HTMLElement; size: (w: number, h: number) => void } {
+    const element = document.createElement("main");
+    const size = (w: number, h: number): void => {
+      vi.spyOn(element, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width: w, height: h }));
+    };
+    size(width, height);
+    return { element, size };
+  }
+
+  function contentHeights(parent: { postMessage: ReturnType<typeof vi.fn> }): unknown[] {
+    return sentAfterConnect(parent)
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === SHELL_CONTENT_HEIGHT);
+  }
+
+  it("reports the content's size once a shell greets the page, each new size after, and the last again on a greeting", () => {
+    const parent = framed();
+    connection = connectToShell({});
+    const content = sizedElement(280, 164.5);
+    connection.reportContentHeight(content.element);
+    const [observer] = StubResizeObserver.instances;
+    expect(observer.observed).toEqual([[content.element, { box: "border-box" }]]);
+
+    observer.fire();
+    expect(contentHeights(parent)).toEqual([]);
+    deliver(HANDSHAKE, parent);
+    content.size(280, 200);
+    observer.fire();
+    deliver(HANDSHAKE, parent);
+
+    expect(contentHeights(parent)).toEqual([
+      { type: SHELL_CONTENT_HEIGHT, height: 164.5, width: 280 },
+      { type: SHELL_CONTENT_HEIGHT, height: 200, width: 280 },
+      { type: SHELL_CONTENT_HEIGHT, height: 200, width: 280 },
+    ]);
+  });
+
+  it("skips an empty box, watches only the element named last, and stops once disconnected", () => {
+    const parent = shellFramed();
+    const first = sizedElement(280, 164);
+    const second = sizedElement(300, 120);
+    connection?.reportContentHeight(first.element);
+    first.size(0, 0);
+    StubResizeObserver.instances[0].fire();
+    connection?.reportContentHeight(second.element);
+    expect(StubResizeObserver.instances[0].disconnect).toHaveBeenCalled();
+    StubResizeObserver.instances[1].fire();
+    connection?.disconnect();
+
+    expect(contentHeights(parent)).toEqual([{ type: SHELL_CONTENT_HEIGHT, height: 120, width: 300 }]);
+    expect(StubResizeObserver.instances[1].disconnect).toHaveBeenCalled();
+  });
+
+  it("watches nothing on a top-level page", () => {
+    connection = connectToShell({});
+    connection.reportContentHeight(sizedElement(280, 164).element);
+    expect(StubResizeObserver.instances).toEqual([]);
   });
 });
 
