@@ -16,15 +16,17 @@ export interface SeeDetailsAttrs {
   readonly onInverse?: boolean;
 }
 
+// Inline, so the trigger sits where its container aligns text (centred in a centred failure state) and stays there
+// when the details open and widen the disclosure.
 const TRIGGER_CLASS =
-  "see-details-toggle flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm type-caption select-none " +
+  "see-details-toggle inline-flex cursor-pointer list-none items-center gap-1 rounded-sm type-caption select-none " +
   "transition-colors duration-base ease-out focus-ring-gap";
 const TRIGGER_ON_PAGE = "text-content-subtlest hover:text-content-subtle active:text-content";
 const TRIGGER_ON_INVERSE =
   "[--focus-color:var(--color-content-inverse)] text-content-inverse-subtle hover:text-content-inverse";
 
 const TEXT_CLASS =
-  "see-details-text mt-1 max-h-[30vh] overflow-auto type-literal whitespace-pre-wrap wrap-anywhere select-text";
+  "see-details-text mt-1 max-h-[30vh] overflow-auto text-left type-literal whitespace-pre-wrap wrap-anywhere select-text";
 const TEXT_ON_PAGE = "rounded-md bg-surface-sunken p-2 text-content-subtle";
 const TEXT_ON_INVERSE = "text-content-inverse-subtle";
 

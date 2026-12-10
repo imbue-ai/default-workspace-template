@@ -141,7 +141,16 @@ export interface FailureStateAttrs extends PageFailureState {
 }
 
 const PAGE_STATE_CLASS = "failure-state flex flex-col items-center gap-1 text-center";
-const INLINE_STATE_CLASS = "failure-state failure-state--inline flex flex-col items-start gap-1 text-left";
+// The page-sized state that is the whole page: as tall as the window, its content centred in it.
+const WINDOW_STATE_CLASS =
+  "failure-state failure-state--window flex min-h-dvh flex-col items-center justify-center gap-1 p-6 text-center";
+// A container, so a narrow one (a sidebar, a column) stacks the buttons full width and lets their words wrap.
+const INLINE_STATE_CLASS =
+  "failure-state failure-state--inline @container flex w-full flex-col items-start gap-1 text-left";
+const PAGE_ACTIONS_CLASS = "failure-state-actions mt-3 flex flex-wrap justify-center gap-2 empty:hidden";
+const INLINE_ACTIONS_CLASS =
+  "failure-state-actions mt-1 flex flex-wrap gap-2 empty:hidden @max-[280px]:w-full @max-[280px]:flex-col " +
+  "@max-[280px]:*:h-auto @max-[280px]:*:min-h-control-sm @max-[280px]:*:py-1 @max-[280px]:*:whitespace-normal";
 
 /**
  * The in-page failure state: what a page, a pane, a list or a section shows when what it was to show could not load.
@@ -152,10 +161,12 @@ const INLINE_STATE_CLASS = "failure-state failure-state--inline flex flex-col it
  */
 export const FailureState: m.Component<FailureStateAttrs> = {
   view(vnode) {
-    const { connection, failure, request, askLabel, action, inline, isAgentWithheld, onInverse, extra } = vnode.attrs;
+    const { connection, failure, request, askLabel, action, inline, fillsWindow, isAgentWithheld, onInverse, extra } =
+      vnode.attrs;
     const isInline = inline === true;
     const isOnInverse = onInverse === true;
-    return m("div", { class: `${isInline ? INLINE_STATE_CLASS : PAGE_STATE_CLASS} ${extra ?? ""}` }, [
+    const stateClass = isInline ? INLINE_STATE_CLASS : fillsWindow === true ? WINDOW_STATE_CLASS : PAGE_STATE_CLASS;
+    return m("div", { class: `${stateClass} ${extra ?? ""}` }, [
       m(
         "p",
         {
@@ -166,24 +177,18 @@ export const FailureState: m.Component<FailureStateAttrs> = {
         failure.message,
       ),
       m(SeeDetails, { details: failure.details, onInverse: isOnInverse }),
-      m(
-        "div",
-        {
-          class: `failure-state-actions flex flex-wrap gap-2 empty:hidden ${isInline ? "mt-1" : "mt-3 justify-center"}`,
-        },
-        [
-          action === undefined || action === null ? null : leadAction(action),
-          m(FailureRemedies, {
-            connection,
-            failure,
-            isAgentWithheld,
-            request,
-            askLabel,
-            sm: true,
-            variant: isOnInverse ? "ghost-inverse" : undefined,
-          }),
-        ],
-      ),
+      m("div", { class: isInline ? INLINE_ACTIONS_CLASS : PAGE_ACTIONS_CLASS }, [
+        action === undefined || action === null ? null : leadAction(action),
+        m(FailureRemedies, {
+          connection,
+          failure,
+          isAgentWithheld,
+          request,
+          askLabel,
+          sm: true,
+          variant: isOnInverse ? "ghost-inverse" : undefined,
+        }),
+      ]),
     ]);
   },
 };
