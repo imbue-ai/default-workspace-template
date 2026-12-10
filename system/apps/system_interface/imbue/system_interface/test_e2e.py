@@ -1654,7 +1654,8 @@ def test_a_fitted_window_keeps_the_height_a_person_drags_it_to_until_its_content
 
         top = _edge_rim(_box(window.locator('[data-resize-edge="n"]')), "n")
         _drag(page, top, (top[0], top[1] - _DRAGGED_EXTRA_HEIGHT))
-        # A refit the drag's end set off waits out the least time between two fits before it lands.
+        # The drag's end must set off no refit, and one would wait out the least time between two fits before it
+        # landed: the height is read only once that has passed.
         page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
 
         dragged = _box(window)
