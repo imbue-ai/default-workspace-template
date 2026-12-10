@@ -1461,14 +1461,14 @@ def _cmd_baseline_diff(args: argparse.Namespace) -> int:
     if _cached(args, "baseline.json"):
         return 0
     target = _ssh_target(args)
-    log_lines = _remote_git(
+    first_parent_log = _remote_git(
         target,
         args.repo_root,
         " ".join(
             _shell_quote(arg) for arg in resolve_template_base.FIRST_PARENT_LOG_ARGS
         ),
-    ).splitlines()
-    base = resolve_template_base.find_template_base(log_lines)
+    )
+    base = resolve_template_base.find_template_base(first_parent_log)
     if base is None:
         print(
             json.dumps(
