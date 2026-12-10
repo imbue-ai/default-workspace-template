@@ -73,7 +73,7 @@ describe("the Showcase page", () => {
         card.getAttribute("data-app"),
       ),
     ).toEqual(["relay", "zenbox", "invoice-app"]);
-    expect(root.querySelector(".getting-started-energy")).not.toBeNull();
+    expect(root.querySelector(".getting-started-energy")).toBeNull();
   });
 
   it("presents Showcase's own fourteen apps and three reels by default", () => {

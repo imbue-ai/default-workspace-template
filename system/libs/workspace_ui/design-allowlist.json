@@ -43,11 +43,6 @@
     },
     {
       "path": "system/apps/getting_started/frontend/src/style.css",
-      "match": "color: #cecd0c;",
-      "reason": "The Energy band is brand artwork: the Inspirations page's drip header in the brand palette's Energy, which the workspace colour must not recolour."
-    },
-    {
-      "path": "system/apps/getting_started/frontend/src/style.css",
       "match": "--gs-chip: #e9ecd9;",
       "reason": "The featured category chip is Inspiration from the brand palette, as the Inspirations page draws it: brand artwork, not a status or a surface."
     },
