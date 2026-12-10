@@ -252,7 +252,8 @@ a failure that owes help, "Ask an agent to fix this" ("Report a bug" where no
 agent can be asked): a folder that cannot be listed and a file whose text
 cannot be loaded (formatted markdown included) fill the page with it, and a
 column of the column view and the sidebar's list of what your computers share
-show it inline. The uploads panel is where a failed upload is told, not a
+show it inline. A file that is gone is told so with no Try again, which could
+only find it gone again. The uploads panel is where a failed upload is told, not a
 toast: its row says why in short (interrupted, no permission, a read-only
 folder, shared to read only, out of disk space, or failed), with the whole
 sentence, what was uploaded into which folder, and the server's text behind its

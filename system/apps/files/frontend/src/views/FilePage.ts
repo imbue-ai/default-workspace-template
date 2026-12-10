@@ -238,7 +238,8 @@ function textBody(page: FilePageModel, centred: string, ready: (saved: string) =
       m(FailureState, {
         connection: page.reporter,
         failure: text.failure,
-        action: { label: "Try again", onclick: () => void page.loadText() },
+        // A file that is gone would only be found gone again.
+        action: text.failure.isGone ? null : { label: "Try again", onclick: () => void page.loadText() },
         extra: "files-load-failure",
       }),
     );

@@ -69,14 +69,14 @@ afterEach(() => {
 const GONE = { detail: "It's no longer there.", user_facing_message: "It's no longer there.", kind: "not_found" };
 
 describe("a file whose text could not be loaded", () => {
-  it("says a file the server calls gone was moved or deleted, and offers no agent or bug report", async () => {
+  it("says a file the server calls gone was moved or deleted, and offers no retry, agent or bug report", async () => {
     vi.mocked(server.readText).mockRejectedValueOnce(httpFailure(404, GONE, "read"));
     const { root } = await openedPage(true);
 
     expect(failureText(root)).toBe("This file is no longer there. It may have been moved or deleted.");
     expect(root.querySelector("textarea")).toBeNull();
-    expect(root.querySelector(".report-bug")).toBeNull();
-    expect(root.querySelector(".ask-agent-to-fix")).toBeNull();
+    // Reading it again can only find it gone again.
+    expect(root.querySelectorAll(".files-load-failure button")).toHaveLength(0);
   });
 
   it("says it couldn't be opened, with the file and the server's text behind See details, and opens it again", async () => {
