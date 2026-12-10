@@ -5,6 +5,7 @@ frame's kind or window title does not pay for either.
 """
 
 import json
+import sys
 from enum import StrEnum
 from pathlib import Path
 from typing import Final, NamedTuple
@@ -98,7 +99,10 @@ def read_rebuilding_marker(path: Path) -> RebuildingMarker | None:
         recorded = json.loads(path.read_text())
     except FileNotFoundError:
         return None
-    except (OSError, ValueError):
+    except (OSError, ValueError) as exc:
+        sys.stderr.write(
+            f"frame state: could not read the rebuild record {path}: {exc}\n"
+        )
         return RebuildingMarker(chat_id=None)
     chat_id = recorded.get("chat_id") if isinstance(recorded, dict) else None
     return RebuildingMarker(
