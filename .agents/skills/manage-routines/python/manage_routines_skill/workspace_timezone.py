@@ -24,7 +24,8 @@ Usage:
 
 Exit codes:
     0  ``show`` printed the zones; ``set`` applied the zone ("by Imbue Studio" or "locally").
-    1  Imbue Studio refused the change; its message is printed. Nothing was changed.
+    1  Imbue Studio refused the change, or the workspace's id could not be found; the reason is
+       printed. Nothing was changed.
     2  A usage error, or a zone this workspace does not know.
     3  The ``minds-workspaces-update`` grant on the printed workspace id is needed first.
     4  Applying the zone locally failed (for example, not root); the recorded zone was not changed.
