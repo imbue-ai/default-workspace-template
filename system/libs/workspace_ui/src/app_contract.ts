@@ -133,8 +133,7 @@ export const SHELL_LOCATE_TOUR_TARGET = "shell:locate-tour-target";
  *  viewport, in CSS pixels (``{left, top, width, height}``), or null when the page shows none. */
 export const SHELL_TOUR_TARGET = "shell:tour-target";
 
-/** The attribute a page marks a control the shell's tour points at with, and the controls a tour card can name: the
- *  model a chat runs on, under its composer, and the composer's "+". */
+/** The attribute a page marks a control the shell's tour points at with, and the controls a tour card can name. */
 export const TOUR_TARGET_ATTRIBUTE = "data-tour-target";
 export const SHELL_TOUR_TARGETS = ["model-picker", "composer-plus"] as const;
 export type ShellTourTarget = (typeof SHELL_TOUR_TARGETS)[number];

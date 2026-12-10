@@ -226,8 +226,7 @@ export interface AppAttrs {
   readonly protocol: string;
 }
 
-/** Whether the browser runs on an Apple platform: the secondary chord reads as Cmd+Enter, and the Imbue Studio
- *  chrome draws no window buttons of its own. */
+/** Whether the browser runs on an Apple platform. */
 function isApplePlatform(): boolean {
   return /Mac|iPhone|iPad|iPod/.test(navigator.platform) || /Mac OS/.test(navigator.userAgent);
 }

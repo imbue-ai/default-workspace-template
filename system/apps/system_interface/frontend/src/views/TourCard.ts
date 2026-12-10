@@ -50,7 +50,7 @@ const SLIDE_CLASS = "motion-safe:transition-[left,top] motion-safe:duration-gest
 const ARROW_SIZE_PX = 14;
 const ARROW_CENTRE_INSET_PX = 2;
 const ARROW_CLASS = "absolute size-3.5 rotate-45 bg-surface-accent-bold";
-/** How far a control's ring stands clear of the control, and the band's inner corner radius. */
+/** How far a control's ring stands clear of the control. */
 const CONTROL_RING_GAP_PX = 1;
 
 /** The controls of the agent's chat a card can point at: where the chat's page last said one is, on this document's

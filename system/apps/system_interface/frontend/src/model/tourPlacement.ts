@@ -97,10 +97,10 @@ export function placeBesideOrOver(target: Box, card: Size, viewport: Size): Tour
 }
 
 /** Where the middle of each control at the right end of the Imbue Studio chrome's title bar is, in pixels from that
- *  end, as the chrome lays the bar out on a Mac (apps/minds ``views/shell/Titlebar.ts``): Share, then Settings (which
- *  holds a workspace's permissions and its settings), then Report a bug. The chrome does not say where its controls
- *  are; these are where it draws them in a workspace of the user's own (it has Share). The workspace switcher has no
- *  such place: it follows the account's name, whose width the workspace cannot know. */
+ *  end, as the chrome lays the bar out on a Mac (apps/minds ``views/shell/Titlebar.ts``); a workspace's permissions
+ *  are under Settings. The chrome does not say where its controls are; these are where it draws them in a workspace
+ *  of the user's own (it has Share). The workspace switcher has no such place: it follows the account's name, whose
+ *  width the workspace cannot know. */
 const CHROME_CONTROL_INSETS: Partial<Record<ShellChromeAnchor, number>> = {
   share: 47,
   settings: 108,

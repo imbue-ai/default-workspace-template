@@ -10,8 +10,8 @@ import { SHELL_TOUR_TARGETS } from "@imbue/workspace-ui/src/app_contract";
 import { LAUNCHER_PLACEHOLDER } from "./launch";
 
 /** A control in the page of the window the avatar stands for (the agent's chat) a card can point at, which that page
- *  marks and says the place of when the shell asks (``shell:locate-tour-target``): the model under the composer, and
- *  the composer's "+". The shell puts the window on screen in front as the card shows, and rings the control. */
+ *  marks and says the place of when the shell asks (``shell:locate-tour-target``). The shell puts the window on
+ *  screen in front as the card shows, and rings the control. */
 export type PageTourTarget = ShellTourTarget;
 
 /** What a card can point at: what the shell draws itself (the agent's avatar, the launcher's field), or a control in
