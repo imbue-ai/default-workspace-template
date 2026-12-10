@@ -34,12 +34,16 @@ def routine_ticks_held_off(repo_root: Path) -> Generator[None, None, None]:
         yield
 
 
-def _with_no_run_in_flight(state: RoutineState) -> RoutineState:
-    return state.model_copy_update(to_update(state.field_ref().current_run, None))
+def _without_the_old_machine(state: RoutineState) -> RoutineState:
+    return state.model_copy_update(
+        to_update(state.field_ref().current_run, None),
+        to_update(state.field_ref().chat_id, None),
+    )
 
 
 def clear_runs_in_flight(repo_root: Path, copied_data_paths: Sequence[str]) -> None:
-    """Close the run in flight of every routine whose state the copy just brought.
+    """Drop what described the old machine from every routine state the copy just brought: its run in flight,
+    and the chat a skill routine ran in. Its switch, schedule and history stay.
 
     ``copied_data_paths`` are relative to the data root. A run in flight names the runner's process and its
     command's process group on the source's machine. The tick here would find no such runner, take the run for
@@ -55,5 +59,6 @@ def clear_runs_in_flight(repo_root: Path, copied_data_paths: Sequence[str]) -> N
             routine_id = RoutineId(path.parent.name)
         except InvalidRoutineIdError:
             continue
-        if states.read(routine_id).current_run is not None:
-            states.update(routine_id, _with_no_run_in_flight)
+        brought = states.read(routine_id)
+        if brought.current_run is not None or brought.chat_id is not None:
+            states.update(routine_id, _without_the_old_machine)

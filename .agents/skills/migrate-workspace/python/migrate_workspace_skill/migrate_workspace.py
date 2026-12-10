@@ -29,9 +29,10 @@ so all of these take the ``--ssh-*`` options):
     and map each to the sessions it resumes: a claude agent's JSONLs via
     ``claude_session_id_history``, a codex agent's rollout via
     ``codex_root_session``. A deleted agent is read from its archive's
-    preservation manifest (an older archive's ``data.json``), counted in
-    ``deleted_count``, and listed with a reason it is not recreated. A manifest
-    names no folder, so such an agent's work dir is empty.
+    preservation manifest (an older archive's ``data.json``; the oldest carry
+    neither, and are read from the archive's ``<name>--<agent id>`` folder
+    name), counted in ``deleted_count``, and listed with a reason it is not
+    recreated. Neither names a folder, so such an agent's work dir is empty.
 
 ``classify-branches``
     Split the source's ``mngr/*`` branches into merged (tip already reachable
@@ -42,6 +43,12 @@ so all of these take the ``--ssh-*`` options):
     The source's registered app ports (registry file + supervisord program
     blocks) and its scheduled-job entries, with each job command path-rewritten
     for this workspace.
+
+``state-entries``
+    Sort the top-level entries of the source's ``data/.state/``: the owner's
+    choices the data copy brings over, the old machine's own state it leaves
+    behind, and any other entry, which the copy leaves behind too and the
+    user decides on.
 
 ``audit-scan``
     Grep named source files for latchkey call sites, AI-integration call sites,
@@ -54,8 +61,9 @@ Copying from the source (over the same SSH session, so it takes the
     Copy the source's data tree into this workspace's checkout, leaving out its
     per-workspace secrets (its backup, tunnel and published-share identity), its
     agents' run state, and all of its machine state but what the user chose and
-    what their routines have run. Keeps every file already here, and reports the
-    ones it kept whose contents differ on the source.
+    what their routines have run (``state-entries`` sorts it). Keeps every file
+    already here, and reports the ones it kept whose contents differ on the
+    source.
 
 Local (no SSH):
 
@@ -552,17 +560,64 @@ _STATE_DIR_BY_LAYOUT = {LAYOUT_CURRENT: ".state"}
 # nothing else in it is copied, whichever program wrote it: this workspace's
 # programs would read the source's record of its backup setup, its initial
 # data, its update runs or its share as their own. The exceptions are what the
-# user chose and what their routines have run.
-_STATE_CARRIED = (
+# user chose and what their routines have run: the timezone and whether the
+# owner chose it, the update settings, the version they skipped and the update
+# rows they dismissed, each routine's switch and schedule with its run history,
+# the history of the scheduled jobs routines were made from (``routines
+# migrate-cron`` reads it), what the owner allowed the caretaker to do, with
+# its logs, and the picture, tour and gauge they chose in the shell.
+STATE_CARRIED = (
     "user_timezone",
     "user_timezone_source",
     "update-apply/settings.json",
     "update-apply/skipped-target.json",
     "update-apply/dismissals.json",
     "routines/",
+    "jobs/",
+    "caretaker/",
     "system_interface/avatar_selection.json",
     "system_interface/tour.json",
     "system_interface/resource_gauge_state.json",
+)
+
+# The top-level entries of the machine state known to be the old machine's own. An entry in neither list is
+# one nobody has sorted: the copy leaves it behind too, and ``state-entries`` hands it to the user to decide.
+STATE_LEFT_BEHIND = frozenset(
+    {
+        "README.md",
+        "agent_access",
+        "app_install",
+        "app_sync",
+        "apps.toml",
+        "backup_setup",
+        "browser-fleet.json",
+        "chat",
+        "cron.d",
+        "datalib-app",
+        "disk_ballast",
+        "getting-started",
+        "initial_chat_created",
+        "initial_data",
+        "isolated-instances",
+        "last-restic-prune",
+        "last-slow-backup-notice",
+        "onboarding_activity",
+        "oom_priority",
+        "owner_exec_inner.toml",
+        "presence",
+        "profile",
+        "screen",
+        "share",
+        "share_domain",
+        "share_gateway",
+        "system-monitor",
+        "system_interface",
+        "terminal",
+        "update-apply",
+        "update-self",
+        "welcome",
+        "workspace_main_branch_initialized",
+    }
 )
 
 # What of a carried directory is the machine's all the same: the routines'
@@ -571,14 +626,14 @@ _STATE_CARRIED_EXCEPT = ("routines/**.lock", "routines/housekeeping.json")
 
 
 def _state_rsync_filter_args(state_dir: str) -> list[str]:
-    """The flags that bring ``_STATE_CARRIED`` and nothing else of ``state_dir``.
+    """The flags that bring ``STATE_CARRIED`` and nothing else of ``state_dir``.
 
     rsync takes the first rule that matches a path, so each carried name is
     included ahead of the rule that excludes its siblings.
     """
     flags = [f"--exclude=/{state_dir}/{path}" for path in _STATE_CARRIED_EXCEPT]
     partly_carried: list[str] = []
-    for path in _STATE_CARRIED:
+    for path in STATE_CARRIED:
         parent, is_nested, _ = path.rstrip("/").partition("/")
         if is_nested and parent not in partly_carried:
             partly_carried.append(parent)
@@ -589,15 +644,48 @@ def _state_rsync_filter_args(state_dir: str) -> list[str]:
     return flags
 
 
-def state_names_left_behind(source_state_names: Sequence[str]) -> list[str]:
-    """Which entries of the source's machine-state directory the copy brings nothing of."""
-    carried = {path.rstrip("/").partition("/")[0] for path in _STATE_CARRIED}
-    return sorted(name for name in source_state_names if name not in carried)
+class StateEntries(NamedTuple):
+    """The source's machine-state entries, sorted: what comes over, what stays, and what the user decides."""
+
+    carried: tuple[str, ...]
+    left_behind: tuple[str, ...]
+    unclassified: tuple[str, ...]
+
+
+def _top_level(path: str) -> str:
+    return path.split("/", 1)[0]
+
+
+def classify_state_entries(names: Sequence[str]) -> StateEntries:
+    """Sort the top-level entries of the source's machine-state directory.
+
+    A lock file is the old machine's. An entry only some of whose contents come over (``update-apply``) is
+    both: the carried paths under it are listed as carried, and the entry as left behind.
+    """
+    present = {name.rstrip("/") for name in names if name.strip()}
+    carried = tuple(path for path in STATE_CARRIED if _top_level(path) in present)
+    carried_tops = {_top_level(path) for path in carried}
+    left_behind = tuple(
+        sorted(
+            name
+            for name in present
+            if name in STATE_LEFT_BEHIND or name.endswith(".lock")
+        )
+    )
+    unclassified = tuple(
+        sorted(name for name in present - set(left_behind) - carried_tops)
+    )
+    return StateEntries(
+        carried=carried, left_behind=left_behind, unclassified=unclassified
+    )
 
 
 # What the source's agents kept of their own runs, relative to its data root: the scratch of
 # the flows whose single-flight checks would find it here and take it for a run in flight
-# (an update's, this migration's own), the background commands its chats started, and every
+# (an update's, this migration's own), the task files and reports of its background workers
+# and harden passes (each naming an agent and a branch of the old workspace), the worktrees
+# of its careful app edits (a git worktree is bound to the repository it was made in), the
+# background commands its chats started, and every
 # step record -- the progress markers private to the chat turn that made them, which a
 # recreated chat would be reminded of as its own open work. The owner's regular tickets come
 # over.
@@ -605,6 +693,9 @@ _RUN_STATE_EXCLUDED_BY_LAYOUT = {
     LAYOUT_CURRENT: (
         ".tasks/update-self/",
         ".tasks/migrate-workspace/",
+        ".tasks/launch-task/",
+        ".tasks/harden/",
+        ".tasks/critical-live/",
         ".tasks/run-in-background/",
         ".tickets/*-step-*",
     )
@@ -633,7 +724,7 @@ def desktop_state_listing_command(state_dir: str) -> str:
 
 def data_rsync_filter_args(layout: str) -> list[str]:
     """The filter flags an rsync of the source's data root takes: one per excluded secret, one
-    per piece of its agents' run state, and the ones that bring only ``_STATE_CARRIED`` of its
+    per piece of its agents' run state, and the ones that bring only ``STATE_CARRIED`` of its
     machine state.
 
     Anchored at the data root (the leading ``/``), so a user file that happens
@@ -705,7 +796,8 @@ class SourceAgent(NamedTuple):
 
 # What a deleted agent's archive records it as, in ``<host_dir>/preserved/<name>--<id>/``: mngr writes a
 # preservation manifest there on destroy, whose ``identity`` names the agent. An archive from before the
-# manifest carries the agent's own ``data.json`` instead.
+# manifest carries the agent's own ``data.json`` instead, and the oldest carry neither: only the folder's name
+# says which agent it was.
 PRESERVATION_MANIFEST_NAME = "manifest.json"
 AGENT_RECORD_NAME = "data.json"
 
@@ -759,6 +851,30 @@ def parse_agent_record(
         harness=str(data.get("type") or HARNESS_CLAUDE),
         labels=labels,
         work_dir=str(data.get("work_dir") or ""),
+    )
+
+
+# What divides an archive folder's name into the agent's name and id: mngr names it ``<name>--<agent id>``.
+_ARCHIVE_NAME_SEPARATOR = "--agent-"
+
+
+def agent_record_from_archive_name(
+    archive_name: str, is_codex: bool
+) -> AgentRecord | None:
+    """What an archive with no record of its own says of its agent: the name and id in its folder's name.
+
+    ``None`` for a folder name that is not ``<name>--agent-<hex>``. Such an archive names no labels and no
+    folder.
+    """
+    name, separator, agent_hex = archive_name.rpartition(_ARCHIVE_NAME_SEPARATOR)
+    if not separator or not name or not agent_hex:
+        return None
+    return AgentRecord(
+        name=name,
+        agent_id=f"agent-{agent_hex}",
+        harness=HARNESS_CODEX if is_codex else HARNESS_CLAUDE,
+        labels={},
+        work_dir="",
     )
 
 
@@ -1690,11 +1806,14 @@ def _cmd_list_agents(args: argparse.Namespace) -> int:
             if is_preserved and f"{agent_dir}/{PRESERVATION_MANIFEST_NAME}" in files:
                 record_path = f"{agent_dir}/{PRESERVATION_MANIFEST_NAME}"
             raw = files.get(record_path)
-            record = (
-                parse_agent_record(raw, is_preserved, fallback_name=entry)
-                if raw is not None
-                else None
-            )
+            if raw is not None:
+                record = parse_agent_record(raw, is_preserved, fallback_name=entry)
+            elif is_preserved:
+                record = agent_record_from_archive_name(
+                    entry, is_codex=f"{agent_dir}/codex_root_session" in files
+                )
+            else:
+                record = None
             if record is None:
                 unreadable.append(record_path)
                 continue
@@ -2113,28 +2232,52 @@ def _cmd_copy_data(args: argparse.Namespace) -> int:
         if candidates
         else []
     )
-    state_dir = _STATE_DIR_BY_LAYOUT.get(args.layout)
-    source_state_names = (
-        run_remote(
-            target, f"ls -A {_shell_quote(f'{source_data_root}/{state_dir}')}"
-        ).splitlines()
-        if state_dir is not None
-        else []
-    )
     return _emit(
         args,
         "data-copy.json",
         {
             "destination": str(destination),
             "kept_here": sorted(kept_here),
-            "state_left_behind": state_names_left_behind(source_state_names),
             "caveat": (
                 "Every file already here was kept. kept_here lists the ones whose contents "
                 "differ on the source: decide each (keep this workspace's, take the "
-                "source's, or merge the two). state_left_behind lists what of the source's "
-                "machine state was not copied: the programs here rebuild their own, so bring "
-                "one over only when a creation of the user's kept something there that it "
-                "cannot rebuild."
+                "source's, or merge the two)."
+            ),
+        },
+    )
+
+
+def _cmd_state_entries(args: argparse.Namespace) -> int:
+    if _cached(args, "state-entries.json"):
+        return 0
+    state_dir = _STATE_DIR_BY_LAYOUT.get(args.layout)
+    listing = (
+        run_remote(
+            _ssh_target(args),
+            "ls -1A "
+            + _shell_quote(
+                f"{args.repo_root.rstrip('/')}/{_DATA_DIR_BY_LAYOUT[args.layout]}/{state_dir}"
+            )
+            + " 2>/dev/null",
+        )
+        if state_dir is not None
+        else ""
+    )
+    entries = classify_state_entries(listing.splitlines())
+    return _emit(
+        args,
+        "state-entries.json",
+        {
+            "carried": list(entries.carried),
+            "left_behind": list(entries.left_behind),
+            "unclassified": list(entries.unclassified),
+            "caveat": (
+                "The data copy brings the carried paths and leaves every other entry of .state/ "
+                "behind, unclassified ones included. Read each unclassified entry on the source, "
+                "then tell the user what it holds and whether you would bring it (only when it "
+                "records something the owner chose or made rather than what a program keeps about "
+                "that machine), and record their answer: the worker copies each one they chose "
+                "over after the data copy."
             ),
         },
     )
@@ -2673,6 +2816,25 @@ def build_parser() -> argparse.ArgumentParser:
         "--repo-root", required=True, help="The source's repo checkout."
     )
     jobs_parser.set_defaults(func=_cmd_list_jobs)
+
+    state_parser = sub.add_parser(
+        "state-entries",
+        help="Sort the source's data/.state/ entries into brought over, left behind, and ones to decide on.",
+        parents=[common],
+    )
+    _add_ssh_options(state_parser, required=True)
+    state_parser.add_argument(
+        "--repo-root",
+        required=True,
+        help="The source's repo root (from detect-layout).",
+    )
+    state_parser.add_argument(
+        "--layout",
+        required=True,
+        choices=sorted(_DATA_DIR_BY_LAYOUT),
+        help="The source layout (from detect-layout).",
+    )
+    state_parser.set_defaults(func=_cmd_state_entries)
 
     audit_parser = sub.add_parser(
         "audit-scan",
