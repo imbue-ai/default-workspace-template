@@ -158,6 +158,7 @@ from imbue.chat.harnesses.lanes import HARNESS_LABEL
 from imbue.chat.harnesses.message_display import MessageDisplay
 from imbue.chat.harnesses.message_display import classify_delivered_message
 from imbue.chat.harnesses.message_display import classify_user_message
+from imbue.chat.harnesses.message_display import is_spoken_turn
 from imbue.chat.harnesses.model import InvalidModelPickError
 from imbue.chat.harnesses.model import ModelAxis
 from imbue.chat.harnesses.model import ModelChoice
@@ -1266,6 +1267,7 @@ def chat_snapshot_for_active_agent(
     is_waking_up: bool,
     is_resending_after_sign_in: bool,
     last_messaged_at: float | None,
+    last_replied_at: float | None,
     background_tasks: tuple[BackgroundTask, ...],
     compaction_cause: CompactionCause | None,
     is_interrupted: bool,
@@ -1323,6 +1325,9 @@ def chat_snapshot_for_active_agent(
             is_interrupted=is_interrupted,
         ),
         last_messaged_at=last_messaged_at,
+        last_active_at=max(
+            (stamp for stamp in (last_messaged_at, last_replied_at) if stamp is not None), default=None
+        ),
     )
 
 
@@ -1652,6 +1657,9 @@ class AgentManager:
     # When each chat was last messaged from the UI, kept on disk so a restart seeds the OOM
     # prioritizer's recency ranking from real history.
     _message_stamps: MessageStampStore
+    # When each chat's agent last finished a turn, kept on disk; with the message stamps, when the chat was last
+    # active, which the chat list orders on and shows.
+    _reply_stamps: MessageStampStore
     # Which chat is the workspace's main chat (``main_chat.py``), kept on disk so a restart keeps it.
     _main_chat: MainChatStore
     # Whether the main chat's agent is started again whenever it is found stopped (the live chat app's).
@@ -1769,6 +1777,7 @@ class AgentManager:
         messenger: MngrMessenger = _DEFAULT_MESSENGER,
         mngr_binary: str = _DEFAULT_MNGR_BINARY,
         message_stamps: MessageStampStore | None = None,
+        reply_stamps: MessageStampStore | None = None,
         main_chat: MainChatStore | None = None,
         keeps_main_chat_awake: bool = False,
         auto_open: AutoOpenReactor | None = None,
@@ -1890,6 +1899,7 @@ class AgentManager:
         manager._sweep_started_at_by_agent = {}
         manager._compaction_finished_at_by_agent = {}
         manager._message_stamps = message_stamps if message_stamps is not None else MessageStampStore(path=None)
+        manager._reply_stamps = reply_stamps if reply_stamps is not None else MessageStampStore(path=None)
         manager._main_chat = main_chat if main_chat is not None else MainChatStore(path=None)
         manager._keeps_main_chat_awake = keeps_main_chat_awake
         manager._main_chat_wake_started_at = {}
@@ -2498,6 +2508,7 @@ class AgentManager:
                 for agent, _chat in listed
             }
         last_messaged = self._message_stamps.read()
+        last_replied = self._reply_stamps.read()
         return [
             self._snapshot_as_shown(
                 chat_snapshot_for_active_agent(
@@ -2509,6 +2520,7 @@ class AgentManager:
                     waking_by_agent[agent.id],
                     agent.id in resending,
                     last_messaged.get(chat.chat_id),
+                    last_replied.get(chat.chat_id),
                     tasks_by_chat.get(chat.chat_id, ()),
                     compaction_cause_by_agent[agent.id],
                     interrupted_by_agent[agent.id],
@@ -2548,6 +2560,7 @@ class AgentManager:
             is_waking_up,
             is_resending,
             self._message_stamps.read().get(chat.chat_id),
+            self._reply_stamps.read().get(chat.chat_id),
             background_tasks,
             compaction_cause,
             is_interrupted,
@@ -3959,7 +3972,9 @@ class AgentManager:
         a send the harness refused or could not take yet (its daemon still starting, as it may be right after
         the launch) leaves the conversation for the next send rather than losing it. A slash command is
         delivered as typed and leaves the seed pending, since a block ahead of it would turn the command into
-        prose. So is a room's send: a room has no agent to need the context, and its page shows the seeded
+        prose. So is a message that is not someone's own words (``is_spoken_turn``: a request's verdict, a
+        background command's report), which would otherwise carry the conversation in place of the next thing
+        the user says. So is a room's send: a room has no agent to need the context, and its page shows the seeded
         conversation as the chat's earlier segments already. One send carries the seed at a time: a send that
         overlaps a carrying one (the route serializes nothing, and two clients can post at once) goes as typed,
         and the seed stays pending for the next send if the carrying one was refused."""
@@ -3970,6 +3985,7 @@ class AgentManager:
                 and record.is_seed_pending
                 and chat_id not in self._seed_carries_in_flight
                 and not is_slash_command(message)
+                and is_spoken_turn(message)
                 and harness is not HarnessType.ROOM
             )
             if is_seed_carried:
@@ -4466,6 +4482,16 @@ class AgentManager:
         chord never interleaves with a text send). Returns True on success.
         """
         return self._messenger.press_key_chord_to_agent(agent_id, key, self.get_agent_matches_by_id(str(agent_id)))
+
+    def press_key_reporting_failure(self, agent_id: AgentId, key: str) -> SendFailure | None:
+        """``press_key_chord_on_agent`` for a caller that reports why mngr did not press the key: None once pressed."""
+        return self._messenger.press_key_reporting_failure(agent_id, key, self.get_agent_matches_by_id(str(agent_id)))
+
+    def lifecycle_state_of(self, agent_id: str) -> str | None:
+        """The agent's lifecycle state as mngr last reported it, or None for an agent that is not tracked."""
+        with self._lock:
+            agent_state = self._agents.get(agent_id)
+        return None if agent_state is None else agent_state.state
 
     def request_agent_compaction(self, agent_id: AgentId, instructions: str | None) -> None:
         """Have mngr compact the agent now, as the idle sweep does. Raises ``SendFailedError`` when it cannot."""
@@ -6089,6 +6115,7 @@ class AgentManager:
         auto-open ledger entry, the create's settled event."""
         self._oom_prioritizer.forget_chat(chat_id)
         self._message_stamps.forget(chat_id)
+        self._reply_stamps.forget(chat_id)
         self._auto_open.forget(chat_id)
         self._suggestions.forget(chat_id)
         with self._lock:
@@ -6659,6 +6686,8 @@ class AgentManager:
             build_interrupter=build_interrupt_to_composer,
             build_shoulder_tap=build_shoulder_tap,
             model_state_path=get_model_state_path(harness, state_dir),
+            read_lifecycle_state=lambda: self.lifecycle_state_of(agent_id),
+            press_key_reporting_failure=lambda key: self.press_key_reporting_failure(AgentId(agent_id), key),
         )
         return spec.session_class.build(deps)
 
@@ -7574,6 +7603,7 @@ class AgentManager:
             with self._lock:
                 ended_chat_id = self._chat_id_of_agent_if_active_locked(agent_id)
             if ended_chat_id is not None:
+                self._reply_stamps.record(ended_chat_id)
                 self._recompute_background_tasks(ended_chat_id, broadcast_on_change=False)
         # The turn a finished task's notice started: its markers go now, in the broadcast that
         # shows the turn.

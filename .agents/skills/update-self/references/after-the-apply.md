@@ -54,15 +54,15 @@ when a finding's class or wording is unclear.
   one's generated files up to the new template in its branch
   (`worker/validation.md`, "The workspace's apps") and reported under **App
   follow-ups**, without holding the update for it, any app it could not: one
-  `app-install migrate` left `unconverted`, one `app-install regenerate`
-  refused (`collision`), one `app-install check` found a problem in, one
-  whose `app-install verify` (`tests_failed`) or suites failed. An app that
-  `migrate` or `regenerate` refused still runs as it did before the update;
-  one that failed `verify` or its suites runs on the files the update
-  converted or regenerated. Dispatch a repair worker for each, as above,
-  with the JSON line the worker quoted; it brings the app's `app.toml` in
-  line with how the app really runs and converts or regenerates it again, or
-  fixes what the app's own checks found.
+  `app-install regenerate` refused (`collision`), one `app-install check`
+  found a problem in, one whose `app-install verify` (`tests_failed`) or
+  suites failed. Every app from before records was converted in the branch,
+  since an app it cannot convert holds the update. An app that `regenerate`
+  refused still runs as it did before the update; one that failed `verify` or
+  its suites runs on the files the update converted or regenerated. Dispatch
+  a repair worker for each, as above, with the JSON line the worker quoted;
+  it brings the app's `app.toml` in line with how the app really runs and
+  regenerates it again, or fixes what the app's own checks found.
 
   Then, **only when GitHub sync is enabled** (`test -f
   data/system/github_sync.toml`), bring the apps' own repositories along.

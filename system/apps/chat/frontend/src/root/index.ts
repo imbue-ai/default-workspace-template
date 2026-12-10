@@ -27,7 +27,6 @@ import "../style.css";
 import { connectToShell } from "@imbue/workspace-ui/src/app_contract";
 import type { ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import { createContextMenuOpener } from "@imbue/workspace-ui/src/components/contextMenuOpener";
-import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
 import { installElementContextMenu } from "@imbue/workspace-ui/src/context_menu";
 import { installCursorHidingWhileTyping } from "@imbue/workspace-ui/src/hideCursorWhileTyping";
 import { scopeOfHandshake } from "@imbue/workspace-ui/src/element_reference";
@@ -78,8 +77,9 @@ import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { COMPACT_MEDIA_QUERY } from "../compactLayout";
 import { ChatDrawer } from "./ChatDrawer";
 import { ChatHeader } from "./ChatHeader";
-import { ChatRail } from "./ChatRail";
+import { ChatRail, endRenameOfUnlisted } from "./ChatRail";
 import type { ChatRailAttrs } from "./ChatRail";
+import { RootNoticeView, isRootNoticeUp, raiseRootNotice } from "./rootNotice";
 import { SendPicker } from "./SendPicker";
 import { initChatUnread, markRead, noteStatuses } from "./chatUnread";
 import { initRailWidth } from "./railWidth";
@@ -240,18 +240,12 @@ function openChatForEmptyList(): void {
     });
 }
 
-// Why the last thing started from the root's own chrome (New chat, the chooser's room row) did not start, shown as a
-// notice until dismissed; null otherwise.
-let refusal: { title: string; detail: string } | null = null;
-const refusalNotice = makeNoticeDialog();
-
 /** The New chat button: a chat on the account the chat app picks, or with nothing signed in the chat awaiting its
  *  first send, whose page asks for a provider. A create the chat app refuses says why rather than opening a chat. */
 async function openNewChat(): Promise<void> {
   const outcome = await startNewChat();
   if (outcome.kind === "refused") {
-    refusal = { title: "Couldn't start a new chat", detail: outcome.detail };
-    m.redraw();
+    raiseRootNotice({ title: "Couldn't start a new chat", body: [outcome.detail], retry: null });
     return;
   }
   if (outcome.kind === "created") startedHere.add(outcome.chatId);
@@ -413,7 +407,7 @@ async function makeRoom(chatId: string | null): Promise<void> {
     }
     await launchChat(roomId, "", "", "room");
   } catch (error) {
-    refusal = { title: "Couldn't make a room", detail: describeRequestError(error) };
+    raiseRootNotice({ title: "Couldn't make a room", body: [describeRequestError(error)], retry: null });
   }
   m.redraw();
 }
@@ -469,11 +463,12 @@ function onChatsUpdated(): void {
   settleAcceptedRenames();
   const rows = allRows();
   noteStatuses(new Map(rows.map((row) => [row.chatId, row.status])), isRootShown ? selectedChatId : null);
-  // A chat that has messaged is no longer new; a deleted chat's frame goes with it.
+  // A chat that has been active is no longer new; a deleted chat's frame goes with it.
   for (const chatId of startedHere) {
     if (rows.some((row) => row.chatId === chatId && row.lastActiveMs !== null)) startedHere.delete(chatId);
   }
   const listed = new Set(rows.map((row) => row.chatId));
+  endRenameOfUnlisted(listed);
   // A chat opened here can be deleted while it still waits for a push to name it, and none will now.
   for (const chatId of settlePendingDeletes(listed)) awaitingListing.delete(chatId);
   for (const chatId of listed) awaitingListing.delete(chatId);
@@ -509,7 +504,7 @@ const ChatRoot: m.Component = {
     return m(
       "div",
       {
-        class: ["chat-root relative flex h-svh w-screen overflow-hidden bg-page", isCompact ? "flex-col" : ""].join(
+        class: ["chat-root relative flex h-svh w-screen overflow-hidden bg-surface", isCompact ? "flex-col" : ""].join(
           " ",
         ),
         "data-compact": isCompact ? "true" : "false",
@@ -550,7 +545,7 @@ const ChatRoot: m.Component = {
                 "div",
                 {
                   class:
-                    "chat-root-empty absolute inset-0 flex items-center justify-center text-(length:--font-size-body) text-secondary",
+                    "chat-root-empty absolute inset-0 flex items-center justify-center type-body text-content-subtle",
                 },
                 emptySlotContent(),
               )
@@ -559,22 +554,13 @@ const ChatRoot: m.Component = {
         isCompact && isDrawerOpen
           ? m(ChatDrawer, {
               rail,
-              isCovered: pendingPick !== null,
+              isCovered: pendingPick !== null || isRootNoticeUp(),
               onDismiss: () => {
                 isDrawerOpen = false;
               },
             })
           : null,
-        refusal === null
-          ? null
-          : m(refusalNotice, {
-              title: refusal.title,
-              body: [refusal.detail],
-              dismissLabel: "OK",
-              onDismiss: () => {
-                refusal = null;
-              },
-            }),
+        m(RootNoticeView),
         pendingPick === null
           ? null
           : m(SendPicker, {
@@ -620,7 +606,8 @@ function onceListedAndAccountsLoaded(accountsLoaded: Promise<void>, take: () => 
 function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
   const shell = connectToShell({
     capabilities: { navigation: true, closeChord: false },
-    onTheme: (theme, revision, isPreview) => void wearThemeFromMessage({ theme, revision, isPreview }),
+    onTheme: (theme, revision, isPreview, workspaceColor) =>
+      void wearThemeFromMessage({ theme, revision, isPreview, workspaceColor }),
     onHandshake: (received) => {
       handshake = received;
       noteProviderRelayDeclined(received.declinesProviderRelay);

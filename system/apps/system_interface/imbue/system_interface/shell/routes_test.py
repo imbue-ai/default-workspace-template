@@ -1015,6 +1015,33 @@ def test_a_pinned_window_first_shows_at_the_pinned_frame_and_a_restore_writes_it
     assert written["frame"] == {"x": 0.05, "y": 0.05, "width": 0.9, "height": 0.9}
 
 
+def test_a_pinned_window_first_shows_centred_at_its_largest_size_on_a_large_backdrop(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """Each client reads the pinned window it never placed at the pinned frame for the backdrop it reported: one
+    with room to spare centred at the largest size, one without at the pinned frame; an agent's restore then writes
+    the frame that client read."""
+    app = _pinned_shell(tmp_path, broadcaster)
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    _register_client(app, "c2", "home")
+    assert client.post("/api/clients/c1/viewport", json={"width": 2800, "height": 2000}).status_code == 200
+    assert client.post("/api/clients/c2/viewport", json={"width": 1200, "height": 708}).status_code == 200
+    (pinned,) = client.get("/api/desktops").get_json()["desktops"][0]["windows"]
+    centred = {"x": 0.25, "y": 0.25, "width": 0.5, "height": 0.5}
+    (large,) = client.get("/api/placements/home?client=c1").get_json()["placements"]
+    assert (large["frame"], large["is_minimized"]) == (centred, True)
+    (small,) = client.get("/api/placements/home?client=c2").get_json()["placements"]
+    assert small["frame"] == {"x": 0.05, "y": 0.05, "width": 0.9, "height": 0.9}
+    answer = client.post(
+        "/api/layout/broadcast",
+        json={"op": "restore", "args": {"window": pinned["id"], "client": "c1"}, "requester": None},
+    )
+    assert answer.status_code == 200
+    (written,) = client.get("/api/placements/home?client=c1").get_json()["placements"]
+    assert (written["frame"], written["is_minimized"]) == (centred, False)
+
+
 def test_an_independent_window_keeps_a_path_per_client_and_its_shared_path_stays_the_home_path(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
@@ -3594,6 +3621,29 @@ def test_the_default_theme_is_set_broadcast_and_refused_when_unavailable(client:
     assert changed and changed[-1]["catalog"]["default"] == "paper"
     assert client.post("/api/themes/default", json={"theme": "beos"}).status_code == 400
     assert client.post("/api/themes/default", json={"theme": None}).get_json() == {"default": None}
+
+
+def test_a_workspace_colour_studio_announces_is_kept_served_and_broadcast(client: FlaskClient, app: Flask) -> None:
+    shell = _shell(app)
+    client_queue = _register_client(app, "c1", "home")
+    write_standard_theme(shell.repo_root)
+    write_test_theme(shell.repo_root / BUILTIN_THEMES_DIRECTORY, "paper", "")
+
+    before = client.get("/api/themes").get_json()
+    answered = client.post("/api/workspace-color/refresh", json={"hex": "#0B292B"})
+    try:
+        wait_for(lambda: shell.workspace_color.read().hex == "#0b292b", timeout=5.0)
+    finally:
+        # No label will come to say the colour here; end the rereads that wait for it.
+        shell.workspace_color.stop()
+
+    assert before["workspace_color"] == "3-default"
+    assert {theme["id"]: theme["workspace_color"] for theme in before["themes"]} == {"standard": True, "paper": True}
+    assert answered.status_code == 200 and answered.get_json() == {"is_started": True}
+    changed = [message for message in drain_messages(client_queue) if message["type"] == "themes_changed"]
+    assert changed and changed[-1]["catalog"]["workspace_color"] == "3-0b292b"
+    sheet = client.get("/_static/workspace_color.css?v=1-0b292b")
+    assert sheet.status_code == 200 and "  --color-key-primary: #0b292b;\n" in sheet.get_data(as_text=True)
 
 
 def test_a_theme_bundle_imports_its_chain_and_its_files_are_served_from_this_origin(

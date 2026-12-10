@@ -441,6 +441,12 @@ class AgentRestartError(RuntimeError):
     ...
 
 
+class AgentInterruptError(AgentRestartError):
+    """Raised when the key press a stop depends on is refused while the turn runs on; its text is mngr's reason."""
+
+    ...
+
+
 class AgentDestroyError(RuntimeError):
     """Raised when ``mngr destroy`` refuses or fails for a chat agent."""
 
@@ -763,6 +769,12 @@ class SendFailureResponse(ErrorResponse):
     kind: str = Field(description="The failure's kind: what trying again can and cannot help with")
 
 
+class RenameRefusalResponse(ErrorResponse):
+    """A rename the chat would not take, with its kind, so the list can keep the name field open for a taken name."""
+
+    kind: str = Field(description="The refusal's kind")
+
+
 class ConvergingResponse(ErrorResponse):
     """The 409 a verb answers while the chat converges on a new agent, with the handoff's phase."""
 
@@ -894,7 +906,11 @@ class ChatSnapshot(FrozenModel):
     )
     active_agent: ActiveAgentSnapshot = Field(description="The agent the chat currently runs on")
     last_messaged_at: float | None = Field(
-        description="Epoch seconds of the chat's most recent message, or None when it has never been messaged; the chat list orders on it",
+        description="Epoch seconds of the chat's most recent message from the UI, or None when it has never been messaged",
+    )
+    last_active_at: float | None = Field(
+        description="Epoch seconds of the later of that message and its agent's most recent finished turn, or None when "
+        "neither has happened; the chat list orders on it and shows it",
     )
     resent_sends: tuple[ResentSendSnapshot, ...] = Field(
         default=(), description="The chat's recent messages delivered by sending them a second time, oldest first"
