@@ -206,6 +206,10 @@ def test_render_primer_fills_every_placeholder_and_cuts_exec_text_for_app_scope(
     )
     assert "Exec paragraph." not in reduced
     assert "these apps only: chat" in reduced
+    # This prose marks neither placeholder as the whole workspace's, and the app scope is still shown neither.
+    assert "build-app" not in reduced and "Initial workspace commit" not in reduced
+    assert reduced.count("Not available with app access.") == 2
+    assert "| chat |" in reduced and "{{" not in reduced
 
 
 def test_render_instruction_block_substitutes_the_invite_and_cuts_exec_lines_for_app_scope(tmp_path: Path) -> None:

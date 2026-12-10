@@ -40,6 +40,7 @@ _LATCHKEY_CACHE_SECONDS = 60.0
 _MAX_CHANGES = 200
 _EXEC_ONLY_BLOCK = re.compile(r"<!-- exec-only:start -->.*?<!-- exec-only:end -->\n?", re.DOTALL)
 _EXEC_ONLY_MARKER = re.compile(r"<!-- exec-only:(?:start|end) -->\n?")
+_WHOLE_WORKSPACE_ONLY = "Not available with app access."
 _FRONTMATTER_FIELD = re.compile(r"^(name|description):\s*(.*)$")
 
 
@@ -442,7 +443,11 @@ def render_primer(
     connected_accounts: str,
     changes: dict[str, object],
 ) -> str:
-    """The primer for one agent: the reference prose, cut to the scope, with every generated part filled in."""
+    """The primer for one agent: the reference prose, cut to the scope, with every generated part filled in.
+
+    The skills and the changes are the whole workspace's, so an app scope is shown neither, wherever the prose
+    puts their placeholders.
+    """
     try:
         template = (repo_root / PRIMER_TEMPLATE_PATH).read_text()
     except OSError as exc:
@@ -465,10 +470,10 @@ def render_primer(
             "workspace_name": workspace_display_name or workspace_id or "this workspace",
             "workspace_id": workspace_id or "unknown",
             "scope": scope_text,
-            "skills_table": render_skills_table(skills_index),
+            "skills_table": render_skills_table(skills_index) if is_workspace_scope else _WHOLE_WORKSPACE_ONLY,
             "apps_table": render_apps_table(apps, workspace_domain, app_names),
             "connected_accounts": connected_accounts,
-            "changes": render_changes_summary(changes),
+            "changes": render_changes_summary(changes) if is_workspace_scope else _WHOLE_WORKSPACE_ONLY,
             "template_ref": str(skills_index.get("template_ref", "unknown")),
         },
     )
