@@ -109,7 +109,8 @@ i'm handling hardening not running separately. similarly, sketches being confusi
     file to upload);
   - which account or source, when several are plausible and a wrong guess
     wastes the fetch;
-  - spend or a long metered run (the cost gate, unchanged);
+  - spend or a long metered run (the cost gate, whose estimate covers the
+    use the user asked for, not a schedule or refresh rate nobody asked for);
   - anything outward-facing or destructive on the user's real accounts;
   - an ask whose core is ambiguous, where the agent cannot name a sensible
     default reading.
@@ -271,7 +272,7 @@ i'm handling hardening not running separately. similarly, sketches being confusi
   ask named several.
 - The agent asks whether the working app is right before any hardening pass
   starts.
-- The cost gate for metered steps.
+- The cost gate for metered steps, apart from what its estimate covers.
 - Auth is validated before anything else, and a permission card is a normal
   part of the flow.
 
