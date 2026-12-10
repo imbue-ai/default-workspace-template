@@ -1576,7 +1576,7 @@ def test_routines_tick_cron_entry_is_rewritten_every_boot(
 
     entry = installed.read_text()
     assert "stale entry" not in entry
-    assert entry.startswith("* * * * * root ")
+    assert entry.splitlines()[1].startswith("* * * * * root ")
     assert (
         f"{WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER} uv run --no-sync routines tick"
         in entry
@@ -1595,10 +1595,12 @@ def test_routines_tick_cron_entry_runs_through_the_env_wrapper_and_logs_to_the_s
     target.mkdir()
     _write_routines_tick_cron_entry(target_dir=target)
     entry = (target / ROUTINES_TICK_CRON_NAME).read_text()
-    assert entry.count("\n") == 1
+    assert entry.count("\n") == 2
     assert ">> /var/log/supervisor/routines-tick.log 2>&1" in entry
-    # cron's own PATH is bare: the gate and the wrapper are named by their absolute paths, and the wrapper sets
-    # the rest. The gate runs first, and the tick unless the gate answered that it has nothing to do.
+    # cron's own PATH is bare /usr/bin:/bin, which misses the image's python3: the entry states its own ahead of
+    # the job, and names the gate and the wrapper by their absolute paths. The gate runs first, and the tick
+    # unless the gate answered that it has nothing to do.
+    assert entry.startswith("PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:")
     gate_in_entry = str(WORKSPACE_ROOT_DIR / ROUTINES_TICK_GATE)
     wrapper_in_entry = str(WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER)
     assert (
@@ -1643,11 +1645,12 @@ def test_routines_tick_cron_entry_states_the_boot_host_dir_for_the_wrapper(
 
     lines = (target / ROUTINES_TICK_CRON_NAME).read_text().splitlines()
     assert lines[0] == "MNGR_HOST_DIR=/mngr"
-    assert lines[1].startswith(
+    assert lines[1].startswith("PATH=")
+    assert lines[2].startswith(
         f"* * * * * root {{ python3 {WORKSPACE_ROOT_DIR / ROUTINES_TICK_GATE} "
     )
-    assert f"{WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER} uv run --no-sync routines tick" in lines[1]
-    assert len(lines) == 2
+    assert f"{WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER} uv run --no-sync routines tick" in lines[2]
+    assert len(lines) == 3
 
 
 def test_routines_tick_cron_entry_tolerates_an_unwritable_target(

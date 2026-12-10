@@ -24,6 +24,7 @@
 # once tick_gate.py has not answered that the tick has nothing to do:
 #
 #   MNGR_HOST_DIR=/home/user/.mngr
+#   PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 #   * * * * * root { python3 /home/user/workspace/system/libs/routines/tick_gate.py /home/user/workspace; [ $? -eq 3 ] || /home/user/workspace/system/libs/routines/with_agent_env.sh uv run --no-sync routines tick; } >> /var/log/supervisor/routines-tick.log 2>&1
 #
 # The host dir is not the same path on every host (a container keeps it at
