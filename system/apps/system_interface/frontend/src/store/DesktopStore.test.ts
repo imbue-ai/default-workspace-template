@@ -2559,6 +2559,21 @@ describe("a window whose app fits it to its page's height", () => {
     expect(saves()).toHaveLength(1);
   });
 
+  it("takes the frame of a layout that threw away unsaved edits with no fit among them as it is", async () => {
+    const store = await storeWithFittedWindow();
+    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    await store.flushPendingSave();
+
+    // A frame of the other window waits in the debounce when an agent's place of win-2 lands.
+    store.setWindowFrame("win-1", { x: 0.5, y: 0.1, width: 0.4, height: 0.4 });
+    expect(isLayoutDirty(store.getState())).toBe(true);
+    await layoutFromShell({ x: 0.1, y: 0.45, width: 0.3, height: 0.45 });
+    passFitInterval();
+    store.fitDueWindows();
+
+    expect(fittedRect(store).height).toBeCloseTo(0.45 * BACKDROP.height);
+  });
+
   it("fits nothing while the overview is up, and fits what was said under it once the desktop is drawn again", async () => {
     const store = await storeWithFittedWindow();
     const before = fittedRect(store);

@@ -568,6 +568,8 @@ export class DesktopStore {
    *  ``FIT_MIN_INTERVAL_MS`` after. */
   private readonly lastFitAt = new Map<string, number>();
   private fitTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The layout version the last fit made: that fit is unsaved while it is above the version the last save wrote. */
+  private lastFitLayoutVersion = -1;
   private releasedWatchedDrag: ReleasedWatchedDrag | null = null;
   private isLauncherOpenNow = false;
   private isLauncherSendingNow = false;
@@ -1049,6 +1051,7 @@ export class DesktopStore {
     const isLayoutChanged = next.layoutVersion !== this.state.layoutVersion;
     const isSaveLeftWaiting = event.type === "window_frame_fitted" && this.saveTimer !== null;
     const isInventoryChanged = next.desktops !== this.state.desktops;
+    if (isLayoutChanged && event.type === "window_frame_fitted") this.lastFitLayoutVersion = next.layoutVersion;
     this.state = next;
     if (isInventoryChanged) this.forgetClosedWindowHeights();
     if (isLayoutChanged && isLayoutDirty(next) && !isSaveLeftWaiting) this.scheduleSave();
@@ -3770,12 +3773,12 @@ export class DesktopStore {
       return;
     }
     this.layoutLoadsRevision += 1;
-    const isUnsavedEditDropped = isLayoutDirty(this.state);
+    const isUnsavedFitDropped = this.lastFitLayoutVersion > this.state.savedLayoutVersion;
     this.dispatch({ type: "layout_loaded", desktopId, layout });
     // A fit not yet saved went with the edits the shell's layout replaced, and the pages will not say their heights
     // again for that. Only then: a layout another window of this client saved at another backdrop height would
     // otherwise be fitted here and saved back, and that window would answer in kind.
-    if (isUnsavedEditDropped) this.fitAgain(this.contentSizes.keys());
+    if (isUnsavedFitDropped) this.fitAgain(this.contentSizes.keys());
     this.healSoloWindowOnFirstLoad();
   }
 
