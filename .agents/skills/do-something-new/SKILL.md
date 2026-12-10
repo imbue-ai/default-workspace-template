@@ -58,11 +58,10 @@ Pick the flow that fits the ask:
      `.agents/shared/references/apps/mock-frame.md` ("A hand-built page")
      gives. Before you act on their reaction, read
      `.agents/shared/references/after-a-sketch.md`: the first version
-     waits, and after their first reaction you build the real thing unless
-     the reaction is one of its three exceptions. Build nothing
-     production-grade before that first reaction. Your own check ends at "it
-     came up", before they see it: once it is in front of them, do not drive
-     it yourself.
+     waits, a small change gets a question before anything is built, and only
+     their yes starts the real thing. Build nothing production-grade before
+     that yes. Your own check ends at "it came up", before they see it: once
+     it is in front of them, do not drive it yourself.
   6. Once they say the real thing is right, harden it (tests, review gates),
      in a background worker through the `crystallize-creation` skill, never
      in this chat.

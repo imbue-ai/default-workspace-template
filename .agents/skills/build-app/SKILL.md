@@ -20,7 +20,7 @@ existing app, use the `update-app` skill.
   the look and feel on a cheap throwaway mock, build to a usable state in the
   chat, and leave thorough testing and the review gates to a background
   harden pass.
-- **Build nothing real before the user has reacted to the first sketch.**
+- **Build nothing real before the user has accepted the sketch.**
   Scaffolding is cheap and reversible; a data layer or a state architecture
   is not.
 - **One delivery at a time.** A confirmation approves what the user saw: each
@@ -179,17 +179,15 @@ check-and-frame call as the first round, without `--screenshot`. Say what is
 not real again only when it has changed. The frame's other commands are in
 `.agents/shared/references/apps/mock-frame.md`.
 
-No real routes, data or state before the user's first reaction. The sketch
-they reacted to, with their changes, is the source of truth for the UI's
+No real routes, data or state before the user accepts the sketch. The sketch
+they accepted, with their changes, is the source of truth for the UI's
 shape.
 
 ## Step 5: Take the sketch down and build the real app
 
-You are here on the button, an explicit yes, or a requested change that is
-not one of `after-a-sketch.md`'s three exceptions; in that last case say the
-line it gives for building for real, and build the change into the real app.
-Take the frame down first, in its own call, so the sketch leaves the screen as
-building starts:
+You are here on the button or an explicit yes. A change `after-a-sketch.md`
+held for the real thing is built into the real app. Take the frame down first,
+in its own call, so the sketch leaves the screen as building starts:
 
 ```bash
 uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py down --app <name>
