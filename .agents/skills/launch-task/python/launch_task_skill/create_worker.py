@@ -1727,8 +1727,10 @@ def await_report(
     a shed agent also reads as not-running, and the shed diagnosis is the more
     specific (and differently-recovered) one. ``_worker_is_idle`` -- the check
     the CLI wires in -- counts a worker that is waiting on a live sub-worker of
-    its own, or on a background command of its own, as busy, so neither a
-    nested dispatch nor a parked worker is mistaken for a stalled one.
+    its own, or on a background command of its own, as busy, and one its
+    ``launch`` has not yet sent the task to as well, so neither a nested
+    dispatch, a parked worker nor one still being launched is mistaken for a
+    stalled one.
 
     ``sleeper``/``clock`` are injected so tests can drive the poll loop without
     real time. The file is checked before the first sleep, so a report already
@@ -1791,8 +1793,9 @@ def await_report(
                     f"{consecutive_idle_count} consecutive polls) but no report has "
                     f"appeared at {report_path}. A worker still waiting on a live "
                     "sub-worker of its own, or on a background command of its own, "
-                    "does NOT count as idle, so this is neither a nested dispatch "
-                    "nor a command in flight. Either it finished "
+                    "or not yet sent its task by `launch`, does NOT count as idle, "
+                    "so this is neither a nested dispatch, a command in flight nor "
+                    "a launch still in progress. Either it finished "
                     "and the report delivery failed (look for the report inside the "
                     "worker's own worktree -- its `work_dir` in `mngr list "
                     f"--format jsonl` for {worker_name} -- under the report's "
