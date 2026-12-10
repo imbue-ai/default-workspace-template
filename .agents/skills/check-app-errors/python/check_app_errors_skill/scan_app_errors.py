@@ -302,9 +302,9 @@ def _format_error_lines(
         lines.append(f"  {log_errors.path} ({log_errors.total_lines:,} lines)")
         for group in log_errors.groups:
             where = (
-                f"line {group.first_line_number:,}"
+                f"line {group.first_line_number}"
                 if group.count == 1
-                else f"lines {group.first_line_number:,}-{group.last_line_number:,}"
+                else f"lines {group.first_line_number}-{group.last_line_number}"
             )
             lines.append(
                 f"    {group.kind:<5}  x{group.count:,}  {where}  {group.text}"

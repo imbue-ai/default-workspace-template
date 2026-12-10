@@ -7,6 +7,10 @@ from pathlib import Path
 from oom_priority.testing import fake_supervisord
 
 from check_app_errors_skill.data_types import (
+    ErrorLineGroup,
+    LineKind,
+    LogErrors,
+    LogSurvey,
     ProcessState,
     ProgramProblem,
     RoutineSurvey,
@@ -14,6 +18,7 @@ from check_app_errors_skill.data_types import (
 from check_app_errors_skill.scan_app_errors import (
     EXIT_INCOMPLETE,
     SUPERVISOR_CONF_DIR,
+    Survey,
     exit_code_of,
     format_report,
     read_expected_exit_codes,
@@ -142,3 +147,38 @@ def test_an_unreachable_supervisord_leaves_the_survey_incomplete_and_the_rest_st
     assert "== Services: not checked" in report
     assert "Traceback ending in: KeyError: 'BUDGET_TOKEN'" in report
     assert report.endswith(f"part of the survey could not run (exit 3) ==\n  {failure}")
+
+
+def test_line_numbers_print_bare_so_they_paste_into_sed_as_addresses(
+    log_dir: Path,
+) -> None:
+    log = log_dir / "news-stderr.log"
+    survey = Survey(
+        programs=None,
+        logs=LogSurvey(
+            scanned_log_count=1,
+            errors=(
+                LogErrors(
+                    path=log,
+                    total_lines=25_000,
+                    groups=(
+                        ErrorLineGroup(
+                            LineKind.SOFT, "fetch failed", 12_000, 2, 24_001
+                        ),
+                        ErrorLineGroup(LineKind.ERROR, "Traceback", 1, 24_500, 24_500),
+                    ),
+                    hidden_group_count=0,
+                ),
+            ),
+            tails=(),
+            unreadable=(),
+        ),
+        routines=None,
+        failures=(),
+    )
+
+    report = format_report(survey, log_dir, is_rotated_included=False)
+
+    assert f"  {log} (25,000 lines)" in report
+    assert "    soft   x12,000  lines 2-24001  fetch failed" in report
+    assert "    error  x1  line 24500  Traceback" in report
