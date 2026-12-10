@@ -297,7 +297,8 @@ def account_model_options(account_id: str) -> Response:
 
     The account-level twin of the per-chat ``/model-options``. A static harness offers its whole
     catalog (``models`` and ``options`` both null). A harness whose set is account-derived (codex,
-    antigravity) has no catalog to offer, so the account's own codex or agy is asked for it.
+    antigravity, grok) asks the account's own codex, agy or grok for it; grok's catalog stands in
+    when its account has no list.
 
     The question is put to the ACCOUNT, never to some other account's agent: the two accounts of one
     provider can be on different subscriptions and genuinely offer different models, so an answer

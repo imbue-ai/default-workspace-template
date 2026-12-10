@@ -4,9 +4,9 @@
  * for a new chat.
  *
  * Read from ``GET /api/accounts/:id/model-options``, the account-level twin of the per-chat
- * ``/model-options``: a static harness offers its catalog, a dynamic one (codex, antigravity) the models
- * the account's own codex or agy answers with, asked of the account rather than of one of its agents -- so an
- * account no agent has ever run on has a set too, and an account is never described by another
+ * ``/model-options``: a static harness offers its catalog, a dynamic one (codex, antigravity, grok) the
+ * models the account's own codex, agy or grok answers with, asked of the account rather than of one of
+ * its agents -- so an account no agent has ever run on has a set too, and an account is never described by another
  * account's models, which its subscription may not match. Unlike the per-chat twin,
  * this route names no model ids of its own -- the agent the pick is for is not on the account yet, so
  * it has no set that could narrow the catalog.
