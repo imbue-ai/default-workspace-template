@@ -95,6 +95,7 @@ from imbue.chat.agent_discovery import start_agent_for_send
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.agent_manager import CHAT_CREATION_WAIT_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import HandoffCapabilities
+from imbue.chat.agent_manager import agent_kind
 from imbue.chat.api_models import HarnessCatalogEntry
 from imbue.chat.api_models import HarnessCatalogsResponse
 from imbue.chat.attachments import delete_upload
@@ -1455,14 +1456,15 @@ def _get_harnesses_endpoint() -> Response:
 
 
 def _agent_switch_options(agent_manager: "AgentManager", agent_info: AgentInfo) -> tuple[ModelOption, ...]:
-    """The option set the switch endpoint validates against: per-agent for codex, static otherwise.
+    """The option set the switch endpoint validates against: per-agent for codex and grok, static otherwise.
 
     Codex has no static catalog, so its valid model/effort/fast set is per-agent -- the ONE reconciled
     set (:meth:`AgentManager.get_codex_model_options`) that the picker offered and the chip matches
     against, seeded on connect and refreshed by each picker-open (D2), falling back to the persisted
     sidecar while that in-memory set is empty (post-restart). Empty (no set and no sidecar) only until
     first populated -- a switch then fails validation, which is correct: nothing to switch to until a
-    connect, a picker-open, or a persisted sidecar supplies the account's ``model/list``. Every other
+    connect, a picker-open, or a persisted sidecar supplies the account's ``model/list``. Grok's set is
+    the model list its agent's grok caches, with its catalog standing in until there is one. Every other
     harness validates against its static catalog options.
     """
     return agent_manager.get_or_create_session(agent_info).switch_options()
@@ -1517,9 +1519,10 @@ def _get_model_options_endpoint(chat_id: str) -> Response:
 
     Recomputed per request (the frontend calls it each time the picker opens). Two shapes:
 
-    * a DYNAMIC harness (codex) has no static catalog, so it returns the FULL per-agent
-      :class:`ModelOption`s (``options``) -- id, label, per-model efforts, fast support -- fetched
-      fresh from ``model/list`` on this open (D2), so a subscription-tier change shows up live.
+    * a DYNAMIC harness (codex, grok) returns the FULL per-agent :class:`ModelOption`s (``options``)
+      -- id, label, per-model efforts, fast support. Codex has no static catalog and fetches them
+      fresh from ``model/list`` on this open (D2), so a subscription-tier change shows up live; grok
+      reads the model list its agent's grok caches, or its catalog until there is one.
     * a static/catalog-backed harness (claude, pi) returns ``models`` -- the ids to offer, matched
       back to the static catalog for labels/efforts (``null`` = offer the whole catalog). This
       reflects an account-gated set (pi's authenticated models) on a fresh login without a refetch.
@@ -3011,7 +3014,8 @@ def _discover_with_filters() -> list[AgentInfo]:
 
 
 def _list_agents_endpoint() -> Response:
-    """List all mngr-managed agents, each with its chat, whether it is busy, and its chat's pending background tasks.
+    """List all mngr-managed agents, each with its chat, whether it is busy, its chat's pending background tasks, what
+    kind of agent it is, and when its chat was last engaged with.
 
     By default a fresh discovery, under the app's agent filters: the loopback callers that wait on an
     agent's lifecycle (the evals bridge, the deployment tests) read its state from mngr itself, and see an
@@ -3024,11 +3028,16 @@ def _list_agents_endpoint() -> Response:
     if request.args.get("tracked") == "true":
         if not agent_manager.is_agent_list_known():
             return _agent_list_not_known_response()
-        listed = [(agent.id, agent.name, agent.state, agent.labels) for agent in agent_manager.get_agents()]
+        listed = [
+            (agent.id, agent.name, agent.state, agent.labels, agent.harness) for agent in agent_manager.get_agents()
+        ]
     else:
-        listed = [(agent.id, agent.name, agent.state, agent.labels) for agent in _discover_with_filters()]
+        listed = [
+            (agent.id, agent.name, agent.state, agent.labels, agent.harness) for agent in _discover_with_filters()
+        ]
+    main_chat_id = agent_manager.get_main_chat_id()
     items: list[AgentListItem] = []
-    for agent_id, name, state, labels in listed:
+    for agent_id, name, state, labels, harness in listed:
         busy = agent_manager.busy_state_of_agent(agent_id, labels)
         items.append(
             AgentListItem(
@@ -3038,6 +3047,10 @@ def _list_agents_endpoint() -> Response:
                 chat_id=busy.chat_id,
                 is_busy=busy.is_busy,
                 background_tasks=busy.background_tasks,
+                kind=agent_kind(labels, harness),
+                title=labels.get("display_name") or name,
+                is_main_chat=busy.chat_id == main_chat_id,
+                last_engaged_at=agent_manager.last_engaged_at_of_chat(busy.chat_id),
             )
         )
     return model_response(AgentListResponse(agents=items))

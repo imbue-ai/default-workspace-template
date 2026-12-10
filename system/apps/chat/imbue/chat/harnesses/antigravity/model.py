@@ -41,7 +41,7 @@ from imbue.chat.harnesses.model import SwitchResult
 # suffix dropped for a model whose effort is adjustable ("Gemini 3.8 Flash (High)" is recorded
 # as "Gemini 3.8 Flash" at "high"). A model agy reports no effort for keeps its whole name.
 #
-# A model missing from this list still renders, via `derived_option` below, but it is not
+# A model missing from this list still renders, via `derived_option`, but it is not
 # offered in the picker. Re-run those commands in a signed-in workspace whenever agy is bumped.
 _MODEL_ROWS: Final[tuple[tuple[str, str, tuple[str, ...], str | None], ...]] = (
     ("gemini-3.8-flash", "Gemini 3.8 Flash", ("low", "medium", "high"), "high"),
@@ -79,25 +79,6 @@ ANTIGRAVITY_CATALOG: Final[HarnessCatalog] = HarnessCatalog(
 )
 
 _CATALOG_SLUGS: Final[frozenset[str]] = frozenset(slug for slug, _, _, _ in _MODEL_ROWS)
-
-
-def derived_option(identity: ModelIdentity) -> ModelOption:
-    """An option for a model agy reports that is absent from :data:`_MODEL_ROWS`.
-
-    agy reports a display name, so it is the label as it stands. The model's reported effort is
-    its one declared effort, which matches the live read without offering an effort control that
-    could name a level the model does not have. Not offered in the picker: it is a rendering
-    fallback, so a model newer than the list (worst case, a new default) shows its name and
-    still lets the user switch to a listed one.
-    """
-    return ModelOption(
-        id=identity.model_id,
-        label=identity.model_id,
-        harness_reported_model_id=identity.model_id,
-        efforts=(EffortChoice(level=identity.effort),) if identity.effort is not None else (),
-        supports_fast=False,
-        in_picker=False,
-    )
 
 
 def model_command(identity: ModelIdentity) -> str:

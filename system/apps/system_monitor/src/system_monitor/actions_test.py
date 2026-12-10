@@ -1,4 +1,4 @@
-"""Tests for what the Stop buttons do: a chat through the chat app, a chat's code checkers by signal, and one
+"""Tests for what the Stop buttons do: a chat through the chat app, a chat's code helpers by signal, and one
 of the user's apps through supervisord."""
 
 import json
@@ -11,10 +11,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+from oom_priority.processes import Process
 from oom_priority.testing import fake_supervisord
 
 from system_monitor import actions
-from system_monitor.programs import Process
 
 
 class _ChatAppHandler(BaseHTTPRequestHandler):
@@ -109,11 +109,11 @@ def test_a_chat_cannot_be_stopped_without_a_reachable_chat_app(tmp_path: Path) -
     assert unreachable.value.status == 502
 
 
-def test_a_chats_code_checkers_are_told_to_stop_and_a_chat_without_any_is_refused() -> (
+def test_a_chats_code_helpers_are_told_to_stop_and_a_chat_without_any_is_refused() -> (
     None
 ):
     # A real process to signal, under a made-up chat whose pid exists only in the walk.
-    checker = subprocess.Popen(
+    helper = subprocess.Popen(
         [
             sys.executable,
             "-c",
@@ -128,20 +128,20 @@ def test_a_chats_code_checkers_are_told_to_stop_and_a_chat_without_any_is_refuse
                 0,
                 ["claude", "--settings", "/home/user/.mngr/agents/agent-abc/x"],
             ),
-            checker.pid: Process(
-                checker.pid, 99901, 0, ["node", "pyright-langserver", "--stdio"]
+            helper.pid: Process(
+                helper.pid, 99901, 0, ["node", "pyright-langserver", "--stdio"]
             ),
         }
 
-        stopped = actions.stop_checkers("agent-abc", procs, {})
+        stopped = actions.stop_code_helpers("agent-abc", procs, {})
 
         assert stopped == 1
-        assert checker.wait(timeout=10) == -15
+        assert helper.wait(timeout=10) == -15
     finally:
-        if checker.poll() is None:
-            checker.kill()
+        if helper.poll() is None:
+            helper.kill()
     with pytest.raises(actions.StopRefusedError) as refused:
-        actions.stop_checkers("agent-nobody", procs, {})
+        actions.stop_code_helpers("agent-nobody", procs, {})
     assert refused.value.status == 404
 
 
