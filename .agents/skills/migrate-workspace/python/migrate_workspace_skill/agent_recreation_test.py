@@ -49,6 +49,30 @@ def _flag_values(argv: list[str], flag: str) -> list[str]:
     return [argv[i + 1] for i, token in enumerate(argv) if token == flag]
 
 
+def test_derive_recreate_labels_carries_what_an_app_finds_its_chat_by_and_nothing_of_the_old_workspace() -> (
+    None
+):
+    assert agent_recreation.derive_recreate_labels(
+        {
+            "user_created": "true",
+            "assistant": "true",
+            "autocompact": "off",
+            "display_name": "Assistant",
+            "account": "7d2cec44336e4fcd88b8865bfdff5a68",
+            "chat_id": "agent-d10a7b7a",
+            "chat_seq": "2",
+            "workspace": "agent-5a3a04b2",
+            "routine": "daily-digest",
+        },
+        "Assistant",
+    ) == [
+        "user_created=true",
+        "assistant=true",
+        "autocompact=off",
+        "display_name=Assistant",
+    ]
+
+
 def test_build_recreate_argv_adopts_every_session_and_stays_dormant_capable() -> None:
     argv = agent_recreation.build_recreate_argv(
         "dashboard",
@@ -189,6 +213,7 @@ def _checkout_chat(
         "work_dir": "/mngr-vol/home/workspace",
         "account_id": "",
         "labels": labels,
+        "extra_templates": [],
         "excluded_because": "",
     }
 
@@ -281,6 +306,30 @@ def test_recreate_agents_keeps_a_chats_title_and_records_under_its_new_id(
     assert created_id != "agent-d10a7b7a"
     copied = checkout / "data/.apps/chat/chats" / created_id / "authors.jsonl"
     assert copied.read_text() == (source_records / "authors.jsonl").read_text()
+
+
+def test_recreate_agents_brings_an_app_made_chat_back_with_its_template_and_label(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # An app of the user's made this chat with its own create template and finds it by its label; the
+    # worker named the template in the inventory.
+    checkout = tmp_path / "workspace"
+    checkout.mkdir()
+    chat = _checkout_chat(
+        "agent-4e2331f5",
+        "Assistant",
+        {"user_created": "true", "assistant": "true", "display_name": "Assistant"},
+    )
+    chat["extra_templates"] = ["assistant"]
+
+    code, calls = _run_recreate_agents(
+        tmp_path, checkout, [chat], ("agent-4e2331f5.jsonl",)
+    )
+
+    assert code == 0, capfd.readouterr().out
+    (create,) = [argv for argv in calls if argv[0] == "create"]
+    assert _flag_values(create, "--template") == ["chat", "assistant"]
+    assert "assistant=true" in _flag_values(create, "--label")
 
 
 def test_recreate_agents_leaves_the_records_of_a_chat_that_ran_on_several_agents(

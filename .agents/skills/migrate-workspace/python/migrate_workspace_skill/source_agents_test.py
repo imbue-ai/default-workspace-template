@@ -15,6 +15,20 @@ def test_is_excluded_agent_excludes_the_source_primary_by_label_or_name() -> Non
     assert source_agents.is_excluded_agent("chat-1", {"user_created": "true"}) == ""
 
 
+def test_role_labels_are_the_carried_labels_no_chat_app_create_sets() -> None:
+    assert source_agents.role_labels(
+        {
+            "user_created": "true",
+            "project": "dash",
+            "autocompact": "off",
+            "display_name": "Assistant",
+            "account": "7d2cec44336e4fcd88b8865bfdff5a68",
+            "chat_id": "agent-d10a7b7a",
+            "assistant": "true",
+        }
+    ) == {"assistant": "true"}
+
+
 def test_resolve_agent_sessions_maps_history_ids_to_files_in_order() -> None:
     history = "sess-a startup\nsess-b clear\nsess-c compact\n"
     paths = [
