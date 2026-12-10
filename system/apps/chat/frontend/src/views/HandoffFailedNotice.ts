@@ -11,14 +11,19 @@ import m from "mithril";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { Dropdown } from "@imbue/workspace-ui/src/components/dropdown";
-import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
+import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
+import { FailureRemedies } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { getChatById } from "../models/Chats";
 import type { ChatSnapshot, HandoffState } from "../models/Chats";
 import { retryHandoff } from "../models/Handoffs";
 import { getAccounts } from "../models/Providers";
 import type { ProviderAccount } from "../models/Providers";
 import { startChatOnAccount } from "../shell";
+import { getShellConnection } from "../shellConnection";
+import { toastNewChatFailure } from "../chatToasts";
 import { harnessLabel } from "./harness-labels";
+import { plainFailureLines, plainFailureSentence, shownFailureOfLines } from "./failure-lines";
+import type { FailureLines } from "./failure-lines";
 
 /** The accounts a failed switch may be retried on: any for a handoff, the agent's own harness and lane for a rebind. */
 export function retryableAccounts(chat: ChatSnapshot, handoff: HandoffState): ProviderAccount[] {
@@ -33,7 +38,7 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
   // The account the retry runs on, once the user picks one; the failed target until then.
   let chosenAccountId: string | null = null;
   let isRetrying = false;
-  let retryError: string | null = null;
+  let retryError: FailureLines | null = null;
 
   return {
     view(vnode) {
@@ -66,7 +71,9 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
           // Read at the press, not at the render: the picker may have changed since.
           await retryHandoff(chatId, chosenAccountId ?? failedTargetId);
         } catch (error) {
-          retryError = describeRequestError(error);
+          retryError = plainFailureLines(error, "Couldn't try the move again", {
+            notAnswered: "The workspace didn't answer. The move may not have been tried again.",
+          });
         } finally {
           isRetrying = false;
           m.redraw();
@@ -82,13 +89,13 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
         m("div", { class: "flex flex-col gap-2 py-1" }, [
           m("p", { class: "handoff-failed-title type-label" }, title),
           m(
-            "pre",
-            {
-              class: "handoff-failed-reason max-h-40 overflow-auto type-caption type-literal whitespace-pre-wrap",
-            },
-            handoff.error ??
-              (handoff.failed_step === "model" ? "The model could not be set." : "The agent could not be started."),
+            "p",
+            { class: "handoff-failed-reason type-caption" },
+            handoff.failed_step === "model"
+              ? `${harness} is running, on another model than the one you picked. Try again, or start a new chat instead.`
+              : "Try again, or start a new chat instead.",
           ),
+          m("div", { class: "type-caption" }, m(SeeDetails, { details: handoff.error })),
           m("div", { class: "flex flex-wrap items-center gap-2" }, [
             m(Dropdown<string>, {
               "aria-label": "Account to try",
@@ -117,13 +124,34 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
                 sm: true,
                 extra: "handoff-new-chat-button",
                 readonly: isRetrying,
-                onclick: () => void startChatOnAccount(chosenAccountId ?? failedTargetId),
+                onclick: () => {
+                  const startNewChat = (): Promise<void> => startChatOnAccount(chosenAccountId ?? failedTargetId);
+                  startNewChat().catch((error: unknown) => toastNewChatFailure(error, startNewChat));
+                },
               },
               "Start a new chat instead",
             ),
           ]),
           retryError !== null
-            ? m("p", { class: "handoff-retry-error type-body text-content-danger" }, retryError)
+            ? m("div", { class: "flex flex-col gap-1" }, [
+                m(
+                  "p",
+                  { class: "handoff-retry-error type-body text-content-danger" },
+                  plainFailureSentence(retryError),
+                ),
+                m("div", { class: "type-caption" }, m(SeeDetails, { details: retryError.details })),
+                retryError.isHelpOwed
+                  ? m(
+                      "div",
+                      { class: "flex flex-wrap items-center gap-2" },
+                      m(FailureRemedies, {
+                        connection: getShellConnection(),
+                        failure: shownFailureOfLines(retryError),
+                        sm: true,
+                      }),
+                    )
+                  : null,
+              ])
             : null,
         ]),
       );

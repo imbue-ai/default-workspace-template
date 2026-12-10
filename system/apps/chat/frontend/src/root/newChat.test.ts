@@ -70,21 +70,18 @@ describe("startNewChat", () => {
   });
 
   it("gives the chat app's reason for any other refusal instead of opening a chat", async () => {
-    mocks.createChat.mockRejectedValueOnce(
-      createRefusal("Cannot determine work directory for primary agent agent-1", null),
-    );
+    const refusal = createRefusal("Cannot determine work directory for primary agent agent-1", null);
+    mocks.createChat.mockRejectedValueOnce(refusal);
 
-    expect(await startNewChat()).toEqual({
-      kind: "refused",
-      detail: "Cannot determine work directory for primary agent agent-1",
-    });
+    expect(await startNewChat()).toEqual({ kind: "refused", error: refusal });
     expect(mocks.awaitingChatForEmptyList).not.toHaveBeenCalled();
   });
 
   it("gives the reason when even the chat awaiting a provider cannot be opened", async () => {
     mocks.selectedAccount = null;
-    mocks.awaitingChatForEmptyList.mockRejectedValueOnce(new Error("The chat list could not open a new chat (503)"));
+    const unopened = new Error("The chat list could not open a new chat (503)");
+    mocks.awaitingChatForEmptyList.mockRejectedValueOnce(unopened);
 
-    expect(await startNewChat()).toEqual({ kind: "refused", detail: "The chat list could not open a new chat (503)" });
+    expect(await startNewChat()).toEqual({ kind: "refused", error: unopened });
   });
 });

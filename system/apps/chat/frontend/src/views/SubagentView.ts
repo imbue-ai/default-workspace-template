@@ -1,7 +1,12 @@
 import m from "mithril";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import type { TranscriptEvent, SubagentMetadata } from "../models/Response";
-import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
+import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { openChatPage } from "../shell";
+import { getShellConnection } from "../shellConnection";
+import { plainFailureLinesOf, shownFailureOfLines } from "./failure-lines";
+import type { FailureLines } from "./failure-lines";
 import { parseJsonMessage } from "@imbue/workspace-ui/src/models/ws-json";
 import {
   buildConversationRows,
@@ -39,7 +44,9 @@ export function SubagentView(): m.Component<SubagentViewAttrs> {
   const eventIds = new Set<string>();
   let metadata: SubagentMetadata | null = null;
   let loading = true;
-  let loadingError: string | null = null;
+  let loadingError: FailureLines | null = null;
+  // The chat or its agent is gone, so there is nothing to load again.
+  let isGone = false;
   let eventSource: EventSource | null = null;
 
   // Memoized rows. buildConversationRows walks the whole subagent transcript, so
@@ -82,6 +89,7 @@ export function SubagentView(): m.Component<SubagentViewAttrs> {
   async function fetchSubagentEvents(chatId: string, agentId: string, subagentSessionId: string): Promise<void> {
     loading = true;
     loadingError = null;
+    isGone = false;
 
     try {
       const result = await m.request<SubagentEventsResponse>({
@@ -95,7 +103,9 @@ export function SubagentView(): m.Component<SubagentViewAttrs> {
       loading = false;
     } catch (error) {
       loading = false;
-      loadingError = describeRequestError(error, "read");
+      const failure = describeRequestFailure(error, "read");
+      isGone = failure.kind === "side_conversation_gone" || failure.kind === "chat_gone";
+      loadingError = plainFailureLinesOf(failure, "This conversation couldn't be loaded", { requestKind: "read" });
     }
   }
 
@@ -163,13 +173,35 @@ export function SubagentView(): m.Component<SubagentViewAttrs> {
     ]);
   }
 
+  function load({ chatId, agentId, subagentSessionId }: SubagentViewAttrs): void {
+    void fetchSubagentEvents(chatId, agentId, subagentSessionId).then(() => {
+      if (loadingError === null) connectToStream(chatId, agentId, subagentSessionId);
+      m.redraw();
+    });
+  }
+
+  /** A side conversation that could not be loaded: the shared in-page failure state, whose way out is going back
+   *  to the chat for one that is gone, else trying again. */
+  function renderLoadingFailure(attrs: SubagentViewAttrs, failure: FailureLines): m.Vnode {
+    return m(
+      "div",
+      { class: "message-list-error flex flex-col items-center justify-center h-full p-8" },
+      m(FailureState, {
+        connection: getShellConnection(),
+        failure: isGone
+          ? { message: "This side conversation is no longer available.", details: null, isHelpOwed: false }
+          : shownFailureOfLines(failure),
+        action: isGone
+          ? { label: "Back to the chat", onclick: () => openChatPage(attrs.chatId) }
+          : { label: "Try again", onclick: () => load(attrs) },
+      }),
+    );
+  }
+
   return {
     oninit(vnode) {
-      const { chatId, agentId, subagentSessionId } = vnode.attrs;
       engine.setChat(null);
-      fetchSubagentEvents(chatId, agentId, subagentSessionId).then(() => {
-        connectToStream(chatId, agentId, subagentSessionId);
-      });
+      load(vnode.attrs);
     },
 
     onremove() {
@@ -199,12 +231,8 @@ export function SubagentView(): m.Component<SubagentViewAttrs> {
           { class: "message-list-loading flex items-center justify-center h-full" },
           m("p", { class: "text-content-subtle" }, "Loading events..."),
         );
-      } else if (loadingError) {
-        content = m(
-          "div",
-          { class: "message-list-error flex items-center justify-center h-full" },
-          m("p", { class: "text-content-danger" }, loadingError),
-        );
+      } else if (loadingError !== null) {
+        content = renderLoadingFailure(vnode.attrs, loadingError);
       } else if (events.length === 0) {
         content = m(
           "div",

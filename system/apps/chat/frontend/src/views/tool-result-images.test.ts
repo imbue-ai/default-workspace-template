@@ -24,6 +24,8 @@ function assistantMsg(ts: string, text: string, callIds: string[] = []): Assista
     is_api_error: false,
     api_error_kind: null,
     is_provider_fault: false,
+    api_error_message: null,
+    is_error_text_raw: false,
   };
 }
 

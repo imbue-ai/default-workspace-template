@@ -33,10 +33,14 @@ observe`, its own supervised service) writes, and serves:
   A chat leaves the list the moment its delete is confirmed and comes back if
   the delete is refused, and with no chats left the one awaiting its first send
   is only asked for once no delete is on its way. A name another chat has keeps
-  the rename field open with a line under it. Any other refused delete or rename
-  says why in a notice over the list (the chat app's reason, or that the
-  workspace didn't answer, so whether it happened isn't known), with Try again
-  or Rename again; the list's notices wait while a chat's name is being typed.
+  the rename field open with a line under it. Any other failed stop, restart,
+  rename, delete or make-main says why in a lasting toast that names the chat
+  (`frontend/src/chatToasts.ts`; the chat app's reason behind See details, or that
+  the workspace didn't answer, so whether it happened isn't known), with Try
+  again where it can help (a rename's opens the field again on the name typed)
+  and "Ask an agent to fix this" for a failure that owes help. A chat page has
+  its own toasts, for its failure page's buttons failing again and for a "Start
+  a new chat" that was refused.
   With nothing signed in, a chat awaiting its first send shows "Connect an AI
   provider to start chatting." and a "Choose a provider" button above its
   composer, which stays in view (holding any draft) but disabled. The root opens
@@ -63,12 +67,12 @@ observe`, its own supervised service) writes, and serves:
   anything is signed in is decided from a fresh read of the account list; the
   New chat button then names no account, so the chat app picks it as the create
   runs and an account signed out since the page read the list is never the one
-  a new chat starts on. A create the chat app refuses for any other reason shows
-  its reason in a notice rather than opening a chat. Every page is told when the
+  a new chat starts on. A create the chat app refuses for any other reason says
+  why in a toast rather than opening a chat. Every page is told when the
   account list changes (`accounts_updated` on `/api/ws`, from a poll of the
   account index) and reads it again, so a chat whose account was removed
   elsewhere shows the signed-out notice at once; a send refused for it anyway
-  offers "Choose a provider" in place of Retry. Each account carries when it
+  offers "Choose a provider" in place of Try again. Each account carries when it
   last finished a sign-in (`signed_in_at`, kept in its own folder), so a turn
   that failed on the chat's sign-in before then reads "Signed in again." in
   every open chat (a turn of the chat's current agent only: an earlier agent's
@@ -159,11 +163,13 @@ observe`, its own supervised service) writes, and serves:
   `is_first_conversation_pending`, see "Telling the shell the first
   conversation is under way")
   the provisional-chat events (`provisional_chat_created`,
-  `provisional_chat_completed`), `accounts_updated` whenever the account
-  index changes, whichever process wrote it, `settings_updated` whenever a
-  settings route writes the workspace's chat settings, and `suggestions_updated`
-  (`{"chat_id"}`) whenever a chat's stored next-step suggestions are replaced or
-  removed.
+  `provisional_chat_completed`; a discard's carries the messages the chat held,
+  dropped with it, and is replayed for 15 minutes to a page that connects later,
+  so the page that sent them puts them back in the box), `accounts_updated`
+  whenever the account index changes, whichever process wrote it,
+  `settings_updated` whenever a settings route writes the workspace's chat
+  settings, and `suggestions_updated` (`{"chat_id"}`) whenever a chat's stored
+  next-step suggestions are replaced or removed.
 - `POST /api/focus-chat`: what the shell posts for the Imbue Studio app's `minds:focus-chat` (the user opened a
   chat's notification), since the manifest registers the type under `[[message_handlers]]`. It takes the
   message's `chatId` and the `client_id` the shell adds, and asks the shell's `show` op
@@ -187,6 +193,13 @@ observe`, its own supervised service) writes, and serves:
   after the restart. `agent_events` (`{"is_stream_healthy", "detail"}`) says
   whether lifecycle events are actually reaching this instance; `status` stays
   `ok` either way.
+- `GET /_static/app_contract.js` and `GET /_static/workspace_theme.css`: the shell's
+  built app contract module and the page kit's stylesheet, for the pages this app
+  writes whole: the page `/` and the chat pages answer when this app's frontend is
+  not built, and the page an address the chat no longer serves gets. Each is the
+  shared in-page failure state (`mountFailureState`); the not-built page offers
+  "Report a bug" through the shell, shown only when the shell's handshake says
+  Imbue Studio can open one. `404` when the shell's frontend is not built either.
 - `GET /api/schema`: the OpenAPI document of these routes, built from the app's url map
   (the app SDK, `imbue.app_sdk`), with the request and response models of the routes that
   validate with pydantic published as schemas; the manifest's `api_schema_path`, which the
@@ -535,11 +548,35 @@ an agent the verdict on a permission request that way.
 A send naming its send-time id (`message_id`) goes through `send_ledger.py`: a
 page whose request got no answer sends it again under the same id, marked
 `is_repeat`, and the repeat gets the first send's answer, a refusal included
-(waiting for it while it is still under way), rather than a second delivery. A
-Retry under the same id gets a taken send's answer, but is sent afresh after a
+(waiting for it while it is still under way, and answered 503
+`submission_unconfirmed` if it still is), rather than a second delivery. A
+Try again under the same id gets a taken send's answer, but is sent afresh after a
 refusal. A page whose request still gets no answer cannot know whether the chat
-app took it, and the chat app is out of its reach, so nothing sends it again: it
-gets the "Couldn't confirm your message arrived" notice.
+app took it, and the chat app is out of its reach, so nothing sends it again: its
+notice says the message may not have been delivered, and its Send again repeats
+the id.
+
+What fails on a chat is told in that chat, in a notice over its composer
+(`views/ComposerNotice.ts`), never in a dialog or a page-wide toast, since the
+person may be looking at another chat by the time it lands: a refused or
+unanswered send in each of its forms, a switch or its cancel, Stop and the model
+menu's Stop agent, a refused model pick, a queued message's Send now, nudge or
+restart, an attachment that did not upload, pasted text that could not be put
+back. One sentence, its "See details", the case's ways forward (Try again, Send
+again, Restart, Turn on Source view, Start a new chat, Choose a provider) and,
+for a failure that owes help, "Ask an agent to fix this" (or "Report a bug"
+where the ask would meet what failed). The composer keeps one per chat: it stays
+with its chat while the page shows another, a newer one replaces it, and a send
+that lands in the chat or its dismiss control closes it. A message the composer
+holds back on purpose (a slash command chat does not take, `/login`) gets the
+same notice in a neutral tone. What could not be drawn shows the shared in-page failure
+state (`FailureState`) in its place, with its own way out: a chat whose create
+failed (Try again, or Choose a provider, beside Remove this chat), a transcript
+or side conversation that could not load (Try again), a chat that is gone or has
+nothing to show yet, the provider list, the switch dialog's models, and Source
+view's own start of a stopped agent (a press of its Start agent that fails is
+told over the composer). A transcript already on screen that could not be
+refreshed keeps a banner above it instead.
 
 A send mngr reports `agent_not_found` (the agent moved) or `not_submitted`
 (Claude never took it, and mngr cleared it from the input box) is sent again

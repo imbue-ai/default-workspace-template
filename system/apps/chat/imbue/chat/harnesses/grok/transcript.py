@@ -38,6 +38,7 @@ from pydantic import Field
 from imbue.chat.compaction_status import CONTEXT_COMPACTED_CONTENT
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
 from imbue.chat.harnesses.error_patterns import classify_api_error
+from imbue.chat.harnesses.error_patterns import failed_turn_text_fields
 from imbue.chat.harnesses.error_patterns import is_provider_fault
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.grok.tool_labels import SHELL_TOOL_NAME
@@ -366,6 +367,11 @@ class GrokTranscriptParser(MutableModel):
             failure_event["is_api_error"] = not failure.is_auth_error
             failure_event["api_error_kind"] = failure.api_error_kind
             failure_event["is_provider_fault"] = is_provider_fault(failure.api_error_kind)
+            failure_event.update(
+                failed_turn_text_fields(
+                    failure.text, is_api_error=not failure.is_auth_error, is_auth_error=failure.is_auth_error
+                )
+            )
             events.append(failure_event)
         if events:
             events[-1]["stop_reason"] = finish_reason
@@ -510,6 +516,8 @@ def _assistant_event(
             "is_api_error": False,
             "api_error_kind": None,
             "is_provider_fault": False,
+            "api_error_message": None,
+            "is_error_text_raw": False,
         }
     )
     return event

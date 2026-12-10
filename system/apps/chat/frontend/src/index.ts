@@ -11,6 +11,8 @@ import { forgetPendingChoice } from "./models/ModelSettings";
 import { trackPendingLaneSettlement } from "./models/PendingLane";
 import { ensureParticipants } from "./models/Participants";
 import { closeProviderChooser, isProviderChooserOpen, loadAccountsWithRetry } from "./models/Providers";
+import { getShellConnection } from "./shellConnection";
+import { ChatToasts } from "./chatToasts";
 import { ProviderChooserModal } from "./views/ProviderChooserModal";
 import { llmApi } from "./llm-api";
 import type { LlmApi } from "./llm-api";
@@ -56,6 +58,7 @@ function ChatDocument(chatId: string, agentId: string, sessionId: string): m.Com
         // The provider chooser: a chat with no provider to start on opens it from its composer, and
         // the model bar's "+ Add a provider" and a provider-fault notice open it too.
         isProviderChooserOpen() ? m(ProviderChooserModal, { onDismiss: closeProviderChooser }) : null,
+        m(ChatToasts, { connection: getShellConnection() }),
       ]);
     },
   };

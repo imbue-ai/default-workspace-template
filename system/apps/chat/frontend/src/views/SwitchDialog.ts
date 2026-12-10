@@ -18,9 +18,13 @@ import m from "mithril";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
 import { Dropdown } from "@imbue/workspace-ui/src/components/dropdown";
-import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
-import { failureSentence, type Failure } from "@imbue/workspace-ui/src/models/failure";
-import { describeRequestError, describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { getShellConnection } from "../shellConnection";
+import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
+import type { Failure } from "@imbue/workspace-ui/src/models/failure";
+import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
+import { describeSwitchFailure } from "./composer-failures";
+import { plainFailureLines } from "./failure-lines";
 import { fetchAccountModelOptions } from "../models/AccountModelOptions";
 import { getChatById, launchChat } from "../models/Chats";
 import type { ChatSnapshot, TransitionKind } from "../models/Chats";
@@ -44,6 +48,8 @@ import { startChatOnAccount } from "../shell";
 import { harnessLabel } from "./harness-labels";
 import { capitalizeEffort, modelPickLabel } from "./model-pick-label";
 import { raiseFailureNotice, restoreComposerDraft, takeComposerDraft } from "./MessageInput";
+import { toastNewChatFailure } from "../chatToasts";
+import type { TakenComposerDraft } from "./MessageInput";
 import { hasUserTurn } from "./turn-grouping";
 
 /** The value of the model select's first row: no pick, so the target harness's default on a handoff and the
@@ -140,7 +146,10 @@ export async function switchToRoom(chatId: string): Promise<void> {
   try {
     await switchChat(chatId, "", "", mintMessageId(), null, "room");
   } catch (error) {
-    raiseFailureNotice(chatId, { title: "Couldn't make this chat a room", detail: describeRequestError(error) });
+    raiseFailureNotice(chatId, {
+      describe: (failed) => plainFailureLines(failed, "This chat couldn't be made a room"),
+      error,
+    });
   }
   m.redraw();
 }
@@ -151,7 +160,10 @@ export async function launchAwaitingChatAsRoom(chatId: string): Promise<void> {
   try {
     await launchChat(chatId, "", "", "room");
   } catch (error) {
-    raiseFailureNotice(chatId, { title: "Couldn't make a room", detail: describeRequestError(error) });
+    raiseFailureNotice(chatId, {
+      describe: (failed) => plainFailureLines(failed, "The room couldn't be made"),
+      error,
+    });
   }
   m.redraw();
 }
@@ -162,8 +174,11 @@ async function switchFreshChat(chatId: string, target: ProviderAccount): Promise
     await switchChat(chatId, target.id, "", mintMessageId());
   } catch (error) {
     raiseFailureNotice(chatId, {
-      title: `Couldn't switch to ${target.label}`,
-      detail: describeRequestError(error),
+      describe: (failure) => describeSwitchFailure(failure, target.label, false),
+      error,
+      ...(isRefusedForNewChat(error)
+        ? { action: { label: "Start a new chat", onclick: () => void startNewChatWithDraft(chatId, target.id, null) } }
+        : { retry: () => switchChat(chatId, target.id, "", mintMessageId()).then(() => undefined) }),
     });
   }
   m.redraw();
@@ -185,6 +200,11 @@ export function openSwitchDialog(chatId: string, target: ProviderAccount): void 
     fast: armedPick?.identity.fast ?? false,
     isBusy: false,
   };
+  loadModelOptions(chatId, target);
+}
+
+/** Read ``target``'s models into the open dialog, which is still the one for ``chatId`` and ``target``. */
+function loadModelOptions(chatId: string, target: ProviderAccount): void {
   m.redraw();
   void fetchAccountModelOptions(target.id)
     .then((options) => {
@@ -248,14 +268,30 @@ function renderPicker(dialog: OpenDialog): m.Children {
     return m("p", { class: "switch-dialog-loading type-caption text-content-subtle" }, "Loading models…");
   }
   if (dialog.optionsError !== null) {
-    return m("div", { class: "switch-dialog-models-failed type-caption text-content-subtle" }, [
-      m(
-        "p",
-        `${failureSentence(dialog.optionsError, "Couldn't load the list of models").message} ` +
-          `${whenNothingIsPicked}; you can change it once it is running.`,
-      ),
-      m(SeeDetails, { details: dialog.optionsError.details }),
-    ]);
+    const fallback =
+      dialog.kind === "rebind"
+        ? `${harness} will keep its current model`
+        : `${harness} will start on its default model`;
+    return m(FailureState, {
+      connection: getShellConnection(),
+      failure: {
+        message:
+          `${failureSentence(dialog.optionsError, "Couldn't load the list of models").message} ` +
+          `${fallback}, and you can change it once it's running.`,
+        details: dialog.optionsError.details,
+        isHelpOwed: false,
+      },
+      action: {
+        label: "Try again",
+        onclick: () => {
+          dialog.options = null;
+          dialog.optionsError = null;
+          loadModelOptions(dialog.chatId, dialog.target);
+        },
+      },
+      inline: true,
+      extra: "switch-dialog-models-failed mb-4",
+    });
   }
   if (dialog.options.length === 0) {
     return m(
@@ -318,17 +354,49 @@ async function startNewChat(dialog: OpenDialog): Promise<void> {
     pickOf(dialog)?.identity ?? (dialog.kind === "rebind" ? currentModelIdentity(getChatById(dialog.chatId)) : null);
   dialog.isBusy = true;
   m.redraw();
-  const draft = await takeComposerDraft(dialog.chatId);
-  if (draft === null) {
+  const isDraftTaken = await startNewChatWithDraft(dialog.chatId, dialog.target.id, pick);
+  if (!isDraftTaken) {
     dialog.isBusy = false;
     m.redraw();
     return;
   }
-  setPendingAccount(dialog.chatId, null);
-  const isStarted = await startChatOnAccount(dialog.target.id, draft.finalText, pick);
-  if (!isStarted) restoreComposerDraft(dialog.chatId, draft);
   if (open === dialog) open = null;
   m.redraw();
+}
+
+/** Open a new chat on ``accountId`` beside ``chatId`` with ``chatId``'s draft moved over; a failure puts the draft
+ *  back and is told on ``chatId``'s composer. False when the composer would not give up its draft (its own notice
+ *  says why), so nothing was started. */
+export async function startNewChatWithDraft(
+  chatId: string,
+  accountId: string,
+  pick: ModelIdentity | null,
+): Promise<boolean> {
+  const draft = await takeComposerDraft(chatId);
+  if (draft === null) return false;
+  setPendingAccount(chatId, null);
+  const startWith = async (taken: TakenComposerDraft): Promise<void> => {
+    try {
+      await startChatOnAccount(accountId, taken.finalText, pick);
+    } catch (error) {
+      restoreComposerDraft(chatId, taken);
+      throw error;
+    }
+  };
+  try {
+    await startWith(draft);
+  } catch (error) {
+    toastNewChatFailure(error, async () => {
+      const again = await takeComposerDraft(chatId);
+      if (again !== null) await startWith(again);
+    });
+  }
+  return true;
+}
+
+/** A switch refusal whose way forward is a new chat on the target, not another try. */
+export function isRefusedForNewChat(error: unknown): boolean {
+  return describeRequestFailure(error).kind === "cannot_move_to_account";
 }
 
 export function SwitchDialog(): m.Component<{ chatId: string }> {

@@ -12,6 +12,14 @@
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
+import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
+import { postJson } from "@imbue/workspace-ui/src/models/http";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
+import { raiseFailureNotice } from "./MessageInput";
+import { getShellConnection } from "../shellConnection";
+import { plainFailureLines, plainFailureSentence, shownFailureOfLines } from "./failure-lines";
+import type { FailureLines } from "./failure-lines";
 import { getChatById } from "../models/Chats";
 import { isAgentProcessAlive, isAgentProcessDead } from "./agentLiveness";
 import { handoffPhaseText } from "./handoff-phase";
@@ -25,9 +33,11 @@ interface AgentTerminalPanelAttrs {
 
 export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
   let starting = true;
-  let startError: string | null = null;
+  let startError: FailureLines | null = null;
 
-  async function ensureAgentStarted(chatId: string): Promise<void> {
+  /** Start the agent. A start the panel ran on its own, or its in-page failure state's Try again, that fails shows
+   *  that state; the Start agent button's failure is told over the composer, where a failed action in a chat goes. */
+  async function ensureAgentStarted(chatId: string, isPressed = false): Promise<void> {
     // Defensive: if the panel was constructed without a chatId (e.g. a
     // legacy or corrupt PanelParams entry from a restored layout), there is
     // no agent to start. POSTing to `/api/chats//start` would just 404;
@@ -37,16 +47,13 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
       m.redraw();
       return;
     }
+    const start = (): Promise<void> => postJson(apiUrl(`/api/chats/${encodeURIComponent(chatId)}/start`), {});
     try {
-      const response = await fetch(apiUrl(`/api/chats/${encodeURIComponent(chatId)}/start`), {
-        method: "POST",
-      });
-      if (!response.ok) {
-        const data = (await response.json().catch(() => ({}))) as { detail?: string };
-        startError = data.detail ?? `Failed to start agent (HTTP ${response.status})`;
-      }
+      await start();
     } catch (e) {
-      startError = (e as Error).message;
+      const describe = (error: unknown): FailureLines => plainFailureLines(error, "The agent couldn't be started");
+      if (isPressed) raiseFailureNotice(chatId, { describe, error: e, retry: start });
+      else startError = describe(e);
     } finally {
       starting = false;
       m.redraw();
@@ -105,36 +112,39 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
           },
           [
             m("div", { class: "type-title text-content" }, chat.name),
-            // The explanation sets the column's width and the error wraps inside it (a zero
-            // width that grows to the column's), so a long error stays under the line it follows.
-            m("div", { class: "flex w-fit max-w-full flex-col items-center gap-3 text-center" }, [
-              m(
-                "div",
-                { class: "type-body text-content-subtlest" },
-                "This agent is stopped, so its terminal has nothing to attach to.",
-              ),
-              // A failed start leaves the agent dead, which lands back on this face --
-              // without this line the Start button would appear to silently do nothing.
-              startError === null
-                ? null
-                : m(
+            startError === null
+              ? [
+                  m(
                     "div",
-                    { class: "agent-terminal-start-error w-0 min-w-full type-body text-content-danger" },
-                    `Could not start agent: ${startError}`,
+                    { class: "type-body text-content-subtlest text-center" },
+                    "This agent isn't running, so there's nothing to show here yet.",
                   ),
-            ]),
-            m(
-              Button,
-              {
-                extra: "agent-terminal-start mt-1",
-                onclick: () => {
-                  starting = true;
-                  startError = null;
-                  void ensureAgentStarted(vnode.attrs.chatId);
-                },
-              },
-              "Start agent",
-            ),
+                  m(
+                    Button,
+                    {
+                      extra: "agent-terminal-start mt-1",
+                      onclick: () => {
+                        starting = true;
+                        void ensureAgentStarted(vnode.attrs.chatId, true);
+                      },
+                    },
+                    "Start agent",
+                  ),
+                ]
+              : // A failed start leaves the agent dead, which lands back on this face.
+                m(FailureState, {
+                  connection: getShellConnection(),
+                  failure: shownFailureOfLines(startError),
+                  action: {
+                    label: "Try again",
+                    onclick: () => {
+                      starting = true;
+                      startError = null;
+                      void ensureAgentStarted(vnode.attrs.chatId);
+                    },
+                  },
+                  extra: "agent-terminal-start-error",
+                }),
           ],
         );
       }
@@ -145,8 +155,10 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
         return m("div", { class: "flex h-full flex-col" }, [
           m(
             "div",
-            { class: "agent-terminal-start-error flex-none px-2 py-1 type-caption text-content-danger" },
-            `Could not start agent: ${startError}`,
+            {
+              class: `${bannerClass("agent-terminal-start-error", "danger", { block: true })} m-2 flex flex-none flex-col gap-1`,
+            },
+            [plainFailureSentence(startError), m(SeeDetails, { details: startError.details })],
           ),
           m(
             "div",

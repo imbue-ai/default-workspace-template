@@ -60,7 +60,6 @@ import {
   removeChatsUpdatedListener,
 } from "../models/Chats";
 import type { ProvisionalChat } from "../models/Chats";
-import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
 import { accountForFirstSend, openProviderChooser, whenAccountsReadyToChoose } from "../models/Providers";
 import { maybeApplyFastModeLimit } from "./fast-mode-limit";
 import { FastModeNotice } from "./FastModeNotice";
@@ -68,7 +67,10 @@ import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { EmptySlot } from "./EmptySlot";
 import { uploadFilesToComposer } from "../models/ComposerAttachments";
-import { MessageInput } from "./MessageInput";
+import { MessageInput, startReplacementChat } from "./MessageInput";
+import { isAgentProcessDead } from "./agentLiveness";
+import { getShellConnection } from "../shellConnection";
+import { destroyChat, startChat } from "../root/verbs";
 import { ModelProviderMenu } from "./ModelProviderMenu";
 import { AgentTerminalPanel } from "./AgentTerminalPanel";
 import { chatFlipCard } from "./chat-flip";
@@ -104,21 +106,26 @@ import { CloudConnectionsDialog } from "./CloudConnectionsDialog";
 import { hasLandedLiveSwitch, hasOpenHandoffRequest, isTailTurnSettled, liveCompactionOf } from "./turn-grouping";
 import { closeRunningCompactionChips } from "./compaction-chips";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { joinDetailLines, plainFailureLines, plainFailureLinesOf, shownFailureOfLines } from "./failure-lines";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
+import { toastChatFailure, tryAgainToastAction } from "../chatToasts";
 
-// The terminal output a page shows in place of a transcript: what mngr printed when a create
-// failed, or the tmux screen of an agent with no session. Shared so the two read the same.
 // The one quiet line an empty conversation shows while its chat starts, and once it is up.
 const STARTING_STATUS = "Starting your chat…";
 const READY_STATUS = "Your chat is ready.";
 // Claude deleted some of the chat's session files; an agent elsewhere can rebuild them from mngr's copy.
+/** ``chatId`` as a toast names it: its title in quotes, or "this chat" before it has one. */
+function namedChat(chatId: string): string {
+  const title = getChatById(chatId)?.title ?? getProvisionalChat(chatId)?.name ?? null;
+  return title === null || title === "" ? "this chat" : `"${title}"`;
+}
+
 const HISTORY_MISSING_NOTICE =
   "Some of this chat's messages are no longer available. Ask an agent in another chat to restore them.";
 const EMPTY_CONVERSATION_STATUS_CLASS =
   "message-list-status pointer-events-none absolute inset-x-0 top-1/3 text-center type-body text-content-subtle";
-
-const TERMINAL_OUTPUT_CLASS =
-  "type-body type-literal bg-surface-inverse text-content-inverse p-4 rounded-md overflow-auto w-full max-h-96";
 
 function getChatTerminalUrl(chatId: string): string {
   // The ttyd dispatch script is invoked as `bash -c "$SCRIPT" <args...>` where
@@ -294,6 +301,10 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
   let isFlipped = false;
   let hasEverFlipped = false;
 
+  function turnOnSourceView(): void {
+    if (!isFlipped) toggleSourceView();
+  }
+
   function toggleSourceView(): void {
     isFlipped = !isFlipped;
     // Turning the card over is the user navigating TO the terminal, so the host grants it
@@ -371,10 +382,10 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
   // unbounded request loop rather than the one-shot capture the view wants.
   let screenAttemptedChatId: string | null = null;
 
-  // A launch of this provisional chat (the page's Try again) in flight, and how the last one
-  // was refused.
+  // A launch of this provisional chat (the page's Try again) in flight.
   let launchInFlight = false;
-  let launchError: string | null = null;
+  // A Remove this chat (a failed create) or a Start this chat (a stopped agent with nothing to show) in flight.
+  let pageActionInFlight = false;
 
   async function fetchScreenCapture(chatId: string): Promise<void> {
     if (screenAttemptedChatId === chatId) {
@@ -405,7 +416,6 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
   async function relaunch(chatId: string, mintedAccountId: string): Promise<void> {
     if (launchInFlight) return;
     launchInFlight = true;
-    launchError = null;
     m.redraw();
     await whenAccountsReadyToChoose();
     const account = accountForFirstSend(mintedAccountId);
@@ -423,11 +433,38 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     try {
       await launchChat(chatId, accountId);
     } catch (error) {
-      launchError = describeRequestError(error);
+      const named = namedChat(chatId);
+      toastChatFailure(
+        plainFailureLines(error, `Couldn't start ${named}`, {
+          notAnswered: `The workspace didn't answer, so ${named} may not have started.`,
+        }),
+        { actions: [tryAgainToastAction(() => void launchOn(chatId, accountId))] },
+      );
     } finally {
       launchInFlight = false;
       m.redraw();
     }
+  }
+
+  /** Run a button of the page (``run``) on ``chatId``: a failure is told in a toast naming the chat, with
+   *  ``whatFailed`` (with ``{chat}`` for the chat) and ``unanswered`` for one nothing answered, and Try again. */
+  function runPageAction(chatId: string, run: () => Promise<void>, whatFailed: string, unanswered: string): void {
+    if (pageActionInFlight) return;
+    pageActionInFlight = true;
+    run()
+      .catch((error: unknown) => {
+        const named = namedChat(chatId);
+        toastChatFailure(
+          plainFailureLines(error, whatFailed.replace("{chat}", named), {
+            notAnswered: unanswered.replace("{chat}", named),
+          }),
+          { actions: [tryAgainToastAction(() => runPageAction(chatId, run, whatFailed, unanswered))] },
+        );
+      })
+      .finally(() => {
+        pageActionInFlight = false;
+        m.redraw();
+      });
   }
 
   /** A conversation with nothing in it yet -- being created, loading, or empty -- drawn as the
@@ -534,11 +571,13 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
    *  first bubble names its sender ("You" for the viewer's own) unless it carries on the run of the turn drawn
    *  above. */
   function renderPendingSends(chatId: string, run: PendingBubbleRun): m.Vnode[] {
+    // A room has no agent's terminal to check a send in, and a chat still being created has none yet.
+    const hasTerminal = getChatById(chatId) !== undefined && !isRoomChat(chatId);
     return [
       ...renderQueuedMessages(chatId, run),
       ...renderHeldSends(chatId, run),
       ...(provisionalRecord(chatId) === null ? [] : renderProvisionalHeldSends(chatId, run)),
-      ...renderOutgoingMessages(chatId, run),
+      ...renderOutgoingMessages(chatId, run, hasTerminal ? turnOnSourceView : undefined),
     ];
   }
 
@@ -574,10 +613,6 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
   /** The page of a chat that is not an agent yet, by its phase. */
   function renderProvisional(chatId: string, provisional: ProvisionalChat): m.Vnode {
     if (provisional.phase === "creating") {
-      // The create is running, whoever started it: a refusal this page recorded from an earlier
-      // attempt (another page's Try again won the race) is over, and must not be shown under a
-      // later failure's own reason.
-      launchError = null;
       return renderStarting(chatId);
     }
     if (provisional.phase === "awaiting_first_send") {
@@ -585,26 +620,48 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
       // post-launch-paths plan section 3.7): an empty conversation over the composer, whose send launches it.
       return renderEmptyConversation("message-list-empty message-list-awaiting", renderOutgoingMessages(chatId));
     }
+    const hasAccount = provisional.account_id !== "";
     return m(
       "div",
       { class: "message-list-create-failed flex flex-col items-center justify-center h-full gap-4 p-8" },
       [
         ...renderFailedCreateHeldSends(chatId),
-        m("p", { class: "type-heading text-content" }, "This chat could not be started"),
-        m("pre", { class: `${TERMINAL_OUTPUT_CLASS} whitespace-pre-wrap` }, provisional.error ?? "mngr create failed"),
-        launchError !== null ? m("p", { class: "text-content-danger type-body" }, launchError) : null,
-        provisional.account_id !== ""
-          ? m(
-              Button,
-              {
-                variant: "primary",
-                extra: "message-list-create-retry",
-                readonly: launchInFlight,
+        m(FailureState, {
+          connection: getShellConnection(),
+          failure: {
+            message: hasAccount
+              ? "This chat's agent couldn't be started. Try again, or start a new chat on a different provider."
+              : "Sign in to a provider to start this chat.",
+            details: provisional.error,
+            isHelpOwed: false,
+          },
+          action: hasAccount
+            ? {
+                label: launchInFlight ? "Starting…" : "Try again",
                 onclick: () => void relaunch(chatId, provisional.account_id),
+              }
+            : {
+                label: "Choose a provider",
+                onclick: () => openProviderChooser({ onSignedIn: (accountId) => void launchOn(chatId, accountId) }),
               },
-              launchInFlight ? "Starting…" : "Try again",
-            )
-          : null,
+        }),
+        m(
+          Button,
+          {
+            sm: true,
+            variant: "ghost",
+            extra: "message-list-remove-chat",
+            readonly: pageActionInFlight,
+            onclick: () =>
+              runPageAction(
+                chatId,
+                () => destroyChat(chatId),
+                "Couldn't remove {chat}",
+                "The workspace didn't answer, so {chat} may not have been removed.",
+              ),
+          },
+          "Remove this chat",
+        ),
       ],
     );
   }
@@ -740,6 +797,50 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     return hasReceivedChatList() && !(notFoundRetryInFlight && currentChatId === chatId);
   }
 
+  /** A chat whose conversation the chat app does not have: gone, stopped, or with nothing in it yet. The agent's
+   *  terminal screen, and why it could not be read, are behind See details. */
+  function renderNothingToShow(chatId: string): m.Vnode {
+    const agent = getChatById(chatId)?.active_agent;
+    const screenDetails = screenLoading
+      ? null
+      : joinDetailLines([
+          screenContent,
+          screenError === null ? null : `Could not read the agent's terminal: ${screenError}`,
+        ]);
+    const isGone = agent === undefined;
+    const isStopped = agent !== undefined && isAgentProcessDead(agent.state);
+    return m(
+      "div",
+      { class: "message-list-not-found flex flex-col items-center justify-center h-full p-8" },
+      m(FailureState, {
+        connection: getShellConnection(),
+        failure: {
+          message: isGone
+            ? "This chat is no longer here."
+            : isStopped
+              ? "This chat has nothing to show yet -- its agent isn't running."
+              : "This chat has nothing to show yet.",
+          details: screenDetails,
+          isHelpOwed: false,
+        },
+        action: isGone
+          ? { label: "Start a new chat", onclick: () => startReplacementChat() }
+          : isStopped
+            ? {
+                label: pageActionInFlight ? "Starting…" : "Start this chat",
+                onclick: () =>
+                  runPageAction(
+                    chatId,
+                    () => startChat(chatId),
+                    "Couldn't start {chat}",
+                    "The workspace didn't answer, so {chat} may not have started.",
+                  ),
+              }
+            : null,
+      }),
+    );
+  }
+
   function renderMessages(chatId: string): m.Vnode {
     // A provisional record short-circuits the load: there is no agent to read yet. A load that
     // raced ahead of the record (a page opened before the socket replayed it) 404s and latches
@@ -764,17 +865,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     }
     if (isConversationNotFound(chatId)) {
       fetchScreenCapture(chatId);
-      return m("div", { class: "message-list-not-found flex flex-col items-center justify-center h-full gap-4 p-8" }, [
-        m("p", { class: "type-heading text-content" }, "No conversation data"),
-        m("p", { class: "text-content-subtle" }, "This agent has no Claude session. It may have crashed on startup."),
-        screenLoading
-          ? m("p", { class: "text-content-subtle" }, "Loading terminal output...")
-          : screenContent
-            ? m("pre", { class: `${TERMINAL_OUTPUT_CLASS} whitespace-pre` }, screenContent)
-            : screenError
-              ? m("p", { class: "text-content-subtle type-body" }, `Could not capture terminal: ${screenError}`)
-              : null,
-      ]);
+      return renderNothingToShow(chatId);
     }
 
     // A message the user just sent counts as content even before any event
@@ -803,10 +894,16 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     }
 
     if (hasNothingToShow && load.error !== null) {
-      return m("div", { class: "message-list-error flex flex-col items-center justify-center h-full gap-3" }, [
-        m("p", { class: "text-content-danger" }, load.error),
-        m(Button, { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) }, "Refresh"),
-      ]);
+      const lines = plainFailureLinesOf(load.error, "This conversation couldn't be loaded", { requestKind: "read" });
+      return m(
+        "div",
+        { class: "message-list-error flex flex-col items-center justify-center h-full p-8" },
+        m(FailureState, {
+          connection: getShellConnection(),
+          failure: shownFailureOfLines(lines),
+          action: { label: "Try again", onclick: () => reloadAfterFailure(chatId) },
+        }),
+      );
     }
 
     // The same failure, over a transcript that is already on screen. Keeping the
@@ -818,14 +915,32 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     const failedReloadNotice =
       load.error === null
         ? null
-        : m("div", { class: "message-list-stale-notice flex items-center gap-3 border-b border-border px-3 py-1.5" }, [
-            m("span", { class: "type-body text-content-danger" }, `Couldn't refresh this conversation: ${load.error}`),
-            m(
-              Button,
-              { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) },
-              "Refresh",
-            ),
-          ]);
+        : m(
+            "div",
+            {
+              class: `${bannerClass("message-list-stale-notice", "danger", { block: true })} mx-3 mt-2 flex flex-col gap-1`,
+            },
+            [
+              m("div", { class: "flex flex-wrap items-center gap-x-3 gap-y-1" }, [
+                m(
+                  "span",
+                  { class: "min-w-0 flex-1" },
+                  "Couldn't refresh this conversation -- what you see may be out of date.",
+                ),
+                m(
+                  Button,
+                  { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) },
+                  "Try again",
+                ),
+              ]),
+              m(SeeDetails, {
+                details: joinDetailLines([
+                  load.error.cause === "user_facing" ? load.error.userFacingMessage : null,
+                  load.error.details,
+                ]),
+              }),
+            ],
+          );
 
     const historyMissingNotice = isHistoryMissing(chatId)
       ? m(
@@ -1101,6 +1216,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 m(InterruptedNotice, { chatId }),
                 m(MessageInput, {
                   chatId,
+                  onTurnOnSourceView: isListed ? turnOnSourceView : undefined,
                   leading: isGutterHeld
                     ? m(ModelProviderMenu, {
                         chatId,

@@ -18,7 +18,10 @@ vi.mock("../shell", () => ({
     return Promise.resolve(true);
   },
 }));
-vi.mock("../models/Chats", () => ({ getChatById: () => state.chat ?? undefined }));
+vi.mock("../models/Chats", () => ({
+  getChatById: () => state.chat ?? undefined,
+  addHeldSendFailedListener: () => undefined,
+}));
 vi.mock("../models/HarnessCatalog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/HarnessCatalog")>()),
   getHarnessCatalog: (await import("../models/harnessCatalogFixture")).harnessCatalogFixture,
@@ -29,9 +32,6 @@ vi.mock("../models/Handoffs", () => ({
     state.retries.push([chatId, accountId]);
     return state.retryRejects ? Promise.reject(new Error("no such account")) : Promise.resolve({ phase: "switching" });
   },
-}));
-vi.mock("@imbue/workspace-ui/src/models/request-error", () => ({
-  describeRequestError: (error: unknown) => (error as Error).message,
 }));
 
 import m from "mithril";
@@ -102,7 +102,10 @@ describe("the failed-switch notice", () => {
   it("shows the reason and retries on the failed target by default", async () => {
     render();
     expect(ROOT().querySelector(".handoff-failed-title")?.textContent).toBe("Could not start Codex");
-    expect(ROOT().querySelector(".handoff-failed-reason")?.textContent).toContain("no such template");
+    expect(ROOT().querySelector(".handoff-failed-reason")?.textContent).toBe(
+      "Try again, or start a new chat instead.",
+    );
+    expect(ROOT().querySelector(".see-details-text")?.textContent).toContain("no such template");
     expect(TRIGGER()?.textContent).toBe("OpenAI (Codex)");
     expect(offeredAccountIds()).toEqual(ACCOUNTS.map((a) => a.id));
 
@@ -117,7 +120,10 @@ describe("the failed-switch notice", () => {
     });
     render();
     expect(ROOT().querySelector(".handoff-failed-title")?.textContent).toBe("Could not set the model on Codex");
-    expect(ROOT().querySelector(".handoff-failed-reason")?.textContent).toContain("Unknown model 'gpt-6-astra'");
+    expect(ROOT().querySelector(".handoff-failed-reason")?.textContent).toBe(
+      "Codex is running, on another model than the one you picked. Try again, or start a new chat instead.",
+    );
+    expect(ROOT().querySelector(".see-details-text")?.textContent).toContain("Unknown model 'gpt-6-astra'");
     expect(ROOT().querySelector(".handoff-retry-button")).not.toBeNull();
   });
 
@@ -129,7 +135,10 @@ describe("the failed-switch notice", () => {
     await flush();
     render();
     expect(state.retries).toEqual([["agent-1", "acct-google"]]);
-    expect(ROOT().querySelector(".handoff-retry-error")?.textContent).toBe("no such account");
+    expect(ROOT().querySelector(".handoff-retry-error")?.textContent).toBe("Couldn't try the move again. Try again.");
+    expect([...ROOT().querySelectorAll(".see-details-text")].map((node) => node.textContent).join("\n")).toContain(
+      "no such account",
+    );
     expect(ROOT().querySelector(".handoff-failed-title")).not.toBeNull();
   });
 
@@ -148,7 +157,9 @@ describe("the failed-switch notice", () => {
     });
     render();
     expect(ROOT().querySelector(".handoff-failed-title")?.textContent).toBe("Could not set the model on Claude Code");
-    expect(ROOT().querySelector(".handoff-failed-reason")?.textContent).toContain("Unknown model 'gpt-6-astra'");
+    expect(ROOT().querySelector(".handoff-failed-reason")?.textContent).toBe(
+      "Claude Code is running, on another model than the one you picked. Try again, or start a new chat instead.",
+    );
   });
 
   it("names the restart and offers only the agent's own harness and lane for a failed rebind", () => {

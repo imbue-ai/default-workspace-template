@@ -1,3 +1,4 @@
+import type { FailureLines } from "./views/failure-lines";
 import type { EventsResponse } from "./models/Response";
 
 /**
@@ -20,6 +21,8 @@ export interface ChatPageEmbedApi {
   hidden(): void;
   /** Put ``text`` in this page's composer above whatever is there, unsent (the root's ``draft`` param). */
   prependDraft(text: string): void;
+  /** Tell ``failure`` in the notice over this page's composer: something the root did for this chat failed. */
+  tellFailure(failure: FailureLines): void;
   /** Show ``hint`` as the composer's placeholder until the next send, and focus it (the multiplayer spec, section
    *  9.2: "How do you want to change <app>?"). */
   hintComposer(hint: string): void;
