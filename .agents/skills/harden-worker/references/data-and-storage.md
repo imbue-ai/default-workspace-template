@@ -101,10 +101,11 @@ store this leaves whole is the user's only copy of something (below).
   cannot be fetched or made again: what the user entered, or readings from a
   source that keeps no history. Give it no bound that deletes. Bound what
   surrounds it (caches, logs, copies of records the source still holds), and
-  write how fast it grows in the creation's README. When its growth could fill
-  the disk, use a means that deletes nothing: compress what is finished, or stop
-  writing while free space is low and say so. Keeping such a store whole is
-  this rule, not a choice of yours, so it does not go on `Decisions made:`.
+  write how fast it grows in the creation's README, or in its `SKILL.md` for a
+  skill, which has no README. When its growth could fill the disk, use a means
+  that deletes nothing: compress what is finished, or stop writing while free
+  space is low and say so. Keeping such a store whole is this rule, not a
+  choice of yours, so it does not go on `Decisions made:`.
 - **Prefer existing rotation/TTL machinery over hand-rolled deletion.** Use log
   rotation, a store's built-in TTL/size cap, or the repo's existing retention
   helpers before writing your own prune loop -- and never delete by a fragile
