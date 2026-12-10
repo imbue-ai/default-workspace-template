@@ -626,6 +626,19 @@ describe("a hover trigger that a tap does not open", () => {
     expect(menu.isOpen()).toBe(false);
   });
 
+  it("opens when the mouse arrives straight from a trigger of the menu's that a tap opens", () => {
+    const other = document.createElement("button");
+    document.body.appendChild(other);
+    spreadOnto(other, menu.hoverTriggerAttrs());
+    other.dispatchEvent(new MouseEvent("mouseenter"));
+    // The browser's order again: this trigger hears the mouse arrive before the other hears it go.
+    fire("pointerenter", "mouse");
+    other.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: trigger }));
+    vi.advanceTimersByTime(40);
+    expect(menu.isOpen()).toBe(true);
+    expect(onBeforeOpen).toHaveBeenCalledTimes(1);
+  });
+
   it("does not open when the mouse leaves before the delay is out", () => {
     fire("pointerenter", "mouse");
     fire("pointerleave", "mouse");

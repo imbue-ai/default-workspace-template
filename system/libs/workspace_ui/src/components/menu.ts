@@ -434,6 +434,8 @@ export function createMenu(options: MenuOptions): Menu {
   // pointer leaving the trigger-and-card pair the way a submenu does, and lays no sheet under
   // itself, so the chrome the trigger sits in stays hoverable on the way past.
   let hoverTrigger: HTMLElement | null = null;
+  // The trigger a rest is counting down on, and the count.
+  let pendingHoverTrigger: HTMLElement | null = null;
   let triggerHoverTimer: number | null = null;
   let hoverLeaveTimer: number | null = null;
 
@@ -457,6 +459,7 @@ export function createMenu(options: MenuOptions): Menu {
       window.clearTimeout(triggerHoverTimer);
       triggerHoverTimer = null;
     }
+    pendingHoverTrigger = null;
   }
 
   function cancelHoverLeave(): void {
@@ -1072,14 +1075,18 @@ export function createMenu(options: MenuOptions): Menu {
         cancelHoverLeave();
         if (hoverTrigger === element) return;
         cancelTriggerHover();
+        pendingHoverTrigger = element;
         triggerHoverTimer = window.setTimeout(() => {
           triggerHoverTimer = null;
+          pendingHoverTrigger = null;
           onBeforeOpen?.();
           open(element, element);
         }, SUBMENU_HOVER_DELAY_MS);
       };
       const onLeave = (event: MouseEvent): void => {
-        cancelTriggerHover();
+        // Its own count only: one menu serves triggers on mouse events and triggers on pointer events, and a browser
+        // sends a move's pointer events first, so the trigger the pointer went to may already be counting.
+        if (pendingHoverTrigger === event.currentTarget) cancelTriggerHover();
         scheduleHoverClose(event.relatedTarget);
       };
       // A browser follows a tap with mouse events (an enter, and no leave), while a pointer event names the kind of
