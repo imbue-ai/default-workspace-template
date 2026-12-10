@@ -138,8 +138,7 @@ causes rather than re-discovering them.
 The three checks, only with that `yes`:
 
 **Services.** Use the **`check-app-errors`** skill to scan the services
-efficiently (`supervisorctl status` + a few targeted greps of
-`/var/log/supervisor/`).
+efficiently (one scan of the services, their logs and the routines).
 
 **System health.** Check:
 

@@ -14,6 +14,8 @@ dependencies = [
     "imbue-common",
     "oom-priority",
     "pydantic>=2.0",
+    # The running programs' pids, and quitting one of the user's apps, over supervisord's control socket.
+    "supervisord-client",
     # How the backup runs stand, read from the backup service's event log.
     "workspace-backups",
     "werkzeug>=3.0",

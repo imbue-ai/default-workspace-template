@@ -23,8 +23,7 @@ appears in the chat.
 Three checks, all look-only:
 
 - Use the **`check-app-errors`** skill to look over the workspace's services
-  efficiently (`supervisorctl status` plus a few targeted greps of
-  `/var/log/supervisor/`).
+  efficiently (one scan of the services, their logs and the routines).
 - Check basic system health: disk (`uv run --no-sync disk-headroom`, which also
   sees a cloud machine's disk quota, where `df` does not), memory
   (`python3 system/services/oom_priority/bin/workspace_memory.py free`, the
