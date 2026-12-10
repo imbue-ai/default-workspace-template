@@ -12,6 +12,10 @@ import m from "mithril";
 import type { WelcomeMotion, WelcomeSpot, WelcomeStage } from "../models/FirstRunWelcome";
 import { TURN_FACE_SIZE_PX } from "./participant-picture";
 
+/** The desktop character's colour, so the welcome's is the workspace's. A theme that fixes the character's colour
+ *  sets `--desk-avatar-color` for every page; the standard theme sets it in the shell alone, to the workspace
+ *  colour's primary, which this page wears as `--color-surface-primary-bold`. */
+const COLOR = "var(--desk-avatar-color, var(--color-surface-primary-bold))";
 const DRAWN_PX = 160;
 const SEATED_PX = TURN_FACE_SIZE_PX * STILL_BODY_SPAN;
 const SEATED_INSET_PX = (TURN_FACE_SIZE_PX - SEATED_PX) / 2;
@@ -144,6 +148,7 @@ export function WelcomeCharacter(): m.Component<WelcomeCharacterAttrs> {
         },
         m(ImbueCharacter, {
           size: DRAWN_PX,
+          color: COLOR,
           mood: "idle",
           shadow: false,
           interactive: false,

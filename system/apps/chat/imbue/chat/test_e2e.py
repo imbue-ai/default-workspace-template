@@ -1101,6 +1101,20 @@ _RECORD_WHETHER_THE_WELCOME_IS_STAGED_JS = """
 
 _WELCOME_MESSAGE_STARTS = ("Hi, I'm your Studio agent.", "With Studio you can", "How do you want to start?")
 
+# The welcome character's body as drawn, and the primary colour the chat page resolves, which is the workspace
+# colour's.
+_WELCOME_CHARACTER_AND_PRIMARY_FILLS_JS = """
+() => {
+  const body = document.querySelector('[data-welcome-character] [data-character-path]');
+  const probe = document.createElement('div');
+  probe.style.color = 'var(--color-surface-primary-bold)';
+  document.body.append(probe);
+  const primary = getComputedStyle(probe).color;
+  probe.remove();
+  return { body: getComputedStyle(body).fill, primary };
+}
+"""
+
 
 def _record_whether_the_welcome_is_staged(page: Page, chat_id: str) -> Frame:
     """Once the first-run chat's page holds its welcome's messages, start recording whether it ever stages them
@@ -1141,16 +1155,18 @@ def _assert_the_welcome_is_drawn_whole(chat: Frame | FrameLocator) -> None:
 def test_the_first_run_welcome_is_carried_in_by_the_character_ahead_of_the_suggestions(
     tmp_path: Path, page: Page
 ) -> None:
-    """With motion allowed the first-run chat's welcome is carried in. While it plays the character stands over the
-    transcript, a message it has not reached keeps its place unseen, and the start suggestions wait, neither open
-    over the transcript nor on the line above the composer. Once it is done the welcome is drawn whole, the
-    character is gone, the suggestions rise, and the welcome is marked played."""
+    """With motion allowed the first-run chat's welcome is carried in. While it plays the character, in the
+    workspace's colour, stands over the transcript, a message it has not reached keeps its place unseen, and the
+    start suggestions wait, neither open over the transcript nor on the line above the composer. Once it is done the
+    welcome is drawn whole, the character is gone, the suggestions rise, and the welcome is marked played."""
     with running_workspace(tmp_path) as server:
         main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
         chat = _chat(page, main_chat_id)
         frame = _record_whether_the_welcome_is_staged(page, main_chat_id)
 
         expect(chat.locator("[data-welcome-character]")).to_have_count(1, timeout=15000)
+        fills = frame.evaluate(_WELCOME_CHARACTER_AND_PRIMARY_FILLS_JS)
+        assert fills["body"] == fills["primary"], "the character is drawn in the workspace's colour"
         expect(chat.locator(".message-assistant").nth(2)).to_have_css("visibility", "hidden")
         expect(chat.locator(".suggestion-pill")).to_have_count(0)
         expect(chat.locator(".chat-suggestions .suggestion-line-toggle")).to_have_count(0)
