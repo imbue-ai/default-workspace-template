@@ -125,7 +125,10 @@ def read_expected_exit_codes(conf_dir: Path) -> dict[str, frozenset[int]]:
     program file cannot be read or parsed, or names exit codes that are not integers."""
     codes_by_program: dict[str, frozenset[int]] = {}
     for path in sorted(conf_dir.glob("*.conf")):
-        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        # The inline comments supervisord's own parser strips (supervisor.options.UnhosedConfigParser).
+        parser = configparser.ConfigParser(
+            interpolation=None, strict=False, inline_comment_prefixes=(";", "#")
+        )
         try:
             with path.open(encoding="utf-8") as conf:
                 parser.read_file(conf)

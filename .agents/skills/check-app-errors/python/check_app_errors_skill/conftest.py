@@ -65,7 +65,7 @@ def workspace_root(tmp_path: Path) -> Path:
     conf_dir = tmp_path / "repo" / "system" / "supervisord.conf.d"
     conf_dir.mkdir(parents=True)
     (conf_dir / "env-converge.conf").write_text(
-        "[program:env-converge]\ncommand=env-converge\nautorestart=false\nexitcodes=0,3\n"
+        "[program:env-converge]\ncommand=env-converge\nautorestart=false\nexitcodes=0,3 ; 3 is converged with packages missing\n"
     )
     (conf_dir / "screen-xorg.conf").write_text(
         "[program:screen-xorg]\ncommand=Xorg\nautostart=false\n"
