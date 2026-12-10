@@ -205,8 +205,8 @@ A failure that owes the person help leaves a toast that stays, on which the
 page's `Toasts` draws "Ask an agent to fix this" where a shell frames the page,
 and "Report a bug" only where no agent can be asked. That is every failure
 nothing explained and every refusal that leaves the person unable to do what
-they meant, known cause or not: a folder that can't be written, a name already
-taken, no permission, a computer that shares read-only. The ask (`askAgentFromToasts`, sending the
+they meant, known cause or not: a folder that can't be written, a move onto a
+name already taken, no permission, a computer that shares read-only. The ask (`askAgentFromToasts`, sending the
 toast's `agentRequest` through the app contract's `askAgentToFix`) carries the
 sentence and the details, which say what was being done and where, to the chat
 about Files, opened beside the window (the
@@ -235,9 +235,12 @@ read again, so it goes from the listing. A move, a rename, a save or a download
 of it says `"todo.md" isn't there anymore. It may have been moved or deleted.`
 in a note that goes, and the folder it was in is read again.
 
-A rename says a refusal in the name field, which has no room for a button, and
-reads the folder again; one nothing explained, or of an item that is gone, ends
-the rename and leaves a toast instead. What could not be loaded is said in its
+A name already taken is the name field's to say, with no remedies: the rename
+field in the folder (checked against the listing, then the server, and the
+folder read again), the Rename dialog of a file's page, and the name dialog of
+New Folder and New File in a computer's live share, which stays open on it. A
+rename the server refuses is a failed action like any other: the field closes,
+a toast says why, and the folder is read again. What could not be loaded is said in its
 place with `workspace_ui`'s `FailureState`, its lead action Try again and, for
 a failure that owes help, "Ask an agent to fix this" ("Report a bug" where no
 agent can be asked): a folder that cannot be listed and a file whose text

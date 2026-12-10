@@ -87,9 +87,13 @@ export interface FilesHost extends FailureHost {
   openFile(path: string): void;
   confirmDelete(entries: readonly Entry[]): Promise<boolean>;
   confirmReplace(names: readonly string[]): Promise<ConflictChoice>;
-  /** Ask what to call a new folder or file, `suggested` filled in; null when the user backs out. */
-  askNewName(suggested: string, isFolder: boolean): Promise<string | null>;
+  /** Ask what to call a new folder or file, `suggested` filled in, held to `check`; null when the user backs out. */
+  askNewName(suggested: string, isFolder: boolean, check: NameCheck): Promise<string | null>;
 }
+
+/** Why a name typed into a name field cannot be used, asked once it is submitted: its sentence under the field, or
+ *  null when it can be. */
+export type NameCheck = (name: string) => Promise<string | null>;
 
 /** How a click changes the selection: to just this, this added or taken away, or the run from the last click. */
 export type SelectHow = "only" | "toggle" | "extend";
@@ -122,16 +126,31 @@ export function compareEntries(a: Entry, b: Entry, sort: SortOrder): number {
   return sort.descending ? -order : order;
 }
 
-/** Rename `path` to `target` (named `name`), as a folder's name field and a file's page both do; what went wrong, or
- *  null once it is done. */
-export async function renameOnServer(path: string, target: string, name: string): Promise<FilesFailure | null> {
-  const tried = `rename ${path} to ${target}`;
+/** What a name field says of a name already in use where it would go. */
+export function takenSentence(name: string): string {
+  return `"${name}" is already taken.`;
+}
+
+/** Whether something is already at `target`, as a name field checks before its change is sent: its sentence, or null
+ *  when the name is free or the server could not be asked, in which case the change goes ahead and tells its own
+ *  failure. */
+export async function nameTakenAt(target: string, name: string): Promise<string | null> {
   try {
-    if (await server.exists(target)) return plainFailure(`"${name}" is already taken.`, tried);
+    return (await server.exists(target)) ? takenSentence(name) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Rename `path` to `target` (named `name`), as a folder's name field and a file's page both do once the name is
+ *  checked; what went wrong, or null once it is done. */
+export async function renameOnServer(path: string, target: string, name: string): Promise<FilesFailure | null> {
+  try {
     await server.movePath(path, target);
     return null;
   } catch (error) {
     const whatFailed = `Couldn't rename "${nameOf(path)}" to "${name}"`;
+    const tried = `rename ${path} to ${target}`;
     return toldFailure(error, { whatFailed, operation: "in-place", tried, item: nameOf(path) });
   }
 }
@@ -431,7 +450,7 @@ export class FilesModel {
       return;
     }
     const target = childPath(parent, name, entry.isFolder);
-    const problem = invalidNameReason(name) ?? (this.isNameTaken(parent, name) ? `"${name}" is already taken.` : null);
+    const problem = invalidNameReason(name) ?? (this.isNameTaken(parent, name) ? takenSentence(name) : null);
     if (problem !== null) {
       this.rename = { ...rename, error: problem };
       this.host.redraw();
@@ -439,19 +458,20 @@ export class FilesModel {
     }
     this.rename = { ...rename, isSaving: true };
     this.host.redraw();
+    // A name taken since the folder was listed is still the field's to say, and the listing was out of date.
+    const taken = await nameTakenAt(target, name);
+    if (taken !== null) {
+      this.rename = { ...rename, isSaving: false, error: taken };
+      this.host.redraw();
+      await this.load(parent);
+      return;
+    }
     const failure = await renameOnServer(rename.path, target, name);
     if (failure !== null) {
-      if (failure.isGone || failure.isUnexplained) {
-        // No name typed can fix it, and the name field has no room for a button: the rename ends, told as a toast.
-        this.rename = null;
-        toastFailures(this.toasts, [failure], this.host, () => this.host.redraw());
-      } else {
-        // The name field says it where the name was typed; it has no room for the details, which go to the log.
-        if (failure.details !== null) console.warn(`[files] ${failure.message}`, failure.details);
-        this.rename = { ...rename, isSaving: false, error: failure.message };
-      }
+      // A refused rename is a failed action: the field closes and a toast says why, with its remedies.
+      this.rename = null;
+      toastFailures(this.toasts, [failure], this.host, () => this.host.redraw());
       this.host.redraw();
-      // The listing the name was checked against may be what was out of date.
       await this.load(parent);
       return;
     }
@@ -508,10 +528,16 @@ export class FilesModel {
     const folder = this.folder;
     const suggested = uniqueName(baseName, (candidate) => this.isNameTaken(folder, candidate));
     const isLive = isLiveShared(folder);
-    const name = isLive ? await this.host.askNewName(suggested, isFolder) : suggested;
+    const name = isLive
+      ? await this.host.askNewName(suggested, isFolder, (candidate) =>
+          this.isNameTaken(folder, candidate)
+            ? Promise.resolve(takenSentence(candidate))
+            : nameTakenAt(childPath(folder, candidate, isFolder), candidate),
+        )
+      : suggested;
     if (name === null) return;
     const path = childPath(folder, name, isFolder);
-    const failure = await this.createOnServer(folder, path, name, isFolder, isLive);
+    const failure = await this.createOnServer(path, name, isFolder);
     if (failure !== null) {
       toastFailures(this.toasts, [failure], this.host, () => this.host.redraw());
       return;
@@ -527,18 +553,8 @@ export class FilesModel {
   }
 
   /** Make the folder or empty file at `path`; what went wrong, or null once it is there. */
-  private async createOnServer(
-    folder: string,
-    path: string,
-    name: string,
-    isFolder: boolean,
-    isLive: boolean,
-  ): Promise<FilesFailure | null> {
-    const tried = `create the ${isFolder ? "folder" : "file"} ${path}`;
+  private async createOnServer(path: string, name: string, isFolder: boolean): Promise<FilesFailure | null> {
     try {
-      if (this.isNameTaken(folder, name) || (isLive && (await server.exists(path)))) {
-        return plainFailure(`"${name}" is already taken.`, tried);
-      }
       if (isFolder) await server.createFolder(path);
       else await server.writeFile(path, "");
       return null;
@@ -546,7 +562,7 @@ export class FilesModel {
       return toldFailure(error, {
         whatFailed: `Couldn't create "${name}"`,
         operation: "into-folder",
-        tried,
+        tried: `create the ${isFolder ? "folder" : "file"} ${path}`,
         item: null,
       });
     }

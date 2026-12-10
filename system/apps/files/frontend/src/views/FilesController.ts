@@ -120,7 +120,7 @@ export class FilesController {
         openFile: (path) => this.openPage(path, "view"),
         confirmDelete: (entries) => this.dialogs.confirmDelete(entries),
         confirmReplace: (names) => this.dialogs.confirmReplace(names),
-        askNewName: (suggested, isFolder) => this.dialogs.askNewName(suggested, isFolder),
+        askNewName: (suggested, isFolder, check) => this.dialogs.askNewName(suggested, isFolder, check),
         hasShell: () => connection.hasShell(),
         askAgent: (text, delivery) => connection.askAgent(text, delivery),
         canReportBug: () => connection.canReportBug(),

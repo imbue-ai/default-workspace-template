@@ -284,8 +284,16 @@ describe("creating", () => {
     vi.mocked(server.listFolder).mockResolvedValue({ exists: true, entries: [] });
 
     await model.createFolder();
-    expect(host.askNewName).toHaveBeenCalledWith("untitled folder 2", true);
+    expect(host.askNewName).toHaveBeenCalledWith("untitled folder 2", true, expect.any(Function));
     expect(server.createFolder).not.toHaveBeenCalled();
+
+    // The name is held to what the folder holds, and then to what the computer says is there.
+    const check = vi.mocked(host.askNewName).mock.calls[0][2];
+    expect(await check("untitled folder")).toBe('"untitled folder" is already taken.');
+    vi.mocked(server.exists).mockResolvedValueOnce(true);
+    expect(await check("Notes")).toBe('"Notes" is already taken.');
+    expect(server.exists).toHaveBeenLastCalledWith(`${live}Notes/`);
+    expect(await check("Drafts")).toBeNull();
 
     vi.mocked(host.askNewName).mockResolvedValueOnce("Drafts");
     await model.createFolder();
@@ -737,7 +745,7 @@ describe("telling a failed change", () => {
     ]);
   });
 
-  it("says why a rename failed in the name field, naming the folder that refused it, and reads the folder again", async () => {
+  it("ends a refused rename and says why in a lasting toast that offers an agent, and reads the folder again", async () => {
     const { model } = harness();
     vi.mocked(server.movePath).mockRejectedValueOnce(
       httpFailure(403, {
@@ -751,12 +759,27 @@ describe("telling a failed change", () => {
 
     await model.commitRename();
 
-    expect(model.rename).toMatchObject({
-      path: "/home/b.txt",
-      error: 'Couldn\'t rename "b.txt" to "c.txt". You can\'t change things in the folder it\'s in.',
-      isSaving: false,
-    });
-    // The name field has no room for a button, so a refusal said there offers no agent.
+    expect(model.rename).toBeNull();
+    const [toast] = model.toasts.current();
+    expect([toast.message, toast.isLasting, toast.isAgentOffered]).toEqual([
+      'Couldn\'t rename "b.txt" to "c.txt". You can\'t change things in the folder it\'s in.',
+      true,
+      true,
+    ]);
+    expect(toast.details).toBe(`Tried to rename /home/b.txt to /home/c.txt\nHTTP 403\n${PERMISSION_DETAIL}`);
+    expect(server.listFolder).toHaveBeenCalledWith(HOME, expect.anything());
+  });
+
+  it("keeps a name the server says is taken at the name field, with no toast, and reads the folder again", async () => {
+    const { model } = harness();
+    vi.mocked(server.exists).mockResolvedValueOnce(true);
+    model.startRename("/home/b.txt");
+    model.setRenameDraft("c.txt");
+
+    await model.commitRename();
+
+    expect(server.movePath).not.toHaveBeenCalled();
+    expect(model.rename).toMatchObject({ path: "/home/b.txt", error: '"c.txt" is already taken.', isSaving: false });
     expect(model.toasts.current()).toEqual([]);
     expect(server.listFolder).toHaveBeenCalledWith(HOME, expect.anything());
   });

@@ -235,3 +235,29 @@ describe("deleting the file", () => {
     expect(root.querySelector(".files-file-deleted")?.textContent).toContain('"notes.md" was deleted');
   });
 });
+
+describe("renaming the file", () => {
+  it("keeps the dialog open on a name already taken, with no toast and no agent", async () => {
+    vi.mocked(server.readText).mockResolvedValueOnce("draft");
+    const { page, root } = await openedPage(true);
+    // The server's default answer: something is at every path asked after.
+    const renaming = page.rename();
+    m.redraw.sync();
+    const dialog = root.querySelector('[data-dialog="rename"]') as HTMLElement;
+    const field = dialog.querySelector("input") as HTMLInputElement;
+    field.value = "plan.md";
+    field.dispatchEvent(new Event("input"));
+    dialog.querySelector<HTMLButtonElement>('[data-dialog-action="rename"]')?.click();
+    await vi.waitFor(() => {
+      m.redraw.sync();
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+    });
+
+    expect(dialog.textContent).toContain('"plan.md" is already taken.');
+    expect(page.toasts.current()).toEqual([]);
+    expect(root.querySelector(".ask-agent-to-fix")).toBeNull();
+    expect(vi.mocked(fetch).mock.calls.map(([, init]) => init?.method)).not.toContain("MOVE");
+    page.dialogs.dismiss();
+    await renaming;
+  });
+});

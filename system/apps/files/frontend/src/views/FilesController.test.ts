@@ -7,7 +7,8 @@ import m from "mithril";
 import type { ShellConnection, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 
-import { fileEntry } from "../testing/records";
+import type { Entry } from "../models/server";
+import { fileEntry, folderEntry } from "../testing/records";
 import { FilesApp } from "./FilesApp";
 import { FilesController } from "./FilesController";
 
@@ -297,5 +298,98 @@ describe("what your computers share, when it cannot be read", () => {
     const readBefore = reads();
     root.querySelector<HTMLButtonElement>(".files-connected-failure .failure-state-action")?.click();
     await vi.waitFor(() => expect(reads()).toBeGreaterThan(readBefore));
+  });
+});
+
+describe("a name the folder window cannot use", () => {
+  const PERMISSION = {
+    detail: "MOVE /home/b.txt: [Errno 13] Permission denied",
+    user_facing_message: "You don't have permission to change this.",
+    kind: "permission_denied",
+  };
+
+  /** A Files window on HOME holding b.txt, whose server answers a HEAD with `headStatus` and a MOVE or MKCOL with
+   *  `refusal` (a success when null). */
+  function openedWindow(
+    folder: string,
+    entries: Entry[],
+    headStatus: number,
+    refusal: Record<string, unknown> | null,
+  ): { app: FilesController; root: HTMLElement; sent: () => string[] } {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === "HEAD") return new Response(null, { status: headStatus });
+        if ((init?.method === "MOVE" || init?.method === "MKCOL") && refusal !== null) {
+          return new Response(JSON.stringify(refusal), { status: 403 });
+        }
+        return answered(url);
+      }),
+    );
+    const app = new FilesController(folder, { exists: true, entries }, framedConnection());
+    const root = mountView(() => m(FilesApp, { app }));
+    const sent = (): string[] =>
+      vi.mocked(fetch).mock.calls.map(([, init]) => (init as RequestInit | undefined)?.method ?? "GET");
+    return { app, root, sent };
+  }
+
+  async function renamed(app: FilesController, from: string, to: string): Promise<void> {
+    app.model.startRename(from);
+    app.model.setRenameDraft(to);
+    await app.model.commitRename();
+    m.redraw.sync();
+  }
+
+  it("toasts a refused rename with See details and an agent, and draws nothing under the file", async () => {
+    const { app, root } = openedWindow(HOME, [fileEntry(HOME, "b.txt")], 404, PERMISSION);
+
+    await renamed(app, "/home/b.txt", "c.txt");
+
+    expect(root.querySelector(".files-rename-error")).toBeNull();
+    expect(root.querySelector(".files-rename-field")).toBeNull();
+    const toast = root.querySelector(".toast--lasting");
+    expect(toast?.querySelector(".toast-message")?.textContent).toBe(
+      'Couldn\'t rename "b.txt" to "c.txt". You don\'t have permission to change things in the folder it\'s in.',
+    );
+    expect(toast?.querySelector(".see-details pre")?.textContent).toContain(
+      "Tried to rename /home/b.txt to /home/c.txt",
+    );
+    expect(toast?.querySelector(".ask-agent-to-fix")?.textContent).toBe("Ask an agent to fix this");
+  });
+
+  it("says a name already taken at the name field, with no toast and no agent", async () => {
+    const { app, root, sent } = openedWindow(HOME, [fileEntry(HOME, "b.txt")], 200, null);
+
+    await renamed(app, "/home/b.txt", "c.txt");
+
+    expect(root.querySelector(".files-rename-error")?.textContent).toBe('"c.txt" is already taken.');
+    expect(root.querySelectorAll("[data-toast]")).toHaveLength(0);
+    expect(root.querySelector(".ask-agent-to-fix")).toBeNull();
+    expect(sent()).not.toContain("MOVE");
+  });
+
+  it("keeps New Folder's dialog open on a name already taken, with no toast and no agent", async () => {
+    const live = "/__remote/host-mac/Users/kim/";
+    const { app, root, sent } = openedWindow(live, [folderEntry(live, "Drafts")], 404, null);
+
+    const created = app.model.createFolder();
+    m.redraw.sync();
+    const dialog = root.querySelector('[data-dialog="new-name"]') as HTMLElement;
+    const field = dialog.querySelector("input") as HTMLInputElement;
+    field.value = "Drafts";
+    field.dispatchEvent(new Event("input"));
+    dialog.querySelector<HTMLButtonElement>('[data-dialog-action="create"]')?.click();
+    await vi.waitFor(() => {
+      m.redraw.sync();
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+    });
+
+    expect(dialog.textContent).toContain('"Drafts" is already taken.');
+    expect(root.querySelector('[data-dialog="new-name"]')).toBe(dialog);
+    expect(root.querySelectorAll("[data-toast]")).toHaveLength(0);
+    expect(root.querySelector(".ask-agent-to-fix")).toBeNull();
+    expect(sent()).not.toContain("MKCOL");
+    app.dialogs.dismiss();
+    await created;
   });
 });

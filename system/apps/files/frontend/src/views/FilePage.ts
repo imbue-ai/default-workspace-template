@@ -25,7 +25,7 @@ import {
   type FailureHost,
   type FilesFailure,
 } from "../models/failures";
-import { renameOnServer } from "../models/FilesModel";
+import { nameTakenAt, renameOnServer } from "../models/FilesModel";
 import { isTextLike, previewKindOf } from "../models/fileKinds";
 import { formatSize } from "../models/format";
 import { matchesKeybinding } from "../models/keybindings";
@@ -133,9 +133,12 @@ export class FilePageModel {
 
   async rename(): Promise<void> {
     const path = this.options.path;
-    const name = await this.dialogs.askName(nameOf(path));
     const parent = parentOf(path);
-    if (name === null || parent === null) return;
+    if (parent === null) return;
+    const name = await this.dialogs.askName(nameOf(path), (candidate) =>
+      nameTakenAt(childPath(parent, candidate, false), candidate),
+    );
+    if (name === null) return;
     const target = childPath(parent, name, false);
     const failure = await renameOnServer(path, target, name);
     if (failure !== null) {
