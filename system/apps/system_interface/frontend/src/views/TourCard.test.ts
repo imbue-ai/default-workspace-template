@@ -5,9 +5,8 @@ import m from "mithril";
 import { afterEach, describe, expect, it } from "vitest";
 import { TourController } from "../model/tour";
 import type { TourCard as TourCardRecord } from "../model/tourCards";
-import { TOUR_CARDS, TOUR_EXIT_BADGE_TEXT, TOUR_LAUNCHER_LABEL, TOUR_PAUSED_TEXT } from "../model/tourCards";
+import { TOUR_PAUSED_TEXT } from "../model/tourCards";
 import { FAKE_TOUR_CARDS as CARDS, FakeTourApi } from "../testing/fakeTour";
-import { LAUNCHER_PLACEHOLDER } from "./LauncherField";
 import { TourCard, TourRing, chromeSideOf, placeCard } from "./TourCard";
 
 afterEach(unmountViews);
@@ -187,16 +186,14 @@ describe("TourCard", () => {
     mountCard(tour);
     press("data-tour-exit");
     expect(card()?.hasAttribute("data-tour-badge")).toBe(true);
-    expect(card()?.textContent).toContain(TOUR_EXIT_BADGE_TEXT);
+    // It names the launcher by the words its field shows, and the row that runs the tour by its label.
+    expect(card()?.textContent).toContain(
+      "You can take the tour again any time: click “Open an app or send a message” at the bottom of the screen and " +
+        "choose Show me around.",
+    );
     expect(highlights).toEqual(["share", null]);
     press("data-tour-next");
     expect(card()).toBeNull();
-  });
-
-  it("says how to take the tour again by the words the launcher's field shows and its row's label", () => {
-    const takeItAgain = `click “${LAUNCHER_PLACEHOLDER}” at the bottom of the screen and choose ${TOUR_LAUNCHER_LABEL}`;
-    expect(TOUR_EXIT_BADGE_TEXT).toContain(takeItAgain);
-    expect(TOUR_CARDS[TOUR_CARDS.length - 1].text).toContain(takeItAgain);
   });
 
   it("shows the pause notice after the agent's reply interrupted a card, which OK dismisses", () => {

@@ -6,6 +6,7 @@
  */
 
 import type { ShellChromeAnchor, ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
+import { LAUNCHER_PLACEHOLDER } from "./launch";
 
 /** What the shell draws that a card can point at: the agent's avatar, the launcher, or the window the avatar stands
  *  for (the agent's chat), which the shell puts on screen in front as the card shows and rings while it is up. A
@@ -63,9 +64,9 @@ const ONBOARDING_MEDIA_BASE_URL = "https://onboarding-media.imbueminds.com";
 export const TOUR_LAUNCHER_LABEL = "Show me around";
 export const TOUR_LAUNCHER_SEARCH_WORDS: readonly string[] = ["tour", "walkthrough"];
 
-/** How to run the tour again, said at its end: the launcher named by the words its field shows
- *  (``LAUNCHER_PLACEHOLDER``), since nothing on screen is called "the launcher". */
-const TAKE_THE_TOUR_AGAIN = `click “Open an app or send a message” at the bottom of the screen and choose ${TOUR_LAUNCHER_LABEL}`;
+/** How to run the tour again, said at its end: the launcher named by the words its field shows, since nothing on
+ *  screen is called "the launcher". */
+const TAKE_THE_TOUR_AGAIN = `click “${LAUNCHER_PLACEHOLDER}” at the bottom of the screen and choose ${TOUR_LAUNCHER_LABEL}`;
 
 function card(fields: Partial<TourCard> & Pick<TourCard, "id" | "text">): TourCard {
   return {

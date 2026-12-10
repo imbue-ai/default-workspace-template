@@ -19,6 +19,9 @@ export interface AppLaunch {
 // a free-text row of a GET launch path whose path would be longer is disabled rather than refused by the shell.
 export const MAX_WINDOW_PATH_LENGTH = 2048;
 
+/** What the launcher's field shows while it is empty: the launcher's name on screen, which the tour's words use too. */
+export const LAUNCHER_PLACEHOLDER = "Open an app or send a message";
+
 /** Why a free-text row stands down: the typed text, once encoded into the path, is over the path bound. */
 export const TEXT_TOO_LONG_REASON = "Too long to send from here";
 
