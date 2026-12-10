@@ -20,7 +20,7 @@ _GATE = Path(__file__).parent / "tick_gate.py"
 
 
 def _run_gate(paths: RoutinesPaths) -> subprocess.CompletedProcess[str]:
-    # cron runs it with the workspace's system python3; -S drops the venv's site-packages so only the standard library imports.
+    # -S drops the venv's site-packages, so only the standard library imports, as under cron's system python3.
     return subprocess.run(
         [sys.executable, "-I", "-S", str(_GATE), str(paths.repo_root)], capture_output=True, text=True
     )
