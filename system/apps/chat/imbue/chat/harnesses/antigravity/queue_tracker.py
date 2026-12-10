@@ -408,7 +408,7 @@ class AntigravityQueueTracker:
         :data:`MAX_DELIVERY_ATTEMPTS` they stop being retried and stay visible as failed,
         because an unverifiable delivery retried forever duplicates the user's message.
 
-        A stale ``generation`` means a stop or a session change already took these entries;
+        A stale ``generation`` means :meth:`take_all` or :meth:`clear` already took these entries;
         the settle is dropped so a detached worker cannot resurrect or double-resolve them.
         """
         with self._lock:
