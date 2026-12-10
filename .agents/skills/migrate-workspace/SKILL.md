@@ -240,10 +240,11 @@ python3 .agents/skills/update-self/scripts/update_self.py apply --merge-ref mngr
 
 Read what its exit means in `.agents/shared/references/apply-exit-codes.md`.
 On `1` from a conflicting merge, have the worker merge this checkout's `HEAD`
-into its branch and report `done` again. On `2`, the branch cannot be applied
-again as it is: have the worker merge this checkout's `HEAD` into its branch,
-revert the rollback commit the apply left there, fix what failed, and report
-`done` again. On `3`, escalate to the user
+into its branch and report `done` again; on any other `1`, nothing changed:
+clear what the stderr names here and re-run the same command. On `2`, the
+branch cannot be applied again as it is: have the worker merge this
+checkout's `HEAD` into its branch, revert the rollback commit the apply left
+there, fix what failed, and report `done` again. On `3`, escalate to the user
 with the paths the stderr names.
 
 Then read `references/verifying.md` and work through it: the checklist (each
