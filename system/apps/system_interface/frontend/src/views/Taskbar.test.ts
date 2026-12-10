@@ -174,7 +174,7 @@ describe("Taskbar", () => {
         {
           window: windowRecord("win-1", "inbox-sketch", "/"),
           app: sketch,
-          title: "Sketch · Inbox",
+          title: "Sketch: Inbox",
           isMinimized: false,
           isDetached: false,
           isFocused: true,

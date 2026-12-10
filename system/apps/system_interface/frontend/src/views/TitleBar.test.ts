@@ -5,7 +5,7 @@ import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
 import { appRecord } from "../testing/records";
-import { shareLookOf, TitleBar, type ShareFitting, type TitleBarAttrs } from "./TitleBar";
+import { previewTitleParts, shareLookOf, TitleBar, type ShareFitting, type TitleBarAttrs } from "./TitleBar";
 
 afterEach(unmountViews);
 
@@ -363,9 +363,7 @@ describe("TitleBar, compact", () => {
 
 describe("TitleBar, preview", () => {
   it("draws the standard bar's slots", () => {
-    expect(slotOrder(render({ app: PREVIEW_APP, hasAppChat: true }))).toEqual(
-      slotOrder(render({ hasAppChat: true })),
-    );
+    expect(slotOrder(render({ app: PREVIEW_APP, hasAppChat: true }))).toEqual(slotOrder(render({ hasAppChat: true })));
   });
 
   it("wears the frame's warning colour with no rule under it, focused or not", () => {
@@ -384,6 +382,19 @@ describe("TitleBar, preview", () => {
       expect(icon?.querySelector('[data-part="app-icon"]'), chrome.title_align).toBeNull();
     }
     expect(render().querySelector("[data-preview-outline]")).toBeNull();
+  });
+
+  it("puts the preview's kind before the outline and the app's name after it, where the bar draws an icon", () => {
+    const bar = render({ app: PREVIEW_APP, title: "Sketch: Book Tracker" });
+    const kind = bar.querySelector("[data-preview-kind]");
+    const icon = bar.querySelector('[data-part="window-icon"]');
+    expect(kind?.textContent).toBe("Sketch:");
+    expect(icon?.previousElementSibling).toBe(kind);
+    expect(bar.querySelector('[data-part="window-title"]')?.textContent).toBe("Book Tracker");
+    // With no icon slot there is nothing to stand between them, and the title is whole.
+    const noIcon = render({ app: PREVIEW_APP, title: "Sketch: Book Tracker", chrome: MAC_CHROME });
+    expect(noIcon.querySelector("[data-preview-kind]")).toBeNull();
+    expect(noIcon.querySelector('[data-part="window-title"]')?.textContent).toBe("Sketch: Book Tracker");
   });
 });
 
@@ -442,6 +453,13 @@ describe("TitleBar for an app that cannot maximize", () => {
       render({ app, onDoubleClick }).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
       expect(onDoubleClick, app.window.title_bar).toHaveBeenCalledTimes(calls);
     }
+  });
+});
+
+describe("previewTitleParts", () => {
+  it("splits the kind from the name at the first colon, and reads a title without one as all name", () => {
+    expect(previewTitleParts("Preview: Notes: draft")).toEqual({ kind: "Preview:", name: "Notes: draft" });
+    expect(previewTitleParts("Book Tracker")).toEqual({ kind: null, name: "Book Tracker" });
   });
 });
 

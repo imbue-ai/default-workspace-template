@@ -56,11 +56,11 @@ FRAME_TITLE_BAR: Final[str] = "preview"
 NOT_BUILT_MESSAGE_TYPE: Final[str] = "sketch:not-built"
 NOT_BUILT_HOVER_MESSAGE_TYPE: Final[str] = "sketch:not-built-hover"
 
-_TITLE_SEPARATOR: Final[str] = " · "
+_TITLE_SEPARATOR: Final[str] = ": "
 
 
 def frame_window_title(kind: FrameKind, subject: str) -> str:
-    """The frame's window title, such as "Sketch · Book Tracker": ``kind``'s prefix and what the frame shows,
+    """The frame's window title, such as "Sketch: Book Tracker": ``kind``'s prefix and what the frame shows,
     within the registry's cap on a display name."""
     prefix = f"{FRAME_COPY_BY_KIND[kind].title_prefix}{_TITLE_SEPARATOR}"
     room = forward_port.MAX_DISPLAY_NAME_LENGTH - len(prefix)

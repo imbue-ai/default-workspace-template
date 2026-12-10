@@ -119,7 +119,7 @@ def test_the_frame_holds_the_app_with_no_text_but_its_answers_under_it(
         answers = page.locator("#confirm").bounding_box()
         assert stage is not None and answers is not None
         assert answers["y"] >= stage["y"] + stage["height"]
-        assert page.title() == "Sketch · Inbox"
+        assert page.title() == "Sketch: Inbox"
 
 
 def test_a_control_that_is_not_built_is_labelled_above_it_while_the_pointer_rests_on_it(

@@ -1,7 +1,7 @@
 # The mock frame
 
 While a new app is a UI sketch, the user sees it only inside the mock frame:
-the `<name>-sketch` app, a window titled "Sketch · <app>" that holds the
+the `<name>-sketch` app, a window titled "Sketch: <app>" that holds the
 app's pages in a pale yellow frame that runs on into its title bar, with a
 dashed outline where the app's icon will be, and the user's two answers as
 buttons under the pages.

@@ -25,7 +25,7 @@
  * colours). It has no window menu, Refresh, or title actions. A preview frame (``title_bar = "preview"``, which the
  * frame's registration gives it) gets the standard bar in the frame's own pale warning colour, focused or not, with
  * no rule under it, so the bar and the frame around the previewed page read as one; a dashed outline stands where the
- * app's icon would. An app whose manifest says its windows cannot maximize
+ * app's icon would, with the preview's kind in front of it and the app's name after ("Sketch: [ ] Book Tracker"). An app whose manifest says its windows cannot maximize
  * (``can_maximize = false``) gets no maximize control under any bar, and a double click on its bar does nothing.
  * A window of such an app that is snapped, maximized, or fullscreen all the same (its placement was stored before
  * the app said so) gets Restore alone in the maximize slot.
@@ -110,6 +110,13 @@ export function shareLookOf(fitting: ShareFitting): ShareLook {
   const runs = fitting.isTouch ? SHARE_TOUCH_RUN_WIDTHS : SHARE_RUN_WIDTHS;
   if (room >= runs.labelled) return "labelled";
   return room >= runs.glyph ? "glyph" : "hidden";
+}
+
+/** A preview frame's title as its bar draws it: "Sketch: Book Tracker" is the kind ("Sketch:"), which stands before
+ *  the outline, and the name after it; a title without the kind is all name. */
+export function previewTitleParts(title: string): { readonly kind: string | null; readonly name: string } {
+  const at = title.indexOf(": ");
+  return at < 0 ? { kind: null, name: title } : { kind: title.slice(0, at + 1), name: title.slice(at + 2) };
 }
 
 export interface TitleBarAttrs {
@@ -222,6 +229,9 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
       const isPreview = settings.title_bar === "preview";
       const isTitleCentered = !isCompact && chrome.title_align === "center";
       const hasIconSlot = chrome.leading.includes("icon") || chrome.trailing.includes("icon");
+      // Where the bar draws an icon, a preview's kind moves in front of the outline and the title keeps the name.
+      const previewTitle = isPreview && hasIconSlot ? previewTitleParts(title) : null;
+      const shownTitle = previewTitle?.name ?? title;
       const shareLook: ShareLook =
         share === undefined || isCompact
           ? "hidden"
@@ -264,18 +274,23 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
       function slot(name: ChromeSlot, isFirst: boolean): m.Children {
         const margin = slotMargin(name, isFirst);
         switch (name) {
-          case "icon":
+          case "icon": {
             // The app's icon paints itself (`docs/system/app-icons.md`), and so does the monogram an app with no
             // icon wears, so unlike every other glyph in the bar it cannot take the bar's colour: an unfocused
             // window dims it by hand instead, as it dims the title.
-            return m(
-              "span",
-              {
-                ...partAttrs("window-icon"),
-                class: `flex shrink-0 items-center ${margin} ${isFocused ? "" : "opacity-dimmed"}`,
-              },
-              m.trust(iconMarkup(isCompact ? COMPACT_APP_GLYPH_SIZE : APP_GLYPH_SIZE)),
-            );
+            const kind = previewKindSpan(margin);
+            return [
+              kind,
+              m(
+                "span",
+                {
+                  ...partAttrs("window-icon"),
+                  class: `flex shrink-0 items-center ${kind === null ? margin : ""} ${isFocused ? "" : "opacity-dimmed"}`,
+                },
+                m.trust(iconMarkup(isCompact ? COMPACT_APP_GLYPH_SIZE : APP_GLYPH_SIZE)),
+              ),
+            ];
+          }
           case "title":
             return titleSpan(margin);
           case "refresh": {
@@ -360,7 +375,20 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
               `window-title ${margin} min-w-0 truncate type-control ` +
               (isFocused || isCompact ? "" : "opacity-dimmed"),
           },
-          title,
+          shownTitle,
+        );
+      }
+
+      /** A preview's kind ("Sketch:"), in front of its outline; null for any other bar. */
+      function previewKindSpan(margin: string): m.Vnode | null {
+        if (previewTitle?.kind == null) return null;
+        return m(
+          "span",
+          {
+            "data-preview-kind": "",
+            class: `${margin} mr-1.5 shrink-0 whitespace-nowrap type-control ${isFocused ? "" : "opacity-dimmed"}`,
+          },
+          previewTitle.kind,
         );
       }
 
@@ -386,6 +414,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
           "span",
           { class: "pointer-events-none absolute left-1/2 flex max-w-[60%] min-w-0 -translate-x-1/2 items-center" },
           [
+            previewKindSpan(""),
             m(
               "span",
               {
@@ -400,7 +429,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
                 ...partAttrs("window-title"),
                 class: "window-title ml-1.5 min-w-0 truncate type-control " + (isFocused ? "" : "opacity-dimmed"),
               },
-              title,
+              shownTitle,
             ),
           ],
         );
@@ -422,7 +451,9 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
               : isPreview
                 ? "px-(--desk-window-control-inset) bg-surface-warning text-content-on-warning"
                 : "border-b border-border px-(--desk-window-control-inset) " +
-                  (isFocused ? "bg-(--desk-title-bar-surface) text-content" : "bg-surface-sunken text-content-subtle")),
+                  (isFocused
+                    ? "bg-(--desk-title-bar-surface) text-content"
+                    : "bg-surface-sunken text-content-subtle")),
           ondblclick: settings.can_maximize
             ? (event: MouseEvent) => {
                 if ((event.target as Element).closest("[data-window-control]") !== null) return;

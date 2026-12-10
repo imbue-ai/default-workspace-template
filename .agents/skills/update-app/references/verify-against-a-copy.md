@@ -116,7 +116,7 @@ uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.p
   Otherwise a built-in app's preview boots without the change, and a
   user-built app's fails its `--locked` sync.
 - If the app has a frontend, build it in the worktree too.
-- The preview's window, "Preview · <app>", carries the user's answers under
+- The preview's window, "Preview: <app>", carries the user's answers under
   the app: "Looks good, apply it" sends that message to the chat that ran
   `up`, and "Request changes" brings that chat forward. Run outside a chat, it
   carries none.

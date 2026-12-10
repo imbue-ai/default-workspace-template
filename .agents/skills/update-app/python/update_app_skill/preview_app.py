@@ -410,7 +410,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     surfacing.add_argument(
         "--title",
         default=None,
-        help="What the preview shows, in its window title 'Preview · <title>' (default: "
+        help="What the preview shows, in its window title 'Preview: <title>' (default: "
         "the app's display name).",
     )
     surfacing.add_argument(
