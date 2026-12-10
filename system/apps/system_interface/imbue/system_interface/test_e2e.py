@@ -367,7 +367,8 @@ def themed_e2e_server(tmp_path: Path, request: pytest.FixtureRequest) -> Generat
 # told, and each press and wheel it receives, and its body is taller than the frame so a wheel scrolls it. It
 # installs the served element context menu as a scaffolded app's page does, so a right-click in the frame drafts
 # through the shell. A terminal-like page nests a frame (``_PTY_PAGE``) and passes both its ``shell:shown`` and the
-# shell's ``ttyd-focus`` on to it.
+# shell's ``ttyd-focus`` on to it. ``__fitContentTo(height)`` makes a block at the top of the page that tall and has
+# the shell told its size (``reportContentHeight``), as a page whose window fits its content does.
 _STUB_PAGE_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><title>Stub</title></head><body>
 <div id="where"></div><input id="held" value="" /><div style="height: 4000px"></div>
 <script type="module">
@@ -423,7 +424,15 @@ window.__navigateTo = (path) => {
   connection.location(path, titleOf(path));
 };
 window.__openPath = (path, ifPresent) => connection.openPath(path, ifPresent);
-window.__contentHeight = (height) => connection.contentHeight(height, document.documentElement.clientWidth);
+let fittedContent = null;
+window.__fitContentTo = (height) => {
+  if (fittedContent === null) {
+    fittedContent = document.createElement("div");
+    document.body.prepend(fittedContent);
+    connection.reportContentHeight(fittedContent);
+  }
+  fittedContent.style.height = `${height}px`;
+};
 </script></body></html>"""
 
 # How long a terminal-like page's pty keeps the thread busy after it takes the focus, as a terminal client starting does.
@@ -1591,47 +1600,45 @@ def test_a_compact_window_that_cannot_maximize_moves_and_shrinks_but_is_never_ma
         )
 
 
-@pytest.mark.timeout(90, func_only=False)
-def test_a_window_whose_app_fits_its_height_takes_the_height_its_page_says_and_keeps_its_bottom_edge(
+@pytest.mark.timeout(120, func_only=False)
+def test_a_window_whose_app_fits_its_height_is_as_tall_as_its_page_says_in_every_window_of_the_client(
     tmp_path: Path, page: Page
 ) -> None:
-    """An app whose manifest declares ``fits_content_height`` has its window sized to the height its page says its
-    content needs (``shell:content-height``): the page gets exactly that height, the window's bottom edge stays
-    where it was, and the fitted frame is saved. When the page says a new height, the window follows it."""
+    """An app whose manifest declares ``fits_content_height`` has its window drawn as tall as its page says its
+    content is (``reportContentHeight``): the page gets exactly that height and the window's bottom edge stays where
+    it was, in each of the client's shell windows whatever its height, and when the content grows the window follows
+    it. The fit is drawn, never saved: the window's stored frame is the one it opened at."""
     fitted = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
     with _running_e2e_server(tmp_path, stub_window=fitted) as server:
         _land(page, server)
         window_id = _open_via_shortcut(page, server)
         client_id = _client_id(page)
-        window = _window(page, window_id)
-        content = page.locator(f'iframe[data-live-page="{window_id}"]')
-        frame = _page_frame(page, window_id)
-        opened = _box(window)
-        bottom = opened["y"] + opened["height"]
-        assert opened["height"] > _GROWN_CONTENT_HEIGHT * 1.2, "the window opened too short to show a fit"
+        opened_frame = _wait_for_stored_placement(server, client_id, window_id, lambda _: True, "the opened frame")[
+            "frame"
+        ]
+        shorter = page.context.new_page()
+        shorter.set_viewport_size({"width": 1280, "height": 600})
+        _land(shorter, server)
+        expect(_window(shorter, window_id)).to_be_visible(timeout=15000)
+        bottoms = {}
+        for shell_page in (page, shorter):
+            opened = _box(_window(shell_page, window_id))
+            assert opened["height"] > _GROWN_CONTENT_HEIGHT * 1.2, "the window opened too short to show a fit"
+            bottoms[shell_page] = opened["y"] + opened["height"]
 
         for height in (_FIRST_CONTENT_HEIGHT, _GROWN_CONTENT_HEIGHT):
-            frame.evaluate("(height) => window.__contentHeight(height)", height)
-            _wait_for_box_height(content, height, "the fitted page")
-            fitted_box = _box(window)
-            _assert_close(fitted_box["y"] + fitted_box["height"], bottom, f"the bottom edge once fitted to {height}")
-
-        backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
-        grown = _box(window)
-        _wait_for_stored_placement(
-            server,
-            client_id,
-            window_id,
-            lambda placement: (
-                abs(placement["frame"]["height"] * backdrop["height"] - grown["height"]) <= _GEOMETRY_TOLERANCE_PX
-                and abs(
-                    (placement["frame"]["y"] + placement["frame"]["height"]) * backdrop["height"]
-                    - (bottom - backdrop["y"])
+            for shell_page in (page, shorter):
+                _page_frame(shell_page, window_id).evaluate("(height) => window.__fitContentTo(height)", height)
+                content = shell_page.locator(f'iframe[data-live-page="{window_id}"]')
+                _wait_for_box_height(content, height, "the fitted page")
+                fitted_box = _box(_window(shell_page, window_id))
+                _assert_close(
+                    fitted_box["y"] + fitted_box["height"], bottoms[shell_page], f"the bottom edge fitted to {height}"
                 )
-                <= _GEOMETRY_TOLERANCE_PX
-            ),
-            "the fitted frame",
-        )
+
+        # A save of the fit would land within the autosave's debounce.
+        page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+        assert _stored_placements(server.state_dir, client_id)[window_id]["frame"] == opened_frame
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -1639,8 +1646,8 @@ def test_a_fitted_window_keeps_the_height_a_person_drags_it_to_until_its_content
     tmp_path: Path, page: Page
 ) -> None:
     """A person may drag a fitted window taller than its page's content: the window keeps that height once the drag
-    ends, and fits its page again when the page says a new height at the width it measured the last one at, which
-    is its content changing."""
+    ends, and fits its page again when the page's content changes (a new height at the width it measured the last
+    one at)."""
     fitted = WindowSettings(title_bar=TitleBarStyle.COMPACT, can_maximize=False, fits_content_height=True)
     with _running_e2e_server(tmp_path, stub_window=fitted) as server:
         _land(page, server)
@@ -1648,19 +1655,18 @@ def test_a_fitted_window_keeps_the_height_a_person_drags_it_to_until_its_content
         window = _window(page, window_id)
         content = page.locator(f'iframe[data-live-page="{window_id}"]')
         frame = _page_frame(page, window_id)
-        frame.evaluate("(height) => window.__contentHeight(height)", _FIRST_CONTENT_HEIGHT)
+        frame.evaluate("(height) => window.__fitContentTo(height)", _FIRST_CONTENT_HEIGHT)
         _wait_for_box_height(content, _FIRST_CONTENT_HEIGHT, "the fitted page")
         fitted_box = _box(window)
 
         top = _edge_rim(_box(window.locator('[data-resize-edge="n"]')), "n")
         _drag(page, top, (top[0], top[1] - _DRAGGED_EXTRA_HEIGHT))
-        # The drag's end must set off no refit, and one would wait out the least time between two fits before it
-        # landed: the height is read only once that has passed.
+        # A refit the drag's end set off would be drawn on the next redraw: the height is read once one had time to.
         page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
 
         dragged = _box(window)
         _assert_close(dragged["height"], fitted_box["height"] + _DRAGGED_EXTRA_HEIGHT, "the dragged height")
-        frame.evaluate("(height) => window.__contentHeight(height)", _GROWN_CONTENT_HEIGHT)
+        frame.evaluate("(height) => window.__fitContentTo(height)", _GROWN_CONTENT_HEIGHT)
         _wait_for_box_height(content, _GROWN_CONTENT_HEIGHT, "the page fitted again once its content grew")
         refitted = _box(window)
         _assert_close(refitted["y"] + refitted["height"], dragged["y"] + dragged["height"], "the bottom edge")
