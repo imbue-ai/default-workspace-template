@@ -3778,6 +3778,7 @@ def test_a_workspace_colour_studio_announces_is_kept_served_and_broadcast(client
     assert {theme["id"]: theme["workspace_color"] for theme in before["themes"]} == {"standard": True, "paper": True}
     assert answered.status_code == 200 and answered.get_json() == {"is_started": True}
     assert changed and changed[-1]["catalog"]["workspace_color"] == "3-0b292b"
+    assert shell.workspace_color.read().hex == "#0b292b"
     sheet = client.get("/_static/workspace_color.css?v=1-0b292b")
     assert sheet.status_code == 200 and "  --color-key-primary: #0b292b;\n" in sheet.get_data(as_text=True)
 

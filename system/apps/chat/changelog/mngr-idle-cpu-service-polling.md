@@ -1,6 +1,6 @@
 The chat app wakes less while nothing is happening, with nothing a person sees arriving later.
 
-- The four once-a-second file pollers (background-task markers, the account index, model state, compacting markers) run on one thread instead of four. A pass whose listing raises is logged and retried instead of ending its poller.
+- The five once-a-second file pollers (background-task markers, the account index, model state, compacting markers, active markers) run on one thread instead of five. A pass whose listing raises is logged and retried instead of ending its poller.
 
 - The reply-draft publisher still reads a looked-at chat's draft every 0.3 seconds, but with no chat looked at it waits for a chat stream to open, a presence report or a watcher to start (at most two seconds) instead of waking three times a second.
 

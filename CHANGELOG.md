@@ -6,6 +6,10 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+## [minds-v0.11.4] - 2026-12-10
+
+The workspace side of Imbue Studio 0.11.4. The built-in apps and the desktop are rebuilt on a workspace design system, with a new theme contract that existing themes are moved to at boot. A shared workspace's tunnel now trusts only its relay's pinned certificate. GitHub can be connected through the Imbue Studio GitHub app, chats show when they were last active, Antigravity lists the account's own models, System Monitor has a new frontend with exact memory figures, and a workspace updates to its channel's own workspace pin.
+
 ### Added
 
 - Added: Workspace design system: tokens in `system/libs/workspace_ui/src/tokens.css` (layer-first `--color-*` names), ABC Diatype type, rebuilt and new shared components, the guide `docs/system/design-system.md`, and a CI design check (`check_design_system.py`).
@@ -31,6 +35,7 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: Workspaces update to their channel's workspace pin, `<feed>/<channel>-workspace.json`, instead of `<channel>-web.json`.
 - Changed: The imbue character (rig and `ImbueCharacter`) moved from the shell to `system/libs/workspace_ui/src/character/`.
 - Changed: Workspaces and the sign-in sandbox install latchkey 3.32.0.
+- Changed: mngr is pinned to its `minds-v0.11.4` release, the one the 0.11.4 desktop app ships.
 
 ### Removed
 

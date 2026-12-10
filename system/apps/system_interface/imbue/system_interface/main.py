@@ -122,6 +122,7 @@ def build_production_state(
         agent_last_seen_path=WORKSPACE_ROOT_DIRECTORY / AGENT_LAST_SEEN_FILE,
         workspace_name=workspace_name,
         avatar_selection=shell.avatar_selection,
+        workspace_color_path=shell.workspace_color.state_path,
     )
     roster_announcer = build_roster_announcer(roster, broadcaster, utc_now)
     presence_announcer = build_presence_announcer(presence, profiles, broadcaster, roster_announcer.announce)
@@ -140,6 +141,7 @@ def build_production_state(
                 shell.share_identities.share_identities_path,
                 shell.agent_grants.agent_grants_path,
                 roster.agent_last_seen_path,
+                roster.workspace_color_path,
             ),
             announce=roster_announcer.announce,
         ),
