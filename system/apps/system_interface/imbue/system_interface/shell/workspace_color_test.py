@@ -124,12 +124,22 @@ def test_a_pick_the_label_never_comes_to_say_gives_way_to_the_label(tmp_path: Pa
     assert keeper.read() == WorkspaceColorRecord(hex="#492222")
 
 
-def test_a_label_read_before_a_pick_was_announced_does_not_replace_the_pick(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("earlier_pick", "expected_announcements"),
+    [
+        pytest.param(None, ["#9fbbd3"], id="by-a-plain-refresh"),
+        pytest.param("#492222", ["#492222", "#9fbbd3"], id="by-an-earlier-pick-s-reread"),
+    ],
+)
+def test_a_label_read_before_a_pick_was_announced_does_not_replace_the_pick(
+    tmp_path: Path, earlier_pick: str | None, expected_announcements: list[str]
+) -> None:
     announced: list[str | None] = []
     keeper = WorkspaceColorKeeper(
         state_path=tmp_path / "workspace_color.json",
         on_changed=lambda: announced.append(keeper.read().hex),
-        # The first read is the refresh's, and the second the pick's own, by when the label says the pick.
+        # The first read began before the pick was announced and answers the label the earlier pick, if there is one,
+        # waited for; the second is the pick's own, by when the label says the pick.
         list_agents=_Listing(
             lambda: _records_a_pick_overtook(keeper, "#9fbbd3", [_primary("#492222")]), [_primary("#9fbbd3")]
         ),
@@ -137,9 +147,9 @@ def test_a_label_read_before_a_pick_was_announced_does_not_replace_the_pick(tmp_
         reread_window_seconds=1.0,
     )
 
-    keeper.refresh()
+    keeper.refresh_until(earlier_pick)
 
-    assert announced == ["#9fbbd3"]
+    assert announced == expected_announcements
     assert keeper.read() == WorkspaceColorRecord(hex="#9fbbd3")
 
 
