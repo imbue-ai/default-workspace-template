@@ -421,7 +421,7 @@ def test_show_notes_a_recorded_zone_the_container_has_not_switched_to_yet(
     assert "; the workspace switches to it at its next boot" in text
 
 
-def test_show_with_neither_zone_known_says_the_workspaces_is_unknown(
+def test_show_with_neither_zone_known_reports_the_workspace_zone_unknown(
     paths: TimezonePaths,
 ) -> None:
     paths.timezone_name.unlink()
