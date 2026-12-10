@@ -209,10 +209,10 @@ describe("followRenderModes", () => {
     expect(onChange).toHaveBeenCalledTimes(3);
   });
 
-  /** Follow a fake page that starts at ``size``, on a touchscreen unless ``isTouch`` is false. */
-  function followPage(size: ViewportSize, isTouch = true) {
-    const phone = fakeQuery(false);
-    const touch = fakeQuery(isTouch);
+  /** Follow a fake page that starts at ``size``: a touchscreen that is not phone-sized, unless ``start`` says. */
+  function followPage(size: ViewportSize, start: { isTouch?: boolean; isPhone?: boolean } = {}) {
+    const phone = fakeQuery(start.isPhone ?? false);
+    const touch = fakeQuery(start.isTouch ?? true);
     const root = fakeRoot();
     const onChange = vi.fn();
     const viewport = fakeViewport(size);
@@ -279,26 +279,17 @@ describe("followRenderModes", () => {
   });
 
   it("still makes a phone of a mouse-driven window shrunk to phone height", () => {
-    const page = followPage({ width: 980, height: 816 }, false);
+    const page = followPage({ width: 980, height: 816 }, { isTouch: false });
     page.viewport.resize({ width: 980, height: 440 }, [page.phone, true]);
     expect(page.isPhone()).toBe(true);
     expect(page.onChange).toHaveBeenLastCalledWith({ isPhone: true, isTouch: false }, expect.any(Object));
   });
 
   it("a page that loads phone-sized is the phone, and leaves it when it grows", () => {
-    const phone = fakeQuery(true);
-    const root = fakeRoot();
-    const viewport = fakeViewport({ width: 980, height: 440 });
-    followRenderModes(
-      root.element,
-      (query) => (query === PHONE_MEDIA_QUERY ? phone : fakeQuery(true)),
-      root.style,
-      vi.fn(),
-      viewport,
-    );
-    expect(root.element.hasAttribute(PHONE_ATTRIBUTE)).toBe(true);
-    viewport.resize({ width: 980, height: 816 }, [phone, false]);
-    expect(root.element.hasAttribute(PHONE_ATTRIBUTE)).toBe(false);
+    const page = followPage({ width: 980, height: 440 }, { isPhone: true });
+    expect(page.isPhone()).toBe(true);
+    page.viewport.resize({ width: 980, height: 816 }, [page.phone, false]);
+    expect(page.isPhone()).toBe(false);
   });
 
   it("stops following resizes when told to", () => {
