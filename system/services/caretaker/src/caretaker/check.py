@@ -276,10 +276,7 @@ def decide(
             reasons.append(WakeReason.WEEKLY_NOTE)
 
     is_waking = bool(reasons)
-    is_asking = any(
-        reason in (WakeReason.INTRODUCTION, WakeReason.UNANSWERED_PROBLEM, WakeReason.UNANSWERED_REMINDER)
-        for reason in reasons
-    )
+    is_asking = any(reason in ASKING_REASONS for reason in reasons)
     # The weekly note rides along whenever the chat is awake for a user who said yes, and on the introduction,
     # which says what the check found.
     weekly_note = gathered if is_waking and (state.consent is True or WakeReason.INTRODUCTION in reasons) else ()
