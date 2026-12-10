@@ -6,8 +6,6 @@ The first time a new workspace's agent goes to work, the desktop puts the onboar
 
 - A tour that ends, or is left early, is recorded as finished before the checklist comes up, so the checklist shows its tour item done.
 
-- The "Starting ..." page of a stopped app scales its text to the window, so it shows whole in a small panel.
-
 - A page can start the tour (`shell:start-tour`).
 
 - `/api/tour` gains `is_checklist_offered`. A record without it reads as offered, so an existing workspace never has the checklist come up by itself.
