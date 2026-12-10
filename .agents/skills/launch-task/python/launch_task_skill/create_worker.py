@@ -52,7 +52,9 @@ worker side:
     drops non-blocking milestone reports: one with no same-named entry in
     ``consumed/`` ends the poll the same way (contents on stdout, exit 0), is
     archived under its own name, and its path is named on stderr.
-    ``report.md`` wins when both are present. On timeout it returns non-zero so
+    ``report.md`` wins when both are present. A final report (``type: status``)
+    is followed by a note on stderr naming where the lead reads how to handle
+    it. On timeout it returns non-zero so
     the caller drops into the liveness diagnosis described in
     ``.agents/shared/references/lead-proxy.md``. Callers run this through
     ``system/scripts/workspace_bare_scripts/run_in_background.py --waiter`` and then **end the turn**: when it
