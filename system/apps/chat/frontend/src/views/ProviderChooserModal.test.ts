@@ -62,7 +62,9 @@ import m from "mithril";
 import { closeProviderChooser, isProviderChooserOpen, openProviderChooser } from "../models/Providers";
 import type { ProviderChooserIntent, UnpickableReason } from "../models/Providers";
 import {
+  ADD_ANOTHER_AI_TITLE,
   MAX_SIGN_IN_PORT_DRAWS,
+  MULTIPLE_SUBSCRIPTIONS_LINE,
   PASTE_STEP_LABEL,
   ProviderChooserModal,
   openReauthTab,
@@ -186,6 +188,34 @@ describe("the provider chooser", () => {
     expect(fromElsewhere.firstElementChild?.classList.contains("modal-overlay")).toBe(true);
   });
 
+  it("is the first run's Add another AI once an account is connected there: the lanes alone, under a word on using several", () => {
+    state.accounts = [account("a1", "anthropic", "Anthropic (Claude Code)")];
+    const root = document.createElement("div");
+    m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined, isFirstRun: true }));
+
+    expect(root.querySelector('[data-part="dialog-title"]')?.textContent).toBe(ADD_ANOTHER_AI_TITLE);
+    expect(root.textContent).toContain(MULTIPLE_SUBSCRIPTIONS_LINE);
+    expect(root.querySelector('[data-e2e="lane-anthropic"]')).not.toBeNull();
+    // The page lists the accounts, so the dialog does not list them again.
+    expect(root.textContent).not.toContain("Signed in");
+    expect(root.textContent).not.toContain("Anthropic (Claude Code)");
+  });
+
+  it("keeps its own lane list and title with nothing connected on the first run's page, and anywhere else", () => {
+    const firstRunEmpty = document.createElement("div");
+    m.render(firstRunEmpty, m(ProviderChooserModal as never, { onDismiss: () => undefined, isFirstRun: true }));
+    state.accounts = [account("a1", "anthropic", "Anthropic (Claude Code)")];
+    const elsewhere = document.createElement("div");
+    m.render(elsewhere, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+
+    for (const root of [firstRunEmpty, elsewhere]) {
+      expect(root.querySelector('[data-part="dialog-title"]')?.textContent).toBe("Pick your AI provider");
+      expect(root.textContent).not.toContain(MULTIPLE_SUBSCRIPTIONS_LINE);
+      expect(root.querySelector('[data-e2e="lane-anthropic"]')).not.toBeNull();
+    }
+    expect(elsewhere.textContent).toContain("Signed in");
+  });
+
   it("renders a spinner before the lanes arrive", () => {
     state.loaded = false;
     expect(render()).toContain("Loading providers");
@@ -274,10 +304,10 @@ describe("the provider chooser", () => {
   });
 
   it("renders every lane in one list without throwing", () => {
-    state.lanes = [lane(), PI_KEY_LANE, lane({ id: "google", provider_name: "Google", harness: "antigravity" })];
+    state.lanes = [lane(), PI_KEY_LANE, lane({ id: "google", provider_name: "Gemini", harness: "antigravity" })];
     const text = render();
     expect(text).toContain("Anthropic");
-    expect(text).toContain("Google");
+    expect(text).toContain("Gemini");
     expect(text).toContain("API key");
   });
 

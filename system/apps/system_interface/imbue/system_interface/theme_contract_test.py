@@ -30,11 +30,10 @@ def test_the_validator_and_the_frontend_name_the_same_parts_in_the_same_order() 
 
 @pytest.mark.frontend
 def test_the_design_system_and_the_validator_name_the_same_color_tokens() -> None:
-    root_block = (
-        (_WORKSPACE_UI_SOURCE / "base.css").read_text(encoding="utf-8").split(":root {", 1)[1].split("\n}", 1)[0]
-    )
+    tokens_css = (_WORKSPACE_UI_SOURCE / "tokens.css").read_text(encoding="utf-8")
+    roles_block = tokens_css.split("---- Colour tokens", 1)[1].split("---- States", 1)[0]
 
-    declared = sorted(set(re.findall(r"^\s*(--c-[a-z0-9-]+):", root_block, flags=re.MULTILINE)))
+    declared = sorted(set(re.findall(r"^\s*(--[a-z][a-z0-9-]*):", roles_block, flags=re.MULTILINE)))
 
     assert declared == sorted(COLOR_TOKENS)
 

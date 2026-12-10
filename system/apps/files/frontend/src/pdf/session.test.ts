@@ -32,7 +32,7 @@ function sessionOver(fetch: ReturnType<typeof serverFetch>, path = "/docs/a.pdf"
   const session = new PdfSession({
     path,
     send: (message, transfer) => sent.push({ message, transfer }),
-    loadCode: async (which) => `${which} code`,
+    loadWorkerCode: async () => "worker code",
     fetch,
     followLink,
     onChange,
@@ -41,10 +41,11 @@ function sessionOver(fetch: ReturnType<typeof serverFetch>, path = "/docs/a.pdf"
 }
 
 describe("a PDF's session with its frame", () => {
-  it("hands the frame's bootstrap the viewer's code", async () => {
-    const { session, sent } = sessionOver(serverFetch());
-    await session.receive({ type: "booted" });
-    expect(sent.map(({ message }) => message)).toEqual([{ type: "code", code: "viewer code" }]);
+  it("says in the server's words when the viewer's code could not be loaded", () => {
+    const { session, onChange } = sessionOver(serverFetch());
+    session.codeFailed(new Error("Couldn't load the PDF viewer: gone"));
+    expect(session.state).toEqual({ status: "failed", reason: "read", message: "Couldn't load the PDF viewer: gone" });
+    expect(onChange).toHaveBeenCalled();
   });
 
   it("opens the file with its first range, its length, and PDF.js's worker", async () => {

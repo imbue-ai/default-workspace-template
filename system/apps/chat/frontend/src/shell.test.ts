@@ -111,13 +111,11 @@ function deliver(data: unknown, source: unknown): void {
   window.dispatchEvent(new MessageEvent("message", { data, source: source as Window }));
 }
 
-// The first import of the shell module transforms its graph, which a loaded machine (every frontend's suite at once)
-// can stretch past a test's five seconds; it is paid here, once, under a longer allowance, so each test's fresh
-// import only evaluates what is already transformed.
-const FIRST_IMPORT_TIMEOUT_MS = 20_000;
+// Transform the module graph once, under the hook's longer timeout: the first test's cold import could otherwise run
+// past the 5 s test timeout when the whole suite loads the machine, and leave its connection to fail the next test.
 beforeAll(async () => {
   await import("./shell");
-}, FIRST_IMPORT_TIMEOUT_MS);
+}, 60_000);
 
 beforeEach(() => {
   vi.clearAllMocks();

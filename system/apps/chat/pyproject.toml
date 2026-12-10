@@ -10,6 +10,8 @@ dependencies = [
     "chat-background-tasks",
     "onboarding-activity",
     "concurrency-group",
+    # Tells a write the full disk refused apart from other failures, and the line the user is told.
+    "disk-headroom",
     "flask>=3.0",
     "flask-sock>=0.7",
     "httpx>=0.27",
@@ -20,6 +22,7 @@ dependencies = [
     "imbue-mngr-pi-coding",
     "imbue-mngr-opencode",
     "imbue-mngr-antigravity",
+    "imbue-mngr-grok",
     "imbue-mngr-autocompact",
     # The latchkey gateway's address, credentials and headers, read from the environment mngr injects.
     "latchkey-access",
@@ -99,6 +102,7 @@ markers = [
     "browser: marks tests that drive a browser",
     "frontend: marks tests that read an app's frontend source",
     "real_claude: marks tests that run the real claude binary",
+    "real_codex: marks tests that run the real codex binary",
     "flaky: marks tests as known-flaky (retried by offload with a separate retry count)",
 ]
 junit_family = "xunit1"
@@ -110,11 +114,11 @@ addopts = [
   "--durations=20",
   "--timeout=10",
   "--timeout-method=signal",
-  # The `browser` and `real_claude` tests are skipped by default. A later `-m` on the
+  # The `browser`, `real_claude` and `real_codex` tests are skipped by default. A later `-m` on the
   # command line replaces this one: `-m ''` runs everything (as CI does), and `-m browser`
   # runs only the browser tests. A run of only some of the tests needs `--no-cov`, or it
   # fails the coverage floor below.
-  "-m", "not browser and not real_claude",
+  "-m", "not browser and not real_claude and not real_codex",
 ]
 
 [tool.coverage.run]

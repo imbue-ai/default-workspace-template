@@ -57,12 +57,12 @@ RUNTIME_CRON_DIR = STATE_DIR / "cron.d"
 # names; install only names it will accept and warn about the rest.
 _CRON_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
-# The user's timezone, written once: by the boot itself from the initial data
-# the workspace was handed at create, or by a client's request to the shell
-# (the user-profile-state spec, section 8.4; the old boot-time fetch cached the
-# same file). /etc/localtime lives on the container rootfs and is lost when the
-# container is recreated, so each boot re-applies this instead of leaving the
-# container on UTC.
+# The workspace's timezone: written by the boot itself from the initial data the
+# workspace was handed at create, or by a client's request to the shell, and
+# again when the user changes it from Imbue Studio (the user-profile-state spec,
+# section 8.4). /etc/localtime lives on the container rootfs and is lost when
+# the container is recreated, so each boot re-applies this instead of leaving
+# the container on UTC.
 USER_TIMEZONE_FILE = STATE_DIR / "user_timezone"
 
 # The in-flight update-apply marker and the script that rolls a stale one
@@ -428,9 +428,10 @@ def _set_container_timezone(
 ) -> None:
     """Apply the user timezone the file under ``data/.state`` names, when there is one.
 
-    The file is written exactly once, when the workspace is made: by this boot's
+    The file is written when the workspace is made: by this boot's
     ``_apply_initial_data`` from the document the creator left, or by a client's
-    request (the user-profile-state spec, section 8.4); a workspace created by an
+    request (the user-profile-state spec, section 8.4); Imbue Studio rewrites it
+    when the user changes the workspace's timezone. A workspace created by an
     older client holds whatever the old boot-time fetch last cached there. Best-effort
     throughout: an absent or unreadable file leaves the container on its
     current zone, never raises.
