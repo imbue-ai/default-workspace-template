@@ -1,0 +1,23 @@
+name = "logs"
+display_name = "Logs"
+# What the app is for, in the person's terms: what an agent reads to decide whether this app
+# does what it needs. The app's API document (served at api_schema_path) carries it too.
+description = "See what the workspace's apps, background services, agents and routines are reporting, spot what is failing, and read the original log lines."
+api_schema_path = "/api/schema"
+icon = "icon.svg"
+priority = "user"
+program = "logs"
+# The shell stops the app once no window shows it (a minute after the last one
+# closes) and starts it again on the next request; false keeps it running for
+# the life of the workspace. Set false if the app does work between requests
+# (a background thread, a poller, a subscription to an outside service, a job
+# that outlives the window): a stop loses that work. Periodic work (a refresh
+# every N minutes, a nightly sync) is a routine, not a loop in the service:
+# see the manage-routines skill.
+stop_when_no_windows = true
+
+# How update-app boots a throwaway preview of this app: on a free port, over a
+# scratch copy of its data (see .agents/skills/update-app/python/update_app_skill/preview_app.py).
+[preview]
+env = {LOGS_PORT = "{port:main}", LOGS_HOST = "{host}", LOGS_DATA_DIR = "{copy:data}"}
+copies = {data = "data/.apps/logs"}
