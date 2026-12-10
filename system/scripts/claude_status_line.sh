@@ -5,10 +5,10 @@ set -euo pipefail
 # model bar. See docs/system/blueprint/live-model-state/plan-live-model-state.md.
 #
 # .claude/settings.json sets no refreshInterval: Claude Code runs it at session
-# start, after each /model and /effort, and after each assistant message, which
-# is every moment the state can change. It still runs often across many
-# sessions, so it uses shell builtins and spawns one jq per run, plus an mv only
-# when the state changed.
+# start, after each /model, /effort and /fast, and after each assistant
+# message, which is every moment the state can change. It still runs often
+# across many sessions, so it uses shell builtins and spawns one jq per run,
+# plus an mv only when the state changed.
 
 # Only inside an mngr agent (MNGR_AGENT_STATE_DIR set), and only for the
 # agent's MAIN session -- a nested interactive claude in the same pane

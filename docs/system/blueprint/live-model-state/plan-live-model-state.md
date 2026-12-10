@@ -139,11 +139,12 @@ above.
     matches `$MAIN_CLAUDE_SESSION_ID`, the id mngr's launch command starts or
     resumes claude with).
   - Keep printing the status text; trim the per-fire `git rev-parse`.
-- No `refreshInterval` in `.claude/settings.json`. It was first set to 2
-  seconds, then removed: Claude Code (verified on 2.1.323) re-runs the
-  statusline at session start, about 0.25 s after `/model` and `/effort`, and
-  after each assistant message, so the timer only cost CPU (about 0.04 cores
-  per idle chat under gVisor).
+- No `refreshInterval` in `.claude/settings.json`: Claude Code (verified on
+  2.1.323) re-runs the statusline at session start, about 0.25 s after `/model`
+  and `/effort`, and after each assistant message, so a timer would only cost
+  CPU (about 0.04 cores per idle chat under gVisor). RESOLVED: `/fast` re-runs
+  it too -- the 2.1.323 statusline re-runs on a change to any of its event
+  inputs, which include `mainLoopModel`, `effortValue` and `fastMode`.
 - Rollout reach: the script runs from `${MNGR_AGENT_WORK_DIR}/system/scripts/...`
   per agent checkout -- all chat agents share this checkout, so running chat
   agents pick the writer up on their next fire. Launch-task workers in worktrees
@@ -291,5 +292,3 @@ Ship mechanics (review finding -- vendor coupling made explicit):
    `"claude-opus-4-8"` with no suffix (high confidence from the fable capture +
    the old hook's recorded raw ids; one-minute check when an opus session is at
    hand).
-2. (Minor) Whether `/fast` on an idle session re-runs the statusline the way
-   `/model` and `/effort` do (untested since `refreshInterval` was removed).
