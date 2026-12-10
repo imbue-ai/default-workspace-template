@@ -8,8 +8,7 @@ then stood, and how the directories it reads stood when it began. This exits ``N
 when that time is past the coming minute and those directories stand exactly as they did; any other exit, a
 crash included, runs the tick.
 
-The tick's own writes change the directories too, so a tick that wrote anything is followed by one more. The
-stamp is plain lines rather than JSON, whose import would cost this every-minute start more than the rest of it.
+The tick's own writes change the directories too, so a tick that wrote anything is followed by one more.
 """
 
 import os
