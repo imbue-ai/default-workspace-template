@@ -11,9 +11,10 @@
  *
  * The card has one seam: `PermissionCard` is the live component (it parses the
  * request once and looks up the gateway catalog so a scope like `slack-api`
- * shows as "Slack"), and `renderPermissionCard` is the pure renderer it delegates
- * to once details and scope info are in hand. Keeping the pure renderer separate
- * lets tests inject `scopeInfo` synchronously without driving the async lookup.
+ * shows as "Slack"), and `renderPermissionCard` is the renderer it delegates to
+ * once details and scope info are in hand. Keeping the renderer separate lets
+ * tests inject `scopeInfo` synchronously without driving the async lookup; the
+ * only page-wide state it reads is a brand mark's load retries.
  */
 
 import m from "mithril";
