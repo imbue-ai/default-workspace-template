@@ -10,8 +10,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable
-from datetime import datetime
-from datetime import timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -1623,12 +1622,20 @@ def test_routines_tick_gate_answers_nothing_to_do_with_the_code_the_cron_entry_t
     # A workspace with no routines whose house was kept today is the gate's "nothing to do".
     stamp = tmp_path / "data" / ".state" / "routines" / "housekeeping.json"
     stamp.parent.mkdir(parents=True)
-    stamp.write_text(json.dumps({"date": datetime.now(timezone.utc).strftime("%Y-%m-%d")}) + "\n")
+    stamp.write_text(
+        json.dumps({"date": datetime.now(timezone.utc).strftime("%Y-%m-%d")}) + "\n"
+    )
     gate = Path(__file__).resolve().parents[5] / ROUTINES_TICK_GATE
 
-    result = subprocess.run([sys.executable, "-I", str(gate), str(tmp_path)], capture_output=True, text=True)
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", str(gate), str(tmp_path)],
+        capture_output=True,
+        text=True,
+    )
 
-    assert result.returncode == ROUTINES_TICK_GATE_NOTHING_TO_DO_EXIT_CODE, result.stderr
+    assert result.returncode == ROUTINES_TICK_GATE_NOTHING_TO_DO_EXIT_CODE, (
+        result.stderr
+    )
 
 
 def test_routines_tick_cron_entry_states_the_boot_host_dir_for_the_wrapper(
@@ -1649,7 +1656,10 @@ def test_routines_tick_cron_entry_states_the_boot_host_dir_for_the_wrapper(
     assert lines[2].startswith(
         f"* * * * * root {{ python3 {WORKSPACE_ROOT_DIR / ROUTINES_TICK_GATE} "
     )
-    assert f"{WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER} uv run --no-sync routines tick" in lines[2]
+    assert (
+        f"{WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER} uv run --no-sync routines tick"
+        in lines[2]
+    )
     assert len(lines) == 3
 
 

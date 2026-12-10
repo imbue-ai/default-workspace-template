@@ -20,8 +20,10 @@ _GATE = Path(__file__).parent / "tick_gate.py"
 
 
 def _gate(paths: RoutinesPaths) -> int:
-    # cron runs it with the workspace's system python3; -I keeps this interpreter to the standard library too.
-    return subprocess.run([sys.executable, "-I", str(_GATE), str(paths.repo_root)], capture_output=True).returncode
+    # cron runs it with the workspace's system python3; -S drops the venv's site-packages so only the standard library imports.
+    return subprocess.run(
+        [sys.executable, "-I", "-S", str(_GATE), str(paths.repo_root)], capture_output=True
+    ).returncode
 
 
 def _keep_house_on(paths: RoutinesPaths, day: datetime) -> None:
