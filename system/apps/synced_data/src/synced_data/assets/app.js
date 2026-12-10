@@ -387,9 +387,6 @@
         ),
       ),
     );
-    const errors = log.stages
-      .filter((stage) => stage.error)
-      .map((stage) => h("div", { class: "sync-log-error", role: "note" }, h("div", { class: "sync-log-error-title" }, `${stage.stage} failed`), h("pre", null, stage.error.split("\n\n")[0])));
     const lines = h(
       "div",
       { class: "sync-log-lines", tabindex: "0", "aria-label": "Log lines, oldest first" },
@@ -403,6 +400,31 @@
         ),
       ),
     );
+    // Each failed stage's verdict jumps to where the stage said it, in the log: its last error line, else its last
+    // warning (a stage that died without one).
+    const rows = [...lines.children];
+    const lineOfFailure = (stage) => {
+      for (const level of ["error", "warn"]) {
+        for (let index = log.lines.length - 1; index >= 0; index--) {
+          if (log.lines[index].step === stage.step && log.lines[index].level === level) return rows[index];
+        }
+      }
+      return null;
+    };
+    const jumpTo = (row) => {
+      row.scrollIntoView({ block: "start" });
+      row.classList.remove("log-line-found");
+      void row.offsetWidth;
+      row.classList.add("log-line-found");
+    };
+    const errors = log.stages
+      .filter((stage) => stage.error)
+      .map((stage) => {
+        const row = lineOfFailure(stage);
+        const parts = [h("div", { class: "sync-log-error-title" }, `${stage.stage} failed`, row ? h("span", { class: "sync-log-error-hint" }, "Show in log") : null), h("pre", null, stage.error.split("\n\n")[0])];
+        if (!row) return h("div", { class: "sync-log-error", role: "note" }, parts);
+        return h("button", { type: "button", class: "sync-log-error sync-log-error-button", title: "Show where this happened in the log", onclick: () => jumpTo(row) }, parts);
+      });
     body.replaceChildren(stages, ...errors, log.lines.length ? lines : h("p", { class: "muted" }, "This sync wrote no log lines."));
     const withDebug = byId("sync-log-details").checked;
     const notes = [`${log.lines.length.toLocaleString()} lines`];

@@ -567,3 +567,35 @@
 #sync-log-debug[hidden] {
   display: none;
 }
+
+.sync-log-error-button {
+  display: block;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sync-log-error-button:hover,
+.sync-log-error-button:focus-visible {
+  outline: 2px solid var(--c-danger);
+  outline-offset: 1px;
+}
+
+.sync-log-error-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sync-log-error-hint {
+  font-size: var(--font-size-helper, 12px);
+  font-weight: var(--weight-semibold, 600);
+  text-decoration: underline;
+}
+
+.log-line-found {
+  outline: 2px solid var(--c-danger);
+  outline-offset: -2px;
+}
