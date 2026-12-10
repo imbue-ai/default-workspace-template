@@ -2477,6 +2477,15 @@ def test_down_removes_the_frame_and_nothing_else(tmp_path: Path) -> None:
 # a rebuild of what a frame shows
 
 
+def _registry_framing_inbox(tmp_path: Path) -> Path:
+    """An app registry in ``tmp_path`` with the "inbox" service a test wrapper frames."""
+    apps_file = tmp_path / "apps.toml"
+    forward_port.register(
+        apps_file, "inbox", "http://localhost:8301", is_icon_declined=True
+    )
+    return apps_file
+
+
 def _frame_state(url: str) -> dict[str, object]:
     with urllib.request.urlopen(
         url + wrapper_mod.FRAME_STATE_PATH.lstrip("/")
@@ -2546,10 +2555,7 @@ def test_a_rebuild_needs_a_frame_to_show_it_in(
 def test_the_frame_state_follows_the_rebuild_record_and_the_chat_doing_it(
     tmp_path: Path,
 ) -> None:
-    apps_file = tmp_path / "apps.toml"
-    forward_port.register(
-        apps_file, "inbox", "http://localhost:8301", is_icon_declined=True
-    )
+    apps_file = _registry_framing_inbox(tmp_path)
     marker = tmp_path / "rebuilding.json"
     chats = StubChatActivity()
 
@@ -2602,10 +2608,7 @@ def test_the_frame_page_starts_in_the_rebuild_it_is_opened_during(
     tmp_path: Path,
 ) -> None:
     """A window opened (or reloaded) mid-rebuild must not load the half-made page first."""
-    apps_file = tmp_path / "apps.toml"
-    forward_port.register(
-        apps_file, "inbox", "http://localhost:8301", is_icon_declined=True
-    )
+    apps_file = _registry_framing_inbox(tmp_path)
     marker = tmp_path / "rebuilding.json"
     write_rebuilding_marker(marker, RebuildingMarker(chat_id="chat-b"))
 
@@ -2683,10 +2686,7 @@ def test_the_avatar_comes_from_the_shell_and_only_a_design_id_reaches_it(
             return json.dumps(listing).encode(), "application/json"
         return svg.encode(), "image/svg+xml"
 
-    apps_file = tmp_path / "apps.toml"
-    forward_port.register(
-        apps_file, "inbox", "http://localhost:8301", is_icon_declined=True
-    )
+    apps_file = _registry_framing_inbox(tmp_path)
     with answering_gets_on_loopback(shell_answer) as (shell_url, requested_paths):
         avatars = wrapper_mod.ShellAvatars(shell_url)
         selected = avatars.selected_design()
