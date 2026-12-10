@@ -60,9 +60,9 @@ from pathlib import Path
 from typing import Final, assert_never
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-# This module sits five directories below the repo root
-# (.agents/skills/manage-routines/python/manage_routines_skill/).
-_REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
+# The workspace's main checkout, where the bootstrap and Studio's program read the state files. Not
+# this module's own checkout: a worker runs the script from a worktree of its own, without ``data/``.
+_WORKSPACE_ROOT: Final[Path] = Path("/home/user/workspace")
 
 ENV_AGENT_ID: Final[str] = "MNGR_AGENT_ID"
 ENV_GATEWAY: Final[str] = "LATCHKEY_GATEWAY"
@@ -192,13 +192,16 @@ class TimezonePaths:
     user_timezone_source: Path
 
     @classmethod
-    def of_workspace(cls, repo_root: Path) -> TimezonePaths:
+    def of_workspace(cls, workspace_root: Path) -> TimezonePaths:
         return cls(
             localtime=Path("/etc/localtime"),
             timezone_name=Path("/etc/timezone"),
             zoneinfo_dir=Path("/usr/share/zoneinfo"),
-            user_timezone=repo_root / "data" / ".state" / "user_timezone",
-            user_timezone_source=repo_root / "data" / ".state" / "user_timezone_source",
+            user_timezone=workspace_root / "data" / ".state" / "user_timezone",
+            user_timezone_source=workspace_root
+            / "data"
+            / ".state"
+            / "user_timezone_source",
         )
 
 
@@ -572,7 +575,7 @@ def main(
     )
     args = parser.parse_args(argv)
 
-    resolved_paths = paths or TimezonePaths.of_workspace(_REPO_ROOT)
+    resolved_paths = paths or TimezonePaths.of_workspace(_WORKSPACE_ROOT)
     resolved_environ = os.environ if environ is None else environ
     gateway = Gateway.from_environ(resolved_environ)
     match args.command:
