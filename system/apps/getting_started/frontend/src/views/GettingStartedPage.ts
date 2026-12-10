@@ -1,50 +1,40 @@
 /**
- * The Getting Started page (launcher-and-getting-started plan section 3.6), top to bottom: a
- * search field over its own content; "Start something", the intent tiles two to a row (four at
- * first, the rest behind "See more"); "Start from a template", the catalog's shelves of templates
- * and published apps. The page is its own scroller, since the shared base styles pin the body to
- * the viewport. Picking a card shows its detail as a page inside this one, with a way back. Typing
- * swaps the sections for results: the matching intents and the matching templates and apps, laid
- * out as a grid of cards. Every
- * tile and both detail actions start a chat with a seeded text through the one callback the page
- * is given (``shell:start-with-text``); the page names no app.
+ * The Getting Started page, shown to people as "Showcase" (launcher-and-getting-started plan
+ * section 3.6), top to bottom: a heading and its lead line, "See it in use" (a carousel of short
+ * videos), then "Featured", one grid of cards for every template and published app the catalog
+ * carries, with "See more" under it linking to the Inspirations page. The page is its own scroller,
+ * since the shared base styles pin the body to the viewport. A card pops its listing's details over
+ * the page. Every action starts a chat with a seeded text through the one callback the page is
+ * given (``shell:start-with-text``); the page names no app.
  */
 
 import m from "mithril";
-import { Button } from "@imbue/workspace-ui/src/components/Button";
-import { cardClass } from "@imbue/workspace-ui/src/components/Card";
-import { BARE_INPUT_CLASS, fieldShellClass } from "@imbue/workspace-ui/src/components/Input";
-import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { CatalogListing, TemplateCatalogState } from "../models/TemplateCatalog";
-import { listingKey, resolveShelves, searchListings } from "../models/TemplateCatalog";
-import { TemplateDetail } from "./TemplateDetail";
-import { TemplateCard, TemplateShelves } from "./TemplateShelves";
-import { HOVER_GLYPH_GROUP, HOVER_SHADOW_SELF } from "./hoverLift";
-import { EMPTY_NOTE_CLASS, SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
-import {
-  START_OPTIONS,
-  START_PAGE_SIZE,
-  hasMoreStartOptions,
-  nextStartCount,
-  searchStartOptions,
-  startGlyph,
-  visibleStartOptions,
-} from "./startSomething";
-import type { StartOption } from "./startSomething";
-import { FIELD_PART, TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
+import { appListing, listingKey, templateListing } from "../models/TemplateCatalog";
+import { TemplatePopover } from "./TemplatePopover";
+import { ShowcaseSection, listingCategory, showcaseOrder } from "./TemplateShowcase";
+import { SHOWCASE_VIDEOS, VideoShowcase } from "./VideoShowcase";
 
-const SEARCH_PLACEHOLDER = "Search things to start and templates";
-const START_SOMETHING_TITLE = "Start something";
-const TEMPLATES_TITLE = "Start from a template";
-const TEMPLATES_AND_APPS_TITLE = "Start from a template or an app";
-const SEARCH_TEMPLATES_TITLE = "Templates";
-const SEARCH_TEMPLATES_AND_APPS_TITLE = "Templates and apps";
+const TITLE = "What will you make?";
+const SUBTITLE = "See how people use Studio, then start from something someone already built.";
+const FEATURED_TITLE = "Featured";
+const FEATURED_CAPTION = "Hand-picked favorites from the Studio team and community.";
+const VIDEOS_TITLE = "See it in use";
+const VIDEOS_CAPTION = "Short videos of people using what they built.";
 const SEE_MORE_LABEL = "See more";
+/** Where "See more" under Featured goes: the brand's full gallery of what people have built. */
+export const INSPIRATIONS_URL = "https://imbue.com/inspirations";
 const TEMPLATES_LOADING_MESSAGE = "Loading templates…";
 const TEMPLATES_FAILED_MESSAGE = "Failed to load templates.";
 
-const START_GLYPH_SIZE = 24;
-const FIELD_GLYPH_SIZE = 16;
+// The brand's Energy band across the top of the page, as the Inspirations page hangs its header: a solid fill
+// whose foot runs down in rounded drips that meet at upward points. Drawn on a 1440-wide box and stretched to the
+// page, which only widens or narrows the drips.
+const ENERGY_BAND_PATH =
+  "M0 0H1440V150C1440 200 1340 225 1250 222C1150 219 1060 170 1030 110C1015 80 1008 70 1000 68C992 70 985 80 975 " +
+  "105C930 200 850 232 760 232C670 232 590 180 552 110C538 82 528 62 520 60C512 62 503 80 492 105C450 190 400 212 " +
+  "330 212C260 212 215 160 198 110C190 88 186 72 180 70C174 72 168 88 160 112C140 170 110 200 60 200C30 200 10 190 " +
+  "0 180Z";
 
 export interface GettingStartedPageAttrs {
   readonly catalog: TemplateCatalogState;
@@ -53,204 +43,83 @@ export interface GettingStartedPageAttrs {
 }
 
 export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
-  let query = "";
-  let startShownCount = START_PAGE_SIZE;
-  let detailListing: CatalogListing | null = null;
-  let isScrollToTemplatesPending = false;
+  // A featured listing opens over the page instead of replacing it.
+  let popoverListing: CatalogListing | null = null;
 
-  function startTile(option: StartOption, attrs: GettingStartedPageAttrs): m.Vnode {
-    const isCatalogOffered = attrs.catalog.kind !== "disabled";
-    // The template tile has nowhere to scroll to without a catalog.
-    const isDisabled = option.prompt === null && !isCatalogOffered;
-    const pick = (): void => {
-      if (option.prompt === null) {
-        isScrollToTemplatesPending = true;
-        return;
-      }
-      attrs.onStartWithText(option.prompt);
-    };
-    return m(
-      "button",
-      {
-        key: option.key,
-        type: "button",
-        "data-start": option.key,
-        ...TILE_PART,
-        "aria-disabled": isDisabled ? "true" : undefined,
-        // A card you press, whose hover is the shared lift rather than the card's own fill: it floats, and a press
-        // lands it on the pressed fill.
-        class: cardClass({
-          extra:
-            "getting-started-tile flex h-full flex-col p-4 text-left text-content " +
-            (isDisabled
-              ? "cursor-not-allowed opacity-disabled"
-              : `group cursor-pointer focus-ring-gap ${HOVER_SHADOW_SELF}`),
-        }),
-        onclick: isDisabled ? undefined : pick,
-      },
-      [
-        m(
-          "span",
-          { class: "flex shrink-0 items-center" + (isDisabled ? "" : ` ${HOVER_GLYPH_GROUP}`) },
-          m.trust(startGlyph(option, START_GLYPH_SIZE, !isDisabled)),
-        ),
-        m("span", { class: "type-title mt-3 block" }, option.title),
-        m(
-          "span",
-          {
-            class:
-              "type-caption mt-1 block " +
-              (isDisabled
-                ? "text-content-subtle"
-                : "text-content-subtle transition-colors duration-gesture ease-out group-hover:text-content"),
-          },
-          option.description,
-        ),
-      ],
-    );
-  }
-
-  function startSomethingSection(
-    options: readonly StartOption[],
-    attrs: GettingStartedPageAttrs,
-    footer: m.Vnode | null,
-  ): m.Vnode {
-    return m("section", { "data-section": "start-something", class: "getting-started-start mt-6 first:mt-0" }, [
-      m("h2", { class: `${SECTION_HEADING_CLASS} mb-2` }, START_SOMETHING_TITLE),
-      m(
-        "div",
-        { class: "grid gap-3 @max-[420px]:grid-cols-1 grid-cols-2" },
-        options.map((option) => startTile(option, attrs)),
-      ),
-      footer,
+  function hero(): m.Vnode {
+    return m("header", { class: "getting-started-hero flex flex-col items-center pt-6 text-center" }, [
+      m("h1", { class: "getting-started-title text-content" }, TITLE),
+      m("p", { class: "getting-started-subtitle mt-3 text-content-subtle" }, SUBTITLE),
     ]);
   }
 
-  function pagedStartSomethingSection(attrs: GettingStartedPageAttrs): m.Vnode {
-    const seeMore = hasMoreStartOptions(startShownCount, START_OPTIONS.length)
-      ? m("div", { class: "mt-2 flex justify-end" }, [
-          m(
-            Button,
-            {
-              variant: "ghost",
-              sm: true,
-              extra: "getting-started-more",
-              onclick: () => {
-                startShownCount = nextStartCount(startShownCount, START_OPTIONS.length);
-              },
-            },
-            SEE_MORE_LABEL,
-          ),
-        ])
-      : null;
-    return startSomethingSection(visibleStartOptions(START_OPTIONS, startShownCount), attrs, seeMore);
-  }
-
-  function templatesStatus(message: string): m.Vnode {
-    return m("p", { class: `getting-started-templates-status py-1 ${EMPTY_NOTE_CLASS}` }, message);
-  }
-
-  function scrollToTemplatesIfPending(section: HTMLElement): void {
-    if (!isScrollToTemplatesPending) return;
-    isScrollToTemplatesPending = false;
-    section.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-
-  function templatesSection(catalog: TemplateCatalogState): m.Vnode | null {
-    if (catalog.kind === "disabled") return null;
-    let body: m.Children;
-    switch (catalog.kind) {
-      case "loading":
-        body = templatesStatus(TEMPLATES_LOADING_MESSAGE);
-        break;
-      case "failed":
-        body = templatesStatus(TEMPLATES_FAILED_MESSAGE);
-        break;
-      case "loaded":
-        body = m(TemplateShelves, {
-          shelves: resolveShelves(catalog.catalog),
-          onPick: (listing) => (detailListing = listing),
-        });
-        break;
-    }
-    const title =
-      catalog.kind === "loaded" && catalog.catalog.apps.length > 0 ? TEMPLATES_AND_APPS_TITLE : TEMPLATES_TITLE;
-    return templatesSectionShell("mt-10", m("h2", { class: SECTION_HEADING_CLASS }, title), body);
-  }
-
-  /** The templates section as both the resting page and the search results draw it: the marker the template tile
-   *  scrolls to, with the hooks that do the scrolling once it asked for it. */
-  function templatesSectionShell(spacingClass: string, heading: m.Vnode, body: m.Children): m.Vnode {
+  function energyBand(): m.Vnode {
     return m(
-      "section",
-      {
-        "data-section": "templates",
-        class: `getting-started-templates ${spacingClass}`,
-        oncreate: (created: m.VnodeDOM) => scrollToTemplatesIfPending(created.dom as HTMLElement),
-        onupdate: (updated: m.VnodeDOM) => scrollToTemplatesIfPending(updated.dom as HTMLElement),
-      },
-      [heading, body],
+      "div",
+      { class: "getting-started-energy pointer-events-none -mx-6 -mt-5 select-none", "aria-hidden": "true" },
+      m.trust(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 240" preserveAspectRatio="none" ` +
+          `class="block h-full w-full"><path d="${ENERGY_BAND_PATH}" fill="currentColor"/></svg>`,
+      ),
     );
   }
 
-  function searchResults(attrs: GettingStartedPageAttrs): m.Children {
-    const trimmed = query.trim();
-    const starts = searchStartOptions(START_OPTIONS, trimmed);
-    const listings = attrs.catalog.kind === "loaded" ? searchListings(attrs.catalog.catalog, trimmed) : [];
-    if (listings.length === 0) isScrollToTemplatesPending = false;
-    if (starts.length === 0 && listings.length === 0) {
-      return m("p", { class: `getting-started-no-matches mt-6 ${EMPTY_NOTE_CLASS}` }, [
-        "Nothing matches “",
-        m("span", { class: "text-content" }, trimmed),
-        "”.",
-      ]);
-    }
-    return [
-      starts.length === 0 ? null : startSomethingSection(starts, attrs, null),
-      listings.length === 0
-        ? null
-        : templatesSectionShell(
-            "mt-6 first:mt-0",
-            m(
-              "h2",
-              { class: `${SECTION_HEADING_CLASS} mb-2` },
-              listings.some((listing) => listing.kind === "app")
-                ? SEARCH_TEMPLATES_AND_APPS_TITLE
-                : SEARCH_TEMPLATES_TITLE,
-            ),
-            m(
-              "div",
-              { class: "grid gap-6 @max-[620px]:grid-cols-2 grid-cols-4" },
-              listings.map((listing) =>
-                m(TemplateCard, {
-                  key: listingKey(listing),
-                  listing,
-                  isFill: true,
-                  onPick: (picked) => (detailListing = picked),
-                }),
-              ),
-            ),
-          ),
-    ];
+  function templatesStatus(message: string): m.Vnode {
+    return m(
+      "p",
+      { class: "getting-started-templates-status getting-started-body mt-12 text-center text-content-subtlest" },
+      message,
+    );
   }
 
-  function searchField(): m.Vnode {
-    return m("label", { class: fieldShellClass({ extra: "getting-started-search cursor-text" }), ...FIELD_PART }, [
-      m("span", { class: "flex shrink-0 text-content-subtlest" }, m.trust(icon("search", { size: FIELD_GLYPH_SIZE }))),
-      m("input", {
-        type: "text",
-        "data-getting-started-search": "",
-        "aria-label": SEARCH_PLACEHOLDER,
-        placeholder: SEARCH_PLACEHOLDER,
-        value: query,
-        class: BARE_INPUT_CLASS,
-        oninput: (event: InputEvent) => {
-          query = (event.target as HTMLInputElement).value;
-        },
-        onkeydown: (event: KeyboardEvent) => {
-          if (event.key !== "Escape" || query === "") return;
-          event.preventDefault();
-          query = "";
+  function showcase(catalog: TemplateCatalogState): m.Children {
+    switch (catalog.kind) {
+      case "disabled":
+        return null;
+      case "loading":
+        return templatesStatus(TEMPLATES_LOADING_MESSAGE);
+      case "failed":
+        return templatesStatus(TEMPLATES_FAILED_MESSAGE);
+      case "loaded": {
+        const { listings, leadShelfKey } = showcaseOrder(catalog.catalog);
+        return m("div", { "data-section": "templates" }, [
+          listings.length === 0
+            ? null
+            : m(ShowcaseSection, {
+                sectionKey: "featured",
+                title: FEATURED_TITLE,
+                caption: FEATURED_CAPTION,
+                entries: listings.map((listing) => ({
+                  listing,
+                  category: listingCategory(catalog.catalog, listing, leadShelfKey),
+                })),
+                onPick: (listing) => {
+                  popoverListing = listing;
+                },
+                seeMore: { label: SEE_MORE_LABEL, url: INSPIRATIONS_URL },
+              }),
+        ]);
+      }
+    }
+  }
+
+  /** "See it in use": the videos, above Featured. A slide's button opens its listing's pop-over once the catalog
+   *  has loaded and carries it. */
+  function videos(catalog: TemplateCatalogState): m.Vnode {
+    const listings =
+      catalog.kind === "loaded"
+        ? [...catalog.catalog.apps.map(appListing), ...catalog.catalog.templates.map(templateListing)]
+        : [];
+    return m("section", { class: "getting-started-showcase mt-10", "data-showcase": "videos" }, [
+      m("div", { class: "mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1" }, [
+        m("h2", { class: "getting-started-overline text-content-subtle" }, VIDEOS_TITLE),
+        m("p", { class: "getting-started-body text-content-subtlest" }, VIDEOS_CAPTION),
+      ]),
+      m(VideoShowcase, {
+        videos: SHOWCASE_VIDEOS,
+        findListing: (key) => listings.find((listing) => listingKey(listing) === key) ?? null,
+        onPick: (listing) => {
+          popoverListing = listing;
         },
       }),
     ]);
@@ -259,29 +128,26 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
   return {
     view(vnode) {
       const attrs = vnode.attrs;
-      const body: m.Children =
-        detailListing !== null
-          ? m(TemplateDetail, {
-              listing: detailListing,
-              onBack: () => {
-                detailListing = null;
-              },
-              onStartWithText: attrs.onStartWithText,
-            })
-          : [
-              searchField(),
-              m(
-                "div",
-                { class: "mt-6" },
-                query.trim() !== ""
-                  ? searchResults(attrs)
-                  : [pagedStartSomethingSection(attrs), templatesSection(attrs.catalog)],
-              ),
-            ];
+      const body: m.Children = [hero(), videos(attrs.catalog), showcase(attrs.catalog)];
       return m(
         "main",
-        { class: "getting-started-page h-svh w-full overflow-y-auto bg-surface px-6 py-5 text-content" },
-        m("div", { class: "@container mx-auto w-full max-w-4xl" }, body),
+        {
+          class:
+            "getting-started-page getting-started-body h-svh w-full overflow-y-auto bg-surface px-6 pt-5 pb-16 text-content",
+        },
+        [
+          energyBand(),
+          m("div", { class: "@container mx-auto w-full max-w-5xl" }, body),
+          popoverListing === null
+            ? null
+            : m(TemplatePopover, {
+                listing: popoverListing,
+                onClose: () => {
+                  popoverListing = null;
+                },
+                onStartWithText: attrs.onStartWithText,
+              }),
+        ],
       );
     },
   };

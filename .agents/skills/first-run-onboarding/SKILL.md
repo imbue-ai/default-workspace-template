@@ -161,7 +161,7 @@ Only a message that is plainly something else, such as a question for you or a r
 
 ## Path C: "See what Studio can do"
 
-Open the Getting Started app in a window of its own, in front, where any app opens, and leave the chat where it is. Run this command:
+Open the Showcase app (named `getting-started`) in a window of its own, in front, where any app opens, and leave the chat where it is. Run this command:
 
 ```bash
 uv run --no-sync workspace-layout open getting-started
@@ -182,7 +182,7 @@ Sure! Here is a list of some of the features in Studio:
 
 Feel free to ask me for more details about any of them!
 
-I've also opened the **Getting Started** app in its own window. It has some simple ways to get started, as well as templates and apps other people built that you can get started with immediately or use as a starting point for your own apps and ideas.
+I've also opened the **Showcase** app in its own window. It has some simple ways to get started, as well as templates and apps other people built that you can get started with immediately or use as a starting point for your own apps and ideas.
 ```
 
 If the command failed, leave out the last paragraph, since nothing was opened, and do not retry it.

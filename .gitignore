@@ -402,3 +402,6 @@ system/vendor/mngr-assets.tmp/
 
 # The Diatype files the shell fetches and keeps (workspace_themes.fonts), wherever one is started.
 **/data/.state/fonts/
+
+# The licensed Caslon Ionic file for the Showcase page: never committed (this repository is public).
+system/apps/getting_started/frontend/public/assets/fonts/

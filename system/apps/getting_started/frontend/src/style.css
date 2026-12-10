@@ -1,8 +1,9 @@
 @import "tailwindcss" source(none);
 /* The design system: colour and type tokens, the typography roles, the base layer and the
    component keyframes, shared with every other frontend of the workspace (see
-   system/libs/workspace_ui). What follows is this page's own: the template rails' scrollbar
-   and edge fades, which no utility expresses. */
+   system/libs/workspace_ui). What follows is this page's own: the brand typefaces and the text
+   roles built on them, and the showcase's frame tint and category tag, which no utility or token
+   expresses. */
 @import "@imbue/workspace-ui/src/base.css";
 
 /* Why explicit sources (`source(none)` + `@source`): the utility classes live in the TS views'
@@ -11,64 +12,161 @@
    with `@source inline("...")`. */
 @source "./**/*.ts";
 
-/* The template rails scroll sideways beside their paging arrows; the scrollbar itself
-   is hidden (no utility reaches the pseudo-element), and the cut-off card at the rail's edge is
-   what says there is more.
+/* The brand typefaces (Imbue brand guidelines, Typography): Caslon Ionic for the largest headings, ABC Diatype
+   Semi-Mono for overlines and tags, ABC Diatype for body and UI text (the hero's lead line included).
 
-   Each end that still has rail past it fades out. The fade is an overlay rather than a mask on the
-   scroller, so showing and hiding it is opacity -- which is why it has to be painted in the
-   page's surface colour and kept in step with it, hence color-mix off --color-surface and not a literal
-   white.
-
-   The twelve stops are an eased ramp, (1-x)^2.2, and they do not simplify to a two-stop gradient:
-   the eye reads lightness, not alpha, so over a near-black card two plain stops band at ~12 L* per
-   pixel where this holds ~2.9. 30px cannot do much better than that whatever the stops, so if this
-   still looks banded the lever is more width, not a different curve.
-
-   Only an end the rail can scroll towards is faded (the view sets the opacity), so a card at rest
-   against an edge is never dimmed and the hover lift stays whole there. */
-.new-tab-template-rail {
-  scrollbar-width: none;
+   Diatype and Semi-Mono are the workspace's own type: the shared library declares them, the shell fetches them
+   from imbue.com and every app serves them (workspace_themes.fonts), so this page only names them. Caslon Ionic is
+   licensed and this repository is public, so its file is NOT committed: a workspace that has it puts
+   CaslonIonic-Regular-Web.woff2 in frontend/public/assets/fonts/ (gitignored; the build copies that folder into
+   the served bundle, under /assets/fonts/). Without it the headings fall back to the serif stack after its name. */
+@font-face {
+  font-family: "Caslon Ionic";
+  font-style: normal;
+  font-display: swap;
+  src: url("/assets/fonts/CaslonIonic-Regular-Web.woff2") format("woff2");
 }
 
-.new-tab-template-rail::-webkit-scrollbar {
-  display: none;
+/* The brand's web type scale (Imbue brand guidelines; the Website Design file's Components page), declared once.
+   Showcase mirrors the Inspirations page, so it takes the website's type styles rather than the product's type
+   roles: Caslon Ionic headings on the brand's heading steps only (80/80 ... 24/30), ABC Diatype body at 16/24 with
+   no tracking, and ABC Diatype Semi-Mono for labels, chips, metadata and buttons with its +4% (+8% for all-caps
+   subheaders, +12% for the primary button). Weights are Regular, Medium and Bold only. */
+.getting-started-page {
+  --gs-font-display: "Caslon Ionic", Georgia, serif;
+  --gs-heading-54: 54px;
+  --gs-heading-54-leading: 60px;
+  --gs-heading-40: 40px;
+  --gs-heading-40-leading: 46px;
+  --gs-heading-32: 32px;
+  --gs-heading-32-leading: 38px;
+  --gs-heading-24: 24px;
+  --gs-heading-24-leading: 30px;
+  --gs-text-16: 16px;
+  --gs-text-16-leading: 24px;
+  --gs-text-14: 14px;
+  --gs-text-14-leading: 18px;
+  --gs-button-leading: 18px;
+  /* Inspiration, from the brand palette: the chip behind a featured card's category. */
+  --gs-chip: #e9ecd9;
 }
 
-.new-tab-template-rail-fade-start {
-  background-image: linear-gradient(
-    to right,
-    color-mix(in srgb, var(--color-surface) 100%, transparent) 0%,
-    color-mix(in srgb, var(--color-surface) 82.58%, transparent) 8.33%,
-    color-mix(in srgb, var(--color-surface) 66.96%, transparent) 16.67%,
-    color-mix(in srgb, var(--color-surface) 53.1%, transparent) 25%,
-    color-mix(in srgb, var(--color-surface) 40.98%, transparent) 33.33%,
-    color-mix(in srgb, var(--color-surface) 30.55%, transparent) 41.67%,
-    color-mix(in srgb, var(--color-surface) 21.76%, transparent) 50%,
-    color-mix(in srgb, var(--color-surface) 14.57%, transparent) 58.33%,
-    color-mix(in srgb, var(--color-surface) 8.92%, transparent) 66.67%,
-    color-mix(in srgb, var(--color-surface) 4.74%, transparent) 75%,
-    color-mix(in srgb, var(--color-surface) 1.94%, transparent) 83.33%,
-    color-mix(in srgb, var(--color-surface) 0.42%, transparent) 91.67%,
-    color-mix(in srgb, var(--color-surface) 0%, transparent) 100%
+/* Body: ABC Diatype Regular 16/24, tracking 0. */
+.getting-started-body {
+  font-family: var(--font-sans);
+  font-size: var(--gs-text-16);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--gs-text-16-leading);
+  letter-spacing: 0;
+}
+
+/* Metadata, bylines and text links: Semi-Mono Regular 16/24, +4%. */
+.getting-started-meta,
+.getting-started-see-more {
+  font-family: var(--font-control);
+  font-size: var(--gs-text-16);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--gs-text-16-leading);
+  letter-spacing: 0.04em;
+}
+
+/* The page's one heading: Caslon Ionic Regular at 54/60 (the product-page hero step), 40/46 in a narrow window.
+   Tracking 0, never bold. */
+.getting-started-title {
+  font-family: var(--gs-font-display);
+  font-size: var(--gs-heading-54);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--gs-heading-54-leading);
+  letter-spacing: 0;
+}
+
+@container (max-width: 520px) {
+  .getting-started-title {
+    font-size: var(--gs-heading-40);
+    line-height: var(--gs-heading-40-leading);
+  }
+}
+
+/* The hero's lead line: body copy, ABC Diatype Regular 16/24. */
+.getting-started-subtitle {
+  font-family: var(--font-sans);
+  font-size: var(--gs-text-16);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--gs-text-16-leading);
+  letter-spacing: 0;
+}
+
+/* The Energy band (brand palette, Energy #cecd0c) across the page's top, as on the Inspirations page. It is a
+   fill only: the yellow-green is too light for text (about 1.7:1 on the page), so nothing is written in it.
+   The height scales with the window so the drips keep their proportions, within limits. */
+.getting-started-energy {
+  height: clamp(56px, 7vw, 104px);
+  color: #cecd0c;
+}
+
+/* Subheader: the section labels, Semi-Mono Bold 16/24, +8%, always all caps. */
+.getting-started-overline {
+  font-family: var(--font-control);
+  font-size: var(--gs-text-16);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--gs-text-16-leading);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* A card's title, the pop-over's and a video's: Caslon Ionic Regular 32/38, as on the Inspirations page. */
+.getting-started-featured-title {
+  font-family: var(--gs-font-display);
+  font-size: var(--gs-heading-32);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--gs-heading-32-leading);
+  letter-spacing: 0;
+}
+
+/* Chips: the featured category tag and the pop-over's needs, Semi-Mono Medium 16/24, +4%, 24px tall with 8px
+   sides and a 4px corner (the website's chip). The category chip is Inspiration with black text: text on a light
+   background is black. */
+.getting-started-tag,
+.getting-started-need {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-control);
+  font-size: var(--gs-text-16);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--gs-text-16-leading);
+  letter-spacing: 0.04em;
+}
+
+.getting-started-tag {
+  background-color: var(--gs-chip);
+  color: var(--color-content);
+}
+
+/* The pop-over's picture panel and the video panel are set in a warm sand tint. The theme's strong border and page colours carry
+   it, so its lightness follows the theme (a dark theme gets a dark frame); the one literal only warms the hue. */
+.getting-started-card-frame {
+  background-color: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--color-border-strong) 60%, #a88f6c) 45%,
+    var(--color-surface)
   );
 }
 
-.new-tab-template-rail-fade-end {
-  background-image: linear-gradient(
-    to left,
-    color-mix(in srgb, var(--color-surface) 100%, transparent) 0%,
-    color-mix(in srgb, var(--color-surface) 82.58%, transparent) 8.33%,
-    color-mix(in srgb, var(--color-surface) 66.96%, transparent) 16.67%,
-    color-mix(in srgb, var(--color-surface) 53.1%, transparent) 25%,
-    color-mix(in srgb, var(--color-surface) 40.98%, transparent) 33.33%,
-    color-mix(in srgb, var(--color-surface) 30.55%, transparent) 41.67%,
-    color-mix(in srgb, var(--color-surface) 21.76%, transparent) 50%,
-    color-mix(in srgb, var(--color-surface) 14.57%, transparent) 58.33%,
-    color-mix(in srgb, var(--color-surface) 8.92%, transparent) 66.67%,
-    color-mix(in srgb, var(--color-surface) 4.74%, transparent) 75%,
-    color-mix(in srgb, var(--color-surface) 1.94%, transparent) 83.33%,
-    color-mix(in srgb, var(--color-surface) 0.42%, transparent) 91.67%,
-    color-mix(in srgb, var(--color-surface) 0%, transparent) 100%
-  );
+/* The pop-over's lead line: the listing's description as body copy, ahead of the quieter write-up. */
+.getting-started-popover-lead {
+  font-family: var(--font-sans);
+  font-size: var(--gs-text-16);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--gs-text-16-leading);
+}
+
+/* Primary button: Semi-Mono Bold 16/18, +12%, all caps (the website's primary button). */
+.getting-started-popover-primary {
+  font-family: var(--font-control);
+  font-size: var(--gs-text-16);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--gs-button-leading);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
