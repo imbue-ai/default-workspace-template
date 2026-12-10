@@ -623,11 +623,9 @@ def build_wrapper_html(
       }}
       shownPhase = state.phase;
     }}
-    if (openChatButton !== null) {{
-      openChatButton.addEventListener("click", function () {{
-        if (rebuildChatId !== null) focusChat(rebuildChatId);
-      }});
-    }}
+    openChatButton.addEventListener("click", function () {{
+      if (rebuildChatId !== null) focusChat(rebuildChatId);
+    }});
     function poll() {{
       fetch({frame_state_path_literal}, {{ cache: "no-store" }})
         .then(function (response) {{ return response.ok ? response.json() : null; }})
