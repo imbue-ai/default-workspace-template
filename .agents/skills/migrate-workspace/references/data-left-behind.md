@@ -1,19 +1,14 @@
 # What the data copy leaves behind, and why
 
-`migrate_workspace.py data-excludes` owns the list. Everything on it is
-per-workspace identity or the old workspace's own run state, and none of it
-is user content.
+`migrate_workspace.py copy-data` owns the list. Everything on it is
+per-workspace identity, the old machine's state, or the old workspace's own
+run state, and none of it is user content.
 
 **Backups.** `restic.env` is a backup repository keyed by the old workspace's
 own random password. With it stay the copies the old workspace kept aside
-(`restic.env.<timestamp>`), the credentials of a backup setup it had not
-finished (`restic.env.pending`), and the record of that setup
-(`data/.state/backup_setup/`). Copying them would point this workspace at the
-old one's repository.
-
-**Initial data.** `data/.state/initial_data/` records the initial data the
-old workspace was created with. This workspace's boot reads its own copy to
-know which parts of its own it has applied.
+(`restic.env.<timestamp>`) and the credentials of a backup setup it had not
+finished (`restic.env.pending`). Copying them would point this workspace at
+the old one's repository.
 
 **The tunnel.** `cloudflare_tunnel.env` is a tunnel minted per `agent_id`.
 Copying it would point this workspace at the old one's tunnel.
@@ -26,14 +21,26 @@ hostname and certificate, with two machines claiming one share. This
 workspace's own share, and who may enter it, is set up from the desktop's
 Share panel.
 
-**The old workspace's update runs.** Under `data/.state/update-apply/`:
-`run.json`, `schedule.json`, `schedule-origin.json`, `last-dispatch.json`,
-`last-start.json`, `installed-version.json`, `release-tags-fetch.json`,
-`client-ceiling.json`, `watchdog.json` and `dispatch-attempt.json`. This
-workspace arms its own updates from those files, so a copied one would hold
-an update back, or start one here that the old workspace had scheduled. The
-update settings (`settings.json`) and the version the owner skipped
-(`skipped-target.json`) do come over.
+**The old machine's state.** `data/.state/` holds what a program keeps about
+its machine and rebuilds here, or must not outlive that machine: the registry
+of running apps, the record of the old workspace's backup setup and of the
+initial data it was created with, its update runs, its share gateway's files.
+This workspace's programs would read a copied one as their own: a copied
+update record would hold an update back, or start one here that the old
+workspace had scheduled. So none of it comes over except what the user chose
+and what their routines have run:
+
+- the time zone (`user_timezone`, `user_timezone_source`);
+- the update settings, the version the owner skipped and the update rows
+  they dismissed (`update-apply/settings.json`, `skipped-target.json`,
+  `dismissals.json`);
+- the picture, the tour and the gauge they chose in the shell
+  (`system_interface/avatar_selection.json`, `tour.json`,
+  `resource_gauge_state.json`);
+- each routine's switch, schedule and run history (`routines/`), without its
+  locks, and with a run that was in flight on the old machine closed.
+
+`copy-data` lists the rest as `state_left_behind`.
 
 **What the old workspace's agents kept of their own runs.**
 

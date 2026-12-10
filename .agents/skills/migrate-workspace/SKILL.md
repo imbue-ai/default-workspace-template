@@ -245,6 +245,7 @@ review, the latchkey grants, and the old GitHub sync.
 ## 9. Close out
 
 Read `references/closing-out.md` and follow it: write the summary to a file
-and tell the user the same, record the migration in
-`docs/VERSION_HISTORY.md`, offer to stop or destroy the old workspace, then
-destroy the worker and close the ticket.
+and tell the user the same, what sharing needs included (links to the old
+workspace stop working), record the migration in `docs/VERSION_HISTORY.md`,
+offer to stop or destroy the old workspace, then destroy the worker and close
+the ticket.

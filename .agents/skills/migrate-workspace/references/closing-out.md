@@ -15,8 +15,8 @@ four things:
   `references/pre-declutter-layout.md` ("Capabilities that did not exist
   then") for what else to tell them.
 - **What needs attention and why**: each app the checks left a follow-up,
-  each rebuild-only setting, each unmerged branch, and whether this
-  workspace's backups are on.
+  each rebuild-only setting, each unmerged branch, whether this workspace's
+  backups are on, and what sharing needs (below).
 - **What was deliberately excluded by design**, each with its one-line
   reason: the backup and tunnel secrets, the old workspace's published share
   and its grantees (this workspace is shared, and admits people, from its own
@@ -24,6 +24,28 @@ four things:
   machinery. Never let an exclusion read as an oversight.
   `references/data-left-behind.md` has the reason for each file the data
   copy left behind.
+
+## Say what sharing needs
+
+The old workspace's sharing address stays with it, so every link to it stops
+working once it is stopped: a bookmark, an icon on a phone's home screen, a
+link the user sent someone. You cannot read whether the old workspace was
+shared, or with whom, so say this for the user to act on if it was:
+
+- sharing is turned on here from the Share panel;
+- each person it was shared with is invited again there, and needs the new
+  link;
+- each home-screen icon is added again (the `use-from-phone` skill).
+
+Visiting agents you can list, from the old workspace's root over the SSH
+session:
+
+```bash
+ssh -i /tmp/mind_key -p <port> <user>@<host> 'cd <repo_root> && uv run --no-sync agent-access list --json'
+```
+
+Their admission stayed with the old workspace too. Name each one it lists,
+for the user to invite here from Imbue Studio.
 
 ## Record it in the ledger
 

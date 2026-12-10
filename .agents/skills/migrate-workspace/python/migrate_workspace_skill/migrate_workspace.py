@@ -51,9 +51,11 @@ Copying from the source (over the same SSH session, so it takes the
 ``--ssh-*`` options too):
 
 ``copy-data``
-    Copy the source's data tree into this workspace's checkout, leaving out what
-    ``data-excludes`` names and keeping every file already here. Reports the
-    files it kept whose contents differ on the source.
+    Copy the source's data tree into this workspace's checkout, leaving out its
+    per-workspace secrets (its backup, tunnel and published-share identity), its
+    agents' run state, and all of its machine state but what the user chose and
+    what their routines have run. Keeps every file already here, and reports the
+    ones it kept whose contents differ on the source.
 
 Local (no SSH):
 
@@ -64,11 +66,6 @@ Local (no SSH):
 ``rewrite-refs``
     Rewrite legacy path references inside already-migrated files, reporting every
     substitution it made.
-
-``data-excludes``
-    Print the rsync ``--exclude`` flags that keep the source's per-workspace
-    secrets (its backup, tunnel and published-share identity) and the records
-    of its own backup setup and update runs out of the data copy.
 
 ``recreate-agents``
     Recreate each enumerated agent here via ``mngr create --type <harness>
@@ -531,37 +528,57 @@ _SECRETS_DIR_BY_LAYOUT = {LAYOUT_CURRENT: ".secrets", LAYOUT_PRE_DECLUTTER: "sec
 # The data root under each layout's repo root.
 _DATA_DIR_BY_LAYOUT = {LAYOUT_CURRENT: "data", LAYOUT_PRE_DECLUTTER: "runtime"}
 
-# What the source keeps about its own machine that this workspace would read as
-# its own, relative to the source's data root: what its backup setup records of
-# the repository it was asked for, what its boot records of the initial data it
-# was created with, and what its update dispatcher and update
-# routes record of its own runs (the run and its verdict, the armed schedule,
-# the last dispatch and start, the version its checkout was read at, when it
-# last fetched its template's release tags, the last version a client named).
-# This workspace's dispatcher arms its own updates from those files, so a
-# copied one would hold an update back, arm one to the version already here,
-# or start one in this workspace's window. Its boot
-# applies each part of its own initial data once by the record it keeps, so the
-# source's record would have it apply a document it kept all over again, or
-# read as failed for a part the source failed. The update
-# settings and the version the owner skipped are the workspace's own and come
-# over. A pre-declutter source has none of this.
-_MACHINE_STATE_EXCLUDED_BY_LAYOUT = {
-    LAYOUT_CURRENT: (
-        ".state/backup_setup/",
-        ".state/initial_data/",
-        ".state/update-apply/run.json",
-        ".state/update-apply/schedule.json",
-        ".state/update-apply/schedule-origin.json",
-        ".state/update-apply/last-dispatch.json",
-        ".state/update-apply/last-start.json",
-        ".state/update-apply/installed-version.json",
-        ".state/update-apply/release-tags-fetch.json",
-        ".state/update-apply/client-ceiling.json",
-        ".state/update-apply/watchdog.json",
-        ".state/update-apply/dispatch-attempt.json",
-    )
-}
+# The machine state under each layout's data root (``data/.state/`` here; a
+# pre-declutter source has none).
+_STATE_DIR_BY_LAYOUT = {LAYOUT_CURRENT: ".state"}
+
+# What comes over of the source's machine state, relative to that directory; a
+# trailing slash names a directory brought whole. The directory holds what a
+# program keeps about its machine and can rebuild, or must not outlive it, so
+# nothing else in it is copied, whichever program wrote it: this workspace's
+# programs would read the source's record of its backup setup, its initial
+# data, its update runs or its share as their own. The exceptions are what the
+# user chose and what their routines have run.
+_STATE_CARRIED = (
+    "user_timezone",
+    "user_timezone_source",
+    "update-apply/settings.json",
+    "update-apply/skipped-target.json",
+    "update-apply/dismissals.json",
+    "routines/",
+    "system_interface/avatar_selection.json",
+    "system_interface/tour.json",
+    "system_interface/resource_gauge_state.json",
+)
+
+# What of a carried directory is the machine's all the same: the routines'
+# locks, and the day their housekeeping last ran.
+_STATE_CARRIED_EXCEPT = ("routines/**.lock", "routines/housekeeping.json")
+
+
+def _state_rsync_filter_args(state_dir: str) -> list[str]:
+    """The flags that bring ``_STATE_CARRIED`` and nothing else of ``state_dir``.
+
+    rsync takes the first rule that matches a path, so each carried name is
+    included ahead of the rule that excludes its siblings.
+    """
+    flags = [f"--exclude=/{state_dir}/{path}" for path in _STATE_CARRIED_EXCEPT]
+    partly_carried: list[str] = []
+    for path in _STATE_CARRIED:
+        parent, is_nested, _ = path.rstrip("/").partition("/")
+        if is_nested and parent not in partly_carried:
+            partly_carried.append(parent)
+            flags.append(f"--include=/{state_dir}/{parent}/")
+        flags.append(f"--include=/{state_dir}/{path}")
+    flags.extend(f"--exclude=/{state_dir}/{parent}/*" for parent in partly_carried)
+    flags.append(f"--exclude=/{state_dir}/*")
+    return flags
+
+
+def state_names_left_behind(source_state_names: Sequence[str]) -> list[str]:
+    """Which entries of the source's machine-state directory the copy brings nothing of."""
+    carried = {path.rstrip("/").partition("/")[0] for path in _STATE_CARRIED}
+    return sorted(name for name in source_state_names if name not in carried)
 
 
 # What the source's agents kept of their own runs, relative to its data root: the scratch of
@@ -580,10 +597,10 @@ _RUN_STATE_EXCLUDED_BY_LAYOUT = {
 }
 
 
-def data_rsync_exclude_args(layout: str) -> list[str]:
-    """The ``--exclude`` flags an rsync of the source's data root takes: one per excluded secret, one
-    per piece of the source's own machine state (its backup setup's, its initial data's, and its
-    update runs'), and one per piece of its agents' run state.
+def data_rsync_filter_args(layout: str) -> list[str]:
+    """The filter flags an rsync of the source's data root takes: one per excluded secret, one
+    per piece of its agents' run state, and the ones that bring only ``_STATE_CARRIED`` of its
+    machine state.
 
     Anchored at the data root (the leading ``/``), so a user file that happens
     to share a name elsewhere in the tree still comes over.
@@ -596,11 +613,12 @@ def data_rsync_exclude_args(layout: str) -> list[str]:
         ),
         *(
             f"--exclude=/{path}"
-            for path in _MACHINE_STATE_EXCLUDED_BY_LAYOUT.get(layout, ())
+            for path in _RUN_STATE_EXCLUDED_BY_LAYOUT.get(layout, ())
         ),
         *(
-            f"--exclude=/{path}"
-            for path in _RUN_STATE_EXCLUDED_BY_LAYOUT.get(layout, ())
+            _state_rsync_filter_args(_STATE_DIR_BY_LAYOUT[layout])
+            if layout in _STATE_DIR_BY_LAYOUT
+            else []
         ),
     ]
 
@@ -1967,11 +1985,6 @@ def _cmd_rewrite_refs(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_data_excludes(args: argparse.Namespace) -> int:
-    print(" ".join(data_rsync_exclude_args(args.layout)))
-    return 0
-
-
 class DataCopyError(Exception):
     """rsync could not copy the source's data tree."""
 
@@ -2014,7 +2027,7 @@ def _run_data_rsync(arguments: Sequence[str], files_from: Sequence[str] = ()) ->
 
 
 def _itemized_files_to_transfer(itemized: str) -> list[str]:
-    """The regular files an ``--itemize-changes`` dry run would transfer."""
+    """The regular files an ``--itemize-changes`` run transfers, or a dry run would."""
     return [
         line.split(" ", 1)[1]
         for line in itemized.splitlines()
@@ -2023,10 +2036,14 @@ def _itemized_files_to_transfer(itemized: str) -> list[str]:
 
 
 def _cmd_copy_data(args: argparse.Namespace) -> int:
+    from migrate_workspace_skill.routines_contract import clear_runs_in_flight
+
     target = _ssh_target(args)
     data_dir = _DATA_DIR_BY_LAYOUT[args.layout]
-    source = f"{target.user}@{target.host}:{args.repo_root.rstrip('/')}/{data_dir}/"
-    destination = _local_repo_root(args) / "data"
+    source_data_root = f"{args.repo_root.rstrip('/')}/{data_dir}"
+    source = f"{target.user}@{target.host}:{source_data_root}/"
+    local_repo_root = _local_repo_root(args)
+    destination = local_repo_root / "data"
     destination.mkdir(parents=True, exist_ok=True)
     shared = [
         "--archive",
@@ -2035,21 +2052,21 @@ def _cmd_copy_data(args: argparse.Namespace) -> int:
             _shell_quote(part)
             for part in _ssh_command_prefix(target.port, target.key_path)
         ),
-        *data_rsync_exclude_args(args.layout),
-    ]
-    endpoints = [source, f"{destination}/"]
-    _run_data_rsync([*shared, "--ignore-existing", *endpoints])
-    # A file kept here differs from the source's by more than its timestamp only
-    # when its checksum does. The quick check narrows the files to checksum, so
-    # the source is not read end to end. The names one run prints are the next
-    # one's input, so rsync must print them unescaped in any locale.
-    compare = [
-        *shared,
-        "--dry-run",
-        "--existing",
+        *data_rsync_filter_args(args.layout),
+        # The names a run prints are read back, so rsync must print them
+        # unescaped in any locale.
         "--itemize-changes",
         "--8-bit-output",
     ]
+    endpoints = [source, f"{destination}/"]
+    copied = _itemized_files_to_transfer(
+        _run_data_rsync([*shared, "--ignore-existing", *endpoints])
+    )
+    clear_runs_in_flight(local_repo_root, copied)
+    # A file kept here differs from the source's by more than its timestamp only
+    # when its checksum does. The quick check narrows the files to checksum, so
+    # the source is not read end to end.
+    compare = [*shared, "--dry-run", "--existing"]
     candidates = _itemized_files_to_transfer(_run_data_rsync([*compare, *endpoints]))
     kept_here = (
         _itemized_files_to_transfer(
@@ -2058,16 +2075,28 @@ def _cmd_copy_data(args: argparse.Namespace) -> int:
         if candidates
         else []
     )
+    state_dir = _STATE_DIR_BY_LAYOUT.get(args.layout)
+    source_state_names = (
+        run_remote(
+            target, f"ls -A {_shell_quote(f'{source_data_root}/{state_dir}')}"
+        ).split()
+        if state_dir is not None
+        else []
+    )
     return _emit(
         args,
         "data-copy.json",
         {
             "destination": str(destination),
             "kept_here": sorted(kept_here),
+            "state_left_behind": state_names_left_behind(source_state_names),
             "caveat": (
                 "Every file already here was kept. kept_here lists the ones whose contents "
                 "differ on the source: decide each (keep this workspace's, take the "
-                "source's, or merge the two)."
+                "source's, or merge the two). state_left_behind lists what of the source's "
+                "machine state was not copied: the programs here rebuild their own, so bring "
+                "one over only when a creation of the user's kept something there that it "
+                "cannot rebuild."
             ),
         },
     )
@@ -2396,19 +2425,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="The source layout (from detect-layout).",
     )
     copy_data_parser.set_defaults(func=_cmd_copy_data)
-
-    excludes_parser = sub.add_parser(
-        "data-excludes",
-        help="Print the rsync --exclude flags that keep the source's per-workspace secrets and the records of its own backup setup and update runs out of the data copy.",
-        parents=[common],
-    )
-    excludes_parser.add_argument(
-        "--layout",
-        required=True,
-        choices=sorted(_SECRETS_DIR_BY_LAYOUT),
-        help="The source layout (from detect-layout).",
-    )
-    excludes_parser.set_defaults(func=_cmd_data_excludes)
 
     branches_parser = sub.add_parser(
         "classify-branches",
