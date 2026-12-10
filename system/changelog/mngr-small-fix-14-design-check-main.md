@@ -1,0 +1,1 @@
+The design-system check passes on `main` again: its allowlist follows the workspace character's move into the shared UI library, and names the chat transcript's `bottom-edge-hold` scroll reason as a word that is not a class.
