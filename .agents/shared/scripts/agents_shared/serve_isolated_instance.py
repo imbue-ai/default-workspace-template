@@ -1982,7 +1982,7 @@ def refresh(
             f"{_log_excerpt(Path(inner_log))}"
         )
         return 1
-    if rebuilding_marker_path(repo_root, name).exists():
+    if is_rebuilding(name, repo_root):
         sys.stderr.write(
             f"refresh: inner server for '{name}' rebooted on port {port}; the frame "
             "still shows the rebuild, so check the round on that port, then end the "
@@ -2024,6 +2024,11 @@ def mark_rebuilding(name: str, repo_root: Path, chat_id: str | None) -> int:
         f"rebuilding: the '{name}' frame shows the rebuild until it is rebuilt.\n"
     )
     return 0
+
+
+def is_rebuilding(name: str, repo_root: Path) -> bool:
+    """Whether a rebuild of the frame of instance ``name`` is in progress."""
+    return rebuilding_marker_path(repo_root, name).exists()
 
 
 def end_rebuilding(name: str, repo_root: Path) -> bool:

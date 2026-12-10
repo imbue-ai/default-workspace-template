@@ -145,9 +145,7 @@ class Frames:
         return serve_isolated_instance.end_rebuilding(frame_name(app_name), repo_root)
 
     def is_rebuilding(self, app_name: str, repo_root: Path) -> bool:
-        return serve_isolated_instance.rebuilding_marker_path(
-            repo_root, frame_name(app_name)
-        ).exists()
+        return serve_isolated_instance.is_rebuilding(frame_name(app_name), repo_root)
 
     def down(self, app_name: str, repo_root: Path) -> int:
         return serve_isolated_instance.down(
