@@ -284,6 +284,10 @@ describe("parseAppRecord", () => {
       title_bar: "compact",
       can_maximize: true,
     });
+    expect(parseAppRecord({ ...wire, window: { title_bar: "preview", can_maximize: true } }).window).toEqual({
+      title_bar: "preview",
+      can_maximize: true,
+    });
     expect(parseAppRecord({ ...wire, window: { title_bar: "standard", can_maximize: false } }).window).toEqual({
       title_bar: "standard",
       can_maximize: false,

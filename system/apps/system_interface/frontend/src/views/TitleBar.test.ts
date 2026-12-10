@@ -53,6 +53,7 @@ const VERY_LONG_TITLE = "Quarterly planning notes for the whole team, with the b
 const COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: true } });
 const NO_MAXIMIZE_APP = appRecord("docs", { window: { title_bar: "standard", can_maximize: false } });
 const NO_MAXIMIZE_COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } });
+const PREVIEW_APP = appRecord("inbox-sketch", { window: { title_bar: "preview", can_maximize: true } });
 
 /** Share offered on a bar of this width, on a desktop client. */
 function shareOn(barWidth: number): TitleBarAttrs["share"] {
@@ -357,6 +358,32 @@ describe("TitleBar, compact", () => {
     const bar = render({ app: COMPACT_APP, chrome: MAC_CHROME });
     expect(bar.querySelector('[data-control="close"]')?.className).not.toContain("ml-1");
     expect(bar.querySelector('[data-part="window-title"]')?.className).toContain("ml-1.5");
+  });
+});
+
+describe("TitleBar, preview", () => {
+  it("draws the standard bar's slots", () => {
+    expect(slotOrder(render({ app: PREVIEW_APP, hasAppChat: true }))).toEqual(
+      slotOrder(render({ hasAppChat: true })),
+    );
+  });
+
+  it("wears the frame's warning colour with no rule under it, focused or not", () => {
+    for (const isFocused of [true, false]) {
+      const classes = render({ app: PREVIEW_APP, isFocused }).className.split(/\s+/);
+      expect(classes, String(isFocused)).toContain("bg-surface-warning");
+      expect(classes, String(isFocused)).toContain("text-content-on-warning");
+      expect(classes, String(isFocused)).not.toContain("border-b");
+    }
+  });
+
+  it("draws a dashed outline where the app's icon would be, wherever the theme puts the icon", () => {
+    for (const chrome of [STANDARD_CHROME, START_CHROME]) {
+      const icon = render({ app: PREVIEW_APP, chrome }).querySelector('[data-part="window-icon"]');
+      expect(icon?.querySelector("svg[data-preview-outline]"), chrome.title_align).not.toBeNull();
+      expect(icon?.querySelector('[data-part="app-icon"]'), chrome.title_align).toBeNull();
+    }
+    expect(render().querySelector("[data-preview-outline]")).toBeNull();
   });
 });
 

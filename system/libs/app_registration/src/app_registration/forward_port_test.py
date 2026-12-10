@@ -416,6 +416,25 @@ def test_reregistering_without_internal_clears_a_previously_internal_entry(
     assert "internal" not in rows[0]
 
 
+def test_register_with_a_title_bar_sets_the_rows_window_and_a_later_call_without_one_clears_it(
+    tmp_path: Path,
+) -> None:
+    apps_file = tmp_path / "apps.toml"
+    forward_port.register(
+        apps_file,
+        "inbox-sketch",
+        "http://localhost:8200",
+        is_icon_declined=True,
+        title_bar="preview",
+    )
+    assert _read_apps(apps_file)[0]["window"] == {"title_bar": "preview"}
+
+    forward_port.register(
+        apps_file, "inbox-sketch", "http://localhost:8201", is_icon_declined=True
+    )
+    assert "window" not in _read_apps(apps_file)[0]
+
+
 def test_register_without_program_omits_the_key(tmp_path: Path) -> None:
     apps_file = tmp_path / "apps.toml"
     result = _run(

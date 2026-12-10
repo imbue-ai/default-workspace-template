@@ -39,7 +39,7 @@ The shapes:
   app to open, so one preview adds one app to the launcher and the window list
   rather than two -- and the frame registers ``--preview-title`` as its display
   name, prefixed by what kind of preview it is ("Preview · Inbox").
-  ``--preview-kind mock`` makes the frame a UI sketch ("UI Preview · Inbox")
+  ``--preview-kind mock`` makes the frame a UI sketch ("Sketch · Inbox")
   rather than a proposed change and registers the frame internal too, so a
   sketch adds no app to the launcher or any share surface and is opened only by
   name. The frame's answer buttons act on the chat that ran ``up``

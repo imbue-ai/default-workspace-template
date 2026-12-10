@@ -59,8 +59,8 @@ what this workspace records about an app its agent built or installed, which
   `seeds_shortcuts = false` keeps them off every desktop, leaving the app in
   the launcher alone), `ShortcutMode`, `WindowSettings` (the optional
   `[window]` table, each key on its own: `title_bar`, a `TitleBarStyle` of
-  `standard`, the default, or `compact`, a small panel's bar with a smaller
-  minimum size; and `can_maximize`, `true` by default, `false` for windows
+  `standard`, the default, `compact`, a small panel's bar with a smaller
+  minimum size, or `preview`, the bar a preview frame's registration gives it; and `can_maximize`, `true` by default, `false` for windows
   never maximized, snapped, or made fullscreen),
   `AppReference` (`path`, optional `note`),
   `ScopeRules` (`exclude`), `PreviewSpec` (the optional `[preview]` table: how

@@ -32,8 +32,8 @@ existing app, use the `update-app` skill.
   an app whose ingestion was written here has no entry point anyone can re-run
   when the next batch lands. It hands over the fetched `sample.json`, which
   step 4's sketch renders.
-- **A mock is shown only inside the mock frame**, a window titled "UI
-  Preview · <app>" that carries no text but the user's two answers as
+- **A mock is shown only inside the mock frame**, a window titled "Sketch ·
+  <app>" that carries no text but the user's two answers as
   buttons; what is not real yet is said in the chat (step 4). The app itself
   (`verify_app.py --open`, `workspace-layout open <name>`) is opened only once
   it is real; between the sketch coming down and then, nothing of it is on

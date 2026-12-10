@@ -119,9 +119,11 @@ def test_each_window_setting_is_declared_on_its_own() -> None:
     assert (compact.title_bar, compact.can_maximize) == (TitleBarStyle.COMPACT, True)
     no_maximize = AppManifest.model_validate({**bare, "window": {"can_maximize": False}}).window
     assert (no_maximize.title_bar, no_maximize.can_maximize) == (TitleBarStyle.STANDARD, False)
+    preview = AppManifest.model_validate({**bare, "window": {"title_bar": "preview"}}).window
+    assert (preview.title_bar, preview.can_maximize) == (TitleBarStyle.PREVIEW, True)
 
 
-_NOT_A_TITLE_BAR = r"window\.title_bar\n +Input should be 'standard' or 'compact'"
+_NOT_A_TITLE_BAR = r"window\.title_bar\n +Input should be 'standard', 'compact' or 'preview'"
 _NOT_A_BOOLEAN = r"window\.can_maximize\n +Input should be a valid boolean"
 
 

@@ -603,7 +603,10 @@ panel's bar, its icon and title at the left, then the window controls, no window
 menu or Refresh, and under the standard theme no rule under the bar, and lets
 the window shrink below the usual minimum size; `can_maximize = false` leaves
 out the maximize control, and any way to maximize, snap, or go fullscreen. The
-onboarding checklist declares both. The taskbar shows the launcher field, the
+onboarding checklist declares both. A preview frame's registration gives its
+row `title_bar = "preview"`: the standard bar in the frame's pale warning
+colour with no rule under it, and a dashed outline the size of an app tile where
+the icon would be, in the bar and on the window's taskbar entry. The taskbar shows the launcher field, the
 overview button, one entry per window of the active desktop, and the tray. A
 pinned window's entry is a plain entry like any other window's, except that its
 Close closes the window for this client alone (minimized, and the entry out of

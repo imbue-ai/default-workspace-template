@@ -167,6 +167,36 @@ describe("Taskbar", () => {
     expect(entries.map((entry) => entry.querySelector(".opacity-dimmed") !== null)).toEqual([false, true, true]);
   });
 
+  it("draws a preview frame's entry with the dashed outline its title bar wears, and an app's with its icon", () => {
+    const sketch = appRecord("inbox-sketch", { window: { title_bar: "preview", can_maximize: true } });
+    const taskbar = render({
+      entries: [
+        {
+          window: windowRecord("win-1", "inbox-sketch", "/"),
+          app: sketch,
+          title: "Sketch · Inbox",
+          isMinimized: false,
+          isDetached: false,
+          isFocused: true,
+          isPinned: false,
+          look: null,
+        },
+        {
+          window: windowRecord("win-2", "docs", "/"),
+          app: appRecord("docs"),
+          title: "Docs",
+          isMinimized: false,
+          isDetached: false,
+          isFocused: false,
+          isPinned: false,
+          look: null,
+        },
+      ],
+    });
+    const entries = [...taskbar.querySelectorAll("[data-taskbar-entry]")];
+    expect(entries.map((entry) => entry.querySelector("[data-preview-outline]") !== null)).toEqual([true, false]);
+  });
+
   it("writes each window's title on its entry, with the whole of it in a bubble above", () => {
     const taskbar = render();
     const entries = [...taskbar.querySelectorAll("[data-taskbar-entry]")];
