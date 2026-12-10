@@ -1595,10 +1595,10 @@ class _OwnPrograms(NamedTuple):
     commands: frozenset[str]
 
     def may_be_named_in(self, source: str) -> bool:
-        """Whether ``source`` holds a literal a launch is read from: a string ending in ``.py``, or
-        ``-m`` or a command as a whole string. Source with none of them is not parsed."""
+        """Whether ``source`` holds a literal a launch is read from: a string or f-string part ending
+        in ``.py``, or ``-m`` or a command as a whole string. Source with none of them is not parsed."""
         words = "|".join(re.escape(word) for word in sorted({"-m", *self.commands}))
-        return re.search(rf"\.py['\"]|['\"](?:{words})['\"]", source) is not None
+        return re.search(rf"\.py['\"{{]|['\"](?:{words})['\"]", source) is not None
 
 
 def _own_programs(repo_root: Path) -> _OwnPrograms:
@@ -1953,6 +1953,11 @@ def test_the_launch_scan_sees_each_way_of_naming_an_own_program(tmp_path: Path) 
         'subprocess.run(["tool-cmd"])\n'
         'subprocess.run([sys.executable, "-m", "pkg.tool"])\n'
     )
+    # The path is an f-string's literal part, so ``.py`` is followed by ``{``, not a quote.
+    (package / "formatted.py").write_text(
+        "import subprocess, sys\n"
+        'subprocess.run([sys.executable, f"pkg/tool.py{SUFFIX}"])\n'
+    )
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
 
@@ -1973,6 +1978,7 @@ def test_the_launch_scan_sees_each_way_of_naming_an_own_program(tmp_path: Path) 
         "pkg/caller.py:25",
         "pkg/caller.py:26",
         "pkg/caller.py:27",
+        "pkg/formatted.py:2",
         "pkg/runner.py:2",
         "pkg/runner.py:3",
     ]
