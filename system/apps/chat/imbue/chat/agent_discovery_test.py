@@ -35,6 +35,7 @@ from imbue.mngr.config.pre_readers import get_user_config_path
 from imbue.mngr.config.pre_readers import read_config_layers
 from imbue.mngr.errors import AgentNoLongerIdleError
 from imbue.mngr.errors import AgentNotFoundError
+from imbue.mngr.errors import ConfigParseError
 from imbue.mngr.errors import MessageLockTimeoutError
 from imbue.mngr.errors import MngrError
 from imbue.mngr.errors import SendFailureKind
@@ -803,6 +804,30 @@ def test_a_settings_edit_takes_effect_at_the_next_sweep(
     sweep()
 
     assert recorded_batches == [["chat-alpha"], ["chat-alpha"], ["chat-alpha"]]
+
+
+def test_a_settings_file_that_no_longer_parses_fails_every_sweep_instead_of_reusing_the_loaded_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_mngr_settings('[plugins.autocompact]\nmode = "proactive_timer"\n', tmp_path, monkeypatch)
+    sweep_config = SweepMngrConfig()
+    recorded_batches: list[list[str]] = []
+
+    def compact_by_name(mngr_ctx: MngrContext, names: Sequence[AgentName]) -> Sequence[AgentName]:
+        recorded_batches.append([str(name) for name in names])
+        return []
+
+    def sweep() -> None:
+        compact_stale_agents_if_enabled(["chat-alpha"], compact_by_name, sweep_config)
+
+    sweep()
+    sweep()
+    _local_settings_path(tmp_path).write_text("[plugins.autocompact\n")
+    for _ in range(2):
+        with pytest.raises(ConfigParseError):
+            sweep()
+
+    assert recorded_batches == [["chat-alpha"], ["chat-alpha"]]
 
 
 def test_the_sweep_watches_every_settings_file_mngr_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
