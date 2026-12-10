@@ -34,7 +34,7 @@ class ProgramProblem:
     name: str
     state: ProcessState
     exit_status: int
-    # None when supervisord has no time for the state (a program that never started).
+    # None when supervisord has no time for the state (a program that never started, or one stopping now).
     seconds_in_state: int | None
     spawn_error: str
     # Why this state is normal for the program (it never started, or it exited as its conf expects); None when

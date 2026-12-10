@@ -100,9 +100,6 @@ def test_a_healthy_workspace_exits_0_with_its_expected_stopped_and_exited_progra
     assert (
         "2 of 3 supervisord programs are not RUNNING, 2 of them as expected" in report
     )
-    assert (
-        "  screen-xorg  STOPPED  exit status 0, never started  (expected: never started)"
-        in report
-    )
+    assert "  screen-xorg  STOPPED  exit status 0  (expected: never started)" in report
     assert "== Routines: there are none ==" in report
     assert report.rstrip().endswith("== Result: nothing found (exit 0) ==")

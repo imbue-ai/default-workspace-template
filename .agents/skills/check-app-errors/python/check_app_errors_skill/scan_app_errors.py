@@ -87,7 +87,8 @@ _DEFAULT_EXIT_CODES: Final[frozenset[int]] = frozenset({0})
 EXIT_NOTHING_FOUND: Final[int] = 0
 EXIT_FINDINGS: Final[int] = 1
 EXIT_INCOMPLETE: Final[int] = 3
-# The states whose time is counted from the last start; every other one counts from the last stop.
+# The states whose time is counted from the last start. STOPPING has no time: supervisord's `stop` is the last
+# exit, and nothing records when a stop began. Every other state counts from the last stop.
 _STATES_SINCE_START: Final[frozenset[ProcessState]] = frozenset(
     {ProcessState.STARTING, ProcessState.RUNNING, ProcessState.BACKOFF}
 )
@@ -104,6 +105,8 @@ class Survey:
 
 
 def _seconds_in_state(info: Mapping[str, Any], state: ProcessState) -> int | None:
+    if state is ProcessState.STOPPING:
+        return None
     since = info.get("start") if state in _STATES_SINCE_START else info.get("stop")
     now = info.get("now")
     if not isinstance(since, int) or not isinstance(now, int) or since <= 0:
@@ -249,15 +252,15 @@ def describe_duration(seconds: int) -> str:
 
 def _format_program(problem: ProgramProblem) -> str:
     since = (
-        "never started"
+        ""
         if problem.seconds_in_state is None
-        else f"for {describe_duration(problem.seconds_in_state)}"
+        else f", for {describe_duration(problem.seconds_in_state)}"
     )
     spawn_error = f"; spawn error: {problem.spawn_error}" if problem.spawn_error else ""
     expected = (
         f"  (expected: {problem.expected_reason})" if problem.expected_reason else ""
     )
-    return f"  {problem.name}  {problem.state}  exit status {problem.exit_status}, {since}{spawn_error}{expected}"
+    return f"  {problem.name}  {problem.state}  exit status {problem.exit_status}{since}{spawn_error}{expected}"
 
 
 def _format_programs(programs: ProgramSurvey | None) -> list[str]:

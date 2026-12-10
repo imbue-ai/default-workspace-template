@@ -69,13 +69,15 @@ def test_programs_not_running_are_listed_and_only_unexpected_states_are_findings
             start=SUPERVISOR_NOW - 500,
             stop=SUPERVISOR_NOW - 400,
         ),
+        # Stopping for the first time: supervisord's stop field is still 0.
+        process_info("files", "STOPPING", start=SUPERVISOR_NOW - 900),
     ]
     with fake_supervisord(getAllProcessInfo=lambda: programs) as sock:
         survey = survey_programs(
             sock, read_expected_exit_codes(workspace_root / SUPERVISOR_CONF_DIR)
         )
 
-    assert survey.program_count == 8
+    assert survey.program_count == 9
     assert survey.problems == (
         ProgramProblem(
             "env-converge",
@@ -110,6 +112,7 @@ def test_programs_not_running_are_listed_and_only_unexpected_states_are_findings
         ProgramProblem(
             "budget-worker", ProcessState.STOPPED, 0, 400, "", "stopped on request"
         ),
+        ProgramProblem("files", ProcessState.STOPPING, 0, None, "", None),
     )
 
 
