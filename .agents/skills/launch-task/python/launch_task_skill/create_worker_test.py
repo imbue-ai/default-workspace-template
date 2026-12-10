@@ -1667,7 +1667,7 @@ def _write_await_task(task_file: Path, report_path: Path) -> None:
     )
 
 
-def _task_sent_to(tmp_path: Path, worker: str) -> Path:
+def _task_file_sent_to(tmp_path: Path, worker: str) -> Path:
     """A task file as ``launch`` leaves it once the task reached ``worker``'s agent."""
     task_file = tmp_path / "task.md"
     task_file.write_text(f"---\ntask_sent_to: {_agent_id(worker)}\n---\n\nbody\n")
@@ -2006,7 +2006,7 @@ def test_a_worker_is_idle_only_once_its_own_children_are_finished(
 
     is_idle = create_worker_mod._worker_is_idle(
         worker,
-        _task_sent_to(tmp_path, worker),
+        _task_file_sent_to(tmp_path, worker),
         runner,
         pending_shed_check=lambda _name: False,
     )
@@ -2038,7 +2038,7 @@ def test_a_shed_child_does_not_hold_its_parent_open(tmp_path: Path) -> None:
     assert (
         create_worker_mod._worker_is_idle(
             worker,
-            _task_sent_to(tmp_path, worker),
+            _task_file_sent_to(tmp_path, worker),
             runner,
             pending_shed_check=_child_was_shed,
         )
@@ -2069,7 +2069,7 @@ def test_the_default_shed_check_reads_the_real_ledger(
     # Nothing in the ledger yet: the live child keeps its parent busy.
     assert (
         create_worker_mod._worker_is_idle(
-            worker, _task_sent_to(tmp_path, worker), runner
+            worker, _task_file_sent_to(tmp_path, worker), runner
         )
         is False
     )
@@ -2078,7 +2078,7 @@ def test_the_default_shed_check_reads_the_real_ledger(
 
     assert (
         create_worker_mod._worker_is_idle(
-            worker, _task_sent_to(tmp_path, worker), runner
+            worker, _task_file_sent_to(tmp_path, worker), runner
         )
         is True
     )
@@ -2102,7 +2102,7 @@ def test_a_child_of_another_lead_does_not_keep_this_worker_busy(tmp_path: Path) 
     assert (
         create_worker_mod._worker_is_idle(
             worker,
-            _task_sent_to(tmp_path, worker),
+            _task_file_sent_to(tmp_path, worker),
             runner,
             pending_shed_check=lambda _name: False,
         )
@@ -2119,7 +2119,7 @@ def test_a_running_worker_is_never_idle_even_with_no_children(tmp_path: Path) ->
     assert (
         create_worker_mod._worker_is_idle(
             worker,
-            _task_sent_to(tmp_path, worker),
+            _task_file_sent_to(tmp_path, worker),
             runner,
             pending_shed_check=lambda _name: False,
         )
@@ -2223,7 +2223,7 @@ def test_the_idle_check_costs_exactly_one_mngr_list(tmp_path: Path) -> None:
 
     create_worker_mod._worker_is_idle(
         worker,
-        _task_sent_to(tmp_path, worker),
+        _task_file_sent_to(tmp_path, worker),
         runner,
         pending_shed_check=lambda _name: False,
     )
@@ -2249,7 +2249,7 @@ def test_an_unreadable_listing_answers_not_idle(tmp_path: Path) -> None:
     assert (
         create_worker_mod._worker_is_idle(
             worker,
-            _task_sent_to(tmp_path, worker),
+            _task_file_sent_to(tmp_path, worker),
             runner,
             pending_shed_check=lambda _name: False,
         )
@@ -2273,7 +2273,7 @@ def test_a_worker_whose_own_chat_is_busy_is_not_idle(tmp_path: Path) -> None:
     assert (
         create_worker_mod._worker_is_idle(
             worker,
-            _task_sent_to(tmp_path, worker),
+            _task_file_sent_to(tmp_path, worker),
             runner,
             pending_shed_check=lambda _name: False,
             chat_busy_check=_busy,
@@ -2304,7 +2304,7 @@ def test_the_default_busy_check_reads_the_worker_markers(
     def _is_idle() -> bool:
         return create_worker_mod._worker_is_idle(
             worker,
-            _task_sent_to(tmp_path, worker),
+            _task_file_sent_to(tmp_path, worker),
             runner,
             pending_shed_check=lambda _name: False,
         )
@@ -2344,7 +2344,7 @@ def test_a_non_agent_row_with_the_same_name_is_not_mistaken_for_the_worker(
     assert (
         create_worker_mod._worker_is_idle(
             worker,
-            _task_sent_to(tmp_path, worker),
+            _task_file_sent_to(tmp_path, worker),
             runner,
             pending_shed_check=lambda _name: False,
         )
@@ -3138,7 +3138,7 @@ def test_an_archived_stopped_child_does_not_hold_its_parent_busy(
 
     assert create_worker_mod._worker_is_idle(
         worker,
-        _task_sent_to(tmp_path, worker),
+        _task_file_sent_to(tmp_path, worker),
         runner,
         pending_shed_check=lambda _name: False,
     )
