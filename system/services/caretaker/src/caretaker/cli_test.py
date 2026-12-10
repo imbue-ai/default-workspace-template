@@ -1,5 +1,4 @@
 import json
-import subprocess
 from collections.abc import Sequence
 from datetime import datetime
 from datetime import timedelta
@@ -11,6 +10,10 @@ from click.testing import Result
 from app_manifest.hardening import HardenOperation
 from app_manifest.hardening import mark_hardened
 from app_manifest.scope import parse_creation_spec
+from app_manifest.testing import commit_everything
+from app_manifest.testing import run_git
+from app_manifest.testing import write_app_manifest
+from app_manifest.testing import write_app_record
 from caretaker.check import Briefing
 from caretaker.check import WakeReason
 from caretaker.cli import CARETAKER_ROUTINE_ID
@@ -71,22 +74,14 @@ def _briefing(root: Path) -> Briefing:
 
 
 def _git(root: Path, *arguments: str) -> str:
-    return subprocess.run(["git", *arguments], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+    return run_git(root, arguments).strip()
 
 
 def _build_app(root: Path, name: str) -> None:
     """Commit an app the workspace built: its manifest, its icon and its record."""
-    app_directory = root / "system" / "apps" / name
-    app_directory.mkdir(parents=True)
-    (app_directory / "app.toml").write_text(f'name = "{name}"\ndisplay_name = "{name}"\nicon = "icon.svg"\n')
-    (app_directory / "icon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
-    records_directory = root / "system" / "config" / "apps"
-    records_directory.mkdir(parents=True, exist_ok=True)
-    (records_directory / f"{name}.toml").write_text(
-        f'name = "{name}"\npackage = "{name}"\nport = 8123\norigin = "local"\n'
-    )
-    _git(root, "add", "-A")
-    _git(root, "commit", "-q", "-m", f"Build {name}")
+    write_app_manifest(root, name, f'name = "{name}"\ndisplay_name = "{name}"\nicon = "icon.svg"\n', True)
+    write_app_record(root, name, name, {})
+    commit_everything(root, f"Build {name}")
 
 
 def test_the_first_check_introduces_the_caretaker_and_a_yes_puts_it_to_work(caretaker_workspace: Path) -> None:
@@ -222,8 +217,7 @@ def test_passes_are_handed_out_one_at_a_time_and_a_failed_one_waits_for_a_change
     assert _run_cli("pass", "nothing", "failed").exit_code != 0
 
     (caretaker_workspace / "system" / "apps" / "news" / "server.py").write_text("PORT = 1\n")
-    _git(caretaker_workspace, "add", "-A")
-    _git(caretaker_workspace, "commit", "-q", "-m", "Change news")
+    commit_everything(caretaker_workspace, "Change news")
     assert next_pass(True)[0] == ["app:news"]
     assert json.loads(_run_cli("next-pass").output).keys() == {"next", "reason"}
 

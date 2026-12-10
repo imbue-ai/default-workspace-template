@@ -1,6 +1,5 @@
 """What the package's tests build: findings, a creation's standing, and a workspace the check can run in."""
 
-import subprocess
 from datetime import datetime
 from datetime import timezone
 from pathlib import Path
@@ -13,6 +12,9 @@ from app_manifest.hardening import HardeningStatus
 from app_manifest.hardening import PassEvidence
 from app_manifest.hardening import PassTicket
 from app_manifest.primitives import RepoRelativePath
+from app_manifest.testing import commit_everything
+from app_manifest.testing import init_git_repository
+from app_manifest.testing import write_repo_file
 from caretaker.findings import Finding
 from caretaker.quiet_hours import QuietHours
 from caretaker.state import FindingKind
@@ -82,15 +84,8 @@ def make_hardening(*creations: CreationHardening) -> HardeningStatus:
 
 def init_caretaker_workspace(root: Path) -> None:
     """Make ``root`` a workspace as bootstrap leaves it, holding the Caretaker's routine."""
-    (root / "system" / "routines").mkdir(parents=True)
-    (root / "system" / "routines" / "caretaker.toml").write_text(CARETAKER_DEFINITION, encoding="utf-8")
-    (root / "system" / "supervisord.conf").write_text("", encoding="utf-8")
-    (root / ".gitignore").write_text("data/\n**/.hardened.json*\n", encoding="utf-8")
-    for arguments in (
-        ("init", "-q", "-b", "main"),
-        ("config", "user.email", "caretaker-test@example.invalid"),
-        ("config", "user.name", "caretaker test"),
-        ("add", "-A"),
-        ("commit", "-q", "-m", "Initial workspace commit"),
-    ):
-        subprocess.run(["git", *arguments], cwd=root, check=True, capture_output=True)
+    write_repo_file(root, "system/routines/caretaker.toml", CARETAKER_DEFINITION)
+    write_repo_file(root, "system/supervisord.conf", "")
+    write_repo_file(root, ".gitignore", "data/\n**/.hardened.json*\n")
+    init_git_repository(root)
+    commit_everything(root, "Initial workspace commit")
