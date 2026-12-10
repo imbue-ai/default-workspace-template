@@ -92,7 +92,7 @@ def test_the_not_built_page_asks_an_agent_and_frames_the_main_chat_and_a_termina
         expect(page.locator("#repair-command")).not_to_be_visible()
         ask = page.locator("#ask-agent-button")
         expect(ask).to_have_text("Ask an agent to fix this")
-        see_details = page.get_by_text("See details", exact=True)
+        see_details = page.locator("#repair-details > summary")
         see_details.click()
         expect(page.locator("#repair-command")).to_be_visible()
         # The button asks in the main chat; the command is another way in, and the page says which.
@@ -159,6 +159,37 @@ def test_the_not_built_page_asks_an_agent_and_frames_the_main_chat_and_a_termina
         assert len(terminal_launches) == 1
 
 
+def test_the_not_built_pages_terminal_says_why_it_did_not_open_and_opens_on_try_again(
+    tmp_path: Path, page: Page
+) -> None:
+    """The shell's own reason waits behind "See details" rather than on the line, and Try again asks again."""
+    app, _posts = recovery_shell(tmp_path, [])
+    with serve_app(app) as served:
+        page.set_extra_http_headers(identity_headers(ANONYMOUS_OWNER))
+        refusals = [{"status": 502, "json": {"detail": "the terminal app answered 500"}}]
+
+        def refuse_the_first_terminal_launch(route: Route) -> None:
+            if '"terminal"' in (route.request.post_data or "") and refusals:
+                route.fulfill(**refusals.pop())
+            else:
+                route.continue_()
+
+        page.route("**/api/recovery/launch", refuse_the_first_terminal_launch)
+        page.goto(f"http://shell-z.{_COORDINATE}:{served.port}/")
+        page.locator("#repair-details > summary").click()
+        page.get_by_text("Open this workspace's terminal", exact=True).click()
+        expect(page.locator("#terminal-failure-sentence")).to_have_text(
+            "The workspace's terminal couldn't be opened here. Try again."
+        )
+        expect(page.locator("#terminal-failure-details")).to_be_hidden()
+        expect(page.locator("#terminal-failure-details")).to_have_text("HTTP 502\nthe terminal app answered 500")
+        page.locator("#terminal-try-again").click()
+        expect(page.locator("#terminal")).to_have_attribute(
+            "src", f"http://terminal-x1.{_COORDINATE}:{served.port}/new"
+        )
+        expect(page.locator("#terminal-failure")).to_be_hidden()
+
+
 def test_the_not_built_page_says_there_is_no_terminal_beside_the_command_once_an_ask_failed(
     tmp_path: Path, page: Page
 ) -> None:
@@ -194,7 +225,7 @@ def test_the_desktops_recovery_page_falls_back_to_the_command_and_a_terminal_whe
         # The failure's own details, the command and the terminal wait behind "See details".
         expect(page.locator("#failure-details")).not_to_be_visible()
         expect(page.locator("#repair-command")).not_to_be_visible()
-        see_details = page.get_by_text("See details", exact=True)
+        see_details = page.locator("#repair-details > summary")
         see_details.click()
         expect(page.locator("#failure-details")).to_contain_text("cannot write shell state file")
         expect(page.locator("#repair-command")).to_contain_text("This workspace's desktops couldn't be loaded.")
