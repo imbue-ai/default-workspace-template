@@ -287,7 +287,8 @@ def quiet_hours_set_command(start_hour: int, end_hour: int) -> None:
 @click.argument("outcome", type=click.Choice(["resolved", "failed"]))
 def finding_command(key: str, outcome: str) -> None:
     """Record what came of a problem the check found: resolved, or a repair that could not be completed.
-    Neither wakes the chat again while the problem stays as it is."""
+    A failed one does not wake the chat again while the problem stays as it is; a resolved one that the next
+    check still finds wakes it as a new problem."""
     status = FindingStatus.RESOLVED if outcome == "resolved" else FindingStatus.REPAIR_FAILED
 
     def change(state: CaretakerState) -> CaretakerState:
