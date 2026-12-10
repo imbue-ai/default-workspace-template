@@ -137,23 +137,24 @@ start fails.
 Serve a throwaway mock of the proposed UI as a route of the scaffolded app, so
 the user reacts to the real look and feel in a real window. Before you first
 edit the app's code, read `references/sketch-content.md` (what a sketch holds,
-what works in it, and its note), `.agents/shared/references/apps/code.md`
+what works in it, and what to tell the user), `.agents/shared/references/apps/code.md`
 (what every page keeps) and `references/frontend-choices.md` (the design
 defaults).
 
 Check the page, then frame it and open the frame beside the chat, in one call:
 
 ```bash
-uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "<expected-heading-or-text>" --screenshot /tmp/<name>-mock.png && uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py up --app <name> --note "<what is not real yet>" --open
+uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "<expected-heading-or-text>" --screenshot /tmp/<name>-mock.png && uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py up --app <name> --open
 ```
 
 **Do not test the mock yourself.** Your check ends at that call: driving the
 page in a browser costs the speed this step exists for.
 
-End the turn by pointing at the sketch's banner, in one line: they can press
-"Looks good, build it" when it is right, or tell you what to change. Never
-frame a round around what is not saved or not real; the note in the frame
-already says that.
+End the turn with one plain sentence on what is made up and what is not built
+yet (`references/sketch-content.md`), then point at the buttons under the
+sketch, in one line: they can press "Looks good, build it" when it is right, or
+tell you what to change. The frame itself carries no text, so the chat is the
+only place the user learns what is not real.
 
 Then loop. Feedback arrives as a chat message ("Request changes" only brings
 the chat forward). Before you change anything, close the sketch's window, so
@@ -164,8 +165,8 @@ uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py c
 ```
 
 Change the mock so the change is *visible*, then show it again with the same
-check-and-frame call as the first round, without `--screenshot`, and with a
-`--note` only when what it says has changed. Never accept feedback and move on having
+check-and-frame call as the first round, without `--screenshot`. Say what is
+not real again only when it has changed. Never accept feedback and move on having
 only said you will apply it. The frame's other commands are in
 `.agents/shared/references/apps/mock-frame.md`.
 

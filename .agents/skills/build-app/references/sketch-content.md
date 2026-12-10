@@ -33,9 +33,10 @@ shown only inside the mock frame, for the user to judge the look and feel.
   look and roughly work, and confirm the user is happy with that before the
   heavy backend work.
 
-## The note
+## What to tell the user
 
-The frame's note is one plain sentence in the user's terms naming what is not
-real: whether the content is made up or a sample of their real data (and how
-much of it), and which controls are not built ("Showing 20 of your emails as a
-sample; refresh and archive aren't built yet.").
+The frame says nothing about what is real, so the message that shows a round
+does: one plain sentence in the user's terms naming whether the content is made
+up or a sample of their real data (and how much of it), and which controls are
+not built ("Showing 20 of your emails as a sample; refresh and archive aren't
+built yet.").
