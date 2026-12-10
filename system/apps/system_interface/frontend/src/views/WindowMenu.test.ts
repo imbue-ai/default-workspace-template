@@ -253,6 +253,21 @@ describe("taskbarEntryMenuRows", () => {
     ]);
   });
 
+  it("offers no Maximize for a window that is never maximized, and Restore size only if it is maximized anyway", () => {
+    const neverMaximized = { ...actions, maximize: null };
+    expect(keysOf(taskbarEntryMenuRows({ ...neverMaximized, isMinimized: false, isMaximized: false }))).toEqual([
+      "minimize",
+      "|",
+      "close",
+    ]);
+    expect(keysOf(taskbarEntryMenuRows({ ...neverMaximized, isMinimized: false, isMaximized: true }))).toEqual([
+      "minimize",
+      "unmaximize",
+      "|",
+      "close",
+    ]);
+  });
+
   it("offers the app's desktop row, when there is one, between the other verbs and Close", () => {
     const onSelect = vi.fn();
     const rows = taskbarEntryMenuRows({
