@@ -1,7 +1,6 @@
 # Verifying the migration (SKILL.md Step 8)
 
-Run this once the worker's branch is merged and supervisord has loaded the
-program files it brought.
+Run this once the apply has landed the worker's branch (exit `0`).
 
 ## The checklist
 

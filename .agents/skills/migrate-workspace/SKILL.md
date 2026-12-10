@@ -227,12 +227,23 @@ reports dir `data/.tasks/migrate-workspace/reports/`.
 
 ## 8. Merge, then verify
 
-Merge `mngr/migrate-workspace`, and have supervisord load the program files
-it brought: the worker generated them in its worktree, where nothing runs.
+Land `mngr/migrate-workspace` with the apply `update-self` lands releases
+with, never a bare `git merge`: the worker built the branch in its worktree,
+where nothing runs, and the apply rebuilds the bundles of the apps it
+touched, restarts the workspace's services (which loads the program files it
+brought), checks the critical apps' health, and reverts the whole merge if
+any of that fails.
 
 ```bash
-supervisorctl reread && supervisorctl update
+python3 .agents/skills/update-self/scripts/update_self.py apply --merge-ref mngr/migrate-workspace
 ```
+
+Read what its exit means in `.agents/shared/references/apply-exit-codes.md`.
+On `1` from a conflicting merge, have the worker merge this checkout's `HEAD`
+into its branch and report `done` again. On `2`, the branch cannot be applied
+again as it is: have the worker diagnose it, revert the rollback commit on its
+branch, fix the cause, and report `done` again. On `3`, escalate to the user
+with the paths the stderr names.
 
 Then read `references/verifying.md` and work through it: the checklist (each
 app opens on the user's own data, each skill is stamped and loads, the data
