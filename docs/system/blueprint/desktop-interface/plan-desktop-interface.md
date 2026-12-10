@@ -118,7 +118,7 @@ A row naming no program and declaring no `default_shortcut` has none: such a row
 A new desktop is seeded from every app's default shortcuts, in launcher order and each app's own order (by `launcher_rank`, lowest first, then the apps that declare none; registry order breaks every tie), laid out in reading order from the grid origin.
 An app that registers after a desktop was made is added to it as 3.2 says.
 The grid is `columns = max(1, floor((width - inset) / cell_width))` by `rows = max(1, floor((height - inset) / cell_height))` over the backdrop, with the cell size and inset from the theme (contracts.md section 10).
-Rendering places every shortcut that has a free cell inside the grid at its cell, then every other shortcut at the nearest free cell to its clamped cell (Euclidean distance in cell units, ties by column then row); no two shortcuts ever draw in one cell, and nothing is written.
+Rendering skips the shortcut of an app the registry marks internal at the moment (a UI sketch's app while its frame is up), which keeps its cell (save that a shortcut dropped there displaces it, as it would any occupant) and is drawn again once the app is an ordinary one; it places every other shortcut that has a free cell inside the grid at its cell, then the rest at the nearest free cell to their clamped cell (Euclidean distance in cell units, ties by column then row); no two shortcuts ever draw in one cell, and nothing is written.
 Dragging a shortcut writes its cell; dropping it on an occupied cell moves the occupant to the nearest free cell (that occupant's cell is written too).
 
 ### 3.7 Wallpaper and backdrop

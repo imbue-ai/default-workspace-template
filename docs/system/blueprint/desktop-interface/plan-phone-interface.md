@@ -19,6 +19,7 @@ Status: implemented. Supersedes `plan-desktop-interface.md` section 4.12 (compac
 
 - The phone layout is on while `min(viewport width, viewport height) <= 500px` and `max(viewport width, viewport height) <= 1000px`, read as one `matchMedia` query (`(max-width: 500px) and (max-height: 1000px), (max-height: 500px) and (max-width: 1000px)`) that sets `data-phone` on the root. `data-compact` is gone. `data-touch` is unchanged and orthogonal.
 - Every phone in portrait or landscape gets it (the largest are about 440px by 956px); no iPad does (the iPad mini's shorter side is 744px). Nor does the Studio's window, which cannot be made smaller than 800px by about 560px of workspace, or any desktop window wider than 1000px however short. A desktop browser window at most 500px by 1000px gets it, which is accepted.
+- One phone-sized viewport keeps the desktop: on a touchscreen, a desktop-sized page that becomes phone-sized by getting shorter at the same width has its soft keyboard up (a browser that resizes the page for the keyboard, as on an unfolded foldable in desktop-site mode), and the phone layout there would unmount the page being typed into and close the keyboard. `data-phone` stays off while the page is only shorter; a turn, a change of width, and any change of a mouse-driven window are judged by size alone.
 - Switching between layouts on resize is live, as compact mode's toggle is today. The desktop layout is untouched apart from the toasts and the removal of compact-only branches.
 
 ### The bar
