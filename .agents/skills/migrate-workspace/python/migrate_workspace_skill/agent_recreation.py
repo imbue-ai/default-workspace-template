@@ -302,6 +302,18 @@ def cmd_recreate_agents(args: argparse.Namespace) -> int:
                 )
             )
             continue
+        # The worker writes these into the inventory by hand.
+        extra_templates = [] if is_room else agent["extra_templates"]
+        if not isinstance(extra_templates, list) or not all(
+            isinstance(template, str) and template for template in extra_templates
+        ):
+            results.append(
+                _skipped_result(
+                    agent,
+                    f"its extra_templates must be a list of template names, not {extra_templates!r}",
+                )
+            )
+            continue
         session_files = [str(path) for path in staged]
         display_name = recreated_display_name(
             agent["labels"], agent["name"], created_name
@@ -331,7 +343,7 @@ def cmd_recreate_agents(args: argparse.Namespace) -> int:
                 created_agent_id,
                 account_dir=account_dir,
                 display_name=display_name,
-                extra_templates=agent["extra_templates"],
+                extra_templates=extra_templates,
                 mngr_binary=args.mngr_binary,
             )
             create_env = {
