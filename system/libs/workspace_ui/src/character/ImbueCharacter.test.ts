@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import "../../testing/dom";
-import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
+import "../testing/dom";
+import { mountView, unmountViews } from "../testing/mount";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter, type ImbueCharacterAttrs } from "./ImbueCharacter";

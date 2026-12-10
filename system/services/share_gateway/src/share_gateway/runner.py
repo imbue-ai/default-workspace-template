@@ -7,7 +7,7 @@ rendered Caddyfile, caddy, the gateway Flask server caddy's forward_auth
 consults, and ONE frpc process per relay in the workspace's assignment (the
 multi-relay design tunnels to every relay of the region). The assignment is
 fetched from the connector with the relay token and re-polled, so server-side
-fleet changes converge without touching the workspace; the last good answer is
+fleet changes converge without touching the workspace; the last answer is
 cached on disk so restarts work with the connector down. When the materials
 disappear (unshare) the children stop, the tunnels drop, and the cookie signing
 secret is deleted so every session -- the owner's included -- is invalidated;
@@ -58,6 +58,7 @@ from share_gateway.agent_routes import AgentAccessContext
 from share_gateway.agent_routes import register_agent_routes
 from share_gateway.agent_workspace import read_workspace_coordinates
 from share_gateway.assignment import RelayAssignment
+from share_gateway.assignment import changed_relay_ids
 from share_gateway.assignment import load_assignment
 from share_gateway.caddyfile import APPS_TOML_PATH
 from share_gateway.caddyfile import RegisteredApp
@@ -80,6 +81,7 @@ from share_gateway.materials import load_or_create_auth_label
 from share_gateway.materials import load_or_create_signing_secret
 from share_gateway.materials import read_share_materials
 from share_gateway.materials import record_share_domain
+from share_gateway.relay_verification import relay_ids_failing_verification
 from share_gateway.request_counts import RequestCountFlusher
 from share_gateway.request_counts import RequestCounter
 from share_gateway.request_counts import events_path_from_environ as request_counts_events_path
@@ -207,13 +209,16 @@ class ShareStack:
         self.caddy_process: subprocess.Popen[bytes] | None = None
         self.frpc_process_by_relay_id: dict[str, subprocess.Popen[bytes]] = {}
         self.frpc_config_text_by_relay_id: dict[str, str] = {}
-        # Admin ports are sticky per relay for the stack's lifetime, so an
-        # assignment change never restarts a surviving relay's frpc.
+        # Admin ports are sticky per relay for the stack's lifetime, so a relay
+        # that survives an assignment change keeps the admin port its frpc runs on.
         self.admin_port_by_relay_id: dict[str, int] = {}
         self.last_caddyfile_text = ""
         self.last_assignment_fetch = time.monotonic()
         self.last_renewal_check = datetime.now(timezone.utc)
         self.last_status_heartbeat = datetime.now(timezone.utc)
+        # Probed on the assignment's poll interval, the first time on the first tick.
+        self.last_relay_verification: float | None = None
+        self.relay_ids_failing_verification: tuple[str, ...] = ()
 
     def render_current_caddyfile(self) -> str:
         return render_caddyfile(
@@ -250,6 +255,7 @@ class ShareStack:
             auth_label=self.auth_label,
             local_https_port=materials_module.CADDY_HTTPS_PORT,
             admin_port=self.admin_port_for(relay_id),
+            trusted_cert_path=materials_module.relay_tls_cert_path(relay_id).resolve(),
             media_port=self.assignment.media_port,
             local_media_address=self._media_proxy_address(),
             local_media_port=SCREEN_MEDIA_LOCAL_PORT,
@@ -270,6 +276,7 @@ class ShareStack:
 
 
 def _start_frpc_for_relay(stack: ShareStack, relay_id: str) -> None:
+    materials_module.relay_tls_cert_path(relay_id).write_text(stack.assignment.tls_cert_pem_by_relay_id[relay_id])
     config_text = stack.render_frpc_config_for(relay_id)
     config_path = materials_module.frpc_config_path(relay_id)
     config_path.write_text(config_text)
@@ -277,14 +284,19 @@ def _start_frpc_for_relay(stack: ShareStack, relay_id: str) -> None:
     stack.frpc_process_by_relay_id[relay_id] = _start_child(["frpc", "-c", str(config_path)], f"frpc[{relay_id}]")
 
 
-def _converge_frpc_processes(stack: ShareStack) -> None:
-    """Start frpc for newly assigned relays and stop frpc for relays that left the assignment."""
+def _converge_frpc_processes(stack: ShareStack, previous_assignment: RelayAssignment | None) -> None:
+    """Start frpc for newly assigned relays, stop it for relays that left, and restart it where a relay changed."""
     assigned = set(stack.assignment.endpoint_by_relay_id)
     for removed_relay_id in sorted(set(stack.frpc_process_by_relay_id) - assigned):
         _stop_child(stack.frpc_process_by_relay_id.pop(removed_relay_id), f"frpc[{removed_relay_id}]")
         stack.frpc_config_text_by_relay_id.pop(removed_relay_id, None)
         stack.admin_port_by_relay_id.pop(removed_relay_id, None)
         _log(f"Relay {removed_relay_id} left the assignment; its tunnel is down")
+    if previous_assignment is not None:
+        for changed_relay_id in changed_relay_ids(previous_assignment, stack.assignment):
+            if changed_relay_id in stack.frpc_process_by_relay_id:
+                _stop_child(stack.frpc_process_by_relay_id.pop(changed_relay_id), f"frpc[{changed_relay_id}]")
+                _log(f"Relay {changed_relay_id}'s endpoint or certificate changed; restarting its tunnel")
     for added_relay_id in sorted(assigned - set(stack.frpc_process_by_relay_id)):
         _start_frpc_for_relay(stack, added_relay_id)
 
@@ -308,6 +320,7 @@ def _start_stack(materials: ShareMaterials) -> ShareStack:
             f"certificate provisioning failed: {exc}",
             is_retryable=exc.is_retryable,
             retry_after_seconds=exc.retry_after_seconds,
+            is_support_needed=exc.is_support_needed,
         ) from exc
 
     assignment = load_assignment(
@@ -315,6 +328,10 @@ def _start_stack(materials: ShareMaterials) -> ShareStack:
     )
     if assignment is None:
         raise ShareStackStartError("no relay assignment available yet", is_retryable=True, retry_after_seconds=None)
+    if not assignment.endpoint_by_relay_id:
+        raise ShareStackStartError(
+            "no relay has a certificate to pin yet", is_retryable=True, retry_after_seconds=None
+        )
 
     auth_label = load_or_create_auth_label(materials_module.AUTH_LABEL_FILE)
     stack = ShareStack(materials, auth_label, assignment)
@@ -361,7 +378,7 @@ def _start_stack(materials: ShareMaterials) -> ShareStack:
         ["caddy", "run", "--config", str(materials_module.CADDYFILE_PATH), "--adapter", "caddyfile"], "caddy"
     )
 
-    _converge_frpc_processes(stack)
+    _converge_frpc_processes(stack, None)
     _log(
         f"Share stack up for {materials.workspace_domain} "
         f"(tunnels: {', '.join(sorted(stack.assignment.endpoint_by_relay_id)) or 'none'})"
@@ -387,23 +404,36 @@ def _try_start_stack(materials: ShareMaterials, retry_state: ProvisioningRetrySt
             workspace_domain=materials.workspace_domain,
             failed_attempt_count=retry_state.failed_attempt_count,
             last_error=str(exc),
+            is_support_needed=exc.is_support_needed,
             next_retry_in_seconds=delay,
             now=utc_now(),
         )
         return None
     retry_state.reset()
-    _write_up_status(materials.workspace_domain, utc_now())
+    _write_up_status(materials.workspace_domain, utc_now(), failing_relay_ids=())
     return stack
 
 
-def _write_up_status(workspace_domain: str, now: datetime) -> None:
-    """Write the "up" status document, stamped ``now``; the heartbeat rewrites this same document."""
+def _write_up_status(workspace_domain: str, now: datetime, failing_relay_ids: tuple[str, ...]) -> None:
+    """Write the "up" status document, stamped ``now``; the heartbeat rewrites this same document.
+
+    The stack is up even while a relay fails verification (its frpc keeps
+    retrying and logs in once the relay presents its pinned certificate), so
+    such a relay is reported as the status's error rather than as a state.
+    """
+    is_relay_failing = len(failing_relay_ids) > 0
     write_gateway_status(
         materials_module.GATEWAY_STATUS_FILE,
         state=STATUS_UP,
         workspace_domain=workspace_domain,
         failed_attempt_count=0,
-        last_error="",
+        last_error=(
+            f"relay {', '.join(failing_relay_ids)} presented a certificate other than the one pinned "
+            "for it, so its tunnel stays down"
+            if is_relay_failing
+            else ""
+        ),
+        is_support_needed=is_relay_failing,
         next_retry_in_seconds=None,
         now=now,
     )
@@ -447,8 +477,31 @@ def _repoll_assignment(stack: ShareStack) -> None:
     if refreshed is None or refreshed == stack.assignment:
         return
     _log(f"Relay assignment changed; converging tunnels to {sorted(refreshed.endpoint_by_relay_id)}")
+    previous_assignment = stack.assignment
     stack.assignment = refreshed
-    _converge_frpc_processes(stack)
+    # The last verdict was about the old pins and relays.
+    stack.last_relay_verification = None
+    _converge_frpc_processes(stack, previous_assignment)
+
+
+def _verify_relays_if_due(stack: ShareStack) -> None:
+    """On the assignment's poll interval, check each relay presents its pinned certificate; report a change."""
+    now = time.monotonic()
+    if (
+        stack.last_relay_verification is not None
+        and now - stack.last_relay_verification < stack.assignment.poll_seconds
+    ):
+        return
+    stack.last_relay_verification = now
+    failing = relay_ids_failing_verification(stack.assignment)
+    if failing == stack.relay_ids_failing_verification:
+        return
+    stack.relay_ids_failing_verification = failing
+    if failing:
+        _log(f"Relay {', '.join(failing)} presented a certificate other than the one pinned for it")
+    else:
+        _log("No relay presents a certificate other than the one pinned for it any more")
+    _write_up_status(stack.materials.workspace_domain, utc_now(), failing)
 
 
 def _is_status_heartbeat_due(last_status_heartbeat: datetime, now: datetime) -> bool:
@@ -460,7 +513,7 @@ def _heartbeat_gateway_status(stack: ShareStack, now: datetime) -> None:
     if not _is_status_heartbeat_due(stack.last_status_heartbeat, now):
         return
     stack.last_status_heartbeat = now
-    _write_up_status(stack.materials.workspace_domain, now)
+    _write_up_status(stack.materials.workspace_domain, now, stack.relay_ids_failing_verification)
 
 
 def _tick_running_stack(stack: ShareStack) -> ShareStack | None:
@@ -471,6 +524,11 @@ def _tick_running_stack(stack: ShareStack) -> ShareStack | None:
         return None
     _restart_dead_frpc_processes(stack)
     _repoll_assignment(stack)
+    if not stack.assignment.endpoint_by_relay_id:
+        _log("No relay has a certificate to pin any more; taking the stack down")
+        _stop_stack(stack)
+        return None
+    _verify_relays_if_due(stack)
     stack.turn.refresh_if_due()
 
     current_caddyfile = stack.render_current_caddyfile()
