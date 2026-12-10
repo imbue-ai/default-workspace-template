@@ -1,20 +1,33 @@
 """Test utilities shared across the gateway's test modules."""
 
+import ipaddress
 import json
 import os
 import select
 import socket
+import ssl
 import subprocess
+import tempfile
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager
+from datetime import datetime
+from datetime import timedelta
+from datetime import timezone
 from pathlib import Path
 from uuid import uuid4
 from wsgiref.types import WSGIApplication
 
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding
+from cryptography.hazmat.primitives.serialization import NoEncryption
+from cryptography.hazmat.primitives.serialization import PrivateFormat
 from cryptography.hazmat.primitives.serialization import PublicFormat
+from cryptography.x509.oid import ExtendedKeyUsageOID
+from cryptography.x509.oid import NameOID
 from flask import Flask
 from werkzeug.serving import WSGIRequestHandler
 from werkzeug.serving import make_server
@@ -87,6 +100,100 @@ def serve_json(body: object) -> Generator[str, None, None]:
 
     with serve_wsgi(app) as base_url:
         yield f"{base_url}/share/jwks.json"
+
+
+def self_signed_dns_certificate(sans: list[str], days_valid: int) -> str:
+    """The PEM of a self-signed certificate for ``sans``, valid from now for ``days_valid`` days."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "test")])
+    now = datetime.now(timezone.utc)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now)
+        .not_valid_after(now + timedelta(days=days_valid))
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName(name) for name in sans]), critical=False)
+        .sign(key, hashes.SHA256())
+    )
+    return certificate.public_bytes(Encoding.PEM).decode("utf-8")
+
+
+def self_signed_ip_certificate(ip: str) -> tuple[str, str]:
+    """(certificate PEM, key PEM) of a self-signed ``CA:FALSE`` certificate for ``ip``, shaped like a relay's."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "share-relay")])
+    now = datetime.now(timezone.utc)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=1))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(ip))]), critical=False)
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=False,
+                crl_sign=False,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        .sign(key, hashes.SHA256())
+    )
+    key_pem = key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()).decode("utf-8")
+    return certificate.public_bytes(Encoding.PEM).decode("utf-8"), key_pem
+
+
+@contextmanager
+def serve_tls(cert_pem: str, key_pem: str) -> Generator[int, None, None]:
+    """Complete a TLS handshake with ``cert_pem`` for every connection to a loopback port; yields the port."""
+    with tempfile.TemporaryDirectory() as tls_dir:
+        cert_path = Path(tls_dir) / "cert.pem"
+        key_path = Path(tls_dir) / "key.pem"
+        cert_path.write_text(cert_pem)
+        key_path.write_text(key_pem)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert_path, key_path)
+    listener = socket.create_server(("127.0.0.1", 0))
+    # A blocked accept() is not woken by close() on Linux, so poll for the stop.
+    listener.settimeout(0.1)
+    is_serving = threading.Event()
+    is_serving.set()
+
+    def serve() -> None:
+        while is_serving.is_set():
+            try:
+                connection, _ = listener.accept()
+            except TimeoutError:
+                continue
+            connection.settimeout(5)
+            try:
+                with context.wrap_socket(connection, server_side=True):
+                    pass
+            except (ssl.SSLError, OSError):
+                connection.close()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        yield listener.getsockname()[1]
+    finally:
+        is_serving.clear()
+        thread.join(timeout=5)
+        listener.close()
 
 
 def _git_environ(repo: Path) -> dict[str, str]:

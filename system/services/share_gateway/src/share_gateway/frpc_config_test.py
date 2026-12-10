@@ -1,8 +1,10 @@
 import tomllib
+from pathlib import Path
 
 from share_gateway.frpc_config import render_frpc_toml
 
 _DOMAIN = "host-" + "a" * 32 + "." + "b" * 32 + ".us1.imbueminds.com"
+_TRUSTED_CERT_PATH = Path("/srv/workspace/data/.state/share_gateway/relay-relay-aaaa.crt")
 
 
 def _render(
@@ -17,6 +19,7 @@ def _render(
         auth_label="auth-x7k9q2w1",
         local_https_port=8443,
         admin_port=7401,
+        trusted_cert_path=_TRUSTED_CERT_PATH,
         media_port=media_port,
         local_media_address=local_media_address,
         local_media_port=59000,
@@ -71,6 +74,15 @@ def test_frpc_config_always_claims_the_auth_label_even_with_no_services() -> Non
     assert parsed["proxies"][0]["customDomains"] == [f"auth-x7k9q2w1.{_DOMAIN}"]
 
 
+def test_frpc_config_trusts_only_the_relays_pinned_certificate() -> None:
+    # Without a trusted file frpc skips verifying the relay, so anyone on the
+    # path could read the relay token from its Login.
+    parsed = _render(["terminal-bbbb2222"])
+
+    assert parsed["transport"]["tls"]["trustedCaFile"] == str(_TRUSTED_CERT_PATH)
+    assert parsed["metadatas"]["relay_tls_pinned"] == "true"
+
+
 def test_frpc_config_renders_the_screen_media_tcp_proxy_when_the_assignment_has_a_media_port() -> None:
     parsed = _render(["terminal-bbbb2222"], media_port=40123)
     proxies = parsed["proxies"]
@@ -104,6 +116,7 @@ def test_frpc_config_renders_no_media_proxy_without_a_media_port() -> None:
         auth_label="auth-x7k9q2w1",
         local_https_port=8443,
         admin_port=7401,
+        trusted_cert_path=_TRUSTED_CERT_PATH,
         media_port=None,
         local_media_address="172.17.0.3",
         local_media_port=59000,
