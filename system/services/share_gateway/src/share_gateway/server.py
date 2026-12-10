@@ -141,7 +141,7 @@ def _render_page(
 
 _LOADING_PAGE = _render_page(
     "Starting up...",
-    "<h1>Starting up&hellip;</h1>\n<p>This page isn't ready yet. It will open as soon as it is.</p>",
+    "<h1>Starting up&hellip;</h1>\n<p>This page will open as soon as it's ready.</p>",
     refresh_seconds=3,
 )
 
@@ -151,7 +151,7 @@ _TRY_AGAIN_BUTTON = '<a class="button" href="">Try again</a>'
 
 _UNRESPONSIVE_WAITING_PAGE = _render_page(
     "Waiting for this page",
-    "<h1>Waiting for this page</h1>\n<p>This page isn't responding yet. It will open as soon as it answers.</p>",
+    "<h1>Waiting for this page</h1>\n<p>It will open as soon as it answers.</p>",
     refresh_seconds=3,
 )
 
@@ -189,45 +189,43 @@ class _GivenUpPage:
 
 _UNRESPONSIVE = _GivenUpPage(
     member_heading="This app isn't responding",
-    member_sentence="This app isn't responding. Ask an agent in the workspace to restart it, then try again.",
+    member_sentence="Ask an agent in the workspace to restart it, then try again.",
     visitor_heading="This page isn't responding",
-    visitor_sentence="This page isn't responding right now. Let the person who shared it know, then try again.",
+    visitor_sentence="Let the person who shared it know, then try again.",
 )
 
 _UNRESPONSIVE_NOT_RESTARTED = _GivenUpPage(
     member_heading="This app isn't responding",
-    member_sentence="This app isn't responding. Ask an agent in the workspace to restart it, then try again.",
+    member_sentence="Ask an agent in the workspace to restart it, then try again.",
     visitor_heading="This app isn't responding",
-    visitor_sentence="This app isn't responding. The workspace owner may need to restart it.",
+    visitor_sentence="The workspace owner may need to restart it.",
 )
 
 # The shell is the workspace itself, so its agents are out of reach. Imbue Studio restarts a workspace it finds down,
 # but only one its account owns: a workspace shared with the account it only opens through this same address.
 _WORKSPACE_UNRESPONSIVE = _GivenUpPage(
     member_heading="This workspace isn't responding",
-    member_sentence="This workspace isn't responding. Open it in the Imbue Studio app, which will try to restart it.",
+    member_sentence="Open it in the Imbue Studio app, which will try to restart it.",
     visitor_heading="This workspace isn't responding",
-    visitor_sentence="This workspace isn't responding. The workspace owner may need to restart it.",
+    visitor_sentence="The workspace owner may need to restart it.",
     is_owner_only=True,
 )
 
 _STILL_NOT_AVAILABLE = _GivenUpPage(
     member_heading="This page still isn't available",
-    member_sentence="This page still isn't available. Ask an agent in the workspace to look into it, then try again.",
+    member_sentence="Ask an agent in the workspace to look into it, then try again.",
     visitor_heading="This page still isn't available",
-    visitor_sentence="This page still isn't available. Let the person who shared it know.",
+    visitor_sentence="Let the person who shared it know.",
 )
 
 _REGISTRY_UNAVAILABLE_PAGE = _render_page(
     "This page isn't available right now",
-    "<h1>This page isn't available right now</h1>\n"
-    f"<p>This page isn't available right now. Try again in a moment.</p>\n{_TRY_AGAIN_BUTTON}",
+    f"<h1>This page isn't available right now</h1>\n<p>Try again in a moment.</p>\n{_TRY_AGAIN_BUTTON}",
 )
 
 _NOTHING_SHARED_HERE_PAGE = _render_page(
     "Nothing shared here",
-    "<h1>Nothing shared here</h1>\n"
-    "<p>Nothing is shared at this address right now. Check the link with the person who sent it.</p>",
+    "<h1>Nothing shared here</h1>\n<p>Check the link with the person who sent it.</p>",
 )
 
 
@@ -237,23 +235,20 @@ def _origin_refused_page(open_url: str) -> str:
     return _render_page(
         "This page can't be opened from another site",
         "<h1>This page can't be opened from another site</h1>\n"
-        "<p>For your security, this workspace doesn't accept requests sent from other websites. "
-        "Open the page directly instead.</p>\n"
+        "<p>This is for your security. Open the page directly instead.</p>\n"
         f'<a class="button" href="{html.escape(open_url)}">Open this page</a>',
     )
 
 
 _EXPIRED_LOGIN_PAGE = _render_page(
     "Sign-in link expired",
-    "<h1>Sign-in link expired</h1>\n"
-    "<p>This sign-in link was already used or has expired. Open the workspace link again.</p>",
+    "<h1>Sign-in link expired</h1>\n<p>It may already have been used. Open the workspace link again.</p>",
 )
 
 _MISCONFIGURED_PAGE = _render_page(
     "Sharing is misconfigured",
     "<h1>Sharing is misconfigured</h1>\n"
-    "<p>This workspace's sharing settings could not be read, so nobody can be let in right now.\n"
-    "The workspace owner needs to fix the workspace's sharing settings.</p>",
+    "<p>Nobody can be let in right now. The workspace owner needs to fix the workspace's sharing settings.</p>",
 )
 
 # How long an address may go unanswered before the waiting pages stop retrying, and how
@@ -270,8 +265,8 @@ def _not_shared_with_account_page(account_email: str, reload_url: str, switch_ac
     return _render_page(
         "Not shared with you",
         "<h1>Not shared with you</h1>\n"
-        f"<p>This page hasn't been shared with your account ({html.escape(account_email)}). "
-        "Ask the person who shared it to give you access, then reload this page.</p>\n"
+        f"<p>You're signed in as {html.escape(account_email)}. "
+        "Ask the person who shared this page to give you access, then reload it.</p>\n"
         f'<a class="button" href="{html.escape(reload_url)}">Reload</a>'
         # A form, so only a press on this page can end the session: a link could be followed from any site.
         f'<form method="post" action="{html.escape(switch_account_url)}">'

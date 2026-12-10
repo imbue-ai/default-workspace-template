@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import html
+import inspect
 import json
 import re
 from collections.abc import Callable
@@ -20,6 +21,7 @@ from flask.testing import FlaskClient
 from share_grants.grants import load_grants
 from werkzeug.test import TestResponse
 
+from share_gateway import server as server_module
 from share_gateway.caddyfile import RegisteredApp
 from share_gateway.caddyfile import build_label_to_name
 from share_gateway.handoff import JwksCache
@@ -375,7 +377,7 @@ def test_unknown_label_says_nothing_is_shared_there_rather_than_refusing_the_acc
 
     assert resp.status_code == 403
     page = resp.get_data(as_text=True)
-    assert "Nothing is shared at this address right now" in page
+    assert _heading_and_sentence(page) == ("Nothing shared here", "Check the link with the person who sent it.")
     assert "your account" not in page
 
 
@@ -388,7 +390,11 @@ def test_a_visitor_refused_by_the_grants_is_told_so_and_offered_another_account(
     assert resp.status_code == 403
     page = resp.get_data(as_text=True)
     # The page names the refused account, so the visitor knows which one to switch away from.
-    assert "This page hasn't been shared with your account (&quot;carol&quot;&lt;b&gt;@example.com)." in page
+    assert _heading_and_sentence(page) == (
+        "Not shared with you",
+        'You\'re signed in as "carol"<b>@example.com. '
+        "Ask the person who shared this page to give you access, then reload it.",
+    )
     assert "<b>" not in page
     # The page is served at the address the visitor was opening, so an empty href reloads it.
     assert _buttons(page) == {"Reload": ""}
@@ -562,7 +568,10 @@ def test_malformed_grants_fail_closed_with_the_misconfigured_page(tmp_path: Path
     # A visitor is kept out, but told the owner has to fix sharing rather than
     # that they were never granted access.
     assert resp.status_code == 503
-    assert "Sharing is misconfigured" in resp.get_data(as_text=True)
+    assert _heading_and_sentence(resp.get_data(as_text=True)) == (
+        "Sharing is misconfigured",
+        "Nobody can be let in right now. The workspace owner needs to fix the workspace's sharing settings.",
+    )
 
 
 def test_malformed_grants_never_block_the_owner(tmp_path: Path) -> None:
@@ -604,11 +613,10 @@ def test_post_with_foreign_origin_is_rejected(tmp_path: Path) -> None:
 
     assert resp.status_code == 403
     page = resp.get_data(as_text=True)
-    assert "<h1>This page can't be opened from another site</h1>" in page
-    assert (
-        "For your security, this workspace doesn't accept requests sent from other websites. "
-        "Open the page directly instead."
-    ) in page
+    assert _heading_and_sentence(page) == (
+        "This page can't be opened from another site",
+        "This is for your security. Open the page directly instead.",
+    )
     assert "your account" not in page
     # Served at the address the request was for, so an empty href opens that page with a plain GET.
     assert _buttons(page) == {"Open this page": ""}
@@ -671,6 +679,19 @@ def _cookie_attributes(set_cookie_header: str) -> set[str]:
     """The attributes that identify which stored cookie a Set-Cookie replaces."""
     attributes = {part.strip() for part in set_cookie_header.split(";")[1:]}
     return {attribute for attribute in attributes if not attribute.startswith(("Max-Age=", "Expires="))}
+
+
+def _text(markup: str) -> str:
+    """What a reader sees of ``markup``: its tags dropped, its entities read, its whitespace collapsed."""
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", markup)).split())
+
+
+def _heading_and_sentence(page: str) -> tuple[str, str]:
+    """A gateway page's heading and the paragraph under it, as a reader sees them."""
+    heading = re.search(r"<h1>(.*?)</h1>", page, re.DOTALL)
+    paragraph = re.search(r"<p>(.*?)</p>", page, re.DOTALL)
+    assert heading is not None and paragraph is not None, page
+    return _text(heading.group(1)), _text(paragraph.group(1))
 
 
 def _buttons(page: str) -> dict[str, str]:
@@ -771,7 +792,10 @@ def test_callback_retry_that_fails_again_shows_the_expired_link_page(tmp_path: P
     resp = harness.client.get(f"/_auth/callback?token={mismatched}&state={retry_nonce}")
 
     assert resp.status_code == 403
-    assert "Sign-in link expired" in resp.get_data(as_text=True)
+    assert _heading_and_sentence(resp.get_data(as_text=True)) == (
+        "Sign-in link expired",
+        "It may already have been used. Open the workspace link again.",
+    )
     # The retry nonce was single-use like any other.
     assert harness.pending_logins.consume(retry_nonce) is None
 
@@ -821,7 +845,7 @@ def test_callback_heals_wrong_audience_and_nonce_mismatch_but_refuses_a_stranger
     )
     assert refused.status_code == 403
     page = refused.get_data(as_text=True)
-    assert "This page hasn't been shared with your account (stranger@nowhere.dev)." in page
+    assert _heading_and_sentence(page)[1].startswith("You're signed in as stranger@nowhere.dev. ")
     assert _switch_account_form(page)[1] == f"https://{_WEB_HOST}/panel"
     # Served at the spent callback address, so Reload goes to the page the visitor was opening.
     assert _buttons(page)["Reload"] == f"https://{_WEB_HOST}/panel"
@@ -836,7 +860,7 @@ def test_callback_with_a_missing_grants_file_shows_the_misconfigured_page(tmp_pa
     resp = harness.client.get(f"/_auth/callback?token={token}&state={nonce}")
 
     assert resp.status_code == 503
-    assert "Sharing is misconfigured" in resp.get_data(as_text=True)
+    assert _heading_and_sentence(resp.get_data(as_text=True))[0] == "Sharing is misconfigured"
     assert "Set-Cookie" not in resp.headers
 
 
@@ -875,6 +899,41 @@ def test_gateway_pages_carry_a_policy_admitting_exactly_their_stylesheet(tmp_pat
         assert "default-src 'none'" in policy
         assert "'unsafe-inline'" not in policy
     assert "Content-Security-Policy" not in harness.client.get("/_health").headers
+
+
+def _every_page_the_gateway_defines() -> list[str]:
+    """Each page the server module defines: a rendered page, what a page function renders with placeholder text for
+    each of its arguments, and both readers' versions of a page that words itself per reader."""
+    pages: list[str] = []
+    for name, value in vars(server_module).items():
+        if isinstance(value, str) and value.startswith("<!DOCTYPE html>"):
+            pages.append(value)
+        elif inspect.isfunction(value) and value.__module__ == server_module.__name__ and name.endswith("_page"):
+            parameters = inspect.signature(value).parameters.values()
+            required = [parameter for parameter in parameters if parameter.default is inspect.Parameter.empty]
+            pages.append(value(*["someone@example.com"] * len(required)))
+        elif type(value).__module__ == server_module.__name__ and callable(getattr(value, "render", None)):
+            pages.extend(value.render(is_member, None) for is_member in (True, False))
+    return pages
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.lower())
+
+
+def test_no_gateway_page_opens_its_sentence_with_its_own_heading() -> None:
+    headings: set[str] = set()
+    for page in _every_page_the_gateway_defines():
+        if "<h1>" not in page:
+            continue
+        heading, sentence = _heading_and_sentence(page)
+        heading_words = _words(heading)
+        headings.add(" ".join(heading_words))
+        assert _words(sentence)[: len(heading_words)] != heading_words, page
+
+    # One page of each kind the scan reads (a rendered page, a page function, a page worded per reader), so the scan
+    # cannot pass by finding nothing.
+    assert {"sign in link expired", "not shared with you", "this app isn't responding"} <= headings
 
 
 def test_verify_hands_the_owner_the_identity_record(tmp_path: Path) -> None:
@@ -1171,6 +1230,11 @@ def _unresponsive_page(harness: _GatewayHarness, host: str) -> str:
     return resp.get_data(as_text=True)
 
 
+# The headings of the not-responding page while it waits, and once it has given up.
+_WAITING = "Waiting for this page"
+_GAVE_UP = "This page isn't responding"
+
+
 def _wait_out_a_minute(harness: _GatewayHarness, host: str) -> str:
     """Reload the not-responding page every three seconds for a minute; answers the last page."""
     page = _unresponsive_page(harness, host)
@@ -1186,10 +1250,10 @@ def test_an_app_that_stops_answering_is_waited_on_then_reported_as_not_respondin
     first = _unresponsive_page(harness, _WEB_HOST)
     last = _wait_out_a_minute(harness, _WEB_HOST)
 
-    assert "isn't responding yet" in first
+    assert _heading_and_sentence(first) == (_WAITING, "It will open as soon as it answers.")
     assert 'http-equiv="refresh"' in first
     assert 'class="spinner"' in first
-    assert "Let the person who shared it know, then try again." in last
+    assert _heading_and_sentence(last) == (_GAVE_UP, "Let the person who shared it know, then try again.")
     assert 'http-equiv="refresh"' not in last
     assert 'class="spinner"' not in last
     assert ">Try again</a>" in last
@@ -1202,21 +1266,24 @@ def test_an_app_the_workspace_never_restarts_on_its_own_says_the_owner_may_need_
 
     last = _wait_out_a_minute(harness, _FILES_HOST)
 
-    assert "This app isn't responding. The workspace owner may need to restart it." in last
+    assert _heading_and_sentence(last) == (
+        "This app isn't responding",
+        "The workspace owner may need to restart it.",
+    )
     assert ">Try again</a>" in last
 
 
 def test_the_wait_starts_over_once_the_address_has_gone_quiet(tmp_path: Path) -> None:
     harness = _make_harness(tmp_path)
-    assert "Let the person who shared it know" in _wait_out_a_minute(harness, _WEB_HOST)
+    assert _heading_and_sentence(_wait_out_a_minute(harness, _WEB_HOST))[0] == _GAVE_UP
 
     # A press of Try again soon after is still the same outage.
     harness.clock.now += 10.0
-    assert "Let the person who shared it know" in _unresponsive_page(harness, _WEB_HOST)
+    assert _heading_and_sentence(_unresponsive_page(harness, _WEB_HOST))[0] == _GAVE_UP
 
     # Long enough without a request that the app may have answered in between: a fresh wait.
     harness.clock.now += 45.0
-    assert "isn't responding yet" in _unresponsive_page(harness, _WEB_HOST)
+    assert _heading_and_sentence(_unresponsive_page(harness, _WEB_HOST))[0] == _WAITING
 
 
 def test_one_address_spelled_differently_is_one_wait(tmp_path: Path) -> None:
@@ -1225,8 +1292,8 @@ def test_one_address_spelled_differently_is_one_wait(tmp_path: Path) -> None:
 
     last = _wait_out_a_minute(harness, _WEB_HOST)
 
-    assert "Let the person who shared it know" in last
-    assert "Let the person who shared it know" in _unresponsive_page(harness, f"{_WEB_HOST.upper()}:443")
+    assert _heading_and_sentence(last)[0] == _GAVE_UP
+    assert _heading_and_sentence(_unresponsive_page(harness, f"{_WEB_HOST.upper()}:443"))[0] == _GAVE_UP
 
 
 @pytest.mark.parametrize("method", ["POST", "MOVE", "MKCOL"])
@@ -1243,14 +1310,14 @@ def test_a_page_request_of_any_method_to_an_app_that_stops_answering_is_part_of_
     posted = harness.client.open("/_auth/unresponsive", method=method, headers={"Host": _WEB_HOST})
 
     assert posted.status_code == 503
-    assert "Let the person who shared it know" in posted.get_data(as_text=True)
+    assert _heading_and_sentence(posted.get_data(as_text=True))[0] == _GAVE_UP
 
 
 def test_each_address_waits_on_its_own(tmp_path: Path) -> None:
     harness = _make_harness(tmp_path)
     _wait_out_a_minute(harness, _WEB_HOST)
 
-    assert "isn't responding yet" in _unresponsive_page(harness, _TERMINAL_HOST)
+    assert _heading_and_sentence(_unresponsive_page(harness, _TERMINAL_HOST))[0] == _WAITING
 
 
 def test_connect_info_answers_what_the_stack_holds_without_caching(
@@ -1436,9 +1503,8 @@ def test_an_unread_registry_answers_every_address_as_unavailable_rather_than_uns
 
     page = resp.get_data(as_text=True)
     assert resp.status_code == 503
-    assert "This page isn't available right now. Try again in a moment." in page
+    assert _heading_and_sentence(page) == ("This page isn't available right now", "Try again in a moment.")
     assert _buttons(page) == {"Try again": ""}
-    assert "Nothing is shared" not in page
     assert [key[4] for key in _counted_keys(counter)] == [DENIED_REGISTRY_UNAVAILABLE]
 
 
@@ -1452,8 +1518,7 @@ def test_a_sign_in_that_lands_while_the_registry_is_unread_is_told_to_try_again(
 
     page = resp.get_data(as_text=True)
     assert resp.status_code == 503
-    assert "This page isn't available right now. Try again in a moment." in page
-    assert "Not shared with you" not in page
+    assert _heading_and_sentence(page) == ("This page isn't available right now", "Try again in a moment.")
     assert "Set-Cookie" not in resp.headers
 
 
@@ -1473,9 +1538,15 @@ def test_an_address_caddy_has_not_routed_yet_is_waited_on_then_reported_as_still
         last = _loading_page(harness, _WEB_HOST, method)
 
     assert first.status_code == last.status_code == 503
-    assert "This page isn't ready yet. It will open as soon as it is." in first.get_data(as_text=True)
+    assert _heading_and_sentence(first.get_data(as_text=True)) == (
+        "Starting up…",
+        "This page will open as soon as it's ready.",
+    )
     assert 'http-equiv="refresh"' in first.get_data(as_text=True)
-    assert "This page still isn't available. Let the person who shared it know." in last.get_data(as_text=True)
+    assert _heading_and_sentence(last.get_data(as_text=True)) == (
+        "This page still isn't available",
+        "Let the person who shared it know.",
+    )
     assert 'http-equiv="refresh"' not in last.get_data(as_text=True)
     assert _buttons(last.get_data(as_text=True)) == {"Try again": ""}
 
@@ -1505,12 +1576,15 @@ def _given_up_page(
     return resp.get_data(as_text=True)
 
 
-_ASK_AN_AGENT_TO_RESTART = "This app isn't responding. Ask an agent in the workspace to restart it, then try again."
-_LET_THE_SHARER_KNOW = "This page isn't responding right now. Let the person who shared it know, then try again."
+_ASK_AN_AGENT_TO_RESTART = (
+    "This app isn't responding",
+    "Ask an agent in the workspace to restart it, then try again.",
+)
+_LET_THE_SHARER_KNOW = (_GAVE_UP, "Let the person who shared it know, then try again.")
 
 
 @pytest.mark.parametrize(
-    ("identity", "fetch_destination", "sentence", "buttons"),
+    ("identity", "fetch_destination", "heading_and_sentence", "buttons"),
     [
         (
             _OWNER_IDENTITY,
@@ -1539,13 +1613,17 @@ _LET_THE_SHARER_KNOW = "This page isn't responding right now. Let the person who
     ],
 )
 def test_the_not_responding_page_sends_whoever_may_open_the_workspace_to_its_agents_and_everyone_else_to_the_sharer(
-    tmp_path: Path, identity: str, fetch_destination: str, sentence: str, buttons: dict[str, str]
+    tmp_path: Path,
+    identity: str,
+    fetch_destination: str,
+    heading_and_sentence: tuple[str, str],
+    buttons: dict[str, str],
 ) -> None:
     harness = _make_harness(tmp_path)
 
     page = _given_up_page(harness, _WEB_HOST, identity, fetch_destination)
 
-    assert sentence in page
+    assert _heading_and_sentence(page) == heading_and_sentence
     assert _buttons(page) == buttons
 
 
@@ -1554,12 +1632,12 @@ def test_the_not_responding_page_sends_whoever_may_open_the_workspace_to_its_age
     [
         (
             _WORKSPACE_VISITOR_IDENTITY,
-            "This page still isn't available. Ask an agent in the workspace to look into it, then try again.",
+            "Ask an agent in the workspace to look into it, then try again.",
             {"Try again": "", "Open the workspace": f"https://{_SHELL_HOST}/"},
         ),
         (
             _WEB_ONLY_VISITOR_IDENTITY,
-            "This page still isn't available. Let the person who shared it know.",
+            "Let the person who shared it know.",
             {"Try again": ""},
         ),
     ],
@@ -1572,7 +1650,7 @@ def test_the_still_unavailable_page_sends_whoever_may_open_the_workspace_to_its_
 
     page = _given_up_page(harness, _WEB_HOST, identity, "document", path="/_auth/loading")
 
-    assert sentence in page
+    assert _heading_and_sentence(page) == ("This page still isn't available", sentence)
     assert _buttons(page) == buttons
 
 
@@ -1582,9 +1660,9 @@ def test_the_still_unavailable_page_sends_whoever_may_open_the_workspace_to_its_
     [
         (
             _OWNER_IDENTITY,
-            "This workspace isn't responding. Open it in the Imbue Studio app, which will try to restart it.",
+            "Open it in the Imbue Studio app, which will try to restart it.",
         ),
-        (_WORKSPACE_VISITOR_IDENTITY, "This workspace isn't responding. The workspace owner may need to restart it."),
+        (_WORKSPACE_VISITOR_IDENTITY, "The workspace owner may need to restart it."),
     ],
     ids=["owner", "workspace-visitor"],
 )
@@ -1595,7 +1673,7 @@ def test_a_workspace_whose_shell_is_down_sends_only_its_owner_to_imbue_studio(
 
     page = _given_up_page(harness, _SHELL_HOST, identity, "document", path=path)
 
-    assert sentence in page
+    assert _heading_and_sentence(page) == ("This workspace isn't responding", sentence)
     assert "Ask an agent in the workspace" not in page
     assert _buttons(page) == {"Try again": ""}
 
