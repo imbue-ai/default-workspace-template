@@ -58,6 +58,7 @@ from imbue.chat.agent_discovery import MngrMessenger
 from imbue.chat.agent_discovery import SendDelivery
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.agent_discovery import SendFailure
+from imbue.chat.agent_discovery import SweepMngrConfig
 from imbue.chat.agent_discovery import agent_state_dir
 from imbue.chat.agent_discovery import delivered_or_raise
 from imbue.chat.agent_discovery import discover_agents
@@ -1978,13 +1979,14 @@ class AgentManager:
             resolve_process_started_at=manager._read_active_process_started_at,
             presence=manager._presence,
         )
+        sweep_config = SweepMngrConfig()
         manager._autocompactor = (
             autocompactor
             if autocompactor is not None
             else ChatAutoCompactor.build(
                 list_opted_in_chat_agent_names=manager.get_opted_in_running_chat_agent_names,
                 compact=lambda names: compact_stale_opted_in_agents(
-                    names, manager.get_provider_names_of_agents(names)
+                    names, sweep_config, manager.get_provider_names_of_agents(names)
                 ),
                 on_compaction_requested=manager.note_sweep_compaction_requested,
                 on_sweep_started=manager.note_sweep_started,

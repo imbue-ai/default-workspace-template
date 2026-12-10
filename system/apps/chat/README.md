@@ -1329,12 +1329,16 @@ caches a short summary instead; the Auto-compact submenu sums it up as "Saves
 ~50% by compacting right before the cache expires." The chat app's sweep
 (`autocompact.py`) runs every 60 seconds and hands the running chats that have
 Auto-compact on to mngr's autocompact plugin, in process
-(`compact_stale_agents_by_name`). The plugin compacts a chat that has been idle
-for its cache TTL minus 3 minutes and holds more than 200,000 context tokens,
-once per idle period: a compacted chat is not compacted again until it finishes
-another turn. Workers (`agent_created=true`) and the primary agent are never
-passed to it, a secondary chat app runs no sweep, and with no chat opted in the
-sweep does no work at all. The plugin's rules are in its README in the mngr repo
+(`compact_stale_agents_by_name`). The sweep loads mngr's config again only
+when a settings file it reads, the environment or the working directory has
+changed since the last load (`SweepMngrConfig` in `agent_discovery.py`), which
+it checks every tick, so a settings edit takes effect at the next tick. The
+plugin compacts a chat that has been idle for its cache TTL minus 3 minutes and
+holds more than 200,000 context tokens, once per idle period: a compacted chat
+is not compacted again until it finishes another turn. Workers
+(`agent_created=true`) and the primary agent are never passed to it, a
+secondary chat app runs no sweep, and with no chat opted in the sweep does no
+work at all. The plugin's rules are in its README in the mngr repo
 (`libs/mngr_autocompact/README.md`); the cron-driven `mngr autocompact run` it
 describes is not used here, since the sweep is the timer.
 
