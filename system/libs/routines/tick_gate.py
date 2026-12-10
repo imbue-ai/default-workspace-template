@@ -6,7 +6,8 @@ all off, with no run in flight and the day's housekeeping done, it would do noth
 ``NOTHING_TO_DO_EXIT_CODE`` only when it is sure of that; any other exit, a crash included, runs the tick.
 
 It reads only the standard library, so it starts in a few tens of milliseconds and keeps working while the
-workspace's venv is being rebuilt. It mirrors what the tick reads (``routines.paths``, ``Runner.tick`` in ``routines.runner``):
+workspace's venv is being rebuilt. It mirrors what the tick reads (``routines.paths``, and ``Runner.tick`` in
+``routines.runner``):
 
 - a definition under ``system/routines/`` or ``system/apps/*/routines/`` is on when its state's ``is_enabled``
   says so, or, with no such switch, when its ``enabled`` is not false;
