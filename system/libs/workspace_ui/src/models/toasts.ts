@@ -6,9 +6,13 @@
  * with its details and buttons, for a failure whose state outlasts five seconds.
  */
 
+import type { IconName } from "../components/icons";
+
 export interface ToastAction {
   readonly label: string;
   readonly run: () => void;
+  /** The icon drawn before the label ("Report a bug" draws the bug). */
+  readonly icon?: IconName;
 }
 
 export type ToastOptions =
