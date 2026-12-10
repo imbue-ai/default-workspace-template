@@ -48,12 +48,12 @@ than no entry, because the next person plans around it.
   at once, behind anything still held, and its request fails with mngr's reason and kind when
   mngr did not deliver it; the outbox's worker types the held block once mngr reports grok
   alive with no turn running (WAITING, or RUNNING_BACKGROUND). delivered = mngr confirmed the
-  send, which sends once more when it cannot confirm. A send to a grok that is down goes
-  straight to mngr, which starts it. stop = one Ctrl+C through mngr, which returns once the
-  turn has ended by its own records, then the held messages go back to the composer. tap =
-  that Ctrl+C, then the held block is typed. A model-bar pick is held as `/model` or `/effort`
-  and typed by the same typist, each alone and ahead of the held block; it is no message, so it
-  is never shown as queued, journalled or handed back.
+  send, which sends once more when it cannot confirm. A send to a grok that is down, or that
+  the chat reads as UNKNOWN, goes straight to mngr, which starts it. stop = one Ctrl+C through
+  mngr, which returns once the turn has ended by its own records, then the held messages go
+  back to the composer. tap = that Ctrl+C, then the held block is typed. A model-bar pick is
+  held as `/model` or `/effort` and typed by the same typist, each alone and ahead of the held
+  block; it is no message, so it is never shown as queued, journalled or handed back.
 
 The target is to make them converge on the clean, single-path shape; claude's heuristic
 path is what most needs to move toward it.
@@ -328,6 +328,9 @@ stops publishing for a given agent, which is not a state ordinary failures produ
 - **A turn that starts between the typist's check and its typing takes the block into grok's
   own queue.** mngr confirms such a send, so the chat counts it delivered; a stop before grok
   runs it makes grok run it at once rather than hand it back.
+- **A send while the chat reads grok as UNKNOWN is not held**, even when grok is in fact in a
+  turn (mngr's probe timed out on a loaded host): mngr types it into grok's own queue, where
+  the chat shows no chip, and a stop before grok runs it makes grok run it at once.
 - **A message being typed is not returned by stop.** mngr presses the stop's Ctrl+C after the
   send, so the turn that message opened is the one cancelled, and the message stays Delivered.
 - **A held block mngr did not deliver stays Queued.** The worker types it again only with a
