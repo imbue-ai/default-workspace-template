@@ -814,7 +814,7 @@ function appendEventParts(
               ? m("div", { class: API_ERROR_NOTE_CLASS }, failedTurnLine(event))
               : null,
             event.is_auth_error ? renderReauthAction(chatId) : null,
-            isRaw ? m("div", { class: "mt-[0.4em] text-faint" }, m(SeeDetails, { details: textContent })) : null,
+            isRaw ? m("div", { class: "mt-1.5 type-caption" }, m(SeeDetails, { details: textContent })) : null,
           ]),
           placement,
         ),

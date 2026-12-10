@@ -496,7 +496,7 @@ export function renderPermissionCard(
         ? m("div", { class: "permission-request-error-note mt-2 flex flex-wrap items-center gap-2" }, [
             m(
               "span",
-              { class: "text-(length:--font-size-helper) text-secondary" },
+              { class: "type-caption text-content-subtle" },
               "Couldn't complete -- this request wasn't answered, so the agent didn't get permission.",
             ),
             onAskAgentAgain === null

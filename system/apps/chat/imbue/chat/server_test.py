@@ -6302,7 +6302,7 @@ def test_nonexistent_path_is_not_a_chat_page(client: FlaskClient, tmp_path: Path
     assert response.mimetype == "text/html"
     page = response.get_data(as_text=True)
     assert "This page isn't part of chat." in page
-    assert 'href="/"' in page
+    assert 'location.assign("/")' in page
 
 
 def test_an_old_chat_address_gets_a_page_not_a_missing_chat(client: FlaskClient) -> None:

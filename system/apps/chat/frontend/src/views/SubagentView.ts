@@ -185,17 +185,21 @@ export function SubagentView(): m.Component<SubagentViewAttrs> {
   function renderLoadingError(attrs: SubagentViewAttrs, failure: FailureLines): m.Vnode {
     if (isGone) {
       return m("div", { class: "message-list-error flex flex-col items-center justify-center h-full gap-3" }, [
-        m("p", { class: "message-list-error-text text-secondary" }, "This side conversation is no longer available."),
+        m(
+          "p",
+          { class: "message-list-error-text text-content-subtle" },
+          "This side conversation is no longer available.",
+        ),
         m(Button, { sm: true, onclick: () => openChatPage(attrs.chatId) }, "Back to the chat"),
       ]);
     }
     return m("div", { class: "message-list-error flex flex-col items-center justify-center h-full gap-3 p-8" }, [
-      m("p", { class: "message-list-error-text text-danger text-center" }, plainFailureSentence(failure)),
+      m("p", { class: "message-list-error-text text-content-danger text-center" }, plainFailureSentence(failure)),
       m("div", { class: "flex flex-wrap items-center justify-center gap-2" }, [
         m(Button, { sm: true, extra: "message-list-reload", onclick: () => load(attrs) }, "Try again"),
         m(FailureRemedies, { connection: getShellConnection(), failure: shownFailureOfLines(failure), sm: true }),
       ]),
-      m("div", { class: "text-secondary" }, m(SeeDetails, { details: failure.details })),
+      m("div", { class: "type-caption text-content-subtle" }, m(SeeDetails, { details: failure.details })),
     ]);
   }
 

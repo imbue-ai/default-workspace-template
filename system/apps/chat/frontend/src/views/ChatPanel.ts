@@ -463,8 +463,8 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
   function renderFailureLines(lines: FailureLines | null, extraClass: string): m.Children {
     if (lines === null) return null;
     return m("div", { class: `${extraClass} flex flex-col items-center gap-1 text-center` }, [
-      m("p", { class: "text-danger text-sm" }, plainFailureSentence(lines)),
-      m("div", { class: "text-secondary" }, m(SeeDetails, { details: lines.details })),
+      m("p", { class: "type-caption text-content-danger" }, plainFailureSentence(lines)),
+      m("div", { class: "type-caption text-content-subtle" }, m(SeeDetails, { details: lines.details })),
       lines.isHelpOwed
         ? m(
             "div",
@@ -830,7 +830,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     return m("div", { class: "message-list-not-found flex flex-col items-center justify-center h-full gap-4 p-8" }, [
       m(
         "p",
-        { class: "message-list-not-found-text text-secondary text-center" },
+        { class: "message-list-not-found-text text-content-subtle text-center" },
         isGone
           ? "This chat is no longer here."
           : isStopped
@@ -856,7 +856,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
             )
           : null,
       renderFailureLines(pageActionError, "message-list-start-failed"),
-      m("div", { class: "text-secondary" }, m(SeeDetails, { details: screenDetails })),
+      m("div", { class: "type-caption text-content-subtle" }, m(SeeDetails, { details: screenDetails })),
     ]);
   }
 

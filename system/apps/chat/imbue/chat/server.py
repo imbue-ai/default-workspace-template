@@ -304,33 +304,57 @@ CHAT_DOCUMENT_FILENAME: Final[str] = "chat.html"
 ROOT_DOCUMENT_FILENAME: Final[str] = "root.html"
 
 
+# The page kit's stylesheet (docs/system/design-system.md), which the shell builds beside the app contract.
+PAGE_KIT_STYLESHEET_NAME: Final[str] = "workspace_theme.css"
+PAGE_KIT_STYLESHEET_ROUTE: Final[str] = f"/_static/{PAGE_KIT_STYLESHEET_NAME}"
+
 # What the chat origin's page says when its bundle is missing.
 CHAT_NOT_BUILT_SENTENCE: Final[str] = "Chat isn't available in this workspace right now. Restart the workspace."
 
 
 def _chat_not_built_page() -> Response:
-    """What the chat origin answers when its bundle is missing. With no frontend code of its own, the page asks the
-    shell for "Report a bug" through the shell's built app contract, which this origin serves; the button stays hidden
-    until the shell's handshake says Imbue Studio opens a bug report here. No agent is offered: starting one opens
-    this same chat page."""
+    """What the chat origin answers when its bundle is missing: the shared in-page failure state, drawn by the shell's
+    built app contract and styled by its page kit, both of which this origin serves. It offers "Report a bug" once the
+    shell's handshake says Imbue Studio opens a bug report here. No agent is offered: starting one opens this same
+    chat page."""
+    failure = {"message": CHAT_NOT_BUILT_SENTENCE, "details": None, "isHelpOwed": True}
+    return document_response(
+        _failure_state_page(failure, action_script="null", is_agent_withheld=True), is_frontend_built=False
+    )
+
+
+def _failure_state_page(failure: dict[str, object], action_script: str, is_agent_withheld: bool) -> str:
+    """A whole page that is the in-page failure state for ``failure`` (a ``ShownFailure``), with ``action_script``,
+    a JavaScript expression for its own action (or ``null``)."""
     root_path = (request.script_root or "").rstrip("/")
     contract_url = json.dumps(f"{root_path}{APP_CONTRACT_ROUTE}").replace("<", "\\u003c")
-    failure = json.dumps({"message": CHAT_NOT_BUILT_SENTENCE, "details": None}).replace("<", "\\u003c")
-    page = (
-        '<!doctype html><html><head><meta charset="utf-8"><title>Chat</title></head>'
-        '<body style="font-family: system-ui, sans-serif; padding: 2rem">'
-        f"<p>{html.escape(CHAT_NOT_BUILT_SENTENCE)}</p>"
-        '<button type="button" id="report-bug" hidden>Report a bug</button>'
+    stylesheet_href = html.escape(f"{root_path}{PAGE_KIT_STYLESHEET_ROUTE}", quote=True)
+    state = json.dumps(failure).replace("<", "\\u003c")
+    withheld = "true" if is_agent_withheld else "false"
+    return (
+        '<!doctype html><html><head><meta charset="utf-8"><title>Chat</title>'
+        f'<link rel="stylesheet" href="{stylesheet_href}"></head>'
+        '<body><div id="failed"></div>'
         # A static import, so the module runs before the frame's load event, which is when the shell greets it.
         '<script type="module">'
-        f"import {{ connectToShell }} from {contract_url};"
-        'const button = document.getElementById("report-bug");'
-        "const connection = connectToShell({ onHandshake: () => { button.hidden = !connection.canReportBug(); } });"
-        f"button.onclick = () => connection.reportBug({failure});"
+        f"import {{ connectToShell, mountFailureState }} from {contract_url};"
+        "let failed = null;"
+        "const connection = connectToShell({ onHandshake: () => failed?.redraw() });"
+        'failed = mountFailureState(document.getElementById("failed"), connection, '
+        f"{{ failure: {state}, action: {action_script}, isAgentWithheld: {withheld} }});"
         "</script>"
         "</body></html>"
     )
-    return document_response(page, is_frontend_built=False)
+
+
+def _serve_page_kit_stylesheet() -> Response:
+    """The page kit's stylesheet, which the shell builds beside the app contract, for the pages this app writes whole;
+    404 when the shell is not built."""
+    stylesheet_path = SHELL_APP_CONTRACT_PATH.parent / PAGE_KIT_STYLESHEET_NAME
+    if not stylesheet_path.is_file():
+        error = ErrorResponse(detail=f"the workspace shell's frontend is not built: {stylesheet_path} is missing")
+        return json_response(error.model_dump(), status_code=404)
+    return send_file(stylesheet_path.absolute(), mimetype="text/css")
 
 
 def _serve_app_contract() -> Response:
@@ -347,15 +371,10 @@ def _serve_app_contract() -> Response:
 def _not_part_of_chat_page() -> Response:
     """What a saved or restored address the chat no longer serves gets: a page, not a data body, with a way back."""
     root_path = (request.script_root or "").rstrip("/")
-    back_href = html.escape(f"{root_path}/", quote=True)
-    page = (
-        '<!doctype html><html><head><meta charset="utf-8"><title>Chat</title></head>'
-        '<body style="font-family: system-ui, sans-serif; padding: 2rem">'
-        "<p>This page isn't part of chat.</p>"
-        f'<p><a href="{back_href}">Back to the chat</a></p>'
-        "</body></html>"
-    )
-    return html_response(page, status_code=404)
+    back = json.dumps(f"{root_path}/").replace("<", "\\u003c")
+    failure = {"message": "This page isn't part of chat.", "details": None, "isHelpOwed": False}
+    action = f'{{ label: "Back to the chat", onclick: () => location.assign({back}) }}'
+    return html_response(_failure_state_page(failure, action_script=action, is_agent_withheld=False), status_code=404)
 
 
 def _find_active_agent(chat_id: str) -> AgentInfo | None:
@@ -3841,7 +3860,10 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("GET", "/"): SchemalessRoute(reason="The chat root page"),
     ("GET", "/favicon.ico"): SchemalessRoute(reason="The page's icon"),
     ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(
-        reason="The shell's built app contract module, for the pages this app serves when its frontend is not built"
+        reason="The shell's built app contract module, for the pages this app writes whole"
+    ),
+    ("GET", PAGE_KIT_STYLESHEET_ROUTE): SchemalessRoute(
+        reason="The page kit's stylesheet, a CSS file, for the pages this app writes whole"
     ),
     ("GET", "/assets/{filename}"): SchemalessRoute(reason="The chat page's built bundle"),
     ("GET", "/plugins/{basename}"): SchemalessRoute(reason="A configured JavaScript plugin or static file"),
@@ -4044,6 +4066,7 @@ def create_application(state: ChatAppState) -> Flask:
     application.add_url_rule("/assets/<path:filename>", view_func=_serve_asset, methods=["GET"])
     application.add_url_rule("/api/health", view_func=_health_endpoint, methods=["GET"])
     application.add_url_rule(APP_CONTRACT_ROUTE, view_func=_serve_app_contract, methods=["GET"])
+    application.add_url_rule(PAGE_KIT_STYLESHEET_ROUTE, view_func=_serve_page_kit_stylesheet, methods=["GET"])
     register_api_schema_route(
         application,
         DEFAULT_API_SCHEMA_PATH,
