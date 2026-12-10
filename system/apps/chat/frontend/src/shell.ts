@@ -26,7 +26,7 @@ import {
   setEmbedderMessageHandler,
 } from "@imbue/workspace-ui/src/embed";
 import { connectToShell } from "@imbue/workspace-ui/src/app_contract";
-import type { ShellChromeAnchor, ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
+import type { ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import type { ShareSettingsCoachMark } from "@imbue/workspace-ui/src/embed";
 import { getShellConnection, setShellConnection } from "./shellConnection";
 import {
@@ -87,11 +87,6 @@ export function showsCoachMarks(): boolean {
  *  ``coachMark``. */
 export function openShareSettingsWithCoachMark(coachMark: ShareSettingsCoachMark): void {
   sendToEmbedder(OPEN_SHARE_SETTINGS, { coachMark });
-}
-
-/** Ask the shell to show ``text`` as a one-button card under ``chromeAnchor``, a control of the chrome. */
-export function showCoachCard(text: string, chromeAnchor: ShellChromeAnchor): void {
-  getShellConnection()?.showCoachCard(text, { chromeAnchor });
 }
 
 // What this page last told the shell of its chat's agent. No to begin with, which is what a shell that has not heard

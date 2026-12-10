@@ -66,6 +66,8 @@ def test_the_shape_comes_from_the_method_not_the_harness() -> None:
     assert flow_shape(get_method("anthropic", "api_key")) is FlowShape.PASTE
     # The same lane as the device flow above, with the other shape.
     assert flow_shape(get_method("openai", "api_key")) is FlowShape.PASTE
+    # grok asks its own server whether the page was approved, so nothing comes back from it.
+    assert flow_shape(get_method("grok", "cursor")) is FlowShape.URL_THEN_WAIT
 
 
 def test_a_paste_flow_writes_pi_auth_json_and_commits(service: AuthFlowService, tmp_path: Path) -> None:

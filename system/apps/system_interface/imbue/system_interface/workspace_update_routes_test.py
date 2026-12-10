@@ -666,7 +666,7 @@ def test_a_schedule_armed_with_nothing_named_takes_the_channels_version_and_the_
         schedule["is_backup_configured"],
         schedule["is_auto_armed"],
     ) == ("minds-v0.12.0", 2 * 60, 3 * 60, False, False)
-    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/stable-web.json"]
+    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/stable-workspace.json"]
     channel_version = client.get(UPDATE_ROUTE).get_json()["channel_version"]
     assert (channel_version["channel"], channel_version["template_ref"], channel_version["error"]) == (
         "stable",
