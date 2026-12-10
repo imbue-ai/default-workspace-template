@@ -17,7 +17,7 @@ from check_app_errors_skill.data_types import (
     ProgramProblem,
     RoutineSurvey,
 )
-from check_app_errors_skill.log_scan import MAX_GROUPS_PER_KIND, survey_logs
+from check_app_errors_skill.log_scan import MAX_GROUPS_PER_KIND
 from check_app_errors_skill.scan_app_errors import (
     EXIT_INCOMPLETE,
     SUPERVISOR_CONF_DIR,
@@ -32,6 +32,7 @@ from check_app_errors_skill.testing import (
     SUPERVISOR_NOW,
     TRACEBACK_LINES,
     process_info,
+    survey_live_logs,
     write_log,
 )
 
@@ -257,9 +258,7 @@ def test_a_log_with_lines_not_shown_prints_grep_commands_that_list_every_matchin
         ["item 7 skipped", "imported 3 items", *errors],
         age_seconds=60,
     )
-    logs = survey_logs(
-        log_dir, is_rotated_included=False, program_name=None, now_epoch=time.time()
-    )
+    logs = survey_live_logs(log_dir)
 
     report = format_report(
         Survey(programs=None, logs=logs, routines=None, failures=()),

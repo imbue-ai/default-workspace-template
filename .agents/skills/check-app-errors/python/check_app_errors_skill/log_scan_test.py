@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from check_app_errors_skill.data_types import LineKind, LogSurvey
+from check_app_errors_skill.data_types import LineKind
 from check_app_errors_skill.errors import SurveyPartError
 from check_app_errors_skill.log_scan import (
     _TAIL_READ_BYTES,
@@ -14,15 +14,13 @@ from check_app_errors_skill.log_scan import (
     TAIL_LINE_COUNT,
     survey_logs,
 )
-from check_app_errors_skill.testing import TRACEBACK_LINES, write_log
+from check_app_errors_skill.testing import (
+    TRACEBACK_LINES,
+    survey_live_logs,
+    write_log,
+)
 
 _HOUR = 3600.0
-
-
-def _survey_live_logs(log_dir: Path) -> LogSurvey:
-    return survey_logs(
-        log_dir, is_rotated_included=False, program_name=None, now_epoch=time.time()
-    )
 
 
 def test_a_traceback_and_soft_failure_prose_are_found_and_told_apart(
@@ -46,7 +44,7 @@ def test_a_traceback_and_soft_failure_prose_are_found_and_told_apart(
     )
     write_log(log_dir, "notes-stdout.log", ["all good"], age_seconds=180)
 
-    survey = _survey_live_logs(log_dir)
+    survey = survey_live_logs(log_dir)
 
     assert survey.scanned_log_count == 3
     budget, inbox = survey.errors
@@ -77,7 +75,7 @@ def test_ten_thousand_repeats_collapse_to_one_group_with_their_count_and_line_nu
         log_dir, "news-stderr.log", ["starting", *repeats, "idle"], age_seconds=60
     )
 
-    survey = _survey_live_logs(log_dir)
+    survey = survey_live_logs(log_dir)
 
     (news,) = survey.errors
     (group,) = news.groups
@@ -97,7 +95,7 @@ def test_rotated_backups_are_scanned_only_when_asked(log_dir: Path) -> None:
         log_dir, "budget-stderr.log.1", TRACEBACK_LINES, age_seconds=3 * 24 * _HOUR
     )
 
-    live_only = _survey_live_logs(log_dir)
+    live_only = survey_live_logs(log_dir)
     with_rotated = survey_logs(
         log_dir, is_rotated_included=True, program_name=None, now_epoch=time.time()
     )
@@ -124,7 +122,7 @@ def test_only_logs_changed_in_the_last_day_have_their_tails_read_newest_first(
     write_log(log_dir, "stale-stdout.log", ["last words"], age_seconds=25 * _HOUR)
     write_log(log_dir, "empty-stderr.log", [], age_seconds=30)
 
-    survey = _survey_live_logs(log_dir)
+    survey = survey_live_logs(log_dir)
 
     assert [(tail.path.name, tail.lines) for tail in survey.tails] == [
         ("newer-stdout.log", ("started", "fetched 0 items")),
@@ -149,7 +147,7 @@ def test_a_log_of_huge_lines_tails_only_whole_lines_never_one_cut_by_the_read(
     lines = [f"entry {index:02d} {'x' * (line_bytes - 10)}" for index in range(20)]
     write_log(log_dir, "importer-stdout.log", lines, age_seconds=60)
 
-    survey = _survey_live_logs(log_dir)
+    survey = survey_live_logs(log_dir)
 
     (tail,) = survey.tails
     assert whole_line_count < TAIL_LINE_COUNT
@@ -197,7 +195,7 @@ def test_each_kind_is_capped_on_its_own_so_errors_cannot_hide_soft_failures(
         log_dir, "importer-stdout.log", ["item 7 skipped", *errors], age_seconds=60
     )
 
-    survey = _survey_live_logs(log_dir)
+    survey = survey_live_logs(log_dir)
 
     (importer,) = survey.errors
     shown_errors = [group for group in importer.groups if group.kind is LineKind.ERROR]
@@ -223,7 +221,7 @@ def test_each_traceback_is_named_by_its_exception_and_its_frames_are_not_scanned
         age_seconds=60,
     )
 
-    survey = _survey_live_logs(log_dir)
+    survey = survey_live_logs(log_dir)
 
     (budget,) = survey.errors
     assert [
@@ -265,7 +263,7 @@ def test_a_loguru_traceback_is_named_by_its_exception_like_a_plain_one(
         age_seconds=60,
     )
 
-    survey = _survey_live_logs(log_dir)
+    survey = survey_live_logs(log_dir)
 
     (budget,) = survey.errors
     assert [(group.text, group.first_line_number) for group in budget.groups] == [
@@ -300,7 +298,7 @@ def test_an_exception_group_is_named_by_its_own_exception_and_the_next_line_stil
         age_seconds=60,
     )
 
-    survey = _survey_live_logs(log_dir)
+    survey = survey_live_logs(log_dir)
 
     (budget,) = survey.errors
     assert [(group.text, group.first_line_number) for group in budget.groups] == [
@@ -325,7 +323,7 @@ def test_an_indented_traceback_ends_at_its_own_exception_and_the_next_line_still
         age_seconds=60,
     )
 
-    survey = _survey_live_logs(log_dir)
+    survey = survey_live_logs(log_dir)
 
     (budget,) = survey.errors
     assert [(group.text, group.first_line_number) for group in budget.groups] == [

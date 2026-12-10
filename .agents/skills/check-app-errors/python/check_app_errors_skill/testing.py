@@ -6,6 +6,8 @@ from typing import Final
 
 from imbue.imbue_common.model_update import to_update
 
+from check_app_errors_skill.data_types import LogSurvey
+from check_app_errors_skill.log_scan import survey_logs
 from routines.data_types import CurrentRun, RoutineDefinition
 from routines.primitives import RoutineId, RunId, RunTrigger
 from routines.service import RoutinesService
@@ -31,6 +33,13 @@ def write_log(
     changed_at = time.time() - age_seconds
     os.utime(path, (changed_at, changed_at))
     return path
+
+
+def survey_live_logs(log_dir: Path) -> LogSurvey:
+    """The log part of the survey over every live log in ``log_dir``, as of now."""
+    return survey_logs(
+        log_dir, is_rotated_included=False, program_name=None, now_epoch=time.time()
+    )
 
 
 def process_info(name: str, statename: str, **fields: object) -> dict[str, object]:
