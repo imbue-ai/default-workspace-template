@@ -139,6 +139,19 @@ def _set_up_imbue_cloud(workspace: _Workspace, token: str) -> BackupSetupProgram
     return program
 
 
+def _is_a_full_pass(program: BackupSetupProgram, workspace: _Workspace) -> bool:
+    """Run one pass while the setup lock is held: a full pass reads the record under that lock, so it waits for it,
+    and a quiet one finishes without it."""
+    with setup_lock(workspace.root):
+        pass_thread = threading.Thread(target=program.run_pass)
+        pass_thread.start()
+        pass_thread.join(timeout=1.0)
+        is_waiting = pass_thread.is_alive()
+    pass_thread.join(timeout=5.0)
+    assert not pass_thread.is_alive()
+    return is_waiting
+
+
 @needs_restic
 @pytest.mark.timeout(_RESTIC_TEST_TIMEOUT_SECONDS)
 def test_a_repository_that_is_not_there_is_initialised_with_a_password_the_workspace_makes(
@@ -966,19 +979,10 @@ def test_a_pass_with_nothing_due_and_no_file_changed_reads_nothing_until_a_full_
     # The pass after the setup reads the files the setup wrote, and finds nothing due.
     program.run_pass()
 
-    with setup_lock(workspace.root):
-        quiet_pass = threading.Thread(target=program.run_pass)
-        quiet_pass.start()
-        quiet_pass.join(timeout=5.0)
-        assert not quiet_pass.is_alive()
+    assert not _is_a_full_pass(program, workspace)
 
-        workspace.clock.advance(FULL_PASS_INTERVAL_SECONDS)
-        full_pass = threading.Thread(target=program.run_pass)
-        full_pass.start()
-        full_pass.join(timeout=0.5)
-        assert full_pass.is_alive()
-    full_pass.join(timeout=5.0)
-    assert not full_pass.is_alive()
+    workspace.clock.advance(FULL_PASS_INTERVAL_SECONDS)
+    assert _is_a_full_pass(program, workspace)
     assert workspace.state().setup.state is BackupSetupState.READY
 
 
@@ -989,13 +993,7 @@ def test_a_clock_set_back_past_the_last_full_pass_reads_everything_again(
     program.run_pass()
 
     workspace.clock.advance(-1.0)
-    with setup_lock(workspace.root):
-        full_pass = threading.Thread(target=program.run_pass)
-        full_pass.start()
-        full_pass.join(timeout=0.5)
-        assert full_pass.is_alive()
-    full_pass.join(timeout=5.0)
-    assert not full_pass.is_alive()
+    assert _is_a_full_pass(program, workspace)
 
 
 def test_a_restic_env_rewritten_in_place_after_a_quiet_pass_is_taken_at_the_next_pass(
