@@ -466,7 +466,7 @@ const firstSendChooser = makeRootFirstSendChooser({
 const loungeRowHint = makeLoungeRowHint({
   loungeChatId: () => withoutPendingDeletes(allRows()).find(isLounge)?.chatId ?? null,
   shownChatId: () => selectedChatId,
-  isRootInView: () => isRootShown && pendingPick === null && !isRootNoticeUp() && !isProviderChooserOpen(),
+  isRootInView: () => isRootShown && pendingPick === null && !isProviderChooserOpen(),
 });
 
 /** After every draw of the root: the chooser it owes, the chrome's report once one of its choosers is drawn with
