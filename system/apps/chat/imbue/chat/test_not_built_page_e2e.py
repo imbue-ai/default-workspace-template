@@ -50,7 +50,7 @@ def _stand_in_shell(chat_url: str, can_report_bug: bool) -> Flask:
     """A page that frames ``chat_url``, greets it on every load, and records what the page posts to it."""
     shell = Flask(__name__)
     page = f"""<!doctype html><html><body>
-<iframe id="chat" src="{chat_url}"></iframe>
+<iframe id="chat" src="{chat_url}" style="width: 640px; height: 480px"></iframe>
 <script>
 window.posted = [];
 const frame = document.getElementById("chat");
@@ -73,6 +73,8 @@ def _framed_chat_without_a_bundle(
     served_contract = tmp_path / SHELL_APP_CONTRACT_PATH
     served_contract.parent.mkdir(parents=True)
     shutil.copyfile(_BUILT_CONTRACT, served_contract)
+    # The page kit's stylesheet, which the shell builds beside the contract and the page's look comes from.
+    shutil.copyfile(_BUILT_CONTRACT.parent / "workspace_theme.css", served_contract.parent / "workspace_theme.css")
     state = build_test_state(agent_manager=AgentManager.build(WebSocketBroadcaster()))
     state.static_directory = tmp_path / "static"
     with serve_app(create_application(state)) as chat:
@@ -112,3 +114,18 @@ def test_the_not_built_page_offers_a_bug_report_only_while_the_shell_can_open_on
         page.evaluate(_GREET_FRAME, False)
 
         expect(report).to_be_hidden()
+
+
+def test_the_not_built_page_centres_its_failure_in_the_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, page: Page
+) -> None:
+    """The failure is the page's only content, so it sits in the middle of the window rather than at its top."""
+    with _framed_chat_without_a_bundle(tmp_path, monkeypatch, page, can_report_bug=True):
+        frame = page.frame_locator("#chat")
+        state = frame.locator(".failure-state")
+        expect(state).to_be_visible()
+        box = state.bounding_box()
+        frame_box = page.locator("#chat").bounding_box()
+        assert box is not None and frame_box is not None
+        middle = box["y"] + box["height"] / 2
+        assert abs(middle - (frame_box["y"] + frame_box["height"] / 2)) < 24

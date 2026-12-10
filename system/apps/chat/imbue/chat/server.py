@@ -342,7 +342,8 @@ def _failure_state_page(failure: dict[str, object], action_script: str, is_agent
         "let failed = null;"
         "const connection = connectToShell({ onHandshake: () => failed?.redraw() });"
         'failed = mountFailureState(document.getElementById("failed"), connection, '
-        f"{{ failure: {state}, action: {action_script}, isAgentWithheld: {withheld} }});"
+        # The state is the page's only content, so it is centred in the window.
+        f"{{ failure: {state}, action: {action_script}, isAgentWithheld: {withheld}, fillsWindow: true }});"
         "</script>"
         "</body></html>"
     )
