@@ -1946,14 +1946,16 @@ def test_a_first_run_chat_nobody_has_sent_to_takes_a_turn_and_a_first_message_ha
         chat_dir = _seed_files_root(tmp_path) / chat_id
         events = read_seed_events(chat_dir)
         assert [event["text"] for event in events] == [*(turn.text for turn in FIRST_RUN_WELCOME), _HANDED_OVER_TURN]
-        assert [event["event_id"] for event in events] == [seed_event_id(chat_id, index) for index in range(5)]
+        assert [event["event_id"] for event in events] == [
+            seed_event_id(chat_id, index) for index in range(len(FIRST_RUN_WELCOME) + 1)
+        ]
         assert events[-1]["type"] == "assistant_message"
         record = store.read(chat_id)
         assert record is not None and record.is_seed_only
-        assert record.agents[0].final_event_count == 5
+        assert record.agents[0].final_event_count == len(FIRST_RUN_WELCOME) + 1
         assert read_seed_first_message(chat_dir) == _SEED_FIRST_MESSAGE
         moved = offered_at_first.model_copy_update(
-            to_update(offered_at_first.field_ref().after_event_id, seed_event_id(chat_id, 4))
+            to_update(offered_at_first.field_ref().after_event_id, seed_event_id(chat_id, len(FIRST_RUN_WELCOME)))
         )
         assert manager.get_chat_suggestions(chat_id) == moved
         assert manager.get_remembered_suggestions(chat_id) == (moved,)
@@ -1995,7 +1997,7 @@ def test_the_first_launch_of_a_first_run_chat_sends_the_message_handed_to_it_and
         assert _HANDED_OVER_TURN in carried and carried.endswith(f"</{SEED_CONTEXT_TAG}>\nWhat does it do?")
         # The launch took the message: a later handover finds a chat somebody has sent to.
         assert manager.hand_over_to_first_run_chat("Another turn", "/another") is None
-        assert len(read_seed_events(_seed_files_root(tmp_path) / chat_id)) == 5
+        assert len(read_seed_events(_seed_files_root(tmp_path) / chat_id)) == len(FIRST_RUN_WELCOME) + 1
         assert len(_create_lines(argv_log)) == 1
     finally:
         manager.stop()
