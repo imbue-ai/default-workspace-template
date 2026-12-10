@@ -77,8 +77,8 @@ export function placeBeside(target: Box, card: Size, viewport: Size): TourPlacem
   return tourPlacementWithArrow(placePopover(target, card, viewport, BESIDE_OPTIONS));
 }
 
-/** The sides a card about a window tries, in order: beside it before above or below it, since a window is wider than
- *  it is tall far more often than a control is. */
+/** The sides a card about a window tries, in order: beside it before above or below it, since a window is tall and
+ *  the desktop wide, so the room a window leaves is most often at its sides. */
 const WINDOW_SIDES: readonly PopoverSide[] = ["right", "left", "above", "below"];
 
 function isOverlapping(target: Box, left: number, top: number, card: Size): boolean {
