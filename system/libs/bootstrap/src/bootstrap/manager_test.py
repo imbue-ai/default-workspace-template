@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable
+from datetime import datetime
+from datetime import timezone
 from pathlib import Path
 
 import pytest
@@ -1611,6 +1613,20 @@ def test_routines_tick_cron_entry_runs_through_the_env_wrapper_and_logs_to_the_s
     wrapper = checkout / ROUTINES_ENV_WRAPPER
     assert wrapper.is_file()
     assert os.access(wrapper, os.X_OK)
+
+
+def test_routines_tick_gate_answers_nothing_to_do_with_the_code_the_cron_entry_tests_for(
+    tmp_path: Path,
+) -> None:
+    # A workspace with no routines whose house was kept today is the gate's "nothing to do".
+    stamp = tmp_path / "data" / ".state" / "routines" / "housekeeping.json"
+    stamp.parent.mkdir(parents=True)
+    stamp.write_text(json.dumps({"date": datetime.now(timezone.utc).strftime("%Y-%m-%d")}) + "\n")
+    gate = Path(__file__).resolve().parents[5] / ROUTINES_TICK_GATE
+
+    result = subprocess.run([sys.executable, "-I", str(gate), str(tmp_path)], capture_output=True, text=True)
+
+    assert result.returncode == ROUTINES_TICK_GATE_NOTHING_TO_DO_EXIT_CODE, result.stderr
 
 
 def test_routines_tick_cron_entry_states_the_boot_host_dir_for_the_wrapper(
