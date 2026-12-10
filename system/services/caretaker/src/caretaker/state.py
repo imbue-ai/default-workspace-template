@@ -62,7 +62,10 @@ class FindingRecord(FrozenModel):
     kind: FindingKind = Field(description="What sort of problem it is")
     fingerprint: str = Field(description="The problem's shape; a different one under the same key is a new problem")
     first_seen_at: datetime = Field(description="When the check first found it")
-    reported_at: datetime | None = Field(description="When the chat was woken about it; None when it has yet to be")
+    reported_at: datetime | None = Field(
+        description="When the user was told of it: the chat was woken about it, or recorded what came of it; None "
+        "when they have yet to be"
+    )
     status: FindingStatus = Field(description="OPEN, REPAIR_FAILED or RESOLVED")
 
 
