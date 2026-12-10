@@ -10,12 +10,11 @@ metadata:
 
 # Migrating another workspace into this one
 
-The workspace tree was restructured after `minds-v0.3.9` and the container image
-moved from Debian 12 to Debian 13, so an old workspace **cannot** update itself
-across that boundary -- `update-self` merges upstream into a live tree, which no
-base-image change survives. Migration replaces it: create a fresh workspace, then
-have its agent pull the old one in. **You are that agent, and this skill is that
-pull.**
+Some workspaces **cannot** be updated in place: `update-self` merges upstream
+into a live tree, which a change of container base image, for one, does not
+survive. Others are broken, or have been replaced. Migration covers all of
+them: create a fresh workspace, then have its agent pull the old one in. **You
+are that agent, and this skill is that pull.**
 
 One mechanism carries most of the flow: the **baseline diff**. The source repo
 always has a first-parent template-state marker (`bootstrap` writes `Initial
