@@ -84,7 +84,7 @@ class ChatAutoCompactor:
         cls,
         list_opted_in_chat_agent_names: Callable[[], Sequence[str]],
         # Compacts whichever of the named agents are stale when the mngr config allows it; returns
-        # the names it compacted (``compact_stale_opted_in_agents``).
+        # the names it compacted.
         compact: Callable[[Sequence[str]], Sequence[str]],
         on_compaction_requested: Callable[[str], None] = _ignore_compaction_request,
         # Bracket a plugin call with the names it was handed: the call returns only after every send,

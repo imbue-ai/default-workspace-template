@@ -167,9 +167,8 @@ def _read_config_sources(mngr_ctx: MngrContext) -> _ConfigSources:
 class SweepMngrConfig(MutableModel):
     """The workspace's mngr config for the idle sweep, loaded again only when one of its sources has changed.
 
-    Loading it costs most of a sweep tick's CPU (git subprocesses and every settings file parsed twice), and the
-    sweep runs every minute while any chat has idle compaction on. Every tick compares every source, so an edit
-    (the kill switch included) takes effect at the next tick.
+    Loading it is most of a sweep tick's CPU. Every tick compares every source, so an edit (the kill switch
+    included) takes effect at the next tick.
     """
 
     model_config = {"extra": "forbid", "frozen": False}
@@ -188,11 +187,10 @@ class SweepMngrConfig(MutableModel):
             mngr_ctx = _load_live_mngr_config(cg)
             sources_after = _read_config_sources(mngr_ctx)
             if loaded is not None:
-                # Every copy handed out shares the retired context's watchdog, and sweeps run one at a time.
+                # Its watchdog thread would otherwise outlive it.
                 loaded.suspension_watchdog.shutdown()
             self._loaded = mngr_ctx
-            # Unless the sources read the same before and after the load, the load may have read a file mid-edit,
-            # so nothing is reused and the next tick loads again.
+            # A load whose sources changed while it ran may have read a file mid-edit, so it is not reused.
             self._loaded_from = sources_after if sources_after == sources_now else None
             return mngr_ctx
 
@@ -205,8 +203,8 @@ def compact_stale_agents_if_enabled(
 ) -> list[str]:
     """Compact whichever of the named agents are stale, when the workspace's mngr config has proactive compaction on.
 
-    Returns the names compacted. mngr caches provider instances per context, and no other call uses
-    this call's context, so its instances are closed when the call ends.
+    Returns the names compacted. mngr caches provider instances per context, so the call closes its
+    context's instances when it ends.
     """
     cg = ConcurrencyGroup(name="chat-app")
     cg.__enter__()
