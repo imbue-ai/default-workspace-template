@@ -14,6 +14,4 @@
 
 - **The workspace permission request is the `imbue-studio` skill's**: the skill names the verbs and the target and no longer carries its own copy of the request body.
 
-- **After the checks, the lead offers to lay the old workspace's desktops out again**, rebuilding each desktop and its windows through the desktop itself rather than copying the old desktop files, which name browsers and chats that do not exist here.
-
 - **The lead lands the worker's branch with `update_self.py apply`**, the apply `update-self` lands releases with, where it used to `git merge` and run `supervisorctl reread && supervisorctl update`. A migration that ported edits into the chat app or the shell left the old server process and the old built page running. The apply rebuilds what the branch touched, restarts the workspace's services, checks the critical apps' health, and reverts the merge if any of that fails. Step 8 says what to do on each of its failure exits.
