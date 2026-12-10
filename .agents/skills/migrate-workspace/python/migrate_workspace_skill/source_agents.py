@@ -433,8 +433,9 @@ def cmd_list_agents(args: argparse.Namespace) -> int:
                 "its session; another harness's agent is listed with none. An agent with no "
                 "account label is recreated on this workspace's default account. An agent with "
                 "role_labels was made by something other than the chat app, most often an app "
-                "of the user's with a create template of its own: find the template its "
-                "creator passes and list it in that agent's extra_templates before recreating."
+                "of the user's with a create template of its own: for each one to be recreated "
+                "(no excluded_because), find the template its creator passes and list it in "
+                "that agent's extra_templates before recreating."
             ),
         },
     )
