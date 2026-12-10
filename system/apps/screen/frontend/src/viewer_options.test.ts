@@ -18,12 +18,14 @@ const NOBODY: ControlDocument = {
 };
 
 describe("parseViewerOptions", () => {
-  it("hides the strip only for strip=off", () => {
-    expect(parseViewerOptions("?strip=off")).toEqual({ isStripShown: false });
-    expect(parseViewerOptions("?view=compact&strip=off")).toEqual({ isStripShown: false });
-    expect(parseViewerOptions("")).toEqual({ isStripShown: true });
-    expect(parseViewerOptions("?strip=on")).toEqual({ isStripShown: true });
-    expect(parseViewerOptions("?strip=OFF")).toEqual({ isStripShown: true });
+  it("hides the strip, and is the sign-in frame, only for strip=off", () => {
+    const signInFrame = { isStripShown: false, isSignInFrame: true };
+    const workspace = { isStripShown: true, isSignInFrame: false };
+    expect(parseViewerOptions("?strip=off")).toEqual(signInFrame);
+    expect(parseViewerOptions("?view=compact&strip=off")).toEqual(signInFrame);
+    expect(parseViewerOptions("")).toEqual(workspace);
+    expect(parseViewerOptions("?strip=on")).toEqual(workspace);
+    expect(parseViewerOptions("?strip=OFF")).toEqual(workspace);
   });
 });
 

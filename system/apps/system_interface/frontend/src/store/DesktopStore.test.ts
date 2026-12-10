@@ -9,10 +9,18 @@ import { getRoster, resetRosterForTesting } from "../model/Roster";
 import { TOAST_DURATION_MS } from "@imbue/workspace-ui/src/models/toasts";
 import { notAnsweredSentence, readFailure } from "@imbue/workspace-ui/src/models/failure";
 import { HttpError } from "@imbue/workspace-ui/src/models/http";
+import { askAgentToFix } from "@imbue/workspace-ui/src/app_contract";
 import type { ReportedFailure } from "@imbue/workspace-ui/src/app_contract";
 import { activeFocusedWindowId, activePlacements, barEntries, isLayoutDirty } from "../reducers/desktopState";
 import { STILL_CONNECTING_NOTICE, resolveLaunchRun } from "../reducers/shortcuts";
-import { FakeDesktopApi, FakeDesktopSocket, PINNED_WINDOW_FRAME, offerApps, settle } from "../testing/fakeShell";
+import {
+  FakeDesktopApi,
+  FakeDesktopSocket,
+  PINNED_WINDOW_FRAME,
+  launchNotTaken,
+  offerApps,
+  settle,
+} from "../testing/fakeShell";
 import {
   appChatLaunchPathRecord,
   appRecord,
@@ -39,6 +47,7 @@ import {
   BOOT_RETRY_CAP_MS,
   DesktopStore,
   IMMERSIVE_REFUSED_NOTICE,
+  LAUNCHER_SEND_BUDGET_MS,
   NO_CHAT_APP_REASON,
   NO_MENTION_APP_REASON,
   OTHER_WORKSPACE_LINK_NOTICE,
@@ -212,8 +221,8 @@ describe("bootstrap", () => {
     ];
     const store = await startedStore();
     // The arrival is posted before the inventory is read (it may seed a desktop); the avatar read is independent.
-    expect(api.calls.indexOf(`arriveClient:${CLIENT}`)).toBeGreaterThanOrEqual(0);
-    expect(api.calls.indexOf(`arriveClient:${CLIENT}`)).toBeLessThan(api.calls.indexOf("fetchInventory"));
+    expect(api.calls.indexOf("arrive")).toBeGreaterThanOrEqual(0);
+    expect(api.calls.indexOf("arrive")).toBeLessThan(api.calls.indexOf("fetchInventory"));
     expect(api.calls.filter((call) => call === "fetchInventory")).toHaveLength(1);
     expect(api.calls).not.toContain("fetchClients");
     expect(store.getState().activeDesktopId).toBe("work");
@@ -289,7 +298,7 @@ describe("bootstrap", () => {
     api.refusal = null;
     await started;
     // The arrival was refused; the reads that followed were not, and the client's recorded desktop is the landing.
-    expect(api.calls).toContain(`arriveClient:${CLIENT}`);
+    expect(api.calls).toContain("arrive");
     expect(store.getState().activeDesktopId).toBe("work");
   });
 
@@ -346,15 +355,11 @@ describe("bootstrap", () => {
     const store = makeStore();
     await store.start(NO_LINK);
     const reads = (): number => api.calls.filter((call) => call === "fetchInventory").length;
-    // A spinner and "Still trying…", the reason behind See details, and no button: the retry is the timer's.
+    // "Trying again…", the reason behind See details, owing nothing yet: the retry is the timer's.
     expect(store.getBootFailure()).toEqual({
-      notice: {
-        message: "The workspace didn't answer. Still trying\u2026",
-        details: "HTTP 502\nBackend connection lost",
-        isHelpOwed: false,
-        isBugReportOffered: false,
-        actions: [],
-      },
+      message: "The workspace is not responding right now. Trying again\u2026",
+      details: "HTTP 502\nBackend connection lost",
+      isHelpOwed: false,
     });
     expect(reads()).toBe(1);
 
@@ -370,12 +375,11 @@ describe("bootstrap", () => {
       elapsed += wait;
     }
     expect(elapsed).toBeLessThan(BOOT_REPORT_AFTER_MS);
-    expect(store.getBootFailure()?.notice.isBugReportOffered).toBe(false);
-    // After about a minute of it, the line owes a way out, and nothing answers an ask either: Report a bug.
+    expect(store.getBootFailure()?.isHelpOwed).toBe(false);
+    // After about a minute of it, the notice owes a way out (Report a bug, no agent being reachable).
     vi.advanceTimersByTime(BOOT_REPORT_AFTER_MS - elapsed);
     await settle();
-    expect(store.getBootFailure()?.notice.isBugReportOffered).toBe(true);
-    expect(store.getBootFailure()?.notice.actions).toEqual([]);
+    expect(store.getBootFailure()?.isHelpOwed).toBe(true);
 
     api.refusal = null;
     vi.advanceTimersByTime(BOOT_RETRY_CAP_MS);
@@ -674,7 +678,7 @@ describe("opening", () => {
       false,
     );
     await store.runLaunchRow("buddy", "missing");
-    expect(last(notices())).toBe("Buddy changed while this menu was open. Try again.");
+    expect(last(notices())).toBe("Buddy changed while this menu was open, so nothing was opened.");
   });
 
   it("a free-text row launches into this client's view of the app's pinned window", async () => {
@@ -747,6 +751,139 @@ describe("opening", () => {
       `launch:home:buddy:new:{"message":"hi"}:window:win-9`,
     );
     expect(store.getState().desktops[0].windows[0].path).toBe("/new?message=hi");
+  });
+
+  const NOT_READY = "buddy answered the launch with 503 instead of a page path";
+
+  /** A started store whose buddy app has a pinned window and a POST free-text row, as the chat app has. */
+  async function storeWithIntakeBuddy(): Promise<DesktopStore> {
+    const store = await storeWithPinnedBuddy();
+    offerApps(api, socket, [
+      appRecord("buddy", {
+        pin: { path: "/", style: "plain", scope: "independent", default_mode: "bar" },
+        launch_paths: [
+          launchPathRecord({
+            id: "main",
+            path: "/api/intake",
+            method: "POST",
+            params: ["message"],
+            text_param: "message",
+          }),
+        ],
+      }),
+    ]);
+    api.postLaunchAnswer = "/?chat=agent-1";
+    return store;
+  }
+
+  function buddyLaunches(): string[] {
+    return api.calls.filter((call) => call.startsWith("launch:home:buddy:main"));
+  }
+
+  it("the launcher's text is asked again while no app has taken it, and sent once", async () => {
+    const store = await storeWithIntakeBuddy();
+    api.launchFailures.push(launchNotTaken(NOT_READY), launchNotTaken(NOT_READY));
+    const sent = store.sendLauncherText("buddy", "main", "hello there");
+    await settle();
+    expect(store.isLauncherSending()).toBe(true);
+    expect(buddyLaunches()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(buddyLaunches()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(buddyLaunches()).toHaveLength(2);
+    // Further apart each time.
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(buddyLaunches()).toHaveLength(2);
+    expect(store.isLauncherSending()).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await sent).toBe(true);
+    expect(buddyLaunches()).toEqual(Array(3).fill(`launch:home:buddy:main:{"message":"hello there"}:window:win-9`));
+    expect(store.isLauncherSending()).toBe(false);
+    expect(store.takeOwnNavigation()).toEqual({ windowId: "win-9", path: "/?chat=agent-1" });
+    expect(notices()).toEqual([]);
+    // Taken: nothing asks again.
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+    expect(buddyLaunches()).toHaveLength(3);
+  });
+
+  it("the launcher's text is given up after its time, with the user told once", async () => {
+    const store = await storeWithIntakeBuddy();
+    api.launchFailures.push(...Array.from({ length: 100 }, () => launchNotTaken(NOT_READY)));
+    let isSent: boolean | null = null;
+    void store.sendLauncherText("buddy", "main", "hello there").then((answer) => {
+      isSent = answer;
+    });
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS - 1);
+    expect(isSent).toBeNull();
+    expect(store.isLauncherSending()).toBe(true);
+    expect(notices()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(isSent).toBe(false);
+    expect(store.isLauncherSending()).toBe(false);
+    expect(notices()).toEqual(["Couldn't send that to Buddy, so your text is still in the box. Try again."]);
+    const asked = buddyLaunches().length;
+    expect(asked).toBeGreaterThan(5);
+    expect(asked).toBeLessThan(20);
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+    expect(buddyLaunches()).toHaveLength(asked);
+  });
+
+  it("the launcher's text is not asked again after a refusal, or any failure that may follow an app taking it", async () => {
+    const store = await storeWithIntakeBuddy();
+    api.launchFailures.push(
+      new HttpError(
+        readFailure({
+          status: 400,
+          body: { detail: "buddy refused the launch: no such chat" },
+          rawText: null,
+          requestKind: "change",
+        }),
+      ),
+    );
+    expect(await store.sendLauncherText("buddy", "main", "hello there")).toBe(false);
+    expect(store.isLauncherSending()).toBe(false);
+    expect(notices()).toEqual(["Couldn't send that to Buddy, so your text is still in the box."]);
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+    expect(buddyLaunches()).toHaveLength(1);
+  });
+
+  it("the launcher sends one text at a time: a second, while one is on its way or waiting, sends nothing", async () => {
+    const store = await storeWithIntakeBuddy();
+    let answerLaunch: () => void = () => undefined;
+    api.launchGate = new Promise((resolve) => {
+      answerLaunch = resolve;
+    });
+    api.launchFailures.push(launchNotTaken(NOT_READY));
+    const sent = store.sendLauncherText("buddy", "main", "hello there");
+    await settle();
+    // In flight.
+    expect(await store.sendLauncherText("buddy", "main", "hello there")).toBe(false);
+    api.launchGate = null;
+    answerLaunch();
+    await settle();
+    // Waiting to be asked again.
+    expect(store.isLauncherSending()).toBe(true);
+    expect(await store.sendLauncherText("buddy", "main", "hello there")).toBe(false);
+    expect(buddyLaunches()).toHaveLength(1);
+    // The menu, whose rows would run over the text on its way, stays shut until the send ends.
+    store.openLauncher();
+    expect(store.isLauncherOpen()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await sent).toBe(true);
+    expect(buddyLaunches()).toHaveLength(2);
+    expect(notices()).toEqual([]);
+    store.openLauncher();
+    expect(store.isLauncherOpen()).toBe(true);
+  });
+
+  it("a free-text row run by a page or the phone's sheet is asked once", async () => {
+    const store = await storeWithIntakeBuddy();
+    api.launchFailures.push(launchNotTaken(NOT_READY));
+    expect(await store.runFreeText("buddy", "main", "hello there")).toBe(false);
+    expect(store.isLauncherSending()).toBe(false);
+    expect(notices()).toEqual(["Couldn't send that to Buddy. Try again."]);
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+    expect(buddyLaunches()).toHaveLength(1);
   });
 
   it("shell:start-with-text runs the primary text action, and answers its failure without a toast", async () => {
@@ -965,19 +1102,20 @@ describe("opening", () => {
     store.minimizeWindow("win-9");
     api.refusal = refusedWith(502, { detail: "buddy answered the launch with 500: boom" });
 
-    // The launcher shows the failure under its field, where the text still is.
-    const reported: FailureNotice[] = [];
-    expect(await store.runFreeText("buddy", "new", "hi", (notice) => reported.push(notice))).toBe(false);
-    expect(reported.map((notice) => [notice.message, notice.details])).toEqual([
+    // The launcher's toast says its field still holds the text.
+    expect(await store.sendLauncherText("buddy", "new", "hi")).toBe(false);
+    expect(store.toasts.current().map((toast) => [toast.message, toast.details])).toEqual([
       [
         "Couldn't send that to Buddy, so your text is still in the box. Try again.",
         "HTTP 502\nbuddy answered the launch with 500: boom",
       ],
     ]);
-    expect(notices()).toEqual([]);
-    // Any other caller is told in a toast.
+    // Any other caller's does not.
     expect(await store.runFreeText("buddy", "new", "hi")).toBe(false);
-    expect(notices()).toEqual(["Couldn't send that to Buddy. Try again."]);
+    expect(notices()).toEqual([
+      "Couldn't send that to Buddy, so your text is still in the box. Try again.",
+      "Couldn't send that to Buddy. Try again.",
+    ]);
     const pinned = activePlacements(store.getState()).find((placement) => placement.window_id === "win-9");
     expect(pinned?.is_minimized).toBe(true);
   });
@@ -999,16 +1137,17 @@ describe("opening", () => {
     store.minimizeWindow("win-9");
     api.refusal = refusedWith(502, { detail: "buddy answered the launch with 500: boom" });
 
-    // The launcher keeps the text in its field, whose Enter is the retry: a Try again on the line would send without
+    // The launcher keeps the text in its field, whose Enter is the retry: a Try again on the toast would send without
     // letting the text go. Buddy is the app agents are asked through, so no agent can be asked about its failure:
-    // the line offers Buddy itself, where the person can send the text, and a bug report.
-    const reported: FailureNotice[] = [];
-    await store.runFreeText("buddy", "new", "hi", (notice) => reported.push(notice));
-    expect(reported.map((notice) => notice.actions.map((action) => action.label))).toEqual([["Open Buddy"]]);
-    expect(reported[0].isBugReportOffered).toBe(true);
+    // the toast offers Buddy itself, where the person can send the text, and a bug report.
+    await store.sendLauncherText("buddy", "new", "hi");
+    const [kept] = store.toasts.current();
+    expect(kept.actions.map((action) => action.label)).toEqual(["Open Buddy"]);
+    expect(kept.isBugReportOffered).toBe(true);
+    store.toasts.dismiss(kept.id);
     const launchesBefore = api.calls.filter((call) => call.startsWith("launch")).length;
     api.refusal = null;
-    reported[0].actions[0].run();
+    kept.actions[0].run();
     await settle();
     // A plain open of the app, which does not send the text again.
     expect(last(api.calls.filter((call) => call.startsWith("openWindow")))).toBe("openWindow:home:buddy:/:focus");
@@ -1073,14 +1212,14 @@ describe("opening", () => {
     api.refusal = shellRefusal(
       404,
       "Window 'win-1' not found",
-      "That window is no longer here, so nothing was changed. Try again.",
+      "That window is no longer here, so nothing was changed.",
       "window_gone",
       true,
     );
     await store.launchAt("docs", "new", {}, { kind: "window", windowId: "win-1" });
     api.refusal = null;
     await settle();
-    expect(notices()).toEqual(["That window is no longer here, so nothing was changed. Try again."]);
+    expect(notices()).toEqual(["That window is no longer here, so nothing was changed."]);
     expect(api.calls.filter((call) => call === "fetchInventory")).toHaveLength(readsBefore + 1);
   });
 
@@ -1220,7 +1359,7 @@ describe("opening", () => {
     expect(full.isHelpOwed).toBe(true);
   });
 
-  it("words a dialog's failed save as a toast would, so a full disk offers an agent and a Try again that saves again", async () => {
+  it("toasts a dialog's failed save to stay, with its details and remedies and no Try again, the dialog's Save being there", async () => {
     api.apps = [...api.apps, AGENT_APP];
     const store = await startedStore();
     const full = shellRefusal(
@@ -1229,24 +1368,34 @@ describe("opening", () => {
       "This workspace is out of space, so your change could not be saved.",
       "out_of_space",
     );
-    const retry = vi.fn();
-    const notice = store.changeFailureNotice("The wallpaper couldn't be changed", full, retry);
-    expect(notice.message).toBe("This workspace is out of space, so your change could not be saved.");
-    expect(notice.actions.map((action) => [action.label, action.keepsToast === true])).toEqual([
-      ["Ask an agent to free up space", true],
-      ["Try again", false],
+    store.toastChangeFailure("The wallpaper couldn't be changed", full);
+    await settle();
+    expect(store.toasts.current()).toMatchObject([
+      {
+        message: "This workspace is out of space, so your change could not be saved.",
+        details: "HTTP 500\ncannot write shell state file desktops.json: [Errno 28] No space left on device",
+        isLasting: true,
+        isBugReportOffered: false,
+      },
     ]);
-    expect(notice.isBugReportOffered).toBe(false);
-    notice.actions[1].run();
-    expect(retry).toHaveBeenCalledTimes(1);
-    // A refusal with its reason is not one to try again.
-    const refused = store.changeFailureNotice(
-      "The wallpaper couldn't be changed",
-      refusedWith(400, { detail: "no such wallpaper" }),
-      retry,
-    );
-    expect(refused).toMatchObject({
+    expect(store.toasts.current()[0].actions.map((action) => action.label)).toEqual(["Ask an agent to free up space"]);
+    // A save nothing explained owes help: the agent, and still no Try again.
+    store.toastChangeFailure("The wallpaper couldn't be changed", refusedWith(500, null, "boom"));
+    await settle();
+    const [, unexplained] = store.toasts.current();
+    expect(unexplained).toMatchObject({
+      message: "The wallpaper couldn't be changed. Try again.",
+      details: "HTTP 500\nboom",
+      isLasting: true,
+    });
+    expect(unexplained.actions.map((action) => action.label)).toEqual(["Ask an agent to fix this"]);
+    // A refusal with its reason owes none, and still stays, with its reason behind See details.
+    store.toastChangeFailure("The wallpaper couldn't be changed", refusedWith(400, { detail: "no such wallpaper" }));
+    await settle();
+    expect(store.toasts.current()[2]).toMatchObject({
       message: "The wallpaper couldn't be changed.",
+      details: "HTTP 400\nno such wallpaper",
+      isLasting: true,
       actions: [],
       isBugReportOffered: false,
     });
@@ -1453,6 +1602,13 @@ describe("a stopped app's window", () => {
     return api.calls.filter((call) => call.startsWith("launch"));
   }
 
+  /** Press the stopped window's "Ask an agent to start it", as its failure state does. */
+  async function askToStart(store: DesktopStore, app: AppRecord, windowId: string): Promise<void> {
+    const { request } = store.stoppedFailureState(app);
+    if (request === undefined) throw new Error("a stopped window's state names what the agent is asked");
+    await askAgentToFix(store.windowFailureConnection(windowId), request);
+  }
+
   it("offers an agent to start an app the workspace does not start itself, in the chat about that app beside its window", async () => {
     const chat = chatWithAskPathRecord("chat");
     api.apps = [chat, terminal];
@@ -1468,16 +1624,18 @@ describe("a stopped app's window", () => {
     api.postLaunchAnswer = "/?chat=agent-terminal";
     const store = await startedStore();
 
-    const stopped = store.stoppedNotice(terminal, "win-terminal");
-    expect(stopped.message).toBe("Terminal isn't running.");
-    expect(stopped.actions.map((action) => action.label)).toEqual(["Ask an agent to start it"]);
-    stopped.actions[0].run();
+    const stopped = store.stoppedFailureState(terminal);
+    expect(stopped).toMatchObject({
+      failure: { message: "Terminal isn't running.", isHelpOwed: true },
+      askLabel: "Ask an agent to start it",
+    });
+    // The agent is the remedy, so the window draws no Report a bug beside it.
+    expect(store.windowFailureConnection("win-terminal").hasShell()).toBe(true);
+    await askToStart(store, terminal, "win-terminal");
     await settle();
     expect(launchCalls()).toEqual([
       `launch:home:chat:app-chat:${startTerminalAsk("win-terminal")}:show:beside:win-terminal`,
     ]);
-    // The agent is the remedy, so the window draws no Report a bug beside it.
-    expect(stopped.isBugReportOffered).toBe(false);
     // The chat about the app is laid out beside the stopped window, as "Chat about this app" lays it out.
     expect(store.getState().layout.placements.map((placement) => [placement.window_id, placement.state])).toEqual([
       ["win-terminal", "SNAPPED_LEFT"],
@@ -1487,11 +1645,10 @@ describe("a stopped app's window", () => {
 
     // Chat itself, stopped, has no agent to ask: it can only be reported (the window offers Report a bug as it
     // draws, where the embedder opens one).
-    expect(store.stoppedNotice({ ...chat, is_running: false }, "win-chat")).toMatchObject({
-      message: "Chat is not running right now.",
-      actions: [],
-      isBugReportOffered: true,
-    });
+    expect(store.stoppedFailureState({ ...chat, is_running: false }).failure.message).toBe(
+      "Chat is not running right now.",
+    );
+    expect(store.windowFailureConnection("win-chat").hasShell()).toBe(false);
   });
 
   it("asks in the main chat on a machine where no app takes an ask about an app", async () => {
@@ -1500,7 +1657,7 @@ describe("a stopped app's window", () => {
     api.desktops = [desktopRecord("home", { windows: [windowRecord("win-terminal", "terminal", "/")] })];
     const store = await startedStore();
 
-    store.stoppedNotice(terminal, "win-terminal").actions[0].run();
+    await askToStart(store, terminal, "win-terminal");
     await settle();
     expect(launchCalls()).toEqual([
       `launch:home:chat:new:${JSON.stringify({
@@ -1509,7 +1666,7 @@ describe("a stopped app's window", () => {
     ]);
 
     // The app the main chat is in, stopped, would be asked about through itself, so it can only be reported.
-    expect(store.stoppedNotice({ ...chat, is_running: false }, null)).toMatchObject({
+    expect(store.stoppedNotice({ ...chat, is_running: false })).toMatchObject({
       actions: [],
       isBugReportOffered: true,
     });
@@ -1531,12 +1688,12 @@ describe("a stopped app's window", () => {
     const store = await startedStore();
 
     // The app an ask about an app goes through, stopped, can only be reported.
-    expect(store.stoppedNotice({ ...asked, is_running: false }, null)).toMatchObject({
+    expect(store.stoppedNotice({ ...asked, is_running: false })).toMatchObject({
       actions: [],
       isBugReportOffered: true,
     });
     // The app the main chat is in, stopped, is asked about through the other.
-    const stopped = store.stoppedNotice({ ...primary, is_running: false }, null);
+    const stopped = store.stoppedNotice({ ...primary, is_running: false });
     expect(stopped.actions.map((action) => action.label)).toEqual(["Ask an agent to start it"]);
     stopped.actions[0].run();
     await settle();
@@ -1557,7 +1714,7 @@ describe("a stopped app's window", () => {
     api.apps = [chat, monitor];
     const store = await startedStore();
 
-    const stopped = store.stoppedNotice(monitor, null);
+    const stopped = store.stoppedNotice(monitor);
     stopped.actions[0].run();
     await settle();
     expect(launchCalls()).toEqual([
@@ -1698,11 +1855,10 @@ describe("a launch into an app that is not running", () => {
     expect(api.calls.filter((call) => call.startsWith("launch:home:docs:new"))).toHaveLength(4);
   });
 
-  it("offers an agent to free up space, and no Try again, for a launch the app took that a full disk left unopened", async () => {
+  it("says it couldn't open the launch, with the agent alone and no Open <App> or Try again, a full disk's agent freeing space", async () => {
     api.apps = [chat, docs];
     const store = await startedStore();
-    const outOfSpace =
-      "“New doc” went through in Docs, but this workspace is out of space, so its window couldn't be opened.";
+    const outOfSpace = "Couldn't open “New doc”, because this workspace is out of space.";
     api.refusal = shellRefusal(
       500,
       "docs took the launch, but its window could not be recorded",
@@ -1710,7 +1866,7 @@ describe("a launch into an app that is not running", () => {
       "launched_not_opened_out_of_space",
     );
     await store.runLaunch("docs", "new", "new");
-    const notOpened = "“New doc” went through in Docs, but its window couldn't be opened.";
+    const notOpened = "Couldn't open “New doc”.";
     api.refusal = shellRefusal(
       500,
       "docs took the launch, but its window could not be recorded",
@@ -1721,17 +1877,11 @@ describe("a launch into an app that is not running", () => {
 
     expect(toastsShown(store).map(([message, , actions]) => [message, actions])).toEqual([
       [outOfSpace, ["Ask an agent to free up space"]],
-      [notOpened, ["Open Docs", "Ask an agent to fix this"]],
+      [notOpened, ["Ask an agent to fix this"]],
     ]);
-    api.refusal = null;
-    const launchesBefore = api.calls.filter((call) => call.startsWith("launch")).length;
-    // "Open Docs" opens the app's first page, and never runs the launch the app already took again.
-    store.toasts.current()[1].actions[0].run();
-    await settle();
-    expect(api.calls.filter((call) => call.startsWith("launch"))).toHaveLength(launchesBefore);
-    expect(last(api.calls.filter((call) => call.startsWith("openWindow")))).toBe("openWindow:home:docs:/:focus");
     // The agent is asked in the main chat, behind the assist command, about what the toast said.
-    store.toasts.current()[1].actions[1].run();
+    api.refusal = null;
+    store.toasts.current()[1].actions[0].run();
     await settle();
     expect(last(api.calls.filter((call) => call.startsWith("launch")))).toBe(
       `launch:home:chat:new:${JSON.stringify({
@@ -1759,6 +1909,21 @@ describe("a launch into an app that is not running", () => {
     ]);
     // The toast draws Report a bug: no agent can be asked through the app that could not start.
     expect(store.toasts.current()[0].isHelpOwed).toBe(true);
+  });
+
+  it("offers Report a bug in the agent's place where no agent can be asked, for a built-in app", async () => {
+    api.apps = [{ ...docs, system: true }];
+    const store = await startedStore();
+    api.refusal = shellRefusal(
+      500,
+      "docs took the launch, but its window could not be recorded",
+      "Couldn't open “New doc”.",
+      "launched_not_opened",
+    );
+    await store.runLaunch("docs", "new", "new");
+    const [toast] = store.toasts.current();
+    expect(toast.actions).toEqual([]);
+    expect(toast.isBugReportOffered).toBe(true);
   });
 });
 
@@ -1905,19 +2070,21 @@ describe("an agent by default", () => {
     ]);
   });
 
-  it("says a window's app couldn't be found, with its close and an agent asked in the main chat", async () => {
+  it("asks a gone app's window's agent in the main chat, and toasts a refused ask with Draft it in a chat", async () => {
     const store = await startedStore();
-    const onClose = vi.fn();
-    const gone = store.goneAppNotice("buildlog", onClose);
-    expect(gone.message).toBe("This app couldn't be found in this workspace.");
-    expect(gone.actions.map((action) => action.label)).toEqual(["Close window", "Ask an agent to fix this"]);
-    gone.actions[0].run();
-    expect(onClose).toHaveBeenCalledTimes(1);
-    gone.actions[1].run();
+    const gone = store.goneAppFailure("buildlog");
+    expect(gone).toMatchObject({ message: "This app couldn't be found in this workspace.", isHelpOwed: true });
+    expect(store.failureConnection.hasShell()).toBe(true);
+    await store.failureConnection.askAgent(`${gone.message}\n${gone.details}`);
     await settle();
     expect(lastAsk().launch).toBe("chat:new:new");
-    expect(lastAsk().message).toContain("This app couldn't be found in this workspace.");
     expect(lastAsk().message).toContain('the app registered as "buildlog"');
+    api.nextRefusal = refusedWith(500, null, "boom");
+    const outcome = await store.failureConnection.askAgent("Fix this.");
+    expect(outcome.isOpened).toBe(false);
+    const [toast] = store.toasts.current();
+    expect(toast.actions.map((action) => action.label)).toEqual(["Draft it in a chat"]);
+    expect(toast.details).toContain("What the agent was asked:\nFix this.");
   });
 
   it("moves a window whose desktop another window deleted off it, says where it is now, and tries again there", async () => {
@@ -5780,7 +5947,7 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     api.arrival = { created_desktop: desktopRecord("alice-2", { owner: alice.key }), replaced_desktop_name: "alice" };
     socket.deliver().onDesktopsUpdated([bobs]);
     await settle();
-    expect(api.calls.filter((call) => call === `arriveClient:${CLIENT}`)).toHaveLength(2);
+    expect(api.calls.filter((call) => call === "arrive")).toHaveLength(2);
     expect(store.getState().activeDesktopId).toBe("alice-2");
     expect(store.viewedDesktop()).toBeNull();
     expect(store.getReplacedDesktop()?.replacedName).toBe("alice");
@@ -5834,10 +6001,10 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     const arrivalAnswered = new Promise<void>((resolve) => {
       answerArrival = resolve;
     });
-    const arrive = api.arriveClient.bind(api);
-    api.arriveClient = async (clientId) => {
+    const arrive = api.arrive.bind(api);
+    api.arrive = async () => {
       await arrivalAnswered;
-      return arrive(clientId);
+      return arrive();
     };
 
     const stopping = store.stopViewing();

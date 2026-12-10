@@ -4,7 +4,7 @@ import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResourceGaugeSettings } from "../model/resourceGauge";
-import { refusedWith, wordFailureAsTheStoreDoes } from "../testing/failures";
+import { refusedWith } from "../testing/failures";
 import { ResourceGaugeDialog, parseLevelText } from "./ResourceGaugeDialog";
 
 const SETTINGS: ResourceGaugeSettings = {
@@ -43,16 +43,12 @@ async function save(): Promise<void> {
   m.redraw.sync();
 }
 
-function mount(onSave: (settings: ResourceGaugeSettings) => Promise<void>, onClose: () => void = vi.fn()): void {
-  mountView(() =>
-    m(ResourceGaugeDialog, {
-      settings: SETTINGS,
-      wordFailure: wordFailureAsTheStoreDoes,
-      onReportBug: vi.fn(),
-      onSave,
-      onClose,
-    }),
-  );
+function mount(
+  onSave: (settings: ResourceGaugeSettings) => Promise<void>,
+  onClose: () => void = vi.fn(),
+  onFailure: (whatFailed: string, error: unknown) => void = vi.fn(),
+): void {
+  mountView(() => m(ResourceGaugeDialog, { settings: SETTINGS, onFailure, onSave, onClose }));
 }
 
 describe("ResourceGaugeDialog", () => {
@@ -76,33 +72,38 @@ describe("ResourceGaugeDialog", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("refuses a level out of range without saving, and turns a warning off", async () => {
+  it("refuses a level out of range under the field, with no remedies and nothing toasted, and turns a warning off", async () => {
     const onSave = vi.fn<(settings: ResourceGaugeSettings) => Promise<void>>().mockResolvedValue();
-    mount(onSave);
+    const onFailure = vi.fn();
+    mount(onSave, vi.fn(), onFailure);
     typeInto(levelInput("disk"), "0.1");
     await save();
     expect(onSave).not.toHaveBeenCalled();
-    expect(card().querySelector("[data-gauge-error]")?.textContent).toContain("0.5 to 500 GB");
+    expect(onFailure).not.toHaveBeenCalled();
+    const fieldError = card().querySelector("[data-gauge-error]");
+    expect(fieldError?.textContent).toContain("0.5 to 500 GB");
+    expect(fieldError?.getAttribute("role")).toBe("alert");
+    expect(card().textContent).not.toContain("Ask an agent");
+    expect(card().querySelector(".see-details")).toBeNull();
     check("disk", false);
     await save();
     expect(onSave).toHaveBeenCalledWith({ ...SETTINGS, diskWarningFreeGb: null });
   });
 
-  it("says the settings couldn't be saved, with the shell's reason behind See details, stays open, and saves again on Try again", async () => {
+  it("hands a failed save to the shell to toast, draws nothing of it, stays open, and saves again on Save", async () => {
+    const refusal = refusedWith(500, { detail: "cannot write shell state file" });
     const onSave = vi
       .fn<(settings: ResourceGaugeSettings) => Promise<void>>()
-      .mockRejectedValueOnce(refusedWith(500, { detail: "cannot write shell state file" }))
+      .mockRejectedValueOnce(refusal)
       .mockResolvedValue();
     const onClose = vi.fn();
-    mount(onSave, onClose);
+    const onFailure = vi.fn();
+    mount(onSave, onClose, onFailure);
     await save();
-    expect(card().querySelector(".resource-gauge-error-message")?.textContent).toBe(
-      "The resource gauge settings couldn't be saved. Try again.",
-    );
-    expect(card().querySelector(".see-details pre")?.textContent).toBe("HTTP 500\ncannot write shell state file");
+    expect(onFailure).toHaveBeenCalledWith("The resource gauge settings couldn't be saved", refusal);
+    expect(card().querySelector("[data-gauge-error], [role=alert], .see-details")).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
-    (card().querySelector(".resource-gauge-error-action") as HTMLButtonElement).click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await save();
     expect(onSave).toHaveBeenCalledTimes(2);
     expect(onClose).toHaveBeenCalledTimes(1);
   });

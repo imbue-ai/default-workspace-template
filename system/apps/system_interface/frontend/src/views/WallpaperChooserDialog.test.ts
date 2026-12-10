@@ -3,24 +3,21 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { refusedWith, wordFailureAsTheStoreDoes } from "../testing/failures";
+import { refusedWith } from "../testing/failures";
 import { desktopRecord } from "../testing/records";
 import { WallpaperChooserDialog, isSameWallpaper } from "./WallpaperChooserDialog";
 import type { WallpaperChooserDialogAttrs } from "./WallpaperChooserDialog";
 
 afterEach(unmountViews);
 
-const reportBug = vi.fn();
-
-const ARCS = { kind: "bundled" as const, name: "arcs", url: "/wallpapers/bundled/arcs" };
+const HARBOUR = { kind: "bundled" as const, name: "harbour", url: "/wallpapers/bundled/harbour" };
 const DAWN = { kind: "bundled" as const, name: "dawn", url: "/wallpapers/bundled/dawn" };
 
 function render(overrides: Partial<WallpaperChooserDialogAttrs> = {}): WallpaperChooserDialogAttrs {
   const attrs: WallpaperChooserDialogAttrs = {
     desktop: desktopRecord("home", { name: "Home" }),
-    wallpapers: [ARCS, DAWN],
-    wordFailure: wordFailureAsTheStoreDoes,
-    onReportBug: reportBug,
+    wallpapers: [HARBOUR, DAWN],
+    onFailure: vi.fn(),
     onSave: vi.fn(async () => undefined),
     onCancel: vi.fn(),
     ...overrides,
@@ -55,7 +52,7 @@ describe("WallpaperChooserDialog", () => {
     expect(card().textContent).toContain("Wallpaper of Home");
     expect(
       [...card().querySelectorAll("[data-wallpaper]")].map((swatch) => swatch.getAttribute("data-wallpaper")),
-    ).toEqual(["default", "bundled:arcs", "bundled:dawn"]);
+    ).toEqual(["default", "bundled:harbour", "bundled:dawn"]);
     expect(pressed()).toEqual(["default"]);
     (card().querySelector('[data-wallpaper="bundled:dawn"]') as HTMLButtonElement).click();
     m.redraw.sync();
@@ -65,31 +62,17 @@ describe("WallpaperChooserDialog", () => {
     expect(attrs.onSave).toHaveBeenCalledWith({ kind: "bundled", name: "dawn" });
   });
 
-  it("says the wallpaper couldn't be changed, with the shell's reason behind See details, and lets the user try again", async () => {
-    const attrs = render({
-      onSave: vi.fn(async () => Promise.reject(refusedWith(400, { detail: "no such wallpaper" }))),
-    });
+  it("hands a failed save to the shell to toast, draws nothing of it, and stays open to save again", async () => {
+    const refusal = refusedWith(500, null, "boom");
+    const attrs = render({ onSave: vi.fn(async () => Promise.reject(refusal)) });
     save();
     await settled();
-    expect(card().querySelector(".wallpaper-chooser-error-message")?.textContent).toBe(
-      "The wallpaper couldn't be changed.",
-    );
-    expect(card().querySelector(".see-details pre")?.textContent).toBe("HTTP 400\nno such wallpaper");
-    expect((card().querySelector(".wallpaper-chooser-save") as HTMLButtonElement).disabled).toBe(false);
-    expect(attrs.onSave).toHaveBeenCalledTimes(1);
-  });
-
-  it("offers Try again, which saves again, and Report a bug about the line's failure, for a save with no reason", async () => {
-    const attrs = render({ onSave: vi.fn(async () => Promise.reject(refusedWith(500, null, "boom"))) });
+    expect(attrs.onFailure).toHaveBeenCalledWith("The wallpaper couldn't be changed", refusal);
+    expect(card().querySelector("[role=alert], .see-details")).toBeNull();
+    expect(card().textContent).not.toContain("couldn't");
+    const saveButton = card().querySelector(".wallpaper-chooser-save") as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(false);
     save();
-    await settled();
-    const message = "The wallpaper couldn't be changed. Try again.";
-    expect(card().querySelector(".wallpaper-chooser-error-message")?.textContent).toBe(message);
-    const buttons = [...card().querySelectorAll<HTMLButtonElement>(".wallpaper-chooser-error-action")];
-    expect(buttons.map((button) => button.textContent)).toEqual(["Try again", "Report a bug"]);
-    buttons[1].click();
-    expect(reportBug).toHaveBeenCalledWith({ message, details: "HTTP 500\nboom" });
-    buttons[0].click();
     await settled();
     expect(attrs.onSave).toHaveBeenCalledTimes(2);
   });
@@ -104,7 +87,7 @@ describe("WallpaperChooserDialog", () => {
   it("reads a wallpaper the workspace no longer offers as Default and saves it as such, clearing the dead reference", async () => {
     const attrs = render({
       desktop: desktopRecord("home", { name: "Home", wallpaper: { kind: "bundled", name: "retired" } }),
-      wallpapers: [ARCS],
+      wallpapers: [HARBOUR],
     });
     expect(pressed()).toEqual(["default"]);
     save();
@@ -114,13 +97,13 @@ describe("WallpaperChooserDialog", () => {
 
   it("leaves a wallpaper that is still on offer selected and saved as itself", async () => {
     const attrs = render({
-      desktop: desktopRecord("home", { name: "Home", wallpaper: { kind: "bundled", name: "arcs" } }),
-      wallpapers: [ARCS],
+      desktop: desktopRecord("home", { name: "Home", wallpaper: { kind: "bundled", name: "harbour" } }),
+      wallpapers: [HARBOUR],
     });
-    expect(pressed()).toEqual(["bundled:arcs"]);
+    expect(pressed()).toEqual(["bundled:harbour"]);
     save();
     await settled();
-    expect(attrs.onSave).toHaveBeenCalledWith({ kind: "bundled", name: "arcs" });
+    expect(attrs.onSave).toHaveBeenCalledWith({ kind: "bundled", name: "harbour" });
   });
 });
 

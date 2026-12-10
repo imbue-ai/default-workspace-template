@@ -12,9 +12,8 @@ import { fetchInventory, fetchThemes } from "../model/api";
 import { themeRefOf } from "../model/themes";
 import { afterPageLoad } from "../theme/pageLoad";
 import { setIconTheme } from "../views/themeIcons";
-import { FailureLine } from "../views/FailureLine";
-import { FailureRemedies } from "@imbue/workspace-ui/src/components/FailureButtons";
-import { ThemeGallery, galleryFailureNotice, galleryStateOf } from "../views/ThemeGallery";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { ThemeGallery, galleryFailure, galleryStateOf } from "../views/ThemeGallery";
 
 async function start(): Promise<void> {
   const root = document.getElementById("app");
@@ -42,22 +41,14 @@ void start().catch((error: unknown) => {
   // A shell that frames the gallery asks an agent about the failure, and says whether Imbue Studio opens bug reports,
   // either of which can arrive after the failure.
   const connection = connectToShell({ onHandshake: () => m.redraw() });
-  const reload = (): void => window.location.reload();
+  const failure = galleryFailure(error);
   m.mount(root, {
-    view: () => {
-      const notice = galleryFailureNotice(error, reload);
-      return m("div", { class: "flex flex-col items-start gap-1" }, [
-        m(FailureLine, { notice, onReportBug: null, marker: "theme-gallery-failure", messageClass: "text-primary" }),
-        m(
-          "div",
-          { class: "flex flex-wrap gap-1" },
-          m(FailureRemedies, {
-            connection,
-            failure: { message: notice.message, details: notice.details, isHelpOwed: notice.isHelpOwed },
-            sm: true,
-          }),
-        ),
-      ]);
-    },
+    view: () =>
+      m(FailureState, {
+        connection,
+        failure,
+        action: { label: "Try again", onclick: () => window.location.reload() },
+        extra: "theme-gallery-failure py-10",
+      }),
   });
 });

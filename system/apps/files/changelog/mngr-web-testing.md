@@ -1,1 +1,0 @@
-This project's changes reached this branch from `danver/MIND-843-forward-head-length-streaming` and `danver/MIND-844-files-draw-pdfs-pdfjs`, which were merged into it. The entries `danver-MIND-843-forward-head-length-streaming.md` and `danver-MIND-844-files-draw-pdfs-pdfjs.md` in this directory describe them.

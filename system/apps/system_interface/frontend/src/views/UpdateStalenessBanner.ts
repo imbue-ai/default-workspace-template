@@ -15,7 +15,7 @@
 
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
-import { bannerClass } from "@imbue/workspace-ui/src/components/banner";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 
 const META_TAG_NAME = "system-interface-update-staleness";
 
@@ -64,7 +64,7 @@ export function UpdateStalenessBanner(): m.Component {
       return m(
         "div",
         {
-          class: bannerClass("update-staleness-banner", "warning"),
+          class: `${bannerClass("update-staleness-banner", "warning")} m-2 flex-none justify-between`,
         },
         [
           m("span", { class: "update-staleness-banner-text min-w-0" }, message),

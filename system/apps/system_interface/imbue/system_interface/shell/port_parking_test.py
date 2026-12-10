@@ -201,15 +201,14 @@ def test_the_could_not_start_pages_wire_is_the_app_contracts() -> None:
     them to ``workspace_ui``, where a renamed type would otherwise leave the page's button silently doing nothing."""
     workspace_ui = Path(__file__).parents[5] / "libs" / "workspace_ui" / "src"
     app_contract_ts = (workspace_ui / "app_contract.ts").read_text()
-    failure_buttons_ts = (workspace_ui / "components" / "FailureButtons.ts").read_text()
     for source, name, value in (
         (app_contract_ts, "SHELL_HANDSHAKE", SHELL_HANDSHAKE_TYPE),
         (app_contract_ts, "SHELL_ASK_AGENT", SHELL_ASK_AGENT_TYPE),
         (app_contract_ts, "SHELL_ASK_AGENT_RESULT", SHELL_ASK_AGENT_RESULT_TYPE),
         (app_contract_ts, "SHELL_REPORT_BUG", SHELL_REPORT_BUG_TYPE),
         (app_contract_ts, "CHANGE_NOT_ANSWERED_SENTENCE", CHANGE_NOT_ANSWERED_SENTENCE),
-        (failure_buttons_ts, "ASKING_AN_AGENT_LABEL", ASKING_AN_AGENT_LABEL),
-        (failure_buttons_ts, "DRAFT_ASK_LABEL", DRAFT_ASK_LABEL),
+        (app_contract_ts, "ASKING_AN_AGENT_LABEL", ASKING_AN_AGENT_LABEL),
+        (app_contract_ts, "DRAFT_ASK_LABEL", DRAFT_ASK_LABEL),
     ):
         declared = re.search(rf'export const {name} =\s*"([^"]+)";', source)
         assert declared is not None and declared.group(1) == value, name

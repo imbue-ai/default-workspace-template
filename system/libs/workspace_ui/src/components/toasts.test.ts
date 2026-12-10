@@ -6,6 +6,7 @@ import m from "mithril";
 
 import type { AgentFixRequest, ReportedFailure } from "../app_contract";
 import { ToastQueue } from "../models/toasts";
+import { drawnIcon } from "../testing/icons";
 import { mountView, unmountViews } from "../testing/mount";
 import { Toasts } from "./toasts";
 
@@ -150,6 +151,7 @@ describe("Toasts", () => {
     m.redraw.sync();
     const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>(".report-bug"));
     expect(buttons.map((button) => button.textContent)).toEqual(["Report a bug"]);
+    expect(drawnIcon(buttons[0])).toBe("bug");
     buttons[0].click();
     expect(reported).toEqual([{ message: "This window couldn't be closed. Try again.", details: "HTTP 500" }]);
     expect(queue.current()).toHaveLength(3);

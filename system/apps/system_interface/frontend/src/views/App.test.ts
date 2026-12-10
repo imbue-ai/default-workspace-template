@@ -17,10 +17,10 @@ import {
 } from "@imbue/workspace-ui/src/app_contract";
 import { FOCUS_WATCH_INTERVAL_MS } from "../pages/livePages";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
-import { DesktopStore } from "../store/DesktopStore";
+import { DesktopStore, LAUNCHER_SEND_BUDGET_MS } from "../store/DesktopStore";
 import { TourController } from "../model/tour";
 import { resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
-import { FakeDesktopApi, FakeDesktopSocket, offerApps, settle } from "../testing/fakeShell";
+import { FakeDesktopApi, FakeDesktopSocket, launchNotTaken, offerApps, settle } from "../testing/fakeShell";
 import { FakeTourApi } from "../testing/fakeTour";
 import {
   appChatLaunchPathRecord,
@@ -179,7 +179,7 @@ describe("the startup read", () => {
   it("shows a spinner in the backdrop until it answers", async () => {
     const answer = await mountBeforeTheRead(null);
     expect(document.querySelector("[data-boot-spinner]")).not.toBeNull();
-    expect(document.querySelector("[data-boot-failure]")).toBeNull();
+    expect(document.querySelector("[data-boot-notice]")).toBeNull();
     // The socket's desktops arriving first land nothing, so the spinner stays.
     socket.deliver().onDesktopsUpdated(api.desktops);
     m.redraw.sync();
@@ -191,23 +191,24 @@ describe("the startup read", () => {
     expect(store.getState().activeDesktopId).toBe("home");
   });
 
-  it("shows the spinner beside its line, with no button, while nothing answers it, and lands once a try does", async () => {
+  it("shows the spinner over the shared failure state, with no button, while nothing answers it, and lands once a try does", async () => {
     await mountBeforeTheRead(
       new HttpError(readFailure({ status: 504, body: null, rawText: "Gateway Timeout", requestKind: "read" })),
     );
-    const failure = document.querySelector("[data-boot-failure]") as HTMLElement;
-    expect(failure.querySelector("[data-boot-spinner]")).not.toBeNull();
-    expect(failure.querySelector(".boot-failure-line-message")?.textContent).toBe(
-      "The workspace didn't answer. Still trying\u2026",
+    const notice = document.querySelector("[data-boot-notice]") as HTMLElement;
+    expect(notice.querySelector("[data-boot-spinner]")).not.toBeNull();
+    expect(notice.querySelector(".failure-state-message")?.textContent).toBe(
+      "The workspace is not responding right now. Trying again\u2026",
     );
-    expect(failure.querySelectorAll(".boot-failure-line-action")).toHaveLength(0);
+    expect(notice.querySelector(".see-details pre")?.textContent).toBe("HTTP 504\nGateway Timeout");
+    expect(notice.querySelectorAll("button")).toHaveLength(0);
 
     // The socket connecting is the workspace answering again: the read is tried at once.
     api.refusal = null;
     socket.deliver().onConnected();
     await settle();
     m.redraw.sync();
-    expect(document.querySelector("[data-boot-failure]")).toBeNull();
+    expect(document.querySelector("[data-boot-notice]")).toBeNull();
     expect(store.getState().activeDesktopId).toBe("home");
   });
 });
@@ -636,7 +637,7 @@ describe("Escape", () => {
     expect(stage().contains(host)).toBe(true);
     // The band around the stage is the backdrop's own ground; the floating entries stay outside the stage.
     const backdrop = document.querySelector(".backdrop") as HTMLElement;
-    expect(backdrop.getAttribute("style") ?? "").toMatch(/color-mix\(in srgb, \S+ 12%, var\(--c-bg\)\)/);
+    expect(backdrop.getAttribute("style") ?? "").toMatch(/color-mix\(in srgb, \S+ 12%, var\(--color-surface\)\)/);
     expect(stage().querySelector(".floating-entries, [data-pinned-entry]")).toBeNull();
 
     // Stop viewing: the stage is the whole backdrop again.
@@ -1262,7 +1263,7 @@ describe("the desktop shortcut rows", () => {
     const row = document.querySelector('[data-menu-part="menu"] [data-menu-row="remove-from-desktop"]') as HTMLElement;
     expect(row.textContent?.trim()).toBe("Remove from desktop");
     // Taking an icon off the desktop deletes nothing, so it reads as an ordinary verb: no danger tone, no trash.
-    expect(row.outerHTML).not.toContain("text-danger");
+    expect(row.outerHTML).not.toContain("text-content-danger");
     expect(row.querySelector("svg")).toBeNull();
     chooseRow("remove-from-desktop");
     expect(store.getState().desktops[0].shortcuts).toEqual([]);
@@ -1486,8 +1487,8 @@ describe("a solo shell", () => {
 });
 
 describe("the desktop's wallpaper", () => {
-  function layoutStyle(): string {
-    return (document.querySelector(".app-layout") as HTMLElement).getAttribute("style") ?? "";
+  function backdropAreaStyle(): string {
+    return (document.querySelector(".backdrop-area") as HTMLElement).getAttribute("style") ?? "";
   }
 
   function chooseWallpaper(name: string): void {
@@ -1501,13 +1502,73 @@ describe("the desktop's wallpaper", () => {
   }
 
   it("paints nothing of its own when the desktop has chosen none, leaving the default the class carries", () => {
-    expect(layoutStyle()).not.toContain("background-image");
+    expect(backdropAreaStyle()).not.toContain("background-image");
   });
 
   it("paints a chosen wallpaper over the default, so a reference whose file is gone shows the default", () => {
-    chooseWallpaper("arcs");
-    expect(layoutStyle()).toContain('url("/wallpapers/bundled/arcs")');
-    expect(layoutStyle()).toContain("var(--desk-default-wallpaper)");
+    chooseWallpaper("harbour");
+    expect(backdropAreaStyle()).toContain('url("/wallpapers/bundled/harbour")');
+    expect(backdropAreaStyle()).toContain("var(--desk-default-wallpaper)");
+  });
+});
+
+describe("a dialog's failed save", () => {
+  /** Answer the backdrop menu row ``key`` and let the dialog it opens settle. */
+  async function openFromBackdrop(key: string): Promise<void> {
+    const row = backdropMenuRow(key) as HTMLElement;
+    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    row.click();
+    await settle();
+    m.redraw.sync();
+  }
+
+  async function press(selector: string): Promise<void> {
+    (document.querySelector(selector) as HTMLButtonElement).click();
+    await settle();
+    m.redraw.sync();
+  }
+
+  /** A save nothing explained, which owes help, with an app an agent can be asked through. */
+  function refuseTheNextSave(): void {
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    api.nextRefusal = new HttpError(readFailure({ status: 500, body: null, rawText: "boom", requestKind: "change" }));
+  }
+
+  function expectToastedAndNotDrawn(message: string, dialog: string): void {
+    const [toast] = store.toasts.current();
+    expect(toast).toMatchObject({ message, details: "HTTP 500\nboom", isLasting: true });
+    expect(toast.actions.map((action) => action.label)).toEqual(["Ask an agent to fix this"]);
+    const card = document.querySelector(dialog) as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card.querySelector(".see-details, [role=alert]")).toBeNull();
+    expect(card.textContent).not.toContain(message);
+    expect(document.querySelector(".toast")?.textContent).toContain("See details");
+  }
+
+  it("toasts a refused wallpaper save to stay, with See details and the agent and no Try again, drawing nothing in the dialog", async () => {
+    socket.deliver().onDesktopsUpdated([
+      desktopRecord("home", {
+        windows: [windowRecord("win-1", "docs", "/a")],
+        wallpaper: { kind: "bundled", name: "retired" },
+      }),
+    ]);
+    refuseTheNextSave();
+    await openFromBackdrop("change-wallpaper");
+    // The wallpaper the desktop names is no longer on offer, so Save writes the default over it.
+    await press(".wallpaper-chooser-save");
+    expect(api.calls).toContain("setDesktopWallpaper:home:null");
+    expectToastedAndNotDrawn("The wallpaper couldn't be changed. Try again.", "[data-wallpaper-chooser]");
+  });
+
+  it("toasts a refused theme save the same way, drawing nothing in the dialog", async () => {
+    api.themeCatalog = themeCatalog(themeRecord("paper"), themeRecord("ink"));
+    socket.deliver().onThemesChanged(api.themeCatalog);
+    refuseTheNextSave();
+    await openFromBackdrop("change-theme");
+    (document.querySelector('[data-theme="ink"]') as HTMLButtonElement).click();
+    m.redraw.sync();
+    await press(".theme-chooser-save");
+    expectToastedAndNotDrawn("The theme couldn't be changed. Try again.", "[data-theme-chooser]");
   });
 });
 
@@ -1546,26 +1607,42 @@ describe("the switch to the phone layout", () => {
     expect(rightClick().defaultPrevented).toBe(true);
   });
 
-  it("tells a failed start-sheet run under its field, and a sheet opened anew starts without it", async () => {
+  it("toasts a failed start-sheet run, drawing nothing in the sheet, and keeps a text that did not go for its next opening", async () => {
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
     store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
     m.redraw.sync();
-    const openStartSheet = (): void => {
+    const openStartSheet = (): HTMLTextAreaElement => {
       (document.querySelector("[data-phone-new]") as HTMLElement).click();
       m.redraw.sync();
+      return document.querySelector("[data-phone-start-field]") as HTMLTextAreaElement;
     };
     openStartSheet();
     api.refusal = "the shell is restarting";
     (document.querySelector('[data-launch="docs:new"]') as HTMLElement).click();
     await settle();
     m.redraw.sync();
-    expect(document.querySelector(".launcher-failure-message")?.textContent).toBe("Docs couldn't open that.");
+    expect(store.toasts.current().map((toast) => [toast.message, toast.isLasting])).toEqual([
+      ["Docs couldn't open that.", true],
+    ]);
 
-    // Left some other way than its own dismiss (the windows sheet replacing it), then opened again with New.
-    store.openPhoneSheet("windows");
+    const field = openStartSheet();
+    const sheet = field.closest("[role=dialog], .phone-sheet") ?? document.body;
+    expect(sheet.querySelector(".launcher-failure, [role=alert]")).toBeNull();
+    field.value = "hello there";
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }));
     m.redraw.sync();
-    openStartSheet();
-    expect(document.querySelector('[data-launch="docs:new"]')).not.toBeNull();
-    expect(document.querySelector(".launcher-failure")).toBeNull();
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await settle();
+    m.redraw.sync();
+    expect(store.toasts.current().map((toast) => toast.message)).toContain("Chat couldn't open that.");
+    expect(openStartSheet().value).toBe("hello there");
+
+    api.refusal = null;
+    const again = document.querySelector("[data-phone-start-field]") as HTMLTextAreaElement;
+    again.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await settle();
+    m.redraw.sync();
+    expect(openStartSheet().value).toBe("");
   });
 
   it("draws no home grid before the phone lands, so the window it lands on is not preceded by home", async () => {
@@ -1632,7 +1709,7 @@ describe("the switch to the phone layout", () => {
     mountView(() =>
       m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
     );
-    expect(document.querySelector("[data-boot-failure]")).not.toBeNull();
+    expect(document.querySelector("[data-boot-notice]")).not.toBeNull();
     expect(document.querySelector("[data-phone-home-grid]")).toBeNull();
   });
 
@@ -1706,6 +1783,24 @@ describe("a fullscreen window", () => {
     m.redraw.sync();
     expect(document.querySelector("[data-fullscreen-window]")).toBeNull();
     expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-window-state")).toBe("NORMAL");
+  });
+});
+
+describe("a tray entry's card", () => {
+  it("opens as the desktop's menu while the pointer rests on the entry, and its rows act and close it", async () => {
+    const entry = document.querySelector("[data-tray-agent]") as HTMLElement;
+    entry.dispatchEvent(new MouseEvent("mouseenter"));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    m.redraw.sync();
+    const card = document.querySelector('.tray-card-menu[data-menu-part="menu"]') as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card.querySelector("[data-tray-card-name]")).not.toBeNull();
+    // Opened by the pointer, it lays no sheet: the tray beside it stays hoverable.
+    expect(document.querySelector('[data-menu-part="sheet"]')).toBeNull();
+    (card.querySelector('[data-menu-row="change-avatar"]') as HTMLElement).click();
+    m.redraw.sync();
+    expect(document.querySelector(".tray-card-menu")).toBeNull();
+    expect(document.querySelector("[data-avatar-chooser]") ?? document.querySelector(".modal-card")).not.toBeNull();
   });
 });
 
@@ -1815,6 +1910,192 @@ describe("a page's coach card", () => {
 
     expect(document.querySelector("[data-tour-coach]")).toBeNull();
     expect(tour.getState()).toEqual({ phase: "idle" });
+  });
+});
+
+describe("a text sent from the launcher's field", () => {
+  const buddy = appRecord("buddy", {
+    launch_paths: [
+      launchPathRecord({
+        id: "main",
+        label: "Send to buddy",
+        path: "/api/intake",
+        method: "POST",
+        params: ["message"],
+        text_param: "message",
+      }),
+    ],
+  });
+
+  beforeEach(() => {
+    offerApps(api, socket, [appRecord("docs"), buddy]);
+    m.redraw.sync();
+  });
+
+  function field(): HTMLElement {
+    return document.querySelector("[data-launcher-field]") as HTMLElement;
+  }
+
+  function input(): HTMLTextAreaElement {
+    return field().querySelector("textarea") as HTMLTextAreaElement;
+  }
+
+  function type(text: string): void {
+    input().focus();
+    input().value = text;
+    input().dispatchEvent(new InputEvent("input", { bubbles: true }));
+    m.redraw.sync();
+  }
+
+  /** Type ``text`` into the field and press Enter on the row it highlights, the primary text action. */
+  async function send(text: string): Promise<void> {
+    type(text);
+    pressEnter();
+    await settle();
+    m.redraw.sync();
+  }
+
+  function pressEnter(): void {
+    input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    m.redraw.sync();
+  }
+
+  function sends(): string[] {
+    return api.calls.filter((call) => call.startsWith("launch:home:buddy:main"));
+  }
+
+  function toasts(): string[] {
+    return [...document.querySelectorAll("[data-toast] .toast-message")].map((toast) => toast.textContent ?? "");
+  }
+
+  it("clears the field once the shell has taken it", async () => {
+    await send("hello there");
+    expect(sends()).toEqual([`launch:home:buddy:main:{"message":"hello there"}:new`]);
+    expect(input().value).toBe("");
+    expect(field().hasAttribute("data-sending")).toBe(false);
+    expect(store.isLauncherOpen()).toBe(false);
+    expect(toasts()).toEqual([]);
+  });
+
+  it("stays in the field when the send fails, with the user told why", async () => {
+    api.launchFailures.push(new Error("buddy answered the launch with 500 instead of a page path"));
+    await send("hello there");
+    expect(sends()).toHaveLength(1);
+    expect(input().value).toBe("hello there");
+    expect(field().hasAttribute("data-sending")).toBe(false);
+    expect(store.isLauncherOpen()).toBe(false);
+    expect(toasts()).toEqual(["Buddy couldn't open that. Try again."]);
+    // Still there to send again, which goes through.
+    pressEnter();
+    await settle();
+    m.redraw.sync();
+    expect(sends()).toHaveLength(2);
+    expect(input().value).toBe("");
+  });
+
+  it("is cleared, and the toast says the message was sent, when the app took it but its window couldn't be opened", async () => {
+    const sentence = "Your message was sent to Buddy, but its window couldn't be opened.";
+    api.launchFailures.push(
+      new HttpError(
+        readFailure({
+          status: 500,
+          body: {
+            detail: "buddy took the launch, but its window could not be recorded",
+            user_facing_message: sentence,
+            kind: "launched_not_opened",
+          },
+          rawText: null,
+          requestKind: "change",
+        }),
+      ),
+    );
+    await send("hello there");
+    expect(sends()).toHaveLength(1);
+    expect(input().value).toBe("");
+    expect(toasts()).toEqual([sentence]);
+    expect(store.toasts.current()[0].actions.map((action) => action.label)).not.toContain("Open Buddy");
+    // Enter on the cleared field sends nothing a second time.
+    pressEnter();
+    await settle();
+    expect(sends()).toHaveLength(1);
+  });
+
+  describe("while no app has taken it", () => {
+    const NOT_READY = "buddy answered the launch with 503 instead of a page path";
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("is held in the field while it is asked again, where another Enter sends nothing, and cleared once taken", async () => {
+      api.launchFailures.push(launchNotTaken(NOT_READY));
+      await send("hello there");
+      expect(sends()).toHaveLength(1);
+      expect(field().hasAttribute("data-sending")).toBe(true);
+      expect(input().value).toBe("hello there");
+      expect(input().readOnly).toBe(true);
+      expect(store.isLauncherOpen()).toBe(false);
+      pressEnter();
+      input().click();
+      await settle();
+      expect(sends()).toHaveLength(1);
+      expect(store.isLauncherOpen()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      m.redraw.sync();
+      expect(sends()).toHaveLength(2);
+      expect(input().value).toBe("");
+      expect(field().hasAttribute("data-sending")).toBe(false);
+      expect(toasts()).toEqual([]);
+    });
+
+    it("is sent once by keys and presses that land before the field is next drawn", async () => {
+      api.launchFailures.push(launchNotTaken(NOT_READY));
+      const secondary = launchPathRecord({ ...buddy.launch_paths[0], id: "other", label: "Send to another" });
+      offerApps(api, socket, [appRecord("docs"), { ...buddy, launch_paths: [...buddy.launch_paths, secondary] }]);
+      type("docs");
+      // The secondary chord sends the text; the Enter and the press after it reach the field as it was last drawn,
+      // where Enter would run the highlighted launch row and clear the field.
+      const area = input();
+      area.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+      area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      area.click();
+      await settle();
+      m.redraw.sync();
+      expect(api.calls.filter((call) => call.startsWith("launch:"))).toEqual([
+        `launch:home:buddy:other:{"message":"docs"}:new`,
+      ]);
+      expect(store.isLauncherOpen()).toBe(false);
+      expect(input().value).toBe("docs");
+      expect(field().hasAttribute("data-sending")).toBe(true);
+    });
+
+    it("gives up after its time with the text still in the field, and the user told", async () => {
+      api.launchFailures.push(...Array.from({ length: 100 }, () => launchNotTaken(NOT_READY)));
+      await send("hello there");
+      await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+      m.redraw.sync();
+      expect(input().value).toBe("hello there");
+      expect(input().readOnly).toBe(false);
+      expect(field().hasAttribute("data-sending")).toBe(false);
+      expect(toasts()).toEqual(["Buddy couldn't open that. Try again."]);
+    });
+  });
+
+  it("leaves a launch row as it was: the field is cleared at once", async () => {
+    type("docs");
+    api.refusal = "the shell is restarting";
+    pressEnter();
+    await settle();
+    m.redraw.sync();
+    expect(input().value).toBe("");
+    expect(toasts()).toEqual(["Docs couldn't open that."]);
   });
 });
 

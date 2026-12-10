@@ -50,6 +50,7 @@ from share_gateway.session_cookie import SESSION_COOKIE_NAME
 from share_gateway.session_cookie import mint_session_cookie_value
 from share_gateway.testing import origins_that_look_like
 from share_gateway.testing import set_cookies_by_name
+from share_gateway.web_client import EXPECTED_USER_ID_PARAMETER
 
 _DOMAIN = "host-" + "a" * 32 + "." + "b" * 32 + ".us1.imbueminds.com"
 _BROKER_URL = "https://accounts.example.com"
@@ -231,6 +232,93 @@ def test_unauthenticated_html_navigation_redirects_to_broker_with_callback_origi
     assert query["callback_origin"] == [_AUTH_ORIGIN]
     assert query["state"][0]
     assert "confirmed" not in query
+
+
+_ERIN_USER_ID = "user-erin-0001"
+
+
+def _naming(uri: str, user_id: str) -> str:
+    separator = "&" if "?" in uri else "?"
+    return f"{uri}{separator}{EXPECTED_USER_ID_PARAMETER}={user_id}"
+
+
+@pytest.mark.parametrize(
+    ("named_uri", "uri_without_name"),
+    [
+        (_naming("/x", _ERIN_USER_ID), "/x"),
+        (_naming("/x?solo=w%2F1", _ERIN_USER_ID), "/x?solo=w%2F1"),
+        (f"/x?{EXPECTED_USER_ID_PARAMETER}={_ERIN_USER_ID}&solo=w%2F1&reopened=1", "/x?solo=w%2F1&reopened=1"),
+    ],
+)
+def test_a_page_load_naming_another_account_is_signed_in_again_as_that_account(
+    tmp_path: Path, named_uri: str, uri_without_name: str
+) -> None:
+    harness = _make_harness(tmp_path)
+    _install_session(harness.client, "bob@example.com")
+
+    resp = harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST, uri=named_uri))
+
+    assert resp.status_code == 302
+    assert resp.headers["Location"].startswith(f"{_BROKER_URL}/share/authorize?")
+    query = _broker_query(resp)
+    assert query["expected_user_id"] == [_ERIN_USER_ID]
+    # The page comes back to the address it asked for, with the name gone, so the sign-in cannot repeat.
+    assert query["next"] == [f"https://{_WEB_HOST}{uri_without_name}"]
+    assert "confirmed" not in query
+
+
+def test_a_page_load_naming_an_account_with_no_session_carries_the_name_to_the_broker(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path)
+
+    resp = harness.client.get(
+        "/_auth/verify", headers=_verify_headers(host=_WEB_HOST, uri=_naming("/x", _ERIN_USER_ID))
+    )
+
+    assert resp.status_code == 302
+    query = _broker_query(resp)
+    assert query["expected_user_id"] == [_ERIN_USER_ID]
+    assert query["next"] == [f"https://{_WEB_HOST}/x"]
+
+
+def test_a_page_load_naming_the_sessions_own_account_is_sent_on_without_the_name(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path)
+    _install_session(harness.client, "bob@example.com")
+
+    resp = harness.client.get(
+        "/_auth/verify", headers=_verify_headers(host=_WEB_HOST, uri=_naming("/x?solo=w%2F1", _BOB_USER_ID))
+    )
+
+    assert resp.status_code == 302
+    assert resp.headers["Location"] == f"https://{_WEB_HOST}/x?solo=w%2F1"
+
+
+def test_a_page_load_naming_its_own_account_admits_nothing_the_session_does_not(tmp_path: Path) -> None:
+    # Carol's only grant is on the web app: the name sends her on, and the address she lands on still refuses her.
+    harness = _make_harness(tmp_path)
+    harness.client.set_cookie(SESSION_COOKIE_NAME, _session_cookie_for("carol@example.com", user_id="user-carol-1"))
+
+    named = harness.client.get(
+        "/_auth/verify", headers=_verify_headers(host=_TERMINAL_HOST, uri=_naming("/", "user-carol-1"))
+    )
+    landed = harness.client.get(
+        "/_auth/verify", headers=_verify_headers(host=_TERMINAL_HOST, uri=urlsplit(named.headers["Location"]).path)
+    )
+
+    assert named.status_code == 302
+    assert landed.status_code == 403
+
+
+def test_a_request_that_is_no_page_load_is_verified_as_if_it_named_no_account(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path)
+    _install_session(harness.client, "bob@example.com")
+
+    resp = harness.client.get(
+        "/_auth/verify",
+        headers=_verify_headers(host=_WEB_HOST, uri=_naming("/api/x", _ERIN_USER_ID), accept="application/json"),
+    )
+
+    assert resp.status_code == 200
+    assert _identity_header(resp)["user_id"] == _BOB_USER_ID
 
 
 def test_unauthenticated_non_html_request_gets_401(tmp_path: Path) -> None:
@@ -778,6 +866,18 @@ def test_health_authenticated_reports_backend_detail(tmp_path: Path) -> None:
     assert body["owner"] is True
 
 
+@pytest.mark.parametrize("is_owner", [True, False])
+def test_health_tells_a_session_whose_it_is(tmp_path: Path, is_owner: bool) -> None:
+    harness = _make_harness(tmp_path)
+    harness.client.set_cookie(
+        SESSION_COOKIE_NAME, _session_cookie_for("bob@example.com", is_owner=is_owner, user_id=_ERIN_USER_ID)
+    )
+
+    resp = harness.client.get("/_health", headers={"Origin": _CHROME_ORIGIN})
+
+    assert resp.get_json()["user_id"] == _ERIN_USER_ID
+
+
 def test_health_cors_only_echoes_the_configured_chrome_origin(tmp_path: Path) -> None:
     harness = _make_harness(tmp_path)
 
@@ -998,6 +1098,22 @@ def test_verify_counts_every_answer_by_service_requester_method_and_outcome(tmp_
             ("web", REQUESTER_KIND_USER, _BOB_USER_ID, METHOD_CLASS_WEBSOCKET, OUTCOME_ALLOWED, 1),
             ("web", REQUESTER_KIND_USER, "user-eve-9", METHOD_CLASS_READ, DENIED_NO_GRANT, 1),
             ("files", REQUESTER_KIND_OWNER, "", METHOD_CLASS_WRITE, OUTCOME_ALLOWED, 1),
+        ]
+    )
+
+
+def test_verify_counts_a_named_page_load_under_the_session_it_holds(tmp_path: Path) -> None:
+    counter = RequestCounter(tmp_path / "events.jsonl")
+    harness = _make_harness(tmp_path, request_counter=counter)
+    _install_session(harness.client, "bob@example.com")
+
+    harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST, uri=_naming("/x", _ERIN_USER_ID)))
+    harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST, uri=_naming("/x", _BOB_USER_ID)))
+
+    assert sorted(_counted_keys(counter)) == sorted(
+        [
+            ("web", REQUESTER_KIND_USER, _BOB_USER_ID, METHOD_CLASS_READ, DENIED_NO_SESSION, 1),
+            ("web", REQUESTER_KIND_USER, _BOB_USER_ID, METHOD_CLASS_READ, OUTCOME_ALLOWED, 1),
         ]
     )
 

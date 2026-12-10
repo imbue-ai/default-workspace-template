@@ -63,6 +63,7 @@ from imbue.system_interface.shell.desktop_document import next_shortcut_cell
 from imbue.system_interface.shell.desktop_document import paired_frames
 from imbue.system_interface.shell.desktop_document import path_carries_marker
 from imbue.system_interface.shell.desktop_document import pinned_apps
+from imbue.system_interface.shell.desktop_document import pinned_window_frame
 from imbue.system_interface.shell.desktop_document import place_shortcuts
 from imbue.system_interface.shell.desktop_document import reading_order_cell
 from imbue.system_interface.shell.desktop_document import seed_desktop_shortcuts
@@ -413,20 +414,55 @@ def test_a_pinned_window_the_client_never_placed_reads_at_the_pinned_frame_below
     ordinary = window_record(WindowId("win-00000000000000cd"), "docs", "/a")
     desktop = desktop_with_windows(ordinary, pinned)
     layout = DesktopLayout(version=1, updated_at=None, placements=(placement_record(ordinary.id),))
-    placed = with_pinned_windows_placed(layout, desktop)
+    placed = with_pinned_windows_placed(layout, desktop, None)
     assert [placement.window_id for placement in placed.placements] == [pinned.id, ordinary.id]
     assert placed.placements[0].frame == PINNED_WINDOW_FRAME
     assert placed.placements[0].is_minimized is True
     assert placed.placements[0].state is WindowState.NORMAL
     # Placed once (by hand, or by this rule then saved), the stored placement stands.
-    assert with_pinned_windows_placed(placed, desktop) is placed
+    assert with_pinned_windows_placed(placed, desktop, None) is placed
     # An ordinary window the client never placed keeps reading as the cascade.
     assert (
         with_pinned_windows_placed(
-            DesktopLayout(version=1, updated_at=None, placements=()), desktop_with_windows(ordinary)
+            DesktopLayout(version=1, updated_at=None, placements=()), desktop_with_windows(ordinary), None
         ).placements
         == ()
     )
+
+
+def test_a_pinned_window_the_client_never_placed_reads_at_the_frame_for_the_clients_backdrop() -> None:
+    pinned = window_record(WindowId("win-00000000000000ab"), "buddy", "/", is_pinned=True)
+    desktop = desktop_with_windows(pinned)
+    large = BackdropSize(width=2800, height=2000)
+    placed = with_pinned_windows_placed(DesktopLayout(version=1, updated_at=None, placements=()), desktop, large)
+    assert [placement.frame for placement in placed.placements] == [Frame(x=0.25, y=0.25, width=0.5, height=0.5)]
+
+
+@pytest.mark.parametrize(
+    ("backdrop", "expected_width", "expected_height"),
+    [
+        # Imbue Studio's default window: most of the backdrop, as the pinned frame.
+        (BackdropSize(width=1200, height=708), 1080, 637.2),
+        # A large screen: the largest size, centred.
+        (BackdropSize(width=2560, height=1300), 1400, 1000),
+        # Wide and short, then narrow and tall: each side is held to its own largest length.
+        (BackdropSize(width=2560, height=900), 1400, 810),
+        (BackdropSize(width=1000, height=1400), 900, 1000),
+    ],
+)
+def test_a_pinned_window_first_shows_centred_at_most_of_the_backdrop_up_to_its_largest_size(
+    backdrop: BackdropSize, expected_width: float, expected_height: float
+) -> None:
+    frame = pinned_window_frame(backdrop)
+    assert frame.width * backdrop.width == pytest.approx(expected_width)
+    assert frame.height * backdrop.height == pytest.approx(expected_height)
+    assert frame.x == pytest.approx(1.0 - frame.x - frame.width)
+    assert frame.y == pytest.approx(1.0 - frame.y - frame.height)
+
+
+def test_the_pinned_frame_stands_unchanged_where_it_fits_and_while_the_backdrop_is_unknown() -> None:
+    assert pinned_window_frame(BackdropSize(width=1280, height=672)) == PINNED_WINDOW_FRAME
+    assert pinned_window_frame(None) == PINNED_WINDOW_FRAME
 
 
 def test_the_pinned_apps_are_the_non_internal_rows_that_carry_a_pin(tmp_path: Path) -> None:
@@ -639,7 +675,7 @@ def test_an_untouched_desktop_seeded_before_a_late_app_registered_is_seeded_agai
         ("browser", "new", 3, 0),
         ("terminal", "new", 4, 0),
     ]
-    assert reconciled.shortcuts[0].mode is ShortcutMode.NEW
+    assert reconciled.shortcuts[0].mode is ShortcutMode.FOCUS
 
 
 def test_a_touched_desktop_gets_a_late_apps_shortcut_at_the_next_free_cell_with_nothing_else_moved(
@@ -654,7 +690,7 @@ def test_a_touched_desktop_gets_a_late_apps_shortcut_at_the_next_free_cell_with_
     assert reconciled.shortcuts[:-1] == touched.shortcuts
     (chat,) = (shortcut for shortcut in reconciled.shortcuts if shortcut.target.app == "chat")
     assert chat == reconciled.shortcuts[-1]
-    assert (chat.target.launch, chat.mode, chat.cell) == ("root", ShortcutMode.NEW, next_shortcut_cell(touched))
+    assert (chat.target.launch, chat.mode, chat.cell) == ("root", ShortcutMode.FOCUS, next_shortcut_cell(touched))
     assert chat.cell == GridCell(column=0, row=0)
 
 

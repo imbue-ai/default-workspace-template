@@ -7,6 +7,7 @@
  */
 
 import { agentFixTask } from "@imbue/workspace-ui/src/app_contract";
+import type { AgentFixRequest } from "@imbue/workspace-ui/src/app_contract";
 import type { Failure } from "@imbue/workspace-ui/src/models/failure";
 import type { AppRecord, LaunchPath } from "./records";
 import type { ToastAction } from "@imbue/workspace-ui/src/models/toasts";
@@ -59,13 +60,16 @@ export function stoppedSentence(app: AppRecord): string {
   return app.program === "" ? `${app.display_name} isn't running.` : `${app.display_name} is not running right now.`;
 }
 
+/** The button that asks an agent to start a stopped app. */
+export const STOPPED_ASK_LABEL = "Ask an agent to start it";
+
 /** What an agent asked to start a stopped app is told. */
-export function stoppedRequest(app: AppRecord): string {
-  return agentFixTask({
+export function stoppedFixRequest(app: AppRecord): AgentFixRequest {
+  return {
     whatFailed: stoppedSentence(app),
     details: null,
     instruction: "Find out why it stopped and start it again, then tell the user what was wrong.",
-  });
+  };
 }
 
 const COULD_NOT_START_INSTRUCTION =
@@ -88,7 +92,7 @@ export const FREE_SPACE_INSTRUCTION =
 
 /** How a note about a launch the app took names it: a message sent ("Your message was sent to Chat"), text drafted
  *  into the app, or else the launch path by its label ("“New doc” went through in Docs"). The shell's
- *  ``_launch_lead`` says the same of a launch whose window it could not open. */
+ *  ``_launched_not_opened`` says the same of a message or text whose window it could not open. */
 export function tookLaunchLead(displayName: string, launchPath: LaunchPath | null, isAsk = false): string {
   if (launchPath === null) return `${displayName} took that`;
   if (launchPath.text_param !== null) {
