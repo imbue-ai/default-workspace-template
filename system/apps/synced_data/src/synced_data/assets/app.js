@@ -365,11 +365,50 @@
     return head.concat(log.lines.map((line) => `${line.at} ${line.level.toUpperCase()} ${line.step || ""} ${line.message}`)).join("\n");
   }
 
+  // Which log levels the window shows, most serious first. A new window shows errors alone.
+  const LEVELS = [
+    { id: "error", one: "Error", has: ["error"] },
+    { id: "warn", one: "Warning", has: ["warn"] },
+    { id: "info", one: "Info", has: ["info"] },
+    { id: "debug", one: "Debug", has: ["debug", "trace"] },
+  ];
+  let shownLevels = new Set(["error"]);
+
+  function countOf(counts, level) {
+    return level.has.reduce((sum, id) => sum + (counts[id] || 0), 0);
+  }
+
+  function toggleLevel(id) {
+    const next = new Set(shownLevels);
+    if (next.has(id) && next.size > 1) next.delete(id);
+    else next.add(id);
+    shownLevels = next;
+    loadSyncLog();
+  }
+
+  // Each level turns on or off on its own; at least one stays on.
+  function levelFilter(counts) {
+    return h(
+      "div",
+      { class: "level-chips", role: "group", "aria-label": "Levels shown" },
+      LEVELS.map((level) =>
+        h(
+          "button",
+          { type: "button", class: `level-chip level-chip-${level.id}`, "aria-pressed": shownLevels.has(level.id) ? "true" : "false", onclick: () => toggleLevel(level.id) },
+          h("span", { class: "level-dot" }),
+          level.one,
+          h("span", { class: "level-count" }, countOf(counts, level).toLocaleString()),
+        ),
+      ),
+    );
+  }
+
   function drawSyncLog(source, log) {
     const outcome = log.closed_at === null ? "Running now" : { done: "Finished", failed: "Didn't finish", stopped: "Stopped" }[log.outcome] || "Ended";
     byId("sync-log-title").textContent = `${source.name} sync \u00b7 ${outcome}`;
     byId("sync-log-when").textContent = `Started ${fullDate(log.opened_at)}` + (log.closed_at ? ` \u00b7 took ${duration(log.opened_at, log.closed_at)}` : "");
     const body = byId("sync-log-body");
+    byId("sync-log-debug").hidden = !(log.outcome === "failed" || log.stages.some((stage) => stage.state === "failed"));
     if (!log.is_log_kept) {
       body.replaceChildren(h("p", { class: "muted" }, "No log was kept for this sync. Logs start from when the sync engine was last updated."));
       byId("sync-log-count").textContent = "";
@@ -400,51 +439,20 @@
         ),
       ),
     );
-    // Each failed stage's verdict jumps to where the stage said it, in the log: its last error line, else its last
-    // warning (a stage that died without one).
-    const rows = [...lines.children];
-    const lineOfFailure = (stage) => {
-      for (const level of ["error", "warn"]) {
-        for (let index = log.lines.length - 1; index >= 0; index--) {
-          if (log.lines[index].step === stage.step && log.lines[index].level === level) return rows[index];
-        }
-      }
-      return null;
-    };
-    const jumpTo = (row) => {
-      row.scrollIntoView({ block: "start" });
-      row.classList.remove("log-line-found");
-      void row.offsetWidth;
-      row.classList.add("log-line-found");
-    };
-    const errors = log.stages
-      .filter((stage) => stage.error)
-      .map((stage) => {
-        const row = lineOfFailure(stage);
-        const parts = [h("div", { class: "sync-log-error-title" }, `${stage.stage} failed`, row ? h("span", { class: "sync-log-error-hint" }, "Show in log") : null), h("pre", null, stage.error.split("\n\n")[0])];
-        if (!row) return h("div", { class: "sync-log-error", role: "note" }, parts);
-        return h("button", { type: "button", class: "sync-log-error sync-log-error-button", title: "Show where this happened in the log", onclick: () => jumpTo(row) }, parts);
-      });
-    body.replaceChildren(stages, ...errors, log.lines.length ? lines : h("p", { class: "muted sync-log-none" }, byId("sync-log-level").value === "debug" ? "This sync wrote no log lines." : "No lines at this level. Pick a lower one in Show to see more."));
     const counts = log.level_counts || {};
-    const atAndAbove = { error: ["error"], warn: ["error", "warn"], info: ["error", "warn", "info"], debug: ["error", "warn", "info", "debug", "trace"] };
-    for (const option of byId("sync-log-level").options) {
-      const n = atAndAbove[option.value].reduce((sum, level) => sum + (counts[level] || 0), 0);
-      option.textContent = `${option.dataset.label || (option.dataset.label = option.textContent)} (${n.toLocaleString()})`;
-    }
-    const notes = [];
-    if (log.lines_left_out > 0) notes.push(`${log.lines_left_out.toLocaleString()} earlier lines in the download`);
-    byId("sync-log-count").textContent = notes.join(" \u00b7 ");
-    byId("sync-log-debug").hidden = !(log.outcome === "failed" || log.stages.some((stage) => stage.state === "failed"));
+    const empty = h("p", { class: "muted sync-log-none" }, Object.keys(counts).length ? "No lines at the levels picked. Pick more to see more." : "This sync wrote no log lines.");
+    const logBlock = h("div", { class: "sync-log-block" }, levelFilter(counts), log.lines.length ? lines : empty);
+    body.replaceChildren(stages, logBlock);
+    byId("sync-log-count").textContent = log.lines_left_out > 0 ? `${log.lines_left_out.toLocaleString()} earlier lines in the download` : "";
     // Errors alone open at the first; a fuller log opens at its end, where the sync stopped.
-    if (byId("sync-log-level").value !== "error") requestAnimationFrame(() => (lines.scrollTop = lines.scrollHeight));
+    if (shownLevels.size > 1 || !shownLevels.has("error")) requestAnimationFrame(() => (lines.scrollTop = lines.scrollHeight));
   }
 
   async function loadSyncLog() {
     const { source, sync } = shownLog;
-    const level = byId("sync-log-level").value;
+    const levels = LEVELS.filter((level) => shownLevels.has(level.id)).flatMap((level) => level.has);
     try {
-      const response = await fetch(`/api/syncs/${encodeURIComponent(sync.request_id)}/log?level=${level}`);
+      const response = await fetch(`/api/syncs/${encodeURIComponent(sync.request_id)}/log?levels=${levels.join(",")}`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       shownLog.log = await response.json();
       drawSyncLog(source, shownLog.log);
@@ -455,7 +463,7 @@
 
   function openSyncLog(source, sync) {
     shownLog = { source, sync, log: null };
-    byId("sync-log-level").value = "error";
+    shownLevels = new Set(["error"]);
     byId("sync-log-debug").hidden = true;
     byId("sync-log-title").textContent = `${source.name} sync`;
     byId("sync-log-when").textContent = `Started ${fullDate(sync.opened_at)}`;
@@ -471,7 +479,6 @@
   byId("sync-log").addEventListener("click", (event) => {
     if (event.target === event.currentTarget) event.currentTarget.close();
   });
-  byId("sync-log-level").addEventListener("change", () => shownLog && loadSyncLog());
   // Through a hidden frame, not a download link: the workspace's framing sends a link's download without the session
   // cookie, and a frame's load carries it (the workspace's own startDownload does the same).
   byId("sync-log-download").addEventListener("click", () => {

@@ -709,7 +709,11 @@ def _levels_from(min_level: str) -> tuple[str, ...]:
 
 
 def read_sync_log(
-    request_id: str, min_level: str = "error", root: Path = LIBRARY_ROOT, line_limit: int = SYNC_LOG_LINE_LIMIT
+    request_id: str,
+    min_level: str = "error",
+    root: Path = LIBRARY_ROOT,
+    line_limit: int = SYNC_LOG_LINE_LIMIT,
+    only_levels: tuple[str, ...] | None = None,
 ) -> SyncLogResponse:
     """The log of one sync, narrowed to the stages of the source it synced: since datalib 0.61 the work the engine
     recorded against this sync's request, and before it the engine runs that overlap the sync in time."""
@@ -787,7 +791,11 @@ def read_sync_log(
                             f"SELECT level, count(*) AS n FROM log WHERE {scope} GROUP BY level", scope_params
                         )
                     }
-                    levels = _levels_from(min_level)
+                    levels = (
+                        tuple(level for level in only_levels if level in LOG_LEVELS)
+                        if only_levels is not None
+                        else _levels_from(min_level)
+                    ) or _levels_from(min_level)
                     level_marks = ",".join("?" * len(levels))
                     rows = connection.execute(
                         f"SELECT ts_utc, level, step, msg FROM log WHERE {scope} AND level IN ({level_marks}) "

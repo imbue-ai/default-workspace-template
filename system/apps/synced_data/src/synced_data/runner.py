@@ -255,9 +255,14 @@ def library() -> Response:
 @app.route("/api/syncs/<request_id>/log")
 def sync_log(request_id: str) -> Response:
     """What one sync did: how each stage ended and the lines it wrote at ``?level=`` (error, warn, info, debug or
-    trace; error when not given) and above."""
+    trace; error when not given) and above, or at exactly the levels ``?levels=`` lists (comma-separated)."""
+    levels = request.args.get("levels")
     try:
-        log = read_sync_log(request_id, min_level=request.args.get("level", "error"))
+        log = read_sync_log(
+            request_id,
+            min_level=request.args.get("level", "error"),
+            only_levels=tuple(levels.split(",")) if levels else None,
+        )
     except UnknownSyncError as error:
         return error_response(str(error), 404)
     return model_response(log)

@@ -32,15 +32,10 @@
       </header>
       <div id="sync-log-body" class="sync-log-body"></div>
       <footer class="sync-log-foot">
-        <label class="small level-pick">Show <select id="sync-log-level" title="Which lines to show: the level picked and everything more serious">
-          <option value="error">Errors</option>
-          <option value="warn">Warnings and errors</option>
-          <option value="info">Info and above</option>
-          <option value="debug">Everything, with debug</option>
-        </select></label>
+        
         <span id="sync-log-count" class="muted small"></span>
         <button type="button" id="sync-log-copy">Copy log</button>
-        <button type="button" id="sync-log-download" title="Download this sync's whole log, detailed lines included">Download</button>
+        <button type="button" id="sync-log-download" title="Download this sync's whole log, every level included">Download log</button>
         <button type="button" id="sync-log-debug" data-variant="primary" hidden>Debug in a chat</button>
       </footer>
     </dialog>
