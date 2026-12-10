@@ -425,13 +425,15 @@ of the update and migration flows (`data/.tasks/update-self/`,
 a run in flight here, its background workers' and harden passes' task files
 (`data/.tasks/launch-task/`, `data/.tasks/harden/`), the worktrees of its
 careful app edits (`data/.tasks/critical-live/`), the records of the background
-commands its chats started (`data/.tasks/run-in-background/`), and every step
-record in `data/.tickets/`
-(`*-step-*`), the progress markers private to the chat turn that made them. The
-owner's regular tickets come over. So are the chat app's files that point at
-chats by id (`data/.apps/chat/main_chat.json`, `auto_opened_chats.json`,
-`last_messaged.json`, `last_replied.json`): every recreated chat gets a new id,
-so the old ones name nothing here. The script owns the list and makes the copy,
+commands its chats started (`data/.tasks/run-in-background/`) and the chat
+app's markers of the tasks each chat waits on (`data/.apps/chat/background_tasks/`),
+and every step record in `data/.tickets/` (`*-step-*`), the progress markers
+private to the chat turn that made them. The owner's regular tickets come
+over. So are the chat app's files that point at chats by id
+(`data/.apps/chat/main_chat.json`, `auto_opened_chats.json`,
+`last_messaged.json`, `last_replied.json`, and the room mentions in
+`mentions/`): every recreated chat gets a new id, so the old ones name nothing
+here. The script owns the list and makes the copy,
 into this workspace's checkout:
 
 ```bash
@@ -650,10 +652,32 @@ report, re-arm. On `stuck` or a dead-worker timeout, follow
 `.agents/shared/references/lead-proxy/worker-failure.md` -- nothing has been
 applied here, and the source is untouched either way.
 
-On `done`, merge the branch and have supervisord load the program files it
-brought (`supervisorctl reread && supervisorctl update`): the worker generated
-them in its worktree, where nothing runs. Then work the checklist. Each item is
-a check, not an assumption:
+On `done`, land `mngr/migrate-workspace` with the apply `update-self` lands
+releases with, never a bare `git merge`, and not lead-proxy's merge either: a
+branch already merged leaves the apply nothing to rebuild or restart. The
+worker built the branch in its worktree, where nothing runs, and the apply
+rebuilds the bundles of the apps it touched, restarts the workspace's services
+(which loads the program files it brought), checks the critical apps' health,
+and reverts the whole merge if any of that fails.
+
+```bash
+python3 .agents/skills/update-self/scripts/update_self.py apply --merge-ref mngr/migrate-workspace
+```
+
+Read what its exit means in `.agents/shared/references/apply-exit-codes.md`.
+On `1` from a conflicting merge, have the worker merge this checkout's `HEAD`
+into its branch and report `done` again; on a `1` saying the branch was
+landed and then rolled back (an interrupted apply the workspace rolled back
+itself), do as on `2`; on any other `1`, nothing changed: clear what the
+stderr names here and re-run the same command. On `2`, the branch cannot be
+applied again as it is: have the worker merge this checkout's `HEAD` into its
+branch, revert the rollback commit the apply left there, fix what failed, and
+report `done` again. On `3`, escalate to the user with the paths the stderr
+names. Whatever goes back to the worker goes by `create_worker.py reply` as
+for a `question`; then re-arm the poll and end your turn: its next `done`
+brings you back here.
+
+Then work the checklist. Each item is a check, not an assumption:
 
 - **Every migrated app opens and shows the user's own data** -- not an empty
   state. Open it and look. An app that will not come up gets a **bounded**
