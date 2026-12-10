@@ -89,15 +89,14 @@ function shortcutContent(
         //
         // The hover is the tile growing, which moves nothing around it. Selected is a see-through
         // band around the tile, drawn where the shadow would be: the two are one box-shadow, and a
-        // tile wearing the band casts nothing. The band is a veil of the name's own ink, which the
-        // wallpaper chose (dark on a light one, light on a dark one), so it shows on any wallpaper
-        // where a fixed fill can vanish into one.
+        // tile wearing the band casts nothing. The veil follows the wallpaper as the name does
+        // (`--desk-shortcut-selected-veil`), so it shows where a fixed fill can vanish into one.
         class:
           "shortcut-icon relative flex h-(--desk-icon-size) w-(--desk-icon-size) items-center justify-center " +
           "rounded-(--desk-icon-radius) [&>svg]:size-full " +
           (isLifted
             ? "shadow-(--desk-icon-shadow-lifted)"
-            : (isSelected ? "ring-4 ring-(--desk-shortcut-label-color)/20" : "shadow-(--desk-icon-shadow)") +
+            : (isSelected ? "ring-4 ring-(--desk-shortcut-selected-veil)" : "shadow-(--desk-icon-shadow)") +
               " transition-transform group-hover:scale-110"),
       },
       m.trust(appGlyph(app, ICON_MARKUP_SIZE)),
@@ -121,7 +120,7 @@ function shortcutContent(
         {
           class:
             "line-clamp-2 max-w-full rounded-md px-2 py-0.5 type-control text-(--desk-shortcut-label-color) " +
-            (isSelected ? "bg-(--desk-shortcut-label-color)/20" : ""),
+            (isSelected ? "bg-(--desk-shortcut-selected-veil)" : ""),
           oncreate: (vnode: m.VnodeDOM) => hugWrappedLines(vnode.dom as HTMLElement, isSelected),
           onupdate: (vnode: m.VnodeDOM) => hugWrappedLines(vnode.dom as HTMLElement, isSelected),
         },

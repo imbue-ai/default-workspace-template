@@ -27,9 +27,6 @@
   --desk-cell-gap: 4px;
   --desk-window-min-width: 320px;
   --desk-window-min-height: 240px;
-  /* A window under the compact title bar is a small panel, and may be smaller than a standard one. */
-  --desk-compact-window-min-width: 200px;
-  --desk-compact-window-min-height: 120px;
   --desk-title-min-visible: 120px;
   --desk-snap-threshold: 16px;
   --desk-unsnap-distance: 12px;
@@ -68,6 +65,10 @@
   --desk-shortcut-label-shadow: drop-shadow(
     0 1px 2px color-mix(in srgb, var(--desk-shortcut-label-cast) 45%, transparent)
   );
+  /* What marks a selected shortcut: a see-through veil, drawn as a band around the tile and a patch behind the name,
+     which casts nothing while it wears one. On most wallpapers the name already reads, so the veil is a little of its
+     own ink: it darkens a light wallpaper and lightens a dark one. */
+  --desk-shortcut-selected-veil: color-mix(in srgb, var(--desk-shortcut-label-color) 20%, transparent);
   /* The tile's elevation while a drag holds it: the overlay's, so the icon in the hand reads as lifted off the
      desktop rather than as a bigger icon. */
   --desk-icon-shadow-lifted: var(--shadow-overlay);
@@ -151,6 +152,11 @@
 /* All but flat, and the ink already reads: no cast. */
 :root:where([data-wallpaper-cast="none"]) {
   --desk-shortcut-label-shadow: none;
+}
+/* Busy: the name leans on its cast to read, and a selected name has none, so its patch does the cast's work, in the
+     ink's opposite and strong enough to back the letters. */
+:root:where([data-wallpaper-cast="edge"], [data-wallpaper-cast="halo"], [data-wallpaper-cast="strong"]) {
+  --desk-shortcut-selected-veil: color-mix(in srgb, var(--desk-shortcut-label-cast) 55%, transparent);
 }
 /* Busy, and the ink still reads fairly well: an edge around the letters under a wider, fainter drop. */
 :root:where([data-wallpaper-cast="edge"]) {
