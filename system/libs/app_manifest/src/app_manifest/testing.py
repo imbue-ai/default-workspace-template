@@ -1,12 +1,14 @@
 import base64
 import hashlib
 import json
+import os
 import re
 import subprocess
 from collections.abc import Generator
 from collections.abc import Mapping
 from collections.abc import Sequence
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Final
 
@@ -145,6 +147,21 @@ def commit_everything(repo_root: Path, message: str) -> str:
     """Stage and commit the whole tree, returning the new commit's full sha."""
     run_git(repo_root, ("add", "-A"))
     run_git(repo_root, ("commit", "-q", "-m", message))
+    return run_git(repo_root, ("rev-parse", "HEAD")).strip()
+
+
+def commit_everything_at(repo_root: Path, message: str, committed_at: datetime) -> str:
+    """Stage and commit the whole tree as if at ``committed_at``, returning the new commit's full sha."""
+    run_git(repo_root, ("add", "-A"))
+    stamp = committed_at.isoformat()
+    subprocess.run(
+        ["git", "-C", str(repo_root), "commit", "-q", "-m", message],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=_GIT_TIMEOUT_SECONDS,
+        env={**os.environ, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp},
+    )
     return run_git(repo_root, ("rev-parse", "HEAD")).strip()
 
 

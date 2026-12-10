@@ -203,6 +203,18 @@ live for each creation in the pass, by its type:
   reaches. A service with no program of its own (the Caretaker's check, which a
   routine runs) has nothing to restart: its next run reads the merged code.
 
+Then record what the pass covered, straight after the merge and before any
+other commit, with your skill's operation:
+
+```bash
+uv run --no-sync app-manifest mark-hardened $CREATIONS --operation <operation>
+```
+
+It writes a marker in each creation's own folder naming your `HEAD`, which git
+ignores: these creations count as hardened until one of them changes again, and
+`uv run --no-sync app-manifest harden-status` lists the ones that have. A
+shared script or reference keeps no marker and is skipped.
+
 If this pass superseded another and its task body named branches under
 `## Carried work`, delete each one now that your branch holds its commits, as
 step 5 of `.agents/shared/references/harden-contention/supersede.md` says.

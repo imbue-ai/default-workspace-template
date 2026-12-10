@@ -5,6 +5,8 @@ import subprocess
 import time
 from collections.abc import Callable
 from collections.abc import Sequence
+from datetime import datetime
+from datetime import timezone
 from enum import auto
 from pathlib import Path
 from typing import Final
@@ -700,8 +702,8 @@ def is_inside_footprint(candidate: RepoRelativePath, scope: CreationScope) -> bo
     return any(is_path_covered_by(entry, candidate) for entry in owned_entries)
 
 
-def _run_git(repo_root: Path, arguments: Sequence[str]) -> str:
-    """Raises ScopeComputationError when git cannot be run, times out, or exits non-zero."""
+def _complete_git(repo_root: Path, arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    """Raises ScopeComputationError when git cannot be run or times out; the exit status is the caller's to read."""
     command = ("git", *arguments)
     started_at = time.monotonic()
     try:
@@ -715,10 +717,6 @@ def _run_git(repo_root: Path, arguments: Sequence[str]) -> str:
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise ScopeComputationError(f"cannot run {' '.join(command)} in {repo_root}: {e}") from e
-    if completed.returncode != 0:
-        raise ScopeComputationError(
-            f"{' '.join(command)} failed in {repo_root} (exit {completed.returncode}): {completed.stderr.strip()}"
-        )
     elapsed_seconds = time.monotonic() - started_at
     if elapsed_seconds > _GIT_SLOW_THRESHOLD_SECONDS:
         logger.warning(
@@ -726,6 +724,17 @@ def _run_git(repo_root: Path, arguments: Sequence[str]) -> str:
             elapsed_seconds,
             " ".join(command),
             repo_root,
+        )
+    return completed
+
+
+def _run_git(repo_root: Path, arguments: Sequence[str]) -> str:
+    """Raises ScopeComputationError when git cannot be run, times out, or exits non-zero."""
+    completed = _complete_git(repo_root, arguments)
+    if completed.returncode != 0:
+        raise ScopeComputationError(
+            f"git {' '.join(arguments)} failed in {repo_root} (exit {completed.returncode}): "
+            f"{completed.stderr.strip()}"
         )
     return completed.stdout
 
@@ -742,6 +751,13 @@ class ChangedFiles(FrozenModel):
 def resolve_commit(repo_root: Path, ref: str) -> NonEmptyStr:
     """The full sha of the commit ``ref`` names."""
     return NonEmptyStr(_run_git(repo_root, ("rev-parse", f"{ref}^{{commit}}")).strip())
+
+
+def find_commit(repo_root: Path, ref: str) -> NonEmptyStr | None:
+    """The full sha of the commit ``ref`` names, or None when the repository holds no such commit."""
+    completed = _complete_git(repo_root, ("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"))
+    sha = completed.stdout.strip()
+    return NonEmptyStr(sha) if completed.returncode == 0 and sha else None
 
 
 def list_changed_files(repo_root: Path, diff_base: str, diff_ref: str) -> ChangedFiles:
@@ -848,6 +864,82 @@ def _list_first_parent_commits(
         changed = tuple(RepoRelativePath(name.removeprefix("\n")) for name in names if name)
         commits.append((NonEmptyStr(sha), changed))
     return tuple(commits)
+
+
+class HistoryCommit(FrozenModel):
+    """One commit of a first-parent line, with what it changed relative to its first parent."""
+
+    sha: NonEmptyStr = Field(description="The commit's full sha")
+    parents: tuple[NonEmptyStr, ...] = Field(description="Its parents' full shas, the first parent first")
+    subject: str = Field(description="The first line of its message")
+    committed_at: datetime = Field(description="When it was committed")
+    files: tuple[RepoRelativePath, ...] = Field(
+        description="The files it changed; for a merge, what it brought to its first parent's line"
+    )
+
+
+def list_first_parent_history(
+    repo_root: Path, since: str | None, until: str, is_with_files: bool
+) -> tuple[HistoryCommit, ...]:
+    """Every commit on ``until``'s first-parent line after ``since`` (the whole line without one),
+    newest first. With files, a merge is listed with the ones it changed relative to its first
+    parent, which is the work it brought onto the line; without, every commit's are left empty,
+    which is what makes reading a long line cheap."""
+    output = _run_git(
+        repo_root,
+        (
+            "-c",
+            "core.quotePath=false",
+            "log",
+            "--first-parent",
+            "--diff-merges=first-parent",
+            "--no-renames",
+            "-z",
+            "--format=%x01%H%x1f%P%x1f%ct%x1f%s",
+            *(("--name-only",) if is_with_files else ()),
+            until if since is None else f"{since}..{until}",
+        ),
+    )
+    commits: list[HistoryCommit] = []
+    # Each commit is a \x01, its unit-separated fields, a NUL, then its NUL-separated names, the first after a newline.
+    for record in output.split("\x01")[1:]:
+        header, *names = record.split("\0")
+        sha, parents, committed_at, subject = header.split("\x1f", 3)
+        commits.append(
+            HistoryCommit(
+                sha=NonEmptyStr(sha),
+                parents=tuple(NonEmptyStr(parent) for parent in parents.split()),
+                subject=subject.rstrip("\n"),
+                committed_at=datetime.fromtimestamp(int(committed_at), tz=timezone.utc),
+                files=tuple(RepoRelativePath(name.removeprefix("\n")) for name in names if name.strip("\n")),
+            )
+        )
+    return tuple(commits)
+
+
+def list_first_parent_shas(repo_root: Path, since: str, until: str) -> frozenset[str]:
+    """The shas of the commits on ``until``'s first-parent line that ``since`` does not hold."""
+    return frozenset(_run_git(repo_root, ("rev-list", "--first-parent", f"{since}..{until}")).split())
+
+
+def find_common_ancestor(repo_root: Path, commits: Sequence[str]) -> NonEmptyStr:
+    """The newest commit every one of ``commits`` descends from."""
+    return NonEmptyStr(_run_git(repo_root, ("merge-base", "--octopus", *commits)).strip())
+
+
+def list_paths_differing_between_trees(repo_root: Path, tree: str, other_tree: str) -> tuple[str, ...]:
+    """The paths in which two trees differ, relative to the trees' own roots."""
+    output = _run_git(
+        repo_root, ("-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "-z", tree, other_tree)
+    )
+    return tuple(entry for entry in output.split("\0") if entry)
+
+
+def list_tree_entries(repo_root: Path, revision: str, directory: str) -> frozenset[str]:
+    """The names of the directories directly inside ``directory`` in the tree of ``revision``; none
+    when that tree has no such directory."""
+    output = _run_git(repo_root, ("ls-tree", "-d", "--name-only", "-z", revision, f"{directory.rstrip('/')}/"))
+    return frozenset(Path(entry).name for entry in output.split("\0") if entry)
 
 
 def list_footprint_commit_files(

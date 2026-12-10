@@ -1,0 +1,1 @@
+Every harden pass records what it covered: the shared lead reference and `update-app`'s careful flow run `app-manifest mark-hardened` after the merge or the apply, which writes a marker in each creation's own folder.

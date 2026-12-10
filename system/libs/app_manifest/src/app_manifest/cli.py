@@ -1,10 +1,17 @@
 import json
+from datetime import datetime
+from datetime import timezone
 from pathlib import Path
 
 import click
 from pydantic import Field
 
 from app_manifest.errors import AppManifestError
+from app_manifest.hardening import HardenOperation
+from app_manifest.hardening import compute_hardening_status
+from app_manifest.hardening import describe_hardening_status
+from app_manifest.hardening import mark_hardened
+from app_manifest.hardening import render_hardening_status
 from app_manifest.manifest import ManifestReadMode
 from app_manifest.manifest import load_manifest
 from app_manifest.primitives import ReferenceNote
@@ -334,6 +341,69 @@ def select_tests(
         raise click.ClickException(str(e)) from e
     rendered = render_selection_json(selection) if output_format == "json" else render_selection(selection)
     click.echo(rendered, nl=False)
+
+
+@app_manifest_cli.command("harden-status")
+@_repo_root_option
+@click.option(
+    "--format",
+    "output_format",
+    type=click.Choice(["text", "json"]),
+    default="text",
+    help="A line per pass and creation (default), or the status as JSON.",
+)
+def harden_status(repo_root: Path | None, output_format: str) -> None:
+    """Print the harden passes this workspace still owes, oldest unhardened change first.
+
+    A pass covers the creations whose footprints share a path. A creation is owed one when it
+    has no marker, or when its footprint has unsaved work or a commit after its marker's that an
+    update did not make. Covered: the apps the workspace built, the installed apps it modified,
+    the services and skills it created, and what the template came with that it has changed.
+    """
+    try:
+        status = compute_hardening_status(_resolved_repo_root(repo_root))
+    except AppManifestError as e:
+        raise click.ClickException(str(e)) from e
+    rendered = render_hardening_status(status) if output_format == "json" else describe_hardening_status(status)
+    click.echo(rendered, nl=False)
+
+
+@app_manifest_cli.command("mark-hardened")
+@click.argument("creation_specs", nargs=-1, required=True)
+@_repo_root_option
+@click.option(
+    "--commit",
+    "commit",
+    default="HEAD",
+    help="The commit the creations were hardened at (default HEAD: the merge of the pass that just landed).",
+)
+@click.option(
+    "--operation",
+    "operation",
+    type=click.Choice([member.value for member in HardenOperation]),
+    required=True,
+    help="What hardened them: the pass's operation, or audit for a marker restored from a pass's records.",
+)
+def mark_hardened_command(
+    creation_specs: tuple[str, ...], repo_root: Path | None, commit: str, operation: str
+) -> None:
+    """Record that each CREATION (<type>:<name>) is hardened at a commit, in a marker in its own folder.
+
+    A shared script or reference keeps no marker and is skipped.
+    """
+    resolved_repo_root = _resolved_repo_root(repo_root)
+    try:
+        written = mark_hardened(
+            resolved_repo_root,
+            [parse_creation_spec(spec) for spec in creation_specs],
+            commit,
+            HardenOperation(operation),
+            datetime.now(tz=timezone.utc),
+        )
+    except AppManifestError as e:
+        raise click.ClickException(str(e)) from e
+    for path in written:
+        click.echo(f"wrote {path.relative_to(resolved_repo_root)}")
 
 
 def main() -> None:
