@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cascadeFrame, openFrame } from "../geometry/frames";
+import { OPEN_CORNER_INSET_PX, cascadeFrame, openFrame } from "../geometry/frames";
 import { placementOf } from "../geometry/stack";
 import { getPresentUsers, resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
 import { BUBBLE_LIFETIME_MS } from "../model/Bubbles";
@@ -2237,6 +2237,32 @@ describe("a window whose app declares where its windows first show", () => {
     expect(atOnce).toMatchObject(expected);
     expect(last(activePlacements(store.getState()))).toMatchObject(expected);
     expect(last(api.layoutOf("home", CLIENT).placements)).toMatchObject(expected);
+  });
+
+  it("stays in its corner at its page's height when it is a compact panel fitted to its page, its open frame saved", async () => {
+    const fittedPanel: WindowSettings = {
+      ...CORNER_PANEL,
+      title_bar: "compact",
+      can_maximize: false,
+      fits_content_height: true,
+    };
+    api.apps = [appRecord("docs"), appRecord("notes"), appRecord("checklist", { window: fittedPanel })];
+    const store = await startedStore();
+    const windowId = await store.openWindowAt("checklist", "/", "new");
+    await settle();
+    const corner = openFrame(fittedPanel, BACKDROP, 1);
+    const cornerBottom = BACKDROP.height - OPEN_CORNER_INSET_PX;
+
+    store.noteWindowChromeHeight(windowId, 30);
+    store.noteContentHeight(windowId, 250, 240);
+
+    const drawn = store.windowRect(windowId);
+    expect(drawn.x).toBeCloseTo(OPEN_CORNER_INSET_PX);
+    expect(drawn.width).toBeCloseTo(CORNER_PANEL.open_width ?? 0);
+    expect(drawn.height).toBeCloseTo(250 + 30);
+    expect(drawn.y + drawn.height).toBeCloseTo(cornerBottom);
+    expect(placementOf(store.getState().layout, windowId).frame).toEqual(corner);
+    expect(last(api.layoutOf("home", CLIENT).placements)).toMatchObject({ window_id: windowId, frame: corner });
   });
 
   it("reads there while this client has never placed it, restores there, and is saved there", async () => {
