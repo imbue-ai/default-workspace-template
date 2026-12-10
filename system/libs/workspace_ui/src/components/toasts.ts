@@ -129,7 +129,7 @@ export const Toasts: m.Component<ToastsAttrs> = {
       {
         role: "status",
         "aria-live": "polite",
-        class: `toasts pointer-events-none inset-x-0 z-overlay flex flex-col items-center gap-2 px-4 ${placementClass}`,
+        class: `toasts pointer-events-none inset-x-0 z-toast flex flex-col items-center gap-2 px-4 ${placementClass}`,
       },
       toasts.map((toast) =>
         toast.isLasting

@@ -15,3 +15,5 @@ A failed request inside a workspace is now told the same way everywhere: a sente
 - `requestJson`, `getJson` and `postJson` throw the same `HttpError` for a refusal and for a request nothing answered, a GET read as a read and any other method as a change.
 
 - A download that fails reads like the rest of the error copy: `Couldn't download "notes.txt".`, followed by the server's own words when it answered in plain text (the chat's image lightbox, the avatar chooser and Files share it).
+
+- Toasts sit on a layer of their own, `z-toast` (`--layer-toast`), above an open dialog and its backdrop and below menus and tooltips, so a toast a dialog's failed Save raises can be read and pressed without dismissing the dialog, whatever order a page mounts them in.
