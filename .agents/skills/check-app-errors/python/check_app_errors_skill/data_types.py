@@ -97,7 +97,7 @@ class RoutineProblem:
     # It has run, and no run of it has ever succeeded.
     is_never_worked: bool
     latest_run_id: str | None
-    # False when no run has finished and the run shown is the one in flight.
+    # False when the run shown is the one in flight: it waits on the user, or no run has finished.
     is_latest_run_finished: bool
     latest_run_log_lines: tuple[str, ...]
 

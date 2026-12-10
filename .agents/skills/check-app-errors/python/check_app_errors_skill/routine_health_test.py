@@ -95,10 +95,13 @@ def test_the_log_shown_is_the_last_finished_runs_while_a_retry_is_going(
     assert problem.latest_run_log_lines == ("token expired",)
 
 
-def test_a_first_run_waiting_on_the_user_is_shown_as_the_run_in_flight(
+def test_a_run_waiting_on_the_user_is_shown_over_the_last_finished_one(
     routines_service: RoutinesService, routines_paths: RoutinesPaths
 ) -> None:
-    add_command_routine(routines_service, "inbox-digest", "sh", "-c", "true")
+    add_command_routine(
+        routines_service, "inbox-digest", "sh", "-c", 'echo "read 3 messages"'
+    )
+    run_routine(routines_service, "inbox-digest")
     waiting = start_run_in_flight(routines_service, "inbox-digest", is_blocked=True)
     run_log = routines_paths.run_log_path(RoutineId("inbox-digest"), waiting.run_id)
     run_log.parent.mkdir(parents=True)

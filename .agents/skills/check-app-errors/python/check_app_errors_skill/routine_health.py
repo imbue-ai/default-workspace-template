@@ -31,15 +31,15 @@ def workspace_routines_service(
 def _latest_run_log_lines(
     service: RoutinesService, routine_id: RoutineId, state: RoutineState
 ) -> tuple[str | None, bool, tuple[str, ...]]:
-    """The last finished run, whether it is that one, and the end of its log; the run in flight only when none
-    has finished, since a retry going now says nothing yet about why the last one failed."""
-    is_finished = state.last_run is not None
-    run_id = (
-        state.last_run.run_id
-        if state.last_run is not None
-        else service.last_run_id(routine_id)
-    )
-    if run_id is None:
+    """The run to show, whether it has finished, and the end of its log. That is the run in flight when it waits
+    on the user, whose log says what it asks, or when none has finished; else the last finished run, since a
+    retry going now says nothing yet about why the last one failed."""
+    current, finished = state.current_run, state.last_run
+    if current is not None and (current.is_blocked or finished is None):
+        run_id, is_finished = current.run_id, False
+    elif finished is not None:
+        run_id, is_finished = finished.run_id, True
+    else:
         return None, False, ()
     log, _is_truncated = service.log_tail(routine_id, run_id)
     return str(run_id), is_finished, tuple(log.splitlines()[-RUN_LOG_LINE_COUNT:])
