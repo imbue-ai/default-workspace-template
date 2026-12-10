@@ -21,6 +21,7 @@ the root venv):
     uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py up \\
         --app <name> --worktree <dir> [--with <name>]... [--instance-key <key>] \\
         [--title <label> | --private] [--repo-root PATH]
+    uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py rebuilding --app <name> [--repo-root PATH]
     uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py refresh --app <name> [--repo-root PATH]
     uv run --no-sync .agents/skills/update-app/python/update_app_skill/preview_app.py down --app <name> [--close-windows] [--repo-root PATH]
 
@@ -32,7 +33,11 @@ boots the same instance with no window, for an agent to drive on its loopback po
 from wherever it runs, and prints that loopback URL on stdout in place of the app
 name; its data copies and secrets still come from the live checkout. ``refresh``
 re-boots the inner process in place after a rebuild, leaving the ports, the wrapper,
-the registrations, and the window untouched. ``down`` tears the preview down together
+the registrations, and the window untouched. ``rebuilding``, run as feedback arrives
+and before the worktree changes, keeps the preview's window up with the workspace's
+avatar and "Rebuilding based on your feedback" in place of the app and its answers
+(or, once the chat that ran it goes idle first, says the rebuild stopped), until the
+next ``refresh`` loads the rebuilt preview in the same window. ``down`` tears the preview down together
 with the siblings it booted, and verifies the processes died; while a window still
 shows the preview it refuses, unless ``--close-windows`` closes it first.
 
@@ -44,7 +49,8 @@ Exit codes:
        a window, or the shared boot failed (which quotes the boot log); or, for
        ``down``, a window still shows the preview or one of its siblings (without
        ``--close-windows``, or one could not be closed), or a process survived
-       SIGKILL. A re-run reaches the siblings not yet torn down.
+       SIGKILL. A re-run reaches the siblings not yet torn down. For
+       ``rebuilding``, no preview with a window is up.
 """
 
 from __future__ import annotations
@@ -149,6 +155,9 @@ class Instances:
             spawner=serve_isolated_instance.Spawner(),
             venv_linker=serve_isolated_instance.VenvLinker(),
         )
+
+    def mark_rebuilding(self, name: str, repo_root: Path, chat_id: str | None) -> int:
+        return serve_isolated_instance.mark_rebuilding(name, repo_root, chat_id)
 
     def down(self, name: str, repo_root: Path, *, close_windows: bool) -> int:
         return serve_isolated_instance.down(
@@ -314,6 +323,13 @@ def refresh(app_name: str, repo_root: Path, *, instances: Instances) -> int:
     return instances.refresh(instance_name(app_name), repo_root)
 
 
+def rebuilding(
+    app_name: str, repo_root: Path, *, chat_id: str | None, instances: Instances
+) -> int:
+    """Show the preview's window as being rebuilt by the chat ``chat_id`` until the next ``refresh``."""
+    return instances.mark_rebuilding(instance_name(app_name), repo_root, chat_id)
+
+
 def _recorded_siblings(repo_root: Path, app_name: str) -> list[str]:
     """The siblings the app's preview record says were booted with it."""
     state = _read_json(_preview_state_path(repo_root, app_name))
@@ -423,8 +439,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     _add_repo_root_arg(up_parser)
 
+    rebuilding_parser = subparsers.add_parser(
+        "rebuilding",
+        help="Before you change the worktree for the user's feedback: keep the preview's "
+        "window up but show the avatar and 'Rebuilding based on your feedback' in place "
+        "of the app and its answers, until the next refresh.",
+    )
+    rebuilding_parser.add_argument(
+        "--app", required=True, help="The app's registered name."
+    )
+    _add_repo_root_arg(rebuilding_parser)
+
     refresh_parser = subparsers.add_parser(
-        "refresh", help="Re-boot the preview's inner process in place after a rebuild."
+        "refresh",
+        help="Re-boot the preview's inner process in place after a rebuild; a rebuild "
+        "in progress ends, the window loading the rebuilt preview.",
     )
     refresh_parser.add_argument(
         "--app", required=True, help="The app's registered name."
@@ -458,6 +487,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 title=args.title,
                 chat_id=chat_id_from_environment(),
                 is_private=args.private,
+                instances=Instances(),
+            )
+        if args.command == "rebuilding":
+            return rebuilding(
+                args.app,
+                repo_root,
+                chat_id=chat_id_from_environment(),
                 instances=Instances(),
             )
         if args.command == "refresh":

@@ -72,11 +72,21 @@ Usage:
          [--preview-kind change|mock]] \\
         [--project system/<kind>/<package>] [--repo-root PATH] -- <launch argv...>
     uv run --no-sync serve_isolated_instance.py refresh --name <slug> [--repo-root PATH]
+    uv run --no-sync serve_isolated_instance.py rebuilding --name <slug> [--repo-root PATH]
+    uv run --no-sync serve_isolated_instance.py rebuilt --name <slug> [--repo-root PATH]
     uv run --no-sync serve_isolated_instance.py down --name <slug> [--close-windows] [--repo-root PATH]
 
 ``refresh`` re-boots the inner server (only) on its existing port so a rebuild or
 edit is picked up in place -- the port, the wrapper frame, the service
 registrations, and the user's window all stay put.
+
+``rebuilding`` records that the agent is changing what a frame shows in answer to
+the user's feedback, as the chat it runs in (``MINDS_CHAT_ID``, else
+``MNGR_AGENT_ID``): the frame's window stays up, showing the workspace's avatar
+and "Rebuilding based on your feedback" in place of the framed page and its
+answers, or that the rebuild stopped once that chat goes idle first. ``rebuilt``
+ends it, and so does a successful ``refresh``: the frame then loads the framed
+page again in place.
 
 ``down`` refuses while a window on the user's desktops still shows one of the
 instance's services, since the teardown would leave it on a dead server;
@@ -108,8 +118,9 @@ Exit codes:
        shows the instance (without ``--close-windows``, or one could not be
        closed; nothing is torn down), or a recorded process survived SIGKILL (its
        state dir is kept so it stays findable); or, for ``up --service-name``,
-       ``--repo-root`` is a git worktree (refused before anything boots); or a bad
-       argument / unreadable state file.
+       ``--repo-root`` is a git worktree (refused before anything boots); or, for
+       ``rebuilding``, the instance has no frame; or a bad argument / unreadable
+       state file.
 """
 
 from __future__ import annotations
@@ -147,7 +158,13 @@ from workspace_layout.transport import (
     refusal_detail,
 )
 
-from agents_shared.preview_frame import FrameKind, frame_window_title
+from agents_shared.preview_frame import (
+    REBUILDING_MARKER_FILENAME,
+    FrameKind,
+    RebuildingMarker,
+    frame_window_title,
+    write_rebuilding_marker,
+)
 
 # State (detached pids, ports, registered service names) lives under the caller's
 # ``data/`` so it is gitignored and survives between the separate ``up`` and
@@ -1115,8 +1132,14 @@ def _unwind_failed_boot(
     shutil.rmtree(_state_dir(repo_root, name), ignore_errors=True)
 
 
+def rebuilding_marker_path(repo_root: Path, name: str) -> Path:
+    """Where a rebuild of the frame of instance ``name`` is recorded while it is in progress."""
+    return _state_dir(repo_root, name) / REBUILDING_MARKER_FILENAME
+
+
 def _wrapper_args(
     repo_root: Path,
+    name: str,
     inner_service: str,
     title: str,
     inner_path: str,
@@ -1124,8 +1147,10 @@ def _wrapper_args(
     chat_id: str | None,
 ) -> list[str]:
     """The preview wrapper's argv for framing ``inner_service`` (read from ``repo_root``'s app registry) as ``title``,
-    a frame of ``kind`` whose answers act on ``chat_id`` (none without one)."""
+    a frame of ``kind`` whose answers act on ``chat_id`` (none without one), for the instance ``name``."""
     return [
+        "--rebuilding-marker",
+        str(rebuilding_marker_path(repo_root, name)),
         "--apps-file",
         str(forward_port.apps_file(repo_root)),
         "--inner-service",
@@ -1383,6 +1408,7 @@ def up(
                 wrapper_log_path,
                 _wrapper_args(
                     repo_root,
+                    name,
                     service_name,
                     preview_title,
                     inner_path,
@@ -1626,7 +1652,7 @@ def frame(
     wrapper_log_path = state_dir / WRAPPER_LOG_FILENAME
     state_dir.mkdir(parents=True, exist_ok=True)
     wrapper_args = _wrapper_args(
-        repo_root, inner_service, title, inner_path, kind, chat_id
+        repo_root, name, inner_service, title, inner_path, kind, chat_id
     )
     record = FrameRecord(
         inner_service=inner_service,
@@ -1955,11 +1981,53 @@ def refresh(
             f"{_log_excerpt(Path(inner_log))}"
         )
         return 1
+    if end_rebuilding(name, repo_root):
+        sys.stderr.write(
+            f"refresh: inner server for '{name}' rebooted on port {port}; its frame "
+            "loads the rebuilt page in place.\n"
+        )
+        return 0
     sys.stderr.write(
         f"refresh: inner server for '{name}' rebooted on port {port}; reload the "
         "window to see the current build.\n"
     )
     return 0
+
+
+def mark_rebuilding(name: str, repo_root: Path, chat_id: str | None) -> int:
+    """Record that what the frame of instance ``name`` shows is being rebuilt by the chat ``chat_id``.
+
+    The frame's page puts the avatar and "Rebuilding based on your feedback" in place of
+    the framed page and its answers until ``end_rebuilding``, and shows the rebuild as
+    stopped once ``chat_id`` goes idle before then. Returns 1 when the instance has no
+    frame up.
+    """
+    try:
+        state = json.loads(_state_path(repo_root, name).read_text())
+    except (OSError, json.JSONDecodeError):
+        state = None
+    if not isinstance(state, dict) or state.get("wrapper_port") is None:
+        sys.stderr.write(
+            f"rebuilding: '{name}' has no frame up to show the rebuild in.\n"
+        )
+        return 1
+    write_rebuilding_marker(
+        rebuilding_marker_path(repo_root, name), RebuildingMarker(chat_id=chat_id)
+    )
+    sys.stderr.write(
+        f"rebuilding: the '{name}' frame shows the rebuild until it is rebuilt.\n"
+    )
+    return 0
+
+
+def end_rebuilding(name: str, repo_root: Path) -> bool:
+    """End a rebuild of the frame of instance ``name``, so its page loads the framed page again in place; whether
+    one was in progress."""
+    marker = rebuilding_marker_path(repo_root, name)
+    if not marker.exists():
+        return False
+    marker.unlink(missing_ok=True)
+    return True
 
 
 def _add_repo_root_arg(subparser: argparse.ArgumentParser) -> None:
@@ -2128,6 +2196,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     _add_repo_root_arg(refresh_parser)
 
+    rebuilding_parser = subparsers.add_parser(
+        "rebuilding",
+        help="Show the instance's frame as being rebuilt (the avatar and 'Rebuilding "
+        "based on your feedback' in place of the page and its answers) until 'rebuilt' "
+        "or a 'refresh'.",
+    )
+    rebuilding_parser.add_argument(
+        "--name", required=True, help="The name passed to 'up'."
+    )
+    _add_repo_root_arg(rebuilding_parser)
+
+    rebuilt_parser = subparsers.add_parser(
+        "rebuilt",
+        help="End the rebuild: the frame loads its page again in place, with its answers.",
+    )
+    rebuilt_parser.add_argument(
+        "--name", required=True, help="The name passed to 'up'."
+    )
+    _add_repo_root_arg(rebuilt_parser)
+
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
     if args.command == "up":
@@ -2186,6 +2274,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             spawner=Spawner(),
             venv_linker=VenvLinker(),
         )
+    if args.command == "rebuilding":
+        return mark_rebuilding(args.name, repo_root, chat_id_from_environment())
+    if args.command == "rebuilt":
+        if not end_rebuilding(args.name, repo_root):
+            sys.stderr.write(f"rebuilt: no rebuild of '{args.name}' was in progress.\n")
+        return 0
     parser.error(f"unknown command: {args.command}")
     return 1
 

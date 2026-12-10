@@ -19,8 +19,10 @@ from werkzeug.serving import make_server
 from agents_shared import preview_wrapper_app
 from agents_shared.preview_frame import FrameKind
 from agents_shared.preview_wrapper_server import (
+    ChatBusyReader,
     ChatSender,
     ChatSendResult,
+    ShellAvatars,
     registered_origin_label,
 )
 
@@ -76,6 +78,36 @@ class RecordingChatSender:
         return self.result
 
 
+@dataclass
+class StubChatActivity:
+    """Stands in for the chat app's word on whether a chat is busy: ``busy_by_chat`` answers (None: it cannot say),
+    and each chat asked about is recorded."""
+
+    busy_by_chat: dict[str, bool | None] = field(default_factory=dict)
+    asked: list[str] = field(default_factory=list)
+
+    def __call__(self, chat_id: str) -> bool | None:
+        self.asked.append(chat_id)
+        return self.busy_by_chat.get(chat_id)
+
+
+class StubAvatars(ShellAvatars):
+    """Stands in for the shell's avatar: ``design`` is the one chosen, and ``image`` is every design's image."""
+
+    def __init__(self, design: str, image: str | None = None) -> None:
+        super().__init__(shell_url="http://127.0.0.1:9")
+        self.design = design
+        self.image = image
+        self.images_asked: list[tuple[str, str]] = []
+
+    def selected_design(self) -> str:
+        return self.design
+
+    def design_image(self, design_id: str, mood: str) -> str | None:
+        self.images_asked.append((design_id, mood))
+        return self.image
+
+
 @contextlib.contextmanager
 def running_wrapper(
     apps_file: Path,
@@ -84,6 +116,9 @@ def running_wrapper(
     kind: FrameKind = FrameKind.MOCK,
     chat_id: str | None = None,
     send_to_chat: ChatSender | None = None,
+    rebuilding_marker: Path | None = None,
+    is_chat_busy: ChatBusyReader | None = None,
+    avatars: ShellAvatars | None = None,
 ) -> Generator[str]:
     """A frame's wrapper server showing "Inbox" on a free loopback port, yielding its URL; shut down on exit."""
     app = preview_wrapper_app.create_app(
@@ -93,6 +128,9 @@ def running_wrapper(
         kind=kind,
         chat_id=chat_id,
         send_to_chat=send_to_chat,
+        rebuilding_marker=rebuilding_marker,
+        is_chat_busy=is_chat_busy,
+        avatars=avatars,
     )
     server = make_server("127.0.0.1", 0, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -114,6 +152,9 @@ def opened_frame_page(
     kind: FrameKind = FrameKind.MOCK,
     chat_id: str | None = None,
     send_to_chat: ChatSender | None = None,
+    rebuilding_marker: Path | None = None,
+    is_chat_busy: ChatBusyReader | None = None,
+    avatars: ShellAvatars | None = None,
 ) -> Generator[Page]:
     """The real frame page, opened in ``context``, framing a service whose requests ``serve_framed_page`` answers.
 
@@ -127,7 +168,14 @@ def opened_frame_page(
     label = registered_origin_label(apps_file, "inbox")
     assert label is not None
     with running_wrapper(
-        apps_file, "inbox", kind=kind, chat_id=chat_id, send_to_chat=send_to_chat
+        apps_file,
+        "inbox",
+        kind=kind,
+        chat_id=chat_id,
+        send_to_chat=send_to_chat,
+        rebuilding_marker=rebuilding_marker,
+        is_chat_busy=is_chat_busy,
+        avatars=avatars,
     ) as url:
         port = urlsplit(url).port
         inner_origin = f"http://{label}.localhost:{port}"

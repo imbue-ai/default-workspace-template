@@ -91,6 +91,7 @@ version = "0.1.0"
 source = { editable = ".agents/shared/scripts" }
 dependencies = [
     { name = "app-registration" },
+    { name = "chat-background-tasks" },
     { name = "disk-headroom" },
     { name = "flask" },
     { name = "pyyaml" },
@@ -103,6 +104,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "app-registration", editable = "system/libs/app_registration" },
+    { name = "chat-background-tasks", editable = "system/libs/chat_background_tasks" },
     { name = "disk-headroom", editable = "system/libs/disk_headroom" },
     { name = "flask", specifier = ">=3.0" },
     { name = "pyyaml", specifier = ">=6" },

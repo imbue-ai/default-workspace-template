@@ -44,6 +44,8 @@ class _RecordingFrames(mock_frame.Frames):
     # The frame's record, kept as the real substrate keeps it: written by a successful
     # boot or a failed re-frame, never by a failed first frame.
     current: mock_frame.RecordedFrame | None = None
+    # The chat a rebuild in progress was marked by, as its record holds it; absent while none is.
+    rebuilding_chat_ids: list[str | None] = field(default_factory=list)
 
     def up(
         self,
@@ -66,9 +68,24 @@ class _RecordingFrames(mock_frame.Frames):
     ) -> mock_frame.RecordedFrame | None:
         return self.current
 
+    def mark_rebuilding(
+        self, app_name: str, chat_id: str | None, repo_root: Path
+    ) -> int:
+        self.rebuilding_chat_ids = [chat_id]
+        return 0
+
+    def end_rebuilding(self, app_name: str, repo_root: Path) -> bool:
+        was_rebuilding = bool(self.rebuilding_chat_ids)
+        self.rebuilding_chat_ids = []
+        return was_rebuilding
+
+    def is_rebuilding(self, app_name: str, repo_root: Path) -> bool:
+        return bool(self.rebuilding_chat_ids)
+
     def down(self, app_name: str, repo_root: Path) -> int:
         self.downs.append(app_name)
         self.current = None
+        self.rebuilding_chat_ids = []
         return self.down_code
 
 
@@ -77,10 +94,19 @@ class _RecordingLayout(mock_frame.Layout):
     repo_root: Path = Path(".")
     codes_by_verb: dict[str, int] = field(default_factory=dict)
     ops: list[list[str]] = field(default_factory=list)
+    # The windows on the desktops, by the app they show; an op that opens one adds it.
+    window_ids_by_app: dict[str, list[str]] = field(default_factory=dict)
 
     def run(self, argv: Sequence[str]) -> int:
         self.ops.append(list(argv))
+        if argv[0] == "open":
+            self.window_ids_by_app.setdefault(argv[1], []).append(
+                f"win-{len(self.ops)}"
+            )
         return self.codes_by_verb.get(argv[0], 0)
+
+    def window_ids_of(self, app_name: str) -> list[str] | None:
+        return list(self.window_ids_by_app.get(app_name, []))
 
 
 def _scaffolded_app(
@@ -367,11 +393,12 @@ def test_the_answer_buttons_stay_on_the_chat_that_first_put_the_sketch_up(
     ]
 
 
-def test_closing_between_rounds_hides_the_sketch_and_the_next_round_reopens_it(
+def test_a_rebuild_keeps_the_window_up_and_the_next_round_loads_in_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """While the agent changes the sketch the user sees no window at all, and the next
-    round comes back with the same page and chat without being told them."""
+    """While the agent changes the sketch the window stays up showing the rebuild, restarts
+    along the way leave that showing, and the next round comes back in the same window with
+    the same page and chat without being told them."""
     registry = _registered_app(tmp_path, monkeypatch)
     frames = _RecordingFrames(registry=registry)
     layout = _RecordingLayout()
@@ -387,40 +414,68 @@ def test_closing_between_rounds_hides_the_sketch_and_the_next_round_reopens_it(
         )
         == 0
     )
+    assert layout.ops == [["open", "inbox-status-sketch", "--beside"]]
     framed_row = _row(registry)
 
-    assert mock_frame.close(_APP, tmp_path, frames=frames, layout=layout) == 0
-    assert layout.ops[-1] == ["close", "inbox-status-sketch"]
-    assert frames.downs == []
+    assert (
+        mock_frame.rebuilding(_APP, tmp_path, caller_chat_id="chat-b", frames=frames)
+        == 0
+    )
+    assert frames.rebuilding_chat_ids == ["chat-b"]
+    # A restart while rebuilding (``verify_app --restart && mock_frame refresh``) re-frames the
+    # app, but the window is left showing the rebuild rather than reloaded on a half-made sketch.
+    forward_port.register_manifest(
+        registry, tmp_path / "system" / "apps" / "inbox_status" / "app.toml", _URL
+    )
+    assert mock_frame.refresh(_APP, tmp_path, frames=frames, layout=layout) == 0
     assert _row(registry) == framed_row
+    assert frames.rebuilding_chat_ids == ["chat-b"]
+    assert layout.ops == [["open", "inbox-status-sketch", "--beside"]]
+    assert frames.downs == []
 
     assert (
         mock_frame.up(_APP, tmp_path, surface="open", frames=frames, layout=layout) == 0
     )
-    assert layout.ops[-1] == ["open", "inbox-status-sketch", "--beside"]
+    assert frames.rebuilding_chat_ids == []
+    assert layout.ops[-1] == ["focus", "win-1"]
+    assert len(layout.ops) == 2
     assert frames.ups[-1].inner_path == "/inbox"
     assert frames.ups[-1].chat_id == "chat-a"
 
 
-def test_closing_a_window_the_user_already_closed_still_succeeds_and_needs_a_frame(
+def test_the_next_round_opens_a_window_again_when_the_user_closed_it_during_the_rebuild(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _registered_app(tmp_path, monkeypatch)
+    frames = _RecordingFrames()
+    layout = _RecordingLayout()
+    assert (
+        mock_frame.up(_APP, tmp_path, surface="open", frames=frames, layout=layout) == 0
+    )
+    assert (
+        mock_frame.rebuilding(_APP, tmp_path, caller_chat_id=None, frames=frames) == 0
+    )
+    layout.window_ids_by_app.clear()
+
+    assert (
+        mock_frame.up(_APP, tmp_path, surface="open", frames=frames, layout=layout) == 0
+    )
+
+    assert layout.ops[-1] == ["open", "inbox-status-sketch", "--beside"]
+    assert frames.rebuilding_chat_ids == []
+
+
+def test_a_rebuild_needs_a_frame_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _registered_app(tmp_path, monkeypatch)
     frames = _RecordingFrames()
 
     assert (
-        mock_frame.close(_APP, tmp_path, frames=frames, layout=_RecordingLayout()) == 1
+        mock_frame.rebuilding(_APP, tmp_path, caller_chat_id="chat-a", frames=frames)
+        == 1
     )
-    assert mock_frame.up(_APP, tmp_path, frames=frames, layout=_RecordingLayout()) == 0
-    assert (
-        mock_frame.close(
-            _APP,
-            tmp_path,
-            frames=frames,
-            layout=_RecordingLayout(codes_by_verb={"close": 1}),
-        )
-        == 0
-    )
+    assert frames.rebuilding_chat_ids == []
 
 
 def test_down_removes_the_frame_and_restores_the_app(
@@ -518,7 +573,10 @@ def test_status_says_framed_only_between_up_and_down(
     assert mock_frame.up(_APP, tmp_path, frames=frames, layout=layout) == 0
     capsys.readouterr()
     assert status() == "framed\n"
-    assert mock_frame.close(_APP, tmp_path, frames=frames, layout=layout) == 0
+    assert (
+        mock_frame.rebuilding(_APP, tmp_path, caller_chat_id="chat-a", frames=frames)
+        == 0
+    )
     assert status() == "framed\n"
     assert mock_frame.down(_APP, tmp_path, frames=frames) == 0
     capsys.readouterr()

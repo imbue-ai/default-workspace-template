@@ -109,6 +109,7 @@ class _RecordingInstances(mod.Instances):
         self.downs_closing_windows: list[str] = []
         self.next_port = next_port
         self.failing_names = set(failing_names)
+        self.rebuilds: list[tuple[str, str | None]] = []
 
     def _state_path(self, name: str) -> Path:
         return self.repo_root / mod.INSTANCES_ROOT / name / mod.INSTANCE_STATE_FILENAME
@@ -147,6 +148,10 @@ class _RecordingInstances(mod.Instances):
         if state_path.exists():
             state_path.unlink()
             state_path.parent.rmdir()
+        return 0
+
+    def mark_rebuilding(self, name: str, repo_root: Path, chat_id: str | None) -> int:
+        self.rebuilds.append((name, chat_id))
         return 0
 
     def ups(self) -> list[str]:
@@ -758,6 +763,18 @@ def test_main_routes_the_verbs(tmp_path: Path) -> None:
         )
         == 1
     )
+
+
+def test_a_rebuild_is_shown_in_the_previews_own_frame_as_the_chat_doing_it(
+    tmp_path: Path,
+) -> None:
+    instances = _RecordingInstances(tmp_path)
+
+    assert mod.rebuilding("notes", tmp_path, chat_id="chat-a", instances=instances) == 0
+
+    assert instances.rebuilds == [("notes-preview", "chat-a")]
+    # With no preview up there is no window to show the rebuild in.
+    assert mod.main(["rebuilding", "--app", "notes", "--repo-root", str(tmp_path)]) == 1
 
 
 def test_a_refusal_from_the_script_run_directly_is_a_message_not_a_traceback(
