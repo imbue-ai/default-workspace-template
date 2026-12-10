@@ -46,7 +46,6 @@ from imbue.imbue_common.primitives import NonEmptyStr
 from routines.cli import wake_routine_chat
 from routines.data_types import RoutineRow
 from routines.data_types import RunResult
-from routines.data_types import ScheduleChange
 from routines.errors import RoutinesError
 from routines.paths import RESULT_FILENAME
 from routines.paths import paths_from_environment
@@ -55,6 +54,7 @@ from routines.primitives import RunOutcome
 from routines.primitives import TimeOfDay
 from routines.runner import ROUTINE_ID_ENV
 from routines.runner import RUN_DIR_ENV
+from routines.schedule import schedule_of
 from routines.service import RoutinesService
 from routines.service import build_service
 
@@ -116,16 +116,8 @@ def follow_quiet_hours(service: RoutinesService, routine_id: RoutineId, quiet_ho
     wanted = TimeOfDay(quiet_hours.start_text)
     if definition is None or definition.every is None or definition.at == wanted:
         return False
-    service.keep_schedule_in_state(
-        routine_id,
-        ScheduleChange(
-            every=definition.every,
-            at=wanted,
-            days=definition.days,
-            day_of_month=definition.day_of_month,
-            once=definition.once,
-        ),
-    )
+    schedule = schedule_of(definition)
+    service.keep_schedule_in_state(routine_id, schedule.model_copy_update(to_update(schedule.field_ref().at, wanted)))
     return True
 
 
