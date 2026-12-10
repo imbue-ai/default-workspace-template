@@ -38,6 +38,7 @@ import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { IconName, IconSize } from "@imbue/workspace-ui/src/components/icons";
 import { serviceMarkUrl } from "./service-marks";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { computeBackoffDelay } from "@imbue/workspace-ui/src/models/backoff";
 
 /** The rich fields a created permission request echoes back on stdout, parsed
  *  from the tool result. `requestId` is always present (it's what the modal
@@ -279,12 +280,11 @@ function renderKeyIcon(): m.Vnode {
   return m.trust(icon("key", { size: 16, className: "permission-request-icon shrink-0" }));
 }
 
-/** How many times a mark that failed to load is fetched again, and how long
- *  each retry waits, before the badge settles on the cube. A burst of cards
- *  can briefly overwhelm the proxy between the page and the workspace, and a
- *  failed `<img>` never loads again on its own. */
-const MARK_LOAD_RETRY_LIMIT = 3;
-const MARK_LOAD_RETRY_DELAY_MS = 2_000;
+/** How many times a mark that failed to load is fetched again, with growing
+ *  jittered waits (about 30s in all), before the badge settles on the cube. A
+ *  burst of cards can briefly overwhelm the proxy between the page and the
+ *  workspace, and a failed `<img>` never loads again on its own. */
+const MARK_LOAD_RETRY_LIMIT = 5;
 
 /** A mark's failed loads, keyed by its URL so every card showing it shares one
  *  count and a redraw cannot reset it. No entry means the first load. */
@@ -310,7 +310,7 @@ function noteMarkLoadFailed(markUrl: string, attempt: number): void {
   setTimeout(() => {
     markLoads.set(markUrl, { state: "retrying", attempt: attempt + 1 });
     m.redraw();
-  }, MARK_LOAD_RETRY_DELAY_MS);
+  }, computeBackoffDelay(attempt));
 }
 
 /**
