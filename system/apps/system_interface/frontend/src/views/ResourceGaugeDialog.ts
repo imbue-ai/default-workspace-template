@@ -9,7 +9,7 @@
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
-import { inputClass } from "@imbue/workspace-ui/src/components/Input";
+import { FIELD_ERROR_CLASS, inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { MODAL_LABEL_CLASS, MODAL_MESSAGE_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { SegmentedControl } from "@imbue/workspace-ui/src/components/segmentedControl";
 import {
@@ -22,17 +22,11 @@ import {
   type GaugeVisibility,
   type ResourceGaugeSettings,
 } from "../model/resourceGauge";
-import type { FailureNotice } from "../model/failures";
-import { FailureLine } from "./FailureLine";
-import type { ReportBug } from "./FailureLine";
 
 export interface ResourceGaugeDialogAttrs {
   readonly settings: ResourceGaugeSettings;
-  /** A failed save as the dialog's line says it, from what failed (a sentence stem) and the error, with ``retry``
-   *  where the failure is one to try again. */
-  readonly wordFailure: (whatFailed: string, error: unknown, retry: () => void) => FailureNotice;
-  /** Report a bug about a failed save where it offers one; null where no bug report can be opened. */
-  readonly onReportBug: ReportBug;
+  /** Tell a save that failed, named by what failed (a sentence stem): the shell toasts it. */
+  readonly onFailure: (whatFailed: string, error: unknown) => void;
   readonly onSave: (settings: ResourceGaugeSettings) => Promise<void>;
   readonly onClose: () => void;
 }
@@ -102,15 +96,9 @@ export function parseLevelText(resource: GaugeResource, text: string): number | 
   return value >= MIN_WARNING_PERCENT && value <= MAX_WARNING_PERCENT ? value : null;
 }
 
-const RANGE_ERROR: FailureNotice = {
-  message:
-    `Disk space is ${MIN_DISK_WARNING_FREE_GB} to ${MAX_DISK_WARNING_FREE_GB} GB; ` +
-    `memory and CPU are whole numbers from ${MIN_WARNING_PERCENT} to ${MAX_WARNING_PERCENT}.`,
-  details: null,
-  actions: [],
-  isHelpOwed: false,
-  isBugReportOffered: false,
-};
+const RANGE_ERROR =
+  `Disk space is ${MIN_DISK_WARNING_FREE_GB} to ${MAX_DISK_WARNING_FREE_GB} GB; ` +
+  `memory and CPU are whole numbers from ${MIN_WARNING_PERCENT} to ${MAX_WARNING_PERCENT}.`;
 
 const SETTINGS_NOT_SAVED = "The resource gauge settings couldn't be saved";
 
@@ -119,7 +107,8 @@ export function ResourceGaugeDialog(): m.Component<ResourceGaugeDialogAttrs> {
   let enabled: Record<GaugeResource, boolean> = { cpu: false, memory: false, disk: false };
   /** The levels as typed, so a half-typed number is not thrown away. */
   let texts: Record<GaugeResource, string> = { cpu: "", memory: "", disk: "" };
-  let error: FailureNotice | null = null;
+  /** Why the levels as typed cannot be saved, shown under them. */
+  let rangeError: string | null = null;
   let isSaving = false;
 
   function draft(base: ResourceGaugeSettings): ResourceGaugeSettings | null {
@@ -139,16 +128,16 @@ export function ResourceGaugeDialog(): m.Component<ResourceGaugeDialogAttrs> {
   async function save(attrs: ResourceGaugeDialogAttrs): Promise<void> {
     const next = draft(attrs.settings);
     if (next === null) {
-      error = RANGE_ERROR;
+      rangeError = RANGE_ERROR;
       return;
     }
-    error = null;
+    rangeError = null;
     isSaving = true;
     try {
       await attrs.onSave(next);
       attrs.onClose();
     } catch (failure) {
-      error = attrs.wordFailure(SETTINGS_NOT_SAVED, failure, () => void save(attrs));
+      attrs.onFailure(SETTINGS_NOT_SAVED, failure);
     } finally {
       isSaving = false;
       m.redraw();
@@ -249,18 +238,9 @@ export function ResourceGaugeDialog(): m.Component<ResourceGaugeDialogAttrs> {
             "A disk or memory warning sends one notification to Imbue Studio; every warning tells the agents " +
               "working here. The disk also warns when it is on course to fill within 15 minutes.",
           ),
-          error === null
+          rangeError === null
             ? null
-            : m(
-                "div",
-                { class: "mt-2", "data-gauge-error": "" },
-                m(FailureLine, {
-                  notice: error,
-                  onReportBug: attrs.onReportBug,
-                  marker: "resource-gauge-error",
-                  messageClass: "type-body text-content-danger",
-                }),
-              ),
+            : m("p", { class: FIELD_ERROR_CLASS, role: "alert", "data-gauge-error": "" }, rangeError),
         ],
       );
     },

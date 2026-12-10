@@ -1198,8 +1198,7 @@ export function App(): m.Component<AppAttrs> {
     return m(WallpaperChooserDialog, {
       desktop,
       wallpapers,
-      wordFailure: (whatFailed, error, retry) => current.changeFailureNotice(whatFailed, error, retry),
-      onReportBug: current.reportBugAction(),
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error),
       onSave: async (wallpaper) => {
         if (!isSameWallpaper(wallpaper, desktop.wallpaper)) await current.setDesktopWallpaper(desktop.id, wallpaper);
         wallpaperDialogDesktopId = null;
@@ -1247,8 +1246,7 @@ export function App(): m.Component<AppAttrs> {
     if (view === null) return null;
     return m(ResourceGaugeDialog, {
       settings: view.settings,
-      wordFailure: (whatFailed, error, retry) => current.changeFailureNotice(whatFailed, error, retry),
-      onReportBug: current.reportBugAction(),
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error),
       onSave: (settings) => saveResourceGaugeSettings(settings, () => m.redraw()),
       onClose: () => {
         isResourceGaugeDialogOpen = false;
@@ -1258,8 +1256,10 @@ export function App(): m.Component<AppAttrs> {
 
   function keyboardShortcutsDialogView(current: DesktopStore): m.Children {
     return m(KeyboardShortcutsDialog, {
-      wordFailure: (whatFailed, error, retry) => current.changeFailureNotice(whatFailed, error, retry),
+      wordFailure: (whatFailed, error, retry) =>
+        current.failureNotice(whatFailed, error, [{ label: "Try again", run: retry }]),
       onReportBug: current.reportBugAction(),
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error),
       onClose: () => {
         isKeyboardShortcutsDialogOpen = false;
       },
@@ -1271,8 +1271,7 @@ export function App(): m.Component<AppAttrs> {
     if (desktop === null) return null;
     return m(ThemeChooserDialog, {
       desktop,
-      wordFailure: (whatFailed, error, retry) => current.changeFailureNotice(whatFailed, error, retry),
-      onReportBug: current.reportBugAction(),
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error),
       onSave: async (themeChoice) => {
         // A theme made the workspace's default is worn by this desktop as the default, not as its own.
         if (themeChoice.isWorkspaceDefault) await current.setDefaultTheme(themeChoice.theme);

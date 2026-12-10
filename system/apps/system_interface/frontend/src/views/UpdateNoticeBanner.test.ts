@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The update notice banner over the fake shell: what it says for each state of the notice the socket
- * delivers, which verbs it offers, the confirmation before a rollback, and how a refusal is shown.
+ * delivers, which verbs it offers, the confirmation before a rollback, and how a refusal is toasted.
  */
 import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
@@ -147,7 +147,7 @@ describe("UpdateNoticeBanner", () => {
     expect(requestedPaths(fetchMock)).toEqual(["/api/updates/pending/confirm"]);
   });
 
-  it("shows the shell's refusal in the banner and keeps the verbs", async () => {
+  it("toasts the shell's refusal with its reason behind See details, keeps the verbs, and draws nothing of it", async () => {
     stubFetch(403, "This is a preview of a proposed change; it cannot change the live workspace.");
     const root = mountBanner();
     deliverNotice(noticeWire(["chat"]));
@@ -155,8 +155,33 @@ describe("UpdateNoticeBanner", () => {
     click(root, ".update-notice-confirm");
     await settled();
 
-    expect(root.querySelector(".update-notice-banner-error")?.textContent).toContain("preview");
+    expect(store.toasts.current()).toMatchObject([
+      {
+        message: "Couldn't close this notice.",
+        details: "HTTP 403\nThis is a preview of a proposed change; it cannot change the live workspace.",
+        isLasting: true,
+        actions: [],
+      },
+    ]);
+    expect(root.querySelector(".update-notice-banner")?.textContent).not.toContain("Couldn't");
+    expect(root.querySelector(".see-details")).toBeNull();
     expect(root.querySelector(".update-notice-confirm")).not.toBeNull();
+  });
+
+  it("toasts a press nothing explained with Try again, which presses it again", async () => {
+    const fetchMock = stubFetch(500);
+    const root = mountBanner();
+    deliverNotice(noticeWire(["chat"]));
+
+    click(root, ".update-notice-confirm");
+    await settled();
+
+    const [toast] = store.toasts.current();
+    expect(toast).toMatchObject({ message: "Couldn't close this notice. Try again.", isLasting: true });
+    expect(toast.actions.map((action) => action.label)).toEqual(["Try again"]);
+    toast.actions[0].run();
+    await settled();
+    expect(requestedPaths(fetchMock)).toEqual(["/api/updates/pending/confirm", "/api/updates/pending/confirm"]);
   });
 
   it("offers an agent, in the main chat, for a rollback the update-self script refused, and none for a stale notice", async () => {
@@ -174,10 +199,12 @@ describe("UpdateNoticeBanner", () => {
     m.redraw.sync();
     click(root, ".destroy-dialog-btn-destroy");
     await settled();
-    const actions = (): (string | null)[] =>
-      [...root.querySelectorAll(".update-notice-banner-error-action")].map((button) => button.textContent);
-    expect(root.querySelector(".update-notice-banner-error-message")?.textContent).toBe("Couldn't roll back.");
-    expect(actions()).toEqual(["Ask an agent to fix this"]);
+    const toastOf = (message: string): (string | boolean)[] => {
+      const toast = store.toasts.current().find((shown) => shown.message === message);
+      return toast === undefined ? [] : [toast.isLasting, ...toast.actions.map((action) => action.label)];
+    };
+    expect(toastOf("Couldn't roll back.")).toEqual([true, "Ask an agent to fix this"]);
+    expect(root.querySelector(".update-notice-banner")?.textContent).not.toContain("Couldn't");
 
     // A refusal the notice's own state explains (a rollback already running) is not one an agent is owed.
     stubFetch(409, "A rollback is already running.");
@@ -185,26 +212,8 @@ describe("UpdateNoticeBanner", () => {
     m.redraw.sync();
     click(root, ".destroy-dialog-btn-destroy");
     await settled();
-    expect(actions()).toEqual([]);
-  });
-
-  it("drops a refusal once the notice moves on to the state that explains it", async () => {
-    // A second window's Roll back, refused because the first's rollback is already running: the
-    // refusal stands beside the open notice, and goes when that rollback's progress arrives.
-    stubFetch(409, "A rollback is already running.");
-    const root = mountBanner();
-    deliverNotice(noticeWire(["chat"]));
-
-    click(root, ".update-notice-rollback");
-    m.redraw.sync();
-    click(root, ".destroy-dialog-btn-destroy");
-    await settled();
-    expect(root.querySelector(".update-notice-banner-error")?.textContent).toContain("already running");
-
-    deliverNotice(noticeWire(["chat"], { progress: "Reverting the update" }));
-
-    expect(root.querySelector(".update-notice-banner")?.textContent).toContain("Reverting the update");
-    expect(root.querySelector(".update-notice-banner-error")).toBeNull();
+    const stale = store.toasts.current().find((toast) => toast.details === "HTTP 409\nA rollback is already running.");
+    expect(stale).toMatchObject({ message: "Couldn't roll back.", isLasting: true, actions: [] });
   });
 
   it("asks before rolling back, naming the apps and what restarts as people know them, then posts the rollback", async () => {

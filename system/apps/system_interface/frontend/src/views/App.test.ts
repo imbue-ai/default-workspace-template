@@ -24,6 +24,7 @@ import { FakeDesktopApi, FakeDesktopSocket, launchNotTaken, offerApps, settle } 
 import { FakeTourApi } from "../testing/fakeTour";
 import {
   appRecord,
+  chatLikeAppRecord,
   desktopRecord,
   launchPathRecord,
   placementRecord,
@@ -1506,6 +1507,66 @@ describe("the desktop's wallpaper", () => {
     chooseWallpaper("harbour");
     expect(backdropAreaStyle()).toContain('url("/wallpapers/bundled/harbour")');
     expect(backdropAreaStyle()).toContain("var(--desk-default-wallpaper)");
+  });
+});
+
+describe("a dialog's failed save", () => {
+  /** Answer the backdrop menu row ``key`` and let the dialog it opens settle. */
+  async function openFromBackdrop(key: string): Promise<void> {
+    const row = backdropMenuRow(key) as HTMLElement;
+    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    row.click();
+    await settle();
+    m.redraw.sync();
+  }
+
+  async function press(selector: string): Promise<void> {
+    (document.querySelector(selector) as HTMLButtonElement).click();
+    await settle();
+    m.redraw.sync();
+  }
+
+  /** A save nothing explained, which owes help, with an app an agent can be asked through. */
+  function refuseTheNextSave(): void {
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    api.nextRefusal = new HttpError(readFailure({ status: 500, body: null, rawText: "boom", requestKind: "change" }));
+  }
+
+  function expectToastedAndNotDrawn(message: string, dialog: string): void {
+    const [toast] = store.toasts.current();
+    expect(toast).toMatchObject({ message, details: "HTTP 500\nboom", isLasting: true });
+    expect(toast.actions.map((action) => action.label)).toEqual(["Ask an agent to fix this"]);
+    const card = document.querySelector(dialog) as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card.querySelector(".see-details, [role=alert]")).toBeNull();
+    expect(card.textContent).not.toContain(message);
+    expect(document.querySelector(".toast")?.textContent).toContain("See details");
+  }
+
+  it("toasts a refused wallpaper save to stay, with See details and the agent and no Try again, drawing nothing in the dialog", async () => {
+    socket.deliver().onDesktopsUpdated([
+      desktopRecord("home", {
+        windows: [windowRecord("win-1", "docs", "/a")],
+        wallpaper: { kind: "bundled", name: "retired" },
+      }),
+    ]);
+    refuseTheNextSave();
+    await openFromBackdrop("change-wallpaper");
+    // The wallpaper the desktop names is no longer on offer, so Save writes the default over it.
+    await press(".wallpaper-chooser-save");
+    expect(api.calls).toContain("setDesktopWallpaper:home:null");
+    expectToastedAndNotDrawn("The wallpaper couldn't be changed. Try again.", "[data-wallpaper-chooser]");
+  });
+
+  it("toasts a refused theme save the same way, drawing nothing in the dialog", async () => {
+    api.themeCatalog = themeCatalog(themeRecord("paper"), themeRecord("ink"));
+    socket.deliver().onThemesChanged(api.themeCatalog);
+    refuseTheNextSave();
+    await openFromBackdrop("change-theme");
+    (document.querySelector('[data-theme="ink"]') as HTMLButtonElement).click();
+    m.redraw.sync();
+    await press(".theme-chooser-save");
+    expectToastedAndNotDrawn("The theme couldn't be changed. Try again.", "[data-theme-chooser]");
   });
 });
 

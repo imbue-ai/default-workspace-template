@@ -399,6 +399,9 @@ interface AskedFor {
   /** The request sent text the surface that ran it still holds (the launcher's field): where no agent can be asked
    *  about its failure, the person is offered the app itself, to send the text there. */
   readonly isTextKept?: boolean;
+  /** A refusal with its reason leaves the person unable to do what they meant to, so it owes an agent though the
+   *  refusal does not say so. */
+  readonly isStuck?: boolean;
 }
 
 /** Why the startup read has not answered, as the backdrop shows it beside its spinner: nothing answered it, and it is
@@ -988,10 +991,16 @@ export class DesktopStore {
     };
   }
 
-  /** A failed change in ``noticeFor``'s words for ``whatFailed``, for a surface that shows it itself (a dialog's
-   *  line), offering ``retry`` where the failure is one to try again. */
-  changeFailureNotice(whatFailed: string, error: unknown, retry: () => void): FailureNotice {
-    return this.noticeFor(whatFailed, error, { retry });
+  /** Toast a change the person asked for that failed, in ``noticeFor``'s words for ``whatFailed``: a toast that
+   *  stays, with its details and remedies. ``retry`` is what its Try again runs, offered where the failure is one to
+   *  try again; a dialog still open passes none, its own button being right there. ``isStuck`` as ``AskedFor``
+   *  says. */
+  toastChangeFailure(
+    whatFailed: string,
+    error: unknown,
+    { retry, isStuck }: { readonly retry?: () => void; readonly isStuck?: boolean } = {},
+  ): void {
+    this.toastFailure(whatFailed, error, { isLasting: true, retry, isStuck });
   }
 
   /**
@@ -1075,7 +1084,7 @@ export class DesktopStore {
         break;
     }
     const agent: AgentAsk = asked.isAboutApp === true ? aboutApp : "shell";
-    const notice = this.noticeOf(told, isRetryable(failure) ? tryAgain : [], { agent });
+    const notice = this.noticeOf(told, isRetryable(failure) ? tryAgain : [], { agent, isStuck: asked.isStuck });
     if (asked.isTextKept !== true || app === undefined || !notice.isBugReportOffered) return notice;
     return { ...notice, actions: [...notice.actions, this.openAppAction(app)] };
   }

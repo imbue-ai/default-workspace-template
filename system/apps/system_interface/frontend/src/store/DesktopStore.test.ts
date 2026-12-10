@@ -1361,7 +1361,7 @@ describe("opening", () => {
     expect(full.isHelpOwed).toBe(true);
   });
 
-  it("words a dialog's failed save as a toast would, so a full disk offers an agent and a Try again that saves again", async () => {
+  it("toasts a dialog's failed save to stay, with its details and remedies and no Try again, the dialog's Save being there", async () => {
     api.apps = [...api.apps, AGENT_APP];
     const store = await startedStore();
     const full = shellRefusal(
@@ -1370,24 +1370,34 @@ describe("opening", () => {
       "This workspace is out of space, so your change could not be saved.",
       "out_of_space",
     );
-    const retry = vi.fn();
-    const notice = store.changeFailureNotice("The wallpaper couldn't be changed", full, retry);
-    expect(notice.message).toBe("This workspace is out of space, so your change could not be saved.");
-    expect(notice.actions.map((action) => [action.label, action.keepsToast === true])).toEqual([
-      ["Ask an agent to free up space", true],
-      ["Try again", false],
+    store.toastChangeFailure("The wallpaper couldn't be changed", full);
+    await settle();
+    expect(store.toasts.current()).toMatchObject([
+      {
+        message: "This workspace is out of space, so your change could not be saved.",
+        details: "HTTP 500\ncannot write shell state file desktops.json: [Errno 28] No space left on device",
+        isLasting: true,
+        isBugReportOffered: false,
+      },
     ]);
-    expect(notice.isBugReportOffered).toBe(false);
-    notice.actions[1].run();
-    expect(retry).toHaveBeenCalledTimes(1);
-    // A refusal with its reason is not one to try again.
-    const refused = store.changeFailureNotice(
-      "The wallpaper couldn't be changed",
-      refusedWith(400, { detail: "no such wallpaper" }),
-      retry,
-    );
-    expect(refused).toMatchObject({
+    expect(store.toasts.current()[0].actions.map((action) => action.label)).toEqual(["Ask an agent to free up space"]);
+    // A save nothing explained owes help: the agent, and still no Try again.
+    store.toastChangeFailure("The wallpaper couldn't be changed", refusedWith(500, null, "boom"));
+    await settle();
+    const [, unexplained] = store.toasts.current();
+    expect(unexplained).toMatchObject({
+      message: "The wallpaper couldn't be changed. Try again.",
+      details: "HTTP 500\nboom",
+      isLasting: true,
+    });
+    expect(unexplained.actions.map((action) => action.label)).toEqual(["Ask an agent to fix this"]);
+    // A refusal with its reason owes none, and still stays, with its reason behind See details.
+    store.toastChangeFailure("The wallpaper couldn't be changed", refusedWith(400, { detail: "no such wallpaper" }));
+    await settle();
+    expect(store.toasts.current()[2]).toMatchObject({
       message: "The wallpaper couldn't be changed.",
+      details: "HTTP 400\nno such wallpaper",
+      isLasting: true,
       actions: [],
       isBugReportOffered: false,
     });

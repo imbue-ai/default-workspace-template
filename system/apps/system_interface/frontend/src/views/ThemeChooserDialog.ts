@@ -12,12 +12,9 @@ import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { MODAL_LABEL_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
-import type { FailureNotice } from "../model/failures";
 import type { AppRecord, Desktop } from "../model/records";
 import { availableTheme, resolveDesktopTheme, type ThemeCatalog, type ThemeRecord } from "../model/themes";
 import { appIconMarkupForApp } from "./components/appIcon";
-import { FailureLine } from "./FailureLine";
-import type { ReportBug } from "./FailureLine";
 import { glyph as genericGlyph } from "./glyphs";
 
 /** A theme tile's own layout: its picture over its name, at one width. */
@@ -25,11 +22,8 @@ const THEME_TILE_LAYOUT = "flex w-28 shrink-0 flex-col items-center gap-1 p-2";
 
 export interface ThemeChooserDialogAttrs {
   readonly desktop: Desktop;
-  /** A failed save as the dialog's line says it, from what failed (a sentence stem) and the error, with ``retry``
-   *  where the failure is one to try again. */
-  readonly wordFailure: (whatFailed: string, error: unknown, retry: () => void) => FailureNotice;
-  /** Report a bug about a failed save where it offers one; null where no bug report can be opened. */
-  readonly onReportBug: ReportBug;
+  /** Tell a save that failed, named by what failed (a sentence stem): the shell toasts it. */
+  readonly onFailure: (whatFailed: string, error: unknown) => void;
   readonly onSave: (themeChoice: ThemeChoice) => Promise<void>;
   readonly onCancel: () => void;
   /** The workspace's themes; null until they have been read. */
@@ -72,12 +66,10 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
   let theme: string | null = null;
   let isWorkspaceDefault = false;
   let isSaving = false;
-  let error: FailureNotice | null = null;
 
   async function save(attrs: ThemeChooserDialogAttrs): Promise<void> {
     if (isSaving) return;
     isSaving = true;
-    error = null;
     m.redraw();
     try {
       await attrs.onSave({
@@ -86,7 +78,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
           isWorkspaceDefault && attrs.themes !== null && availableTheme(attrs.themes, theme) !== null,
       });
     } catch (e) {
-      error = attrs.wordFailure(THEME_NOT_SAVED, e, () => void save(attrs));
+      attrs.onFailure(THEME_NOT_SAVED, e);
       isSaving = false;
     }
     m.redraw();
@@ -281,22 +273,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
             ),
           ],
         },
-        [
-          m("label", { class: MODAL_LABEL_CLASS }, `Theme of ${attrs.desktop.name}`),
-          themeRow(attrs),
-          error === null
-            ? null
-            : m(
-                "div",
-                { class: "mt-1" },
-                m(FailureLine, {
-                  notice: error,
-                  onReportBug: attrs.onReportBug,
-                  marker: "theme-chooser-error",
-                  messageClass: "type-caption text-content-danger",
-                }),
-              ),
-        ],
+        [m("label", { class: MODAL_LABEL_CLASS }, `Theme of ${attrs.desktop.name}`), themeRow(attrs)],
       );
     },
   };

@@ -29,11 +29,14 @@ import { FailureLine } from "./FailureLine";
 import type { ReportBug } from "./FailureLine";
 
 export interface KeyboardSettingsSectionAttrs {
-  /** A failed read or change as the section's line says it, from what failed (a sentence stem) and the error, with
-   *  ``retry`` where the failure is one to try again. */
+  /** A failed read as the section's line says it, from what failed (a sentence stem) and the error, with ``retry``
+   *  where the failure is one to try again. */
   readonly wordFailure: (whatFailed: string, error: unknown, retry: () => void) => FailureNotice;
-  /** Report a bug about a failure where it offers one; null where no bug report can be opened. */
+  /** Report a bug about a failed read where it offers one; null where no bug report can be opened. */
   readonly onReportBug: ReportBug;
+  /** Tell a change that failed (a save, reset, discard or delivery), named by what failed (a sentence stem): the
+   *  shell toasts it. */
+  readonly onFailure: (whatFailed: string, error: unknown) => void;
 }
 
 /** What a chord list reads as on screen. */
@@ -81,8 +84,6 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
   let conflict: string | null = null;
   // What the last delivery attempt said of why the saves did not reach the account.
   let notice: string | null = null;
-  // Why the last save, reset, discard or delivery retry failed.
-  let failure: FailureNotice | null = null;
   let isBusy = false;
 
   async function load(attrs: KeyboardSettingsSectionAttrs): Promise<void> {
@@ -100,7 +101,6 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
     recordedChord = null;
     conflict = null;
     notice = null;
-    failure = null;
   }
 
   function stopRecording(): void {
@@ -133,14 +133,13 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
   ): Promise<void> {
     if (recordedChord === null || conflict !== null) return;
     isBusy = true;
-    failure = null;
     try {
       const saved = await saveKeybinding(app, action, [recordedChord], scope);
       notice = noticeOfDelivery(saved.delivery);
       stopRecording();
       await load(attrs);
     } catch (error) {
-      failure = attrs.wordFailure(SHORTCUT_NOT_SAVED, error, () => void save(attrs, app, action, scope));
+      attrs.onFailure(SHORTCUT_NOT_SAVED, error);
     }
     isBusy = false;
     m.redraw();
@@ -153,12 +152,11 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
     run: () => Promise<unknown>,
   ): Promise<void> {
     isBusy = true;
-    failure = null;
     try {
       await run();
       await load(attrs);
     } catch (error) {
-      failure = attrs.wordFailure(whatFailed, error, () => void act(attrs, whatFailed, run));
+      attrs.onFailure(whatFailed, error);
     }
     isBusy = false;
     m.redraw();
@@ -316,7 +314,6 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
             ]),
           ),
         notice !== null ? m("p", { class: FIELD_HELP_CLASS }, notice) : null,
-        failure !== null ? m("div", { class: "mt-1" }, failureLine(attrs, failure)) : null,
         unsentRows(attrs, loaded),
       ]);
     },

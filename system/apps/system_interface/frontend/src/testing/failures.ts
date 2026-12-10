@@ -1,6 +1,6 @@
 /**
- * Failure helpers for the frontend tests: a refusal as the REST helper throws it, and a dialog's failed save worded
- * as the store words it.
+ * Failure helpers for the frontend tests: a refusal as the REST helper throws it, and a failed read worded as a
+ * surface that draws it words it.
  */
 
 import { failureSentence, readFailure } from "@imbue/workspace-ui/src/models/failure";
@@ -14,8 +14,8 @@ export function refusedWith(status: number, body: unknown, rawText: string | nul
   return new HttpError(readFailure({ status, body, rawText, requestKind: "change" }));
 }
 
-/** A failed save as the store's ``changeFailureNotice`` words it for a dialog where no agent can be asked: the
- *  sentence, with Try again where the failure is one to try again, and a bug report offered where help is owed. */
+/** A failed read as a surface that draws it words it where no agent can be asked: the sentence, with Try again where
+ *  the failure is one to try again, and a bug report offered where help is owed. */
 export function wordFailureAsTheStoreDoes(whatFailed: string, error: unknown, retry: () => void): FailureNotice {
   const failure = describeRequestFailure(error);
   const actions = isRetryable(failure) ? [{ label: "Try again", run: retry }] : [];

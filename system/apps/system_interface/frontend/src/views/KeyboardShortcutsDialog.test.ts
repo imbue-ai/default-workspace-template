@@ -16,7 +16,12 @@ describe("KeyboardShortcutsDialog", () => {
   it("titles the dialog, holds the keyboard section, and closes from its button", () => {
     const onClose = vi.fn();
     mountView(() =>
-      m(KeyboardShortcutsDialog, { onClose, wordFailure: wordFailureAsTheStoreDoes, onReportBug: null }),
+      m(KeyboardShortcutsDialog, {
+        onClose,
+        wordFailure: wordFailureAsTheStoreDoes,
+        onReportBug: null,
+        onFailure: vi.fn(),
+      }),
     );
     expect(card().textContent).toContain("Keyboard shortcuts");
     // The section is still fetching the catalog when the dialog first paints.
