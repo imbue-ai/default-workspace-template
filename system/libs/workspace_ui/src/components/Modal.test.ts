@@ -29,6 +29,8 @@ describe("Modal recipe protection", () => {
     const clear = renderModal({ scrim: "clear" });
     expect(clear.querySelector(".modal-overlay")).not.toBeNull();
     expect(clear.querySelector(".modal-overlay")?.classList.contains("bg-scrim")).toBe(false);
+    // Both carry the fade, so a dialog that switches while it is up has the dimming ease away.
+    expect(clear.querySelector(".modal-overlay")?.className).toContain("transition-[background-color]");
     m.render(clear, []);
   });
 

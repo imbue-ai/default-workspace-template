@@ -64,6 +64,8 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
   let isWorkspaceDefault = false;
   let isSaving = false;
   let error: string | null = null;
+  /** Whether a theme has been pressed since the dialog opened: from then on the desktop behind is left undimmed. */
+  let hasPicked = false;
 
   async function save(attrs: ThemeChooserDialogAttrs): Promise<void> {
     if (isSaving) return;
@@ -138,6 +140,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         onclick() {
           if (isDisabled) return;
           theme = value;
+          hasPicked = true;
           attrs.onPreviewTheme(theme);
         },
       },
@@ -257,8 +260,8 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         {
           onDismiss: attrs.onCancel,
           onEscape: attrs.onCancel,
-          // The desktop behind wears each theme picked before it is saved.
-          scrim: "clear",
+          // The desktop behind wears each theme picked before it is saved, so the first pick fades the dimming away.
+          scrim: hasPicked ? "clear" : "dim",
           title: "Change theme",
           card: { "data-theme-chooser": attrs.desktop.id },
           actions: [

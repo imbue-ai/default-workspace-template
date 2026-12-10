@@ -32,7 +32,8 @@ import { backdropDismissAttrs } from "./modalBackdrop";
 // every other modal.
 const MODAL_OVERLAY_BASE =
   "modal-overlay fixed inset-0 z-overlay flex items-center justify-center " +
-  "animate-[modal-overlay-in_var(--duration-slow)_var(--ease-out)]";
+  "animate-[modal-overlay-in_var(--duration-slow)_var(--ease-out)] " +
+  "transition-[background-color] duration-(--duration-gesture) ease-out";
 export const MODAL_OVERLAY_CLASS = `${MODAL_OVERLAY_BASE} bg-scrim`;
 
 export const MODAL_CARD_CLASS =
@@ -61,7 +62,7 @@ export interface ModalAttrs {
   onEscape?: () => void;
   // What lies between the card and the page: dimmed by default. "clear" leaves the page as it is, for a
   // dialog whose choices show on the page behind it (a wallpaper, a theme); a press outside the card still
-  // dismisses it.
+  // dismisses it. A dialog that changes this while it is up has the dimming fade out or in.
   scrim?: "dim" | "clear";
   // Card width in px. Defaults to the primitive's 420px when omitted.
   width?: number;
@@ -123,7 +124,7 @@ export function Modal(): m.Component<ModalAttrs> {
       return m(
         "div",
         {
-          class: scrim === "clear" ? MODAL_OVERLAY_BASE : MODAL_OVERLAY_CLASS,
+          class: scrim === "clear" ? `${MODAL_OVERLAY_BASE} bg-transparent` : MODAL_OVERLAY_CLASS,
           ...omitClassAttrs(overlay ?? {}),
           ...backdropDismissAttrs(onDismiss),
         },

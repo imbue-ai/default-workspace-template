@@ -157,6 +157,19 @@ describe("ThemeChooserDialog", () => {
   });
 });
 
+describe("the dimming behind the dialog", () => {
+  it("is there until a theme is pressed, and stays away from then on", () => {
+    render();
+    const overlay = (): Element => document.querySelector(".modal-overlay") as Element;
+    expect(overlay().classList.contains("bg-scrim")).toBe(true);
+
+    (card().querySelector('[data-theme="mac-classic"]') as HTMLButtonElement).click();
+    m.redraw.sync();
+
+    expect(overlay().classList.contains("bg-scrim")).toBe(false);
+  });
+});
+
 describe("the tiles' pictures", () => {
   it("draws the workspace's mark for a built-in theme with no icons, paintbrushes for an added one, and a theme's own icon otherwise", () => {
     render({

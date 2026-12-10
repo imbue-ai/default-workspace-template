@@ -1,3 +1,3 @@
 The app contract gains a hand-over of files from the shell to a page: `shell:attach-files` with an id and the files, which a page takes through `onAttachFiles` and answers with `shell:files-attached`.
-The shared Modal takes `scrim: "clear"`, which leaves the page behind it undimmed.
+The shared Modal takes `scrim: "clear"`, which leaves the page behind it undimmed; a dialog that changes it while up has the dimming fade.
 The Classic Mac and Windows 2000 themes invert or tint the name of a selected desktop icon, as the Finder and Explorer do.

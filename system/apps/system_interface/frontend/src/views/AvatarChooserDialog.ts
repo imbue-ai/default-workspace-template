@@ -18,7 +18,7 @@ import { startDownload } from "@imbue/workspace-ui/src/download";
 import { TILE_PART, partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import { avatarImageUrl, avatarSourceUrl } from "../model/api";
 import type { AvatarDesign } from "../model/records";
-import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "@imbue/workspace-ui/src/character/ImbueCharacter";
+import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "./character/ImbueCharacter";
 
 /** The disabled "Design your own..." tile's tooltip. */
 export const NO_DRAFT_TARGET_REASON = "No pinned window on this desktop takes a draft";
@@ -123,52 +123,67 @@ function designOwnTile(attrs: AvatarChooserDialogAttrs): m.Vnode {
   );
 }
 
-export const AvatarChooserDialog: m.Component<AvatarChooserDialogAttrs> = {
-  view(vnode) {
-    const attrs = vnode.attrs;
-    const selected = attrs.designs?.find((design) => design.id === attrs.selected);
-    return m(
-      Modal,
-      {
-        width: CHOOSER_WIDTH_PX,
-        title: "Choose avatar",
-        onDismiss: attrs.onClose,
-        onEscape: attrs.onClose,
-        // The avatar on the desktop behind changes with each pick.
-        scrim: "clear",
-        card: { "data-avatar-chooser": "", role: "dialog", "aria-label": "Choose avatar" },
-        actions: m(
-          Button,
-          {
-            variant: "primary",
-            extra: "avatar-chooser-done",
-            onclick: attrs.onClose,
-            // The menu row that opened the dialog is gone on the same redraw, so focus starts in the dialog.
-            oncreate: (created) => (created.dom as HTMLButtonElement).focus(),
-          },
-          "Done",
-        ),
-      },
-      [
-        designGrid(attrs),
-        // Only a design the catalog lists has an original to fetch.
-        selected === undefined
-          ? null
-          : m(
-              "a",
-              {
-                class: `type-caption mt-2 inline-block ${LINK_IN_TEXT_CLASS}`,
-                "data-avatar-source": "",
-                href: avatarSourceUrl(selected.id),
-                ...hoverTooltipAttrs(selected.source_path),
-                onclick: (event: MouseEvent) => {
-                  event.preventDefault();
-                  startDownload(document, avatarSourceUrl(selected.id), `${selected.id}.svg`, attrs.onDownloadFailed);
+export function AvatarChooserDialog(): m.Component<AvatarChooserDialogAttrs> {
+  /** Whether a design has been pressed since the dialog opened: from then on the desktop behind is left undimmed. */
+  let hasPicked = false;
+  return {
+    view(vnode) {
+      const attrs: AvatarChooserDialogAttrs = {
+        ...vnode.attrs,
+        onSelect: (id) => {
+          hasPicked = true;
+          vnode.attrs.onSelect(id);
+        },
+      };
+      const selected = attrs.designs?.find((design) => design.id === attrs.selected);
+      return m(
+        Modal,
+        {
+          width: CHOOSER_WIDTH_PX,
+          title: "Choose avatar",
+          onDismiss: attrs.onClose,
+          onEscape: attrs.onClose,
+          // The avatar on the desktop behind changes with each pick, so the first one fades the dimming away.
+          scrim: hasPicked ? "clear" : "dim",
+          card: { "data-avatar-chooser": "", role: "dialog", "aria-label": "Choose avatar" },
+          actions: m(
+            Button,
+            {
+              variant: "primary",
+              extra: "avatar-chooser-done",
+              onclick: attrs.onClose,
+              // The menu row that opened the dialog is gone on the same redraw, so focus starts in the dialog.
+              oncreate: (created) => (created.dom as HTMLButtonElement).focus(),
+            },
+            "Done",
+          ),
+        },
+        [
+          designGrid(attrs),
+          // Only a design the catalog lists has an original to fetch.
+          selected === undefined
+            ? null
+            : m(
+                "a",
+                {
+                  class: `type-caption mt-2 inline-block ${LINK_IN_TEXT_CLASS}`,
+                  "data-avatar-source": "",
+                  href: avatarSourceUrl(selected.id),
+                  ...hoverTooltipAttrs(selected.source_path),
+                  onclick: (event: MouseEvent) => {
+                    event.preventDefault();
+                    startDownload(
+                      document,
+                      avatarSourceUrl(selected.id),
+                      `${selected.id}.svg`,
+                      attrs.onDownloadFailed,
+                    );
+                  },
                 },
-              },
-              "Original SVG",
-            ),
-      ],
-    );
-  },
-};
+                "Original SVG",
+              ),
+        ],
+      );
+    },
+  };
+}

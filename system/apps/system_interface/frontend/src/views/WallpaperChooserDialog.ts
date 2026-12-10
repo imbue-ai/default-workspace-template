@@ -53,8 +53,11 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
   /** The pick on its way to the shell, lit at once; cleared when the shell has answered. */
   let pending: { readonly wallpaper: Wallpaper | null } | null = null;
   let error: string | null = null;
+  /** Whether a wallpaper has been pressed since the dialog opened: from then on the desktop behind is left undimmed. */
+  let hasPicked = false;
 
   async function pick(attrs: WallpaperChooserDialogAttrs, wallpaper: Wallpaper | null): Promise<void> {
+    hasPicked = true;
     const mine = { wallpaper };
     pending = mine;
     error = null;
@@ -154,8 +157,8 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
         {
           onDismiss: attrs.onClose,
           onEscape: attrs.onClose,
-          // The desktop behind shows each pick as it is made.
-          scrim: "clear",
+          // The desktop behind shows each pick as it is made, so the first one fades the dimming away.
+          scrim: hasPicked ? "clear" : "dim",
           title: "Change wallpaper",
           card: { "data-wallpaper-chooser": attrs.desktop.id },
           actions: [

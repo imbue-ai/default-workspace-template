@@ -106,7 +106,7 @@ function shortcutContent(
     // its edges. A filter paints the same silhouette from outside the clip. A selected name sits
     // on a patch of the same veil, in its usual ink, and casts nothing: the patch is what sets it
     // off the wallpaper. The patch's sides reach past the box by their own padding, so a name
-    // wraps where it did without one, and `hugWrappedLines` narrows it to a name that wraps.
+    // wraps where it did without one, and `hugWrappedLines` narrows the box of a name that wraps.
     m(
       "span",
       {
@@ -121,8 +121,8 @@ function shortcutContent(
           class:
             "line-clamp-2 max-w-full rounded-md px-2 py-0.5 type-control text-(--desk-shortcut-label-color) " +
             (isSelected ? "bg-(--desk-shortcut-selected-veil)" : ""),
-          oncreate: (vnode: m.VnodeDOM) => hugWrappedLines(vnode.dom as HTMLElement, isSelected),
-          onupdate: (vnode: m.VnodeDOM) => hugWrappedLines(vnode.dom as HTMLElement, isSelected),
+          oncreate: (vnode: m.VnodeDOM) => hugWrappedLines(vnode.dom as HTMLElement),
+          onupdate: (vnode: m.VnodeDOM) => hugWrappedLines(vnode.dom as HTMLElement),
         },
         label,
       ),
@@ -130,13 +130,19 @@ function shortcutContent(
   ];
 }
 
-/** Narrow a selected name's box to its widest line. A box whose text wraps is as wide as the room it was
- *  given, whatever the lines came to, so its patch would stand out past a short pair of lines ("Style" over
- *  "Guide"); no style asks for the width of the lines themselves, so they are measured. The lines are read on
- *  screen, where a lifted icon is drawn larger, and taken back to the box's own scale. */
-export function hugWrappedLines(box: HTMLElement, isSelected: boolean): void {
+/** Narrow a name's box to its widest line. A box whose text wraps is as wide as the room it was given,
+ *  whatever the lines came to, so a patch behind it (a selected name's, or a theme's own) would stand out
+ *  past a short pair of lines ("Style" over "Guide"); no style asks for the width of the lines themselves,
+ *  so they are measured. Once per name, room and set of fonts: a redraw that changed none of them measures
+ *  nothing. The lines are read on screen, where a lifted icon is drawn larger, and taken back to the box's
+ *  own scale. */
+export function hugWrappedLines(box: HTMLElement): void {
+  const room = box.parentElement?.clientWidth ?? 0;
+  const measured = `${box.textContent}|${room}|${document.fonts?.status ?? ""}`;
+  if (box.dataset.hugged === measured) return;
   box.style.width = "";
-  if (!isSelected || box.offsetWidth === 0) return;
+  if (box.offsetWidth === 0) return;
+  box.dataset.hugged = measured;
   const text = document.createRange();
   text.selectNodeContents(box);
   const lines = typeof text.getClientRects === "function" ? [...text.getClientRects()] : [];
