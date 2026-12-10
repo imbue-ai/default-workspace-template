@@ -134,7 +134,8 @@ text_param = "message"
 
 # The keystrokes a person may re-bind in the Keyboard shortcuts dialog (the user-profile-state spec in the mngr
 # repository, section 10). Enter sends, and so does the Cmd/Ctrl pair other chat apps taught; Shift+Enter stays the
-# fixed line break, since a keystroke that matches no action falls through to the composer.
+# fixed line break, since a keystroke that matches no action falls through to the composer. On a touchscreen a bare
+# Enter is the on-screen keyboard's return key, so it breaks the line rather than sending, except while dictating.
 [[keybindings]]
 id = "send-message"
 label = "Send the message"

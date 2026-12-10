@@ -77,13 +77,17 @@ def parking_target_of(url: str) -> ParkingTarget | None:
     return ParkingTarget(host=parsed.hostname, port=parsed.port)
 
 
+# The type scales with the window's width, so the page shows whole in a small window rather than scrolling.
 _PAGE_STYLE: Final[str] = (
     "body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;\n"
-    "height:100vh;margin:0;color:#334155}div{text-align:center;max-width:32rem}code{font-size:0.9em}\n"
-    "button{font:inherit;padding:0.4rem 1rem;border:1px solid #cbd5e1;border-radius:6px;background:#fff;"
-    "color:inherit;\ncursor:pointer}button:hover{background:#f1f5f9}details{margin-top:1.5rem;font-size:0.85em;"
-    "color:#64748b}\nsummary{cursor:pointer}pre{text-align:left;white-space:pre-wrap;word-break:break-word;"
-    "max-height:16rem;overflow:auto;\nbackground:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:0.5rem}"
+    "box-sizing:border-box;min-height:100vh;margin:0;padding:1rem;color:#334155}\n"
+    "div{text-align:center;max-width:32rem;overflow-wrap:anywhere}\n"
+    "h1{font-size:clamp(1rem,5vw,2rem);margin:0 0 0.5em}p{font-size:clamp(0.8125rem,3vw,1rem);margin:0 0 0.75em}\n"
+    "code{font-size:0.9em}button{font:inherit;padding:0.4rem 1rem;border:1px solid #cbd5e1;border-radius:6px;"
+    "background:#fff;color:inherit;\ncursor:pointer}button:hover{background:#f1f5f9}details{margin-top:1.5rem;"
+    "font-size:0.85em;color:#64748b}\nsummary{cursor:pointer}pre{text-align:left;white-space:pre-wrap;"
+    "word-break:break-word;max-height:16rem;overflow:auto;\nbackground:#f8fafc;border:1px solid #e2e8f0;"
+    "border-radius:6px;padding:0.5rem}"
 )
 
 _PAGE_TEMPLATE: Final[str] = """<!DOCTYPE html>
