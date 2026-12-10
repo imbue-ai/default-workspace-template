@@ -18,6 +18,7 @@ from loguru import logger
 
 from imbue.chat.harnesses.antigravity.queue_tracker import AntigravityQueueTracker
 from imbue.chat.harnesses.antigravity.queue_tracker import get_agent_tracker
+from imbue.chat.harnesses.antigravity.queue_tracker import session_token
 from imbue.chat.harnesses.antigravity.turn_state import get_turn_state
 from imbue.chat.harnesses.model import ModelOption
 from imbue.chat.harnesses.model import derived_option
@@ -66,7 +67,10 @@ class AntigravityHarnessSession(FileHarnessSession):
         # queued chip. Reporting Queued there tells the user a message is waiting when it is
         # already on its way, and flashes the shoulder-tap button on every ordinary send.
         is_turn_open = get_turn_state(self._deps.state_dir.name).is_hold_required(self._deps.state_dir)
-        self._queue().enqueue(text, _now_iso(), is_turn_open=is_turn_open)
+        queue = self._queue()
+        # Held for the process running now, by its start marker: this send may have just started it.
+        queue.set_session(session_token(self._deps.state_dir))
+        queue.enqueue(text, _now_iso(), is_turn_open=is_turn_open)
         self._deps.notify_agents_changed()
         logger.debug("antigravity: holding a message for the flush worker ({})", message_id)
         return SendOutcome.OK

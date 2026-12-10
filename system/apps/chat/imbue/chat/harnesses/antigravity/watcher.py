@@ -302,8 +302,8 @@ class AntigravitySessionWatcher(AgentSessionWatcher, TranscriptLoader):
         interleave them cannot see the bug (the original depart-before-arrive test ran on a
         watcher whose poll thread was never started, which is why the race shipped green).
         """
-        # The ONLY caller of set_session. Adopting a new agy session returns the old one's
-        # queue, so it must never happen as a side effect of a read.
+        # Adopting a new agy session returns the old one's queue, so it happens here and before a
+        # send enqueues, never as a side effect of a read.
         self._queue.set_session(session_token(self._state_dir))
         with self._lock:
             # THE EMBARGO (contract A3b). While a flush holds the claim, this thread must not

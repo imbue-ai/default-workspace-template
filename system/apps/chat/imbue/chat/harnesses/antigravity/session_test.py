@@ -1,5 +1,6 @@
 """Unit tests for agy's send: it enqueues, always, and never types."""
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
@@ -108,6 +109,27 @@ def test_held_messages_keep_send_order(tmp_path: Path) -> None:
     session.send("first", "m1")
     session.send("second", "m2")
     assert _queued(session) == ["first", "second"]
+
+
+def test_a_send_after_a_new_process_started_is_held_for_it_and_returns_what_the_old_one_held(tmp_path: Path) -> None:
+    """The route starts a stopped agy before it sends, and the send can land before the poll adopts the new process."""
+    state_dir = tmp_path / "agent-restarted"
+    state_dir.mkdir(parents=True)
+    marker = state_dir / "antigravity_process_started"
+    marker.write_text("")
+    os.utime(marker, ns=(1_700_000_000_000_000_000, 1_700_000_000_000_000_000))
+    session = _session(state_dir, [])
+    session.send("held for the old process", "m1")
+    os.utime(marker, ns=(1_700_000_600_000_000_000, 1_700_000_600_000_000_000))
+
+    session.send("sent after the start", "m2")
+    session._queue().set_session(session_token(state_dir))
+
+    snapshot = session._queue().snapshot()
+    assert [(entry["content"], entry["is_returned"]) for entry in snapshot] == [
+        ("held for the old process", True),
+        ("sent after the start", False),
+    ]
 
 
 def test_a_send_journals_so_it_survives_a_backend_restart(tmp_path: Path) -> None:

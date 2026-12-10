@@ -576,7 +576,7 @@ class AntigravityQueueTracker:
 # silently REPLACED the entry, so the watcher kept using the object it bound at build time
 # while the session enqueued into a new one -- messages that were never delivered, never
 # returned and not recoverable. Session changes are now handled IN PLACE by ``set_session``,
-# and only the watcher calls it, so a read can never mutate the queue as a side effect.
+# and only the watcher's poll and a send call it, so a read can never mutate the queue as a side effect.
 _TRACKERS: dict[str, AntigravityQueueTracker] = {}
 _TRACKERS_LOCK: Final[threading.Lock] = threading.Lock()
 
@@ -586,7 +586,7 @@ def get_tracker(agent_id: str, outbox_path: Path, session_token: str) -> Antigra
 
     ``session_token`` seeds a tracker that does not exist yet; it never re-keys or rebuilds an
     existing one. Adopting a NEW session is :meth:`AntigravityQueueTracker.set_session`, which
-    only the watcher calls.
+    only the watcher's poll and a send call.
     """
     with _TRACKERS_LOCK:
         existing = _TRACKERS.get(agent_id)
