@@ -45,7 +45,10 @@ is the one surface that uses it.
   on, all from one place. The worker is the authority: what it tells the
   page's port is mirrored into the cache, so a page learns a model came ready
   whichever page asked, and a page that hears another ask for a model connects
-  to hear the worker load it.
+  to hear the worker load it. A page whose device seems not to have the model's
+  files asks the other pages whether the worker holds it, and connects if one
+  says so, so a chat opened after another loaded the model finds it loaded even
+  where the browser kept none of its files.
 - `src/transformersEngine.ts`: the transformers.js adapter the worker loads an
   engine with, its caches off; imported by the worker alone, since it carries
   the speech runtime.

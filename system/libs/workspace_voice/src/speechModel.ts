@@ -3,7 +3,8 @@
  * page asks for a model in one place and draws the load's state from one place. The worker that holds the model
  * (``workerHost.ts``) is the authority: what it tells the page's port is mirrored into the cache, so a page
  * learns a model came ready whichever page asked for it. The workspace's pages stay in step by each hearing the
- * one worker; all they say to one another is that a model was asked for, so a page not yet connected connects.
+ * one worker; all they say to one another is that a model was asked for, or that one is loaded, so a page not yet
+ * connected connects.
  *
  * A load is a query a surface observes without fetching (a ``QueryObserver`` given ``enabled: false``) and asks
  * for with ``request``; its progress sits under a key of its own. Nothing here cancels a load or knows of any
@@ -74,6 +75,10 @@ export interface SpeechModelsDeps {
 
 export const SPEECH_MODEL_CHANNEL_NAME = "workspace-voice:speech-model";
 
+/** How long a page whose device seems not to have the model waits for another page to say the worker holds it. The
+ *  pages are frames of one browser, so an answer is all but immediate. */
+export const PEER_ANSWER_WAIT_MS = 300;
+
 export function defaultSpeechModelsDeps(): SpeechModelsDeps {
   return {
     queryClient: getVoiceQueryClient(),
@@ -107,7 +112,7 @@ export interface SpeechModels {
   engine(options: PageDictationOptions): EngineWorkerClient;
 }
 
-function loadQueryKey(options: PageDictationOptions): readonly unknown[] {
+function loadQueryKey(options: Pick<PageDictationOptions, "engineId">): readonly unknown[] {
   return ["speech-model", options.engineId];
 }
 
@@ -126,6 +131,8 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
   const connections = new Map<EngineId, EngineConnection>();
   // The engines this page wants to know about, each with the options to connect by.
   const watched = new Map<EngineId, PageDictationOptions>();
+  // Discoveries waiting on another page to say the engine is loaded, each settled by the answer or its timeout.
+  const awaitingPeers = new Map<EngineId, (() => void)[]>();
   let channel: SpeechModelChannel | null = null;
 
   /** Keep the cache saying what the engine's worker says on ``client``. */
@@ -194,13 +201,42 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
       const data: unknown = event.data;
       if (typeof data !== "object" || data === null) return;
       const { type, engineId } = data as { type?: unknown; engineId?: unknown };
-      if (type !== "speech-model-requested" || typeof engineId !== "string") return;
-      // The worker is about to load a model another page asked for: connected, this page hears it happen.
-      const options = watched.get(engineId);
-      if (options !== undefined) connection(options);
+      if (typeof engineId !== "string") return;
+      switch (type) {
+        case "speech-model-query":
+          // A page cannot tell the model is loaded from its own device, where the store may have kept nothing.
+          if (queryClient.getQueryData(loadQueryKey({ engineId })) !== undefined) {
+            channel?.postMessage({ type: "speech-model-loaded", engineId });
+          }
+          break;
+        case "speech-model-requested":
+        case "speech-model-loaded": {
+          // The worker is loading or holds a model: connected, this page hears it from the worker.
+          const options = watched.get(engineId);
+          if (options === undefined) break;
+          const { greeted } = connection(options);
+          const waiting = awaitingPeers.get(engineId) ?? [];
+          awaitingPeers.delete(engineId);
+          for (const settle of waiting) void greeted.then(settle);
+          break;
+        }
+      }
     };
     return channel;
   };
+
+  /** Ask the workspace's other pages whether the worker holds the engine; settles once one has said so and the
+   *  worker has greeted this page, or once ``PEER_ANSWER_WAIT_MS`` passes with no answer. */
+  const askPeers = (opened: SpeechModelChannel, engineId: EngineId): Promise<void> =>
+    new Promise((resolve) => {
+      const timer = setTimeout(resolve, PEER_ANSWER_WAIT_MS);
+      const settle = (): void => {
+        clearTimeout(timer);
+        resolve();
+      };
+      awaitingPeers.set(engineId, [...(awaitingPeers.get(engineId) ?? []), settle]);
+      opened.postMessage({ type: "speech-model-query", engineId });
+    });
 
   const loadQueryOptions = (options: PageDictationOptions) => ({
     queryKey: loadQueryKey(options),
@@ -224,10 +260,14 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
       // A worker of the page's own starts empty.
       if (!deps.isWorkerShared()) return;
       watched.set(options.engineId, options);
-      openChannel();
-      // Nothing can be loaded that was never downloaded, and a page whose user has not set dictation up should
-      // not start the worker.
-      if (isDownloaded) await connection(options).greeted;
+      const opened = openChannel();
+      if (isDownloaded) {
+        await connection(options).greeted;
+        return;
+      }
+      // A page whose user has not set dictation up should not start the worker, but the files a load downloaded
+      // may not have been kept on the device while the worker still holds the model another page loaded.
+      if (opened !== null) await askPeers(opened, options.engineId);
     },
     engine: (options) => connection(options).client,
   };
