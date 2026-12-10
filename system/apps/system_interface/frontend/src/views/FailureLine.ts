@@ -60,7 +60,7 @@ export const FailureLine: m.Component<FailureLineAttrs> = {
 
 /** The spinner the desktop shows while the startup read of the desktops and apps has not answered. */
 export function bootSpinner(): m.Vnode {
-  return m("span", { "data-boot-spinner": "", class: "boot-spinner text-faint", "aria-label": "Loading" }, [
+  return m("span", { "data-boot-spinner": "", class: "boot-spinner text-content-subtlest", "aria-label": "Loading" }, [
     m.trust(spinnerIcon(28)),
   ]);
 }
@@ -89,7 +89,7 @@ export const BootFailureNotice: m.Component<BootFailureNoticeAttrs> = {
           notice: failure.notice,
           onReportBug,
           marker: "boot-failure-line",
-          messageClass: "text-(length:--font-size-body) text-primary",
+          messageClass: "type-body text-content",
         }),
       ],
     );

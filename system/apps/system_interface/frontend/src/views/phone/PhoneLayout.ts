@@ -298,7 +298,7 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
                     m(BootFailureNotice, { failure: bootFailure, onReportBug: store.reportBugAction() }),
                   )
                 : !store.hasBootAnswered()
-                  ? m("div", { class: "absolute inset-0 flex items-center justify-center bg-page" }, bootSpinner())
+                  ? m("div", { class: "absolute inset-0 flex items-center justify-center bg-surface" }, bootSpinner())
                   : null,
               isHome
                 ? m(HomeGrid, {

@@ -62,7 +62,7 @@ function failureLine(attrs: KeyboardSettingsSectionAttrs, notice: FailureNotice)
     notice,
     onReportBug: attrs.onReportBug,
     marker: "keyboard-settings-failure",
-    messageClass: "type-helper text-danger",
+    messageClass: "type-caption text-content-danger",
   });
 }
 

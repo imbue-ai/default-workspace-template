@@ -271,7 +271,7 @@ export function launcherFailureLine(failure: FailureNotice | null, onReportBug: 
       notice: failure,
       onReportBug,
       marker: "launcher-failure",
-      messageClass: "type-helper text-danger",
+      messageClass: "type-caption text-content-danger",
     }),
   );
 }

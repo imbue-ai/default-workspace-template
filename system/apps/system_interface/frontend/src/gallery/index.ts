@@ -47,7 +47,7 @@ void start().catch((error: unknown) => {
     view: () => {
       const notice = galleryFailureNotice(error, reload);
       return m("div", { class: "flex flex-col items-start gap-1" }, [
-        m(FailureLine, { notice, onReportBug: null, marker: "theme-gallery-failure", messageClass: "text-primary" }),
+        m(FailureLine, { notice, onReportBug: null, marker: "theme-gallery-failure", messageClass: "text-content" }),
         m(
           "div",
           { class: "flex flex-wrap gap-1" },

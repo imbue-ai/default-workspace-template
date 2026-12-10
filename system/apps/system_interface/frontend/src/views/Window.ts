@@ -138,7 +138,7 @@ export function windowPlaceholder(marker: string, notice: FailureNotice, onRepor
       [`data-${marker}`]: "",
       class: "flex h-full w-full flex-col items-center justify-center bg-surface px-6 text-center",
     },
-    m(FailureLine, { notice, onReportBug, marker: `${marker}-notice`, messageClass: "type-label text-primary" }),
+    m(FailureLine, { notice, onReportBug, marker: `${marker}-notice`, messageClass: "type-label text-content" }),
   );
 }
 
