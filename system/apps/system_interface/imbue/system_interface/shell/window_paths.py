@@ -8,6 +8,7 @@ the client when the client is pruned.
 """
 
 from collections.abc import Callable
+from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
 from pathlib import Path
 from typing import Final
@@ -19,6 +20,7 @@ from workspace_layout.errors import InvalidLayoutValueError
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import WindowId
 from workspace_layout.records import StoredWindowPath
+from workspace_layout.state_names import WINDOW_PATHS_DIRNAME
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
@@ -26,7 +28,6 @@ from imbue.system_interface.shell.state_files import STATE_FILES_LOCK
 from imbue.system_interface.shell.state_files import read_json_object
 from imbue.system_interface.shell.state_files import write_json_atomic
 
-WINDOW_PATHS_DIRNAME: Final[str] = "window_paths"
 WINDOW_PATHS_FILE_VERSION: Final[int] = 1
 _FILE_SUFFIX: Final[str] = ".json"
 
@@ -131,6 +132,14 @@ class WindowPathStore(MutableModel):
                 WindowPathsDocument(version=WINDOW_PATHS_FILE_VERSION, windows=kept).model_dump(mode="json"),
             )
         return True
+
+    def replace_paths(self, client_id: ClientId, paths: Mapping[WindowId, StoredWindowPath]) -> None:
+        """Put ``paths`` in place of everything the client's file holds."""
+        document = WindowPathsDocument(
+            version=WINDOW_PATHS_FILE_VERSION, windows={str(window_id): stored for window_id, stored in paths.items()}
+        )
+        with STATE_FILES_LOCK:
+            write_json_atomic(self._path(client_id), document.model_dump(mode="json"))
 
     def move_client_paths(self, previous_id: ClientId, current_id: ClientId) -> bool:
         """Give the file of ``previous_id`` to ``current_id``, which must have none; answers whether there was one."""

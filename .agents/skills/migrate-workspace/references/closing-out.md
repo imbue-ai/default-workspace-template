@@ -7,7 +7,9 @@ conversation, and tell the user the same thing in plain language. It names
 four things:
 
 - **What came over**, including which account was the old workspace's
-  default (the worker's report names it).
+  default (the worker's report names it), and the desktops: each of the
+  user's other devices picks up its old arrangement the first time it opens
+  this workspace.
 - **What's new** to the user's work in the release it moved to: the update
   checks' "what's new" digest, and each app setting a conversion dropped,
   such as an app that was switched off and now runs while its window is
@@ -15,8 +17,9 @@ four things:
   `references/pre-declutter-layout.md` ("Capabilities that did not exist
   then") for what else to tell them.
 - **What needs attention and why**: each app the checks left a follow-up,
-  each rebuild-only setting, each unmerged branch, whether this workspace's
-  backups are on, and what sharing needs (below).
+  each rebuild-only setting, each unmerged branch, each window or icon the
+  desktops left behind, the terminals that came back fresh, whether this
+  workspace's backups are on, and what sharing needs (below).
 - **What was deliberately excluded by design**, each with its one-line
   reason: the backup and tunnel secrets, the old workspace's published share
   and its grantees (this workspace is shared, and admits people, from its own

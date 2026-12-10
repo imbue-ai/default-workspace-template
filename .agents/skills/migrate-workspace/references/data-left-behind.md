@@ -40,7 +40,11 @@ and what their routines have run:
 - each routine's switch, schedule and run history (`routines/`), without its
   locks, and with a run that was in flight on the old machine closed.
 
-`copy-data` lists the rest as `state_left_behind`.
+`copy-data` lists the rest as `state_left_behind`. The shell's desktop
+files (`system_interface/`) are among it: this workspace's desktop reads
+those files live, and they name browsers and chats that do not exist here,
+so the lead brings the desktops across through the desktop itself, once the
+branch is merged.
 
 **What the old workspace's agents kept of their own runs.**
 

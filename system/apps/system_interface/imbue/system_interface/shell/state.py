@@ -24,6 +24,12 @@ from pydantic import Field
 from pydantic import PrivateAttr
 from pydantic import field_validator
 from watchdog.observers.api import BaseObserver
+from workspace_layout.desktop_import import CarriedArrangement
+from workspace_layout.desktop_import import DesktopImportAnswer
+from workspace_layout.desktop_import import DesktopImportBody
+from workspace_layout.desktop_import import UninstalledTheme
+from workspace_layout.desktop_import import arrangement_participant_of_client
+from workspace_layout.desktop_import import arrangement_participant_of_identity
 from workspace_layout.ops import OpRequester
 from workspace_layout.ops import requester_spelling
 from workspace_layout.primitives import ClientId
@@ -48,13 +54,16 @@ from workspace_layout.records import WindowView
 from workspace_profile.snapshot import SNAPSHOT_RELATIVE_PATH
 from workspace_themes.catalog import CachingThemeCatalogLoader
 from workspace_themes.contract import WORKSPACE_COLOR_STATE_PATH
+from workspace_themes.data_types import ThemeCatalog
 from workspace_themes.interfaces import ThemeCatalogLoaderInterface
+from workspace_themes.primitives import ThemeId
 
 from imbue.app_sdk.identity import RequestIdentity
 from imbue.app_sdk.identity import participant_key_of
 from imbue.app_sdk.identity import visiting_user_id
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.mutable_model import MutableModel
+from imbue.imbue_common.pure import pure
 from imbue.system_interface.avatar.catalog import AvatarCatalogStore
 from imbue.system_interface.avatar.catalog import DEFAULT_AVATAR_CATALOG_DIRECTORY
 from imbue.system_interface.avatar.selection import AvatarSelectionStore
@@ -71,6 +80,9 @@ from imbue.system_interface.shell.app_lifecycle import IDLE_SWEEP_INTERVAL_SECON
 from imbue.system_interface.shell.app_lifecycle import NO_WINDOWS_GRACE_SECONDS
 from imbue.system_interface.shell.app_lifecycle import build_app_lifecycle_manager
 from imbue.system_interface.shell.app_theming import AppThemingStore
+from imbue.system_interface.shell.carried_arrangements import CarriedArrangementStore
+from imbue.system_interface.shell.carried_arrangements import arrangement_of_participant
+from imbue.system_interface.shell.carried_arrangements import arrangement_within_desktops
 from imbue.system_interface.shell.client_activity import ClientActivityLog
 from imbue.system_interface.shell.clients import CLIENT_RETENTION
 from imbue.system_interface.shell.clients import ClientStore
@@ -92,6 +104,7 @@ from imbue.system_interface.shell.data_types import LaunchRequest
 from imbue.system_interface.shell.data_types import PlacementsEditOutcome
 from imbue.system_interface.shell.data_types import PlacementsSaveRequest
 from imbue.system_interface.shell.data_types import ShownWindow
+from imbue.system_interface.shell.data_types import ThemeChoices
 from imbue.system_interface.shell.data_types import UserRecord
 from imbue.system_interface.shell.data_types import WindowInputReport
 from imbue.system_interface.shell.data_types import WindowOpenOutcome
@@ -116,6 +129,7 @@ from imbue.system_interface.shell.desktop_document import with_pinned_windows_pl
 from imbue.system_interface.shell.desktop_document import with_window_placed_on_open
 from imbue.system_interface.shell.desktop_document import with_window_raised
 from imbue.system_interface.shell.desktop_document import with_windows_side_by_side
+from imbue.system_interface.shell.desktop_import_checks import desktop_import_problems
 from imbue.system_interface.shell.desktops import DESKTOP_GLYPH_COLORS
 from imbue.system_interface.shell.desktops import DesktopStore
 from imbue.system_interface.shell.desktops import desktop_kept_by_returning_client
@@ -205,6 +219,9 @@ class ShellState(MutableModel):
     )
     clients: ClientStore = Field(frozen=True, description="clients.json")
     users: UserStore = Field(frozen=True, description="users.json: the desktop made for each signed-in visitor")
+    carried_arrangements: CarriedArrangementStore = Field(
+        frozen=True, description="carried_arrangements.json: each person's arrangement an import brought in"
+    )
     profiles: ProfileResolver = Field(
         frozen=True, description="Each account's display name and avatar, from imbue_cloud through the on-disk cache"
     )
@@ -338,8 +355,11 @@ class ShellState(MutableModel):
             self.broadcaster.broadcast_desktops_updated(self.desktop_views(outcome.desktops))
 
     def prune_unseen_clients(self) -> None:
-        """Drop every client unseen for the retention period, together with the layouts it owns (desktop contracts.md section 4.3)."""
+        """Drop every client unseen for the retention period, together with the layouts it owns (desktop contracts.md
+        section 4.3), and the arrangements a desktop import carried once their time has passed."""
         now = datetime.now(timezone.utc)
+        if self.carried_arrangements.delete_if_expired(now):
+            logger.info("Dropped the arrangements a desktop import carried, past their retention")
         pruned = self.clients.prune_unseen(now)
         for client_id in pruned:
             removed = self.placements.delete_client_layouts(client_id)
@@ -433,6 +453,119 @@ class ShellState(MutableModel):
         reordered = self.desktops.reorder_desktops(ordered_own_ids, identity)
         self.broadcast_desktops_updated()
         return reordered
+
+    def import_desktops(self, body: DesktopImportBody) -> DesktopImportAnswer:
+        """Replace every desktop with another workspace's (``workspace_layout.desktop_import``): its desktops and
+        themes, the visitors its desktops were made for, and each person's arrangement, which every client already
+        known here takes up now and each new browser of that person takes up on its first arrival, until the client
+        retention period has passed. Raises DesktopValueError, changing nothing, for a body that names anything
+        this workspace does not hold."""
+        now = datetime.now(timezone.utc)
+        carried_until = now + CLIENT_RETENTION
+        with STATE_FILES_LOCK:
+            if not self.inventory.is_registry_read:
+                raise DesktopValueError("The app registry has not been read yet; import once the shell is up")
+            rows = self._registry_rows()
+            problems = desktop_import_problems(body, rows)
+            if problems:
+                raise DesktopValueError(f"The desktop import was refused: {'; '.join(problems)}")
+            themes, uninstalled_themes = _installed_theme_choices(body, self.themes.load())
+            offered = frozenset(body.offered_shortcut_targets) if body.offered_shortcut_targets is not None else None
+            replaced = self.desktops.replace_desktops(body.desktops, themes, offered, rows)
+            self._record_imported_visitors(body)
+            arrangements = tuple(
+                arrangement_within_desktops(arrangement, body.desktops) for arrangement in body.arrangements
+            )
+            self.carried_arrangements.replace(arrangements, carried_until)
+            desktops = self._reconcile_desktops_with(rows)
+            imported_ids = {desktop.id for desktop in desktops}
+            for desktop in replaced:
+                if desktop.id not in imported_ids:
+                    self.placements.delete_desktop_layouts(desktop.id)
+            rearranged_ids = tuple(
+                record.id
+                for record in self.clients.list_clients()
+                if self._rearrange_known_client(record, arrangements, desktops, now)
+            )
+        self.broadcast_desktops_updated()
+        self.broadcast_themes_changed()
+        imported_window_ids = {window.id for desktop in desktops for window in desktop.windows}
+        for desktop in replaced:
+            self._hint_windows_closed(
+                desktop.id, [window for window in desktop.windows if window.id not in imported_window_ids]
+            )
+        self.lifecycle.wake_soon()
+        logger.info(
+            "Imported {} desktop(s) and {} visitor(s); {} client(s) took up their arrangement",
+            len(desktops),
+            len(body.visitors),
+            len(rearranged_ids),
+        )
+        return DesktopImportAnswer(
+            desktop_ids=tuple(desktop.id for desktop in desktops),
+            rearranged_client_ids=rearranged_ids,
+            carried_until=carried_until,
+            uninstalled_themes=uninstalled_themes,
+        )
+
+    def _record_imported_visitors(self, body: DesktopImportBody) -> None:
+        """Record each visitor an import brought on the desktop made for them, under that desktop's imported name.
+        Runs under the state lock, after the import's desktops are written."""
+        name_by_desktop_id = {desktop.id: desktop.name for desktop in body.desktops}
+        for visitor in body.visitors:
+            self.users.record_user(
+                UserRecord(
+                    user_id=visitor.user_id,
+                    desktop_id=visitor.desktop_id,
+                    desktop_name=name_by_desktop_id[visitor.desktop_id],
+                    email=visitor.email,
+                    display_name=visitor.display_name,
+                    last_seen=visitor.last_seen,
+                )
+            )
+
+    def _rearrange_known_client(
+        self,
+        record: ClientRecord,
+        arrangements: Sequence[CarriedArrangement],
+        desktops: Sequence[Desktop],
+        now: datetime,
+    ) -> bool:
+        """Give a client known before an import its person's arrangement in place of every layout and window path it
+        had, and move it onto the desktop that person was last on; answers whether it had an arrangement to take up.
+        One without keeps no layout and lands where the rule of contracts.md section 4.3 puts it. Runs under the
+        state lock."""
+        self.placements.delete_client_layouts(record.id)
+        self.window_paths.delete_client_paths(record.id)
+        participant = arrangement_participant_of_client(record)
+        arrangement = arrangement_of_participant(arrangements, participant) if participant is not None else None
+        landing = self._take_up_arrangement(record.id, arrangement, desktops, now)
+        if landing is None:
+            landing = resolve_active_desktop(record, desktops)
+        if landing is not None:
+            self.set_client_active_desktop(record.id, landing)
+        for desktop in desktops:
+            self.broadcaster.broadcast_placements_updated(str(desktop.id), str(record.id), mint_save_id())
+        return arrangement is not None
+
+    def _take_up_arrangement(
+        self,
+        client_id: ClientId,
+        arrangement: CarriedArrangement | None,
+        desktops: Sequence[Desktop],
+        now: datetime,
+    ) -> DesktopId | None:
+        """Write a carried arrangement's layouts and window paths as the client's own, and answer the desktop it was
+        last on, when it still stands; None for no arrangement. Runs under the state lock."""
+        if arrangement is None:
+            return None
+        desktop_ids = {desktop.id for desktop in desktops}
+        for desktop_id, layout in arrangement.layout_by_desktop_id.items():
+            if desktop_id in desktop_ids:
+                self.placements.write_layout(desktop_id, client_id, layout, now)
+        if arrangement.window_path_by_window_id:
+            self.window_paths.replace_paths(client_id, arrangement.window_path_by_window_id)
+        return arrangement.active_desktop if arrangement.active_desktop in desktop_ids else None
 
     def require_app_entry(self, app: str) -> AppInventoryEntry:
         """The inventory entry of a registered app; raises DesktopValueError (a 400) for any other name."""
@@ -1003,8 +1136,10 @@ class ShellState(MutableModel):
         """Where a client whose shell page just loaded lands (desktop plan section 3.10): the owner and anonymous
         clients follow the rule of contracts.md section 4.3; a signed-in visitor lands on the desktop made for them,
         seeded from the first desktop on their first arrival (and again, with a notice, if it has since been deleted
-        or is no longer theirs), while a returning client of theirs keeps the desktop it was on. None while the
-        workspace has no desktop."""
+        or is no longer theirs), while a returning client of theirs keeps the desktop it was on. A client arriving
+        for the first time while a desktop import's arrangements are carried starts from its person's: their layouts
+        and window paths, and, for the owner, the desktop they were last on. None while the workspace has no
+        desktop."""
         now = datetime.now(timezone.utc)
         user_id = visiting_user_id(identity)
         # The profile (what the desktop made for a visitor is named after) is resolved before the lock: it may be a
@@ -1018,6 +1153,10 @@ class ShellState(MutableModel):
             shared_landing = resolve_active_desktop(record, desktops)
             if shared_landing is None:
                 return None
+            if record is None:
+                arranged_landing = self._take_up_carried_arrangement(client_id, identity, desktops, now)
+                if arranged_landing is not None:
+                    shared_landing = arranged_landing
             outcome = (
                 self._land_visiting_user(user_id, identity, profile, record, desktops, now)
                 if user_id is not None
@@ -1035,6 +1174,22 @@ class ShellState(MutableModel):
                 str(client_id), str(outcome.desktop_id), recorded.record.desktop_revision, None
             )
         return outcome
+
+    def _take_up_carried_arrangement(
+        self, client_id: ClientId, identity: RequestIdentity, desktops: Sequence[Desktop], now: datetime
+    ) -> DesktopId | None:
+        """Start a client arriving for the first time from its person's arrangement a desktop import carried, when
+        there is one, and answer the desktop that person was last on (None with no arrangement, or when that desktop
+        is gone). Runs under the state lock."""
+        participant = arrangement_participant_of_identity(identity)
+        if participant is None:
+            return None
+        arrangement = arrangement_of_participant(self.carried_arrangements.list_current(now), participant)
+        if arrangement is not None:
+            logger.info(
+                "Client {} starts from the arrangement {} had in the imported desktops", client_id, participant
+            )
+        return self._take_up_arrangement(client_id, arrangement, desktops, now)
 
     def _land_visiting_user(
         self,
@@ -1174,6 +1329,31 @@ class ShellState(MutableModel):
         return outcome
 
 
+@pure
+def _installed_theme_choices(
+    body: DesktopImportBody, catalog: ThemeCatalog
+) -> tuple[ThemeChoices, tuple[UninstalledTheme, ...]]:
+    """An import's theme choices that this workspace can wear, and the ones it cannot, which wear the standard
+    theme instead."""
+    named: list[tuple[DesktopId | None, str]] = [
+        *([(None, body.default_theme)] if body.default_theme is not None else []),
+        *body.theme_by_desktop_id.items(),
+    ]
+    installed = {
+        desktop_id: ThemeId(theme) for desktop_id, theme in named if catalog.find_available(theme) is not None
+    }
+    choices = ThemeChoices(
+        default=installed.get(None),
+        theme_by_desktop_id={desktop_id: theme for desktop_id, theme in installed.items() if desktop_id is not None},
+    )
+    uninstalled = tuple(
+        UninstalledTheme(desktop_id=desktop_id, theme=theme)
+        for desktop_id, theme in named
+        if desktop_id not in installed
+    )
+    return choices, uninstalled
+
+
 def _count_windows_by_app(desktops: DesktopStore) -> Counter[str]:
     """How many windows across every desktop show each app (minimized, pinned, and pulled-out ones included), in
     one read of the desktops; what the lifecycle manager's no-window rule counts."""
@@ -1266,6 +1446,7 @@ def build_shell_state(
         wallpaper_files_directory=_under_repo_root(wallpaper_files_directory, repo_root),
         clients=ClientStore(state_directory=state_directory),
         users=UserStore(state_directory=state_directory),
+        carried_arrangements=CarriedArrangementStore(state_directory=state_directory),
         profiles=profiles
         if profiles is not None
         else ProfileResolver(
