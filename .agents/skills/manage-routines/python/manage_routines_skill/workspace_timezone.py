@@ -541,17 +541,11 @@ def set_timezone(
             print(f"Set the workspace's timezone to {zone_name} by Imbue Studio.")
             return EXIT_OK
         case StudioOutcome.NEEDS_GRANT:
-            whose = (
-                "the primary agent's id"
-                if primary_agent_id
-                else "this agent's own id: no primary agent was found"
+            return _report_grant_needed(
+                workspace_id,
+                is_primary_agent_id=bool(primary_agent_id),
+                studio_detail=answer.detail,
             )
-            print(
-                f"Imbue Studio needs the {UPDATE_PERMISSION} permission on workspace {workspace_id} ({whose}). "
-                f"It answered: {answer.detail}",
-                file=sys.stderr,
-            )
-            return EXIT_NEEDS_GRANT
         case StudioOutcome.REFUSED:
             print(
                 f"Imbue Studio refused to set the timezone to {zone_name}: {answer.detail}",
@@ -559,20 +553,44 @@ def set_timezone(
             )
             return EXIT_REFUSED
         case StudioOutcome.NOT_APPLIED | StudioOutcome.UNREACHABLE:
-            try:
-                apply_timezone_locally(zone_name, paths)
-            except TimezoneApplyError as exc:
-                print(
-                    f"Imbue Studio did not set the timezone ({answer.detail}), and applying it locally failed: {exc}",
-                    file=sys.stderr,
-                )
-                return EXIT_APPLY_FAILED
-            print(
-                f"Set the workspace's timezone to {zone_name} locally (Imbue Studio did not: {answer.detail})."
+            return _apply_locally_after_studio_declined(
+                zone_name, paths, studio_detail=answer.detail
             )
-            return EXIT_OK
         case _ as unreachable:
             assert_never(unreachable)
+
+
+def _report_grant_needed(
+    workspace_id: str, *, is_primary_agent_id: bool, studio_detail: str
+) -> int:
+    whose = (
+        "the primary agent's id"
+        if is_primary_agent_id
+        else "this agent's own id: no primary agent was found"
+    )
+    print(
+        f"Imbue Studio needs the {UPDATE_PERMISSION} permission on workspace {workspace_id} ({whose}). "
+        f"It answered: {studio_detail}",
+        file=sys.stderr,
+    )
+    return EXIT_NEEDS_GRANT
+
+
+def _apply_locally_after_studio_declined(
+    zone_name: str, paths: TimezonePaths, *, studio_detail: str
+) -> int:
+    try:
+        apply_timezone_locally(zone_name, paths)
+    except TimezoneApplyError as exc:
+        print(
+            f"Imbue Studio did not set the timezone ({studio_detail}), and applying it locally failed: {exc}",
+            file=sys.stderr,
+        )
+        return EXIT_APPLY_FAILED
+    print(
+        f"Set the workspace's timezone to {zone_name} locally (Imbue Studio did not: {studio_detail})."
+    )
+    return EXIT_OK
 
 
 def main(
