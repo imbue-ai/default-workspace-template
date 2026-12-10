@@ -516,7 +516,8 @@ def set_timezone(
     """Set the workspace's zone through Imbue Studio, or locally when Studio cannot; return the exit code."""
     if not is_known_zone_name(zone_name, paths.zoneinfo_dir):
         print(
-            f"{zone_name!r} is not a timezone this workspace knows (expected an Area/City name)."
+            f"{zone_name!r} is not a timezone this workspace knows (expected an Area/City name).",
+            file=sys.stderr,
         )
         return EXIT_USAGE
     if gateway is None:
@@ -530,7 +531,8 @@ def set_timezone(
         workspace_id = primary_agent_id or environ.get(ENV_AGENT_ID, "")
         if not workspace_id:
             print(
-                f"Could not find this workspace's id: no primary agent is listed and {ENV_AGENT_ID} is not set."
+                f"Could not find this workspace's id: no primary agent is listed and {ENV_AGENT_ID} is not set.",
+                file=sys.stderr,
             )
             return EXIT_REFUSED
         answer = ask_studio_to_set_timezone(gateway, workspace_id, zone_name)
@@ -546,12 +548,14 @@ def set_timezone(
             )
             print(
                 f"Imbue Studio needs the {UPDATE_PERMISSION} permission on workspace {workspace_id} ({whose}). "
-                f"It answered: {answer.detail}"
+                f"It answered: {answer.detail}",
+                file=sys.stderr,
             )
             return EXIT_NEEDS_GRANT
         case StudioOutcome.REFUSED:
             print(
-                f"Imbue Studio refused to set the timezone to {zone_name}: {answer.detail}"
+                f"Imbue Studio refused to set the timezone to {zone_name}: {answer.detail}",
+                file=sys.stderr,
             )
             return EXIT_REFUSED
         case StudioOutcome.NOT_APPLIED | StudioOutcome.UNREACHABLE:
@@ -559,7 +563,8 @@ def set_timezone(
                 apply_timezone_locally(zone_name, paths)
             except TimezoneApplyError as exc:
                 print(
-                    f"Imbue Studio did not set the timezone ({answer.detail}), and applying it locally failed: {exc}"
+                    f"Imbue Studio did not set the timezone ({answer.detail}), and applying it locally failed: {exc}",
+                    file=sys.stderr,
                 )
                 return EXIT_APPLY_FAILED
             print(

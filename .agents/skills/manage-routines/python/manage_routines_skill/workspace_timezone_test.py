@@ -182,7 +182,7 @@ def test_without_any_workspace_id_nothing_is_sent_or_changed(
     exit_code = _set(ZONE, paths, gateway.environ(), primary_id=None)
 
     assert exit_code == workspace_timezone.EXIT_REFUSED
-    assert "Could not find this workspace's id" in capsys.readouterr().out
+    assert "Could not find this workspace's id" in capsys.readouterr().err
     assert gateway.requests == []
     assert _snapshot(paths) == before
 
@@ -196,8 +196,8 @@ def test_a_missing_grant_names_the_workspace_and_changes_nothing(
     exit_code = _set(ZONE, paths, gateway.environ())
 
     assert exit_code == workspace_timezone.EXIT_NEEDS_GRANT
-    out = capsys.readouterr().out
-    assert f"minds-workspaces-update permission on workspace {_PRIMARY_ID}" in out
+    err = capsys.readouterr().err
+    assert f"minds-workspaces-update permission on workspace {_PRIMARY_ID}" in err
     assert _snapshot(paths) == before
 
 
@@ -212,7 +212,7 @@ def test_a_refusal_is_relayed_and_changes_nothing(
     exit_code = _set(ZONE, paths, gateway.environ())
 
     assert exit_code == workspace_timezone.EXIT_REFUSED
-    assert "'Mars/Olympus' is not an IANA timezone" in capsys.readouterr().out
+    assert "'Mars/Olympus' is not an IANA timezone" in capsys.readouterr().err
     assert _snapshot(paths) == before
 
 
@@ -250,9 +250,9 @@ def test_a_failed_container_write_leaves_the_recorded_zone_as_it_was(
     exit_code = _set(ZONE, failing, unreachable_gateway_environ())
 
     assert exit_code == workspace_timezone.EXIT_APPLY_FAILED
-    out = capsys.readouterr().out
-    assert f"pointed {paths.localtime} at {ZONE!r}" in out
-    assert "The recorded zone was not changed" in out
+    err = capsys.readouterr().err
+    assert f"pointed {paths.localtime} at {ZONE!r}" in err
+    assert "The recorded zone was not changed" in err
     assert os.readlink(paths.localtime) == str(paths.zoneinfo_dir / ZONE)
     assert paths.user_timezone.read_text() == OTHER_ZONE + "\n"
     assert not paths.user_timezone_source.exists()
@@ -267,7 +267,7 @@ def test_a_failed_localtime_swap_changes_nothing(
     exit_code = _set(ZONE, failing, unreachable_gateway_environ())
 
     assert exit_code == workspace_timezone.EXIT_APPLY_FAILED
-    assert "Nothing was changed" in capsys.readouterr().out
+    assert "Nothing was changed" in capsys.readouterr().err
     assert _snapshot(paths) == before
 
 
@@ -281,9 +281,9 @@ def test_a_failed_record_write_says_the_container_was_changed(
     exit_code = _set(ZONE, failing, unreachable_gateway_environ())
 
     assert exit_code == workspace_timezone.EXIT_APPLY_FAILED
-    out = capsys.readouterr().out
-    assert f"applied {ZONE!r} to the container, but could not record it" in out
-    assert "The recorded zone was not changed" not in out
+    err = capsys.readouterr().err
+    assert f"applied {ZONE!r} to the container, but could not record it" in err
+    assert "The recorded zone was not changed" not in err
     assert paths.timezone_name.read_text() == ZONE + "\n"
 
 
@@ -406,7 +406,7 @@ def test_a_missing_grant_on_this_agents_own_id_says_no_primary_agent_was_found(
     assert exit_code == workspace_timezone.EXIT_NEEDS_GRANT
     assert (
         f"on workspace {own_id} (this agent's own id: no primary agent was found)"
-        in capsys.readouterr().out
+        in capsys.readouterr().err
     )
 
 
