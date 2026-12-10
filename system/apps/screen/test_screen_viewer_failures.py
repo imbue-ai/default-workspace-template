@@ -1,10 +1,10 @@
-"""Browser: the Screen's built viewer, framed by a stand-in for the shell, says why the Screen stopped in our words and
-offers what can help through the shell: "Ask an agent to fix this" under a shell; once that ask was refused, "Draft it
-in a chat" and, only where the shell's handshake says Imbue Studio opens one, "Report a bug"; and a refused Start
-under the overlay's title. A state that got no answer names the Screen, offers Try again, and shows no control for a
+"""Browser: the Screen's built viewer, framed by a stand-in for the shell, draws why the Screen stopped as the shared
+in-page failure state (our sentence, the service's text behind "See details", Start, and "Ask an agent to fix this"
+through the shell), leaves a refused ask to the shell, and raises a Start the service fails as a lasting toast while the
+overlay stays as it was. A state that got no answer names the Screen, offers Try again, and shows no control for a
 Screen it knows nothing about.
 
-The service is stood in for by routes answering a crashed stack's state and a refused start; the viewer's event
+The service is stood in for by routes answering a crashed stack's state and a start that fails; the viewer's event
 socket finds nothing and keeps retrying, which changes nothing here.
 """
 
@@ -77,7 +77,7 @@ def desktop_context(module_browser: Browser) -> Iterator[BrowserContext]:
 
 def _serve(context: BrowserContext, can_report_bug: bool, unanswered_state_reads: int = 0) -> None:
     """The shell stand-in saying ``can_report_bug``, the built viewer, a crashed stack's state (after the first
-    ``unanswered_state_reads`` reads of it get the front door's own 503), and a start the service refuses."""
+    ``unanswered_state_reads`` reads of it get the front door's own 503), and a start that fails in the service."""
     stand_in = shell_stand_in_page(f"{_SCREEN_ORIGIN}/", can_report_bug)
     state_reads = 0
 
@@ -100,7 +100,9 @@ def _serve(context: BrowserContext, can_report_bug: bool, unanswered_state_reads
                 route.fulfill(content_type="application/json", body=json.dumps(_CRASHED_STATE))
         elif url == f"{_SCREEN_ORIGIN}/api/start":
             route.fulfill(
-                status=409, content_type="application/json", body=json.dumps({"detail": "the stack is stopping"})
+                status=500,
+                content_type="application/json",
+                body=json.dumps({"detail": "supervisord refused the start"}),
             )
         else:
             route.fulfill(status=404, body="")
@@ -121,45 +123,31 @@ def _open_unsettled(context: BrowserContext) -> tuple[Page, Frame]:
 
 def _open(context: BrowserContext) -> tuple[Page, Frame]:
     page, viewer = _open_unsettled(context)
-    expect(viewer.locator("[data-screen-overlay-title]")).to_have_text("The Screen stopped unexpectedly.")
+    expect(viewer.locator(".failure-state-message")).to_have_text("The Screen stopped unexpectedly.")
     return page, viewer
 
 
-def _ask_and_have_it_refused(page: Page, viewer: Frame) -> None:
-    viewer.locator("[data-screen-ask-agent]").click()
-    page.wait_for_function("window.shellMessages.some((message) => message.type === 'shell:ask-agent')")
-    answer_ask_agent(page, _REFUSED_ASK)
-    expect(viewer.locator("[data-screen-ask-failure] p")).to_have_text("Chat couldn't open that. Try again.")
-
-
-def test_a_crash_offers_an_agent_and_a_refused_ask_a_draft_and_a_bug_report_through_the_shell(
+def test_a_crash_offers_start_and_an_agent_and_leaves_a_refused_ask_to_the_shell(
     desktop_context: BrowserContext,
 ) -> None:
     _serve(desktop_context, can_report_bug=True)
     page, viewer = _open(desktop_context)
-    overlay = viewer.locator("[data-screen-overlay]")
-    expect(overlay.locator("[data-screen-overlay-details] pre")).to_have_text(_CRASH_REASON)
-    expect(overlay.locator("[data-screen-start]")).to_be_visible()
-    expect(viewer.locator("[data-screen-ask-agent]")).to_be_visible()
-    expect(viewer.locator("[data-screen-draft-ask]")).to_be_hidden()
-    expect(viewer.locator("[data-screen-report-bug]")).to_be_hidden()
+    failure = viewer.locator("[data-screen-overlay] .failure-state")
+    expect(failure.locator(".see-details pre")).to_have_text(_CRASH_REASON)
+    expect(failure.locator("button")).to_have_text(["Start", "Ask an agent to fix this"])
 
-    _ask_and_have_it_refused(page, viewer)
-    viewer.locator("[data-screen-draft-ask]").click()
-    viewer.locator("[data-screen-report-bug]").click()
-    page.wait_for_function("window.shellMessages.some((message) => message.type === 'shell:report-bug')")
+    failure.locator(".ask-agent-to-fix").click()
+    page.wait_for_function("window.shellMessages.some((message) => message.type === 'shell:ask-agent')")
+    answer_ask_agent(page, _REFUSED_ASK)
 
-    asked, drafted = shell_messages(page, "shell:ask-agent")
-    assert asked["showsOutcome"] is True
+    expect(failure.locator(".ask-agent-to-fix")).to_have_text("Ask an agent to fix this")
+    expect(failure.locator("button")).to_have_text(["Start", "Ask an agent to fix this"])
+    expect(viewer.locator("body")).not_to_contain_text("Chat couldn't open that.")
+    [asked] = shell_messages(page, "shell:ask-agent")
     assert "delivery" not in asked
     assert "The Screen stopped unexpectedly." in str(asked["text"])
     assert _CRASH_REASON in str(asked["text"])
-    assert (drafted["text"], drafted["delivery"]) == (asked["text"], "draft")
-    [reported] = shell_messages(page, "shell:report-bug")
-    assert reported["message"] == "The Screen stopped unexpectedly."
-    assert reported["details"] == (
-        f"{_CRASH_REASON}\n\nAsking an agent to fix this failed too:\nChat couldn't open that. Try again.\nHTTP 500\nboom"
-    )
+    assert shell_messages(page, "shell:report-bug") == []
 
 
 def test_an_ask_stays_pending_while_the_same_shell_greets_again_and_settles_when_it_answers(
@@ -167,7 +155,7 @@ def test_an_ask_stays_pending_while_the_same_shell_greets_again_and_settles_when
 ) -> None:
     _serve(desktop_context, can_report_bug=True)
     page, viewer = _open(desktop_context)
-    ask = viewer.locator("[data-screen-ask-agent]")
+    ask = viewer.locator("[data-screen-overlay] .failure-state .ask-agent-to-fix")
     ask.click()
     expect(ask).to_have_text("Asking an agent…")
 
@@ -178,35 +166,45 @@ def test_an_ask_stays_pending_while_the_same_shell_greets_again_and_settles_when
 
     answer_ask_agent(page, {"isOpened": True})
     expect(ask).to_have_text("Ask an agent to fix this")
-    expect(viewer.locator("[data-screen-ask-failure]")).to_be_hidden()
 
 
-def test_no_bug_report_where_the_shell_cannot_open_one_and_a_refused_start_is_said(
-    desktop_context: BrowserContext,
-) -> None:
-    _serve(desktop_context, can_report_bug=False)
+def test_a_failed_start_is_a_lasting_toast_and_the_overlay_stays_as_it_was(desktop_context: BrowserContext) -> None:
+    _serve(desktop_context, can_report_bug=True)
     page, viewer = _open(desktop_context)
-    _ask_and_have_it_refused(page, viewer)
-    expect(viewer.locator("[data-screen-draft-ask]")).to_be_visible()
-    expect(viewer.locator("[data-screen-report-bug]")).to_be_hidden()
-    viewer.locator("[data-screen-start]").click()
-    expect(viewer.locator("[data-screen-overlay-body]")).to_have_text("The Screen couldn't start.")
-    expect(viewer.locator("[data-screen-overlay-details] pre")).to_contain_text("the stack is stopping")
+    viewer.locator("[data-screen-overlay] .failure-state-action").click()
+
+    toast = viewer.locator("[data-toast].toast--lasting")
+    expect(toast.locator(".toast-message")).to_have_text("The Screen couldn't start. Try again.")
+    expect(toast.locator(".see-details pre")).to_have_text("HTTP 500\nsupervisord refused the start")
+    expect(toast.locator(".toast-action")).to_have_text(["Ask an agent to fix this"])
+    expect(viewer.locator(".failure-state-message")).to_have_text("The Screen stopped unexpectedly.")
+    expect(viewer.locator("[data-screen-overlay] .failure-state button")).to_have_text(
+        ["Start", "Ask an agent to fix this"]
+    )
+
+    toast.locator(".ask-agent-to-fix").click()
+    page.wait_for_function("window.shellMessages.some((message) => message.type === 'shell:ask-agent')")
+    [asked] = shell_messages(page, "shell:ask-agent")
+    assert "The Screen couldn't start." in str(asked["text"])
+    assert "supervisord refused the start" in str(asked["text"])
+    assert _CRASH_REASON in str(asked["text"])
 
 
 def test_a_state_nothing_answered_names_the_screen_and_try_again_loads_it(desktop_context: BrowserContext) -> None:
     _serve(desktop_context, can_report_bug=True, unanswered_state_reads=1)
     _page, viewer = _open_unsettled(desktop_context)
-    expect(viewer.locator("[data-screen-overlay-title]")).to_have_text("The Screen couldn't load.")
-    expect(viewer.locator("[data-screen-overlay-body]")).to_have_text(
-        "The workspace didn't answer. Try again in a moment."
+    failure = viewer.locator("[data-screen-overlay] .failure-state")
+    expect(failure.locator(".failure-state-message")).to_have_text(
+        "The Screen couldn't load. The workspace didn't answer. Try again in a moment."
     )
-    expect(viewer.locator("[data-screen-report-bug]")).to_be_hidden()
+    expect(failure.locator("button")).to_have_text(["Try again"])
     expect(viewer.locator("[data-screen-agent-overlay]")).to_be_hidden()
     expect(viewer.locator("[data-screen-take-control]")).to_be_hidden()
     expect(viewer.locator("[data-screen-return-control]")).to_be_hidden()
 
-    viewer.locator("[data-screen-reload]").click()
+    failure.locator(".failure-state-action").click()
 
-    expect(viewer.locator("[data-screen-overlay-title]")).to_have_text("The Screen stopped unexpectedly.")
-    expect(viewer.locator("[data-screen-reload]")).to_be_hidden()
+    expect(viewer.locator(".failure-state-message")).to_have_text("The Screen stopped unexpectedly.")
+    expect(viewer.locator("[data-screen-overlay] .failure-state button")).to_have_text(
+        ["Start", "Ask an agent to fix this"]
+    )

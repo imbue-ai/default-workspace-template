@@ -19,9 +19,10 @@
  */
 
 import "./style.css";
+import m from "mithril";
 import { connectToShell } from "@imbue/workspace-ui/src/app_contract";
 import type { ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
-import { failureSentence, type FailureMessage } from "@imbue/workspace-ui/src/models/failure";
+import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
 import { createContextMenuOpener } from "@imbue/workspace-ui/src/components/contextMenuOpener";
 import { installElementContextMenu } from "@imbue/workspace-ui/src/context_menu";
 import { ClipboardBridge, navigatorClipboard, nekoRouteWithToken, serviceClipboardTransport } from "./clipboard";
@@ -33,8 +34,9 @@ import { InputReadiness, SEND_WAIT_MS } from "./input_readiness";
 import { keyboardMapForLanguage } from "./keyboard_map";
 import { MobileControls, isPhoneViewer } from "./mobile";
 import { NekoSocket } from "./neko_socket";
-import { Overlays, START_FAILED_STEM, type FailureHost } from "./overlays";
+import { Overlays, type FailureHost } from "./overlays";
 import { PointerLockControl } from "./pointer_lock";
+import { ScreenToasts, pressStart } from "./toasts";
 import { RemoteCursor, listenForCursor } from "./remote_cursor";
 import { ResizeReporter } from "./resize_reporter";
 import { windowScheduler } from "./scheduler";
@@ -49,7 +51,6 @@ import {
   postReturnControl,
   postScreenSize,
   postSession,
-  postStart,
   postTakeControl,
   type VerbOutcome,
 } from "./service_client";
@@ -96,6 +97,7 @@ class Viewer {
   private readonly strip: Strip;
   private readonly details: DetailsPanel;
   private readonly overlays: Overlays;
+  private readonly toasts = new ScreenToasts();
   private readonly pointerLock: PointerLockControl;
   private readonly visibility: ViewerVisibility;
   private readonly resizeReporter: ResizeReporter;
@@ -114,7 +116,6 @@ class Viewer {
   private screenSize: Size = { width: 0, height: 0 };
   private isSigningIn = false;
   private signInFailureDetails: string | null = null;
-  private startFailure: FailureMessage | null = null;
   private signInRetryTimer = 0;
   private notice: string | null = null;
   private noticeTimer = 0;
@@ -169,7 +170,7 @@ class Viewer {
       }),
     });
     this.overlays = new Overlays(
-      () => void this.start(),
+      () => void pressStart(this.toasts, this.state?.stop_reason ?? null),
       () => this.takeControl(),
       () => this.cancelPendingUrl(),
       () => void this.loadState(),
@@ -201,7 +202,7 @@ class Viewer {
       this.wireTakeControlOnInput();
       this.wireUnmuteOnInput();
     }
-    mount.append(this.root);
+    mount.append(this.root, this.toasts.element);
     // A phone never resizes the Screen (spec D7); the shell gives pages no phone signal, so the shared queries
     // the shell itself switches on decide.
     this.isPhone = isPhoneViewer((query) => window.matchMedia(query).matches);
@@ -415,14 +416,15 @@ class Viewer {
   attachShell(reportLocation: (title: string) => void): void {
     this.reportLocation = reportLocation;
     if (this.state) reportLocation(this.state.title);
-    // A handshake decides which failure buttons the overlay offers, a state or not.
-    this.overlays.syncShellButtons();
+    // A handshake decides which remedies the overlay and the toasts offer, a state or not.
+    m.redraw();
     this.render();
   }
 
-  /** The shell connection the overlay's "Ask an agent to fix this" and "Report a bug" go through. */
+  /** The shell connection the overlay's and the toasts' "Ask an agent to fix this" and "Report a bug" go through. */
   setFailureHost(host: FailureHost): void {
     this.overlays.setHost(host);
+    this.toasts.setHost(host);
   }
 
   /** Reads the Screen's state (``pending``, the one the page asked for as it loaded, else a fresh read); a failure
@@ -438,16 +440,6 @@ class Viewer {
       return;
     }
     this.handleEvent({ type: "state", ...state });
-  }
-
-  /** The overlay's Start (or Try again): a refusal, or no answer, is said under its title until the stack moves. */
-  private async start(): Promise<void> {
-    this.startFailure = null;
-    this.render();
-    const failure = await postStart();
-    if (failure === null) return;
-    this.startFailure = failureSentence(failure, START_FAILED_STEM);
-    this.render();
   }
 
   shellShown(isShown: boolean): void {
@@ -479,7 +471,6 @@ class Viewer {
     const previousTitle = this.state?.title;
     const previousVideoId = this.state?.video_id;
     this.state = state;
-    if (state.lifecycle !== "stopped") this.startFailure = null;
     if (state.title !== previousTitle) this.reportLocation?.(state.title);
     // A session asked for at page load is only good for the stack that ran then.
     if (state.lifecycle !== "running") this.prefetchedSession = null;
@@ -521,7 +512,7 @@ class Viewer {
       this.notice,
     );
     this.pointerLock.setAvailable(isController);
-    this.overlays.update(this.state, this.streamStatus, this.session, this.signInFailureDetails, this.startFailure);
+    this.overlays.update(this.state, this.streamStatus, this.session, this.signInFailureDetails);
     this.input?.setEnabled(canSend);
     this.mobile?.setEnabled(canSend);
     this.remoteCursor.setControlling(mayControl);

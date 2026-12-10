@@ -1,31 +1,20 @@
-/** The overlays over the stage: setting up (or failed to set up), starting, connecting, stopped (with Start), and
- *  the agent dim, which also names a page the human asked to open while the agent drives (spec section 4.2): Take
- *  control opens it, Cancel drops it, offered to the sessions the service lets drop it.
+/** The overlays over the stage: setting up, starting, connecting, stopped (with Start), what failed, and the agent
+ *  dim, which also names a page the human asked to open while the agent drives (spec section 4.2): Take control opens
+ *  it, Cancel drops it, offered to the sessions the service lets drop it. A picture that was shown and then dropped
+ *  (the stream's ``reconnecting``) keeps its last frame in view with no overlay: the strip says what is happening.
  *
- *  A failure says what happened in a sentence of ours, keeps the service's own text behind "See details", and offers
- *  what can help: Start, and "Ask an agent to fix this" where a shell frames the page (it sends the ask to the chat
- *  about the Screen). "Report a bug" is the fallback, as in workspace_ui's FailureRemedies: offered where the shell's
- *  handshake says Imbue Studio opens one, once an ask was refused (beside "Draft it in a chat", which leaves the same
- *  request unsent in a chat's message box) or for a failure that owes help where no agent can be asked. A picture that
- *  was shown and then dropped (the stream's ``reconnecting``) keeps its last frame in view with no overlay: the strip
- *  says what is happening. */
+ *  A failure (the Screen could not load, be set up or start, or stopped unexpectedly) is workspace_ui's in-page
+ *  failure state: a sentence of ours, the service's own text behind "See details", the overlay's way out (Start or
+ *  Try again), and "Ask an agent to fix this" through the shell that frames the page. */
 
-import { askAgentToFix, withAskFailure } from "@imbue/workspace-ui/src/app_contract";
-import type {
-  AgentFixRequest,
-  ReportedFailure,
-  ShellConnection,
-  ShownFailure,
-  StartOutcome,
-} from "@imbue/workspace-ui/src/app_contract";
-import {
-  ASKING_AN_AGENT_LABEL,
-  ASK_AGENT_TO_FIX_LABEL,
-  DRAFT_ASK_LABEL,
-} from "@imbue/workspace-ui/src/components/FailureButtons";
-import { REPORT_A_BUG_LABEL, fallbackSentence, failureSentence } from "@imbue/workspace-ui/src/models/failure";
-import type { Failure, FailureMessage } from "@imbue/workspace-ui/src/models/failure";
+import m from "mithril";
+
+import type { AgentFixRequest, ShellConnection, ShownFailure } from "@imbue/workspace-ui/src/app_contract";
 import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
+import { fallbackSentence, failureSentence } from "@imbue/workspace-ui/src/models/failure";
+import type { Failure } from "@imbue/workspace-ui/src/models/failure";
 import type { ControlDocument, NekoSessionAnswer, ScreenStateDocument } from "./state";
 import { isOwnSessionController } from "./state";
 import type { StreamStatus } from "./webrtc";
@@ -33,106 +22,101 @@ import type { StreamStatus } from "./webrtc";
 /** What the overlay needs of the shell connection for its failure buttons. */
 export type FailureHost = Pick<ShellConnection, "hasShell" | "askAgent" | "canReportBug" | "reportBug">;
 
-/** What the main overlay shows: hidden (null), or a title, a line under it, the details, and the offered actions. */
-export interface OverlayView {
+/** The overlay's way out of a failure, under its label: Start the stack, or load the Screen's state again. */
+interface LeadAction {
+  readonly label: string;
+  readonly does: "start" | "reload";
+}
+
+/** What the main overlay shows: a state with a title (the line under it, what goes behind "See details", and whether
+ *  Start is offered), or a failure, drawn as the in-page failure state. */
+export type OverlayView = StateView | FailureView;
+
+interface StateView {
+  readonly kind: "state";
   readonly title: string;
   readonly body: string;
   readonly details: string | null;
-  /** The Start button's label, or null when it is not offered. */
-  readonly startLabel: string | null;
-  /** Whether "Try again" loads the Screen's state again (the page never got one). */
-  readonly isReloadOffered: boolean;
-  /** What "Ask an agent to fix this" hands the agent, or null when it is not offered. */
-  readonly agentFix: AgentFixRequest | null;
-  /** Whether "Report a bug" stands in for the agent where none can be asked. */
-  readonly isHelpOwed: boolean;
+  readonly isStartOffered: boolean;
+}
+
+interface FailureView {
+  readonly kind: "failure";
+  readonly failure: ShownFailure;
+  /** Null where nothing here can help: set-up runs again at the next boot. */
+  readonly lead: LeadAction | null;
+  /** What the agent is asked, where that is more than the failure's sentence and details. */
+  readonly request?: AgentFixRequest;
 }
 
 const INSTALL_FAILED_STEM = "The Screen couldn't be set up in this workspace";
 /** What failed when the stack would not start, or a Start was refused or not answered. */
 export const START_FAILED_STEM = "The Screen couldn't start";
-const STOPPED_UNEXPECTEDLY_STEM = "The Screen stopped unexpectedly";
+const STOPPED_UNEXPECTEDLY = "The Screen stopped unexpectedly.";
 const LOAD_FAILED_STEM = "The Screen couldn't load";
+const START: LeadAction = { label: "Start", does: "start" };
 
 function joinDetails(parts: readonly (string | null)[]): string | null {
   const kept = parts.filter((part): part is string => part !== null && part.trim() !== "");
   return kept.length === 0 ? null : kept.join("\n");
 }
 
-function view(title: string, fields: Partial<Omit<OverlayView, "title">> = {}): OverlayView {
+function stateView(
+  title: string,
+  fields: { body?: string; details?: string | null; isStartOffered?: boolean } = {},
+): StateView {
   return {
+    kind: "state",
     title,
-    body: "",
-    details: null,
-    startLabel: null,
-    isReloadOffered: false,
-    agentFix: null,
-    isHelpOwed: false,
-    ...fields,
+    body: fields.body ?? "",
+    details: fields.details ?? null,
+    isStartOffered: fields.isStartOffered ?? false,
   };
 }
 
 /** What the main overlay shows when the page could not load the Screen's state at all. */
 export function describeLoadFailure(failure: Failure): OverlayView {
   const told = failureSentence(failure, LOAD_FAILED_STEM);
-  const fields = {
-    details: told.details,
-    isReloadOffered: true,
-    agentFix: told.isHelpOwed ? { whatFailed: LOAD_FAILED_STEM, details: told.details } : null,
-    isHelpOwed: told.isHelpOwed,
+  // These sentences do not name the Screen, so they follow a stem that does.
+  const isUnnamed = failure.cause === "not_answered" || failure.cause === "user_facing";
+  return {
+    kind: "failure",
+    failure: { ...told, message: isUnnamed ? `${LOAD_FAILED_STEM}. ${told.message}` : told.message },
+    lead: { label: "Try again", does: "reload" },
+    request: { whatFailed: LOAD_FAILED_STEM, details: told.details },
   };
-  // These sentences do not name the Screen, so they go under a title that does.
-  if (failure.cause === "not_answered" || failure.cause === "user_facing") {
-    return view(`${LOAD_FAILED_STEM}.`, { ...fields, body: told.message });
-  }
-  return view(told.message, fields);
 }
 
-function stoppedView(state: ScreenStateDocument, startFailure: FailureMessage | null): OverlayView {
+function stoppedView(state: ScreenStateDocument): OverlayView {
   const details = state.stop_reason;
-  let stopped: OverlayView;
   switch (state.stop_cause) {
     case "start_failed":
-      stopped = view(fallbackSentence(START_FAILED_STEM), {
-        details,
-        startLabel: "Try again",
-        agentFix: { whatFailed: START_FAILED_STEM, details },
-        isHelpOwed: true,
-      });
-      break;
+      return {
+        kind: "failure",
+        failure: { message: fallbackSentence(START_FAILED_STEM), details, isHelpOwed: true },
+        lead: { label: "Try again", does: "start" },
+        request: { whatFailed: START_FAILED_STEM, details },
+      };
     case "crashed":
-      stopped = view(`${STOPPED_UNEXPECTEDLY_STEM}.`, {
-        details,
-        startLabel: "Start",
-        agentFix: { whatFailed: STOPPED_UNEXPECTEDLY_STEM, details },
-        isHelpOwed: true,
-      });
-      break;
+      return {
+        kind: "failure",
+        failure: { message: STOPPED_UNEXPECTEDLY, details, isHelpOwed: true },
+        lead: START,
+      };
     case "out_of_memory":
-      stopped = view(`${STOPPED_UNEXPECTEDLY_STEM}.`, {
-        body: "The workspace ran low on memory, so the Screen was stopped to keep everything else running.",
-        details,
-        startLabel: "Start",
-        agentFix: { whatFailed: `${STOPPED_UNEXPECTEDLY_STEM}: the workspace ran low on memory`, details },
-      });
-      break;
+      return {
+        kind: "failure",
+        failure: {
+          message: "The workspace ran low on memory, so the Screen was stopped to keep everything else running.",
+          details,
+          isHelpOwed: true,
+        },
+        lead: START,
+      };
     case "requested":
     case null:
-      stopped = view("The Screen was stopped.", { details, startLabel: "Start" });
-      break;
+      return stateView("The Screen was stopped.", { details, isStartOffered: true });
   }
-  // A Start that was refused or not answered says so under the title, its own details first.
-  if (startFailure === null) return stopped;
-  const joined = joinDetails([startFailure.details, details]);
-  return {
-    ...stopped,
-    // A refused Start after a failed start would repeat the title word for word.
-    body: startFailure.message === stopped.title ? stopped.body : startFailure.message,
-    details: joined,
-    agentFix:
-      stopped.agentFix ?? (startFailure.isHelpOwed ? { whatFailed: START_FAILED_STEM, details: joined } : null),
-    isHelpOwed: stopped.isHelpOwed || startFailure.isHelpOwed,
-  };
 }
 
 /** What the main overlay shows for the stack's state and this viewer's connection to it; null hides it. */
@@ -141,34 +125,40 @@ export function describeOverlay(
   streamStatus: StreamStatus,
   session: NekoSessionAnswer | null,
   signInFailureDetails: string | null,
-  startFailure: FailureMessage | null,
 ): OverlayView | null {
   switch (state.lifecycle) {
     case "installing":
       if (state.install_failure !== null) {
         const details = joinDetails([state.install_reason, state.install_failure]);
-        return view(`${INSTALL_FAILED_STEM}.`, {
-          body: "Setup runs again the next time the workspace starts.",
-          details,
-          agentFix: { whatFailed: INSTALL_FAILED_STEM, details },
-        });
+        return {
+          kind: "failure",
+          failure: {
+            message: `${INSTALL_FAILED_STEM}. Setup runs again the next time the workspace starts.`,
+            details,
+            isHelpOwed: true,
+          },
+          lead: null,
+          request: { whatFailed: INSTALL_FAILED_STEM, details },
+        };
       }
-      return view("The Screen is still being set up in this workspace.", {
+      return stateView("The Screen is still being set up in this workspace.", {
         body: "It starts on its own once it's ready; the first time can take a few minutes.",
         details: state.install_reason,
       });
     case "starting":
-      return view("Starting the Screen");
+      return stateView("Starting the Screen");
     case "stopped":
-      return stoppedView(state, startFailure);
+      return stoppedView(state);
     case "running":
-      if (streamStatus === "connected" || streamStatus === "reconnecting" || streamStatus === "screencast") return null;
-      if (streamStatus === "failed") return view("The stream could not connect");
-      if (session !== null) return view("Connecting to the Screen");
-      if (signInFailureDetails !== null) {
-        return view("Couldn't connect to the Screen. Retrying…", { details: signInFailureDetails });
+      if (streamStatus === "connected" || streamStatus === "reconnecting" || streamStatus === "screencast") {
+        return null;
       }
-      return view("Signing in to the Screen");
+      if (streamStatus === "failed") return stateView("The stream could not connect");
+      if (session !== null) return stateView("Connecting to the Screen");
+      if (signInFailureDetails !== null) {
+        return stateView("Couldn't connect to the Screen. Retrying…", { details: signInFailureDetails });
+      }
+      return stateView("Signing in to the Screen");
   }
 }
 
@@ -195,96 +185,42 @@ const DIM_TITLE_CLASS = `${TITLE_CLASS} drop-shadow-legible`;
 const DIM_DETAIL_CLASS = "screen-overlay__detail max-w-[576px] type-body text-content-inverse drop-shadow-legible";
 const MAIN_ACTION_CLASS = buttonClass("secondary", { extra: "pointer-events-auto" });
 const SIDE_ACTION_CLASS = buttonClass("inverse", { extra: "pointer-events-auto" });
-const DETAILS_CLASS = "screen-overlay__details see-details max-w-[576px] type-caption text-content-inverse-subtle";
-const ACTIONS_CLASS = "screen-overlay__actions flex flex-wrap justify-center gap-2";
 
 export class Overlays {
   readonly element = document.createElement("div");
   private readonly title = document.createElement("div");
   private readonly body = document.createElement("div");
-  private readonly details = document.createElement("details");
-  private readonly detailsText = document.createElement("pre");
-  private readonly actions = document.createElement("div");
+  /** Where the overlay's Mithril part draws: a state's "See details", or the failure state. */
+  private readonly content = document.createElement("div");
   private readonly startButton = document.createElement("button");
-  private readonly reloadButton = document.createElement("button");
-  private readonly askAgentButton = document.createElement("button");
-  private readonly askFailure = document.createElement("div");
-  private readonly askFailureMessage = document.createElement("p");
-  private readonly askFailureDetails = document.createElement("details");
-  private readonly askFailureDetailsText = document.createElement("pre");
-  private readonly fallbackActions = document.createElement("div");
-  private readonly draftAskButton = document.createElement("button");
-  private readonly reportBugButton = document.createElement("button");
   private readonly dim = document.createElement("div");
   private readonly dimTitle = document.createElement("div");
   private readonly dimPending = document.createElement("div");
   private readonly dimTake = document.createElement("button");
   private readonly dimCancel = document.createElement("button");
   private host: FailureHost | null = null;
-  private agentFix: AgentFixRequest | null = null;
-  private reported: ReportedFailure | null = null;
-  private isHelpOwed = false;
-  /** Which failure the overlay shows: changes when it hides or shows another, so an ask settling later knows. */
-  private shownFailure = 0;
-  /** The failure the pending ask was made about (``shownFailure`` at the press), or null when none is pending. */
-  private askingAbout: number | null = null;
-  /** Counts presses, so an answer to an earlier press never replaces what a later one shows. */
-  private askPresses = 0;
-  private askFailureShown: ShownFailure | null = null;
+  private shown: OverlayView | null = null;
 
-  constructor(onStart: () => void, onTakeControl: () => void, onCancelPendingUrl: () => void, onReload: () => void) {
+  constructor(
+    private readonly onStart: () => void,
+    onTakeControl: () => void,
+    onCancelPendingUrl: () => void,
+    private readonly onReload: () => void,
+  ) {
     this.element.className = COVER_CLASS;
     this.element.dataset.screenOverlay = "true";
     this.title.className = TITLE_CLASS;
     this.title.dataset.screenOverlayTitle = "true";
     this.body.className = DETAIL_CLASS;
     this.body.dataset.screenOverlayBody = "true";
-    const summary = document.createElement("summary");
-    summary.textContent = "See details";
-    this.details.className = DETAILS_CLASS;
-    this.details.dataset.screenOverlayDetails = "true";
-    this.details.append(summary, this.detailsText);
-    this.actions.className = ACTIONS_CLASS;
+    this.content.className = "screen-overlay__content contents";
     this.startButton.className = MAIN_ACTION_CLASS;
+    this.startButton.textContent = "Start";
     this.startButton.dataset.screenStart = "true";
     this.startButton.addEventListener("click", () => onStart());
-    this.reloadButton.className = MAIN_ACTION_CLASS;
-    this.reloadButton.textContent = "Try again";
-    this.reloadButton.dataset.screenReload = "true";
-    this.reloadButton.addEventListener("click", () => onReload());
-    this.askAgentButton.className = `${SIDE_ACTION_CLASS} ask-agent-to-fix`;
-    this.askAgentButton.textContent = ASK_AGENT_TO_FIX_LABEL;
-    this.askAgentButton.dataset.screenAskAgent = "true";
-    this.askAgentButton.addEventListener("click", () => void this.askAgent());
-    this.draftAskButton.className = `${SIDE_ACTION_CLASS} draft-ask`;
-    this.draftAskButton.textContent = DRAFT_ASK_LABEL;
-    this.draftAskButton.dataset.screenDraftAsk = "true";
-    this.draftAskButton.addEventListener("click", () => {
-      if (this.host === null || this.agentFix === null) return;
-      // The shell tells a draft that could not be made itself.
-      void askAgentToFix(this.host, this.agentFix, { showsOutcome: true }, "draft");
-    });
-    this.reportBugButton.className = `${SIDE_ACTION_CLASS} report-bug`;
-    this.reportBugButton.textContent = REPORT_A_BUG_LABEL;
-    this.reportBugButton.dataset.screenReportBug = "true";
-    this.reportBugButton.addEventListener("click", () => {
-      if (this.host !== null && this.reported !== null) {
-        this.host.reportBug(withAskFailure(this.reported, this.askFailureShown));
-      }
-    });
-    this.actions.append(this.startButton, this.reloadButton, this.askAgentButton);
-    this.fallbackActions.className = ACTIONS_CLASS;
-    this.fallbackActions.append(this.draftAskButton, this.reportBugButton);
-    const askFailureSummary = document.createElement("summary");
-    askFailureSummary.textContent = "See details";
-    this.askFailureDetails.className = DETAILS_CLASS;
-    this.askFailureDetails.append(askFailureSummary, this.askFailureDetailsText);
-    this.askFailure.className = DETAIL_CLASS;
-    this.askFailure.setAttribute("role", "alert");
-    this.askFailure.dataset.screenAskFailure = "true";
-    this.askFailure.hidden = true;
-    this.askFailure.append(this.askFailureMessage, this.askFailureDetails);
-    this.element.append(this.title, this.body, this.details, this.actions, this.askFailure, this.fallbackActions);
+    this.element.append(this.title, this.body, this.content, this.startButton);
+    // A mounted root, not a one-off render: the ask button redraws itself once the shell answers.
+    m.mount(this.content, { view: () => this.contentView() });
     // Until the first state arrives, the page is loading: nothing to start, nothing failed.
     this.showLoading();
     this.dim.className = DIM_CLASS;
@@ -317,9 +253,8 @@ export class Overlays {
     streamStatus: StreamStatus,
     session: NekoSessionAnswer | null,
     signInFailureDetails: string | null,
-    startFailure: FailureMessage | null,
   ): void {
-    this.render(describeOverlay(state, streamStatus, session, signInFailureDetails, startFailure));
+    this.render(describeOverlay(state, streamStatus, session, signInFailureDetails));
     const control: ControlDocument = state.control;
     const isAgent = control.controller === "agent" && state.lifecycle === "running";
     this.dim.hidden = !isAgent;
@@ -336,57 +271,6 @@ export class Overlays {
     }
   }
 
-  /** Show "Ask an agent to fix this" as the host now says it can work, for what the overlay shows, and what stands
-   *  in for it: "Draft it in a chat" and "Report a bug" under an ask that was refused in a way that owes help, and
-   *  "Report a bug" alone for a failure that owes help where no agent can be asked. The shell's handshake can arrive
-   *  after the overlay was drawn. */
-  syncShellButtons(): void {
-    const isAgentOffered = this.agentFix !== null && this.host !== null && this.host.hasShell();
-    const isAskRefused = isAgentOffered && this.askFailureShown?.isHelpOwed === true;
-    this.askAgentButton.hidden = !isAgentOffered;
-    this.draftAskButton.hidden = !isAskRefused;
-    // One Report a bug files the overlay's failure and a refused ask's together.
-    const isReportOffered = isAskRefused || (this.isHelpOwed && !isAgentOffered);
-    this.reportBugButton.hidden = !isReportOffered || this.host === null || !this.host.canReportBug();
-    this.fallbackActions.hidden = this.draftAskButton.hidden && this.reportBugButton.hidden;
-  }
-
-  /** "Ask an agent to fix this": pending until the shell says the chat about the Screen opened, or why it could not. */
-  private async askAgent(): Promise<void> {
-    if (this.host === null || this.agentFix === null || this.askingAbout === this.shownFailure) return;
-    const askedAbout = this.shownFailure;
-    this.askPresses += 1;
-    const press = this.askPresses;
-    this.askingAbout = askedAbout;
-    this.showAskFailure(null);
-    this.syncAskButton();
-    // Applies only while the overlay still shows the failure asked about and no press came since.
-    const show = (outcome: StartOutcome): void => {
-      if (this.shownFailure === askedAbout && this.askPresses === press) {
-        this.showAskFailure(outcome.isOpened ? null : outcome.failure);
-      }
-    };
-    const outcome = await askAgentToFix(this.host, this.agentFix, { showsOutcome: true, onLateAnswer: show });
-    if (this.askingAbout === askedAbout && this.askPresses === press) this.askingAbout = null;
-    this.syncAskButton();
-    show(outcome);
-  }
-
-  private syncAskButton(): void {
-    const isAsking = this.askingAbout === this.shownFailure;
-    this.askAgentButton.textContent = isAsking ? ASKING_AN_AGENT_LABEL : ASK_AGENT_TO_FIX_LABEL;
-    this.askAgentButton.disabled = isAsking;
-  }
-
-  private showAskFailure(failure: ShownFailure | null): void {
-    this.askFailureShown = failure;
-    this.askFailure.hidden = failure === null;
-    this.askFailureMessage.textContent = failure?.message ?? "";
-    this.askFailureDetails.hidden = failure?.details == null;
-    this.askFailureDetailsText.textContent = failure?.details ?? "";
-    this.syncShellButtons();
-  }
-
   /** The page could not load the state at all; the service's events bring it once the service answers. */
   showLoadFailure(failure: Failure): void {
     this.render(describeLoadFailure(failure));
@@ -394,35 +278,33 @@ export class Overlays {
 
   /** Try again was pressed on a load failure: the page is loading again. */
   showLoading(): void {
-    this.render(view("Loading the Screen"));
+    this.render(stateView("Loading the Screen"));
+  }
+
+  private contentView(): m.Children {
+    const shown = this.shown;
+    if (shown === null) return null;
+    if (shown.kind === "state") return m(SeeDetails, { details: shown.details, onInverse: true });
+    const { lead } = shown;
+    return m(FailureState, {
+      connection: this.host,
+      failure: shown.failure,
+      request: shown.request,
+      action:
+        lead === null ? null : { label: lead.label, onclick: lead.does === "start" ? this.onStart : this.onReload },
+      extra: "screen-overlay__failure",
+    });
   }
 
   private render(shown: OverlayView | null): void {
-    // A failed ask belongs to the failure it was asked about.
-    if (shown === null || this.element.hidden || shown.title !== this.title.textContent) {
-      this.shownFailure += 1;
-      this.showAskFailure(null);
-      this.syncAskButton();
-    }
-    if (shown === null) {
-      this.element.hidden = true;
-      return;
-    }
-    this.element.hidden = false;
-    this.title.textContent = shown.title;
-    this.body.textContent = shown.body;
-    this.body.hidden = shown.body === "";
-    this.details.hidden = shown.details === null;
-    this.detailsText.textContent = shown.details ?? "";
-    this.startButton.hidden = shown.startLabel === null;
-    this.startButton.textContent = shown.startLabel ?? "";
-    this.reloadButton.hidden = !shown.isReloadOffered;
-    this.agentFix = shown.agentFix;
-    this.reported = {
-      message: shown.body === "" ? shown.title : `${shown.title} ${shown.body}`,
-      details: shown.details,
-    };
-    this.isHelpOwed = shown.isHelpOwed;
-    this.syncShellButtons();
+    this.shown = shown;
+    this.element.hidden = shown === null;
+    const state = shown?.kind === "state" ? shown : null;
+    this.title.hidden = state === null;
+    this.title.textContent = state?.title ?? "";
+    this.body.hidden = state === null || state.body === "";
+    this.body.textContent = state?.body ?? "";
+    this.startButton.hidden = state === null || !state.isStartOffered;
+    m.redraw.sync();
   }
 }
