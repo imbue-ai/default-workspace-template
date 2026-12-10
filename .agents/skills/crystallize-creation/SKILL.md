@@ -18,7 +18,7 @@ Standing instructions:
 
 - **Never crystallize without a go-ahead**: a yes to Step 1, the user's
   explicit invocation, or a handoff from `build-app` or `fetch-process-show`.
-  It covers the finished result too: nobody approves that again.
+  It covers the finished result too: nobody approves it again.
 - **Never crystallize a turn whose process would not repeat recognizably on a
   re-run.** Model-judgement steps within a stable process do NOT disqualify it.
 - **Never harden inline.** Hardening always runs in the background worker.
@@ -82,7 +82,8 @@ Wait for the reply. If no, stop.
 
 ## Step 2: Name the creation and open a tracking ticket
 
-Pick a short kebab-case slug `$NAME` for the creation (e.g. `migrate-config`).
+Pick a short kebab-case slug `$NAME` that says what the creation does (e.g.
+`migrate-config`; the naming rule is in `AGENTS.md`).
 If the skill that invoked you handed you a slug (and a `source_artifacts_dir`),
 reuse it. `$CREATIONS`, where a shared reference uses it, is the one creation
 as the task file names it: `skill:$NAME`, `app:<app name>` or
@@ -284,5 +285,5 @@ go live by the creation's type as it says, with what a new creation adds:
   the ticket.
 - **service**: restart its programs, then close the ticket.
 
-Then tell the user in one line what changed, as `harden-lead.md` ("Telling
-the user what changed") says.
+Then tell the user what changed, as `harden-lead.md` ("Telling the user
+what changed") says.

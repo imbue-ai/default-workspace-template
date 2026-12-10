@@ -163,6 +163,7 @@ import { focusTargetOf, isShownWindowGone, phoneLanding, shownWindowOf } from ".
 import {
   STILL_CONNECTING_NOTICE,
   cellForAddedShortcut,
+  drawnShortcutsOf,
   findShortcut,
   isShortcutOf,
   nextDesktopName,
@@ -532,7 +533,7 @@ interface ReleasedWatchedDrag {
 
 type Listener = () => void;
 
-/** The theme this client wears, and whether it is a choice Desktop settings shows without having saved it. */
+/** The theme this client wears, and whether it is a choice the theme chooser shows without having saved it. */
 export interface ShownTheme {
   readonly record: ThemeRecord;
   readonly isPreview: boolean;
@@ -550,7 +551,7 @@ export class DesktopStore {
   private isLauncherSendingNow = false;
   // Set when the shell had to seed a fresh desktop for this user at arrival; the notice shows once.
   private replacedDesktop: ReplacedDesktop | null = null;
-  /** A theme picked in a desktop's settings and not yet saved: shown while that desktop is on screen. */
+  /** A theme picked in the theme chooser and not yet saved: shown while that desktop is on screen. */
   private themePreview: { readonly desktopId: string; readonly choice: string | null } | null = null;
   /** The workspace's themes as the shell last answered or pushed them. */
   private themeCatalog: ThemeCatalog = EMPTY_THEME_CATALOG;
@@ -3443,11 +3444,11 @@ export class DesktopStore {
     return this.restingShortcuts();
   }
 
-  /** Where the shortcuts sit with nothing in the hand: their placement over the current grid. */
+  /** Where the drawn shortcuts sit with nothing in the hand: their placement over the current grid. */
   private restingShortcuts(): readonly PlacedShortcut[] {
     const desktop = activeDesktop(this.state);
     if (desktop === null) return [];
-    return placeShortcuts(desktop.shortcuts, this.gridDimensions());
+    return placeShortcuts(drawnShortcutsOf(this.state, desktop), this.gridDimensions());
   }
 
   /** The box of the cell a shortcut is placed in, or null when the desktop holds no such shortcut: what the

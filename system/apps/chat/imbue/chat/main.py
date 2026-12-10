@@ -34,6 +34,9 @@ from imbue.chat.chat_records import CHAT_RECORDS_DIRNAME
 from imbue.chat.chat_records import FileChatRecordStore
 from imbue.chat.chat_settings import ChatSettingsStore
 from imbue.chat.chat_settings import SETTINGS_FILENAME
+from imbue.chat.cloud_connections import CONNECTOR_CHOICE_FILENAME
+from imbue.chat.cloud_connections import ConnectorChoiceStore
+from imbue.chat.cloud_connections import record_connected_in_background
 from imbue.chat.config import Config
 from imbue.chat.config import load_config
 from imbue.chat.event_queues import AgentEventQueues
@@ -51,6 +54,8 @@ from imbue.chat.main_chat import MainChatStore
 from imbue.chat.mentions import MENTIONS_DIRNAME
 from imbue.chat.mentions import MentionStore
 from imbue.chat.message_stamps import MessageStampStore
+from imbue.chat.message_stamps import REPLY_STAMPS_FILENAME
+from imbue.chat.message_stamps import REPLY_STAMPS_KEY
 from imbue.chat.message_stamps import STAMPS_FILENAME
 from imbue.chat.roster_client import RosterClient
 from imbue.chat.secret_requests import DEFAULT_SECRETS_DIRECTORY
@@ -152,6 +157,7 @@ def build_production_state(
     agent_manager = AgentManager.build(
         broadcaster,
         message_stamps=MessageStampStore(path=data_dir / STAMPS_FILENAME),
+        reply_stamps=MessageStampStore(path=data_dir / REPLY_STAMPS_FILENAME, key=REPLY_STAMPS_KEY),
         main_chat=MainChatStore(path=data_dir / MAIN_CHAT_FILENAME),
         # The main chat never sleeps; a secondary's chats are a preview's, so it wakes nothing.
         keeps_main_chat_awake=not is_secondary,
@@ -207,8 +213,10 @@ def build_production_state(
         # One long-lived service per app: it holds the in-flight sign-in PTY between the
         # start call and the polls that advance it. A successful re-auth restarts the live agents
         # bound to that account -- they do not pick up a swapped credential until they next start.
+        # A sign-in also has the account's cloud connections read, once, on a thread of its own.
         auth_flows=AuthFlowService.create(
             restart_bound_agents=agent_manager.restart_agents_on_account_in_background,
+            on_signed_in=record_connected_in_background,
             is_first_run_provider_step_pending=agent_manager.is_first_run_provider_step_pending,
         ),
         # Read-only: it reports claude's auth state and writes and restarts nothing, so it
@@ -225,6 +233,7 @@ def build_production_state(
         authors=authors,
         roster=RosterClient(shell=shell),
         mentions=MentionStore(root=data_dir / MENTIONS_DIRNAME),
+        connector_choice=ConnectorChoiceStore(path=data_dir / CONNECTOR_CHOICE_FILENAME),
         tray_feed=tray_feed,
         lounge=lounge,
     )

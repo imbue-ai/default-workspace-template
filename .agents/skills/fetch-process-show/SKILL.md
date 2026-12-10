@@ -1,6 +1,6 @@
 ---
 name: fetch-process-show
-description: "Fetch data from somewhere (an external service, an API, a third-party source, uploaded data) validating auth, process it, and show it to the user -- the \"go get all this stuff, do something to it, and put it in front of me\" task. Use when the ask is to retrieve real data or process real data the user uploaded, transform/summarize/classify it, and surface the result. Start here even when the ask names the surface rather than the data (\"build me a dashboard over this dump\"): this skill hands build-app the fetched sample."
+description: "Fetch data from somewhere (an external service, an API, a third-party source, uploaded data), process it, and show it to the user -- the \"go get all this stuff, do something to it, and put it in front of me\" task. Use when the ask is to retrieve real data or process real data the user uploaded, transform/summarize/classify it, and surface the result. Comes before build-app even when the ask names the surface rather than the data (\"build me a dashboard over this dump\")."
 metadata:
   author: imbue
 ---
@@ -105,8 +105,8 @@ scripts, services, tests or commits yet, and doing the processing by hand, in
 context, is fine as long as the *output* is real. Save it to
 `data/.tasks/fetch-process-show/$SLUG/sample.json`, with each record's **raw
 payload and a source reference** beside the processed fields: the first
-surface renders this file, and per the preserve-and-surface principle
-(AGENTS.md) it must be able to show the raw record and link to its source.
+surface renders this file, and per the preserve-and-surface principle it
+must be able to show the raw record and link to its source.
 
 What the sample, and so the first surface, must show:
 
@@ -211,7 +211,7 @@ shape changed, adapt the surface, and the line you tell the user when the pass
 is live says what is different and offers to put it back.
 
 **Surface the raw data and its source from the first version.** Per the
-preserve-and-surface principle (AGENTS.md), the first surface -- not just the
+preserve-and-surface principle, the first surface -- not just the
 crystallized one -- includes a clean, unprompted affordance to view each record's
 raw payload (rendered in its native format -- "view raw email" shows the rendered
 email, not HTML source) and jump to its source (e.g. "open in Gmail").

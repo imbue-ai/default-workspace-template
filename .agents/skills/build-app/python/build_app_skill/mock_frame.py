@@ -7,13 +7,15 @@ not real yet, and the user's two answers as buttons: "Looks good, build it", sen
 chat that put the sketch up, and "Request changes", which brings that chat forward. The
 chat is the caller's (``MINDS_CHAT_ID``, else ``MNGR_AGENT_ID``) when the frame first
 comes up, and stays the recorded one until the frame comes down. ``up`` frames the app's
-live program as the ``<name>-sketch`` app (nothing else is booted: the frame shows the
-app the agent is editing), and re-registers the app itself from its manifest as internal
-and never stopped for want of a window. Internal keeps the bare app out of the launcher
-(a desktop shortcut the shell gave it when it was first registered stays); and since
-only the frame has a window, the shell would otherwise stop the app a minute after its
-own window count reached zero. Both last until the app's next registration from its
-manifest alone, which its program makes on every start.
+live program as the internal ``<name>-sketch`` app (nothing else is booted: the frame
+shows the app the agent is editing), and re-registers the app itself from its manifest
+as internal and never stopped for want of a window. Internal keeps both off the
+launcher, the desktop (the shell draws no shortcut of an internal app) and every share
+surface, so a sketch is only ever seen in the window this script opens; and since only
+the frame has a window, the shell would otherwise stop the app a minute after its own
+window count reached zero. Both overrides on the app's own row last until its next
+registration from its manifest alone, which its program makes on every start.
+``status`` says whether a frame is up, since no app list shows a framed app.
 
 The frame records its note and page, so ``refresh`` needs only the app's name: while a
 frame is up it boots the frame again as recorded, hides the app again, and reloads the
@@ -32,6 +34,7 @@ Run from the repo root via ``uv run --no-sync``:
         --app <name> [--note "<what is not real yet>"] [--path /page] [--open | --refresh]
     uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py refresh --app <name>
     uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py close --app <name>
+    uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py status --app <name>
     uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py down --app <name>
 
 Exit codes:
@@ -42,8 +45,9 @@ Exit codes:
        frame did not come up, or the window could not be opened or refreshed.
        ``refresh``: the frame's record could not be read, as ``up`` while a frame is
        up, else the app's windows could not be reloaded. ``close``: no frame is up, or
-       its record could not be read. ``down``: the frame could not be torn down, or
-       the app's registration could not be rewritten.
+       its record could not be read. ``status``: the frame's record could not be
+       read. ``down``: the frame could not be torn down, or the app's registration
+       could not be rewritten.
 """
 
 from __future__ import annotations
@@ -141,6 +145,8 @@ class Frames:
             repo_root,
             runner=serve_isolated_instance.Runner(),
             registry=serve_isolated_instance.Registry(),
+            desktops=serve_isolated_instance.Desktops(),
+            close_windows=True,
         )
 
 
@@ -176,9 +182,8 @@ def frame_display_name(display_name: str) -> str:
 
 def find_app(app_name: str, repo_root: Path) -> FramedApp:
     """The registered app scaffolded as ``app_name``; raises MockFrameError when there is none."""
-    # Imported here: both load pydantic, which a refused or --help call need not pay for.
+    # Imported here: it loads pydantic, which a refused or --help call need not pay for.
     from app_manifest.manifest import load_manifest
-    from app_manifest.registry import read_registry
 
     manifest_path = (
         repo_root / "system" / "apps" / app_name.replace("-", "_") / "app.toml"
@@ -187,12 +192,8 @@ def find_app(app_name: str, repo_root: Path) -> FramedApp:
         manifest = load_manifest(manifest_path, repo_root=repo_root)
     except ManifestLoadError as exc:
         raise MockFrameError(f"no app named {app_name!r} to frame: {exc}") from exc
-    try:
-        rows = read_registry(forward_port.apps_file(repo_root))
-    except RegistryReadError as exc:
-        raise MockFrameError(str(exc)) from exc
-    row = next((row for row in rows if row.name == app_name), None)
-    if row is None:
+    url = _registered_url(app_name, repo_root)
+    if url is None:
         raise MockFrameError(
             f"{app_name!r} is not registered, so there is nothing running to frame; start "
             "it first (the scaffold's --start, or supervisorctl start)"
@@ -201,8 +202,21 @@ def find_app(app_name: str, repo_root: Path) -> FramedApp:
         name=app_name,
         manifest_path=manifest_path,
         display_name=str(manifest.display_name),
-        url=str(row.url),
+        url=url,
     )
+
+
+def _registered_url(name: str, repo_root: Path) -> str | None:
+    """The URL ``name`` is registered at, or None when it has no registry row; raises MockFrameError when the
+    registry cannot be read."""
+    # Imported here: it loads pydantic, which a refused or --help call need not pay for.
+    from app_manifest.registry import read_registry
+
+    try:
+        rows = read_registry(forward_port.apps_file(repo_root))
+    except RegistryReadError as exc:
+        raise MockFrameError(str(exc)) from exc
+    return next((str(row.url) for row in rows if row.name == name), None)
 
 
 def _register(
@@ -326,27 +340,40 @@ def close(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -> 
     if frames.recorded(app_name, repo_root) is None:
         sys.stderr.write(f"mock frame: no mock frame is up for {app_name!r}.\n")
         return 1
-    _close_frame_window(layout, app_name, "")
-    return 0
-
-
-def _close_frame_window(layout: Layout, app_name: str, aftermath: str) -> None:
-    """Close the mock window; a window that was not closed is noted, with ``aftermath`` after the note."""
     if layout.run(["close", frame_name(app_name)]) != 0:
         sys.stderr.write(
             f"note: the {frame_name(app_name)} window was not closed (see above; most "
-            f"often none was open){aftermath}.\n"
+            "often none was open).\n"
         )
+    return 0
 
 
-def down(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -> int:
+def status(app_name: str, repo_root: Path, *, frames: Frames) -> int:
+    """Say whether the app is framed as a mock: ``framed`` or ``not framed``, on stdout.
+
+    The frame is internal, as the framed app is, so no app list shows either while the
+    app is a sketch; this is how a caller tells a framed app from an ordinary one.
+    """
+    is_framed = frames.recorded(app_name, repo_root) is not None
+    sys.stdout.write("framed\n" if is_framed else "not framed\n")
+    return 0
+
+
+def down(app_name: str, repo_root: Path, *, frames: Frames) -> int:
     """Close the mock window, remove the frame, and make the app an ordinary app again.
 
     The frame comes down even when the app itself is gone (removed while still a mock);
-    its registration is then left alone, since registering it would add it back.
+    its registration is then left alone, since registering it would add it back. A
+    frame still registered after a failed teardown (a window that could not be closed)
+    still shows the app, which then stays hidden behind it.
     """
-    _close_frame_window(layout, app_name, "; the frame comes down regardless")
     code = frames.down(app_name, repo_root)
+    if code != 0 and _registered_url(frame_name(app_name), repo_root) is not None:
+        sys.stderr.write(
+            f"mock frame: the {frame_name(app_name)} frame is still up (see above), so "
+            f"{app_name!r} stays hidden behind it.\n"
+        )
+        return code
     try:
         app = find_app(app_name, repo_root)
     except MockFrameError as exc:
@@ -408,13 +435,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     close_parser.add_argument("--app", required=True, help="The app's registered name.")
 
+    status_parser = subparsers.add_parser(
+        "status",
+        help="Print 'framed' while the app is framed as a mock, else 'not framed'.",
+    )
+    status_parser.add_argument(
+        "--app", required=True, help="The app's registered name."
+    )
+
     down_parser = subparsers.add_parser(
         "down",
         help="Close the mock window and remove the frame, leaving the app an ordinary one.",
     )
     down_parser.add_argument("--app", required=True, help="The app's registered name.")
 
-    for subparser in (up_parser, refresh_parser, close_parser, down_parser):
+    for subparser in (
+        up_parser,
+        refresh_parser,
+        close_parser,
+        status_parser,
+        down_parser,
+    ):
         subparser.add_argument(
             "--repo-root",
             default=".",
@@ -440,7 +481,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return refresh(args.app, repo_root, frames=Frames(), layout=layout)
         if args.command == "close":
             return close(args.app, repo_root, frames=Frames(), layout=layout)
-        return down(args.app, repo_root, frames=Frames(), layout=layout)
+        if args.command == "status":
+            return status(args.app, repo_root, frames=Frames())
+        return down(args.app, repo_root, frames=Frames())
     except MockFrameError as exc:
         sys.stderr.write(f"mock frame: {exc}\n")
         return 1

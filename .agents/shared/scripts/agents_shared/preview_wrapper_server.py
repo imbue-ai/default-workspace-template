@@ -226,6 +226,7 @@ def build_wrapper_html(
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>{copy.tag}: {safe_title}</title>
 <style>
   :root {{ color-scheme: dark; }}
@@ -236,7 +237,9 @@ def build_wrapper_html(
      contained preview, not just a page with a header strip. */
   body {{
     display: flex; flex-direction: column; gap: 8px;
-    height: 100%; padding: 10px;
+    height: 100svh;
+    padding: calc(10px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right))
+      calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
     background: #2c2200;
     border: 2px solid #f5b301;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -301,6 +304,20 @@ def build_wrapper_html(
   }}
   .preview-frame {{
     display: block; width: 100%; height: 100%; border: none; background: #0f1115;
+  }}
+  /* A phone's width: the description gives way, and the answers take a row of their own. */
+  @media (max-width: 500px) {{
+    body {{
+      gap: 6px;
+      padding: calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-right))
+        calc(6px + env(safe-area-inset-bottom)) calc(6px + env(safe-area-inset-left));
+    }}
+    .preview-banner {{ flex-wrap: wrap; gap: 6px 8px; }}
+    .preview-banner .title {{ flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }}
+    .preview-banner .desc {{ display: none; }}
+    .preview-banner .hint {{ margin-left: 0; flex: 1 1 100%; white-space: normal; }}
+    .preview-banner .answers {{ margin-left: 0; flex: 1 1 100%; }}
+    .preview-banner .answers button {{ flex: 1 1 0; padding: 8px 12px; }}
   }}
 </style>
 </head>

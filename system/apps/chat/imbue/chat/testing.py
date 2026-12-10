@@ -15,7 +15,9 @@ the agent manager.
 from __future__ import annotations
 
 import base64
+import errno
 import fcntl
+import io
 import json
 import os
 import queue
@@ -1092,8 +1094,8 @@ class InlineExecutor(Executor):
 class RecordingMngrMessenger(MngrMessenger):
     """A `MngrMessenger` that records sends, key-chord presses and compaction requests and never contacts mngr.
 
-    Overrides `send_to_agent` (records each `(agent_id, message)`), `press_key_chord_to_agent`
-    (records each `(agent_id, key)`) and `request_compaction` (records each
+    Overrides `send_to_agent` (records each `(agent_id, message)`), `press_key_chord_to_agent` and
+    `press_key_reporting_failure` (record each `(agent_id, key)`) and `request_compaction` (records each
     `(agent_id, instructions)`), returning fixed results, so a test exercises the manager's send /
     keypress / compaction paths without building a real mngr context or hitting the network. Inject via
     `AgentManager.build(broadcaster, messenger=RecordingMngrMessenger())`.
@@ -1130,6 +1132,12 @@ class RecordingMngrMessenger(MngrMessenger):
     def press_key_chord_to_agent(self, agent_id: AgentId, key: str, known_locations: Sequence[AgentMatch]) -> bool:
         self.pressed.append((str(agent_id), key))
         return self.press_succeeds
+
+    def press_key_reporting_failure(
+        self, agent_id: AgentId, key: str, known_locations: Sequence[AgentMatch]
+    ) -> SendFailure | None:
+        self.pressed.append((str(agent_id), key))
+        return None if self.press_succeeds else SendFailure(reason=self.failure_reason, kind=self.failure_kind)
 
     def request_compaction(self, agent_id: AgentId, instructions: str | None) -> None:
         self.compactions.append((str(agent_id), instructions))
@@ -1812,6 +1820,7 @@ def make_chat_snapshot(chat_id: str, last_messaged_at: float | None = None, name
             state="RUNNING",
             activity_state=ActivityState.IDLE,
             compaction_cause=None,
+            running_tool_call=None,
             model_choice=None,
             queued_messages=(),
             shoulder_tap_available=False,
@@ -1823,6 +1832,7 @@ def make_chat_snapshot(chat_id: str, last_messaged_at: float | None = None, name
             is_interrupted=False,
         ),
         last_messaged_at=last_messaged_at,
+        last_active_at=last_messaged_at,
     )
 
 
@@ -1995,6 +2005,7 @@ def running_workspace(
                 pin=("/", "avatar", "independent", "floating") if is_chat_pinned else None,
                 message_handlers=chat_message_handlers,
                 suggestion_settings_path="/api/settings/suggestions",
+                cloud_connections_path="/api/cloud-connections",
                 launch_presets={
                     "main": {"target": "main_chat"},
                     "new": {"target": "new_chat"},
@@ -2118,3 +2129,10 @@ def running_workspace(
                 chat_server.shutdown()
                 chat_thread.join(timeout=5.0)
                 chat_state.shutdown()
+
+
+class DiskFullStream(io.BytesIO):
+    """A stream whose every read fails as a write to a full disk does, for an upload's copy into storage."""
+
+    def read(self, size: int | None = -1) -> bytes:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))

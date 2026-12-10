@@ -382,7 +382,7 @@ def test_the_answer_buttons_stay_on_the_chat_that_first_put_the_sketch_up(
         == 0
     )
     assert mock_frame.refresh(_APP, tmp_path, frames=frames, layout=layout) == 0
-    assert mock_frame.down(_APP, tmp_path, frames=frames, layout=layout) == 0
+    assert mock_frame.down(_APP, tmp_path, frames=frames) == 0
     assert (
         mock_frame.up(
             _APP,
@@ -467,24 +467,25 @@ def test_closing_a_window_the_user_already_closed_still_succeeds_and_needs_a_fra
     )
 
 
-def test_down_closes_the_mock_window_removes_the_frame_and_restores_the_app(
+def test_down_removes_the_frame_and_restores_the_app(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     registry = _registered_app(tmp_path, monkeypatch)
     plain_row = _row(registry)
     frames = _RecordingFrames()
-    layout = _RecordingLayout()
-    assert mock_frame.up(_APP, _NOTE, tmp_path, frames=frames, layout=layout) == 0
+    assert (
+        mock_frame.up(_APP, _NOTE, tmp_path, frames=frames, layout=_RecordingLayout())
+        == 0
+    )
 
-    code = mock_frame.down(_APP, tmp_path, frames=frames, layout=layout)
+    code = mock_frame.down(_APP, tmp_path, frames=frames)
 
     assert code == 0
-    assert layout.ops == [["close", "inbox-status-sketch"]]
     assert frames.downs == [_APP]
     assert _row(registry) == plain_row
 
 
-def test_down_restores_the_app_even_when_no_mock_window_is_open_or_the_frame_will_not_die(
+def test_down_restores_the_app_even_when_the_frame_will_not_come_down(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     registry = _registered_app(tmp_path, monkeypatch)
@@ -495,15 +496,35 @@ def test_down_restores_the_app_even_when_no_mock_window_is_open_or_the_frame_wil
         == 0
     )
 
-    code = mock_frame.down(
-        _APP,
-        tmp_path,
-        frames=frames,
-        layout=_RecordingLayout(codes_by_verb={"close": 1}),
-    )
+    code = mock_frame.down(_APP, tmp_path, frames=frames)
 
     assert code == 1
     assert _row(registry) == plain_row
+
+
+def test_down_keeps_the_app_hidden_while_a_refused_frame_is_still_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A teardown refused under a window it could not close leaves the frame showing the app."""
+    registry = _registered_app(tmp_path, monkeypatch)
+    frames = _RecordingFrames(down_code=1)
+    assert (
+        mock_frame.up(_APP, _NOTE, tmp_path, frames=frames, layout=_RecordingLayout())
+        == 0
+    )
+    framed_row = _row(registry)
+    forward_port.register(
+        registry,
+        mock_frame.frame_name(_APP),
+        "http://127.0.0.1:9",
+        is_icon_declined=True,
+    )
+
+    code = mock_frame.down(_APP, tmp_path, frames=frames)
+
+    assert code == 1
+    assert _row(registry) == framed_row
+    assert framed_row["internal"] is True
 
 
 def test_down_takes_the_frame_down_for_an_app_removed_while_still_a_mock(
@@ -511,14 +532,15 @@ def test_down_takes_the_frame_down_for_an_app_removed_while_still_a_mock(
 ) -> None:
     registry = _registered_app(tmp_path, monkeypatch)
     frames = _RecordingFrames()
-    layout = _RecordingLayout()
-    assert mock_frame.up(_APP, _NOTE, tmp_path, frames=frames, layout=layout) == 0
+    assert (
+        mock_frame.up(_APP, _NOTE, tmp_path, frames=frames, layout=_RecordingLayout())
+        == 0
+    )
     forward_port.remove(registry, _APP)
 
-    code = mock_frame.down(_APP, tmp_path, frames=frames, layout=layout)
+    code = mock_frame.down(_APP, tmp_path, frames=frames)
 
     assert code == 0
-    assert layout.ops == [["close", "inbox-status-sketch"]]
     assert frames.downs == [_APP]
     rows = tomllib.loads(registry.read_text()).get("apps", [])
     assert [row["name"] for row in rows] == []
@@ -540,3 +562,25 @@ def test_the_frames_names_stay_within_the_registry_caps() -> None:
     assert forward_port.validate_service_name(service_name) is None
     assert service_name == "monthly-engineering-sync-sketch"
     assert mock_frame.frame_name(_APP) == "inbox-status-sketch"
+
+
+def test_status_says_framed_only_between_up_and_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _registered_app(tmp_path, monkeypatch)
+    frames = _RecordingFrames()
+    layout = _RecordingLayout()
+
+    def status() -> str:
+        assert mock_frame.status(_APP, tmp_path, frames=frames) == 0
+        return capsys.readouterr().out
+
+    assert status() == "not framed\n"
+    assert mock_frame.up(_APP, _NOTE, tmp_path, frames=frames, layout=layout) == 0
+    capsys.readouterr()
+    assert status() == "framed\n"
+    assert mock_frame.close(_APP, tmp_path, frames=frames, layout=layout) == 0
+    assert status() == "framed\n"
+    assert mock_frame.down(_APP, tmp_path, frames=frames) == 0
+    capsys.readouterr()
+    assert status() == "not framed\n"

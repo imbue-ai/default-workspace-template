@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetEmbedEndpointForTesting } from "@imbue/workspace-ui/src/embed";
+import { IS_WORKSPACE_COLOR_DELIVERED, resetEmbedEndpointForTesting } from "@imbue/workspace-ui/src/embed";
 import { FakeDesktopApi, FakeDesktopSocket } from "../testing/fakeShell";
 import { themeMetricsRecord } from "../testing/records";
 import { DesktopStore } from "./DesktopStore";
@@ -46,6 +46,22 @@ afterEach(() => {
 });
 
 describe("connectEmbedderToStore", () => {
+  // The contract the pinned mngr ships may predate the message, and then drops it before the bridge sees it.
+  it.runIf(IS_WORKSPACE_COLOR_DELIVERED)(
+    "asks the shell to reread the workspace colour Imbue Studio says was picked",
+    async () => {
+      const fetched = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ is_started: true }));
+
+      embedderSays({ type: "minds:workspace-color", hex: "#0B292B" });
+
+      await vi.waitFor(() => expect(fetched).toHaveBeenCalled());
+      const [url, init] = fetched.mock.calls[0];
+      expect(String(url)).toMatch(/\/api\/workspace-color\/refresh$/);
+      expect(JSON.parse(String(init?.body))).toEqual({ hex: "#0B292B" });
+      fetched.mockRestore();
+    },
+  );
+
   it("takes the chrome's capabilities, immersive included, and ignores a chrome that names none", () => {
     expect(store.getIsEmbedderPresent()).toBe(false);
     embedderSays({ type: "minds:embedder-capabilities", canPopOut: true, immersive: true });

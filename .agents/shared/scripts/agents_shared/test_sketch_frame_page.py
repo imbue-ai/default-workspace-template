@@ -22,6 +22,7 @@ from agents_shared.testing import RecordingChatSender, running_wrapper
 pytestmark = [pytest.mark.browser, pytest.mark.timeout(30)]
 
 _CHAT_ID: Final[str] = "chat-a"
+_PHONE_WIDTH: Final[int] = 390
 
 _SKETCH_PAGE: Final[str] = """<!doctype html>
 <html><body><button id="archive" data-not-built>Archive</button><script>
@@ -33,9 +34,14 @@ document.getElementById("archive").addEventListener("click", () => {
 
 @contextlib.contextmanager
 def _sketch_frame(
-    browser: Browser, tmp_path: Path, sender: RecordingChatSender
+    browser: Browser,
+    tmp_path: Path,
+    sender: RecordingChatSender,
+    *,
+    is_phone: bool = False,
 ) -> Generator[Page]:
-    """The frame page of a sketch made by ``_CHAT_ID``, loaded and framing the stub sketch page."""
+    """The frame page of a sketch made by ``_CHAT_ID``, loaded and framing the stub sketch page; with ``is_phone``,
+    opened on its own in a phone's browser."""
     apps_file = tmp_path / "apps.toml"
     forward_port.register(
         apps_file, "inbox", "http://localhost:8301", is_icon_declined=True
@@ -51,7 +57,15 @@ def _sketch_frame(
         def serve_sketch_page(route: Route) -> None:
             route.fulfill(status=200, content_type="text/html", body=_SKETCH_PAGE)
 
-        context = browser.new_context()
+        context = (
+            browser.new_context(
+                viewport={"width": _PHONE_WIDTH, "height": 844},
+                is_mobile=True,
+                has_touch=True,
+            )
+            if is_phone
+            else browser.new_context()
+        )
         try:
             page = context.new_page()
             page.route(
@@ -150,3 +164,26 @@ def test_someone_viewing_the_desktop_cannot_answer_the_sketch(
         )
         expect(page.locator("#build-it")).to_be_enabled()
         expect(page.locator("#request-changes")).to_be_enabled()
+
+
+def test_on_a_phone_the_frame_and_the_sketch_inside_it_take_the_phones_width(
+    module_browser: Browser, tmp_path: Path
+) -> None:
+    with _sketch_frame(
+        module_browser, tmp_path, RecordingChatSender(), is_phone=True
+    ) as page:
+        assert page.evaluate("innerWidth") == _PHONE_WIDTH
+        assert page.evaluate("document.documentElement.scrollWidth") <= _PHONE_WIDTH
+        stage_width = page.locator("#preview-frame").evaluate(
+            "frame => frame.clientWidth"
+        )
+        sketch_width = (
+            page.frame_locator("#preview-frame")
+            .locator("#archive")
+            .evaluate("() => innerWidth")
+        )
+        assert sketch_width == stage_width
+        for answer in ("#request-changes", "#build-it"):
+            box = page.locator(answer).bounding_box()
+            assert box is not None
+            assert box["x"] >= 0 and box["x"] + box["width"] <= _PHONE_WIDTH

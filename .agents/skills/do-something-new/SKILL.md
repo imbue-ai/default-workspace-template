@@ -1,6 +1,6 @@
 ---
 name: do-something-new
-description: Use immediately when the user asks you to do something net-new -- a task you haven't done before, no existing skill or app applies, and getting it right will require nontrivial research, exploration, or experimentation. Routes the request to the right interactive flow. When doing this, give a very short confirmation message to the user's request, then load this immediately before responding further. Your confirmation message shouldn't mention loading the skill. Skip when an applicable skill or app already exists or for pure dev/code-writing work.
+description: Use immediately when the user asks for something net-new -- a task not done before, where no existing skill or app applies and getting it right will require nontrivial research, exploration, or experimentation. Routes the request to the right interactive flow. Skip when an applicable skill or app already exists or for pure dev/code-writing work.
 metadata:
   author: imbue
 ---
@@ -54,7 +54,9 @@ Pick the flow that fits the ask:
   4. Exercise first whatever could sink the task and is not under your control
      (an external API, an auth flow).
   5. Put the smallest real, throwaway version in front of the user and end the
-     turn. Before you act on their reaction, read
+     turn. A hand-built page goes up as a window, as
+     `.agents/shared/references/apps/mock-frame.md` ("A hand-built page")
+     gives. Before you act on their reaction, read
      `.agents/shared/references/after-a-sketch.md`: the first version
      waits, and after their first reaction you build the real thing unless
      the reaction is one of its three exceptions. Build nothing
