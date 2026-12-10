@@ -397,7 +397,8 @@ def _app_owing_first_run_provider_page() -> FirstRunPageApp | None:
     """The app whose first-run provider page this page covers the desktop with from the start, if any.
 
     Asked per built-shell request, of the app that serves the page. The page is the owner's, so nobody else's
-    request asks. Skipped for ``HEAD`` and for a preview shell, as the staleness read is and for the same reasons.
+    request asks. Skipped for ``HEAD``, which carries no page for the tag to sit in, and for a preview shell, whose
+    page draws no cover.
     """
     if request.method == "HEAD" or get_state().is_preview or not request_identity().owner:
         return None
