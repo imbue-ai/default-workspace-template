@@ -1057,7 +1057,9 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
       code("FailureState"),
       ": one sentence, See details, the way out, and the remedies; ",
       code("inline"),
-      " inside a section). This frame is one such page.",
+      " inside a section, ",
+      code("onInverse"),
+      " on a dark cover). This frame is one such page.",
     ],
     body: () =>
       m("div", { id: "page-pattern-frame", class: "overflow-hidden rounded-xl border border-border bg-surface" }, [
@@ -1138,6 +1140,17 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
             },
             action: { label: "Try again", onclick: () => demos.toasts.show("The failure state's way out ran") },
             extra: "pattern-failure-state py-10",
+          }),
+          m(FailureState, {
+            connection: demoShell(demos),
+            failure: {
+              message: "The screen couldn't start. Try again.",
+              details: "HTTP 503\nthe display server is not running",
+              isHelpOwed: true,
+            },
+            action: { label: "Start", onclick: () => demos.toasts.show("The failure state's way out ran") },
+            onInverse: true,
+            extra: "pattern-failure-inverse rounded-xl bg-surface-inverse py-10",
           }),
         ]),
       ]),

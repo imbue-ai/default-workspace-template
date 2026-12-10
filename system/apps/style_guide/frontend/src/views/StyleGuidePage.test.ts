@@ -322,6 +322,10 @@ describe("StyleGuidePage", () => {
       Array.from(root.querySelectorAll(`${selector} button`)).map((button) => button.textContent ?? "");
     expect(buttonsOf(".pattern-failure-state")).toEqual(["Try again", "Ask an agent to fix this"]);
     expect(buttonsOf(".pattern-failure-inline")).toEqual(["Try again", "Report a bug"]);
+    expect(buttonsOf(".pattern-failure-inverse")).toEqual(["Start", "Ask an agent to fix this"]);
+    expect(root.querySelector(".pattern-failure-inverse .ask-agent-to-fix")?.className).toContain(
+      "btn--ghost-inverse",
+    );
     click(root.querySelector(".pattern-failure-inline .report-bug"));
     expect(document.querySelector("[data-toast]")?.textContent).toContain("Report a bug ran");
   });
