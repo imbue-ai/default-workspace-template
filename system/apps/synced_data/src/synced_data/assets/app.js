@@ -1,12 +1,10 @@
-// The Synced data page: reads /api/library every few seconds and draws it in one of several layouts, picked by tab.
+// The Synced data page: reads /api/library every few seconds and draws the space each source takes and its syncs.
 (() => {
   "use strict";
 
   const REFRESH_MS = 5000;
   // Categorical slots, in fixed order: a source keeps its slot by its place in the config.
   const SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"];
-  // How many of a source's most recent syncs its row shows.
-  const HISTORY_LENGTH = 10;
   let library = null;
   // Sources whose sync was just asked for, until the next read shows it running.
   const starting = new Set();
@@ -49,6 +47,7 @@
     paused:
       '<svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M4.5 3h2.5v10H4.5zM9 3h2.5v10H9z"/></svg>',
     idle: '<svg viewBox="0 0 16 16" width="14" height="14"><circle cx="8" cy="8" r="3" fill="currentColor"/></svg>',
+    chat: '<svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M3 2.5h10A1.5 1.5 0 0 1 14.5 4v6A1.5 1.5 0 0 1 13 11.5H7.2L4 14v-2.5H3A1.5 1.5 0 0 1 1.5 10V4A1.5 1.5 0 0 1 3 2.5Zm0 1.5v6h2.5v1l1.3-1H13V4H3Z"/></svg>',
     sync: '<svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M8 2a6 6 0 0 1 5.6 3.8l-1.5.6A4.4 4.4 0 0 0 3.7 7H5.5L3 10 .5 7h1.6A6 6 0 0 1 8 2Zm5 4 2.5 3h-1.6A6 6 0 0 1 2.4 10.2l1.5-.6A4.4 4.4 0 0 0 12.3 9H10.5L13 6Z"/></svg>',
   };
 
@@ -149,6 +148,40 @@
     return source.is_syncing || starting.has(source.source_id);
   }
 
+  // Starts a chat with ``text`` through the workspace, which owns chats; says why not when the page is open on its own.
+  function startChat(text, errorLine) {
+    const shell = window.shellConnection;
+    if (!shell?.hasShell()) {
+      errorLine.textContent = "Open Synced data in the workspace to start a chat from here.";
+      errorLine.hidden = false;
+      return false;
+    }
+    shell.startWithText(text);
+    return true;
+  }
+
+  const ADD_SOURCE_PROMPT = "I'd like to add a new source to Synced data. Which of my accounts can you copy here, and how do we set one up?";
+
+  function changeSourcePrompt(source) {
+    return `I'd like to change how my ${source.name} source in Synced data syncs (source id "${source.source_id}"). Show me what it copies now, and ask me what to change.`;
+  }
+
+  function changeButton(source) {
+    return h(
+      "button",
+      {
+        type: "button",
+        class: "sync-button compact",
+        "data-variant": "ghost",
+        id: `change-${source.source_id}`,
+        title: `Change what ${source.name} syncs, in a chat`,
+        "aria-label": `Change ${source.name} in a chat`,
+        onclick: () => startChat(changeSourcePrompt(source), byId("action-error")),
+      },
+      svg(ICONS.chat),
+    );
+  }
+
   function syncButton(source, compact) {
     const busy = isBusy(source);
     return h(
@@ -201,7 +234,7 @@
   // ---- layouts ----------------------------------------------------------------------------------------------
 
   function historyStrip(source) {
-    const syncs = source.recent_syncs.slice(0, HISTORY_LENGTH).reverse();
+    const syncs = [...source.recent_syncs].reverse();
     if (!syncs.length) return h("div", { class: "history history-empty muted small" }, "No syncs yet");
     return h(
       "div",
@@ -272,31 +305,32 @@
         historyStrip(source),
         statusPill(status, source),
         h("div", { class: "storage-row-size" }, sizeOrNone(source)),
-        syncButton(source, true)
+        h("div", { class: "row-actions" }, changeButton(source), syncButton(source, true)),
       );
     });
     const head = h("div", { class: "storage-head" }, h("span", null), h("span", null, "Source"), h("span", null, "Recent syncs"), h("span", null, "Status"), h("span", { class: "right" }, "Size"), h("span", null));
     // The total and the bar share one line; the legend sits under the bar.
+    // With no sources yet the page is the same page: the table holds one row saying how to add the first.
+    const noSources = h(
+      "div",
+      { class: "storage-row storage-row-none", id: "no-sources" },
+      h("span", null),
+      h(
+        "div",
+        { class: "storage-row-main" },
+        h("div", { class: "name" }, "No sources yet"),
+        h("div", { class: "muted small" }, "Copy an account like Slack, email or GitHub here so your agents can search it: use Add a source above."),
+      ),
+    );
     return [
       h(
         "div",
         { class: "summary-inline" },
-        h("div", { class: "summary-inline-total" }, h("span", { class: "summary-number" }, formatBytes(total) || "Nothing yet"), total ? h("span", { class: "muted small" }, "used") : null),
-        h("div", { class: "summary-inline-bar" }, parts.length ? bar : null, parts.length ? legend : null),
+        h("div", { class: "summary-inline-total" }, h("span", { class: "summary-number" }, formatBytes(total) || "0 GB"), h("span", { class: "muted small" }, "used")),
+        h("div", { class: "summary-inline-bar" }, parts.length ? bar : h("div", { class: "storage-bar storage-bar-empty", "aria-hidden": "true" }), parts.length ? legend : null),
       ),
-      h("div", { class: "storage-rows" }, head, rows),
+      h("div", { class: "storage-rows" }, head, rows.length ? rows : noSources),
     ];
-  }
-
-  function renderEmpty() {
-    return h(
-      "div",
-      { class: "empty" },
-      h("h2", null, "No synced data yet"),
-      h("p", null, "Copy an account like Slack, email or GitHub into this workspace so your agents can search it. To start, ask in a chat:"),
-      h("p", { class: "empty-example" }, "\u201cSync my Slack\u201d"),
-      h("p", { class: "muted small" }, "Each account you sync shows up here, with how much space it takes and when it last synced."),
-    );
   }
 
   // ---- page -------------------------------------------------------------------------------------------------
@@ -314,10 +348,6 @@
     const allBusy = hasSources && library.sources.every(isBusy);
     syncAll.disabled = allBusy;
     syncAll.replaceChildren(svg(ICONS.sync), allBusy ? "Syncing all" : "Sync all");
-    if (!hasSources) {
-      view.replaceChildren(renderEmpty());
-      return;
-    }
     view.replaceChildren(...renderStorage().flat().filter(Boolean));
   }
 
@@ -450,11 +480,13 @@
     document.body.append(frame);
   });
 
-    byId("sync-log-copy").addEventListener("click", async (event) => {
+  byId("sync-log-copy").addEventListener("click", async (event) => {
+    // Kept before the await: the browser clears an event's currentTarget once its dispatch ends.
+    const button = event.currentTarget;
     if (!shownLog?.log) return;
     await navigator.clipboard.writeText(logAsText(shownLog.log));
-    event.currentTarget.textContent = "Copied";
-    setTimeout(() => (byId("sync-log-copy").textContent = "Copy log"), 1500);
+    button.textContent = "Copied";
+    setTimeout(() => (button.textContent = "Copy log"), 1500);
   });
 
   // What a new chat is asked, to find out why a sync failed: enough to find the sync's own record and log.
@@ -473,13 +505,7 @@
 
   byId("sync-log-debug").addEventListener("click", () => {
     if (!shownLog?.log) return;
-    const shell = window.shellConnection;
-    if (!shell?.hasShell()) {
-      byId("sync-log-count").textContent = "Open Synced data in the workspace to start a chat from here.";
-      return;
-    }
-    shell.startWithText(debugPrompt(shownLog.source, shownLog.log));
-    byId("sync-log").close();
+    if (startChat(debugPrompt(shownLog.source, shownLog.log), byId("sync-log-count"))) byId("sync-log").close();
   });
 
   async function startSync(sourceId) {
@@ -528,6 +554,8 @@
   }
 
   byId("sync-all").addEventListener("click", () => startSync(null));
+  byId("add-source").prepend(svg(ICONS.chat));
+  byId("add-source").addEventListener("click", () => startChat(ADD_SOURCE_PROMPT, byId("action-error")));
   refresh();
   setInterval(() => {
     if (!document.hidden) refresh();

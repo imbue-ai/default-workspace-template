@@ -7,7 +7,6 @@ requires-python = ">=3.12"
 dependencies = [
     "app-schema",
     "flask>=3.0",
-    "flask-sock>=0.7",
     "imbue-common",
     "loguru>=0.7",
     "pydantic>=2.0",

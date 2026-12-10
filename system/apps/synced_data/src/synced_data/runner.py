@@ -28,8 +28,7 @@ This is a synchronous Flask app served by the threaded Werkzeug server.
 The app owns its own browser origin (the forwarder routes
 ``http://synced-data.<workspace-host>/`` straight to this port), so it serves
 at ``/`` and root-absolute URLs, cookies, and service workers all work
-unmodified -- nothing rewrites anything. Use ``flask_sock`` if you need
-WebSockets.
+unmodified -- nothing rewrites anything.
 """
 
 import base64
@@ -60,8 +59,8 @@ from synced_data.library import (
     UnknownSyncError,
     read_library,
     read_sync_log,
-    sync_log_text,
     start_sync,
+    sync_log_text,
 )
 
 # Persistent state for this app lives under DATA_DIR. It defaults to
@@ -276,7 +275,9 @@ def sync_log_download(request_id: str) -> Response:
     except UnknownSyncError as error:
         return Response(str(error), status=404, mimetype="text/plain")
     response = Response(text, mimetype="text/plain")
-    response.headers["Content-Disposition"] = f'attachment; filename="sync-{request_id}.log"'
+    response.headers["Content-Disposition"] = (
+        f'attachment; filename="sync-{request_id}.log"'
+    )
     return response
 
 
@@ -340,7 +341,7 @@ def content_security_policy_report() -> Response:
 @app.route("/_static/<basename>")
 def shell_module(basename: str) -> Response:
     """One of the browser-side files the workspace shell builds and every app serves from its own origin."""
-    # The two shell-built modules and nothing else: a name that is not one of
+    # The shell-built files and nothing else: a name that is not one of
     # them is a 404, so this route can never read outside that directory.
     mimetype = SHELL_STATIC_MODULE_TYPES.get(basename)
     if mimetype is None:

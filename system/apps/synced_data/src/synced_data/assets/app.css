@@ -19,7 +19,7 @@
   font-weight: var(--weight-semibold, 600);
 }
 
-/* ---- header and tabs ---- */
+/* ---- header ---- */
 
 .top {
   display: flex;
@@ -188,7 +188,7 @@
 .storage-head,
 .storage-row {
   display: grid;
-  grid-template-columns: 12px minmax(140px, 1fr) 232px 120px 96px 32px;
+  grid-template-columns: 12px minmax(140px, 1fr) 232px 120px 96px 64px;
   align-items: center;
   gap: 4px 14px;
   padding: 12px 0;
@@ -269,29 +269,9 @@
 
 /* ---- states ---- */
 
-.empty {
-  padding: 32px 0;
-  color: var(--c-text-secondary);
-}
 
-.empty h2 {
-  margin: 0 0 6px;
-  font-size: var(--font-size-heading, 16px);
-  color: var(--c-text-primary);
-}
 
-.empty p {
-  margin: 0 0 10px;
-}
 
-.empty .empty-example {
-  display: inline-block;
-  padding: 6px 12px;
-  border-radius: var(--radius-md, 6px);
-  background: var(--c-fill-faint);
-  color: var(--c-text-primary);
-  font-weight: var(--weight-semibold, 600);
-}
 
 .load-error,
 .action-error {
@@ -587,4 +567,27 @@
 .summary-inline-bar {
   flex: 1;
   padding-top: 6px;
+}
+
+/* ---- chat links ------------------------------------------------------------------------------------------ */
+
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0;
+}
+
+#add-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.storage-row-none {
+  grid-template-columns: 12px minmax(140px, 1fr);
+}
+
+.storage-bar-empty {
+  border-radius: var(--radius-sm, 4px);
+  background: var(--c-fill-faint);
 }

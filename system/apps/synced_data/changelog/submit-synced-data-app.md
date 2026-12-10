@@ -9,5 +9,5 @@ New app: Synced data, a Studio-native view over the store the `datalib` skill ke
 - "Sync now" on a row syncs that source, and "Sync all" syncs every source, by asking the running datalib server (`POST /api/requests`). A source already syncing is not started twice.
 - Reads the store at `data/.mirrored-data` in datalib 0.61's shapes (steps named by `id`, a sync's work in `invocations` tied to its request), and the older shapes for syncs recorded before.
 - Reads `config.toml`, `system/supervisor.sqlite` and `system/runs/runs.sqlite` read-only, and keeps the standard look under any workspace theme.
-- With nothing synced yet, the page says how to start ("Sync my Slack" in a chat).
+- "Add a source" starts a chat asking to add an account, and a chat button on each source's row starts one asking to change what it syncs (the shell's `startWithText`). With nothing synced yet the page is the same page: 0 GB over an empty bar, and a "No sources yet" row.
 - Starts at boot so it is listed, and the shell stops it while no window shows it (`stop_when_no_windows = true`).
