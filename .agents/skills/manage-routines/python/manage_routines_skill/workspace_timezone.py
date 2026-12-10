@@ -329,9 +329,10 @@ def read_computer_timezone(gateway: Gateway | None) -> tuple[str, str]:
         return "", f"Imbue Studio could not be reached: {exc}"
     if answer.status != 200:
         return "", f"Imbue Studio answered {answer.status}: {answer.error_message()}"
-    if not answer.json_object():
+    body = answer.json_object()
+    if not body:
         return "", "Imbue Studio's answer is not a JSON object"
-    zone = answer.json_object().get("timezone")
+    zone = body.get("timezone")
     if not isinstance(zone, str) or not zone:
         return "", "Imbue Studio could not determine the computer's timezone"
     return zone, ""
