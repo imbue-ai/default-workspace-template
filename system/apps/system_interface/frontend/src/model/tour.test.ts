@@ -451,8 +451,15 @@ describe("TourController", () => {
     tour.back();
     expect(tour.shownCard()?.id).toBe("models");
     expect(actions).toHaveLength(3);
+    // Exit asks for the checklist once its write has settled, and for no window of the avatar's.
     tour.exit();
-    expect(actions).toHaveLength(3);
+    await settle();
+    expect(actions).toEqual([
+      "show-avatar-window",
+      "show-avatar-window",
+      "show-avatar-window",
+      "show-onboarding-checklist",
+    ]);
   });
 });
 
