@@ -73,6 +73,8 @@ export interface EmptyStateAction {
   onclick: () => void;
   /** The way out is what the page is waiting on (start the agent, choose a provider): the primary button. */
   primary?: boolean;
+  /** It is under way (a retry in flight): the button stays put but does not act. */
+  readonly?: boolean;
   /** The button's own marker. */
   extra?: string;
 }
@@ -111,6 +113,7 @@ export function emptyState(extra: string, title: m.Children, options: EmptyState
             sm: true,
             variant: action.primary === true ? "primary" : "secondary",
             extra: `mt-3 ${action.extra ?? ""}`,
+            readonly: action.readonly === true,
             onclick: action.onclick,
           },
           action.label,

@@ -91,8 +91,7 @@ function designGrid(attrs: AvatarChooserDialogAttrs): m.Children {
   if (attrs.loadError !== null) {
     return m("p", { class: "type-caption text-content-danger", role: "alert" }, attrs.loadError);
   }
-  if (attrs.designs === null)
-    return loadingState("", "Loading designs…", { isNote: true });
+  if (attrs.designs === null) return loadingState("", "Loading designs…", { isNote: true });
   return m(
     "div",
     { class: "grid grid-cols-4 gap-1" },

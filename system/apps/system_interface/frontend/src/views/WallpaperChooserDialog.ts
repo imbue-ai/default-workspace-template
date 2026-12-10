@@ -93,8 +93,7 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
   }
 
   function wallpaperPicker(attrs: WallpaperChooserDialogAttrs): m.Children {
-    if (attrs.wallpapers === null)
-      return loadingState("", "Loading wallpapers…", { isNote: true });
+    if (attrs.wallpapers === null) return loadingState("", "Loading wallpapers…", { isNote: true });
     const selected = resolvedWallpaper(attrs.wallpapers);
     return m("div", { class: "flex flex-wrap gap-2" }, [
       wallpaperChoice("Default", null, null, selected),

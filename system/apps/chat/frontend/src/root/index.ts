@@ -70,7 +70,6 @@ import {
   openProviderChooser,
   whenAccountsReadyToChoose,
 } from "../models/Providers";
-import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { reportProviderChooserOnScreenOnce } from "../shell";
 import { EMBEDDER_CAPABILITIES, setEmbedderMessageHandler } from "@imbue/workspace-ui/src/embed";
 import { ProviderChooserModal } from "../views/ProviderChooserModal";
@@ -114,6 +113,7 @@ import {
 import type { SlotFill } from "./selection";
 import { prependToComposer, setComposerHint } from "../views/MessageInput";
 import { wearThemeFromMessage } from "@imbue/workspace-ui/src/themes/themeClient";
+import { emptyState } from "@imbue/workspace-ui/src/components/page";
 
 const ROOT_TITLE = "Chats";
 
@@ -444,16 +444,17 @@ function afterRootDraw(): void {
 
 /** What the empty slot says: with nothing signed in, that a provider comes first, and the button that opens the
  *  chooser again once dismissed. */
-function emptySlotContent(): m.Children {
-  if (!isNothingSignedIn()) return "Pick a chat, or start a new one.";
-  return m("div", { class: "flex flex-col items-center gap-3" }, [
-    m("span", "Connect an AI provider to start chatting."),
-    m(
-      Button,
-      { variant: "primary", sm: true, extra: "chat-root-choose-provider", onclick: () => firstSendChooser.open() },
-      "Choose a provider",
-    ),
-  ]);
+function emptySlot(): m.Vnode {
+  const extra = "chat-root-empty absolute inset-0 justify-center";
+  if (!isNothingSignedIn()) return emptyState(extra, "Pick a chat, or start a new one.");
+  return emptyState(extra, "Connect an AI provider to start chatting.", {
+    action: {
+      label: "Choose a provider",
+      primary: true,
+      extra: "chat-root-choose-provider",
+      onclick: () => firstSendChooser.open(),
+    },
+  });
 }
 
 function pickFor(chatId: string): void {
@@ -551,16 +552,7 @@ const ChatRoot: m.Component = {
             },
             onbeforeupdate: () => false,
           }),
-          selectedChatId === null
-            ? m(
-                "div",
-                {
-                  class:
-                    "chat-root-empty absolute inset-0 flex items-center justify-center type-body text-content-subtle",
-                },
-                emptySlotContent(),
-              )
-            : null,
+          selectedChatId === null ? emptySlot() : null,
         ]),
         isCompact && isDrawerOpen
           ? m(ChatDrawer, {

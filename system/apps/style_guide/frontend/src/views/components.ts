@@ -1082,11 +1082,15 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
               detail: "A routine's runs show here once it has run.",
               action: { label: "Run it now", onclick: () => demos.toasts.show("An empty state's way out ran") },
             }),
-            emptyState("pattern-empty-failure rounded-xl bg-surface-sunken px-4 py-10", "Couldn't read your routines", {
-              isFailure: true,
-              detail: "The workspace did not answer.",
-              action: { label: "Try again", primary: true, onclick: () => demos.toasts.show("Tried again") },
-            }),
+            emptyState(
+              "pattern-empty-failure rounded-xl bg-surface-sunken px-4 py-10",
+              "Couldn't read your routines",
+              {
+                isFailure: true,
+                detail: "The workspace did not answer.",
+                action: { label: "Try again", primary: true, onclick: () => demos.toasts.show("Tried again") },
+              },
+            ),
             loadingState("pattern-loading-state rounded-xl bg-surface-sunken px-4 py-10", "Loading your routines…"),
           ]),
         ]),
