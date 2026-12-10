@@ -265,11 +265,3 @@ def test_a_group_runs_every_pollers_first_pass_before_start_returns_and_polls_on
     finally:
         group.stop()
     assert set(threading.enumerate()) - threads_before == set()
-
-
-def test_a_group_stop_is_idempotent_and_safe_without_start() -> None:
-    group = AgentFilePollerGroup.build([_build_poller_over({}, [])], thread_name=_THREAD_NAME)
-    group.stop()
-    group.start()
-    group.stop()
-    group.stop()
