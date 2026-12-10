@@ -78,6 +78,10 @@ logger = _loguru_logger
 # with this manifest.
 MANIFEST_PATH: Final[Path] = Path("system/apps/chat/app.toml")
 
+# How often the idle server loop wakes. It only bounds how long ``shutdown()`` waits, and nothing calls that on
+# this server: a stop signal ends the process.
+SERVE_POLL_INTERVAL_SECONDS: Final[float] = 5.0
+
 
 def _exit_on_signal(signum: int, frame: FrameType | None) -> None:
     """Turn SIGTERM/SIGINT into a clean exit so the ``atexit`` teardown runs.
@@ -377,7 +381,12 @@ def main() -> None:
     # every agent: a page that connects first is told the list is not known yet rather than
     # refused. The start stays on the main thread so a failure in it still ends the process for
     # supervisord.
-    serving = threading.Thread(target=server.serve_forever, name="chat-server", daemon=True)
+    serving = threading.Thread(
+        target=server.serve_forever,
+        kwargs={"poll_interval": SERVE_POLL_INTERVAL_SECONDS},
+        name="chat-server",
+        daemon=True,
+    )
     serving.start()
 
     # Registered once the server answers, so a window the shell opens on the chat right after the

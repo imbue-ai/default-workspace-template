@@ -1,9 +1,11 @@
+import threading
 from typing import Any
 
 from imbue.chat.harnesses.session_watcher import ReplyDraft
 from imbue.chat.harnesses.session_watcher import ReplyDraftSources
 from imbue.chat.harnesses.session_watcher import StreamedReply
 from imbue.chat.reply_drafts import REPLY_DRAFT_EVENT_TYPE
+from imbue.chat.reply_drafts import REPLY_DRAFT_IDLE_INTERVAL_SECONDS
 from imbue.chat.reply_drafts import ReplyDraftPublisher
 from imbue.chat.reply_drafts import ReplyDraftReader
 
@@ -117,3 +119,40 @@ def test_looking_away_from_a_chat_with_no_draft_sends_nothing() -> None:
     publisher.publish_once()
 
     assert sent == []
+
+
+def test_with_no_chat_looked_at_the_publisher_idles_until_woken_and_then_reads_at_once() -> None:
+    watched: list[tuple[str, str, ReplyDraftReader]] = []
+    is_listed = threading.Event()
+    is_sent = threading.Event()
+    sent: list[tuple[str, dict[str, Any]]] = []
+
+    def list_watched_agents() -> list[tuple[str, str, ReplyDraftReader]]:
+        is_listed.set()
+        return list(watched)
+
+    def broadcast_to_chat(chat_id: str, frame: dict[str, Any]) -> None:
+        sent.append((chat_id, frame))
+        is_sent.set()
+
+    publisher = ReplyDraftPublisher(
+        list_watched_agents=list_watched_agents,
+        capture_agent_pane=lambda agent_id: None,
+        read_agent_streamed_reply=lambda agent_id: None,
+        broadcast_to_chat=broadcast_to_chat,
+    )
+    publisher.start()
+    try:
+        # Both waits together end well inside the idle interval, so a send seen in time came from the wake.
+        assert not is_listed.wait(timeout=REPLY_DRAFT_IDLE_INTERVAL_SECONDS / 4)
+
+        draft = ReplyDraft(after_event_id="event-1", text="Tides are")
+        watched.append(("chat-7", "agent-9", _ScriptedDraftReader([draft] * 50)))
+        publisher.wake()
+        assert is_sent.wait(timeout=REPLY_DRAFT_IDLE_INTERVAL_SECONDS / 4)
+    finally:
+        publisher.stop()
+    assert sent[0] == (
+        "chat-7",
+        {"type": REPLY_DRAFT_EVENT_TYPE, "agent_id": "agent-9", "after_event_id": "event-1", "text": "Tides are"},
+    )

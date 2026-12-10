@@ -3,6 +3,8 @@ import threading
 from pathlib import Path
 
 from imbue.chat.harnesses.agent_file_poll import AgentFilePoller
+from imbue.chat.harnesses.agent_file_poll import AgentFilePollerGroup
+from imbue.chat.testing import wait_until_true
 
 _THREAD_NAME = "agent-file-poll-test-4417"
 
@@ -204,3 +206,62 @@ def test_a_marker_renamed_within_one_mtime_tick_still_fires(tmp_path: Path) -> N
     poller.poll_once()
 
     assert changed == ["agent-1", "agent-1"]
+
+
+class _ListingFailedError(Exception):
+    """The error a test listing raises."""
+
+
+def test_a_listing_that_raises_is_logged_and_the_next_pass_starts_over(
+    tmp_path: Path, loguru_records: list[str]
+) -> None:
+    state_path = tmp_path / "model_state.json"
+    state_path.write_text("{}")
+    listings: list[int] = []
+    changed: list[str] = []
+
+    def list_paths_failing_the_first_time() -> dict[str, Path]:
+        listings.append(len(listings))
+        if len(listings) == 1:
+            raise _ListingFailedError("listing failed")
+        return {"agent-1": state_path}
+
+    poller = AgentFilePoller.build(
+        list_paths=list_paths_failing_the_first_time, on_file_changed=changed.append, thread_name=_THREAD_NAME
+    )
+
+    poller.poll_once()
+    assert changed == []
+    assert [record for record in loguru_records if record.startswith("ERROR ")] == [
+        f"ERROR {_THREAD_NAME}: the pass failed"
+    ]
+
+    poller.poll_once()
+    assert changed == ["agent-1"]
+
+
+def test_a_group_runs_every_pollers_first_pass_before_start_returns_and_polls_on_one_thread(tmp_path: Path) -> None:
+    paths = [tmp_path / f"poller-{i}" / "model_state.json" for i in range(4)]
+    for path in paths:
+        path.parent.mkdir(parents=True)
+        path.write_text("{}")
+    changed_by_poller: list[list[str]] = [[] for _ in paths]
+    pollers = [
+        _build_poller_over({f"agent-{i}": path}, changed)
+        for i, (path, changed) in enumerate(zip(paths, changed_by_poller, strict=True))
+    ]
+    group = AgentFilePollerGroup.build(pollers, thread_name=_THREAD_NAME, poll_interval_seconds=0.01)
+
+    threads_before = set(threading.enumerate())
+    group.start()
+    try:
+        assert changed_by_poller == [[f"agent-{i}"] for i in range(4)]
+        new_threads = set(threading.enumerate()) - threads_before
+        assert [thread.name for thread in new_threads] == [_THREAD_NAME]
+
+        paths[3].write_text('{"model": "opus"}')
+        wait_until_true(lambda: len(changed_by_poller[3]) == 2, timeout_seconds=5.0, what="the rewrite's callback")
+        assert changed_by_poller == [["agent-0"], ["agent-1"], ["agent-2"], ["agent-3", "agent-3"]]
+    finally:
+        group.stop()
+    assert set(threading.enumerate()) - threads_before == set()

@@ -15,9 +15,11 @@ from workspace_layout.testing import connected_client
 
 from imbue.chat.auto_open import AutoOpenLedger
 from imbue.chat.auto_open import AutoOpenReactor
+from imbue.chat.auto_open import FLUSH_INTERVAL_SECONDS
 from imbue.chat.auto_open import is_auto_open_labeled
 from imbue.chat.primitives import ChatId
 from imbue.chat.shell_client import chat_show_args
+from imbue.chat.testing import wait_until_true
 
 _LABELED = {"assist": "true"}
 
@@ -282,3 +284,39 @@ def test_a_ledger_of_the_wrong_shape_starts_empty_and_says_its_history_is_gone(
     assert ledger.owed_chat_ids() == set()
     assert not ledger.is_history_known
     assert any("wrong shape" in record for record in loguru_records)
+
+
+def test_the_flush_thread_delivers_a_chat_owed_while_it_idled_with_nothing_owed() -> None:
+    shell = FakeShell(clients=[connected_client("c1")])
+    reactor = _reactor(shell)
+    reactor.start()
+    try:
+        reactor.note_appeared(ChatId("chat-1"), _LABELED)
+        wait_until_true(
+            lambda: reactor.ledger.is_delivered(ChatId("chat-1")),
+            timeout_seconds=FLUSH_INTERVAL_SECONDS,
+            what="the owed chat's delivery",
+        )
+    finally:
+        reactor.stop()
+    assert shell.shows == [_shown("chat-1", "c1")]
+
+
+def test_the_flush_thread_delivers_a_chat_owed_from_a_previous_run_to_a_client_that_arrives_later(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ledger.json"
+    _reactor(FakeShell(), AutoOpenLedger(path=path)).request_open(ChatId("chat-1"))
+    shell = FakeShell()
+    reactor = _reactor(shell, AutoOpenLedger(path=path))
+    reactor.start()
+    try:
+        shell.clients = [connected_client("c1")]
+        wait_until_true(
+            lambda: reactor.ledger.is_delivered(ChatId("chat-1")),
+            timeout_seconds=FLUSH_INTERVAL_SECONDS * 3,
+            what="the owed chat's delivery",
+        )
+    finally:
+        reactor.stop()
+    assert shell.shows == [_shown("chat-1", "c1")]

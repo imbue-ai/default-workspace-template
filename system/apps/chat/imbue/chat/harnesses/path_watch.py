@@ -40,6 +40,7 @@ from watchdog.observers import Observer
 from watchdog.observers.api import ObservedWatch
 from watchdog.utils import BaseThread
 
+from imbue.chat.watcher_common import CHANGE_EVENT_CLASSES
 from imbue.chat.watcher_common import POLL_INTERVAL_SECONDS
 from imbue.chat.watcher_common import WakeOnChangeHandler
 
@@ -88,13 +89,16 @@ class SharedWatchObserver:
                 self._handlers_by_key[key].add(handler)
                 return True
             watchdog_threads_before = {thread for thread in threading.enumerate() if isinstance(thread, BaseThread)}
+            event_filter = list(CHANGE_EVENT_CLASSES)
+            # The watch ``schedule`` registers, which a failed schedule's cleanup names to drop the handler.
+            requested = ObservedWatch(key[0], recursive=is_recursive, event_filter=event_filter)
             try:
-                watch = self._observer.schedule(handler, key[0], recursive=is_recursive)
+                watch = self._observer.schedule(handler, key[0], recursive=is_recursive, event_filter=event_filter)
             except OSError:
                 # watchdog registers the handler before starting the emitter that just failed; an inotify
                 # watch-limit error happens before any emitter thread starts, so there is nothing to reap.
                 with suppress(KeyError):
-                    self._observer.remove_handler_for_watch(handler, ObservedWatch(key[0], recursive=is_recursive))
+                    self._observer.remove_handler_for_watch(handler, requested)
                 raise
             except RuntimeError:
                 # Under OS thread exhaustion the emitter's helper thread (the InotifyBuffer on Linux) is
@@ -108,7 +112,7 @@ class SharedWatchObserver:
                             thread.stop()
                             thread.join(timeout=_ORPHANED_WATCH_THREAD_JOIN_SECONDS)
                 with suppress(KeyError):
-                    self._observer.remove_handler_for_watch(handler, ObservedWatch(key[0], recursive=is_recursive))
+                    self._observer.remove_handler_for_watch(handler, requested)
                 raise
             self._watch_by_key[key] = watch
             self._handlers_by_key[key] = {handler}

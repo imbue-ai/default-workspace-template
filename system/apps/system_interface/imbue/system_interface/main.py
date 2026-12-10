@@ -46,6 +46,10 @@ from imbue.system_interface.wsgi import make_threaded_server
 # with this manifest.
 MANIFEST_PATH: Final[Path] = Path("system/apps/system_interface/app.toml")
 
+# How often the idle server loop wakes. It only bounds how long ``shutdown()`` waits, and nothing calls that on
+# this server: a stop signal ends the process.
+SERVE_POLL_INTERVAL_SECONDS: Final[float] = 5.0
+
 
 def _exit_on_signal(signum: int, frame: FrameType | None) -> None:
     """Turn SIGTERM/SIGINT into a clean exit so the ``atexit`` teardown runs.
@@ -206,7 +210,7 @@ def main() -> None:
     )
     if not args.preview:
         register_app(MANIFEST_PATH, AppUrl(f"http://localhost:{config.system_interface_port}"))
-    server.serve_forever()
+    server.serve_forever(poll_interval=SERVE_POLL_INTERVAL_SECONDS)
 
 
 if __name__ == "__main__":
