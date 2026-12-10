@@ -1,0 +1,300 @@
+"""The old workspace's agents, and the sessions each one resumes.
+
+Holds the ``list-agents`` subcommand.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Mapping, NamedTuple, Sequence
+
+from migrate_workspace_skill.checkpoints import cached, emit
+from migrate_workspace_skill.source_ssh import (
+    read_remote_files,
+    run_remote,
+    shell_quote,
+    split_sections,
+    ssh_target,
+)
+
+# The one agent never brought over: it is the source workspace's primary agent
+# (``is_primary=true``), and a second primary makes this workspace ambiguous to
+# discovery. Its background services are provided here by our own primary.
+EXCLUDED_AGENT_NAME = "system-services"
+
+
+# The label the chat app stamps with the account a chat runs on; the recreated
+# agent is bound to the same account here.
+ACCOUNT_LABEL = "account"
+
+# The harnesses whose sessions this flow can enumerate and adopt.
+HARNESS_CLAUDE = "claude"
+HARNESS_CODEX = "codex"
+
+# Where the chat app keeps one folder per signed-in provider account; a chat's
+# transcripts sit under its account's folder, and a recreated chat is bound to
+# the same folder here.
+DEFAULT_ACCOUNTS_DIR = "/home/user/.minds/accounts"
+
+
+class SourceAgent(NamedTuple):
+    """One agent found on the source host, with the sessions it should resume."""
+
+    name: str
+    agent_id: str
+    labels: dict[str, str]
+    is_preserved: bool
+    harness: str
+    account_id: str
+    work_dir: str
+    session_files: tuple[str, ...]
+    unresolved_session_ids: tuple[str, ...]
+    excluded_because: str
+
+
+# What a deleted agent's archive records it as, in ``<host_dir>/preserved/<name>--<id>/``: mngr writes a
+# preservation manifest there on destroy, whose ``identity`` names the agent. An archive from before the
+# manifest carries the agent's own ``data.json`` instead.
+PRESERVATION_MANIFEST_NAME = "manifest.json"
+AGENT_RECORD_NAME = "data.json"
+
+# Why a deleted agent is not recreated: its whole archive comes over as it is, so the
+# ``find-transcripts`` skill reads it here as it did there. One the owner asks for by name is
+# recreated as a chat by clearing this reason in the inventory the worker is handed.
+DELETED_AGENT_EXCLUSION = (
+    "deleted on the source; its archive comes over with the other deleted chats' "
+    "(readable as a past transcript), and it is recreated as a chat only if the user asks"
+)
+
+
+class AgentRecord(NamedTuple):
+    """What a source agent's own record names: its name, id, harness, labels and folder."""
+
+    name: str
+    agent_id: str
+    harness: str
+    labels: dict[str, str]
+    work_dir: str
+
+
+def parse_agent_record(
+    raw: str, is_preserved: bool, fallback_name: str
+) -> AgentRecord | None:
+    """Parse a live agent's ``data.json``, or a deleted one's preservation manifest or legacy ``data.json``.
+
+    ``None`` for a record that is not JSON or not an object. A manifest names
+    no folder: a deleted agent's work dir is ``""``.
+    """
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    identity = data.get("identity")
+    if is_preserved and isinstance(identity, dict):
+        labels = {str(k): str(v) for k, v in (identity.get("labels") or {}).items()}
+        return AgentRecord(
+            name=str(identity.get("agent_name") or fallback_name),
+            agent_id=str(identity.get("agent_id") or fallback_name),
+            harness=str(identity.get("agent_type") or HARNESS_CLAUDE),
+            labels=labels,
+            work_dir="",
+        )
+    labels = {str(k): str(v) for k, v in (data.get("labels") or {}).items()}
+    return AgentRecord(
+        name=str(data.get("name") or fallback_name),
+        agent_id=str(data.get("id") or fallback_name),
+        harness=str(data.get("type") or HARNESS_CLAUDE),
+        labels=labels,
+        work_dir=str(data.get("work_dir") or ""),
+    )
+
+
+def is_excluded_agent(name: str, labels: Mapping[str, str]) -> str:
+    """Return why an agent must not be recreated here, or ``""`` to bring it over.
+
+    Only the source's primary agent is excluded, matched by its
+    ``is_primary=true`` label and by name (a hand-made or partially-written
+    ``data.json`` can be missing the label).
+    """
+    if labels.get("is_primary") == "true":
+        return (
+            "the source workspace's primary services agent; this workspace has its own"
+        )
+    if name == EXCLUDED_AGENT_NAME:
+        return f"named {EXCLUDED_AGENT_NAME}: the source's primary services agent"
+    return ""
+
+
+def resolve_agent_sessions(
+    history_text: str, session_paths: Sequence[str]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Resolve an agent's ``claude_session_id_history`` to session JSONL paths.
+
+    ``history_text`` is that file's contents -- an append-only log of
+    ``"<session_id> <source>"`` lines, oldest first. ``session_paths`` is the
+    flat listing of ``<session_id>.jsonl`` files in a ``projects/`` tree; this
+    file is what makes the mapping possible at all, since every chat created on
+    the same provider account shares that account's ``CLAUDE_CONFIG_DIR`` and so
+    their sessions sit in one tree with nothing but the id to tell them apart.
+
+    Returns ``(session_files, unresolved_ids)`` with the files in history order
+    and duplicates dropped, so passing them to ``--adopt`` in order resumes the
+    agent's most recent session. ``unresolved_ids`` are history entries with no
+    file on disk (an aborted session, or one whose transcript was pruned); they
+    are reported rather than silently dropped.
+    """
+    by_stem = {Path(path).stem: path for path in session_paths}
+    session_files: list[str] = []
+    unresolved: list[str] = []
+    seen: set[str] = set()
+    for line in history_text.splitlines():
+        session_id = line.strip().split(" ")[0] if line.strip() else ""
+        if not session_id or session_id in seen:
+            continue
+        seen.add(session_id)
+        resolved = by_stem.get(session_id)
+        if resolved is None:
+            unresolved.append(session_id)
+        else:
+            session_files.append(resolved)
+    return tuple(session_files), tuple(unresolved)
+
+
+def resolve_codex_session(
+    root_session_id: str, rollout_paths: Sequence[str]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Resolve a codex agent's session to the one rollout file to adopt.
+
+    Codex keeps its transcripts as date-nested ``rollout-<timestamp>-<id>.jsonl``
+    files under the agent's own codex home, and mngr records the id it resumes
+    in the agent's ``codex_root_session``. That rollout is the one to adopt;
+    an agent with no recorded root falls back to its newest rollout (the
+    timestamp in the name sorts), and one with no rollout at all has nothing
+    to adopt. A recorded id with no file on disk is reported, not dropped.
+
+    ``rollout_paths`` are the rollouts under this one agent's state directory.
+    Returns ``(session_files, unresolved_ids)`` in the shape of
+    :func:`resolve_agent_sessions`.
+    """
+    if root_session_id:
+        for path in rollout_paths:
+            if Path(path).stem.endswith(f"-{root_session_id}"):
+                return (path,), ()
+        return (), (root_session_id,)
+    if rollout_paths:
+        return (max(rollout_paths, key=lambda path: Path(path).name),), ()
+    return (), ()
+
+
+def cmd_list_agents(args: argparse.Namespace) -> int:
+    if cached(args, "agents.json"):
+        return 0
+    target = ssh_target(args)
+    host_dir = args.host_dir
+    accounts_dir = args.accounts_dir
+    # Claude files a chat's sessions under the config dir it runs with: the
+    # account's folder on a current source, the primary agent's state dir on an
+    # older one, so both trees are walked. Codex keeps each agent's rollouts
+    # under that agent's own codex home.
+    listing = run_remote(
+        target,
+        f"ls -1 {shell_quote(host_dir + '/agents')} 2>/dev/null; "
+        f"echo '---'; ls -1 {shell_quote(host_dir + '/preserved')} 2>/dev/null; "
+        f"echo '---'; find {shell_quote(host_dir)} {shell_quote(accounts_dir)} "
+        "-path '*/projects/*' -name '*.jsonl' 2>/dev/null; "
+        f"echo '---'; find {shell_quote(host_dir)} -path '*/plugin/codex/home/sessions/*' "
+        "-name 'rollout-*.jsonl' 2>/dev/null",
+    )
+    live_names, preserved_names, session_paths, rollout_paths = split_sections(
+        listing, 4
+    )
+    read_targets: list[str] = []
+    for parent, entries in (("agents", live_names), ("preserved", preserved_names)):
+        for entry in entries:
+            read_targets.append(f"{host_dir}/{parent}/{entry}/{AGENT_RECORD_NAME}")
+            if parent == "preserved":
+                read_targets.append(
+                    f"{host_dir}/{parent}/{entry}/{PRESERVATION_MANIFEST_NAME}"
+                )
+            read_targets.append(
+                f"{host_dir}/{parent}/{entry}/claude_session_id_history"
+            )
+            read_targets.append(f"{host_dir}/{parent}/{entry}/codex_root_session")
+    files = read_remote_files(target, read_targets)
+
+    agents: list[SourceAgent] = []
+    unreadable: list[str] = []
+    for parent, entries in (("agents", live_names), ("preserved", preserved_names)):
+        for entry in entries:
+            agent_dir = f"{host_dir}/{parent}/{entry}"
+            is_preserved = parent == "preserved"
+            record_path = f"{agent_dir}/{AGENT_RECORD_NAME}"
+            if is_preserved and f"{agent_dir}/{PRESERVATION_MANIFEST_NAME}" in files:
+                record_path = f"{agent_dir}/{PRESERVATION_MANIFEST_NAME}"
+            raw = files.get(record_path)
+            record = (
+                parse_agent_record(raw, is_preserved, fallback_name=entry)
+                if raw is not None
+                else None
+            )
+            if record is None:
+                unreadable.append(record_path)
+                continue
+            if record.harness == HARNESS_CODEX:
+                session_files, unresolved = resolve_codex_session(
+                    files.get(f"{agent_dir}/codex_root_session", "").strip(),
+                    [
+                        path
+                        for path in rollout_paths
+                        if path.startswith(agent_dir + "/")
+                    ],
+                )
+            else:
+                session_files, unresolved = resolve_agent_sessions(
+                    files.get(f"{agent_dir}/claude_session_id_history", ""),
+                    session_paths,
+                )
+            excluded_because = is_excluded_agent(record.name, record.labels)
+            if is_preserved and not excluded_because:
+                excluded_because = DELETED_AGENT_EXCLUSION
+            agents.append(
+                SourceAgent(
+                    name=record.name,
+                    agent_id=record.agent_id,
+                    labels=record.labels,
+                    is_preserved=is_preserved,
+                    harness=record.harness,
+                    account_id=record.labels.get(ACCOUNT_LABEL, ""),
+                    work_dir=record.work_dir,
+                    session_files=session_files,
+                    unresolved_session_ids=unresolved,
+                    excluded_because=excluded_because,
+                )
+            )
+    return emit(
+        args,
+        "agents.json",
+        {
+            "host_dir": host_dir,
+            "accounts_dir": accounts_dir,
+            "agents": [
+                agent._asdict() for agent in sorted(agents, key=lambda a: a.name)
+            ],
+            "unreadable": unreadable,
+            "deleted_count": sum(1 for agent in agents if agent.is_preserved),
+            "caveat": (
+                "Deleted agents (is_preserved) are listed but not recreated: their archives "
+                "come over whole and stay readable as past transcripts; clear one's "
+                "excluded_because to recreate it as a chat. "
+                "An agent with no session file has no transcript to adopt -- it can be "
+                "recreated empty or skipped, which is a question for the user. Sessions are "
+                "enumerated for claude and codex agents only; another harness's agent is "
+                "listed with none. An agent with no account label is recreated on this "
+                "workspace's default account."
+            ),
+        },
+    )
