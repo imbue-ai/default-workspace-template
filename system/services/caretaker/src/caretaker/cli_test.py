@@ -1,0 +1,208 @@
+import json
+import subprocess
+from collections.abc import Sequence
+from datetime import datetime
+from datetime import timedelta
+from pathlib import Path
+
+from click.testing import CliRunner
+from click.testing import Result
+
+from app_manifest.hardening import HardenOperation
+from app_manifest.hardening import mark_hardened
+from app_manifest.scope import parse_creation_spec
+from caretaker.check import Briefing
+from caretaker.check import WakeReason
+from caretaker.cli import CARETAKER_ROUTINE_ID
+from caretaker.cli import caretaker
+from caretaker.cli import find_next_pass
+from caretaker.cli import perform_check
+from caretaker.cli import read_hardening
+from caretaker.findings import Finding
+from caretaker.state import CaretakerStateStore
+from caretaker.state import FindingKind
+from caretaker.state import FindingStatus
+from caretaker.state import PassStatus
+from caretaker.testing import TEST_NOW
+from caretaker.testing import make_finding
+from routines.data_types import RoutineRow
+from routines.paths import RoutinesPaths
+from routines.service import RoutinesService
+from routines.service import build_service
+from workspace_update_control.settings import take_update_settings
+from workspace_update_control.testing import update_settings_document
+
+_CRASHED_SERVICE = make_finding("service:notes", FindingKind.SERVICE, "FATAL")
+
+
+def _run_cli(*arguments: str) -> Result:
+    return CliRunner().invoke(caretaker, list(arguments))
+
+
+def _service(root: Path) -> RoutinesService:
+    return build_service(RoutinesPaths(repo_root=root), {})
+
+
+def _check(root: Path, findings: Sequence[Finding], after: timedelta) -> bool:
+    """Run the check as the routine does, with ``findings`` as what its probes found; answers whether it wakes the chat."""
+
+    def read_findings(rows: Sequence[RoutineRow], weekly_note_since: datetime) -> Sequence[Finding]:
+        return findings
+
+    decision = perform_check(
+        root,
+        _service(root),
+        CaretakerStateStore(repo_root=root),
+        CARETAKER_ROUTINE_ID,
+        read_findings,
+        TEST_NOW + after,
+    )
+    return decision.is_waking
+
+
+def _briefing(root: Path) -> Briefing:
+    return Briefing.model_validate_json(CaretakerStateStore(repo_root=root).briefing_path.read_text())
+
+
+def _git(root: Path, *arguments: str) -> str:
+    return subprocess.run(["git", *arguments], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _build_app(root: Path, name: str) -> None:
+    """Commit an app the workspace built: its manifest, its icon and its record."""
+    app_directory = root / "system" / "apps" / name
+    app_directory.mkdir(parents=True)
+    (app_directory / "app.toml").write_text(f'name = "{name}"\ndisplay_name = "{name}"\nicon = "icon.svg"\n')
+    (app_directory / "icon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+    records_directory = root / "system" / "config" / "apps"
+    records_directory.mkdir(parents=True, exist_ok=True)
+    (records_directory / f"{name}.toml").write_text(
+        f'name = "{name}"\npackage = "{name}"\nport = 8123\norigin = "local"\n'
+    )
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", f"Build {name}")
+
+
+def test_the_first_check_introduces_the_caretaker_and_a_yes_puts_it_to_work(caretaker_workspace: Path) -> None:
+    _build_app(caretaker_workspace, "news")
+
+    assert _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(0))
+    introduction = _briefing(caretaker_workspace)
+    assert introduction.reasons == (WakeReason.INTRODUCTION,)
+    assert [problem.key for problem in introduction.problems] == ["service:notes"]
+    assert introduction.passes_to_harden == ()
+
+    # Unanswered, the same problem the night after wakes no one.
+    assert not _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(days=1))
+
+    assert _run_cli("consent", "yes").exit_code == 0
+
+    # From the next check on it repairs what it had only reported, and hardens what was never hardened.
+    assert _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(days=2))
+    working = _briefing(caretaker_workspace)
+    assert working.reasons == (WakeReason.PROBLEM, WakeReason.HARDEN)
+    assert [creation.creation for creation in working.passes_to_harden[0].creations] == ["app:news"]
+
+
+def test_a_no_turns_the_routine_off_and_turning_it_back_on_is_a_yes(caretaker_workspace: Path) -> None:
+    _check(caretaker_workspace, (), timedelta(0))
+
+    refused = _run_cli("consent", "no")
+
+    assert refused.exit_code == 0, refused.output
+    assert "Routines app" in refused.output
+    service = _service(caretaker_workspace)
+    assert not service.row(CARETAKER_ROUTINE_ID).is_enabled
+    assert not _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(days=1))
+
+    service.set_enabled(CARETAKER_ROUTINE_ID, True)
+
+    assert _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(days=2))
+    assert _briefing(caretaker_workspace).reasons == (WakeReason.PROBLEM,)
+
+
+def test_moving_quiet_hours_moves_the_workspaces_own_hours_and_the_routines_time(caretaker_workspace: Path) -> None:
+    take_update_settings(update_settings_document())
+
+    moved = _run_cli("quiet-hours", "set", "22", "4")
+
+    assert moved.exit_code == 0, moved.output
+    assert _run_cli("quiet-hours", "show").output.strip() == "22:00 to 04:00 (UTC; this workspace's own hours)"
+    definition = _service(caretaker_workspace).effective(CARETAKER_ROUTINE_ID).definition
+    assert definition is not None and definition.at == "22:00"
+    # The routine's file is the workspace's own, so the new time is committed with it.
+    assert _git(caretaker_workspace, "status", "--porcelain") == ""
+
+    refused = _run_cli("quiet-hours", "set", "3", "3")
+    assert refused.exit_code != 0
+    assert "differ" in refused.output
+
+
+def test_the_check_moves_the_routine_when_the_hours_were_changed_elsewhere(caretaker_workspace: Path) -> None:
+    take_update_settings(update_settings_document(window_start_hour=1, window_end_hour=4))
+
+    _check(caretaker_workspace, (), timedelta(0))
+
+    definition = _service(caretaker_workspace).effective(CARETAKER_ROUTINE_ID).definition
+    assert definition is not None and definition.at == "01:00"
+
+
+def test_the_outcome_of_a_repair_is_recorded_and_an_unknown_finding_is_refused(caretaker_workspace: Path) -> None:
+    _check(caretaker_workspace, (), timedelta(0))
+    _run_cli("consent", "yes")
+    _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(days=1))
+
+    assert _run_cli("finding", "service:notes", "failed").exit_code == 0
+
+    (record,) = CaretakerStateStore(repo_root=caretaker_workspace).read().findings
+    assert record.status is FindingStatus.REPAIR_FAILED
+    assert not _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(days=2))
+    unknown = _run_cli("finding", "service:nope", "resolved")
+    assert unknown.exit_code != 0
+    assert "service:notes" in unknown.output
+
+
+def test_passes_are_handed_out_one_at_a_time_and_a_failed_one_waits_for_a_change(caretaker_workspace: Path) -> None:
+    _build_app(caretaker_workspace, "news")
+    _build_app(caretaker_workspace, "weather")
+    _check(caretaker_workspace, (), timedelta(0))
+    store = CaretakerStateStore(repo_root=caretaker_workspace)
+
+    def next_pass(is_inside_quiet_hours: bool) -> tuple[list[str], str]:
+        answer = find_next_pass(store.read(), read_hardening(caretaker_workspace), is_inside_quiet_hours)
+        return (
+            [] if answer.next is None else [creation.creation for creation in answer.next.creations],
+            answer.reason,
+        )
+
+    assert next_pass(True) == ([], "The user has not said yes, so no pass starts.")
+    _run_cli("consent", "yes")
+
+    # Oldest unhardened work first, and only inside quiet hours.
+    assert next_pass(True)[0] == ["app:news"]
+    assert next_pass(False) == ([], "It is outside quiet hours, so no pass starts until they next open.")
+    started = _run_cli("pass", "news", "started", "--creation", "app:news", "--worker", "crystallize-news")
+    assert started.exit_code == 0, started.output
+    assert next_pass(True) == ([], "A pass is in flight (news); finish it first.")
+
+    assert _run_cli("pass", "news", "failed").exit_code == 0
+    (record,) = store.read().passes
+    assert record.status is PassStatus.FAILED
+    assert record.commits_at_failure == {
+        "app:news": _git(caretaker_workspace, "log", "--format=%H", "-1", "--", "system/apps/news")
+    }
+    assert next_pass(True)[0] == ["app:weather"]
+
+    # A pass that merged is marked, and is recorded as done.
+    _run_cli("pass", "weather", "started", "--creation", "app:weather", "--worker", "crystallize-weather")
+    mark_hardened(
+        caretaker_workspace, [parse_creation_spec("app:weather")], "HEAD", HardenOperation.CRYSTALLIZE, TEST_NOW
+    )
+    assert _run_cli("pass", "weather", "done").exit_code == 0
+    assert next_pass(True) == ([], "No pass is owed that may start.")
+
+    (caretaker_workspace / "system" / "apps" / "news" / "server.py").write_text("PORT = 1\n")
+    _git(caretaker_workspace, "add", "-A")
+    _git(caretaker_workspace, "commit", "-q", "-m", "Change news")
+    assert next_pass(True)[0] == ["app:news"]
+    assert json.loads(_run_cli("next-pass").output).keys() == {"next", "reason"}

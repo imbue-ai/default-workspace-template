@@ -286,6 +286,23 @@ def test_run_with_wait_runs_in_process_and_reports_the_outcome(git_paths: Routin
     assert runs[0]["run_id"] == receipt["run_id"]
 
 
+def test_fix_brief_prints_what_the_fix_button_sends_with_the_failed_runs_output(git_paths: RoutinesPaths) -> None:
+    _add_command_routine(git_paths, "sh", "-c", "echo no such table: inbox >&2; exit 3")
+    assert _invoke(git_paths, "run", "x", "--wait").exit_code == 1
+
+    result = _invoke(git_paths, "fix-brief", "x")
+
+    assert result.exit_code == 0, result.output
+    # The same brief, from the same place, as the Routines app's Fix button opens its chat on.
+    assert result.output.startswith('/assist The routine "X" is not working and I would like it fixed.')
+    assert "- Routine id: `x`" in result.output
+    assert "## Last run's output\n\n```\nno such table: inbox\n```" in result.output
+
+    unknown = _invoke(git_paths, "fix-brief", "nothing")
+    assert unknown.exit_code == 1
+    assert "nothing" in unknown.output
+
+
 def test_a_failed_run_with_wait_exits_one(git_paths: RoutinesPaths) -> None:
     _add_command_routine(git_paths, "sh", "-c", "exit 2")
     assert _invoke(git_paths, "run", "x", "--wait").exit_code == 1

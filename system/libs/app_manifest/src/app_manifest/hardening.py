@@ -163,6 +163,10 @@ class CreationHardening(FrozenModel):
     oldest_unhardened_change_at: datetime | None = Field(
         description="When its oldest unhardened change was made; null when hardened"
     )
+    newest_unhardened_commit: NonEmptyStr | None = Field(
+        description="The newest commit of its unhardened work, which tells whether it has changed since a pass "
+        "over it failed; null when hardened, or when its only unhardened work is unsaved"
+    )
     uncommitted_paths: tuple[RepoRelativePath, ...] = Field(
         description="The paths of its footprint with unsaved work, which a pass needs committed first"
     )
@@ -502,6 +506,7 @@ def _compute_hardening(
         oldest_unhardened_change_at=min(change_times)
         if change_times and state is not HardeningState.HARDENED
         else None,
+        newest_unhardened_commit=unhardened[0].sha if unhardened and state is not HardeningState.HARDENED else None,
         uncommitted_paths=unsaved,
         evidence=_find_pass_evidence(repo_root, spec, scope, history) if state is HardeningState.UNMARKED else None,
     )

@@ -1,0 +1,420 @@
+"""``caretaker``: the nightly check the routine runs, and the commands the Caretaker records its work through."""
+
+import json
+import os
+import sys
+from collections.abc import Callable
+from collections.abc import Sequence
+from datetime import datetime
+from datetime import timedelta
+from datetime import timezone
+from pathlib import Path
+from typing import Final
+from typing import NoReturn
+
+import click
+from loguru import logger
+from pydantic import Field
+
+from app_manifest.errors import AppManifestError
+from app_manifest.hardening import HardenPass
+from app_manifest.hardening import HardeningStatus
+from app_manifest.hardening import compute_hardening_status
+from caretaker.check import CheckDecision
+from caretaker.check import decide
+from caretaker.check import select_passes
+from caretaker.errors import CaretakerError
+from caretaker.errors import UnknownRecordError
+from caretaker.findings import Finding
+from caretaker.findings import gather_findings
+from caretaker.quiet_hours import QuietHours
+from caretaker.quiet_hours import is_inside
+from caretaker.quiet_hours import read_quiet_hours
+from caretaker.quiet_hours import set_own_hours
+from caretaker.state import CaretakerState
+from caretaker.state import CaretakerStateStore
+from caretaker.state import FindingStatus
+from caretaker.state import PassRecord
+from caretaker.state import PassStatus
+from caretaker.state import write_atomically
+from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.imbue_common.logging import setup_logging
+from imbue.imbue_common.model_update import to_update
+from imbue.imbue_common.primitives import NonEmptyStr
+from routines.data_types import RoutineRow
+from routines.data_types import RunResult
+from routines.errors import RoutinesError
+from routines.paths import RESULT_FILENAME
+from routines.paths import paths_from_environment
+from routines.primitives import RoutineId
+from routines.primitives import TimeOfDay
+from routines.runner import ROUTINE_ID_ENV
+from routines.runner import RUN_DIR_ENV
+from routines.service import RoutinesService
+from routines.service import build_service
+
+CARETAKER_ROUTINE_ID: Final[RoutineId] = RoutineId("caretaker")
+CARETAKER_SKILL: Final[str] = "caretaker"
+# The weekly note's first one looks back this far.
+_FIRST_WEEKLY_NOTE_SPAN: Final[timedelta] = timedelta(days=7)
+JSON_FORMAT: Final[str] = "json"
+TEXT_FORMAT: Final[str] = "text"
+
+
+class NextPass(FrozenModel):
+    """What ``caretaker next-pass`` answers: the harden pass to start now, or why none may start."""
+
+    next: HardenPass | None = Field(description="The pass to start; null when none may start now")
+    reason: str = Field(description="Why this pass, or why none")
+
+
+def _fail(message: str) -> NoReturn:
+    click.echo(f"error: {message}", err=True)
+    sys.exit(1)
+
+
+def _now() -> datetime:
+    return datetime.now(tz=timezone.utc)
+
+
+def _repo_root() -> Path:
+    return paths_from_environment().repo_root.resolve()
+
+
+def _store() -> CaretakerStateStore:
+    return CaretakerStateStore(repo_root=_repo_root())
+
+
+def _service() -> RoutinesService:
+    return build_service(paths_from_environment(), dict(os.environ))
+
+
+def _own_routine_id() -> RoutineId:
+    """The routine running the check, which the runner names in a run's environment; outside a run, the shipped one."""
+    return RoutineId(os.environ.get(ROUTINE_ID_ENV) or CARETAKER_ROUTINE_ID)
+
+
+def read_hardening(repo_root: Path) -> HardeningStatus | None:
+    """The workspace's harden status; None, with a warning, when it cannot be read, so that a history the
+    status cannot make sense of never stops the health checks."""
+    try:
+        return compute_hardening_status(repo_root)
+    except AppManifestError as e:
+        logger.warning("Could not read which creations are hardened, so no pass is considered tonight: {}", e)
+        return None
+
+
+def follow_quiet_hours(service: RoutinesService, routine_id: RoutineId, quiet_hours: QuietHours) -> bool:
+    """Make the routine due when quiet hours open; answers whether its time of day had to change."""
+    definition = service.effective(routine_id).definition
+    wanted = TimeOfDay(quiet_hours.start_text)
+    if definition is None or definition.every is None or definition.at == wanted:
+        return False
+    service.replace(
+        routine_id,
+        definition.model_copy_update(to_update(definition.field_ref().at, wanted)),
+        "follow quiet hours",
+    )
+    return True
+
+
+def perform_check(
+    repo_root: Path,
+    service: RoutinesService,
+    store: CaretakerStateStore,
+    routine_id: RoutineId,
+    read_findings: Callable[[Sequence[RoutineRow], datetime], Sequence[Finding]],
+    now: datetime,
+) -> CheckDecision:
+    """Run the check once: read what is wrong and what is owed, decide, and store the state and, when the
+    chat is to be woken, its briefing. The routine's time of day is kept at the start of quiet hours.
+
+    ``read_findings`` is given the routines as listed and the moment the weekly note counts from.
+    """
+    quiet_hours = read_quiet_hours()
+    is_inside_quiet_hours = is_inside(quiet_hours, now)
+    rows = service.listing().routines
+    is_routine_enabled = any(row.routine_id == routine_id and row.is_enabled for row in rows)
+    with store.locked():
+        state = store.read()
+        findings = read_findings(rows, state.last_digest_at or now - _FIRST_WEEKLY_NOTE_SPAN)
+        # Only a user who said yes, or who turned the routine back on after a no, is owed harden passes.
+        is_looking_after = state.consent is True or (state.consent is False and is_routine_enabled)
+        hardening = read_hardening(repo_root) if is_looking_after else None
+        decision = decide(state, findings, hardening, quiet_hours, is_inside_quiet_hours, is_routine_enabled, now)
+        store.write(decision.state)
+    if decision.is_waking:
+        write_atomically(store.briefing_path, decision.briefing.model_dump_json(indent=2) + "\n")
+    try:
+        follow_quiet_hours(service, routine_id, quiet_hours)
+    except RoutinesError as e:
+        logger.warning("Could not move {} to the start of quiet hours: {}", routine_id, e)
+    return decision
+
+
+@click.group()
+def caretaker() -> None:
+    """The Caretaker's nightly check, and the record of what it did."""
+
+
+@caretaker.command("check")
+def check_command() -> None:
+    """Look over the workspace, and wake the Caretaker's chat only when there is something for it to do."""
+    repo_root = _repo_root()
+    routine_id = _own_routine_id()
+    try:
+        decision = perform_check(
+            repo_root,
+            _service(),
+            _store(),
+            routine_id,
+            lambda rows, weekly_note_since: gather_findings(repo_root, rows, routine_id, weekly_note_since),
+            _now(),
+        )
+    except (CaretakerError, RoutinesError) as e:
+        _fail(str(e))
+    click.echo(decision.summary)
+    if not decision.is_waking:
+        run_dir = os.environ.get(RUN_DIR_ENV, "")
+        if run_dir:
+            result = RunResult(summary=decision.summary)
+            (Path(run_dir) / RESULT_FILENAME).write_text(result.model_dump_json(), encoding="utf-8")
+        return
+    # The wake becomes this process, so its exit status and the result it writes are the run's own.
+    sys.stdout.flush()
+    os.execvp("uv", ["uv", "run", "--no-sync", "routines", "wake", CARETAKER_SKILL])
+
+
+@caretaker.command("consent")
+@click.argument("answer", type=click.Choice(["yes", "no"]))
+def consent_command(answer: str) -> None:
+    """Record the user's answer to whether the Caretaker looks after this workspace. A no also turns the
+    routine off; turning it back on, here or in the Routines app, is a yes."""
+    is_given = answer == "yes"
+
+    def change(state: CaretakerState) -> CaretakerState:
+        answered = state.model_copy_update(to_update(state.field_ref().consent, is_given))
+        if not is_given or state.consent is True:
+            return answered
+        # What was only reported while waiting for the answer is acted on at the next check after a yes.
+        return answered.model_copy_update(
+            to_update(
+                answered.field_ref().findings,
+                tuple(
+                    record.model_copy_update(to_update(record.field_ref().reported_at, None))
+                    if record.status is FindingStatus.OPEN
+                    else record
+                    for record in state.findings
+                ),
+            )
+        )
+
+    try:
+        _store().update(change)
+        _service().set_enabled(_own_routine_id(), is_given)
+    except (CaretakerError, RoutinesError) as e:
+        _fail(str(e))
+    click.echo(
+        "Recorded yes: the Caretaker works from the next check on."
+        if is_given
+        else "Recorded no, and turned the routine off. It can be turned back on in the Routines app."
+    )
+
+
+@caretaker.group("quiet-hours")
+def quiet_hours_group() -> None:
+    """The hours the workspace does things on its own, which its updates share."""
+
+
+def _describe_quiet_hours(quiet_hours: QuietHours) -> str:
+    whose = "this workspace's own" if quiet_hours.is_own else "the account's"
+    return (
+        f"{quiet_hours.start_hour:02d}:00 to {quiet_hours.end_hour:02d}:00 "
+        f"({quiet_hours.timezone_name}; {whose} hours)"
+    )
+
+
+@quiet_hours_group.command("show")
+def quiet_hours_show_command() -> None:
+    """Print the quiet hours in force."""
+    click.echo(_describe_quiet_hours(read_quiet_hours()))
+
+
+@quiet_hours_group.command("set")
+@click.argument("start_hour", type=click.IntRange(0, 23))
+@click.argument("end_hour", type=click.IntRange(0, 23))
+def quiet_hours_set_command(start_hour: int, end_hour: int) -> None:
+    """Give this workspace quiet hours of its own, START_HOUR to END_HOUR on a 24 hour clock, and move the
+    nightly check to their start. The workspace's automatic updates follow them too."""
+    try:
+        quiet_hours = set_own_hours(start_hour, end_hour)
+        follow_quiet_hours(_service(), _own_routine_id(), quiet_hours)
+    except (CaretakerError, RoutinesError) as e:
+        _fail(str(e))
+    click.echo(f"Quiet hours are now {_describe_quiet_hours(quiet_hours)}; the nightly check runs when they open.")
+
+
+@caretaker.command("finding")
+@click.argument("key")
+@click.argument("outcome", type=click.Choice(["resolved", "failed"]))
+def finding_command(key: str, outcome: str) -> None:
+    """Record what came of a problem the check found: resolved, or a repair that could not be completed.
+    Neither wakes the chat again while the problem stays as it is."""
+    status = FindingStatus.RESOLVED if outcome == "resolved" else FindingStatus.REPAIR_FAILED
+
+    def change(state: CaretakerState) -> CaretakerState:
+        if state.finding(key) is None:
+            known = ", ".join(record.key for record in state.findings) or "none"
+            raise UnknownRecordError(f"no finding {key!r} is recorded (recorded: {known})")
+        return state.model_copy_update(
+            to_update(
+                state.field_ref().findings,
+                tuple(
+                    record.model_copy_update(to_update(record.field_ref().status, status))
+                    if record.key == key
+                    else record
+                    for record in state.findings
+                ),
+            )
+        )
+
+    try:
+        _store().update(change)
+    except CaretakerError as e:
+        _fail(str(e))
+    click.echo(f"Recorded {key} as {status.value}")
+
+
+def _commits_now(repo_root: Path, creations: tuple[NonEmptyStr, ...]) -> dict[str, str]:
+    """Each creation's newest unhardened commit as it stands now; '' for one with none, or when the status cannot be read."""
+    hardening = read_hardening(repo_root)
+    standing = (
+        {}
+        if hardening is None
+        else {
+            creation.creation: creation.newest_unhardened_commit or ""
+            for harden_pass in hardening.passes
+            for creation in harden_pass.creations
+        }
+    )
+    return {creation: standing.get(creation, "") for creation in creations}
+
+
+@caretaker.command("pass")
+@click.argument("slug")
+@click.argument("outcome", type=click.Choice(["started", "done", "failed"]))
+@click.option(
+    "--creation",
+    "creations",
+    multiple=True,
+    help="A creation the pass covers, as <type>:<name> (repeatable); required with started.",
+)
+@click.option("--worker", "worker_name", default=None, help="The worker that runs the pass; required with started.")
+def pass_command(slug: str, outcome: str, creations: tuple[str, ...], worker_name: str | None) -> None:
+    """Record a harden pass the Caretaker leads: started, done (its markers are written), or failed. A failed
+    pass is not started again until one of its creations changes."""
+    repo_root = _repo_root()
+    if outcome == "started" and (not creations or not worker_name):
+        raise click.UsageError("started needs the pass's --creation values and its --worker")
+    now = _now()
+
+    def change(state: CaretakerState) -> CaretakerState:
+        others = tuple(record for record in state.passes if record.slug != slug)
+        existing = state.harden_pass(slug)
+        if outcome == "started":
+            assert worker_name is not None
+            started = PassRecord(
+                slug=NonEmptyStr(slug),
+                creations=tuple(NonEmptyStr(creation) for creation in creations),
+                worker_name=NonEmptyStr(worker_name),
+                status=PassStatus.IN_FLIGHT,
+                started_at=now,
+            )
+            return state.model_copy_update(to_update(state.field_ref().passes, (*others, started)))
+        if existing is None:
+            known = ", ".join(record.slug for record in state.passes) or "none"
+            raise UnknownRecordError(f"no pass {slug!r} is recorded (recorded: {known})")
+        if outcome == "done":
+            return state.model_copy_update(to_update(state.field_ref().passes, others))
+        failed = existing.model_copy_update(
+            to_update(existing.field_ref().status, PassStatus.FAILED),
+            to_update(existing.field_ref().commits_at_failure, _commits_now(repo_root, existing.creations)),
+        )
+        return state.model_copy_update(to_update(state.field_ref().passes, (*others, failed)))
+
+    try:
+        _store().update(change)
+    except CaretakerError as e:
+        _fail(str(e))
+    click.echo(f"Recorded the pass {slug} as {outcome}")
+
+
+@caretaker.command("audited")
+@click.argument("creations", nargs=-1, required=True)
+def audited_command(creations: tuple[str, ...]) -> None:
+    """Record that an audit judged each CREATION (<type>:<name>) never hardened, so it is queued for a pass
+    and not audited again. A creation the audit found hardened gets its marker instead."""
+
+    def change(state: CaretakerState) -> CaretakerState:
+        audited = tuple(dict.fromkeys((*state.audited, *(NonEmptyStr(creation) for creation in creations))))
+        return state.model_copy_update(to_update(state.field_ref().audited, audited))
+
+    try:
+        _store().update(change)
+    except CaretakerError as e:
+        _fail(str(e))
+    click.echo(f"Recorded as never hardened: {' '.join(creations)}")
+
+
+def find_next_pass(state: CaretakerState, hardening: HardeningStatus | None, is_inside_quiet_hours: bool) -> NextPass:
+    """The harden pass to start now, or why none may start."""
+    if state.consent is not True:
+        return NextPass(next=None, reason="The user has not said yes, so no pass starts.")
+    in_flight = [record.slug for record in state.passes if record.status is PassStatus.IN_FLIGHT]
+    if in_flight:
+        return NextPass(next=None, reason=f"A pass is in flight ({', '.join(in_flight)}); finish it first.")
+    if not is_inside_quiet_hours:
+        return NextPass(next=None, reason="It is outside quiet hours, so no pass starts until they next open.")
+    if hardening is None:
+        return NextPass(next=None, reason="The harden status could not be read.")
+    selection = select_passes(state, hardening)
+    if selection.runnable:
+        return NextPass(next=selection.runnable[0], reason="The oldest unhardened work a pass may start on.")
+    if selection.creations_to_audit:
+        waiting = ", ".join(creation.creation for creation in selection.creations_to_audit)
+        return NextPass(next=None, reason=f"These creations await an audit first: {waiting}.")
+    return NextPass(next=None, reason="No pass is owed that may start.")
+
+
+@caretaker.command("next-pass")
+@click.option(
+    "--format",
+    "output_format",
+    type=click.Choice([TEXT_FORMAT, JSON_FORMAT]),
+    default=JSON_FORMAT,
+    show_default=True,
+    help="The pass as JSON, or one line for a reader.",
+)
+def next_pass_command(output_format: str) -> None:
+    """Print the harden pass to start now, or why none may start: one at a time, oldest unhardened work
+    first, only inside quiet hours, and never a pass that failed and whose creations have not changed."""
+    repo_root = _repo_root()
+    try:
+        state = _store().read()
+    except CaretakerError as e:
+        _fail(str(e))
+    answer = find_next_pass(state, read_hardening(repo_root), is_inside(read_quiet_hours(), _now()))
+    if output_format == JSON_FORMAT:
+        click.echo(json.dumps(answer.model_dump(mode="json"), indent=2))
+        return
+    names = "none" if answer.next is None else " ".join(creation.creation for creation in answer.next.creations)
+    click.echo(f"{names}: {answer.reason}")
+
+
+def main() -> None:
+    setup_logging(level=os.environ.get("CARETAKER_LOG_LEVEL", "INFO"))
+    caretaker()
+
+
+if __name__ == "__main__":
+    main()

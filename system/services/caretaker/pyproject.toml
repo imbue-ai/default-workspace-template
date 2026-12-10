@@ -1,20 +1,53 @@
 [project]
 name = "caretaker"
 version = "0.1.0"
-description = "The weekly Caretaker's deterministic check: wakes the Caretaker automation agent only when it finds something worth telling the user about"
+description = "The Caretaker's nightly check: reads the workspace's health and the harden passes it owes, and wakes the Caretaker's chat only when there is something for it to do"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    # Which creations a harden pass still owes, and the markers that say so.
+    "app-manifest",
+    "click>=8.1",
+    # The disk as the workspace can use it, a cloud machine's quota included.
+    "disk-headroom",
+    "imbue-common",
+    "loguru>=0.7",
+    "pydantic>=2.0",
+    # The other routines' health, this routine's own switch and time of day, and the wake of its chat.
+    "routines",
+    # Quiet hours: the hours an update may start in, which the nightly check shares.
+    "workspace-update-control",
+]
 
-# No build-system: this is a bash-script package (a virtual uv workspace
-# member). caretaker_check.sh is the command of the ``caretaker`` routine
-# (system/routines/caretaker.toml), which the routines runner runs.
+[project.scripts]
+caretaker = "caretaker.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/caretaker"]
 
 [dependency-groups]
 dev = [
+    "pytest>=8.0",
     # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
     "ty==0.0.87",
 ]
 
 # Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
 [tool.ty]
+
+[tool.ruff]
+line-length = 119
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "I", "UP006", "UP007"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+force-single-line = true
+case-sensitive = true
+order-by-type = false
+known-first-party = ["caretaker", "app_manifest", "routines", "workspace_update_control", "disk_headroom", "imbue"]

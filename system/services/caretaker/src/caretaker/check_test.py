@@ -1,0 +1,236 @@
+from datetime import timedelta
+
+from app_manifest.hardening import HardeningState
+from app_manifest.hardening import HardeningStatus
+from caretaker.check import ASK_AGAIN_AFTER
+from caretaker.check import CheckDecision
+from caretaker.check import WEEKLY_NOTE_EVERY
+from caretaker.check import WakeReason
+from caretaker.check import decide
+from caretaker.findings import Finding
+from caretaker.state import CaretakerState
+from caretaker.state import FindingKind
+from caretaker.state import FindingStatus
+from caretaker.state import PassRecord
+from caretaker.state import PassStatus
+from caretaker.testing import TEST_COMMIT
+from caretaker.testing import TEST_NOW
+from caretaker.testing import TEST_QUIET_HOURS
+from caretaker.testing import make_creation
+from caretaker.testing import make_finding
+from caretaker.testing import make_hardening
+from imbue.imbue_common.model_update import to_update
+from imbue.imbue_common.primitives import NonEmptyStr
+
+_BROKEN_ROUTINE = make_finding("routine:inbox-digest", FindingKind.ROUTINE, "FAILING")
+_CRASHED_SERVICE = make_finding("service:notes", FindingKind.SERVICE, "FATAL")
+_LOG_ERRORS = make_finding("log-errors", FindingKind.LOG_ERRORS, "notes-stderr.log")
+_UNHARDENED_APP = make_hardening(make_creation("app:news", HardeningState.CHANGED, TEST_COMMIT, False))
+
+
+def _decide(
+    state: CaretakerState,
+    findings: tuple[Finding, ...] = (),
+    hardening: HardeningStatus | None = None,
+    is_inside_quiet_hours: bool = True,
+    is_routine_enabled: bool = True,
+    after: timedelta = timedelta(0),
+) -> CheckDecision:
+    return decide(
+        state, findings, hardening, TEST_QUIET_HOURS, is_inside_quiet_hours, is_routine_enabled, TEST_NOW + after
+    )
+
+
+def _introduced(findings: tuple[Finding, ...] = ()) -> CaretakerState:
+    """The state the introduction leaves: the user has been asked, and told of what the check found."""
+    return _decide(CaretakerState(), findings).state
+
+
+def _consenting(findings: tuple[Finding, ...] = ()) -> CaretakerState:
+    """The state of a user who said yes after the introduction, with ``findings`` already reported and still open."""
+    introduced = _introduced(findings)
+    return introduced.model_copy_update(to_update(introduced.field_ref().consent, True))
+
+
+def _with_pass(state: CaretakerState, status: PassStatus, commits_at_failure: dict[str, str]) -> CaretakerState:
+    record = PassRecord(
+        slug=NonEmptyStr("news"),
+        creations=(NonEmptyStr("app:news"),),
+        worker_name=NonEmptyStr("update-news"),
+        status=status,
+        started_at=TEST_NOW,
+        commits_at_failure=commits_at_failure,
+    )
+    return state.model_copy_update(to_update(state.field_ref().passes, (record,)))
+
+
+def test_a_workspace_the_caretaker_never_met_is_woken_for_the_introduction_with_what_the_check_found() -> None:
+    decision = _decide(CaretakerState(), (_BROKEN_ROUTINE, _LOG_ERRORS), _UNHARDENED_APP)
+
+    assert decision.is_waking
+    assert decision.briefing.reasons == (WakeReason.INTRODUCTION,)
+    assert decision.briefing.problems == (_BROKEN_ROUTINE,)
+    assert decision.briefing.weekly_note == (_LOG_ERRORS,)
+    # Nothing is hardened, audited or resumed before the user has answered.
+    assert decision.briefing.passes_to_harden == ()
+    assert decision.state.introduced_at == TEST_NOW
+    assert decision.state.asked_at == TEST_NOW
+    # What the introduction told the user of is not a new problem the night after.
+    assert not _decide(decision.state, (_BROKEN_ROUTINE,), after=timedelta(days=1)).is_waking
+
+
+def test_an_unanswered_question_is_asked_again_only_after_a_week() -> None:
+    introduced = _introduced()
+
+    assert not _decide(introduced, after=ASK_AGAIN_AFTER - timedelta(hours=1)).is_waking
+
+    reminder = _decide(introduced, hardening=_UNHARDENED_APP, after=ASK_AGAIN_AFTER)
+
+    assert reminder.briefing.reasons == (WakeReason.UNANSWERED_REMINDER,)
+    assert reminder.briefing.passes_to_harden == ()
+    # Asking restarts the week.
+    assert not _decide(reminder.state, after=ASK_AGAIN_AFTER + timedelta(days=6)).is_waking
+
+
+def test_a_new_problem_before_an_answer_wakes_the_chat_that_night_and_restarts_the_week() -> None:
+    introduced = _introduced()
+
+    decision = _decide(introduced, (_CRASHED_SERVICE,), after=timedelta(days=2))
+
+    assert decision.briefing.reasons == (WakeReason.UNANSWERED_PROBLEM,)
+    assert decision.briefing.consent is None
+    assert decision.briefing.problems == (_CRASHED_SERVICE,)
+    assert decision.state.asked_at == TEST_NOW + timedelta(days=2)
+    assert not _decide(decision.state, (_CRASHED_SERVICE,), after=timedelta(days=8)).is_waking
+
+
+def test_a_user_who_said_no_is_left_alone_until_they_turn_the_routine_back_on() -> None:
+    introduced = _introduced()
+    refused = introduced.model_copy_update(to_update(introduced.field_ref().consent, False))
+
+    # A check run by hand while the routine is off finds a refusal and does nothing.
+    left_alone = _decide(refused, (_CRASHED_SERVICE,), _UNHARDENED_APP, is_routine_enabled=False)
+    assert not left_alone.is_waking
+    assert left_alone.state.consent is False
+
+    turned_back_on = _decide(refused, (_CRASHED_SERVICE,), _UNHARDENED_APP, is_routine_enabled=True)
+    assert turned_back_on.state.consent is True
+    assert turned_back_on.briefing.reasons == (WakeReason.PROBLEM, WakeReason.HARDEN)
+
+
+def test_a_problem_reported_once_wakes_the_chat_again_only_when_it_changes() -> None:
+    first = _decide(_consenting(), (_BROKEN_ROUTINE,))
+    assert first.briefing.reasons == (WakeReason.PROBLEM,)
+
+    same = _decide(first.state, (_BROKEN_ROUTINE,), after=timedelta(days=1))
+    assert not same.is_waking
+
+    worse = _decide(
+        same.state, (make_finding("routine:inbox-digest", FindingKind.ROUTINE, "BROKEN"),), after=timedelta(days=2)
+    )
+    assert worse.briefing.reasons == (WakeReason.PROBLEM,)
+
+    # One that went away and came back is a new problem.
+    gone = _decide(worse.state, (), after=timedelta(days=3))
+    assert gone.state.findings == ()
+    assert _decide(gone.state, (_BROKEN_ROUTINE,), after=timedelta(days=4)).is_waking
+
+
+def test_a_repair_that_failed_stays_quiet_and_one_marked_resolved_that_is_still_there_does_not() -> None:
+    reported = _decide(_consenting(), (_CRASHED_SERVICE,)).state
+    (record,) = reported.findings
+
+    def with_status(status: FindingStatus) -> CaretakerState:
+        return reported.model_copy_update(
+            to_update(
+                reported.field_ref().findings,
+                (record.model_copy_update(to_update(record.field_ref().status, status)),),
+            )
+        )
+
+    failed = _decide(with_status(FindingStatus.REPAIR_FAILED), (_CRASHED_SERVICE,), after=timedelta(days=1))
+    assert not failed.is_waking
+    assert [known.key for known in failed.briefing.known_problems] == ["service:notes"]
+
+    assert _decide(with_status(FindingStatus.RESOLVED), (_CRASHED_SERVICE,), after=timedelta(days=1)).is_waking
+
+
+def test_a_creation_to_harden_wakes_the_chat_inside_quiet_hours_and_not_outside() -> None:
+    inside = _decide(_consenting(), hardening=_UNHARDENED_APP, is_inside_quiet_hours=True)
+    assert inside.briefing.reasons == (WakeReason.HARDEN,)
+    assert [creation.creation for creation in inside.briefing.passes_to_harden[0].creations] == ["app:news"]
+
+    outside = _decide(_consenting(), hardening=_UNHARDENED_APP, is_inside_quiet_hours=False)
+    assert not outside.is_waking
+
+    # A workspace that slept through quiet hours still gets its repairs on waking, and no pass.
+    repair_only = _decide(_consenting(), (_CRASHED_SERVICE,), _UNHARDENED_APP, is_inside_quiet_hours=False)
+    assert repair_only.briefing.reasons == (WakeReason.PROBLEM,)
+    assert repair_only.briefing.passes_to_harden == ()
+
+
+def test_a_pass_left_in_flight_wakes_the_chat_at_any_hour_and_is_not_started_again() -> None:
+    state = _with_pass(_consenting(), PassStatus.IN_FLIGHT, {})
+
+    decision = _decide(state, hardening=_UNHARDENED_APP, is_inside_quiet_hours=False)
+
+    assert decision.briefing.reasons == (WakeReason.RESUME_PASS,)
+    assert [record.worker_name for record in decision.briefing.passes_to_resume] == ["update-news"]
+    assert _decide(state, hardening=_UNHARDENED_APP, is_inside_quiet_hours=True).briefing.passes_to_harden == ()
+
+
+def test_a_failed_pass_is_tried_again_only_once_its_creation_has_changed() -> None:
+    state = _with_pass(_consenting(), PassStatus.FAILED, {"app:news": TEST_COMMIT})
+
+    assert not _decide(state, hardening=_UNHARDENED_APP).is_waking
+
+    changed = make_hardening(make_creation("app:news", HardeningState.CHANGED, "b" * 40, False))
+    assert _decide(state, hardening=changed).briefing.reasons == (WakeReason.HARDEN,)
+
+
+def test_an_unmarked_creation_with_pass_records_is_audited_at_any_hour_before_it_is_hardened() -> None:
+    with_records = make_hardening(
+        make_creation("app:news", HardeningState.UNMARKED, TEST_COMMIT, True),
+        make_creation("app:weather", HardeningState.UNMARKED, TEST_COMMIT, False),
+    )
+
+    outside = _decide(_consenting(), hardening=with_records, is_inside_quiet_hours=False)
+    assert outside.briefing.reasons == (WakeReason.AUDIT,)
+    assert [creation.creation for creation in outside.briefing.creations_to_audit] == ["app:news"]
+
+    # Inside quiet hours the one with nothing to audit may start at once; the other waits for its audit.
+    inside = _decide(_consenting(), hardening=with_records, is_inside_quiet_hours=True)
+    assert inside.briefing.reasons == (WakeReason.AUDIT, WakeReason.HARDEN)
+    assert [harden_pass.creations[0].creation for harden_pass in inside.briefing.passes_to_harden] == ["app:weather"]
+
+    consenting = _consenting()
+    audited = consenting.model_copy_update(to_update(consenting.field_ref().audited, (NonEmptyStr("app:news"),)))
+    judged = _decide(audited, hardening=with_records, is_inside_quiet_hours=True)
+    assert judged.briefing.reasons == (WakeReason.HARDEN,)
+    assert len(judged.briefing.passes_to_harden) == 2
+
+
+def test_the_weekly_note_wakes_the_chat_once_a_week_and_rides_along_when_it_is_awake_anyway() -> None:
+    first = _decide(_consenting(), (_LOG_ERRORS,))
+    assert first.briefing.reasons == (WakeReason.WEEKLY_NOTE,)
+    assert first.state.last_digest_at == TEST_NOW
+
+    assert not _decide(first.state, (_LOG_ERRORS,), after=WEEKLY_NOTE_EVERY - timedelta(hours=1)).is_waking
+    assert _decide(first.state, (_LOG_ERRORS,), after=WEEKLY_NOTE_EVERY).is_waking
+
+    riding_along = _decide(first.state, (_LOG_ERRORS, _CRASHED_SERVICE), after=timedelta(days=1))
+    assert riding_along.briefing.reasons == (WakeReason.PROBLEM,)
+    assert riding_along.briefing.weekly_note == (_LOG_ERRORS,)
+    assert riding_along.state.last_digest_at == TEST_NOW + timedelta(days=1)
+
+    # Before an answer the note is not sent on its own, and the week does not start.
+    unanswered = _decide(_introduced(), (_LOG_ERRORS,), after=timedelta(days=1))
+    assert not unanswered.is_waking
+    assert unanswered.state.last_digest_at is None
+
+
+def test_a_night_with_nothing_to_do_wakes_no_one() -> None:
+    decision = _decide(_consenting(), hardening=make_hardening())
+
+    assert not decision.is_waking
+    assert decision.summary == "All clear: nothing to do."

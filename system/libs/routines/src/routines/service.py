@@ -31,6 +31,7 @@ from routines.errors import DefinitionValidationError
 from routines.errors import DuplicateRoutineError
 from routines.errors import RunInFlightError
 from routines.errors import RunNotFoundError
+from routines.fix_brief import build_fix_brief
 from routines.interfaces import ChatAppInterface
 from routines.interfaces import ClockInterface
 from routines.interfaces import DefinitionStoreInterface
@@ -124,6 +125,15 @@ class RoutinesService(MutableModel):
             definition_path=str(loaded.path),
             runs=tuple(runs),
         )
+
+    def fix_brief(self, routine_id: RoutineId) -> str:
+        """The brief a chat that is to fix the routine opens on: what it is, what is wrong, where to look, its
+        recent runs and the last finished run's output. Raises RoutineNotFoundError for a routine that is not there."""
+        detail = self.detail(routine_id)
+        last_finished = next((run for run in detail.runs if run.outcome is not None), None)
+        last_run_log = self.log_tail(routine_id, last_finished.run_id)[0] if last_finished is not None else ""
+        # The routine's page in the Routines app is at its id.
+        return build_fix_brief(detail, f"/{routine_id}", last_run_log)
 
     def runs(self, routine_id: RoutineId, run_limit: int = DEFAULT_RUN_LIMIT) -> list[RunRecord]:
         self.definitions.load(routine_id)

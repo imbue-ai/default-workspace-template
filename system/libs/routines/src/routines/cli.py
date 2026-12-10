@@ -492,6 +492,18 @@ def log_command(routine_id: str, run_id: str | None) -> None:
     click.echo(text, nl=False)
 
 
+@routines.command("fix-brief")
+@click.argument("routine_id")
+def fix_brief_command(routine_id: str) -> None:
+    """Print the brief the Routines app's "Fix it" button opens a chat on: the routine, what is wrong, where to
+    look, its recent runs and the last finished run's output."""
+    try:
+        brief = _service().fix_brief(RoutineId(routine_id))
+    except RoutinesError as e:
+        _fail(str(e))
+    click.echo(brief)
+
+
 @routines.command("remove")
 @click.argument("routine_id")
 def remove_command(routine_id: str) -> None:
