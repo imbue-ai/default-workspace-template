@@ -167,9 +167,6 @@ class AgentInvite:
         return now >= self.expires_at
 
 
-# --- names, codes, tokens, keys ---
-
-
 def sanitize_agent_name(raw_name: str) -> str:
     """The granter-written-name rule: NFKC, no control or format characters, no quotes, collapsed whitespace, capped.
 
@@ -264,9 +261,6 @@ def validate_scope(raw_scope: object, grantable_service_names: Sequence[str]) ->
             raise AgentScopeError(f"not a grantable app: {', '.join(sorted(unknown))}")
         return sorted(set(raw_scope))
     raise AgentScopeError('scope must be "workspace" or a non-empty list of app names')
-
-
-# --- parsing and rendering ---
 
 
 def _parse_timestamp(raw: object, field_name: str) -> datetime:
@@ -441,9 +435,6 @@ def render_agent_invites(invites: Sequence[AgentInvite]) -> str:
             lines.append(f"grant_expires_at = {_toml_timestamp(invite.grant_expires_at)}")
         blocks.append("\n".join(lines))
     return ("\n\n".join(blocks) + "\n") if blocks else ""
-
-
-# --- files ---
 
 
 def agent_access_lock_path(grants_path: Path) -> Path:

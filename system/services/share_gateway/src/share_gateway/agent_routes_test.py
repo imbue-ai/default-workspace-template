@@ -490,7 +490,6 @@ def test_waiting_invites_are_listed_and_cancelled_by_the_owner_or_the_inviter(tm
     assert [invite.invite_id for invite in load_agent_invites(harness.context.paths.invites_path)] == [
         by_owner["invite_id"]
     ]
-    # An invite past its day is no longer listed.
     harness.clock.now = _NOW + INVITE_LIFETIME
     harness.client.set_cookie(SESSION_COOKIE_NAME, session_cookie("user-owner", is_owner=True))
     assert harness.client.get("/_agent/invites", headers=headers).get_json() == {"invites": []}
