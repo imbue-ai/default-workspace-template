@@ -1,0 +1,473 @@
+"""Show the workspace's timezone beside the computer's, or set it the way Imbue Studio does.
+
+Schedules run in the container's local time. The bootstrap applies ``data/.state/user_timezone``
+at each boot; the client that created the workspace wrote it, and the user can change it in Imbue
+Studio (Workspace settings > Timezone), which also writes ``data/.state/user_timezone_source``
+(``user``) to record that the user chose it.
+
+``show`` prints the container's zone (``/etc/timezone``), the recorded zone and whether the user
+chose it, the computer's zone (``GET /minds-api-proxy/api/v1/timezone`` through the latchkey
+gateway, which needs no grant), and one verdict line comparing the container's zone with the
+computer's.
+
+``set <Area/City>`` checks the zone against this container's zoneinfo database, then asks Imbue
+Studio to set it (``PATCH /minds-api-proxy/api/v1/workspaces/<id>``, addressed by the primary
+agent's id, which needs the ``minds-workspaces-update`` grant on that id). Studio checks the zone,
+applies it inside the workspace and records it as the user's choice. Only when Studio cannot be
+reached, or answers without applying it, does the script apply the zone itself, with the writes
+Studio's own program makes: the container first (``/etc/localtime``, then ``/etc/timezone``), then
+the two state files, so a failed apply leaves the recorded zone as it was.
+
+Usage:
+    uv run --no-sync .agents/skills/manage-routines/python/manage_routines_skill/workspace_timezone.py show
+    uv run --no-sync .agents/skills/manage-routines/python/manage_routines_skill/workspace_timezone.py set <Area/City>
+
+Exit codes:
+    0  ``show`` printed the zones; ``set`` applied the zone ("by Imbue Studio" or "locally").
+    1  Imbue Studio refused the change; its message is printed. Nothing was changed.
+    2  A usage error, or a zone this workspace does not know.
+    3  The ``minds-workspaces-update`` grant on the printed workspace id is needed first.
+    4  Applying the zone locally failed (for example, not root); the recorded zone was not changed.
+
+Environment:
+    LATCHKEY_GATEWAY, LATCHKEY_GATEWAY_PASSWORD, LATCHKEY_GATEWAY_PERMISSIONS_OVERRIDE
+        The gateway mngr injects into the agent's environment (``latchkey_access``).
+    MNGR_AGENT_ID
+        This agent's id, the workspace id when no primary agent is listed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+import tempfile
+from abc import ABC, abstractmethod
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from enum import StrEnum, auto
+from pathlib import Path
+from typing import Final, assert_never
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import httpx
+from latchkey_access.gateway import GatewayAccess
+
+# This module sits five directories below the repo root
+# (.agents/skills/manage-routines/python/manage_routines_skill/).
+_REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
+
+ENV_AGENT_ID: Final[str] = "MNGR_AGENT_ID"
+USER_TIMEZONE_SOURCE_CHOSEN_BY_USER: Final[str] = "user"
+UPDATE_PERMISSION: Final[str] = "minds-workspaces-update"
+
+_COMPUTER_TIMEZONE_PATH: Final[str] = "/minds-api-proxy/api/v1/timezone"
+_WORKSPACE_PATH: Final[str] = "/minds-api-proxy/api/v1/workspaces/{workspace_id}"
+
+_COMPUTER_TIMEZONE_TIMEOUT_SECONDS: Final[float] = 10.0
+# Studio applies the zone by running a program inside this workspace, which takes an exec round trip.
+_SET_TIMEOUT_SECONDS: Final[float] = 120.0
+# ``mngr ls`` is an interpreter start plus provider discovery, slow on a host short of memory.
+_PRIMARY_LOOKUP_TIMEOUT_SECONDS: Final[float] = 30.0
+
+_WRITTEN_FILE_MODE: Final[int] = 0o644
+
+EXIT_OK: Final[int] = 0
+EXIT_REFUSED: Final[int] = 1
+EXIT_USAGE: Final[int] = 2
+EXIT_NEEDS_GRANT: Final[int] = 3
+EXIT_APPLY_FAILED: Final[int] = 4
+
+
+class WorkspaceTimezoneError(Exception):
+    """The workspace's timezone could not be read or set."""
+
+
+class TimezoneApplyError(WorkspaceTimezoneError, OSError):
+    """Applying a zone to this container failed."""
+
+
+@dataclass(frozen=True)
+class TimezonePaths:
+    """Every file a show reads and a local apply writes."""
+
+    localtime: Path
+    timezone_name: Path
+    zoneinfo_dir: Path
+    user_timezone: Path
+    user_timezone_source: Path
+
+    @classmethod
+    def of_workspace(cls, repo_root: Path) -> TimezonePaths:
+        return cls(
+            localtime=Path("/etc/localtime"),
+            timezone_name=Path("/etc/timezone"),
+            zoneinfo_dir=Path("/usr/share/zoneinfo"),
+            user_timezone=repo_root / "data" / ".state" / "user_timezone",
+            user_timezone_source=repo_root / "data" / ".state" / "user_timezone_source",
+        )
+
+
+class PrimaryAgentFinder(ABC):
+    """Finds the workspace's primary agent, whose id Imbue Studio addresses the workspace by."""
+
+    @abstractmethod
+    def find_primary_agent_id(self) -> str | None:
+        """The primary agent's id, or None when none is listed."""
+
+
+class MngrPrimaryAgentFinder(PrimaryAgentFinder):
+    """Asks ``mngr ls`` for the agent carrying the ``is_primary`` label."""
+
+    def find_primary_agent_id(self) -> str | None:
+        try:
+            completed = subprocess.run(
+                ["mngr", "ls", "--include", "has(labels.is_primary)", "--ids"],
+                capture_output=True,
+                text=True,
+                timeout=_PRIMARY_LOOKUP_TIMEOUT_SECONDS,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            sys.stderr.write(
+                f"workspace_timezone: could not list the primary agent ({exc})\n"
+            )
+            return None
+        # Read stdout whatever the exit code: ``mngr ls`` exits non-zero when any provider errored,
+        # after printing every agent it did list.
+        for line in completed.stdout.splitlines():
+            if line.strip():
+                return line.strip()
+        return None
+
+
+def _read_stripped_text(path: Path) -> str:
+    """A small file's stripped text; empty when it is absent or cannot be read."""
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def is_known_zone_name(zone_name: str, zoneinfo_dir: Path) -> bool:
+    """Whether ``zone_name`` is a zone this container's zoneinfo database can apply."""
+    try:
+        ZoneInfo(zone_name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        # OSError: a database area such as ``Europe`` names a directory, not a zone.
+        return False
+    return (zoneinfo_dir / zone_name).is_file()
+
+
+class ZoneComparison(StrEnum):
+    SAME = auto()
+    DIFFERENT = auto()
+    COMPUTER_UNKNOWN = auto()
+    WORKSPACE_UNKNOWN = auto()
+
+
+@dataclass(frozen=True)
+class TimezoneFacts:
+    container_timezone: str
+    recorded_timezone: str
+    is_chosen_by_user: bool
+    computer_timezone: str
+    computer_timezone_error: str
+
+    @property
+    def comparison(self) -> ZoneComparison:
+        if not self.computer_timezone:
+            return ZoneComparison.COMPUTER_UNKNOWN
+        if not self.container_timezone:
+            return ZoneComparison.WORKSPACE_UNKNOWN
+        if self.container_timezone == self.computer_timezone:
+            return ZoneComparison.SAME
+        return ZoneComparison.DIFFERENT
+
+
+def read_computer_timezone(gateway: GatewayAccess | None) -> tuple[str, str]:
+    """``(zone, "")`` for the computer running Imbue Studio, or ``("", reason)`` when it is unknown."""
+    if gateway is None:
+        return "", "the latchkey gateway environment is not set"
+    try:
+        response = httpx.get(
+            gateway.url(_COMPUTER_TIMEZONE_PATH),
+            headers=gateway.headers(),
+            timeout=_COMPUTER_TIMEZONE_TIMEOUT_SECONDS,
+        )
+    except httpx.HTTPError as exc:
+        return "", f"Imbue Studio could not be reached: {exc}"
+    if response.status_code != 200:
+        return (
+            "",
+            f"Imbue Studio answered {response.status_code}: {response.text.strip()[:200]}",
+        )
+    try:
+        zone = response.json().get("timezone")
+    except (ValueError, AttributeError):
+        return "", "Imbue Studio's answer is not JSON"
+    if not isinstance(zone, str) or not zone:
+        return "", "Imbue Studio could not determine the computer's timezone"
+    return zone, ""
+
+
+def read_timezone_facts(
+    paths: TimezonePaths, gateway: GatewayAccess | None
+) -> TimezoneFacts:
+    computer_timezone, computer_timezone_error = read_computer_timezone(gateway)
+    return TimezoneFacts(
+        container_timezone=_read_stripped_text(paths.timezone_name),
+        recorded_timezone=_read_stripped_text(paths.user_timezone),
+        is_chosen_by_user=_read_stripped_text(paths.user_timezone_source)
+        == USER_TIMEZONE_SOURCE_CHOSEN_BY_USER,
+        computer_timezone=computer_timezone,
+        computer_timezone_error=computer_timezone_error,
+    )
+
+
+def describe_timezone_facts(facts: TimezoneFacts) -> str:
+    if not facts.recorded_timezone:
+        recorded = "none recorded"
+    elif facts.is_chosen_by_user:
+        recorded = f"{facts.recorded_timezone} (chosen by the user)"
+    else:
+        recorded = f"{facts.recorded_timezone} (from the computer that created the workspace, not chosen by the user)"
+    computer = facts.computer_timezone or f"unknown ({facts.computer_timezone_error})"
+    match facts.comparison:
+        case ZoneComparison.SAME:
+            verdict = "Same: the workspace runs in the computer's timezone."
+        case ZoneComparison.DIFFERENT:
+            verdict = f"Differ: routines run in {facts.container_timezone}, not in the computer's {facts.computer_timezone}."
+        case ZoneComparison.COMPUTER_UNKNOWN:
+            verdict = "Computer's zone unknown: routines run in the workspace's zone."
+        case ZoneComparison.WORKSPACE_UNKNOWN:
+            verdict = "Workspace's zone unknown: /etc/timezone is missing or empty."
+        case _ as unreachable:
+            assert_never(unreachable)
+    return "\n".join(
+        (
+            f"Workspace (container) zone: {facts.container_timezone or 'unknown'}",
+            f"Recorded zone: {recorded}",
+            f"Computer's zone: {computer}",
+            f"Verdict: {verdict}",
+        )
+    )
+
+
+class StudioOutcome(StrEnum):
+    APPLIED = auto()
+    NOT_APPLIED = auto()
+    UNREACHABLE = auto()
+    NEEDS_GRANT = auto()
+    REFUSED = auto()
+
+
+@dataclass(frozen=True)
+class StudioAnswer:
+    outcome: StudioOutcome
+    detail: str
+
+
+def ask_studio_to_set_timezone(
+    gateway: GatewayAccess | None, workspace_id: str, zone_name: str
+) -> StudioAnswer:
+    """Ask Imbue Studio to set the workspace's zone, and say what came of it."""
+    if gateway is None:
+        return StudioAnswer(
+            StudioOutcome.UNREACHABLE, "the latchkey gateway environment is not set"
+        )
+    try:
+        response = httpx.patch(
+            gateway.url(_WORKSPACE_PATH.format(workspace_id=workspace_id)),
+            json={"timezone": zone_name},
+            headers=gateway.headers(),
+            timeout=_SET_TIMEOUT_SECONDS,
+        )
+    except httpx.HTTPError as exc:
+        return StudioAnswer(StudioOutcome.UNREACHABLE, f"{type(exc).__name__}: {exc}")
+    status = response.status_code
+    if 200 <= status < 300:
+        if "timezone" in _json_object(response):
+            return StudioAnswer(StudioOutcome.APPLIED, "")
+        # CLEANUP: drop this branch once every supported Imbue Studio release handles the
+        # ``timezone`` field of PATCH /api/v1/workspaces/<id>; an older one ignores it.
+        return StudioAnswer(
+            StudioOutcome.NOT_APPLIED,
+            "this version of Imbue Studio does not set timezones",
+        )
+    if status == 403:
+        return StudioAnswer(StudioOutcome.NEEDS_GRANT, _error_message(response))
+    if status >= 500:
+        # The gateway's proxy answers 502 or 503 when it cannot reach Studio; Studio answers 502
+        # when it could not reach into the workspace. Either way the zone was not applied.
+        return StudioAnswer(
+            StudioOutcome.UNREACHABLE, f"{status}: {_error_message(response)}"
+        )
+    return StudioAnswer(StudioOutcome.REFUSED, f"{status}: {_error_message(response)}")
+
+
+def _json_object(response: httpx.Response) -> dict[str, object]:
+    try:
+        body = response.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _error_message(response: httpx.Response) -> str:
+    error = _json_object(response).get("error")
+    if isinstance(error, str) and error:
+        return error
+    return response.text.strip()[:200] or "(no message)"
+
+
+@contextmanager
+def _removed_on_failure(scratch_path: Path) -> Generator[None]:
+    """Remove ``scratch_path`` when the block fails: its name is unique, so no later run would."""
+    try:
+        yield
+    except OSError:
+        scratch_path.unlink(missing_ok=True)
+        raise
+
+
+def _write_text_atomically(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, scratch = tempfile.mkstemp(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    )
+    with _removed_on_failure(Path(scratch)):
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            # mkstemp makes the scratch owner-only; /etc/timezone and the state files are world-readable.
+            os.fchmod(out.fileno(), _WRITTEN_FILE_MODE)
+            out.write(text)
+        os.replace(scratch, path)
+
+
+def _point_localtime_at_zone(zone_file: Path, localtime_path: Path) -> None:
+    """Swap the localtime link in one rename, so no reader ever finds it missing."""
+    scratch_link = localtime_path.with_name(
+        f"{localtime_path.name}.minds-tmp-{os.getpid()}"
+    )
+    scratch_link.unlink(missing_ok=True)
+    os.symlink(zone_file, scratch_link)
+    with _removed_on_failure(scratch_link):
+        os.replace(scratch_link, localtime_path)
+
+
+def apply_timezone_locally(zone_name: str, paths: TimezonePaths) -> None:
+    """Apply ``zone_name`` to the container, then record it as the user's choice.
+
+    Raises TimezoneApplyError. The container is changed first, so when that fails the state files
+    stay as they were and the next boot does not switch to a zone the user was told failed.
+    """
+    try:
+        _point_localtime_at_zone(paths.zoneinfo_dir / zone_name, paths.localtime)
+        _write_text_atomically(paths.timezone_name, zone_name + "\n")
+        _write_text_atomically(paths.user_timezone, zone_name + "\n")
+        _write_text_atomically(
+            paths.user_timezone_source, USER_TIMEZONE_SOURCE_CHOSEN_BY_USER + "\n"
+        )
+    except OSError as exc:
+        raise TimezoneApplyError(f"could not apply {zone_name!r}: {exc}") from exc
+
+
+def set_timezone(
+    zone_name: str,
+    *,
+    paths: TimezonePaths,
+    gateway: GatewayAccess | None,
+    primary_agent_finder: PrimaryAgentFinder,
+    environ: Mapping[str, str],
+) -> int:
+    """Set the workspace's zone through Imbue Studio, or locally when Studio cannot; return the exit code."""
+    if not is_known_zone_name(zone_name, paths.zoneinfo_dir):
+        print(
+            f"{zone_name!r} is not a timezone this workspace knows (expected an Area/City name)."
+        )
+        return EXIT_USAGE
+    workspace_id = primary_agent_finder.find_primary_agent_id() or environ.get(
+        ENV_AGENT_ID, ""
+    )
+    if not workspace_id:
+        print(
+            f"Could not find this workspace's id: no primary agent is listed and {ENV_AGENT_ID} is not set."
+        )
+        return EXIT_REFUSED
+    answer = ask_studio_to_set_timezone(gateway, workspace_id, zone_name)
+    match answer.outcome:
+        case StudioOutcome.APPLIED:
+            print(f"Set the workspace's timezone to {zone_name} by Imbue Studio.")
+            return EXIT_OK
+        case StudioOutcome.NEEDS_GRANT:
+            print(
+                f"Imbue Studio needs the {UPDATE_PERMISSION} permission on workspace {workspace_id} "
+                f"({answer.detail}). Ask the user for it, then run set again."
+            )
+            return EXIT_NEEDS_GRANT
+        case StudioOutcome.REFUSED:
+            print(
+                f"Imbue Studio refused to set the timezone to {zone_name}: {answer.detail}"
+            )
+            return EXIT_REFUSED
+        case StudioOutcome.NOT_APPLIED | StudioOutcome.UNREACHABLE:
+            try:
+                apply_timezone_locally(zone_name, paths)
+            except TimezoneApplyError as exc:
+                print(
+                    f"Imbue Studio did not set the timezone ({answer.detail}), and applying it locally failed: "
+                    f"{exc}. The recorded zone was not changed."
+                )
+                return EXIT_APPLY_FAILED
+            print(
+                f"Set the workspace's timezone to {zone_name} locally (Imbue Studio did not: {answer.detail})."
+            )
+            return EXIT_OK
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    paths: TimezonePaths | None = None,
+    primary_agent_finder: PrimaryAgentFinder | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> int:
+    parser = argparse.ArgumentParser(
+        description="Show the workspace's timezone beside the computer's, or set it through Imbue Studio."
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers.add_parser(
+        "show",
+        help="Print the container's, the recorded and the computer's zones, and a verdict.",
+    )
+    set_parser = subparsers.add_parser(
+        "set", help="Set the workspace's zone, as the user's choice."
+    )
+    set_parser.add_argument(
+        "zone", metavar="Area/City", help="An IANA zone name, e.g. America/Los_Angeles."
+    )
+    args = parser.parse_args(argv)
+
+    resolved_paths = paths or TimezonePaths.of_workspace(_REPO_ROOT)
+    resolved_environ = os.environ if environ is None else environ
+    gateway = GatewayAccess.from_environ(resolved_environ)
+    if args.command == "show":
+        print(describe_timezone_facts(read_timezone_facts(resolved_paths, gateway)))
+        return EXIT_OK
+    elif args.command == "set":
+        return set_timezone(
+            args.zone,
+            paths=resolved_paths,
+            gateway=gateway,
+            primary_agent_finder=primary_agent_finder or MngrPrimaryAgentFinder(),
+            environ=resolved_environ,
+        )
+    else:
+        raise WorkspaceTimezoneError(f"unknown command {args.command!r}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

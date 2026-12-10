@@ -41,16 +41,17 @@ with `--app <name>`, never a loop or a thread inside its service.
 
 ## First: confirm the timezone
 
-Schedules are in the container's local time. The bootstrap applies it at each
-boot from `data/.state/user_timezone`, which the client that created the
-workspace wrote. Later the user can change it in Imbue Studio, under Workspace
-settings > Timezone. `data/.state/user_timezone_source` reads `user` when the
-user chose the zone there. Before writing a schedule, check both zones:
+Schedules run in the container's local time: the workspace's timezone, which
+the user can change in Imbue Studio under Workspace settings > Timezone.
+Before writing a schedule, compare it with the computer's:
 
 ```bash
-cat /etc/timezone
-latchkey curl http://latchkey-self.invalid/minds-api-proxy/api/v1/timezone   # -> {"timezone": "America/Los_Angeles"}
+uv run --no-sync .agents/skills/manage-routines/python/manage_routines_skill/workspace_timezone.py show
 ```
+
+It prints the workspace's zone, the zone on record and whether the user chose
+it, the computer's zone, and a verdict: same, differ, or the computer's zone
+unknown.
 
 The workspace's timezone is the user's setting, so never change it on your own,
 even when it differs from the computer's. Write the schedule in the workspace's
@@ -58,32 +59,25 @@ zone. If the two differ and the schedule's times depend on it, tell the user
 which zone the routine will run in, and that they can change the workspace's
 zone in Workspace settings > Timezone.
 
-Only when the user asks you to set the workspace's timezone, set it through
-Imbue Studio, which checks the zone and records it as the user's choice. A
-workspace is addressed by its primary agent's id, which is not your own if you
-are a chat, so ask for the `minds-workspaces-update` permission on that id (the
-`imbue-studio` skill says how to ask for one):
+Only when the user asks you to set the workspace's timezone, run:
 
 ```bash
-WORKSPACE_AGENT_ID="$(mngr ls --include 'has(labels.is_primary)' --ids)"
-latchkey curl -XPATCH "http://latchkey-self.invalid/minds-api-proxy/api/v1/workspaces/${WORKSPACE_AGENT_ID:-$MNGR_AGENT_ID}" \
-  -H 'Content-Type: application/json' -d '{"timezone": "<Area/City>"}'
+uv run --no-sync .agents/skills/manage-routines/python/manage_routines_skill/workspace_timezone.py set <Area/City>
 ```
 
-If it answers with an error (a zone it does not know, a permission the user
-denied), tell the user what it says and do not set the zone by hand. Only if
-Imbue Studio cannot be reached, or it succeeds but its answer has no
-`timezone` field (an older app, which ignores the field), set it the same way
-by hand:
+It asks Imbue Studio, which checks the zone and records it as the user's
+choice, and applies the zone itself only when Studio cannot be reached or does
+not apply it. The exit code says what comes next:
 
-```bash
-ln -sf "/usr/share/zoneinfo/<Area/City>" /etc/localtime
-echo "<Area/City>" > /etc/timezone
-echo "<Area/City>" > /home/user/workspace/data/.state/user_timezone
-echo user > /home/user/workspace/data/.state/user_timezone_source
-```
-
-Routines read the clock on every tick, so the change applies to them at once.
+- `0`: set. Routines read the clock on every tick, so it applies to them at once.
+- `1`: Imbue Studio refused. Tell the user what it printed, and do not set the zone by hand.
+- `2`: not a zone this workspace knows. Ask the user for an Area/City name, such as `America/Los_Angeles`.
+- `3`: it needs the `minds-workspaces-update` permission on the workspace id it
+  printed, the primary agent's (not yours if you are a chat). Ask for it as the
+  `imbue-studio` skill says, end your turn, and run `set` again once the user
+  approves.
+- `4`: applying it locally failed. Tell the user what it printed; the zone on
+  record is unchanged.
 
 ## Add a routine
 
