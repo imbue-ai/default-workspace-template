@@ -49,9 +49,10 @@ def test_a_record_written_before_the_resume_card_reads_with_nothing_to_resume(tm
         # The opening card was folded into the agent card.
         (0, "agent"),
         (1, "agent"),
-        # The chat window's and the apps' cards, since dropped, resume at the next card the tour still has.
-        (3, "connect"),
-        (4, "connect"),
+        # The chat window's and the apps' cards, since dropped, resume at the card that now follows the workspace card,
+        # which those tours had not reached; a card the tour still has resumes at itself.
+        (3, "providers"),
+        (4, "providers"),
         (5, "connect"),
         (10, "providers"),
         (12, "done"),
