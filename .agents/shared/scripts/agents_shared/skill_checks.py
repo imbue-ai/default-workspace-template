@@ -7,7 +7,8 @@ Six checks, each over one skill (``check_failures``):
   SKILL.md reaches.
 - ``depth``: every markdown file the skill reaches, in its own directory or under
   ``.agents/shared/``, is at most two links from SKILL.md.
-- ``paths``: every path its markdown names under ``.agents/``, ``system/`` or ``docs/`` exists.
+- ``paths``: every path its markdown names under ``.agents/``, ``system/`` or ``docs/`` exists,
+  but one a ``CLEANUP:`` paragraph of the same H2 section names.
 - ``contents``: a SKILL.md over 200 lines, or a reference over 100, has a list in its first 100
   lines naming every H2 section below it.
 - ``boundary``: its markdown links no markdown file inside another skill, other than that
@@ -66,6 +67,7 @@ _FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+]|(\d+)[.)])\s+(?:\[[ xX]\]\s+)?(.+)$")
 _MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\(([^)]*)\)")
 _STEP_HEADING = re.compile(r"^step (\d+): ")
+_CLEANUP = re.compile(r"^\s*(?:(?:[-*+]|\d+[.)])\s+)?CLEANUP:")
 _PRUNED_DIR_NAMES = frozenset({".git", ".venv", "__pycache__", "node_modules"})
 
 
@@ -103,7 +105,8 @@ _GOALS: dict[Check, str] = {
     Check.PATHS: (
         "A path an agent is given exists. Correct each of these; write a path outside this "
         "repository, or an example name, with a placeholder (`<mngr>/apps/minds/`, "
-        "`system/apps/<name>/`)."
+        "`system/apps/<name>/`). A file only an earlier release ships is named, as written, "
+        "in the `CLEANUP:` line of the section that uses it."
     ),
     Check.CONTENTS: (
         "A long file has a list in its first 100 lines naming every H2 section below it (in a "
@@ -431,14 +434,66 @@ def _body_lines(skill_md_text: str) -> list[str]:
     return lines
 
 
+def cleanup_named_paths(text: str) -> list[frozenset[str]]:
+    """For each line of ``text``, the paths a ``CLEANUP:`` paragraph in the line's H2 section
+    names.
+
+    Such a path is one an older release still needs and the section says when to remove, so
+    it may name a file this tree no longer holds. A paragraph opens with ``CLEANUP:`` (after a
+    list marker, if any) and runs to a blank line, the next list item or a fence. A
+    ``CLEANUP:`` later in a line only mentions the convention, and one inside a fenced block is
+    a code comment.
+    """
+    lines = text.splitlines()
+    headings, _ = _outline(text)
+    starts = sorted({0, *(index for index, _ in headings)})
+    per_line: list[frozenset[str]] = []
+    for start, end in zip(starts, [*starts[1:], len(lines)]):
+        named: set[str] = set()
+        in_cleanup = False
+        fence: str | None = None
+        for line in lines[start:end]:
+            is_boundary, fence = _fence_boundary(fence, line)
+            if is_boundary:
+                in_cleanup = False
+            elif fence is not None:
+                continue
+            elif _CLEANUP.match(line):
+                in_cleanup = True
+            elif not line.strip() or _LIST_ITEM.match(line):
+                in_cleanup = False
+            if in_cleanup:
+                named.update(posixpath.normpath(token) for token in _path_tokens(line))
+        per_line.extend([frozenset(named)] * (end - start))
+    return per_line
+
+
 def _missing_paths(tree: SkillTree, markdown: str) -> list[str]:
-    named = {
-        posixpath.normpath(token)
-        for token in _path_tokens(tree.text(markdown))
-        if token.startswith(_TRACKED_PREFIXES)
-    }
-    absent = {path for path in named if not (tree.is_file(path) or tree.is_dir(path))}
+    text = tree.text(markdown)
+    absent: set[str] = set()
+    for line, cleanup_named in zip(text.splitlines(), cleanup_named_paths(text)):
+        for token in _path_tokens(line):
+            if not token.startswith(_TRACKED_PREFIXES):
+                continue
+            path = posixpath.normpath(token)
+            if path not in cleanup_named and not (
+                tree.is_file(path) or tree.is_dir(path)
+            ):
+                absent.add(path)
     return sorted(absent - tree.ignored(absent))
+
+
+def _fence_boundary(fence: str | None, line: str) -> tuple[bool, str | None]:
+    """Whether ``line`` opens or closes a fenced block, and the open fence's marker after it."""
+    fence_match = _FENCE.match(line)
+    if fence_match is None:
+        return False, fence
+    marker, rest = fence_match.groups()
+    if fence is None:
+        return True, marker
+    if marker[0] == fence[0] and len(marker) >= len(fence) and not rest.strip():
+        return True, None
+    return False, fence
 
 
 @dataclass
@@ -460,15 +515,10 @@ def _outline(text: str) -> tuple[list[tuple[int, str]], list[_List]]:
     current: _List | None = None
     fence: str | None = None
     for index, line in enumerate(text.splitlines()):
-        fence_match = _FENCE.match(line)
-        if fence_match is not None:
-            marker, rest = fence_match.groups()
-            if fence is None:
-                fence, current = marker, None
-                continue
-            if marker[0] == fence[0] and len(marker) >= len(fence) and not rest.strip():
-                fence, current = None, None
-                continue
+        is_boundary, fence = _fence_boundary(fence, line)
+        if is_boundary:
+            current = None
+            continue
         item = _LIST_ITEM.match(line)
         if item is not None:
             if current is None:
