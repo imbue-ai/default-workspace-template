@@ -1,8 +1,8 @@
 /**
  * The breakdown of what is using the workspace: one row per kind of thing (chats, code helpers, tests and checks,
  * apps, the workspace's own programs, temporary files, ...) with what it breaks down into under it, each with its
- * share of the CPU, its memory, or both, and a Stop button on what can be stopped from here. The button shows while the
- * pointer is over its row (always where there is no pointer to hover with), and asks before anything stops.
+ * share of the CPU, its memory, or both, and a Stop button on what can be stopped from here. The button shows while
+ * the pointer is over its row (always where there is no pointer to hover with), and asks before anything stops.
  *
  * The Tailwind scanner reads utility names from the literals in this file: keep every utility name a contiguous
  * literal.

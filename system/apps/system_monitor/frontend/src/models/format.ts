@@ -31,7 +31,8 @@ export function plural(count: number, one: string, many: string = `${one}s`): st
   return `${count} ${count === 1 ? one : many}`;
 }
 
-/** Descriptions arrive as sentence fragments ("a code helper a chat started"); shown on their own line, they start capitalized. */
+/** Descriptions arrive as sentence fragments ("a code helper a chat started"); shown on their own line, they start
+ * capitalized. */
 export function capitalized(text: string): string {
   return text ? text[0].toUpperCase() + text.slice(1) : text;
 }
