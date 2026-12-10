@@ -31,12 +31,17 @@ import { backdropDismissAttrs } from "./modalBackdrop";
 // chooser's resizing multi-screen panel) but must still scrim and stack like
 // every other modal.
 export const MODAL_OVERLAY_CLASS =
-  "modal-overlay fixed inset-0 z-overlay flex items-center justify-center bg-scrim " +
+  "modal-overlay fixed inset-0 z-overlay flex items-center justify-center overflow-y-auto bg-scrim " +
   "animate-[modal-overlay-in_var(--duration-slow)_var(--ease-out)]";
 
 export const MODAL_CARD_CLASS =
   "modal-card w-[420px] max-w-[90vw] p-6 bg-surface-overlay border border-border rounded-xl shadow-overlay " +
   "animate-[modal-card-in_var(--duration-slow)_var(--ease-emphasized)]";
+
+// How the Modal's card sits in its overlay. Auto margins centre a card that fits, as the overlay's `items-center`
+// would, but a card taller than the overlay then starts at its top and the overlay scrolls to the rest. Centred by
+// `items-center`, the part of a taller card above the overlay could not be scrolled to.
+const MODAL_CARD_PLACEMENT_CLASS = "my-auto";
 
 export const MODAL_HEADER_CLASS = "modal-header mb-4 flex items-center gap-2";
 
@@ -118,15 +123,19 @@ export function Modal(): m.Component<ModalAttrs> {
       return m(
         "div",
         { class: MODAL_OVERLAY_CLASS, ...omitClassAttrs(overlay ?? {}), ...backdropDismissAttrs(onDismiss) },
-        m("div", { class: MODAL_CARD_CLASS, ...partAttrs("dialog"), ...cardAttrs }, [
-          headerContent === null || headerContent === undefined
-            ? null
-            : m("div", { class: MODAL_HEADER_CLASS, ...partAttrs("dialog-header") }, headerContent),
-          vnode.children,
-          actions === undefined
-            ? null
-            : m("div", { class: MODAL_ACTIONS_CLASS, ...partAttrs("dialog-actions") }, actions),
-        ]),
+        m(
+          "div",
+          { class: `${MODAL_CARD_CLASS} ${MODAL_CARD_PLACEMENT_CLASS}`, ...partAttrs("dialog"), ...cardAttrs },
+          [
+            headerContent === null || headerContent === undefined
+              ? null
+              : m("div", { class: MODAL_HEADER_CLASS, ...partAttrs("dialog-header") }, headerContent),
+            vnode.children,
+            actions === undefined
+              ? null
+              : m("div", { class: MODAL_ACTIONS_CLASS, ...partAttrs("dialog-actions") }, actions),
+          ],
+        ),
       );
     },
   };

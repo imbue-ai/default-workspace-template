@@ -108,6 +108,8 @@ import { closeRunningCompactionChips } from "./compaction-chips";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
 import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { askConnectionToChat, chatToAskAboutFailedCreate } from "./ask-running-agent";
+import { SWITCH_PROVIDER_LABEL, chooseProviderInPlaceOf } from "./provider-switch";
 import { joinDetailLines, plainFailureLines, plainFailureLinesOf, shownFailureOfLines } from "./failure-lines";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { toastChatFailure, tryAgainToastAction } from "../chatToasts";
@@ -621,20 +623,25 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
       return renderEmptyConversation("message-list-empty message-list-awaiting", renderOutgoingMessages(chatId));
     }
     const hasAccount = provisional.account_id !== "";
+    const chatToAskId = chatToAskAboutFailedCreate(provisional);
     return m(
       "div",
       { class: "message-list-create-failed flex flex-col items-center justify-center h-full gap-4 p-8" },
       [
         ...renderFailedCreateHeldSends(chatId),
+        // The ask goes to a chat that is already running; with none, a new chat would meet what stopped this one, so
+        // the bug report stands in for it. A chat that names no account needs a sign-in, which neither can make.
         m(FailureState, {
-          connection: getShellConnection(),
+          connection: chatToAskId === null ? getShellConnection() : askConnectionToChat(chatToAskId),
           failure: {
             message: hasAccount
-              ? "This chat's agent couldn't be started. Try again, or start a new chat on a different provider."
+              ? "This chat's agent couldn't be started. Try again, or switch to another provider."
               : "Sign in to a provider to start this chat.",
             details: provisional.error,
-            isHelpOwed: false,
+            isHelpOwed: hasAccount,
           },
+          request: { whatFailed: `The chat "${provisional.name}" couldn't be started`, details: provisional.error },
+          isAgentWithheld: chatToAskId === null,
           action: hasAccount
             ? {
                 label: launchInFlight ? "Starting…" : "Try again",
@@ -645,23 +652,40 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 onclick: () => openProviderChooser({ onSignedIn: (accountId) => void launchOn(chatId, accountId) }),
               },
         }),
-        m(
-          Button,
-          {
-            sm: true,
-            variant: "ghost",
-            extra: "message-list-remove-chat",
-            readonly: pageActionInFlight,
-            onclick: () =>
-              runPageAction(
-                chatId,
-                () => destroyChat(chatId),
-                "Couldn't remove {chat}",
-                "The workspace didn't answer, so {chat} may not have been removed.",
-              ),
-          },
-          "Remove this chat",
-        ),
+        m("div", { class: "flex flex-wrap items-center justify-center gap-2" }, [
+          hasAccount
+            ? m(
+                Button,
+                {
+                  sm: true,
+                  extra: "message-list-switch-provider",
+                  readonly: launchInFlight,
+                  onclick: () => {
+                    if (launchInFlight) return;
+                    chooseProviderInPlaceOf(provisional.account_id, (accountId) => void launchOn(chatId, accountId));
+                  },
+                },
+                SWITCH_PROVIDER_LABEL,
+              )
+            : null,
+          m(
+            Button,
+            {
+              sm: true,
+              variant: "ghost",
+              extra: "message-list-remove-chat",
+              readonly: pageActionInFlight,
+              onclick: () =>
+                runPageAction(
+                  chatId,
+                  () => destroyChat(chatId),
+                  "Couldn't remove {chat}",
+                  "The workspace didn't answer, so {chat} may not have been removed.",
+                ),
+            },
+            "Remove this chat",
+          ),
+        ]),
       ],
     );
   }

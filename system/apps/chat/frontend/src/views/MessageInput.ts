@@ -1,20 +1,25 @@
 import m from "mithril";
+import type { AgentFixRequest } from "@imbue/workspace-ui/src/app_contract";
 import { faceGutterInset } from "./participant-picture";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import type { SendFailureKind } from "@imbue/workspace-ui/src/models/request-error";
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
 import { startChatOnAccount } from "../shell";
 import { getShellConnection } from "../shellConnection";
+import { askConnectionToChat, chatToAskAbout, chatToAskAboutFailedCreate } from "./ask-running-agent";
+import { SWITCH_PROVIDER_LABEL, chooseProviderToSwitchChat } from "./provider-switch";
 import { toastNewChatFailure } from "../chatToasts";
 import { ComposerNotice } from "./ComposerNotice";
 import type { ComposerNoticeButton } from "./ComposerNotice";
 import {
   composerFailureKindOf,
+  declinedCompactLines,
   describeCancelSwitchFailure,
   describeLaunchFailure,
   describeSendFailure,
   describeStopFailure,
   describeSwitchFailure,
+  isDeclinedCompact,
   isNothingToCancel,
 } from "./composer-failures";
 import type { ComposerFailureKind } from "./composer-failures";
@@ -235,15 +240,27 @@ const KINDS_THAT_MAY_HAVE_ARRIVED: ReadonlySet<ComposerFailureKind> = new Set([
   "submission_unconfirmed",
   "not_answered",
 ]);
+
+// The kinds of refused send whose chat has no agent it could start, which only a chat already running is asked about.
+const KINDS_ASKED_OF_A_RUNNING_CHAT: ReadonlySet<ComposerFailureKind> = new Set([
+  "agent_start_failed",
+  "agent_unreachable",
+  "chat_not_started",
+]);
+
+/** The running chat the notice of a refused send offers to ask, for a send whose chat has no agent it could start
+ *  (one that would not start for the send, one that was down and would not come back, one whose create failed): what
+ *  stopped it may be the workspace itself, which an agent that is already running can look into. A chat that was
+ *  closed before it started has no failed create to look into. */
+function chatToAskAboutRefusedSend(kind: ComposerFailureKind, failingChatId: string): string | null {
+  if (kind === "agent_start_failed" || kind === "agent_unreachable") return chatToAskAbout(failingChatId);
+  if (kind !== "chat_not_started") return null;
+  const provisional = getProvisionalChat(failingChatId);
+  return provisional?.phase === "failed" ? chatToAskAboutFailedCreate(provisional) : null;
+}
 // The server's kinds for a send refused while the chat app cannot read its agent list: an ask reaches its chat through
 // the same chat app, which refuses it on the same grounds, so no agent is offered.
 const SERVER_KINDS_AN_ASK_WOULD_MEET: ReadonlySet<string | null> = new Set(["chat_starting", "agent_list_unreadable"]);
-// The kinds of the server's refusal of a /compact it declines to run: before the agent has anything
-// to compact, and while it is busy or stopped.
-const DECLINED_COMPACT_SEND_FAILURE_KINDS: ReadonlySet<string | null> = new Set([
-  "nothing_to_compact",
-  "compact_unavailable",
-]);
 
 // A NUL character cannot be typed into a terminal, so an agent that takes its input as keystrokes
 // refuses the whole message over one. A textarea does not show NULs anyway (they arrive by pasting
@@ -292,6 +309,8 @@ interface PendingFailureNotice {
   retry?: () => Promise<void>;
   /** Another way forward, offered beside Try again. */
   action?: ComposerNoticeButton;
+  /** Neutral for something held back on purpose rather than a failure (a /compact the chat app declined). */
+  tone?: "neutral";
 }
 const pendingFailureNotices = new Map<string, PendingFailureNotice>();
 
@@ -307,6 +326,8 @@ export function raiseFailureNotice(chatId: string, notice: PendingFailureNotice)
   m.redraw();
 }
 
+let isReplacementChatStarting = false;
+
 /** Open a new chat, on the account a new chat would start on, in place of a chat the app no longer has; with nothing
  *  signed in, the provider chooser. A failure is told in a toast. */
 export function startReplacementChat(): void {
@@ -315,8 +336,15 @@ export function startReplacementChat(): void {
     openProviderChooser();
     return;
   }
+  // A button that stays on screen can be pressed again while the first start is on its way.
+  if (isReplacementChatStarting) return;
+  isReplacementChatStarting = true;
   const startNewChat = (): Promise<void> => startChatOnAccount(account.id);
-  startNewChat().catch((error: unknown) => toastNewChatFailure(error, startNewChat));
+  startNewChat()
+    .catch((error: unknown) => toastNewChatFailure(error, startNewChat))
+    .finally(() => {
+      isReplacementChatStarting = false;
+    });
 }
 
 // Chats whose draft was taken out of the composer by a sibling view (the switch dialog's "Start a
@@ -808,6 +836,24 @@ interface ComposerNoticeState {
   readonly onDismiss: (() => void) | null;
   /** Offer the agent's terminal, where a command chat does not take still works. */
   readonly isSourceViewOffered: boolean;
+}
+
+/** What an agent is asked to fix when ``failingChatId`` has no agent it could start: the chat by the name the user
+ *  knows it by, and what the notice holds behind "See details". */
+function failedStartFixRequest(
+  kind: ComposerFailureKind,
+  failingChatId: string,
+  details: string | null,
+): AgentFixRequest {
+  const name = getChatById(failingChatId)?.title ?? getProvisionalChat(failingChatId)?.name ?? "";
+  const chat = name === "" ? "A chat" : `The chat "${name}"`;
+  return {
+    whatFailed:
+      kind === "chat_not_started"
+        ? `${chat} couldn't be started`
+        : `${chat} couldn't take a message, because its agent couldn't be started`,
+    details,
+  };
 }
 
 /** A notice for ``failure``, with nothing to repeat unless ``fields`` says so. */
@@ -1494,6 +1540,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         notices.set(
           chatId,
           composerNotice(pendingNotice.describe(pendingNotice.error), {
+            tone: pendingNotice.tone ?? "danger",
             kind: pendingNotice.kind ?? "unknown",
             externalRetry: pendingNotice.retry ?? null,
             externalDescribe: pendingNotice.describe,
@@ -1792,8 +1839,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           // confirm, may have reached the agent anyway (KINDS_THAT_MAY_HAVE_ARRIVED). A /compact the server declined
           // to run gets the declined-command notice rather than the failure notice, since retrying
           // at once cannot change it.
-          const failure = describeRequestFailure(err);
-          const isDeclined = DECLINED_COMPACT_SEND_FAILURE_KINDS.has(failure.kind);
+          const isDeclined = isDeclinedCompact(err);
           if (!isDeclined) {
             console.error(`Failed to send message to chat ${chatId}: ${describeRequestError(err)}`);
           }
@@ -1808,7 +1854,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           notices.set(
             chatId,
             isDeclined
-              ? heldBackNotice(`/compact wasn't sent. ${failureSentence(failure).message}`)
+              ? heldBackNotice(plainFailureSentence(declinedCompactLines(err)))
               : sendFailureNotice(err, recovery),
           );
           m.redraw();
@@ -2525,6 +2571,18 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         // Restart needs a message to send afterwards, so it is offered only for our own send. It survives Try again
         // being withheld for an agent that would not start, whose restart is the stronger way to bring it up.
         const isRestartOffered = isResendable && recovery !== null && !KINDS_RESTART_MUST_NOT_ANSWER.has(kind);
+        const failingChatId = recovery?.chatId ?? forChatId;
+        // An agent that would not start on this account may start on another; a chat that never became an agent
+        // has its own page for that, and an agent that ran on this account until it went down is seldom kept down
+        // by it. It waits for the chat list, which can land after the page: the move needs the chat.
+        const switchProviderButton: ComposerNoticeButton | null =
+          kind === "agent_start_failed" && getChatById(failingChatId) !== undefined
+            ? {
+                ...closingButton(forChatId, SWITCH_PROVIDER_LABEL, () => chooseProviderToSwitchChat(failingChatId)),
+                tooltip: "Moves this chat to another provider. Your message stays in the box.",
+              }
+            : null;
+        const chatToAskId = chatToAskAboutRefusedSend(kind, failingChatId);
         // The agent itself refused, so its terminal shows why.
         const isTerminalUseful = recovery !== null && shown.serverKind !== null && KINDS_THE_TERMINAL_SHOWS.has(kind);
         const failure = shown.failure;
@@ -2552,6 +2610,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                 ]
               : []),
             ...shown.actions,
+            ...(switchProviderButton === null ? [] : [switchProviderButton]),
             ...(isTerminalUseful && sourceViewButton !== null ? [sourceViewButton] : []),
             ...(isRestartOffered
               ? [
@@ -2564,15 +2623,26 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                 ]
               : []),
           ],
-          // A failure that owes help offers an agent through the shell, unless the ask would meet what failed. The ask
-          // carries the failure as the server worded it, without the Restart line.
-          remedies: isHelpOwed
-            ? {
-                failure: { message, details: failure.details, isHelpOwed },
-                request: { whatFailed: plainFailureSentence(failure), details: failure.details },
-                isAgentWithheld: SERVER_KINDS_AN_ASK_WOULD_MEET.has(shown.serverKind),
-              }
-            : null,
+          // A send whose chat has no agent it could start asks a chat that is already running, whatever its sentence
+          // says; with no such chat, a new chat (which an ask through the shell may make) would meet what stopped this
+          // one, so Report a bug stands in. Any other failure that owes help asks through the shell, unless the ask
+          // would meet what failed; it carries the failure as the server worded it, without the Restart line.
+          remedies:
+            chatToAskId !== null
+              ? {
+                  failure: { message, details: failure.details, isHelpOwed: true },
+                  request: failedStartFixRequest(kind, failingChatId, failure.details),
+                  isAgentWithheld: false,
+                  asker: askConnectionToChat(chatToAskId),
+                }
+              : isHelpOwed
+                ? {
+                    failure: { message, details: failure.details, isHelpOwed },
+                    request: { whatFailed: plainFailureSentence(failure), details: failure.details },
+                    isAgentWithheld:
+                      KINDS_ASKED_OF_A_RUNNING_CHAT.has(kind) || SERVER_KINDS_AN_ASK_WOULD_MEET.has(shown.serverKind),
+                  }
+                : null,
           connection: getShellConnection(),
           isBusy,
           onDismiss: () => dismissNotice(forChatId),

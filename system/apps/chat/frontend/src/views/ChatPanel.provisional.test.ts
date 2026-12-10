@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type m from "mithril";
+import m from "mithril";
 import type { TranscriptScrollEngineConfig } from "./transcript-scroll-engine";
 
 // vi.mock factories are hoisted above module scope, so anything they close over must come from
@@ -37,9 +37,19 @@ const mocks = vi.hoisted(() => {
     // The ids the account list holds, and the one a new chat would start on.
     accountIds: ["acct-1"] as string[],
     selectedAccountId: "acct-1" as string | null,
-    openProviderChooser: vi.fn((_intent: { onSignedIn?: (accountId: string) => void }) => undefined),
+    openProviderChooser: vi.fn((_intent: ChooserIntent) => undefined),
+    // Every chat the list names, and which of them is the main chat: where an ask about a failed create can go.
+    chats: [] as unknown[],
+    mainChatId: null as string | null,
+    sendMessage: vi.fn(async (_chatId: string, _text: string, _messageId: string): Promise<string> => "ok"),
+    openChatPage: vi.fn(),
   };
 });
+
+interface ChooserIntent {
+  onSignedIn?: (accountId: string) => void;
+  unpickable?: { accountId: string; reason: string };
+}
 
 vi.mock("../root/verbs", () => ({ destroyChat: mocks.destroyChat, startChat: mocks.startChat }));
 vi.mock("../models/Providers", () => ({
@@ -48,11 +58,17 @@ vi.mock("../models/Providers", () => ({
     const id = accountId !== undefined && mocks.accountIds.includes(accountId) ? accountId : mocks.selectedAccountId;
     return id === null ? null : { id };
   },
-  openProviderChooser: (intent: { onSignedIn?: (accountId: string) => void }) => mocks.openProviderChooser(intent),
+  openProviderChooser: (intent: ChooserIntent) => mocks.openProviderChooser(intent),
 }));
 
 vi.mock("../models/Chats", () => ({
-  getChatById: () => mocks.chat,
+  isLaunchInFlight: () => false,
+  addSuggestionsUpdatedListener: () => undefined,
+  removeSuggestionsUpdatedListener: () => undefined,
+  getChatById: (chatId: string) =>
+    chatId === AGENT_ID ? mocks.chat : (mocks.chats as ChatSnapshot[]).find((chat) => chat.chat_id === chatId),
+  getChats: () => mocks.chats,
+  getMainChatId: () => mocks.mainChatId,
   getProvisionalChat: () => mocks.proto,
   hasReceivedChatList: () => mocks.isChatListReceived,
   launchChat: (chatId: string, accountId: string) => mocks.launchChat(chatId, accountId),
@@ -65,6 +81,7 @@ vi.mock("../models/Chats", () => ({
   isRoomChat: () => false,
 }));
 vi.mock("../models/Response", () => ({
+  hasMoreAfter: () => false,
   addMessageSentListener: () => undefined,
   removeMessageSentListener: () => undefined,
   evictEvents: () => undefined,
@@ -82,10 +99,13 @@ vi.mock("../models/Response", () => ({
   isHistoryMissing: () => mocks.isHistoryMissing,
   isTranscriptLoaded: () => mocks.isTranscriptLoaded,
   noteLoadedArrivals: mocks.noteLoadedArrivals,
+  sendMessage: mocks.sendMessage,
+  mintMessageId: () => "minted-id",
 }));
 vi.mock("../shell", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../shell")>()),
   reportChatOnScreenOnce: mocks.reportChatOnScreenOnce,
+  openChatPage: mocks.openChatPage,
 }));
 vi.mock("../models/StreamingMessage", () => ({
   connectToStream: mocks.connectToStream,
@@ -126,12 +146,15 @@ vi.mock("./OutgoingMessageView", async (importOriginal) => ({
 vi.mock("./fast-mode-limit", () => ({ maybeApplyFastModeLimit: () => undefined }));
 vi.mock("./FastModeNotice", () => ({ FastModeNotice: { view: () => null } }));
 
+import type { ChatSnapshot } from "../models/Chats";
 import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { ChatPanel } from "./ChatPanel";
 import { chatToasts } from "../chatToasts";
+import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
-import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { FailureRemedies, FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import type { FailureRemediesAttrs } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { ChatSuggestions } from "./ChatSuggestions";
 import { MESSAGE_LIST_CLASS } from "./conversation-rows";
@@ -284,6 +307,11 @@ describe("ChatPanel over a provisional chat", () => {
     mocks.outgoingBubbles = [];
     mocks.outgoingAfterOwnTurn = [];
     mocks.fetchEvents.mockClear();
+    mocks.chats = [];
+    mocks.mainChatId = null;
+    mocks.sendMessage.mockReset();
+    mocks.sendMessage.mockResolvedValue("ok");
+    mocks.openChatPage.mockClear();
   });
 
   it("shows a chat being created as an empty conversation that says it is starting", () => {
@@ -420,7 +448,7 @@ describe("ChatPanel over a provisional chat", () => {
 
     expect(findByClass(tree, "message-list-create-failed")).toBeTruthy();
     expect(failureState(tree)?.failure.message).toBe(
-      "This chat's agent couldn't be started. Try again, or start a new chat on a different provider.",
+      "This chat's agent couldn't be started. Try again, or switch to another provider.",
     );
     expect(renderedText(tree)).not.toContain("mngr create exited with code 1");
     expect(detailsShown(tree)).toContain("mngr create exited with code 1");
@@ -493,6 +521,177 @@ describe("ChatPanel over a provisional chat", () => {
     expect(toast!.details).toContain("account acct-1 is on a lane this build does not have");
     expect(toast!.actions.map((action) => action.label)).toEqual(["Try again"]);
     chatToasts.dismiss(toast!.id);
+  });
+
+  describe("the ways out of a failed create beyond trying again", () => {
+    afterEach(unmountViews);
+
+    /** What the failure state's remedies are drawn from; undefined when the page offers none. */
+    function pageRemedies(tree: unknown): FailureRemediesAttrs | undefined {
+      const state = flatten(tree).find((vnode) => vnode.tag === FailureState)?.attrs as unknown as
+        FailureRemediesAttrs | undefined;
+      return state === undefined || !state.failure.isHelpOwed ? undefined : state;
+    }
+
+    /** The page's "Ask an agent to fix this", mounted so it can be pressed; null when the page offers none. */
+    function mountAskButton(tree: unknown): HTMLElement | null {
+      const remedies = pageRemedies(tree);
+      if (remedies === undefined || remedies.isAgentWithheld === true) return null;
+      return mountView(() =>
+        m(FailureRemedies, {
+          connection: remedies.connection,
+          failure: remedies.failure,
+          request: remedies.request,
+          isAgentWithheld: remedies.isAgentWithheld,
+        }),
+      );
+    }
+
+    /** Press the mounted button and let the page draw what the press changed. */
+    function press(ask: HTMLElement): void {
+      ask.querySelector("button")!.click();
+      m.redraw.sync();
+    }
+
+    it("relaunches the chat on the provider picked in place of the one it failed on", async () => {
+      failed("acct-1", "mngr create exited with code 1");
+
+      click(findButton(mountPanel()(), "message-list-switch-provider"));
+
+      expect(mocks.launchChat).not.toHaveBeenCalled();
+      expect(mocks.openProviderChooser).toHaveBeenCalledOnce();
+      const intent = mocks.openProviderChooser.mock.calls[0][0];
+      expect(intent.unpickable).toEqual({ accountId: "acct-1", reason: "failing" });
+      intent.onSignedIn?.("acct-2");
+      await flushAsync();
+      expect(mocks.launchChat).toHaveBeenCalledExactlyOnceWith(AGENT_ID, "acct-2");
+    });
+
+    it("offers neither a switch nor an agent to a failed chat that names no account, which a sign-in fixes", () => {
+      mocks.chats = [chatSnapshotFixture("chat-main")];
+      mocks.mainChatId = "chat-main";
+      failed("", "No provider account is signed in for this workspace.");
+
+      const tree = mountPanel()();
+
+      expect(findButton(tree, "message-list-switch-provider")).toBeUndefined();
+      expect(pageRemedies(tree)).toBeUndefined();
+    });
+
+    it("asks the main chat to fix what stopped the create, and shows that chat", async () => {
+      mocks.chats = [chatSnapshotFixture("chat-main"), chatSnapshotFixture("chat-other", { last_messaged_at: 900 })];
+      mocks.mainChatId = "chat-main";
+      failed("acct-1", "mngr create exited with code 1: no space left on device");
+      let accept: (status: string) => void = () => undefined;
+      mocks.sendMessage.mockImplementationOnce(() => new Promise<string>((resolve) => (accept = resolve)));
+
+      const ask = mountAskButton(mountPanel()())!;
+      const button = ask.querySelector("button")!;
+      expect(button.textContent).toBe("Ask an agent to fix this");
+      press(ask);
+
+      expect(button.textContent).toBe("Asking an agent\u2026");
+      expect(button.disabled).toBe(true);
+      expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith(
+        "chat-main",
+        '/assist Imbue Studio showed the user this failure: The chat "Chat 1" couldn\'t be started.\n\n' +
+          "Details:\n```\nmngr create exited with code 1: no space left on device\n```\n\n" +
+          "Find out why it failed and fix it, then tell the user what was wrong and what you changed.",
+        "minted-id",
+      );
+      expect(mocks.openChatPage).not.toHaveBeenCalled();
+
+      accept("ok");
+      await flushAsync();
+      m.redraw.sync();
+
+      expect(mocks.openChatPage).toHaveBeenCalledExactlyOnceWith("chat-main");
+      expect(button.textContent).toBe("Ask an agent to fix this");
+      expect(chatToasts.current()).toEqual([]);
+    });
+
+    it("asks the agent chat messaged last when the workspace has no main agent chat", async () => {
+      mocks.chats = [
+        chatSnapshotFixture("chat-older", { last_messaged_at: 100 }),
+        chatSnapshotFixture("chat-newer", { last_messaged_at: 500 }),
+        chatSnapshotFixture("chat-lounge", { kind: "room", last_messaged_at: 900 }),
+      ];
+      failed("acct-1", "mngr create exited with code 1");
+
+      press(mountAskButton(mountPanel()())!);
+      await flushAsync();
+
+      expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith("chat-newer", expect.any(String), "minted-id");
+    });
+
+    it("withholds the agent, leaving the bug report, when the workspace has no other agent chat to ask", () => {
+      mocks.chats = [chatSnapshotFixture(AGENT_ID), chatSnapshotFixture("chat-lounge", { kind: "room" })];
+      mocks.mainChatId = AGENT_ID;
+      failed("acct-1", "mngr create exited with code 1");
+
+      const tree = mountPanel()();
+
+      expect(pageRemedies(tree)).toMatchObject({
+        isAgentWithheld: true,
+        failure: { isHelpOwed: true },
+        request: { whatFailed: 'The chat "Chat 1" couldn\'t be started' },
+      });
+      expect(findButton(tree, "message-list-switch-provider")).toBeTruthy();
+    });
+
+    it("tells a refused ask of the other chat in a toast naming that chat, with the reason behind See details", async () => {
+      mocks.chats = [chatSnapshotFixture("chat-main", { title: "Main chat" })];
+      mocks.mainChatId = "chat-main";
+      failed("acct-1", "mngr create exited with code 1");
+      mocks.sendMessage.mockRejectedValueOnce(
+        Object.assign(new Error("{}"), {
+          code: 500,
+          response: {
+            detail: "A dialog (a permission prompt) is open in the agent's terminal. Clear it there.",
+            user_facing_message: "The agent is waiting on something in its terminal. Answer it there and try again.",
+            kind: "input_blocked",
+            routine: true,
+          },
+        }),
+      );
+
+      const ask = mountAskButton(mountPanel()())!;
+      press(ask);
+      await flushAsync();
+
+      const [toast] = chatToasts.current();
+      expect(toast!.message).toBe(
+        'Couldn\'t ask "Main chat". The agent is waiting on something in its terminal. Answer it there and try again.',
+      );
+      expect(toast!.details).toBe(
+        'Asking "Main chat":\nHTTP 500\n' +
+          "A dialog (a permission prompt) is open in the agent's terminal. Clear it there.",
+      );
+      // A refusal the person clears in that chat owes no help, so nothing but asking again is offered.
+      expect(toast!.actions).toEqual([]);
+      expect(toast!.isHelpOwed).toBe(false);
+      expect(mocks.openChatPage).not.toHaveBeenCalled();
+      chatToasts.dismiss(toast!.id);
+    });
+
+    it("offers the refused ask as a draft, and a bug report, when the refusal owes help", async () => {
+      mocks.chats = [chatSnapshotFixture("chat-main")];
+      mocks.mainChatId = "chat-main";
+      failed("acct-1", "mngr create exited with code 1");
+      mocks.sendMessage.mockRejectedValueOnce(
+        Object.assign(new Error("{}"), { code: 500, response: { detail: "mngr message exited 1" } }),
+      );
+
+      press(mountAskButton(mountPanel()())!);
+      await flushAsync();
+
+      const [toast] = chatToasts.current();
+      expect(toast!.isLasting).toBe(true);
+      expect(toast!.isHelpOwed).toBe(true);
+      expect(toast!.isAgentOffered).toBe(false);
+      expect(toast!.actions.map((action) => action.label)).toEqual(["Draft it in a chat"]);
+      chatToasts.dismiss(toast!.id);
+    });
   });
 });
 
