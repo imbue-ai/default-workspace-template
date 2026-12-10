@@ -793,9 +793,9 @@ intents and templates use it) and then
 telling the page how it went with `shell:start-with-text-result`, asks an
 agent about its own app through `shell:ask-agent` (see "App chat" above; a
 failure's "Ask an agent to fix this" uses it), which the shell answers with
-`shell:ask-agent-result` (the chat's window opened, or the failure
-for the page to show where it was pressed; the shell toasts a failure itself
-unless the request says `showsOutcome`, as an "Ask an agent" button's does),
+`shell:ask-agent-result` (the chat's window opened, or the failure, which
+the shell toasts itself, with "Draft it in a chat" and "Report a bug" where
+it owes help; no page draws it),
 and drafts a text into the chat on screen through `shell:draft-text`, which the shell answers by running the pinned
 app's launch path with a `draft_param` into the pinned window, as the avatar
 dialog's "Design your own..." does (the element context menu's "Explain..."
