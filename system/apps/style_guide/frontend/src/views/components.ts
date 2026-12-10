@@ -972,6 +972,13 @@ function overlaysSection(demos: ComponentDemos): CatalogSection {
           "Open a delete confirmation",
         ),
       ]),
+      // Before the dialogs, as the shell mounts its toasts: a toast must still paint over an open dialog.
+      m(Toasts, {
+        toasts: demos.toasts.current(),
+        placementClass: "fixed bottom-6",
+        onDismiss: (id) => demos.toasts.dismiss(id),
+        closesPlainToasts: true,
+      }),
       demos.openDialog === "modal"
         ? m(
             Modal,
@@ -1010,12 +1017,6 @@ function overlaysSection(demos: ComponentDemos): CatalogSection {
             onCancel: () => (demos.openDialog = null),
           })
         : null,
-      m(Toasts, {
-        toasts: demos.toasts.current(),
-        placementClass: "fixed bottom-6",
-        onDismiss: (id) => demos.toasts.dismiss(id),
-        closesPlainToasts: true,
-      }),
     ],
   };
 }
