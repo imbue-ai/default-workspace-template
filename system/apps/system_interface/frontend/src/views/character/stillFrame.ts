@@ -15,11 +15,9 @@
  *     && node /tmp/emit.mjs > \
  *     ../imbue/system_interface/avatar/assets/imbue-character.svg
  */
-import { REST_TILT } from "./poses";
-import { createBlobRig } from "./rig";
-
-/** The character's fill: imbue red. */
-export const CHARACTER_COLOR = "#F50D00";
+import { CHARACTER_COLOR } from "@imbue/workspace-ui/src/character/appearance";
+import { REST_TILT } from "@imbue/workspace-ui/src/character/poses";
+import { createBlobRig } from "@imbue/workspace-ui/src/character/rig";
 
 /** The grid every avatar design is drawn on. */
 const DESIGN_SIZE = 100;

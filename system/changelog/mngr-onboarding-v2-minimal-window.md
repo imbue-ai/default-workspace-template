@@ -1,0 +1,1 @@
+The desktop interface and workspace app model contracts, the desktop concepts, the themes and launch paths plans and the apps README document the manifest's new `[window]` table (`title_bar`, `can_maximize`) and how the shell and the client each hold it, and the built-in manifest checks pin the onboarding checklist as the one built-in that declares it.
