@@ -8,6 +8,7 @@ from typing import Final
 
 from check_app_errors_skill.data_types import RoutineProblem, RoutineSurvey
 from check_app_errors_skill.errors import SurveyPartError
+from routines.data_types import RoutineState
 from routines.errors import RoutinesError
 from routines.paths import REPO_ROOT_ENV, RoutinesPaths
 from routines.presentation import ATTENTION_HEALTHS
@@ -28,11 +29,10 @@ def workspace_routines_service(
 
 
 def _latest_run_log_lines(
-    service: RoutinesService, routine_id: RoutineId
+    service: RoutinesService, routine_id: RoutineId, state: RoutineState
 ) -> tuple[str | None, tuple[str, ...]]:
     """The last finished run and the end of its log; the run in flight only when none has finished, since a
     retry going now says nothing yet about why the last one failed."""
-    state = service.states.read(routine_id)
     run_id = (
         state.last_run.run_id
         if state.last_run is not None
@@ -51,7 +51,7 @@ def _read_survey(service: RoutinesService) -> RoutineSurvey:
         if row.health not in ATTENTION_HEALTHS:
             continue
         state = service.states.read(row.routine_id)
-        run_id, log_lines = _latest_run_log_lines(service, row.routine_id)
+        run_id, log_lines = _latest_run_log_lines(service, row.routine_id, state)
         problems.append(
             RoutineProblem(
                 routine_id=str(row.routine_id),
