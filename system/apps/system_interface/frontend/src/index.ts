@@ -44,8 +44,8 @@ import { reloadInterface } from "./reload";
 import { DesktopStore } from "./store/DesktopStore";
 import { runTourAction } from "./store/tourActions";
 import { ShellSocket } from "./store/socket";
-import { wearTheme } from "@imbue/workspace-ui/src/themes/themeClient";
-import { currentRenderModes, followRenderModes, readThemeMetrics } from "./theme/metrics";
+import { wearTheme, wearWorkspaceColor } from "@imbue/workspace-ui/src/themes/themeClient";
+import { currentRenderModes, followRenderModes, readThemeMetrics, windowViewport } from "./theme/metrics";
 import { afterPageLoad } from "./theme/pageLoad";
 import { App, BACKDROP_AREA_ATTRIBUTE } from "./views/App";
 import { followShownTheme } from "./views/shownTheme";
@@ -135,11 +135,13 @@ function bootstrap(own: OwnClient): void {
         store.setThemeMetrics(metrics, modes);
       }
     },
+    windowViewport,
   );
   if (store === null) throw new Error("the render modes never reported");
   const desktopStore: DesktopStore = store;
   followShownTheme(desktopStore, {
     wear: (theme, isRemembered) => wearTheme(theme, document, { isRemembered }),
+    wearWorkspaceColor: (revision, isRemembered) => wearWorkspaceColor(revision, document, { isRemembered }),
     // A theme the boot script put on is already worn, and the page's load event is what waits for its stylesheet.
     afterLoad: afterPageLoad,
     takeMetrics: () => {
@@ -273,7 +275,7 @@ function showShellUnanswered(): void {
       "div",
       {
         "data-boot-notice": "",
-        class: "flex h-screen items-center justify-center text-(length:--font-size-row) text-faint",
+        class: "flex h-svh items-center justify-center type-body text-content-subtlest",
       },
       "The workspace is not responding right now. Trying again…",
     ),

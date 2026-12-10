@@ -1,7 +1,7 @@
 [project]
 name = "build-app-skill"
 version = "0.1.0"
-description = "Scaffolds a new Flask app under system/apps/, and frames it as a mock until it is real"
+description = "Scaffolds a new Flask app under system/apps/, and frames it as a UI sketch until the user confirms it"
 requires-python = ">=3.12"
 dependencies = [
     # mock_frame frames a mock through the shared preview frame.

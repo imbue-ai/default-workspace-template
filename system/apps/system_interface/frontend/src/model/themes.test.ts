@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { themeCatalog, themeRecord } from "../testing/records";
-import { STANDARD_CHROME, chromeOf, parseThemeCatalog, resolveDesktopTheme } from "./themes";
+import { STANDARD_CHROME, chromeOf, parseThemeCatalog, resolveDesktopTheme, workspaceColorFor } from "./themes";
 
 describe("parseThemeCatalog", () => {
   it("reads the shell's catalog, leaving out what is malformed rather than failing the read", () => {
@@ -65,8 +65,8 @@ describe("parseThemeCatalog", () => {
   });
 
   it("reads anything that is not a catalog as an empty one", () => {
-    expect(parseThemeCatalog(null)).toEqual({ default: null, themes: [] });
-    expect(parseThemeCatalog({ themes: "nope" })).toEqual({ default: null, themes: [] });
+    expect(parseThemeCatalog(null)).toEqual({ default: null, themes: [], workspaceColor: null });
+    expect(parseThemeCatalog({ themes: "nope" })).toEqual({ default: null, themes: [], workspaceColor: null });
   });
 });
 
@@ -85,6 +85,42 @@ describe("resolveDesktopTheme", () => {
     expect(resolveDesktopTheme(catalog, "broken").id).toBe("standard");
     expect(resolveDesktopTheme(catalog, "deleted").id).toBe("standard");
     expect(resolveDesktopTheme({ ...catalog, default: null }, null).id).toBe("standard");
-    expect(resolveDesktopTheme({ default: null, themes: [] }, null).id).toBe("standard");
+    expect(resolveDesktopTheme({ default: null, themes: [], workspaceColor: null }, null).id).toBe("standard");
+  });
+});
+
+describe("the workspace colour a theme wears", () => {
+  const catalog = {
+    ...themeCatalog(themeRecord("mac-classic"), themeRecord("paper", { workspaceColor: true })),
+    workspaceColor: "1-0b292b",
+  };
+
+  it("is the catalog's for a theme that takes it, and none for one that does not", () => {
+    expect(workspaceColorFor(catalog, "standard")).toBe("1-0b292b");
+    expect(workspaceColorFor(catalog, "paper")).toBe("1-0b292b");
+    expect(workspaceColorFor(catalog, "mac-classic")).toBe("");
+  });
+
+  it("is the standard theme's for a theme the catalog does not have, and unsaid before the catalog names one", () => {
+    expect(workspaceColorFor(catalog, "deleted")).toBe("1-0b292b");
+    expect(workspaceColorFor({ ...catalog, workspaceColor: null }, "standard")).toBeNull();
+  });
+
+  it("is read off the wire with each theme's say", () => {
+    const parsed = parseThemeCatalog({
+      default: null,
+      workspace_color: "1-0b292b",
+      themes: [
+        { id: "standard", available: true, workspace_color: true },
+        { id: "mac-classic", available: true, workspace_color: false },
+      ],
+    });
+
+    expect(parsed.workspaceColor).toBe("1-0b292b");
+    expect(parsed.themes.map((theme) => [theme.id, theme.workspaceColor])).toEqual([
+      ["standard", true],
+      ["mac-classic", false],
+    ]);
+    expect(parseThemeCatalog({ themes: [] }).workspaceColor).toBeNull();
   });
 });
