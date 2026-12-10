@@ -122,17 +122,33 @@ def _get_mngr_context() -> tuple[MngrContext, ConcurrencyGroup]:
     return mngr_ctx, cg
 
 
-# What a loaded mngr config was read from: the process environment, the working directory (its git root is the
-# project), and each settings file mngr reads with its stat stamp (None for a missing file).
-_ConfigSources = tuple[tuple[tuple[str, str], ...], str, tuple[tuple[Path, tuple[int, int, int, int] | None], ...]]
+class _SettingsFileStamp(FrozenModel):
+    """The stat fields of a settings file that change when it is written or replaced."""
+
+    inode: int = Field(description="st_ino")
+    size: int = Field(description="st_size")
+    mtime_ns: int = Field(description="st_mtime_ns")
+    ctime_ns: int = Field(description="st_ctime_ns")
 
 
-def _stat_stamp(path: Path) -> tuple[int, int, int, int] | None:
+class _ConfigSources(FrozenModel):
+    """What a loaded mngr config was read from."""
+
+    environment: dict[str, str] = Field(description="The process environment")
+    cwd: Path = Field(description="The working directory; its git root is the project")
+    settings_files: dict[Path, _SettingsFileStamp | None] = Field(
+        description="Each settings file mngr reads, with its stamp (None for a missing file)"
+    )
+
+
+def _stat_stamp(path: Path) -> _SettingsFileStamp | None:
     try:
         stat = path.stat()
     except FileNotFoundError:
         return None
-    return (stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+    return _SettingsFileStamp(
+        inode=stat.st_ino, size=stat.st_size, mtime_ns=stat.st_mtime_ns, ctime_ns=stat.st_ctime_ns
+    )
 
 
 def _read_config_sources(mngr_ctx: MngrContext) -> _ConfigSources:
@@ -141,10 +157,10 @@ def _read_config_sources(mngr_ctx: MngrContext) -> _ConfigSources:
     project_config_dir = derive_project_config_dir(read_root_name(), mngr_ctx.project_root)
     if project_config_dir is not None:
         paths.extend((get_project_config_path(project_config_dir), get_local_config_path(project_config_dir)))
-    return (
-        tuple(sorted(os.environ.items())),
-        os.getcwd(),
-        tuple((path, _stat_stamp(path)) for path in paths),
+    return _ConfigSources(
+        environment=dict(os.environ),
+        cwd=Path.cwd(),
+        settings_files={path: _stat_stamp(path) for path in paths},
     )
 
 

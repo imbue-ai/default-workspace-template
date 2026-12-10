@@ -783,10 +783,10 @@ def test_the_sweep_watches_every_settings_file_mngr_reads(tmp_path: Path, monkey
     get_local_config_path(project_config_dir).write_text("is_allowed_in_pytest = true\n")
 
     read_paths = {path for _scope, path, _raw in read_config_layers(mngr_ctx.profile_dir, project_config_dir)}
-    _environment, _cwd, watched = _read_config_sources(mngr_ctx)
+    watched = _read_config_sources(mngr_ctx).settings_files
 
     assert len(read_paths) == 3
-    assert read_paths <= {path for path, _stamp in watched}
+    assert read_paths <= watched.keys()
 
 
 _IDLE_SINCE = datetime(2026, 10, 13, 12, 0, tzinfo=timezone.utc)
