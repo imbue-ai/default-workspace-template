@@ -1710,7 +1710,9 @@ def _min_message_index(messages: list[str]) -> int:
 
 
 @pytest.mark.timeout(120, func_only=False)
-def test_the_chat_window_brought_back_puts_the_keyboard_in_the_composer(e2e_server: RunningWorkspace, page: Page) -> None:
+def test_the_chat_window_brought_back_puts_the_keyboard_in_the_composer(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
     """Restoring the chat window from the taskbar, or raising it with the chat's desktop icon, leaves the keyboard
     in the shown chat's composer, so typing goes straight into it."""
     _open_fixture_chat(page, e2e_server)
@@ -1724,7 +1726,12 @@ def test_the_chat_window_brought_back_puts_the_keyboard_in_the_composer(e2e_serv
             )
         )
 
-    wait_for(_is_typing_into_composer, timeout=15.0, poll_interval=0.1, error_message="the opened chat never took the keyboard")
+    wait_for(
+        _is_typing_into_composer,
+        timeout=15.0,
+        poll_interval=0.1,
+        error_message="the opened chat never took the keyboard",
+    )
     entry = _taskbar_entry(page, _the_chat_window(e2e_server)["id"])
 
     for bring_back in (entry.click, page.locator(f'[data-shortcut="{CHAT_APP_NAME}:root"]').dblclick):
