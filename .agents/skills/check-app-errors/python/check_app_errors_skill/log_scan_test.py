@@ -215,6 +215,43 @@ def test_each_traceback_is_named_by_its_exception_and_its_frames_are_not_scanned
     ]
 
 
+def test_a_loguru_traceback_is_named_by_its_exception_like_a_plain_one(
+    log_dir: Path,
+) -> None:
+    loguru_traceback = [
+        "ERROR    | budget.sync:run:9 - the sync stopped",
+        "Traceback (most recent call last):",
+        "",
+        '> File "/home/user/workspace/system/apps/budget/sync.py", line 7, in run',
+        "    share(total, 0)",
+        "    └ <function share at 0x102d994e0>",
+        "",
+        '  File "/home/user/workspace/system/apps/budget/sync.py", line 5, in share',
+        "    return total / people",
+        "           │       └ 0",
+        "           └ 120",
+        "",
+        "ZeroDivisionError: division by zero",
+    ]
+    write_log(
+        log_dir,
+        "budget-stderr.log",
+        [*loguru_traceback, *TRACEBACK_LINES],
+        age_seconds=60,
+    )
+
+    survey = survey_logs(
+        log_dir, is_rotated_included=False, program_name=None, now_epoch=time.time()
+    )
+
+    (budget,) = survey.errors
+    assert [(group.text, group.first_line_number) for group in budget.groups] == [
+        ("Traceback ending in: KeyError: 'BUDGET_TOKEN'", 14),
+        ("Traceback ending in: ZeroDivisionError: division by zero", 2),
+        ("ERROR    | budget.sync:run:9 - the sync stopped", 1),
+    ]
+
+
 def test_a_log_directory_that_cannot_be_listed_is_a_part_that_could_not_run(
     tmp_path: Path,
 ) -> None:

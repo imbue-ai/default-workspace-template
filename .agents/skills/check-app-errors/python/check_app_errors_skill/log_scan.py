@@ -35,6 +35,9 @@ _ROTATED_SUFFIX: Final[re.Pattern[str]] = re.compile(r"\.log\.\d+$")
 # Python's traceback header; the exception that ends the traceback names what went wrong.
 TRACEBACK_HEADER: Final[str] = "Traceback (most recent call last)"
 TRACEBACK_ENDING_PREFIX: Final[str] = "Traceback ending in: "
+# loguru's traceback puts a blank line after the header and marks the frame that caught the exception with an
+# unindented "> File".
+_LOGURU_MARKED_FRAME_PREFIX: Final[str] = "> File "
 # Per kind, so a log full of errors cannot hide its soft failures.
 MAX_GROUPS_PER_KIND: Final[int] = 8
 MAX_LINE_CHARS: Final[int] = 300
@@ -79,6 +82,10 @@ def classify_line(line: str) -> LineKind | None:
     if SOFT_FAILURE_PATTERN.search(line):
         return LineKind.SOFT
     return None
+
+
+def _is_traceback_body(line: str) -> bool:
+    return not line.strip() or line.startswith((" ", "\t", _LOGURU_MARKED_FRAME_PREFIX))
 
 
 def _is_rotated(path: Path) -> bool:
@@ -160,17 +167,21 @@ def scan_log_for_errors(path: Path) -> LogErrors | None:
         for line_count, raw_line in enumerate(log, start=1):
             line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
             if open_traceback_line_number is not None:
-                if line.startswith((" ", "\t")):
+                if _is_traceback_body(line):
                     continue
-                ending = (
-                    f"{TRACEBACK_ENDING_PREFIX}{line}"
-                    if line.strip()
-                    else TRACEBACK_HEADER
+                if TRACEBACK_HEADER in line:
+                    tally.add(
+                        LineKind.ERROR, open_traceback_line_number, TRACEBACK_HEADER
+                    )
+                    open_traceback_line_number = line_count
+                    continue
+                tally.add(
+                    LineKind.ERROR,
+                    open_traceback_line_number,
+                    f"{TRACEBACK_ENDING_PREFIX}{line}",
                 )
-                tally.add(LineKind.ERROR, open_traceback_line_number, ending)
                 open_traceback_line_number = None
-                if line.strip():
-                    continue
+                continue
             if TRACEBACK_HEADER in line:
                 open_traceback_line_number = line_count
                 continue
