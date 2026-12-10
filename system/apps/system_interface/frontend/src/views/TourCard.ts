@@ -165,8 +165,10 @@ function placeAtTarget(
   }
   const control = lookup.pageTargets.boxOf(target);
   if (control !== null) return placeBeside(control, cardSize, viewport);
-  const window = findAvatarWindow(lookup);
-  return window === null ? placeAtAvatar(avatar, cardSize, viewport) : placeBesideOrOver(window, cardSize, viewport);
+  const chatWindow = findAvatarWindow(lookup);
+  return chatWindow === null
+    ? placeAtAvatar(avatar, cardSize, viewport)
+    : placeBesideOrOver(chatWindow, cardSize, viewport);
 }
 
 /** Where the arrow sits in the card: on the edge that faces the target (the card is on ``side`` of it), its centre
