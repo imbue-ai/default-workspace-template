@@ -168,8 +168,8 @@ def build_wrapper_html(
     has_answers = chat_id is not None
     answers_html = (
         '\n  <div class="answers">'
-        f'<button type="button" data-variant="primary" id="confirm">{html.escape(copy.confirm_label)}</button>'
-        '<button type="button" data-variant="ghost" id="request-changes">Request changes</button>'
+        f'<button type="button" data-variant="primary" data-size="sm" id="confirm">{html.escape(copy.confirm_label)}</button>'
+        '<button type="button" data-variant="ghost" data-size="sm" id="request-changes">Request changes</button>'
         "</div>"
         if has_answers
         else ""
@@ -193,20 +193,21 @@ def build_wrapper_html(
   /* In a layer, so a theme's unlayered rules reach the frame wherever they set something. */
   @layer frame {{
     html {{ height: 100%; }}
-    /* The pale frame holds the previewed app on all four sides, so the whole window reads as a preview. */
+    /* The pale frame holds the previewed app on three sides and runs on into the window's title bar, which the
+       shell draws in the same colour, so the whole window reads as a preview. */
     body {{
       box-sizing: border-box;
-      display: flex; flex-direction: column;
+      display: flex; flex-direction: column; gap: 8px;
       height: 100%; height: 100svh;
-      padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
-        calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+      padding: env(safe-area-inset-top) calc(8px + env(safe-area-inset-right))
+        calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
       background: var(--color-surface-warning);
       color: var(--color-content-on-warning);
     }}
     .stage {{
       position: relative;
       flex: 1 1 auto; min-height: 0;
-      border-radius: var(--radius-lg); overflow: hidden;
+      border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden;
       background: var(--color-surface);
     }}
     .stage-frame {{ display: block; width: 100%; height: 100%; border: 0; }}
@@ -232,7 +233,7 @@ def build_wrapper_html(
     @media (prefers-reduced-motion: reduce) {{
       .not-built-callout {{ animation: none; }}
     }}
-    .answers {{ flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; }}
+    .answers {{ flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; }}
     /* A phone's width: the answers grow to touch size and share the row, or take a row each. */
     @media (max-width: 479px) {{
       .answers button {{ flex: 1 1 auto; height: var(--control-touch); }}
