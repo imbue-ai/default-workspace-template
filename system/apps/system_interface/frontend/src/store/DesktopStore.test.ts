@@ -105,10 +105,13 @@ function notices(): string[] {
   return stores.flatMap((store) => store.toasts.current().map((toast) => toast.message));
 }
 
-function makeStore(
-  redraw: () => void = () => undefined,
-  extra: Pick<StoreDependencies, "popOut" | "soloWindowId" | "isSoloReopened" | "outsideLinks" | "immersive"> = {},
-): DesktopStore {
+type ExtraStoreDependencies = Pick<
+  StoreDependencies,
+  "popOut" | "soloWindowId" | "isSoloReopened" | "outsideLinks" | "immersive"
+>;
+
+/** A store whose backdrop has not been measured yet, as a page's is until its desktop is first laid out. */
+function makeUnmeasuredStore(redraw: () => void = () => undefined, extra: ExtraStoreDependencies = {}): DesktopStore {
   const store = new DesktopStore({
     clientId: CLIENT,
     api,
@@ -119,8 +122,13 @@ function makeStore(
     reloadInterface: () => void (reloads += 1),
     ...extra,
   });
-  store.setBackdropSize({ width: 1000, height: 800 });
   stores.push(store);
+  return store;
+}
+
+function makeStore(redraw: () => void = () => undefined, extra: ExtraStoreDependencies = {}): DesktopStore {
+  const store = makeUnmeasuredStore(redraw, extra);
+  store.setBackdropSize({ width: 1000, height: 800 });
   return store;
 }
 
@@ -2310,16 +2318,7 @@ describe("a window whose app declares where its windows first show", () => {
   });
 
   it("waits for the backdrop to be measured, since a size in pixels means nothing without it", async () => {
-    const store = new DesktopStore({
-      clientId: CLIENT,
-      api,
-      socket,
-      metrics: METRICS,
-      modes: MODES,
-      redraw: () => undefined,
-      reloadInterface: () => undefined,
-    });
-    stores.push(store);
+    const store = makeUnmeasuredStore();
     await store.start(NO_LINK);
     deliverChecklistOpenedElsewhere();
     expect(store.getState().layout.placements.map((placement) => placement.window_id)).toEqual(["win-1"]);
@@ -4677,16 +4676,7 @@ describe("the backdrop size report (the multiplayer spec, section 8.3)", () => {
   });
 
   it("reports the backdrop measured after the arrival as soon as it is", async () => {
-    const store = new DesktopStore({
-      clientId: CLIENT,
-      api,
-      socket,
-      metrics: METRICS,
-      modes: MODES,
-      redraw: () => undefined,
-      reloadInterface: () => undefined,
-    });
-    stores.push(store);
+    const store = makeUnmeasuredStore();
     await store.start(NO_LINK);
     expect(reports()).toEqual([]);
     store.setBackdropSize({ width: 1200, height: 700 });
