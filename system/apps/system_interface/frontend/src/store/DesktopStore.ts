@@ -1304,7 +1304,7 @@ export class DesktopStore {
       this.viewportReportTimer = null;
     }
     if (!this.isArrivalSettled || this.isPhoneLayout() || this.soloWindowId !== null) return;
-    if (this.backdrop.width <= 0 || this.backdrop.height <= 0) return;
+    if (this.knownBackdrop() === null) return;
     if (this.lastReportedViewport === null) {
       this.reportViewport();
       return;
