@@ -51,6 +51,10 @@
   --gs-chip: #e9ecd9;
   /* Confusion, from the brand palette: the dark green of the flag in Showcase's icon, on the carousel's arrows. */
   --gs-arrow: #0b292b;
+  /* Envy, from the brand palette: an unselected category filter, as the Inspirations page draws its filters. */
+  --gs-filter: #4b4c08;
+  /* Web white, the brand's light neutral: the text on a filter, and a tag on a card. */
+  --gs-web-white: #faf8f2;
 }
 
 /* Body: ABC Diatype Regular 16/24, tracking 0. */
@@ -167,4 +171,86 @@
 
 .getting-started-video-arrow:hover {
   background-color: color-mix(in srgb, var(--gs-arrow) 85%, var(--color-content-inverse));
+}
+
+/* A Featured card: a pale green tile, its demo across the top on a slightly deeper green until it is uploaded. */
+.getting-started-featured-card {
+  background-color: var(--gs-chip);
+}
+
+.getting-started-featured-card .getting-started-media {
+  background-color: color-mix(in srgb, var(--gs-chip) 88%, var(--gs-filter));
+}
+
+/* A card's title: Caslon Ionic Regular 24/30, the brand's smallest heading step, which fits a four-across grid. */
+.getting-started-card-title {
+  font-family: var(--gs-font-display);
+  font-size: var(--gs-heading-24);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--gs-heading-24-leading);
+}
+
+/* A category tag on a card or in the pop-over: the website's chip (Semi-Mono Medium, +4%, 24px tall, 8px sides, a
+   4px corner), in web white with black text on the card's pale green. */
+.getting-started-tag {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--gs-web-white);
+  color: var(--color-content);
+  font-family: var(--font-control);
+  font-size: var(--gs-text-14);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--gs-text-16-leading);
+  letter-spacing: 0.04em;
+}
+
+/* The category filters over the grid, as the Inspirations page draws them: Envy with web white text, and the
+   selected one in the pale green with black text. */
+.getting-started-filter {
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--gs-filter);
+  color: var(--gs-web-white);
+  font-family: var(--font-control);
+  font-size: var(--gs-text-16);
+  font-weight: var(--font-weight-medium);
+  line-height: 32px;
+  letter-spacing: 0.04em;
+  transition: background-color var(--duration-base) var(--ease-out);
+}
+
+.getting-started-filter:hover {
+  background-color: color-mix(in srgb, var(--gs-filter) 85%, var(--gs-web-white));
+}
+
+.getting-started-filter.is-selected {
+  background-color: var(--gs-chip);
+  color: var(--color-content);
+}
+
+/* On the pop-over's white panel a tag takes the pale green, so it still reads as a chip. */
+.getting-started-popover .getting-started-tag {
+  background-color: var(--gs-chip);
+}
+
+/* The split button's chevron, set off from "Make it mine" by a faint rule in the button's own text colour. */
+.getting-started-split-toggle {
+  border-left: 1px solid color-mix(in srgb, var(--color-content-on-primary) 25%, transparent);
+}
+
+/* "Connects to" in the pop-over: the services an app works with, as chips like the tags but neutral -- white with a
+   grey edge and black text -- so they read as facts about the app rather than its categories. */
+.getting-started-connect {
+  display: inline-block;
+  padding: 0 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface-raised);
+  color: var(--color-content);
+  font-family: var(--font-control);
+  font-size: var(--gs-text-14);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--gs-text-16-leading);
+  letter-spacing: 0.04em;
 }

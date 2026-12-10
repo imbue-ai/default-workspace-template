@@ -2,13 +2,14 @@
 import "@imbue/workspace-ui/src/testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { showcaseAppRecord } from "../testing/records";
 import type { ShowcaseApp, ShowcaseReel } from "./showcaseApps";
-import { VideoShowcase, reelApp, stepSlide } from "./VideoShowcase";
+import { AUTO_ADVANCE_MS, VideoShowcase, reelApp, stepSlide } from "./VideoShowcase";
 
 afterEach(() => {
   unmountViews();
+  vi.useRealTimers();
 });
 
 function reel(slug: string, appSlug = slug): ShowcaseReel {
@@ -50,7 +51,10 @@ describe("the reel carousel", () => {
     const { root } = render([reel("a"), reel("b"), reel("c")]);
     expect(shown(root)).toBe("a");
     expect(root.textContent).toContain("Reel a");
-    expect(root.textContent).toContain("someone");
+    expect(root.textContent).not.toContain("someone");
+    expect(Array.from(root.querySelectorAll(".getting-started-tag")).map((tag) => tag.textContent)).toEqual([
+      "Productivity",
+    ]);
     expect(root.textContent).toContain("What a's maker does.");
     expect(root.textContent).not.toMatch(/\d of \d/i);
 
@@ -109,9 +113,13 @@ describe("the reel carousel", () => {
     for (const arrow of root.querySelectorAll("[data-video-step]")) expect(arrow.className).toContain("max-md:hidden");
   });
 
-  it("leaves the button out for a reel with no Featured app", () => {
-    const { root } = render([reel("x", "")]);
+  it("leaves the button out for a reel with no Featured app, and shows the reel's own tags", () => {
+    const { root } = render([{ ...reel("x", ""), tags: ["Fun", "Creativity"] }]);
     expect(root.querySelector(".getting-started-video-cta")).toBeNull();
+    expect(Array.from(root.querySelectorAll(".getting-started-tag")).map((tag) => tag.textContent)).toEqual([
+      "Fun",
+      "Creativity",
+    ]);
   });
 
   it("its button opens the app's details", () => {
@@ -120,5 +128,61 @@ describe("the reel carousel", () => {
     expect(cta.textContent).toBe("See A");
     cta.click();
     expect(picked).toEqual(["a"]);
+  });
+});
+
+describe("the timed flip", () => {
+  it("flips to the next slide on its own, wrapping round", () => {
+    vi.useFakeTimers();
+    const { root } = render([reel("a"), reel("b")]);
+    expect(shown(root)).toBe("a");
+    vi.advanceTimersByTime(AUTO_ADVANCE_MS - 500);
+    m.redraw.sync();
+    expect(shown(root)).toBe("a");
+    vi.advanceTimersByTime(500);
+    m.redraw.sync();
+    expect(shown(root)).toBe("b");
+    vi.advanceTimersByTime(AUTO_ADVANCE_MS);
+    m.redraw.sync();
+    expect(shown(root)).toBe("a");
+  });
+
+  it("holds while the pointer is over it, and a move the person makes starts the slide's time again", () => {
+    vi.useFakeTimers();
+    const { root } = render([reel("a"), reel("b"), reel("c")]);
+    const carousel = root.querySelector<HTMLElement>("[data-videos]")!;
+    carousel.dispatchEvent(new MouseEvent("mouseenter"));
+    vi.advanceTimersByTime(AUTO_ADVANCE_MS * 2);
+    m.redraw.sync();
+    expect(shown(root)).toBe("a");
+    carousel.dispatchEvent(new MouseEvent("mouseleave"));
+
+    vi.advanceTimersByTime(AUTO_ADVANCE_MS - 1000);
+    root.querySelectorAll<HTMLElement>(".getting-started-video-dot")[1].click();
+    m.redraw.sync();
+    expect(shown(root)).toBe("b");
+    vi.advanceTimersByTime(AUTO_ADVANCE_MS - 1000);
+    m.redraw.sync();
+    expect(shown(root)).toBe("b");
+    vi.advanceTimersByTime(1000);
+    m.redraw.sync();
+    expect(shown(root)).toBe("c");
+  });
+
+  it("holds while a reel plays", () => {
+    vi.useFakeTimers();
+    const { root } = render([reel("a"), reel("b")]);
+    root.querySelector("video")!.dispatchEvent(new Event("play"));
+    vi.advanceTimersByTime(AUTO_ADVANCE_MS * 2);
+    m.redraw.sync();
+    expect(shown(root)).toBe("a");
+  });
+
+  it("never flips with one reel", () => {
+    vi.useFakeTimers();
+    const { root } = render([reel("a")]);
+    vi.advanceTimersByTime(AUTO_ADVANCE_MS * 2);
+    m.redraw.sync();
+    expect(shown(root)).toBe("a");
   });
 });

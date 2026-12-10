@@ -80,7 +80,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
             "getting-started-page getting-started-body h-svh w-full overflow-y-auto bg-surface px-6 pt-5 pb-16 text-content",
         },
         [
-          m("div", { class: "@container mx-auto w-full max-w-5xl" }, [
+          m("div", { class: "@container mx-auto w-full max-w-6xl" }, [
             hero(),
             videos(reels, apps),
             m(ShowcaseSection, {

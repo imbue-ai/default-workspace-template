@@ -37,7 +37,23 @@ export interface ShowcaseReel {
   description: string;
   /** The Featured app whose details the slide's button opens; "" for none, which leaves the button out. */
   appSlug: string;
+  /** The slide's category tags when it names no Featured app; a slide with one shows that app's tags instead. */
+  tags?: readonly ShowcaseTag[];
 }
+
+/** The categories Showcase sorts its apps by, in the order the filter row shows them after "Everything". */
+export const SHOWCASE_TAGS = [
+  "Productivity",
+  "Fun",
+  "Organization",
+  "Wellness",
+  "Creativity",
+  "Finance",
+  "Collaboration",
+  "Work",
+] as const;
+
+export type ShowcaseTag = (typeof SHOWCASE_TAGS)[number];
 
 export interface ShowcaseApp {
   /** The app's folder in the media bucket, and its identity on the page. */
@@ -51,6 +67,10 @@ export interface ShowcaseApp {
   summary: string;
   /** Optional two or three lines more, for the pop-over; "" for none. */
   description: string;
+  /** The categories it belongs to, one or more, in the order its card shows them. */
+  tags: readonly ShowcaseTag[];
+  /** The services it reads from or works with, as its pop-over's "Connects to" names them; empty for none. */
+  connectsTo: readonly string[];
 }
 
 /** The apps Showcase presents, in the order it shows them. */
@@ -62,6 +82,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     repositoryUrl: "",
     summary: COMING_SOON_SUMMARY,
     description: "",
+    tags: ["Productivity", "Organization"],
+    connectsTo: [],
   },
   {
     slug: "crm",
@@ -70,6 +92,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     repositoryUrl: "",
     summary: COMING_SOON_SUMMARY,
     description: "",
+    tags: ["Work", "Organization"],
+    connectsTo: [],
   },
   {
     slug: "todoom",
@@ -78,6 +102,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     repositoryUrl: "https://github.com/lauren-dash/todoom",
     summary: "All your doom in one place.",
     description: "",
+    tags: ["Productivity", "Fun"],
+    connectsTo: ["Gmail", "Slack", "Google Docs", "Notion", "Messages and WhatsApp on a Mac"],
   },
   {
     slug: "studio-town",
@@ -88,6 +114,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       "Your apps as a hand-drawn floating island town, with a little avatar of you that answers in speech bubbles " +
       "and keeps a memory book.",
     description: "",
+    tags: ["Fun", "Creativity"],
+    connectsTo: [],
   },
   {
     slug: "apartment-hunt",
@@ -96,6 +124,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     repositoryUrl: "https://github.com/gnguralnick/apartment-hunt",
     summary: "Aggregate, filter, score, and map SF rental listings from many landlord sites.",
     description: "",
+    tags: ["Organization"],
+    connectsTo: [],
   },
   {
     slug: "talk-to-write",
@@ -104,6 +134,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     repositoryUrl: "https://github.com/kanjun/talk-to-write",
     summary: "Think through your writing, speak your ideas, and review edits in your own voice.",
     description: "",
+    tags: ["Creativity", "Productivity"],
+    connectsTo: [],
   },
   {
     slug: "zenbox",
@@ -114,6 +146,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       "A 3D zen-garden web view of your unread Slack messages, where each unread message is a potted plant that " +
       "wilts with age.",
     description: "",
+    tags: ["Wellness", "Work"],
+    connectsTo: ["Slack"],
   },
   {
     slug: "people-crm",
@@ -124,6 +158,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       "A personal relationship view across your meetings and email, kept fresh by a daily sync of Google " +
       "Calendar, Gmail and Contacts.",
     description: "",
+    tags: ["Work", "Organization"],
+    connectsTo: ["Gmail", "Google Calendar", "Google Contacts"],
   },
   {
     slug: "alive-maps",
@@ -132,6 +168,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     repositoryUrl: "https://github.com/majawilbrink/alive-maps",
     summary: "Walking routes that favor greenery, views, and street life within your extra-time budget.",
     description: "",
+    tags: ["Wellness", "Fun"],
+    connectsTo: [],
   },
   {
     slug: "personal-crm",
@@ -142,6 +180,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       "Everyone you've interacted with, pulled from your email, calendar, contacts and messages into one " +
       "searchable people list with full history.",
     description: "",
+    tags: ["Organization"],
+    connectsTo: ["Gmail", "Google Calendar", "Google Contacts", "Messages"],
   },
   {
     slug: "contract-tracker",
@@ -152,6 +192,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       "Upload contracts, let Claude extract the key terms, then organize, search and tag them, with optional " +
       "Dropbox and Notion sync.",
     description: "",
+    tags: ["Work", "Finance"],
+    connectsTo: ["Dropbox", "Notion"],
   },
   {
     slug: "whats-next",
@@ -162,6 +204,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       "Reads your Slack, meeting notes, Notion, Google Docs and calendar and tells you the one thing to do next, " +
       "with a short todo list you check off.",
     description: "",
+    tags: ["Productivity", "Work"],
+    connectsTo: ["Slack", "Notion", "Google Docs", "Google Calendar"],
   },
   {
     slug: "relay",
@@ -172,6 +216,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       "Keyboard-first unified inbox for Gmail and Slack, with plain-English sorting rules and AI-drafted replies " +
       "in your own voice.",
     description: "",
+    tags: ["Productivity", "Collaboration"],
+    connectsTo: ["Gmail", "Slack"],
   },
   {
     slug: "invoice-app",
@@ -180,6 +226,8 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     repositoryUrl: "",
     summary: COMING_SOON_SUMMARY,
     description: "",
+    tags: ["Finance", "Work"],
+    connectsTo: [],
   },
 ];
 
@@ -207,8 +255,20 @@ export const SHOWCASE_REELS: readonly ShowcaseReel[] = [
     person: "Bowei",
     description: "Bowei shows the card app he built in Studio.",
     appSlug: "",
+    tags: ["Fun"],
   },
 ];
+
+/** The apps with ``tag``, or every app when ``tag`` is null ("Everything"), in their order. */
+export function appsWithTag(apps: readonly ShowcaseApp[], tag: ShowcaseTag | null): ShowcaseApp[] {
+  return tag === null ? [...apps] : apps.filter((app) => app.tags.includes(tag));
+}
+
+/** A reel's category tags: its Featured app's when it names one Showcase presents, else its own. */
+export function reelTags(reel: ShowcaseReel, apps: readonly ShowcaseApp[]): readonly ShowcaseTag[] {
+  const app = apps.find((each) => each.slug === reel.appSlug);
+  return app?.tags ?? reel.tags ?? [];
+}
 
 /** Where one of an app's media files lives in the bucket. */
 export function showcaseMediaUrl(slug: string, file: string): string {

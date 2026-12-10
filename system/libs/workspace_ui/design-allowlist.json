@@ -52,6 +52,21 @@
       "reason": "The video carousel's arrows are Confusion from the brand palette, the dark green of the flag in Showcase's own icon: brand artwork, which the workspace colour must not recolour."
     },
     {
+      "path": "system/apps/getting_started/frontend/src/style.css",
+      "match": "--gs-filter: #4b4c08;",
+      "reason": "Showcase's category filters are Envy from the brand palette, as the Inspirations page draws its filters: brand artwork, not a state colour."
+    },
+    {
+      "path": "system/apps/getting_started/frontend/src/style.css",
+      "match": "--gs-web-white: #faf8f2;",
+      "reason": "Web white, the brand's light neutral, for the filters' text and the tags on the pale green cards: brand artwork."
+    },
+    {
+      "path": "system/apps/getting_started/frontend/src/style.css",
+      "match": "line-height: 32px;",
+      "reason": "A category filter is 32px tall, as the Inspirations page's filters are; no type role carries that line height."
+    },
+    {
       "path": "system/apps/terminal/src/terminal_app/pages.py",
       "match": "var(--term-background, #2b2b2b)",
       "reason": "The terminal's surround is the terminal palette (the --term-* tokens, outside the design system), falling back to ttyd's own background so the moment before it draws reads as the terminal; the other two fallbacks are token defaults for a page served before the shell's build."
