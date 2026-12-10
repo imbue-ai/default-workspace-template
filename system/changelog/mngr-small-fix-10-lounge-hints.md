@@ -1,0 +1,1 @@
+The shared coach mark (`system/libs/workspace_ui/src/components/CoachMark.ts`) gained `isCoachMarkUp()`, which says whether a mark is up on the page, so a mark nobody asked for (the chat app's new Lounge hints) can wait instead of taking another's place. `docs/system/design-system.md` names it.

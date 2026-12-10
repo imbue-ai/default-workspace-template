@@ -10,7 +10,8 @@
  * reports the selection alone, opens the provider chooser once when its URL carries
  * ``open=providers`` (the Imbue Studio app's sign-in button), draws the coach mark at its New chat
  * button when its URL carries ``open=new-chat-pointer`` (another app's page asked the chat app for
- * it, and the chat on screen stays as it is), opens the chooser whenever the chat it shows awaits
+ * it, and the chat on screen stays as it is), points a one-time hint at the Lounge's row the first time the
+ * list is seen with the Lounge in it (``loungeHints.ts``), opens the chooser whenever the chat it shows awaits
  * its first send with nothing signed in, and once with no chat to show while nothing is signed in
  * (``models/firstSendChooser.ts``), tells the Imbue Studio chrome once when a chooser of its is on
  * screen (``minds:provider-chooser-on-screen``), tells the shell whether the workspace's first conversation is still
@@ -86,6 +87,8 @@ import { initRailWidth } from "./railWidth";
 import { startNewChat } from "./newChat";
 import { requestTailEvents } from "../models/Response";
 import { makeNewChatPointerAsk, showNewChatCoachMark } from "./newChatCoachMark";
+import { makeLoungeRowHint } from "./loungeHints";
+import { isLounge } from "../models/loungeHints";
 import { InnerFramePool } from "./framePool";
 import { TranscriptPrefetch } from "./transcriptPrefetch";
 import { startInnerFrameRelay } from "./relay";
@@ -421,14 +424,22 @@ const firstSendChooser = makeRootFirstSendChooser({
   makeRoom: (chatId) => void makeRoom(chatId),
 });
 
-/** After every draw of the root: the chooser it owes, and the chrome's report once one of its choosers is drawn with
- *  its providers listed in a shown window. */
+// The one-time hint at the Lounge's row, held back while the root is hidden or one of its dialogs is up.
+const loungeRowHint = makeLoungeRowHint({
+  loungeChatId: () => withoutPendingDeletes(allRows()).find(isLounge)?.chatId ?? null,
+  shownChatId: () => selectedChatId,
+  isRootInView: () => isRootShown && pendingPick === null && !isRootNoticeUp() && !isProviderChooserOpen(),
+});
+
+/** After every draw of the root: the chooser it owes, the chrome's report once one of its choosers is drawn with
+ *  its providers listed in a shown window, and the Lounge's hint once its row can be seen. */
 function afterRootDraw(): void {
   // A first-run seed that landed after this root opened its chooser: the shell's cover asks now, so the root's
   // own chooser stands down unless a sign-in is already under way in it.
   if (isFirstRunProviderStepPending() && isProviderChooserOpen() && getFlow() === null) closeProviderChooser();
   if (isProviderChooserOpen() && areLanesLoaded()) reportProviderChooserOnScreenOnce(isRootShown);
   firstSendChooser.afterDraw();
+  loungeRowHint.afterDraw();
 }
 
 /** What the empty slot says: with nothing signed in, that a provider comes first, and the button that opens the
