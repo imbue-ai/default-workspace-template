@@ -92,6 +92,11 @@
       "reason": "The 'interface not built' recovery page is served exactly when the frontend build (and so the shared stylesheet) is missing, so it carries its own look, which the desktops' recovery page shares from the same template."
     },
     {
+      "path": "system/apps/getting_started/src/getting_started/pages.py",
+      "match": "",
+      "reason": "The page Getting Started serves while its frontend is not built comes from an origin that routes no page kit, so it carries its own look."
+    },
+    {
       "path": "system/apps/system_interface/imbue/system_interface/request_helpers.py",
       "match": "",
       "reason": "The shell's failed-page-load page is served from the shell's own origin, which routes no /_static/workspace_theme.css (the page kit is served by the apps), so it carries its own look."

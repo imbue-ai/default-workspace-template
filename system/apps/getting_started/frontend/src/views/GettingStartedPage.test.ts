@@ -18,7 +18,6 @@ afterEach(() => {
 
 const LOADED: TemplateCatalogState = {
   kind: "loaded",
-  isStale: false,
   catalog: {
     generated_at: "",
     templates: [
@@ -33,7 +32,6 @@ const LOADED: TemplateCatalogState = {
 // The same catalog once it lists a published app, named on the shelf beside the template.
 const LOADED_WITH_APPS: TemplateCatalogState = {
   kind: "loaded",
-  isStale: false,
   catalog: {
     ...LOADED.catalog,
     apps: [catalogAppRecord("weather-desk", { title: "Weather Desk", description: "Forecasts.", author: "sky" })],
@@ -41,10 +39,34 @@ const LOADED_WITH_APPS: TemplateCatalogState = {
   },
 };
 
-function render(catalog: TemplateCatalogState = LOADED): { root: HTMLElement; started: string[] } {
+interface Rendered {
+  readonly root: HTMLElement;
+  readonly started: string[];
+  readonly retries: number[];
+  readonly asks: string[];
+}
+
+function render(catalog: TemplateCatalogState = LOADED): Rendered {
   const started: string[] = [];
-  const root = mountView(() => m(GettingStartedPage, { catalog, onStartWithText: (text) => started.push(text) }));
-  return { root, started };
+  const retries: number[] = [];
+  const asks: string[] = [];
+  const root = mountView(() =>
+    m(GettingStartedPage, {
+      catalog,
+      onStartWithText: (text) => started.push(text),
+      onRetryTemplates: () => retries.push(retries.length + 1),
+      connection: {
+        hasShell: () => true,
+        askAgent: (text) => {
+          asks.push(text);
+          return Promise.resolve({ isOpened: true });
+        },
+        canReportBug: () => true,
+        reportBug: () => undefined,
+      },
+    }),
+  );
+  return { root, started, retries, asks };
 }
 
 function typeQuery(root: HTMLElement, query: string): void {
@@ -137,8 +159,28 @@ describe("the Getting Started page", () => {
     const loading = render({ kind: "loading" });
     expect(loading.root.querySelector(".getting-started-templates-status")!.textContent).toContain("Loading");
     unmountViews();
-    const failed = render({ kind: "failed" });
-    expect(failed.root.querySelector(".getting-started-templates-status")!.textContent).toContain("Failed");
+    const failed = render({ kind: "failed", details: "HTTP 502" });
+    // The shared in-page failure state, inline in the section.
+    const state = failed.root.querySelector<HTMLElement>(".getting-started-templates-failed.failure-state")!;
+    expect(state.querySelector(".failure-state-message")!.textContent).toBe(
+      "Templates couldn't be loaded. Try again.",
+    );
+    // The reason waits behind a collapsed "See details".
+    const seeDetails = state.querySelector<HTMLDetailsElement>("details")!;
+    expect(seeDetails.open).toBe(false);
+    expect(seeDetails.querySelector("summary")!.textContent).toBe("See details");
+    expect(seeDetails.querySelector("pre")!.textContent).toBe("HTTP 502");
+    // Try again leads and fetches again, in place; then an agent, asked in the chat about this page's app.
+    const buttons = [...state.querySelectorAll<HTMLButtonElement>("button")];
+    expect(buttons.map((button) => button.textContent)).toEqual(["Try again", "Ask an agent to fix this"]);
+    buttons[0].click();
+    expect(failed.retries).toEqual([1]);
+    buttons[1].click();
+    expect(failed.asks).toHaveLength(1);
+    expect(failed.asks[0]).toContain(
+      "Imbue Studio showed the user this failure: Templates couldn't be loaded. Try again.",
+    );
+    expect(failed.asks[0]).toContain("HTTP 502");
     unmountViews();
     const disabled = render({ kind: "disabled" });
     expect(disabled.root.querySelector('[data-section="templates"]')).toBeNull();

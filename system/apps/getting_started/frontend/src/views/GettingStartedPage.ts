@@ -15,6 +15,9 @@ import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { BARE_INPUT_CLASS, fieldShellClass } from "@imbue/workspace-ui/src/components/Input";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import type { ShellConnection } from "@imbue/workspace-ui/src/app_contract";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { fallbackSentence } from "@imbue/workspace-ui/src/models/failure";
 import type { CatalogListing, TemplateCatalogState } from "../models/TemplateCatalog";
 import { listingKey, resolveShelves, searchListings } from "../models/TemplateCatalog";
 import { TemplateDetail } from "./TemplateDetail";
@@ -41,7 +44,7 @@ const SEARCH_TEMPLATES_TITLE = "Templates";
 const SEARCH_TEMPLATES_AND_APPS_TITLE = "Templates and apps";
 const SEE_MORE_LABEL = "See more";
 const TEMPLATES_LOADING_MESSAGE = "Loading templates…";
-const TEMPLATES_FAILED_MESSAGE = "Failed to load templates.";
+const TEMPLATES_FAILED_MESSAGE = fallbackSentence("Templates couldn't be loaded");
 
 const START_GLYPH_SIZE = 24;
 const FIELD_GLYPH_SIZE = 16;
@@ -50,6 +53,11 @@ export interface GettingStartedPageAttrs {
   readonly catalog: TemplateCatalogState;
   /** Start a chat whose first message is ``text``. */
   readonly onStartWithText: (text: string) => void;
+  /** Fetch the template catalog again, after it could not be loaded. */
+  readonly onRetryTemplates: () => void;
+  /** The page's connection to the shell that frames it, through which "Ask an agent to fix this" asks an agent and
+   *  "Report a bug" asks for the bug report. */
+  readonly connection: Pick<ShellConnection, "hasShell" | "askAgent" | "canReportBug" | "reportBug"> | null;
 }
 
 export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
@@ -156,7 +164,20 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
     section.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  function templatesSection(catalog: TemplateCatalogState): m.Vnode | null {
+  /** The shared failure state, inline in the section: Try again (a fresh fetch) leads, then an agent where a shell
+   *  frames the page, with the reason behind "See details". */
+  function templatesFailure(attrs: GettingStartedPageAttrs, details: string): m.Children {
+    return m(FailureState, {
+      connection: attrs.connection,
+      failure: { message: TEMPLATES_FAILED_MESSAGE, details, isHelpOwed: true },
+      action: { label: "Try again", onclick: attrs.onRetryTemplates },
+      inline: true,
+      extra: "getting-started-templates-failed py-1",
+    });
+  }
+
+  function templatesSection(attrs: GettingStartedPageAttrs): m.Vnode | null {
+    const { catalog } = attrs;
     if (catalog.kind === "disabled") return null;
     let body: m.Children;
     switch (catalog.kind) {
@@ -164,7 +185,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
         body = templatesStatus(TEMPLATES_LOADING_MESSAGE);
         break;
       case "failed":
-        body = templatesStatus(TEMPLATES_FAILED_MESSAGE);
+        body = templatesFailure(attrs, catalog.details);
         break;
       case "loaded":
         body = m(TemplateShelves, {
@@ -275,7 +296,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
                 { class: "mt-6" },
                 query.trim() !== ""
                   ? searchResults(attrs)
-                  : [pagedStartSomethingSection(attrs), templatesSection(attrs.catalog)],
+                  : [pagedStartSomethingSection(attrs), templatesSection(attrs)],
               ),
             ];
       return m(
