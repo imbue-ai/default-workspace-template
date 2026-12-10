@@ -378,11 +378,11 @@ def build_wrapper_html(
       background: var(--color-surface);
     }}
     .stage-frame {{ display: block; width: 100%; height: 100%; border: 0; }}
-    /* During a rebuild the avatar takes the framed page's place, over the whole stage. */
+    /* During a rebuild the avatar takes the framed page's place, over the whole stage, on the frame's own colour. */
+    .stage:has(> .rebuild:not([hidden])) {{ background: var(--color-surface-warning); }}
     .rebuild {{
       position: absolute; inset: 0;
       display: flex; align-items: center; justify-content: center;
-      background: var(--color-surface);
     }}
     .rebuild[hidden] {{ display: none; }}
     .rebuild-avatar {{ width: 96px; height: 96px; }}
