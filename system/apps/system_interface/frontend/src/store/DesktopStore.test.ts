@@ -2617,18 +2617,24 @@ describe("a window whose app fits it to its page's height", () => {
     expect(drawnBottom(store)).toBeCloseTo(moved.y + moved.height);
   });
 
+  /** Close win-2, here or by the shell's word from elsewhere, then have a window by that id back: restored, and
+   *  drawn, its chrome measured, before its page has said anything. */
+  async function closeAndBringBack(store: DesktopStore, closedWhere: "here" | "elsewhere"): Promise<void> {
+    const desktops = [...store.getState().desktops];
+    if (closedWhere === "here") await store.closeWindow("win-2");
+    else socket.deliver().onDesktopsUpdated(desktops.map((desktop) => ({ ...desktop, windows: [] })));
+    socket.deliver().onDesktopsUpdated(desktops);
+    store.restoreWindow("win-2");
+    store.noteWindowChromeHeight("win-2", CHROME);
+  }
+
   it.each(["here", "elsewhere"] as const)(
     "forgets what its page said when the window is closed %s",
     async (closedWhere) => {
       const store = await storeFittedTo(250);
-      const desktops = [...store.getState().desktops];
 
-      if (closedWhere === "here") await store.closeWindow("win-2");
-      else socket.deliver().onDesktopsUpdated(desktops.map((desktop) => ({ ...desktop, windows: [] })));
-      // A window by that id again, drawn: it stands at its frame until its own page says a height.
-      socket.deliver().onDesktopsUpdated(desktops);
-      store.restoreWindow("win-2");
-      store.noteWindowChromeHeight("win-2", CHROME);
+      // The window by that id stands at its frame until its own page says a height.
+      await closeAndBringBack(store, closedWhere);
 
       const frame = placementOf(store.getState().layout, "win-2").frame;
       expect(drawnRect(store).height).toBeCloseTo(frame.height * BACKDROP.height);
@@ -2637,13 +2643,9 @@ describe("a window whose app fits it to its page's height", () => {
 
   it("forgets a height a person set when the window is closed", async () => {
     const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
-    const desktops = [...store.getState().desktops];
 
-    await store.closeWindow("win-2");
-    socket.deliver().onDesktopsUpdated(desktops);
-    store.restoreWindow("win-2");
+    await closeAndBringBack(store, "here");
     // The first height a page says to a window by that id fits it, as a window that was never resized.
-    store.noteWindowChromeHeight("win-2", CHROME);
     store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
 
     expect(drawnRect(store).height).toBeCloseTo(250 + CHROME);
