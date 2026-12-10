@@ -559,8 +559,8 @@ export class DesktopStore {
    *  height at (``noteContentHeight``). A page says a height once, so it is kept to fit the window again when the
    *  fit no longer holds. */
   private readonly contentSizes = new Map<string, PixelSize>();
-  /** The fitted windows whose height a person set by resizing them. The fit leaves each as it is until its page's
-   *  content changes or the shell places it afresh. */
+  /** The fitted windows whose height a person set, by resizing them or picking a size from the size menu. The fit
+   *  leaves each as it is until its page's content changes or the shell places it afresh. */
   private readonly heightsSetByHand = new Set<string>();
   /** The windows whose kept height has yet to be applied (``fitDueWindows``). */
   private readonly fitsDue = new Set<string>();
@@ -2178,7 +2178,7 @@ export class DesktopStore {
     if (findWindow(this.state, windowId) === null) await this.refreshInventory();
     if (!(await this.readLayoutUntilHeld())) return;
     if (findWindow(this.state, windowId)?.desktop.id !== this.state.activeDesktopId) return;
-    this.setWindowFrame(windowId, frame);
+    this.dispatch({ type: "window_frame_set", windowId, frame });
     this.heightsSetByHand.delete(windowId);
     this.fitAgain([windowId]);
   }
@@ -2213,6 +2213,14 @@ export class DesktopStore {
     for (const windowId of windowIds) {
       if (this.contentSizes.has(windowId) && !this.heightsSetByHand.has(windowId)) this.fitsDue.add(windowId);
     }
+  }
+
+  /** A person took a window from ``startHeight`` to ``height``, in pixels, by resizing it or picking a size from the
+   *  size menu: a window whose app fits it to its page keeps a height so changed as the person's own. */
+  private keepHeightSetByHand(windowId: string, startHeight: number, height: number): void {
+    if (Math.abs(height - startHeight) < 1 || !windowSettingsOf(this.state, windowId).fits_content_height) return;
+    this.heightsSetByHand.add(windowId);
+    this.fitsDue.delete(windowId);
   }
 
   /** Fit every window that is due its page's height and can take it now; one that cannot stays due. Nothing is
@@ -3251,9 +3259,13 @@ export class DesktopStore {
   }
 
   /** Place a window at a fraction of the backdrop -- the size menu's halves and quarters, which no
-   *  window state stands for. Normal, shown and raised, as a drag that ends away from an edge leaves it. */
+   *  window state stands for. Normal, shown and raised, as a drag that ends away from an edge leaves it. The height
+   *  it gives a window whose app fits it to its page is the person's own, as a resize's is. */
   setWindowFrame(windowId: string, frame: Frame): void {
+    const startHeight = this.renderedRect(placementOf(this.state.layout, windowId)).height;
     this.dispatch({ type: "window_frame_set", windowId, frame });
+    const height = this.renderedRect(placementOf(this.state.layout, windowId)).height;
+    this.keepHeightSetByHand(windowId, startHeight, height);
   }
 
   /** Maximize a window, or bring a maximized one back to its kept frame. A window whose app declares it cannot
@@ -3534,11 +3546,7 @@ export class DesktopStore {
       windowId: settled.windowId,
       frame: frameFromPixels(settled.currentRect, this.backdrop),
     });
-    const isHeightChanged = Math.abs(settled.currentRect.height - settled.startRect.height) >= 1;
-    if (isHeightChanged && windowSettingsOf(this.state, settled.windowId).fits_content_height) {
-      this.heightsSetByHand.add(settled.windowId);
-      this.fitsDue.delete(settled.windowId);
-    }
+    this.keepHeightSetByHand(settled.windowId, settled.startRect.height, settled.currentRect.height);
     this.fitAgain([settled.windowId]);
     this.notifyListeners();
   }

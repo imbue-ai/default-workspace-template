@@ -220,11 +220,12 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   height), when a move of that window or a resize of its width alone ends, when
   the shell places the window, and when a layout read from the shell throws away
   a fit not yet saved (an agent's op landing first, a save refused as stale). A
-  resize that changes the window's height is the person's own height, which the
-  fit leaves as it is until the page says a new height at the width it said the
-  last one at (its content changed; a new height at a new width is the same
-  content rewrapped) or the shell places the window (`heightsSetByHand`, in
-  memory, so a reload fits the window again). A height that cannot be applied at
+  resize that changes the window's height, or a size picked from the size menu
+  that does (`setWindowFrame`), is the person's own height, which the fit leaves
+  as it is until the page says a new height at the width it said the last one at
+  (its content changed; a new height at a new width is the same content
+  rewrapped) or the shell places the window (`heightsSetByHand`, in memory, so a
+  reload fits the window again). A height that cannot be applied at
   once (a gesture under way, the overview up, the window minimized or not yet
   drawn) is applied when it can be: the page layer asks after each redraw
   (`fitDueWindows`). One window is fitted at most once in 200 ms

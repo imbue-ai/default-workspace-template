@@ -2529,17 +2529,22 @@ describe("a window whose app fits it to its page's height", () => {
     expect(fittedRect(store).height).toBeCloseTo(290 + CHROME);
   });
 
-  it("goes back to its page's height when a move of it ends", async () => {
+  it("keeps a height picked from the size menu as a resize's, until its page's content changes", async () => {
     const store = await storeFittedTo(250);
-    // The frame as something other than the fit left it: an agent's place, another of this client's windows.
-    store.setWindowFrame("win-2", { x: 0.1, y: 0.3, width: 0.3, height: 0.5 });
+    store.setWindowFrame("win-2", { x: 0, y: 0.5, width: 0.5, height: 0.5 });
+    const picked = fittedRect(store);
+    expect(picked.height).toBeCloseTo(0.5 * BACKDROP.height);
 
-    store.beginWindowMove("win-2", { x: 200, y: 250 });
-    store.endWindowMove({ x: 240, y: 250 });
+    store.beginWindowMove("win-2", { x: 100, y: 500 });
+    store.endWindowMove({ x: 140, y: 480 });
+    passFitInterval();
+    store.fitDueWindows();
+    const moved = fittedRect(store);
+    expect(moved.height).toBeCloseTo(picked.height);
 
-    const after = fittedRect(store);
-    expect(after.height).toBeCloseTo(250 + CHROME);
-    expect(after.y + after.height).toBeCloseTo(0.8 * BACKDROP.height);
+    store.noteContentHeight("win-2", 300, CONTENT_WIDTH);
+    expect(fittedRect(store).height).toBeCloseTo(300 + CHROME);
+    expect(fittedRect(store).y + fittedRect(store).height).toBeCloseTo(moved.y + moved.height);
   });
 
   /** The shell writes win-2 at ``frame`` into this client's layout and announces it, as an agent's op or another
@@ -2552,6 +2557,21 @@ describe("a window whose app fits it to its page's height", () => {
     socket.deliver().onPlacementsUpdated({ desktopId: "home", clientId: CLIENT, saveId: "save-shell" });
     await settle();
   }
+
+  it("goes back to its page's height when a move of it ends", async () => {
+    const store = await storeFittedTo(250);
+    await store.flushPendingSave();
+    // The frame as something other than the fit left it: an agent's place, another of this client's windows.
+    await layoutFromShell({ x: 0.1, y: 0.3, width: 0.3, height: 0.5 });
+    expect(fittedRect(store).height).toBeCloseTo(0.5 * BACKDROP.height);
+
+    store.beginWindowMove("win-2", { x: 200, y: 250 });
+    store.endWindowMove({ x: 240, y: 250 });
+
+    const after = fittedRect(store);
+    expect(after.height).toBeCloseTo(250 + CHROME);
+    expect(after.y + after.height).toBeCloseTo(0.8 * BACKDROP.height);
+  });
 
   it("fits its page's height again when a layout read from the shell throws away a fit not yet saved", async () => {
     const store = await storeFittedTo(250);
