@@ -702,11 +702,15 @@ export function App(): m.Component<AppAttrs> {
     return [windowSizeRow(actions, () => menu.close())];
   }
 
-  /** Spread onto a window's maximize control: resting on it opens that window's size menu. */
+  /** Spread onto a window's maximize control: resting on it opens that window's size menu. A tap only presses the
+   *  control: the window menu holds the same grid for a touchscreen. */
   function sizeMenuTrigger(windowId: string): m.Attributes {
-    return menu.hoverTriggerAttrs(() => {
-      openMenu = { kind: "size", windowId };
-    });
+    return menu.hoverTriggerAttrs(
+      () => {
+        openMenu = { kind: "size", windowId };
+      },
+      { opensOnTap: false },
+    );
   }
 
   function rowsOfWindowMenu(current: DesktopStore, windowId: string): MenuRow[] | null {
