@@ -766,7 +766,9 @@ def _local_settings_path(tmp_path: Path) -> Path:
 
 
 def _disable_in_local_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _local_settings_path(tmp_path).write_text('is_allowed_in_pytest = true\n[plugins.autocompact]\nmode = "disabled"\n')
+    _local_settings_path(tmp_path).write_text(
+        'is_allowed_in_pytest = true\n[plugins.autocompact]\nmode = "disabled"\n'
+    )
 
 
 def _remove_local_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
