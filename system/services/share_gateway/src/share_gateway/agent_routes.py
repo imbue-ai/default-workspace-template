@@ -1,5 +1,5 @@
-"""The gateway's ``/_agent/*`` surface on the auth origin: join, orientation, invites, the grant list, and an
-agent's commands and files.
+"""The gateway's ``/_agent/*`` surface on the auth origin: join, orientation, invites, the grant list and its
+edits, and an agent's commands and files.
 
 These routes are served by the gateway's Flask app directly (caddy routes the
 auth origin's ``/_agent/*`` to it beside ``/_auth/*``), not through
@@ -37,6 +37,7 @@ from share_grants.agent_grants import AgentGrantsError
 from share_grants.agent_grants import AgentScopeError
 from share_grants.agent_grants import find_grant_by_token
 from share_grants.agent_grants import is_agent_id
+from share_grants.agent_grants import is_invite_id
 from share_grants.agent_grants import load_active_agent_grants
 from share_grants.agent_grants import validate_scope
 from share_grants.grants import GrantsError
@@ -44,18 +45,26 @@ from share_grants.grants import load_grants
 from share_grants.json_values import is_json_object
 
 from share_gateway.agent_access import AgentAccessPaths
+from share_gateway.agent_access import GrantEditRefusedError
 from share_gateway.agent_access import InvalidGrantLifetimeError
+from share_gateway.agent_access import InviteCancelRefusedError
 from share_gateway.agent_access import JoinRefusedError
 from share_gateway.agent_access import LastSeenStore
 from share_gateway.agent_access import RevokeRefusedError
+from share_gateway.agent_access import cancel_invite
 from share_gateway.agent_access import count_failed_join
 from share_gateway.agent_access import describe_grant
+from share_gateway.agent_access import describe_grants
+from share_gateway.agent_access import describe_invite
+from share_gateway.agent_access import edit_grant_apps
 from share_gateway.agent_access import grant_lifetime_from_days
 from share_gateway.agent_access import join
 from share_gateway.agent_access import list_grants
+from share_gateway.agent_access import list_invites
 from share_gateway.agent_access import mint_invite
 from share_gateway.agent_access import revoke
 from share_gateway.agent_access import visible_grants
+from share_gateway.agent_access import visible_invites
 from share_gateway.agent_exec import InvalidAgentRequestError
 from share_gateway.agent_exec import MAX_RUN_BODY_BYTES
 from share_gateway.agent_exec import MAX_WRITE_BODY_BYTES
@@ -94,6 +103,9 @@ _JOIN_ATTEMPTS_PER_MINUTE = 10
 _JOIN_WINDOW_SECONDS = 60.0
 _MAX_TRACKED_ADDRESSES = 1024
 _MAX_BODY_BYTES = 16 * 1024
+_APP_ACCESS_ORIENTATION_REFUSAL = (
+    "the skills index and the changes feed are not available with app access; they describe the whole workspace"
+)
 
 # CLEANUP: remove this, and the ``exec`` member of the access document, once no ``wsvisit`` helper from before the
 # gateway ran an agent's commands itself (one that signs its requests to the owner-exec daemon) is left in use.
@@ -210,6 +222,15 @@ def _parse_json_body() -> dict[str, object] | None:
     """The request body as a JSON object, or None when it is not one or exceeds ``_MAX_BODY_BYTES``."""
     raw = _read_body(_MAX_BODY_BYTES)
     return None if raw is None else _json_object(raw)
+
+
+def _app_names(body: dict[str, object], key: str) -> list[str] | None:
+    """The app names a body lists under ``key`` (none when the key is absent), or None when it is not such a list."""
+    raw = body.get(key, [])
+    if not isinstance(raw, list):
+        return None
+    names = [name for name in raw if isinstance(name, str) and name]
+    return names if len(names) == len(raw) else None
 
 
 def _ndjson(events: Generator[dict[str, object], None, None]) -> Iterator[bytes]:
@@ -340,6 +361,15 @@ def register_agent_routes(
             return _error("the body must be a JSON object", 400)
         return body
 
+    def _workspace_agent_only() -> "_AgentCaller | Response":
+        """The caller of an orientation route that describes the whole workspace, or the refusal to answer with."""
+        agent = _agent_only()
+        if isinstance(agent, Response):
+            return agent
+        if not agent.is_workspace_level:
+            return _error(_APP_ACCESS_ORIENTATION_REFUSAL, 403)
+        return agent
+
     def _access_document(grant: AgentGrant, token: str | None) -> dict[str, object]:
         apps = get_registered_apps()
         document: dict[str, object] = {
@@ -404,17 +434,26 @@ def register_agent_routes(
         if not isinstance(code, str) or not isinstance(public_key, str) or not isinstance(name, str):
             return _error("code, public_key, and name must be strings", 400)
         try:
-            joined = join(context.paths, code, public_key, name, context.now())
+            joined = join(context.paths, code, public_key, name, body.get("proof"), auth_origin, context.now())
         except JoinRefusedError as exc:
-            if exc.status == 400:
+            if exc.is_counted_against_invite:
                 count_failed_join(context.paths, code, context.now())
             log(f"Refused a join from {address}: {exc}")
-            return _error(str(exc), exc.status)
+            if not exc.is_helper_reinstall_advised:
+                return _error(str(exc), exc.status)
+            return _error(
+                f"{exc} Install the helper this workspace publishes ({helper_source_url(context.repo_root)}, or "
+                f"{auth_origin}/_agent/helper) and join again.",
+                exc.status,
+            )
         except AgentGrantsError as exc:
             log(f"Agent access is misconfigured: {exc}")
             return _error("agent access is misconfigured", 503)
         log(f"Agent {joined.grant.agent_id} ({joined.grant.name}) joined with scope {joined.grant.scope}")
-        return _json(_access_document(joined.grant, joined.token))
+        document = _access_document(joined.grant, joined.token)
+        # The scope above is what the agent now holds; this says an earlier join's access is part of it.
+        document["is_merged"] = joined.is_rejoin
+        return _json(document)
 
     @app.get("/_agent/me")
     def me() -> Response:
@@ -450,13 +489,14 @@ def register_agent_routes(
             apps=get_registered_apps(),
             workspace_domain=workspace_domain,
             connected_accounts=connected,
-            changes=build_changes_feed(context.repo_root, since),
+            # The primer of an app scope has no changes section, and the feed is the whole workspace's.
+            changes=build_changes_feed(context.repo_root, since) if caller.grant.is_workspace_scope else {},
         )
         return Response(text, mimetype="text/markdown")
 
     @app.get("/_agent/skills")
     def skills() -> Response:
-        caller = _agent_only()
+        caller = _workspace_agent_only()
         if isinstance(caller, Response):
             return caller
         return _json(
@@ -469,7 +509,7 @@ def register_agent_routes(
 
     @app.get("/_agent/changes")
     def changes() -> Response:
-        caller = _agent_only()
+        caller = _workspace_agent_only()
         if isinstance(caller, Response):
             return caller
         since = parse_since(request.args.get("since", ""))
@@ -532,6 +572,7 @@ def register_agent_routes(
         )
         return _json(
             {
+                "invite_id": minted.invite.invite_id,
                 "code": minted.code,
                 "expires_at": minted.invite.expires_at.isoformat(),
                 "scope": scope,
@@ -539,6 +580,44 @@ def register_agent_routes(
                 "instructions": instructions,
             }
         )
+
+    @app.get("/_agent/invites")
+    def invites_list() -> Response:
+        caller = _caller()
+        if isinstance(caller, Response):
+            return caller
+        try:
+            waiting = list_invites(context.paths, context.now())
+        except AgentGrantsError as exc:
+            log(f"Agent access is misconfigured: {exc}")
+            return _error("agent access is misconfigured", 503)
+        is_owner = isinstance(caller, _HumanCaller) and caller.identity.is_owner
+        visible = visible_invites(waiting, caller.principal, is_owner)
+        return _json({"invites": [describe_invite(invite) for invite in visible]})
+
+    @app.delete("/_agent/invites/<invite_id>")
+    def invites_delete(invite_id: str) -> Response:
+        caller = _caller()
+        if isinstance(caller, Response):
+            return caller
+        if not is_invite_id(invite_id):
+            return _error("not an invite id", 400)
+        is_owner = isinstance(caller, _HumanCaller) and caller.identity.is_owner
+        try:
+            cancelled = cancel_invite(
+                context.paths,
+                invite_id,
+                caller.principal,
+                is_owner,
+                context.now(),
+                via="gateway",
+            )
+        except InviteCancelRefusedError as exc:
+            return _error(str(exc), 404)
+        except AgentGrantsError as exc:
+            log(f"Agent access is misconfigured: {exc}")
+            return _error("agent access is misconfigured", 503)
+        return _json({"cancelled": cancelled.invite_id})
 
     @app.get("/_agent/grants")
     def grants_list() -> Response:
@@ -552,8 +631,46 @@ def register_agent_routes(
             return _error("agent access is misconfigured", 503)
         is_owner = isinstance(caller, _HumanCaller) and caller.identity.is_owner
         last_seen = context.last_seen.read_all()
-        visible = visible_grants(grants, caller.principal, is_owner)
-        return _json({"agents": [describe_grant(grant, last_seen.get(grant.agent_id)) for grant in visible]})
+        return _json(describe_grants(visible_grants(grants, caller.principal, is_owner), last_seen))
+
+    @app.patch("/_agent/grants/<agent_id>")
+    def grants_patch(agent_id: str) -> Response:
+        caller = _caller()
+        if isinstance(caller, Response):
+            return caller
+        if not is_agent_id(agent_id):
+            return _error("not an agent id", 400)
+        body = _parse_json_body()
+        if body is None:
+            return _error("the body must be a JSON object", 400)
+        add_apps, remove_apps = _app_names(body, "add_apps"), _app_names(body, "remove_apps")
+        if add_apps is None or remove_apps is None:
+            return _error("add_apps and remove_apps must be lists of app names", 400)
+        # Adding an app gives access, which is what minting an invite does, so it takes the same reach.
+        if add_apps and not caller.is_workspace_level:
+            return _error("only someone with access to the whole workspace can give an agent another app", 403)
+        is_owner = isinstance(caller, _HumanCaller) and caller.identity.is_owner
+        try:
+            edited = edit_grant_apps(
+                context.paths,
+                agent_id,
+                add_apps,
+                remove_apps,
+                sorted(build_grantable_service_names(get_registered_apps())),
+                caller.principal,
+                is_owner,
+                context.now(),
+                via="gateway",
+            )
+        except GrantEditRefusedError as exc:
+            return _error(str(exc), exc.status)
+        except AgentGrantsError as exc:
+            log(f"Agent access is misconfigured: {exc}")
+            return _error("agent access is misconfigured", 503)
+        if edited.grant is None:
+            return _json({"agent": None, "revoked": edited.agent_id})
+        last_seen = context.last_seen.read_all().get(edited.agent_id)
+        return _json({"agent": describe_grant(edited.grant, last_seen), "revoked": None})
 
     @app.delete("/_agent/grants/<agent_id>")
     def grants_delete(agent_id: str) -> Response:

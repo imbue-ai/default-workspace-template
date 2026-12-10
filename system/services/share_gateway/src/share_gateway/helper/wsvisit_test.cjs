@@ -4,6 +4,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
@@ -59,6 +60,36 @@ test("a freshly generated key is an OpenSSH Ed25519 line, and each one differs",
   const wire = Buffer.from(first.publicKeyLine.split(" ")[1], "base64");
   assert.equal(wire.length, 4 + "ssh-ed25519".length + 4 + 32);
   assert.equal(wire.subarray(4, 15).toString(), "ssh-ed25519");
+});
+
+test("a join's proof signs the five fields one to a line, and verifies under the key it was made with alone", () => {
+  // The same vector is in the gateway's own tests (agent_access_test.py), which holds the two builders to one layout.
+  const vectorKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c";
+  assert.equal(
+    helper.joinProofMessage("https://auth-x8k2.alpha.example.test", "7K3M-QX9A-2PFH", vectorKey + " agent@laptop", 1792087200),
+    [
+      "imbue-workspace-agent-join-v1",
+      "https://auth-x8k2.alpha.example.test",
+      "30985b47b3c2d4e000aa662e870623b906fd3f644c4677d382669b4124814169",
+      "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+      "1792087200",
+    ].join("\n"),
+  );
+
+  const keypair = helper.generateKeypair();
+  const proof = helper.joinProof(keypair, "https://auth-x8k2.alpha.example.test", "7K3M-QX9A-2PFH", 1792087200);
+  assert.equal(proof.created_at, 1792087200);
+  const signature = Buffer.from(proof.signature, "base64");
+  assert.equal(signature.length, 64);
+  const isSignedFor = (audience, code, publicKeyLine) => {
+    const message = Buffer.from(helper.joinProofMessage(audience, code, keypair.publicKeyLine, 1792087200), "utf8");
+    const spki = Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(publicKeyLine.split(" ")[1], "base64").subarray(-32)]);
+    return crypto.verify(null, message, crypto.createPublicKey({ key: spki, format: "der", type: "spki" }), signature);
+  };
+  assert.equal(isSignedFor("https://auth-x8k2.alpha.example.test", "7K3M-QX9A-2PFH", keypair.publicKeyLine), true);
+  assert.equal(isSignedFor("https://auth-evil.other.example.test", "7K3M-QX9A-2PFH", keypair.publicKeyLine), false);
+  assert.equal(isSignedFor("https://auth-x8k2.alpha.example.test", "7K3M-QX9A-2PFX", keypair.publicKeyLine), false);
+  assert.equal(isSignedFor("https://auth-x8k2.alpha.example.test", "7K3M-QX9A-2PFH", helper.generateKeypair().publicKeyLine), false);
 });
 
 test("a file is asked of the gateway with the admission token and nothing else", async () => {
@@ -441,13 +472,139 @@ test("a joined workspace's state is refused unless its directory is private", ()
   }
 });
 
-test("an app-scope agent is told it cannot invite, not that it was revoked", async () => {
-  await assert.rejects(helper.commandInvite({ scope: ["chat"], token: "t", workspace: { auth_origin: "https://auth.example.com" } }, {}), (error) => {
-    assert.ok(error instanceof helper.HelperError);
-    assert.equal(error.exitCode, 64);
-    assert.match(error.message, /whole workspace/);
-    return true;
+// A joined workspace's state in a private directory of its own, and a `fetch`
+// that answers `respond(url, init)`; `run` gets the config, the requests seen
+// and what was written to stdout and stderr.
+async function withJoinedWorkspace(scope, apps, respond, run) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "wsvisit-access-"));
+  process.env.WSVISIT_STATE_DIR = root;
+  const originalFetch = global.fetch;
+  const originalWrites = { stdout: process.stdout.write, stderr: process.stderr.write };
+  const seen = [];
+  const output = { stdout: "", stderr: "" };
+  global.fetch = async (url, init) => {
+    seen.push(`${(init && init.method) || "GET"} ${new URL(url).pathname}`);
+    return respond(new URL(url), init);
+  };
+  process.stdout.write = (text) => ((output.stdout += String(text)), true);
+  process.stderr.write = (text) => ((output.stderr += String(text)), true);
+  try {
+    const config = {
+      token: "t",
+      scope,
+      apps,
+      gateway_origin: "https://auth.alpha.example.com",
+      workspace: { domain: "alpha.example.com", auth_origin: "https://auth.alpha.example.com" },
+      keypair: { privateKeyPem: "pem", publicKeyLine: "ssh-ed25519 AAAA" },
+    };
+    await run(config, seen, output);
+  } finally {
+    process.stdout.write = originalWrites.stdout;
+    process.stderr.write = originalWrites.stderr;
+    global.fetch = originalFetch;
+    delete process.env.WSVISIT_STATE_DIR;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function meAnswer(scope, apps) {
+  return new Response(JSON.stringify({ scope, apps, workspace: { domain: "alpha.example.com" } }), { status: 200 });
+}
+
+const CHAT_APP = { name: "chat", origin: "https://chat-c1.alpha.example.com" };
+const FILES_APP = { name: "files", origin: "https://files-f1.alpha.example.com" };
+
+test("an app-scope agent is told it cannot invite, not that it was revoked, once its access is read again", async () => {
+  await withJoinedWorkspace(["chat"], [CHAT_APP], () => meAnswer(["chat"], [CHAT_APP]), async (config, seen) => {
+    await assert.rejects(helper.commandInvite(config, {}), (error) => {
+      assert.ok(error instanceof helper.HelperError);
+      assert.equal(error.exitCode, 64);
+      assert.match(error.message, /whole workspace/);
+      return true;
+    });
+    assert.deepEqual(seen, ["GET /_agent/me"]);
   });
+});
+
+test("an app the held access does not name is asked for again once the workspace says the access has it", async () => {
+  const respond = (url) => (url.pathname === "/_agent/me" ? meAnswer(["chat", "files"], [CHAT_APP, FILES_APP]) : new Response("the page", { status: 200 }));
+  await withJoinedWorkspace(["chat"], [CHAT_APP], respond, async (config, seen, output) => {
+    assert.equal(await helper.commandGet(config, ["files/index"]), 0);
+    assert.deepEqual(seen, ["GET /_agent/me", "GET /index"]);
+    assert.equal(output.stdout, "the page");
+    assert.deepEqual(config.scope, ["chat", "files"]);
+    assert.deepEqual(helper.loadConfig("alpha.example.com").apps, [CHAT_APP, FILES_APP]);
+  });
+});
+
+test("an app the owner took away is reported from the access as it now stands, not as a revoked access", async () => {
+  const respond = (url) => (url.pathname === "/_agent/me" ? meAnswer(["chat"], [CHAT_APP]) : new Response("forbidden", { status: 403 }));
+  await withJoinedWorkspace(["chat", "files"], [CHAT_APP, FILES_APP], respond, async (config, seen) => {
+    await assert.rejects(helper.commandGet(config, ["files/index"]), (error) => {
+      assert.equal(error.exitCode, 64);
+      assert.match(error.message, /no app named files in your access; the apps are: chat/);
+      return true;
+    });
+    assert.deepEqual(seen, ["GET /index", "GET /_agent/me"]);
+  });
+});
+
+test("a request refused again after the access was read again is about what the access covers", async () => {
+  const respond = (url) =>
+    url.pathname === "/_agent/me" ? meAnswer(["chat"], [CHAT_APP]) : new Response(JSON.stringify({ error: "agents may not see this" }), { status: 403 });
+  await withJoinedWorkspace(["chat"], [CHAT_APP], respond, async (config, seen) => {
+    await assert.rejects(helper.commandGet(config, ["chat/private"]), (error) => {
+      assert.equal(error.exitCode, 1);
+      assert.equal(error.message, "your access (these apps: chat) does not cover this request: agents may not see this");
+      return true;
+    });
+    assert.deepEqual(seen, ["GET /private", "GET /_agent/me", "GET /private"]);
+  });
+});
+
+test("a refused request whose access is gone is reported as revoked", async () => {
+  await withJoinedWorkspace(["chat"], [CHAT_APP], () => new Response("{}", { status: 403 }), async (config) => {
+    await assert.rejects(helper.commandGet(config, ["files/index"]), (error) => {
+      assert.equal(error.exitCode, 77);
+      assert.equal(error.message, "your access to this workspace was revoked");
+      return true;
+    });
+  });
+});
+
+test("skills and changes say they are not available with app access, and ask the workspace for neither", async () => {
+  await withJoinedWorkspace(["chat"], [CHAT_APP], () => meAnswer(["chat"], [CHAT_APP]), async (config, seen, output) => {
+    assert.equal(await helper.commandSkills(config, {}), 0);
+    assert.equal(await helper.commandChanges(config, {}), 0);
+    assert.deepEqual(seen, ["GET /_agent/me", "GET /_agent/me"]);
+    assert.match(output.stdout, /^The skills index is not available with app access.*\nThe changes feed is not available with app access/);
+    output.stdout = "";
+    assert.equal(await helper.commandSkills(config, { json: true }), 0);
+    const answer = JSON.parse(output.stdout);
+    assert.deepEqual(answer.skills, []);
+    assert.match(answer.note, /not available with app access/);
+    assert.equal(config.skills_fetched_at, undefined);
+  });
+});
+
+test("skills are fetched once the workspace says an access the helper held as app access is now the whole workspace", async () => {
+  const respond = (url) => {
+    if (url.pathname === "/_agent/me") return meAnswer("workspace", [CHAT_APP]);
+    return new Response(JSON.stringify({ template_ref: "v1", skills: [{ name: "build-app", description: "Build", path: "p", sha256: "1" }] }), { status: 200 });
+  };
+  await withJoinedWorkspace(["chat"], [CHAT_APP], respond, async (config, seen, output) => {
+    assert.equal(await helper.commandSkills(config, {}), 0);
+    assert.deepEqual(seen, ["GET /_agent/me", "GET /_agent/skills"]);
+    assert.match(output.stdout, /build-app: Build/);
+  });
+});
+
+test("a join says what the agent now holds, and that an earlier join's access is part of it", () => {
+  assert.equal(helper.joinedAccessNotice({ scope: "workspace" }), "wsvisit: your access now covers the whole workspace");
+  assert.equal(helper.joinedAccessNotice({ scope: ["chat"], is_merged: false }), "wsvisit: your access now covers these apps: chat");
+  const merged = helper.joinedAccessNotice({ scope: ["chat", "files"], is_merged: true });
+  assert.match(merged, /^wsvisit: your access now covers these apps: chat, files \(this machine had already joined/);
+  assert.match(merged, /the invite was added to the access it had\)$/);
 });
 
 test("an unreachable workspace is reported with the publish hint", async () => {
