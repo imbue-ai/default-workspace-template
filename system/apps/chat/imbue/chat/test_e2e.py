@@ -823,8 +823,8 @@ def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_th
         page.screenshot(path=str(tmp_path / "2-pills-hidden-at-the-end.png"))
 
 
-# The design system's values a suggestion pill is drawn in, as the chat page resolves them: the raised surface of
-# its fill, the neutral step of its dashed edge, the caption role's size and line height, and the pressed fill.
+# The pill's design tokens as the chat page resolves them, so the test pins the pill to the tokens rather than to
+# values copied out of tokens.css.
 _SUGGESTION_PILL_TOKENS_JS = """
 () => {
   const probe = document.createElement("div");

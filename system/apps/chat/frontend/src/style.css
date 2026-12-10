@@ -835,11 +835,10 @@
 }
 
 /* The pills of a strip of suggestions (views/SuggestionStrip.ts) rise into place above the composer as they
-   appear. They are dashed, to read as offers rather than as controls of the page, in caption-sized text under a
-   shadow light enough to lift them off the chat without boxing them; the recommended one is the success green. A
-   pill is filled with the raised surface, solid since the open pills of the strip above the composer float over the
-   transcript's text; hover and pressed are the neutral fills, which are opaque, and a pressed pill gives a little.
-   Reduced motion shows them in place, and still under a press. */
+   appear. They are dashed, to read as offers rather than as controls of the page, under a shadow light enough to
+   lift them off the chat without boxing them; the recommended one is the success green. Reduced motion shows them
+   in place. A pill's fill is solid, since the open pills of the strip above the composer float over the
+   transcript's text; hover and pressed are the neutral fills, which are opaque. */
 @keyframes suggestion-rise {
   from {
     opacity: 0;
