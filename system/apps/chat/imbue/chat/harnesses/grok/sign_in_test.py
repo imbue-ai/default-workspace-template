@@ -128,6 +128,7 @@ def test_grok_finishing_its_sign_in_commits_a_grok_account(tmp_path: Path) -> No
 
 
 def test_grok_saying_its_sign_in_failed_fails_the_flow_with_its_reason(tmp_path: Path) -> None:
+    """The flow says Grok did not accept the sign-in, and keeps Grok's own words for "See details"."""
     failure = _SCREENS["login_server_unreachable"].removeprefix(_SCREENS["login"])
     service = _service(tmp_path, _finished_login(failure, 1))
     started = service.start("grok", "cursor")
@@ -136,6 +137,7 @@ def test_grok_saying_its_sign_in_failed_fails_the_flow_with_its_reason(tmp_path:
 
     assert (status.state, status.detail) == (
         FlowState.FAILED,
-        "couldn't reach the sign-in server. Check your connection and try again.",
+        "Grok didn't accept that sign-in. Try again, or use a different provider.",
     )
+    assert "couldn't reach the sign-in server. Check your connection and try again." in (status.details or "")
     assert read_index(tmp_path).accounts == ()
