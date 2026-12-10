@@ -1,8 +1,8 @@
 """The names of the shell's desktop state files, under its state directory (desktop contracts.md section 4).
 
-The shell's stores read and write them by these names, and a workspace migration leaves exactly these behind in its
-data copy and brings them across through the shell's import instead. Kept free of imports, so a command that only needs
-the names pays for nothing else.
+The shell's stores read and write them by these names, and a workspace migration brings them across through the
+shell's import, not in its data copy. Kept free of imports, so a command that only needs the names pays for nothing
+else.
 """
 
 from typing import Final

@@ -13,13 +13,20 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 from imbue.chat.chat_records import FileChatRecordStore
 from imbue.chat.testing import make_two_member_chat_record
+from imbue.imbue_common.model_update import to_update
 
 from migrate_workspace_skill import migrate_workspace
+from routines.data_types import CurrentRun, RoutineState
+from routines.paths import RoutinesPaths
+from routines.primitives import RoutineId, RunId, RunTrigger
+from routines.state import FileStateStore
 
 # detect_layout
 
@@ -610,7 +617,8 @@ def _put_a_local_ssh_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         "import os, sys\n"
         "args = sys.argv[1:]\n"
         "host = next(i for i, arg in enumerate(args) if arg.endswith('source-host'))\n"
-        "os.execvp('sh', ['sh', '-c', ' '.join(args[host + 1:])])\n",
+        "command = [arg for arg in args[host + 1:] if arg != '--']\n"
+        "os.execvp('sh', ['sh', '-c', ' '.join(command)])\n",
     )
 
 
@@ -648,6 +656,10 @@ def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
         ("data/documents/résumé.md", "the old workspace's resume\n"),
         ("data/.secrets/anthropic.env", "ANTHROPIC_API_KEY=old\n"),
         ("data/.secrets/restic.env", "RESTIC_PASSWORD=old\n"),
+        ("data/.state/user_timezone", "America/Los_Angeles\n"),
+        ("data/.state/update-apply/run.json", "{}\n"),
+        ("data/.state/share_gateway/Caddyfile", "old.example.com\n"),
+        ("data/.state/paseo-relay/snapshot.json", "{}\n"),
     ):
         (source / relative).parent.mkdir(parents=True, exist_ok=True)
         (source / relative).write_text(text)
@@ -682,11 +694,65 @@ def test_copy_data_lands_in_this_checkout_and_keeps_what_is_already_here(
     )
     assert not (checkout / "data/.secrets/restic.env").exists()
     assert (checkout / "data/memories/MEMORY.md").read_text() == "a memory made here\n"
-    assert json.loads(captured.out)["kept_here"] == [
-        "documents/résumé.md",
-        "memories/MEMORY.md",
-    ]
+    report = json.loads(captured.out)
+    assert report["kept_here"] == ["documents/résumé.md", "memories/MEMORY.md"]
+    assert (checkout / "data/.state/user_timezone").read_text() == (
+        "America/Los_Angeles\n"
+    )
+    assert not (checkout / "data/.state/share_gateway").exists()
+    # update-apply is not named: its settings come over. The rest is listed,
+    # so the worker knows which of the source's machine state stayed there.
+    assert report["state_left_behind"] == ["paseo-relay", "share_gateway"]
     assert not (worktree / "data").exists()
+
+
+def _with_run_in_flight(
+    pid: int, is_enabled: bool | None
+) -> Callable[[RoutineState], RoutineState]:
+    current_run = CurrentRun(
+        run_id=RunId.generate(),
+        pid=pid,
+        trigger=RunTrigger.SCHEDULED,
+        started_at=datetime(2026, 12, 9, 18, 0, tzinfo=timezone.utc),
+        command_pgid=pid,
+    )
+
+    def transform(state: RoutineState) -> RoutineState:
+        return state.model_copy_update(
+            to_update(state.field_ref().current_run, current_run),
+            to_update(state.field_ref().is_enabled, is_enabled),
+        )
+
+    return transform
+
+
+def test_copy_data_brings_a_routines_history_without_the_run_it_had_in_flight(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # A run in flight names a process and a process group of the old machine.
+    # Here the tick would take the run for one a dead runner left, and stop
+    # whatever process group has that number on this machine.
+    _put_a_local_ssh_on_path(tmp_path, monkeypatch)
+    source = tmp_path / "source" / "workspace"
+    checkout = tmp_path / "workspace"
+    theirs = FileStateStore(paths=RoutinesPaths(repo_root=source))
+    ours = FileStateStore(paths=RoutinesPaths(repo_root=checkout))
+    digest, caretaker = RoutineId("daily-digest"), RoutineId("caretaker")
+    theirs.update(digest, _with_run_in_flight(4242, is_enabled=False))
+    run_log = theirs.paths.run_log_path(digest, RunId.generate())
+    run_log.parent.mkdir(parents=True)
+    run_log.write_text("sent the digest\n")
+    ours.update(caretaker, _with_run_in_flight(os.getpid(), is_enabled=None))
+
+    code = _copy_data(tmp_path, source, checkout)
+
+    assert code == 0, capfd.readouterr().err
+    brought = ours.read(digest)
+    assert brought.is_enabled is False
+    assert brought.current_run is None
+    assert (checkout / run_log.relative_to(source)).read_text() == "sent the digest\n"
+    running_here = ours.read(caretaker).current_run
+    assert running_here is not None and running_here.pid == os.getpid()
 
 
 def test_copy_data_carries_on_when_files_vanish_from_the_live_source(
@@ -876,55 +942,6 @@ def test_resolve_codex_session_adopts_the_recorded_root_rollout() -> None:
     assert migrate_workspace.resolve_codex_session("", []) == ((), ())
 
 
-def test_data_rsync_exclude_args_anchor_every_per_workspace_secret_at_the_data_root() -> (
-    None
-):
-    current = migrate_workspace.data_rsync_exclude_args("current")
-    assert "--exclude=/.secrets/restic.env" in current
-    # The credentials of a setup the source had not finished, and every copy it kept aside.
-    assert "--exclude=/.secrets/restic.env.*" in current
-    assert "--exclude=/.state/backup_setup/" in current
-    # What the source's boot recorded of its own initial data, which this workspace's boot would read as its own.
-    assert "--exclude=/.state/initial_data/" in current
-    assert "--exclude=/.secrets/share.env" in current
-    assert "--exclude=/.secrets/share_tls/" in current
-    assert "--exclude=/.secrets/agent_access/" in current
-    # What the source recorded of its own update runs, which this workspace's dispatcher would read as its own.
-    update_records = [
-        "run.json",
-        "schedule.json",
-        "schedule-origin.json",
-        "last-dispatch.json",
-        "last-start.json",
-        "installed-version.json",
-        "release-tags-fetch.json",
-        "client-ceiling.json",
-        "watchdog.json",
-        "dispatch-attempt.json",
-    ]
-    for name in update_records:
-        assert f"--exclude=/.state/update-apply/{name}" in current
-    assert (
-        len(current)
-        == len(migrate_workspace.DATA_SECRETS_EXCLUDED_FROM_COPY)
-        + 2
-        + len(update_records)
-        + 4
-        + len(migrate_workspace.DESKTOP_STATE_FILENAMES)
-        + len(migrate_workspace.DESKTOP_STATE_DIRNAMES)
-    )
-    # The update settings and the version the owner skipped are the workspace's own, and come over.
-    assert not any("settings.json" in flag for flag in current)
-    assert not any("skipped-target.json" in flag for flag in current)
-    # The sign-in file the migration is supposed to carry is not excluded.
-    assert not any("anthropic.env" in flag for flag in current)
-    # A pre-declutter source keeps its secrets under runtime/secrets/.
-    assert (
-        "--exclude=/secrets/share_grants.toml"
-        in migrate_workspace.data_rsync_exclude_args("pre-declutter")
-    )
-
-
 def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlog(
     tmp_path: Path,
 ) -> None:
@@ -936,8 +953,18 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".tasks/holiday-flights/notes.md",
         ".apps/work-list/links.json",
         ".secrets/anthropic.env",
+        # What the user chose, and what their routines have run, of the machine state.
+        ".state/user_timezone",
+        ".state/user_timezone_source",
+        ".state/update-apply/settings.json",
+        ".state/update-apply/skipped-target.json",
+        ".state/update-apply/dismissals.json",
+        ".state/routines/daily-digest/state.json",
+        ".state/routines/daily-digest/runs/run-8f2c/log",
+        ".state/routines/events/runs/events.jsonl",
         ".state/system_interface/avatar_selection.json",
         ".state/system_interface/tour.json",
+        ".state/system_interface/resource_gauge_state.json",
     ]
     left_behind = [
         ".tickets/wor-step-kr6n.md",
@@ -946,11 +973,25 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".tasks/migrate-workspace/recreated-agents.jsonl",
         ".tasks/run-in-background/backup-this/output.log",
         ".secrets/restic.env",
+        ".secrets/restic.env.pending",
+        ".secrets/share_tls/cert.pem",
+        # The rest of the machine state stays with its machine, whatever wrote it.
+        ".state/apps.toml",
+        ".state/backup_setup/state.json",
+        ".state/initial_data/state.json",
+        ".state/update-apply/run.json",
+        ".state/update-apply/schedule.json",
+        ".state/share_gateway/Caddyfile",
         ".state/system_interface/desktops.json",
         ".state/system_interface/clients.json",
         ".state/system_interface/users.json",
         ".state/system_interface/placements/work-prs/c-studio.json",
         ".state/system_interface/window_paths/c-studio.json",
+        ".state/routines/tick.lock",
+        ".state/routines/housekeeping.json",
+        ".state/routines/daily-digest/run.lock",
+        ".state/routines/events/runs/ledger.lock",
+        ".state/a-program-written-later/state.json",
     ]
     for relative in [*kept, *left_behind]:
         (source / relative).parent.mkdir(parents=True, exist_ok=True)
@@ -962,7 +1003,39 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         [
             "rsync",
             "-a",
-            *migrate_workspace.data_rsync_exclude_args("current"),
+            *migrate_workspace.data_rsync_filter_args("current"),
+            f"{source}/",
+            f"{destination}/",
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    arrived = sorted(
+        str(path.relative_to(destination))
+        for path in destination.rglob("*")
+        if path.is_file()
+    )
+    assert arrived == sorted(kept)
+
+
+def test_the_data_copy_of_a_pre_declutter_source_leaves_its_share_behind(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source-runtime"
+    kept = ["secrets/anthropic.env", "memory/MEMORY.md", "dashboard/records.json"]
+    left_behind = ["secrets/share_grants.toml", "secrets/restic.env"]
+    for relative in [*kept, *left_behind]:
+        (source / relative).parent.mkdir(parents=True, exist_ok=True)
+        (source / relative).write_text(relative)
+    destination = tmp_path / "data"
+    destination.mkdir()
+
+    subprocess.run(
+        [
+            "rsync",
+            "-a",
+            *migrate_workspace.data_rsync_filter_args("pre-declutter"),
             f"{source}/",
             f"{destination}/",
         ],
@@ -1023,27 +1096,6 @@ def test_parse_agent_record_reads_a_live_agent_and_a_pre_manifest_archive_from_d
     )
     assert migrate_workspace.parse_agent_record("not json", False, "x") is None
     assert migrate_workspace.parse_agent_record("[1, 2]", False, "x") is None
-
-
-def test_data_excludes_subcommand_prints_the_flags_for_a_shell_expansion(
-    tmp_path: Path,
-) -> None:
-    result = subprocess.run(
-        [
-            "python3",
-            str(Path(migrate_workspace.__file__)),
-            "data-excludes",
-            "--layout",
-            "current",
-            "--checkpoint-dir",
-            str(tmp_path),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == migrate_workspace.data_rsync_exclude_args("current")
 
 
 # ports

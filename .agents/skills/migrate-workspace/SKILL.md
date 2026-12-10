@@ -407,11 +407,8 @@ left under your worktree is lost when the worktree is removed.
 by default. What is excluded is per-workspace identity rather than user content:
 `restic.env` (a backup repository keyed by *that* workspace's own random
 password), with the copies of it the old workspace kept aside
-(`restic.env.<timestamp>`), the credentials of a backup setup it had not finished
-(`restic.env.pending`) and the record of that setup (`data/.state/backup_setup/`),
-the record of the initial data the old workspace was created with
-(`data/.state/initial_data/`, by which this workspace's boot knows which parts of
-its own it has applied),
+(`restic.env.<timestamp>`) and the credentials of a backup setup it had not
+finished (`restic.env.pending`),
 `cloudflare_tunnel.env` (a tunnel minted per `agent_id`), and the old
 workspace's published share -- `share.env`, `share_auth_label`,
 `share_gateway_signing_key`, `share_grants.toml` and its lock,
@@ -420,14 +417,13 @@ workspace's published share -- `share.env`, `share_auth_label`,
 the old one's resources; copying the share files would have this workspace
 present the old one's hostname and certificate, with two machines claiming one
 share. This workspace's own share, and who may enter it, is set up from the
-desktop's Share panel. Also left behind is what the old workspace recorded of its
-own update runs under `data/.state/update-apply/` (`run.json`, `schedule.json`,
-`schedule-origin.json`, `last-dispatch.json`, `last-start.json`,
-`installed-version.json`, `release-tags-fetch.json`, `client-ceiling.json`,
-`watchdog.json`, `dispatch-attempt.json`): this workspace arms its own updates
-from those files, so a copied one would hold an update back, or start one here
-that the old workspace had scheduled. The update settings (`settings.json`) and
-the version the owner skipped (`skipped-target.json`) do come over. Also left
+desktop's Share panel. Also left behind is the old workspace's machine state,
+`data/.state/`: what its programs keep about that machine and rebuild here, such
+as its record of its own update runs, which this workspace would read as its
+own and hold an update back, or start one the old workspace had scheduled. Of it
+only what the user chose comes over (the time zone, the update settings and the
+version they skipped, the picture and tour they chose in the shell), with what
+their routines have run. Also left
 behind is what the old workspace's agents kept of their own runs: the scratch
 of the update and migration flows (`data/.tasks/update-self/`,
 `data/.tasks/migrate-workspace/`), whose single-flight checks would take it for
@@ -451,6 +447,10 @@ whose contents differ on the source. Decide each: most are this workspace's own
 state and stay as they are, and one that is the user's (`memories/MEMORY.md`, a
 setting they chose) is merged, or takes the old workspace's version. Say in
 your report which you changed.
+
+It also lists as `state_left_behind` what of the old workspace's `data/.state/`
+it did not copy. Bring one over only when one of the user's own creations kept
+something there that it cannot rebuild.
 
 A regular ticket still in progress may be a lease one of the old workspace's
 flows held (`updating workspace`, an `editing service ...`, a harden pass's
@@ -760,6 +760,23 @@ the backup and tunnel secrets, the old workspace's published share and its
 grantees (this workspace is shared, and admits people, from its own Share
 panel), the old workspace's services agent, and the template machinery, each
 with its one-line reason. Never let an exclusion read as an oversight.
+
+**Say what sharing needs.** The old workspace's sharing address stays with it,
+so every link to it stops working once it is stopped: a bookmark, an icon on a
+phone's home screen, a link the user sent someone. You cannot read whether the
+old workspace was shared, or with whom, so put this among what needs attention
+for the user to act on if it was: sharing is turned on here from the Share
+panel, each person it was shared with is invited again there and needs the new
+link, and each home-screen icon is added again (the `use-from-phone` skill).
+Visiting agents you can list, from the old workspace's root over the SSH
+session:
+
+```bash
+ssh -i /tmp/mind_key -p <port> <user>@<host> 'cd <repo_root> && uv run --no-sync agent-access list --json'
+```
+
+Their admission stayed with the old workspace too. Name each one it lists, for
+the user to invite here from Imbue Studio.
 
 **Record it in the ledger.** Append one line under a `## Migrations` section of
 `docs/VERSION_HISTORY.md` (create the section after `## Workspace` if absent),
