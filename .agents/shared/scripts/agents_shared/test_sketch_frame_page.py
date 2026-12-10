@@ -100,11 +100,11 @@ def test_the_frame_holds_the_app_with_no_text_but_its_answers_under_it(
 ) -> None:
     with _frame_page(desktop_context, tmp_path, RecordingChatSender()) as page:
         expect(page.locator("#confirm")).to_have_text("Looks good, build it")
-        # The kit's stylesheet loaded: the confirming answer is the workspace's primary button.
+        # The kit's stylesheet loaded: the confirming answer is the workspace's small primary button.
         expect(page.locator("#confirm")).to_have_css(
             "height",
             page.evaluate(
-                "getComputedStyle(document.documentElement).getPropertyValue('--control-md').trim()"
+                "getComputedStyle(document.documentElement).getPropertyValue('--control-sm').trim()"
             ),
         )
         assert page.locator("body").inner_text().split() == [
