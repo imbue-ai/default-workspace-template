@@ -447,7 +447,10 @@ def render_primer(
         template = (repo_root / PRIMER_TEMPLATE_PATH).read_text()
     except OSError as exc:
         log(f"Could not read the primer prose at {repo_root / PRIMER_TEMPLATE_PATH}; rendering a stub: {exc}")
-        template = "# Visiting this workspace\n\nThe primer prose is missing from this workspace.\n\n{{skills_table}}\n\n{{apps_table}}\n"
+        template = (
+            "# Visiting this workspace\n\nThe primer prose is missing from this workspace.\n\n"
+            "<!-- exec-only:start -->\n{{skills_table}}\n\n<!-- exec-only:end -->\n{{apps_table}}\n"
+        )
     is_workspace_scope = scope == WORKSPACE_SCOPE
     template = _cut_to_scope(template, is_workspace_scope)
     app_names = None if is_workspace_scope else list(scope)

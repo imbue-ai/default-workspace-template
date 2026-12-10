@@ -159,6 +159,9 @@ def test_a_missing_reference_file_is_logged_and_a_stub_rendered(
     changes = build_changes_feed(repo, datetime.now(timezone.utc) - timedelta(days=1))
     primer = render_primer(repo, "workspace", "Lab", "agent-1", index, _APPS, "alpha.example.com", "ACCOUNTS", changes)
     assert "The primer prose is missing from this workspace." in primer and "| build-app |" in primer
+    app_primer = render_primer(repo, ["chat"], "Lab", "agent-1", index, _APPS, "alpha.example.com", "n/a", {})
+    assert "The primer prose is missing from this workspace." in app_primer and "| chat |" in app_primer
+    assert "build-app" not in app_primer and "exec-only" not in app_primer and "exec-only" not in primer
     expires = datetime(2026, 10, 15, 18, 15, tzinfo=timezone.utc)
     block = render_instruction_block(
         repo,
