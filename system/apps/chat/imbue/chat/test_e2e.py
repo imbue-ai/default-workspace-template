@@ -4569,6 +4569,7 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_w
         chat_id = _pinned_chat_window_id(server)
         _wait_for_window_in_front(page, chat_id)
         expect(page.locator('[data-tour-ring="avatar-window"]')).to_be_visible()
+        _wait_for_the_tour_box_in_place(page)
         page.screenshot(path=str(tmp_path / "tour-card-about-the-chat.png"))
         _press_next_through_the_tour(page, card, "durable")
         expect(page.locator("[data-tour-ring]")).to_have_count(0)
@@ -4578,6 +4579,7 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_w
             assert boxes_before[window_id] == pytest.approx(box, abs=0.5), f"{window_id} moved or changed size"
         assert _app_windows(server, _CHECKLIST_APP_NAME) == []
         assert get_json(f"{server.shell_url}/api/tour")["is_finished"] is False
+        _wait_for_the_tour_box_in_place(page)
         page.screenshot(path=str(tmp_path / "tour-last-but-one-card.png"))
 
         card.locator("[data-tour-next]").click()
