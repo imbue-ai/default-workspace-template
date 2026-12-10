@@ -22,7 +22,7 @@ from pydantic import Field
 from workspace_themes.primitives import HexColor
 from workspace_themes.workspace_color import IMBUE_PRIMARY
 from workspace_themes.workspace_color import WorkspaceColorRecord
-from workspace_themes.workspace_color import workspace_keys
+from workspace_themes.workspace_color import readable_primary
 
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -146,7 +146,7 @@ DEFAULT_DESIGN_ID: Final[DesignId] = LIVE_DESIGN_ID
 def character_body_color(workspace_color: WorkspaceColorRecord) -> HexColor:
     """The colour the desktop draws the character's body in: the workspace colour's primary key (the default
     theme's ``--desk-avatar-color``), or Imbue's own primary when no workspace colour is kept."""
-    return HexColor(workspace_keys(workspace_color.hex or IMBUE_PRIMARY).primary.hex)
+    return HexColor(readable_primary(workspace_color.hex or IMBUE_PRIMARY).primary.hex)
 
 
 def live_design_source(body_color: HexColor) -> str:
