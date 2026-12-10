@@ -1,1 +1,0 @@
-`.mngr/settings.toml` starts new Antigravity agents on Gemini 4 Neon at medium effort, as claude starts on Opus and codex on GPT-6.1 Sol, both at medium. An account whose Google plan lacks Neon runs its own default model instead. A model picked in the chat is kept across restarts.
