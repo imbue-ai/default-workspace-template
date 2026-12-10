@@ -106,6 +106,10 @@ the first report. Where it says to ask the user, you answer instead:
 - A cost the user would pay (a metered pipeline, a paid API): reply not to
   spend it, and to finish without that part.
 
+A **milestone** asks nothing. Merge it as `lead-proxy.md` says for one, after
+the checks before a merge, and re-arm the poll, but tell the user nothing
+then: what it brought goes in the night's summary with the rest.
+
 The one thing you do not answer is a choice that cannot be undone. Reply that
 the worker should finish without it and name it on `Decisions made:`, and ask
 the user in your summary.
