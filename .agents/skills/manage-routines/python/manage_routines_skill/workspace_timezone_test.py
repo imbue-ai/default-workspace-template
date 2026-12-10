@@ -432,23 +432,37 @@ def test_show_with_neither_zone_known_reports_the_workspace_zone_unknown(
 
 
 @pytest.mark.parametrize(
-    ("stdout", "exit_code", "expected_id"),
+    ("stdout", "exit_code", "expected_id", "is_reported"),
     [
-        (f"{_PRIMARY_ID}\nagent-other-11aa\n", 0, _PRIMARY_ID),
+        (f"{_PRIMARY_ID}\nagent-other-11aa\n", 0, _PRIMARY_ID, False),
         # ``mngr ls`` exits non-zero when a provider errored, after listing every agent it found.
-        (f"{_PRIMARY_ID}\n", 1, _PRIMARY_ID),
-        ("", 1, None),
+        (f"{_PRIMARY_ID}\n", 1, _PRIMARY_ID, False),
+        ("", 1, None, True),
     ],
 )
 def test_the_mngr_finder_reads_the_first_listed_primary_agent(
     stdout: str,
     exit_code: int,
     expected_id: str | None,
+    is_reported: bool,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     bin_dir = tmp_path / "fake-mngr-bin"
     install_fake_mngr(bin_dir, stdout, exit_code)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
 
     assert MngrPrimaryAgentFinder().find_primary_agent_id() == expected_id
+    assert ("mngr ls exited 1" in capsys.readouterr().err) == is_reported
+
+
+def test_the_mngr_finder_reports_a_mngr_it_cannot_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    empty_bin_dir = tmp_path / "empty-bin"
+    empty_bin_dir.mkdir()
+    monkeypatch.setenv("PATH", str(empty_bin_dir))
+
+    assert MngrPrimaryAgentFinder().find_primary_agent_id() is None
+    assert "could not list the primary agent" in capsys.readouterr().err
