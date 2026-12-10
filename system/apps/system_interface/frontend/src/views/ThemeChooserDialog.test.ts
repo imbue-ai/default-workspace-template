@@ -3,7 +3,7 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { desktopRecord, themeCatalog, themeRecord } from "../testing/records";
+import { appRecord, desktopRecord, themeCatalog, themeRecord } from "../testing/records";
 import { MAKE_THEME_IN_CHAT_HINT, THEME_PREVIEW_ELSEWHERE_HINT, ThemeChooserDialog } from "./ThemeChooserDialog";
 import type { ThemeChooserDialogAttrs } from "./ThemeChooserDialog";
 
@@ -17,6 +17,7 @@ function render(overrides: Partial<ThemeChooserDialogAttrs> = {}): ThemeChooserD
     onPreviewTheme: vi.fn(),
     isDesktopShown: true,
     onClearPreview: vi.fn(),
+    logoApp: null,
     onMakeTheme: null,
     themes: themeCatalog(
       themeRecord("mac-classic", { name: "Classic Mac" }),
@@ -158,10 +159,23 @@ describe("ThemeChooserDialog", () => {
 });
 
 describe("the tiles' pictures", () => {
-  it("draws paintbrushes for a theme that draws no icons of its own, and the theme's icon otherwise", () => {
-    render({ themes: themeCatalog(themeRecord("mac-classic", { name: "Classic Mac" })) });
+  it("draws the workspace's mark for a built-in theme with no icons, paintbrushes for an added one, and a theme's own icon otherwise", () => {
+    const chat = appRecord("chat", {
+      icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><rect width="24" height="24" fill="#123456"/></svg>',
+    });
+    render({
+      logoApp: chat,
+      themes: themeCatalog(
+        themeRecord("mac-classic", { name: "Classic Mac" }),
+        themeRecord("mine", { source: "workspace", icons: null }),
+      ),
+    });
 
-    expect(card().querySelector('[data-theme="standard"] [data-theme-picture="brushes"] svg')).not.toBeNull();
+    expect(
+      card().querySelector('[data-theme="standard"] [data-theme-picture="logo"] rect')?.getAttribute("fill"),
+    ).toBe("#123456");
+    expect(card().querySelector('[data-theme="mine"] [data-theme-picture="brushes"] svg')).not.toBeNull();
+    expect(card().querySelector('[data-theme="mine"] [data-theme-picture="logo"]')).toBeNull();
     expect(card().querySelector('[data-theme="mac-classic"] img')?.getAttribute("src")).toBe(
       "/api/themes/mac-classic/icons/files.png?v=rev-mac-classic",
     );
