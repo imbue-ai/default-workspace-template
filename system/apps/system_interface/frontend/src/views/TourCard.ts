@@ -39,7 +39,11 @@ const IMAGE_CARD_WIDTH_PX = 440;
 const FOLLOW_INTERVAL_MS = 400;
 /** The height the box is placed at before it is first measured, while it is drawn invisible. */
 const UNMEASURED_HEIGHT_PX = 160;
-const CARD_CLASS = "tour-card fixed z-popover rounded-xl bg-surface-inverse p-5 text-content-inverse shadow-overlay";
+/** The box's look. Its 1px edge is transparent, under the box's own fill: ``popoverArrowStyle`` holds the arrow out
+ *  past a card's 1px edge, and without one the arrow's widest point would stand clear of the box. */
+const CARD_CLASS =
+  "tour-card fixed z-popover rounded-xl border border-transparent bg-surface-inverse p-5 text-content-inverse " +
+  "shadow-overlay";
 const SLIDE_CLASS = "motion-safe:transition-[left,top] motion-safe:duration-gesture motion-safe:ease-emphasized";
 
 /** Where the card's targets are looked up: the root the shell's markers are under, and the window the avatar's
