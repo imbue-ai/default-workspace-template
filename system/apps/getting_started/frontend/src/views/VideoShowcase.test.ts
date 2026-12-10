@@ -3,39 +3,22 @@ import "@imbue/workspace-ui/src/testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it } from "vitest";
-import type { CatalogListing } from "../models/TemplateCatalog";
-import { catalogTemplateRecord } from "../testing/records";
-import type { ShowcaseVideo } from "./VideoShowcase";
-import { SHOWCASE_VIDEOS, VideoShowcase, stepSlide } from "./VideoShowcase";
+import { showcaseAppRecord } from "../testing/records";
+import type { ShowcaseApp } from "./showcaseApps";
+import { SHOWCASE_APPS } from "./showcaseApps";
+import { VideoShowcase, appsWithReels, stepSlide } from "./VideoShowcase";
 
 afterEach(() => {
   unmountViews();
 });
 
-function video(key: string, overrides: Partial<ShowcaseVideo> = {}): ShowcaseVideo {
-  return {
-    key,
-    title: `Title ${key}`,
-    person: `Person ${key}`,
-    description: `What ${key} does.`,
-    videoUrl: "",
-    posterUrl: "",
-    listingKey: "",
-    ...overrides,
-  };
+function withReel(slug: string): ShowcaseApp {
+  return showcaseAppRecord(slug, { reel: { title: `Reel ${slug}`, description: `What ${slug}'s maker does.` } });
 }
 
-const INBOX: CatalogListing = { kind: "template", template: catalogTemplateRecord("inbox", { title: "Inbox" }) };
-
-function render(videos: readonly ShowcaseVideo[]): { root: HTMLElement; picked: CatalogListing[] } {
-  const picked: CatalogListing[] = [];
-  const root = mountView(() =>
-    m(VideoShowcase, {
-      videos,
-      findListing: (key) => (key === "inbox" ? INBOX : null),
-      onPick: (listing) => picked.push(listing),
-    }),
-  );
+function render(apps: readonly ShowcaseApp[]): { root: HTMLElement; picked: string[] } {
+  const picked: string[] = [];
+  const root = mountView(() => m(VideoShowcase, { apps, onPick: (app) => picked.push(app.slug) }));
   return { root, picked };
 }
 
@@ -52,58 +35,83 @@ describe("stepSlide", () => {
   });
 });
 
-describe("the video carousel", () => {
-  it("shows one slide with its count, title, person and description, and the arrows and dots move between them", () => {
-    const { root } = render([video("a"), video("b"), video("c")]);
+describe("the reel carousel", () => {
+  it("lists only the apps with a reel; Talk to Write's is the one known so far", () => {
+    expect(appsWithReels([withReel("a"), showcaseAppRecord("b"), withReel("c")]).map((app) => app.slug)).toEqual([
+      "a",
+      "c",
+    ]);
+    expect(appsWithReels(SHOWCASE_APPS).map((app) => app.slug)).toEqual(["talk-to-write"]);
+  });
+
+  it("shows one reel with its title, maker and description and no slide count, and moves by arrows and dots", () => {
+    const { root } = render([withReel("a"), showcaseAppRecord("plain"), withReel("b"), withReel("c")]);
     expect(shown(root)).toBe("a");
-    expect(root.textContent).toContain("1 of 3");
-    expect(root.textContent).toContain("Title a");
-    expect(root.textContent).toContain("Person a");
-    expect(root.textContent).toContain("What a does.");
+    expect(root.textContent).toContain("Reel a");
+    expect(root.textContent).toContain("someone");
+    expect(root.textContent).toContain("What a's maker does.");
+    expect(root.textContent).not.toMatch(/\d of \d/i);
 
     root.querySelector<HTMLElement>('[data-video-step="previous"]')!.click();
     m.redraw.sync();
     expect(shown(root)).toBe("c");
-    root.querySelector<HTMLElement>('[data-video-step="next"]')!.click();
-    m.redraw.sync();
-    expect(shown(root)).toBe("a");
-
     const dots = root.querySelectorAll<HTMLElement>(".getting-started-video-dot");
     expect(dots).toHaveLength(3);
     dots[1].click();
     m.redraw.sync();
     expect(shown(root)).toBe("b");
-    expect(root.querySelectorAll(".getting-started-video-dot")[1].getAttribute("aria-current")).toBe("true");
   });
 
-  it("shows the placeholder until a slide has a video, then the video with its poster", () => {
-    const { root } = render([
-      video("a"),
-      video("b", { videoUrl: "https://example.test/b.mp4", posterUrl: "https://example.test/b.jpg" }),
-    ]);
-    expect(root.querySelector("[data-video-placeholder]")!.textContent).toContain("Video coming soon");
-    expect(root.querySelector("video")).toBeNull();
-    root.querySelector<HTMLElement>('[data-video-step="next"]')!.click();
-    m.redraw.sync();
+  it("plays the reel from the bucket with its still, and shows the placeholder until it is uploaded", () => {
+    const { root } = render([withReel("a")]);
     const player = root.querySelector<HTMLVideoElement>("video")!;
-    expect(player.getAttribute("src")).toBe("https://example.test/b.mp4");
-    expect(player.getAttribute("poster")).toBe("https://example.test/b.jpg");
-    expect(root.querySelector("[data-video-placeholder]")).toBeNull();
-  });
-
-  it("offers a button only for a listing the catalog carries, and it opens that listing", () => {
-    const { root, picked } = render([video("a", { listingKey: "inbox" }), video("b", { listingKey: "not-listed" })]);
-    const cta = root.querySelector<HTMLElement>(".getting-started-video-cta")!;
-    expect(cta.textContent).toBe("See Inbox");
-    cta.click();
-    expect(picked).toEqual([INBOX]);
-    root.querySelector<HTMLElement>('[data-video-step="next"]')!.click();
+    expect(player.getAttribute("src")).toBe("https://onboarding-media.imbueminds.com/showcase/a/reel.mp4");
+    expect(player.getAttribute("poster")).toBe("https://onboarding-media.imbueminds.com/showcase/a/reel-poster.jpg");
+    player.dispatchEvent(new Event("error"));
     m.redraw.sync();
-    expect(root.querySelector(".getting-started-video-cta")).toBeNull();
+    expect(root.querySelector("video")).toBeNull();
+    expect(root.querySelector("[data-video-placeholder]")!.textContent).toContain("Video coming soon");
   });
 
-  it("ships three slides, all placeholders until the videos are hosted", () => {
-    expect(SHOWCASE_VIDEOS).toHaveLength(3);
-    expect(SHOWCASE_VIDEOS.every((each) => each.videoUrl === "")).toBe(true);
+  it("leaves out the arrows and dots with one reel, and draws nothing with none", () => {
+    const { root } = render([withReel("a")]);
+    expect(root.querySelector("[data-video-step]")).toBeNull();
+    expect(root.querySelector(".getting-started-video-dot")).toBeNull();
+    unmountViews();
+    const empty = render([showcaseAppRecord("plain")]);
+    expect(empty.root.querySelector("[data-videos]")).toBeNull();
+  });
+
+  it("a sideways swipe moves between slides, and a short one does not", () => {
+    const { root } = render([withReel("a"), withReel("b")]);
+    const panel = root.querySelector<HTMLElement>("[data-video]")!;
+    const swipe = (fromX: number, toX: number): void => {
+      panel.dispatchEvent(new TouchEvent("touchstart", { touches: [{ clientX: fromX } as Touch] }));
+      panel.dispatchEvent(new TouchEvent("touchend", { changedTouches: [{ clientX: toX } as Touch] }));
+      m.redraw.sync();
+    };
+    swipe(300, 100);
+    expect(shown(root)).toBe("b");
+    swipe(100, 300);
+    expect(shown(root)).toBe("a");
+    swipe(200, 180);
+    expect(shown(root)).toBe("a");
+  });
+
+  it("stacks and centres the reel in a narrow window, where the arrows give way to the dots", () => {
+    const { root } = render([withReel("a"), withReel("b")]);
+    const panel = root.querySelector<HTMLElement>("[data-video]")!;
+    expect(panel.className).toContain("max-md:flex-col");
+    expect(panel.className).toContain("items-center");
+    expect(panel.className).not.toContain("max-md:items-start");
+    for (const arrow of root.querySelectorAll("[data-video-step]")) expect(arrow.className).toContain("max-md:hidden");
+  });
+
+  it("its button opens the app's details", () => {
+    const { root, picked } = render([withReel("a")]);
+    const cta = root.querySelector<HTMLElement>(".getting-started-video-cta")!;
+    expect(cta.textContent).toBe("See A");
+    cta.click();
+    expect(picked).toEqual(["a"]);
   });
 });

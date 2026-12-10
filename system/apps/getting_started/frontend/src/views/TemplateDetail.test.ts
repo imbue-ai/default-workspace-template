@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { appListing, templateListing } from "../models/TemplateCatalog";
 import { catalogAppRecord, catalogTemplateRecord } from "../testing/records";
 import {
-  adoptTemplateMessage,
-  createMachineFromTemplateMessage,
-  createWorkspaceWithAppMessage,
-  installAppMessage,
-  listingActions,
+  adoptTemplateUrlMessage,
+  createWorkspaceFromTemplateUrlMessage,
+  requirementsForRepository,
   templateRequirements,
 } from "./TemplateDetail";
 
@@ -55,44 +52,32 @@ describe("templateRequirements", () => {
 });
 
 describe("the seeded messages", () => {
-  it("adopt with the skill's command, and create a machine with a plain request naming the repository", () => {
-    const template = catalogTemplateRecord("digest");
-    expect(adoptTemplateMessage(template)).toBe("/use-template https://github.com/someone/digest");
-    expect(createMachineFromTemplateMessage(template)).toContain("https://github.com/someone/digest");
-  });
-
-  it("install an app with the install skill's command, and create a workspace with a request naming the app's repository", () => {
-    const app = catalogAppRecord("weather-desk");
-    expect(installAppMessage(app)).toBe("/install-app https://github.com/someone/weather-desk");
-    expect(createWorkspaceWithAppMessage(app)).toBe(
-      "Please create a new Imbue Studio workspace for me with the app at https://github.com/someone/weather-desk " +
-        "installed in it (the imbue-studio skill can create one). Walk me through anything it needs from me, like " +
-        "permissions or accounts, and tell me when it is ready.",
+  it("adopt with the skill's command, and create a workspace with a plain request naming the repository", () => {
+    expect(adoptTemplateUrlMessage("https://github.com/someone/digest")).toBe(
+      "/use-template https://github.com/someone/digest",
     );
-    // The request is the template one with the app in the template's place: it never calls the app a template.
-    expect(createWorkspaceWithAppMessage(app)).not.toContain("template");
-    expect(createMachineFromTemplateMessage(catalogTemplateRecord("digest"))).toBe(
-      "Please create a new Imbue Studio workspace for me from the template at https://github.com/someone/digest " +
-        "(the imbue-studio skill can create one). Walk me through anything it needs from me, like " +
-        "permissions or accounts, and tell me when it is ready.",
-    );
+    const create = createWorkspaceFromTemplateUrlMessage("https://github.com/someone/digest");
+    expect(create).toContain("from the template at https://github.com/someone/digest");
+    expect(create).toContain("imbue-studio skill");
   });
 });
 
-describe("listingActions", () => {
-  it("offers a template's two actions and an app's two actions, the one for this workspace first", () => {
-    expect(listingActions(templateListing(catalogTemplateRecord("digest"))).map((action) => action.label)).toEqual([
-      "Make it mine",
-      "Create a new workspace from this",
+describe("requirementsForRepository", () => {
+  const templates = [
+    catalogTemplateRecord("digest", {
+      repository_url: "https://github.com/Someone/Digest",
+      needs_ai: true,
+    }),
+  ];
+
+  it("finds the catalog's entry for a repository however its URL is spelled, and lists what it needs", () => {
+    expect(requirementsForRepository(templates, "https://github.com/someone/digest.git/")).toEqual([
+      { label: "An AI model", detail: "it reasons over what it reads" },
     ]);
-    const app = catalogAppRecord("weather-desk");
-    expect(listingActions(appListing(app))).toEqual([
-      { label: "Add to this workspace", marker: "new-tab-app-install", message: installAppMessage(app) },
-      {
-        label: "Create a new workspace with this",
-        marker: "new-tab-app-create-workspace",
-        message: createWorkspaceWithAppMessage(app),
-      },
-    ]);
+  });
+
+  it("is empty for a repository the catalog does not list, or for an app not published yet", () => {
+    expect(requirementsForRepository(templates, "https://github.com/someone/other")).toEqual([]);
+    expect(requirementsForRepository(templates, "")).toEqual([]);
   });
 });
