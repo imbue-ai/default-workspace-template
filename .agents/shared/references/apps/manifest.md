@@ -198,18 +198,19 @@ do with them. Each key is optional and stands on its own:
   maximize` and `place --state` are refused for such a window (`place --frame`
   still applies).
 - `fits_content_height = true` (default `false`): the page sets its window's
-  height. Once the page has rendered, call
-  `connection.reportContentHeight(element)` (the app contract), naming the
-  element that holds all of the page's content: the shell draws the window as
-  tall as that element, the title bar added on top and the window's bottom edge
-  kept where it is, and follows the element as it grows or shrinks. Name an
-  element whose height is its content's, never one sized to the window (a
-  `height: 100%` body, a full-height flex column): its height would follow the
-  window's, so the window would never shrink to its content. Margins around
-  the element are not counted. The user may still resize the window: a height
-  they set is kept until the content changes. `workspace-layout place --frame`
-  still moves such a window, but it is drawn at its page's height, the frame's
-  bottom edge kept, unless the user has resized it.
+  height. Once the page has rendered, call `reportContentHeight(element)` on
+  the connection `connectToShell` returns (`/_static/app_contract.js`; a
+  scaffolded app's shell page script holds one), naming the element that holds
+  all of the page's content: the shell draws the window as tall as that
+  element, the title bar added on top and the window's bottom edge kept where
+  it is, and follows the element as it grows or shrinks. Name an element whose
+  height is its content's, never one sized to the window (a `height: 100%`
+  body, a full-height flex column): its height would follow the window's, so
+  the window would never shrink to its content. Margins around the element are
+  not counted. The user may still resize the window: a height they set is kept
+  until the content changes. `workspace-layout place --frame` still moves such
+  a window, but it is drawn at its page's height, the frame's bottom edge kept,
+  unless the user has resized it.
 - `opens_at = "bottom_left"` (default `"cascade"`), `open_width` and
   `open_height` (whole CSS pixels, default the cascade's size): where and at
   what size a window of the app first opens for a client that has not placed

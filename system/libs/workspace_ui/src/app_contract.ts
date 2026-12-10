@@ -295,10 +295,10 @@ export interface ShellConnection {
   firstRunProviderStep(isPending: boolean): void;
   /** Say whether the workspace's first conversation is still following its script. */
   firstConversationStep(isPending: boolean): void;
-  /** Keep the shell told how tall ``content`` is (``SHELL_CONTENT_HEIGHT``) until the page disconnects, so a window
-   *  whose app declares ``fits_content_height`` is drawn as tall as its page's content. ``content`` holds all of the
-   *  page's content at its own height: never an element sized to the window, whose height would follow the
-   *  window's. A later call watches its own element instead. */
+  /** Keep the shell told how tall ``content`` is (``SHELL_CONTENT_HEIGHT``) until the page disconnects, so the page of
+   *  a window whose app declares ``fits_content_height`` is drawn as tall as its content, the window's chrome added.
+   *  ``content`` holds all of the page's content at its own height: never an element sized to the window, whose
+   *  height would follow the window's. A later call watches its own element instead. */
   reportContentHeight(content: Element): void;
   /** Send the shell a message for the apps registered for ``type``, with ``fields`` as its own fields. */
   sendMessage(type: string, fields: Readonly<Record<string, unknown>>): void;
@@ -577,8 +577,8 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     send(SHELL_INPUT, {});
   };
 
-  // What ``reportContentHeight`` watches, and the size it last measured, which every handshake is answered with:
-  // a shell that greets the page again may have come since the size last changed.
+  // Every handshake is answered with the watched element's last measured size: a shell that greets the page again
+  // may have come since that size last changed.
   let contentObserver: ResizeObserver | null = null;
   let contentSize: { height: number; width: number } | null = null;
   function sendContentSize(): void {
@@ -587,6 +587,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
   function reportContentHeight(content: Element): void {
     if (!isFramed) return;
     contentObserver?.disconnect();
+    contentSize = null;
     contentObserver = new ResizeObserver(() => {
       const { height, width } = content.getBoundingClientRect();
       if (height <= 0 || width <= 0) return;

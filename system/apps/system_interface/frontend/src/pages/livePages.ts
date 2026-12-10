@@ -21,8 +21,9 @@
  * page that declared navigation, a ``src`` reassignment otherwise; an independent window's page follows
  * this client's own stored path, which arrives with the layout), and the pages' own
  * ``shell:capabilities``, ``shell:location``, ``shell:focused``, ``shell:open``, ``shell:start-with-text``,
- * ``shell:message``, ``shell:open-link``, ``shell:show-coach-card``, and ``shell:agent-working``. Messages cross
- * through ``relay.ts``.
+ * ``shell:message``, ``shell:open-link``, ``shell:show-coach-card``, ``shell:agent-working``, and
+ * ``shell:content-height``, which the store draws a window whose app fits it to its page by, together with the
+ * chrome height every reconcile measures around that window. Messages cross through ``relay.ts``.
  *
  * The phone layout mounts differently (plan-phone-interface.md): under the ``shown`` policy only the shown
  * window's page lives, laid over the whole host, plus the pages it keeps (the pinned chat window's, created
@@ -143,7 +144,6 @@ export const WATCHER_RAISE_HOLD_TICKS = 3;
 // it keeps the page's size, layout and scroll.
 const PARKED_TRANSFORM = "translateX(-100000px)";
 
-/** Whether a field of a page's message is a finite number above zero, as a size the page reports has to be. */
 function isPositiveNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
@@ -274,6 +274,10 @@ export class LivePagesLayer implements PageDriver {
    *  inside or ends (the pull-out-window spec). */
   private tornOutWindowId: string | null = null;
   private lastFocusedWindowId: string | null = null;
+  /** The windows the store has focused since the last reconcile, other than the one that reconcile focused. The
+   *  reconcile sees only where the focus ended up, and a window raised and covered again between two redraws (a
+   *  press into its page whose click has the shell raise another window) can still hold the document's focus. */
+  private readonly passedFocusWindowIds = new Set<string>();
   /** Drops the ``ttyd-focus`` posts still pending for the window last focused. */
   private cancelFrameFocus: () => void = () => undefined;
   /** Lets go of what ``start`` took hold of. */
@@ -353,9 +357,11 @@ export class LivePagesLayer implements PageDriver {
       this.raiseWindowOfActiveFrame(true);
       this.pageToHandBack = null;
     }, FOCUS_WATCH_INTERVAL_MS);
+    const stopNotingPassedFocus = this.store.subscribe(() => this.notePassedFocus());
     const stopWatching = (): void => {
       window.removeEventListener("blur", onWindowBlur);
       clearInterval(watchTimer);
+      stopNotingPassedFocus();
       this.cancelFrameFocus();
     };
     stopWatchingFrameFocus = stopWatching;
@@ -725,10 +731,20 @@ export class LivePagesLayer implements PageDriver {
     this.follow(windowsById);
   }
 
+  /** The store changed: keep the window it focuses now, when the last reconcile focused another. */
+  private notePassedFocus(): void {
+    if (!this.isOnDesktop() || this.overview !== null) return;
+    const focused = activeFocusedWindowId(this.store.getState());
+    if (focused !== null && focused !== this.lastFocusedWindowId) this.passedFocusWindowIds.add(focused);
+  }
+
   /** When the focused window changes, however it was raised, take the document's focus off every other window's
-   *  page and give the focused window's page the frame focus once. */
+   *  page and give the focused window's page the frame focus once. A focus that went to another window and came
+   *  back since the last reconcile is a change too. */
   private focusIfChanged(focused: string | null): void {
-    if (focused === this.lastFocusedWindowId) return;
+    const hasPassedThroughAnother = this.passedFocusWindowIds.size > 0;
+    this.passedFocusWindowIds.clear();
+    if (focused === this.lastFocusedWindowId && !hasPassedThroughAnother) return;
     this.lastFocusedWindowId = focused;
     this.cancelFrameFocus();
     this.takeFocusFromOtherPages(focused);
@@ -749,8 +765,12 @@ export class LivePagesLayer implements PageDriver {
   /** Whether ``windowId`` is the window the last reconcile focused and, on the desktop, still the one the store focuses. */
   private isFocusHolder(windowId: string): boolean {
     if (this.lastFocusedWindowId !== windowId) return false;
-    const isOnDesktop = this.store.getSoloWindowId() === null && this.mountPolicy.kind === "all";
-    return !isOnDesktop || activeFocusedWindowId(this.store.getState()) === windowId;
+    return !this.isOnDesktop() || activeFocusedWindowId(this.store.getState()) === windowId;
+  }
+
+  /** Whether the pages lie over the desktop's windows, where the window the store focuses is the one the layer does. */
+  private isOnDesktop(): boolean {
+    return this.store.getSoloWindowId() === null && this.mountPolicy.kind === "all";
   }
 
   /** The window lost focus to a frame: when the frame is a contract-less page's and the shell did not prompt the
@@ -764,6 +784,8 @@ export class LivePagesLayer implements PageDriver {
   private landedPage(): LivePage | undefined {
     const page = this.activePage();
     if (page === undefined || page.windowId === this.lastFocusedWindowId) return undefined;
+    // A window focused since the last reconcile may hold the focus from then, whatever the store focuses now.
+    if (this.passedFocusWindowIds.has(page.windowId)) return undefined;
     if (!this.isShown(page) || page.isCovered || this.isGestureActive) return undefined;
     const state = this.store.getState();
     if (this.overview !== null || state.modes.isTouch || this.store.viewedDesktop() !== null) return undefined;
@@ -1306,8 +1328,6 @@ export class LivePagesLayer implements PageDriver {
     );
   }
 
-  /** Tell the store how much taller than its content box ``contentBox`` a window whose app fits it to its page is
-   *  drawn: the height its content fit adds to its page's (``DesktopStore.noteWindowChromeHeight``). */
   private noteChromeHeight(windowId: string, contentBox: HostRect): void {
     const windowBox = this.windowBox(windowId);
     if (windowBox === null) return;
@@ -1315,9 +1335,7 @@ export class LivePagesLayer implements PageDriver {
   }
 
   /** ``shell:content-height {height, width}`` from a page: how tall its content is, in pixels, at the width it
-   *  measured it at. A window whose app declares ``fits_content_height`` is drawn that tall
-   *  (``DesktopStore.noteContentHeight``); any other window keeps its size. The frame has to be one the shell
-   *  created; a report whose height or width is not a positive number is dropped. */
+   *  measured it at. The frame has to be one the shell created. */
   private takeContentHeight(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
     const page = this.pageOfFrame(frame);
     const { height, width } = payload;

@@ -1606,24 +1606,26 @@ describe("the contract", () => {
     expect(pagesFirstConversation).toEqual([{ isPending: false, isSaidByPage: false }]);
   });
 
-  /** The rectangle win-1 is drawn at now. */
   function firstWindowRect(): { y: number; height: number } {
     return store.windowRect("win-1");
   }
 
-  /** The app of win-1 with ``fits_content_height`` alone: the standard title bar, and maximizable. */
   const fittedDocs = { ...docs, window: { ...STANDARD_WINDOW_SETTINGS, fits_content_height: true } };
 
   /** win-1's chrome drawn around the 400-high content box ``renderChrome`` stands in: 36 taller. */
   const FITTED_CHROME_RECT = { left: 100, top: 24, width: 500, height: 436 };
 
-  it("draws a window whose app asks as tall as its page's content, its chrome as drawn added, its bottom kept", () => {
+  function fitFirstWindowTo(height: number): void {
     socket.deliver().onAppsUpdated([fittedDocs, notes]);
-    const before = firstWindowRect();
     drawChromeAt("win-1", FITTED_CHROME_RECT);
     layer.reconcile();
+    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height, width: 480 });
+  }
 
-    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250.4, width: 480 });
+  it("draws a window whose app asks as tall as its page's content, its chrome as drawn added, its bottom kept", () => {
+    const before = firstWindowRect();
+
+    fitFirstWindowTo(250.4);
 
     const after = firstWindowRect();
     expect(after.height).toBeCloseTo(251 + 36);
@@ -1664,6 +1666,17 @@ describe("the contract", () => {
     expect(dropped.height).toBeCloseTo(carried.height);
   });
 
+  it("measures no chrome while the window is fullscreen, which draws no title bar, so it comes back at its page's height and the chrome measured before", () => {
+    fitFirstWindowTo(250);
+
+    store.toggleFullscreen("win-1");
+    drawChromeAt("win-1", { left: 100, top: 60, width: 500, height: 400 });
+    layer.reconcile();
+    store.toggleFullscreen("win-1");
+
+    expect(firstWindowRect().height).toBeCloseTo(250 + 36);
+  });
+
   it("leaves the size of a window whose app does not ask alone, a compact one too, and drops a report whose height or width is not a positive number", () => {
     drawChromeAt("win-1", FITTED_CHROME_RECT);
     layer.reconcile();
@@ -1691,10 +1704,7 @@ describe("the contract", () => {
   });
 
   it("hands the store the width the page measured at, so a height a person set holds until the content changes", () => {
-    socket.deliver().onAppsUpdated([fittedDocs, notes]);
-    drawChromeAt("win-1", FITTED_CHROME_RECT);
-    layer.reconcile();
-    messageFromPage("win-1", { type: SHELL_CONTENT_HEIGHT, height: 250, width: 480 });
+    fitFirstWindowTo(250);
     store.beginWindowResize("win-1", "s");
     store.endWindowResize({ x: 0, y: 60 });
     const setByHand = firstWindowRect();
@@ -1817,6 +1827,45 @@ describe("raising the window the document's focus lands in", () => {
     expect(document.activeElement).toBe(host);
     tick();
     expect(activeFocusedWindowId(store.getState())).toBe("win-1");
+  });
+
+  it("takes the focus back from the page of a window that was raised and covered again before a reconcile", () => {
+    frameOf("win-2").focus();
+    pastThePromptSettle();
+    // A press into win-1's page whose click has the shell raise win-2 again, with no redraw between the two raises.
+    frameOf("win-1").focus();
+    messageFromPage("win-1", { type: SHELL_FOCUSED });
+    expect(topWindowId()).toBe("win-1");
+    store.showWindow("win-2");
+    const grants = spyOnFrame("win-2");
+    layer.reconcile();
+    expect(document.activeElement).toBe(host);
+    vi.advanceTimersByTime(0);
+    expect(grantsSeen(grants)).toBe(1);
+    tick(WATCHER_RAISE_HOLD_TICKS + 1);
+    expect(topWindowId()).toBe("win-2");
+  });
+
+  it("raises nothing for the focus a window raised and covered again still holds, in a tick before the reconcile", () => {
+    frameOf("win-2").focus();
+    pastThePromptSettle();
+    frameOf("win-1").focus();
+    messageFromPage("win-1", { type: SHELL_FOCUSED });
+    store.showWindow("win-2");
+    tick(WATCHER_RAISE_HOLD_TICKS + 1);
+    expect(topWindowId()).toBe("win-2");
+    layer.reconcile();
+    expect(document.activeElement).toBe(host);
+  });
+
+  it("raises for a press into the page of a window raised and covered again, once a reconcile has passed", () => {
+    frameOf("win-1").focus();
+    messageFromPage("win-1", { type: SHELL_FOCUSED });
+    store.showWindow("win-2");
+    layer.reconcile();
+    pastThePromptSettle();
+    blurIntoFrameOf("win-1");
+    expect(topWindowId()).toBe("win-1");
   });
 
   it("raises nothing during a gesture, nor while another window is being moved", () => {

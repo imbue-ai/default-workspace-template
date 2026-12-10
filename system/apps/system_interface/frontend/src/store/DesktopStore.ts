@@ -549,13 +549,13 @@ export class DesktopStore {
   private metrics: ThemeMetrics;
   private backdrop: PixelSize = { width: 0, height: 0 };
   private gesture: ActiveGesture | null = null;
-  /** What this shell draws a window whose app fits it to its page's height by (``renderedRect``), never saved: the
-   *  size its page last said its content has (``noteContentHeight``), and how much taller than its content area
-   *  its chrome is drawn (``noteWindowChromeHeight``). */
+  /** What this shell draws a window whose app fits it to its page's height by: the size its page last said its
+   *  content has, and how much taller than its content area its chrome is drawn. Never saved, so each window of the
+   *  client, and a viewer of the desktop, draws the page at its own backdrop. */
   private readonly contentSizeByWindowId = new Map<string, PixelSize>();
   private readonly chromeHeightByWindowId = new Map<string, number>();
-  /** The fitted windows whose height a person set (``keepHeightSetByHand``): drawn at their frame's height until
-   *  their page's content changes or the shell places them afresh. */
+  /** The fitted windows whose height a person set: drawn at their frame's height until their page's content changes
+   *  or the shell places them afresh. */
   private readonly heightsSetByHand = new Set<string>();
   private releasedWatchedDrag: ReleasedWatchedDrag | null = null;
   private isLauncherOpenNow = false;
@@ -996,8 +996,6 @@ export class DesktopStore {
     return contentFittedRect(rect, contentFittedHeight, this.frameBackdrop(), metrics);
   }
 
-  /** The height the content fit draws a placement at: its page's content height plus its chrome's, for a normal
-   *  window whose app fits it to its page and whose height no person set, once both are known; else null. */
   private contentFittedHeightOf(placement: Placement): number | null {
     const windowId = placement.window_id;
     if (placement.state !== "NORMAL" || this.heightsSetByHand.has(windowId)) return null;
@@ -1007,8 +1005,7 @@ export class DesktopStore {
     return contentHeight === undefined || chromeHeight === undefined ? null : contentHeight + chromeHeight;
   }
 
-  /** The frame a placement keeps for when it is normal, at the height it is drawn at then: a window that takes its
-   *  page's height is drawn that tall whatever its frame's height. */
+  /** The frame a placement keeps for when it is normal, at the height it is drawn at then. */
   private keptFrameAsDrawn(placement: Placement): Frame {
     const contentFittedHeight = this.contentFittedHeightOf({ ...placement, state: "NORMAL" });
     if (contentFittedHeight === null) return placement.frame;
@@ -2207,9 +2204,9 @@ export class DesktopStore {
 
   /** The page of a window whose app declares ``fits_content_height`` said how tall its content is, in pixels, at
    *  ``width``, the width it measured that at (``shell:content-height``): the window is drawn that tall plus its
-   *  chrome (``renderedRect``). A new height at the width the page measured the last one at is its content
-   *  changing, which lets go a height a person set; a new height at a new width is the same content rewrapped, as
-   *  the window's width changed or a scrollbar came or went, and leaves it. */
+   *  chrome. A new height at the width the page measured the last one at is its content changing, which lets go a
+   *  height a person set; a new height at a new width is the same content rewrapped, as the window's width changed
+   *  or a scrollbar came or went, and leaves it. */
   noteContentHeight(windowId: string, height: number, width: number): void {
     if (!windowSettingsOf(this.state, windowId).fits_content_height) return;
     const said = this.contentSizeByWindowId.get(windowId);
@@ -2221,15 +2218,15 @@ export class DesktopStore {
     this.notifyListeners();
   }
 
-  /** How much taller than its content area the page layer measured a fitted window's chrome as drawn after a redraw,
-   *  in whole pixels: its title bar, and any frame a theme draws around the window. */
+  /** How much taller than its content area a fitted window's chrome is drawn, in whole pixels: its title bar, and
+   *  any frame a theme draws around the window. The page layer measures it after every redraw, so only a change
+   *  redraws, or each redraw would set off another. */
   noteWindowChromeHeight(windowId: string, chromeHeight: number): void {
     if (this.chromeHeightByWindowId.get(windowId) === chromeHeight) return;
     this.chromeHeightByWindowId.set(windowId, chromeHeight);
     this.notifyListeners();
   }
 
-  /** A person chose a window's height: one whose app fits it to its page is drawn at its frame's height from now. */
   private keepHeightSetByHand(windowId: string): void {
     if (windowSettingsOf(this.state, windowId).fits_content_height) this.heightsSetByHand.add(windowId);
   }
