@@ -7,6 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from workspace_themes.workspace_color import RECIPE_VERSION
+from workspace_themes.workspace_color import WorkspaceColorRecord
+from workspace_themes.workspace_color import write_workspace_color
 from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import UserId
 from workspace_layout.roster import PARTICIPANT_COLORS
@@ -15,6 +18,7 @@ from workspace_layout.roster import RosterDocument
 from imbue.app_sdk.identity import RequestIdentity
 from imbue.imbue_common.model_update import to_update
 from imbue.mngr.utils.polling import wait_for
+from imbue.system_interface.avatar.designs import GUMMY_SEAL_DESIGN_ID
 from imbue.system_interface.avatar.selection import AvatarSelectionStore
 from imbue.system_interface.presence import PRESENCE_CONNECTED_WINDOW
 from imbue.system_interface.presence import PresenceStore
@@ -75,7 +79,25 @@ def _source(tmp_path: Path) -> RosterSource:
         agent_last_seen_path=tmp_path / "state" / "agent_access" / "last_seen.json",
         workspace_name=workspace_name_source("Atlas", {}),
         avatar_selection=AvatarSelectionStore(state_directory=tmp_path / "state"),
+        workspace_color_path=tmp_path / "state" / "workspace_color.json",
     )
+
+
+def _agent_picture_url(source: RosterSource) -> str | None:
+    agent = next(entry for entry in source.document(_T0).participants if entry.kind == "workspace_agent")
+    return agent.profile_picture_url
+
+
+def test_the_characters_picture_address_moves_with_the_workspace_colour_and_a_drawing_s_does_not(
+    tmp_path: Path,
+) -> None:
+    """The character's picture is painted in the workspace colour, so a page holding the old one fetches the new."""
+    source = _source(tmp_path)
+    assert _agent_picture_url(source) == f"/api/avatars/imbue-character/icon.png?size=64&v={RECIPE_VERSION}-default"
+    write_workspace_color(source.workspace_color_path, WorkspaceColorRecord(hex="#0b292b"))
+    assert _agent_picture_url(source) == f"/api/avatars/imbue-character/icon.png?size=64&v={RECIPE_VERSION}-0b292b"
+    source.avatar_selection.write(GUMMY_SEAL_DESIGN_ID)
+    assert _agent_picture_url(source) == "/api/avatars/gummy-seal/icon.png?size=64"
 
 
 def _keys(document: RosterDocument) -> list[str]:

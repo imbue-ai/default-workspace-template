@@ -19,6 +19,9 @@ from xml.etree.ElementTree import tostring
 from defusedxml.ElementTree import fromstring
 from defusedxml.common import DefusedXmlException
 from pydantic import Field
+from workspace_themes.workspace_color import IMBUE_PRIMARY
+from workspace_themes.workspace_color import WorkspaceColorRecord
+from workspace_themes.workspace_color import workspace_keys
 
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -131,13 +134,27 @@ BUNDLED_DESIGNS: Final[tuple[BundledDesign, ...]] = (
 LIVE_DESIGN_ID: Final[DesignId] = DesignId("imbue-character")
 LIVE_DESIGN_LABEL: Final[str] = "Imbue"
 _LIVE_DESIGN_FILENAME: Final[str] = "imbue-character.svg"
+# The body's fill the still is generated with (the frontend's CHARACTER_COLOR), which the shell repaints as it serves it.
+_LIVE_DESIGN_GENERATED_FILL: Final[str] = 'fill="#F50D00"'
 
 DEFAULT_DESIGN_ID: Final[DesignId] = LIVE_DESIGN_ID
 
 
-def live_design_source() -> str:
-    """The still the shell serves for the character."""
-    return (ASSET_DIRECTORY / _LIVE_DESIGN_FILENAME).read_text(encoding="utf-8")
+@pure
+def character_body_color(workspace_color: WorkspaceColorRecord) -> str:
+    """The colour the desktop draws the character's body in: the workspace colour's primary key (the default
+    theme's ``--desk-avatar-color``), or Imbue's own primary when no workspace colour is kept."""
+    return workspace_keys(workspace_color.hex or IMBUE_PRIMARY).primary.hex
+
+
+def live_design_source(body_color: str) -> str:
+    """The still the shell serves for the character, its body painted ``body_color``."""
+    still = (ASSET_DIRECTORY / _LIVE_DESIGN_FILENAME).read_text(encoding="utf-8")
+    if still.count(_LIVE_DESIGN_GENERATED_FILL) != 1:
+        raise InvalidShellValueError(
+            f"the character's still {_LIVE_DESIGN_FILENAME} has no single body {_LIVE_DESIGN_GENERATED_FILL} to repaint"
+        )
+    return still.replace(_LIVE_DESIGN_GENERATED_FILL, f'fill="{body_color}"')
 
 
 # Deliberately a drawing format, not an embedded document: no scripts, style attributes, arbitrary stylesheets,

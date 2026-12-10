@@ -282,6 +282,7 @@ def build_test_state(
         agent_last_seen_path=resolved_repo_root / AGENT_LAST_SEEN_FILE,
         workspace_name=workspace_name,
         avatar_selection=shell.avatar_selection,
+        workspace_color_path=shell.avatar_catalog.workspace_color_path,
     )
     roster_announcer = build_roster_announcer(roster, resolved_broadcaster, utc_now)
     presence_announcer = build_presence_announcer(

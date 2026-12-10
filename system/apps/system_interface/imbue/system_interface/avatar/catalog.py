@@ -9,6 +9,7 @@ from loguru import logger
 from pydantic import Field
 from pydantic import ValidationError
 from pydantic import field_validator
+from workspace_themes.workspace_color import read_workspace_color
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
@@ -18,6 +19,7 @@ from imbue.system_interface.avatar.designs import LIVE_DESIGN_LABEL
 from imbue.system_interface.avatar.designs import MAX_SVG_BYTES
 from imbue.system_interface.avatar.designs import bundled_design
 from imbue.system_interface.avatar.designs import bundled_design_source
+from imbue.system_interface.avatar.designs import character_body_color
 from imbue.system_interface.avatar.designs import live_design_source
 from imbue.system_interface.avatar.designs import validate_design_source
 from imbue.system_interface.avatar.primitives import DesignId
@@ -82,6 +84,9 @@ class AvatarCatalogStore(MutableModel):
     """Reads and writes the registered designs' ``catalog.json`` under the shell's state lock."""
 
     directory: Path = Field(frozen=True, description="The catalog directory under the app data directory")
+    workspace_color_path: Path = Field(
+        frozen=True, description="Where the shell keeps the workspace colour, which the character's still is painted in"
+    )
 
     def _path(self) -> Path:
         return self.directory / CATALOG_FILENAME
@@ -130,9 +135,9 @@ class AvatarCatalogStore(MutableModel):
 
     def source(self, design_id: str) -> str | None:
         """A design's original markup, or None for an id nothing holds. For the character that is the still of
-        its resting pose; the rig that actually draws it lives in the client."""
+        its resting pose in the workspace colour; the rig that actually draws it lives in the client."""
         if design_id == LIVE_DESIGN_ID:
-            return live_design_source()
+            return live_design_source(character_body_color(read_workspace_color(self.workspace_color_path)))
         bundled = bundled_design(design_id)
         if bundled is not None:
             return bundled_design_source(bundled)

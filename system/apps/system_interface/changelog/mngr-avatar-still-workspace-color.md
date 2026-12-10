@@ -1,0 +1,1 @@
+Every picture the shell serves of the imbue character is drawn in the workspace colour, as the desktop's character already is: the avatar chooser's still, the chat's picture of the agent, and the home-screen icon. The agent's picture address carries the colour's revision, so an open chat shows a new colour without a reload.

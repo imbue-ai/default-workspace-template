@@ -2,6 +2,7 @@
 
 import pytest
 from defusedxml.ElementTree import fromstring
+from workspace_themes.workspace_color import WorkspaceColorRecord
 
 from imbue.system_interface.avatar.designs import ANIMATION_CSS
 from imbue.system_interface.avatar.designs import AvatarMood
@@ -10,6 +11,8 @@ from imbue.system_interface.avatar.designs import GUMMY_SEAL_DESIGN_ID
 from imbue.system_interface.avatar.designs import SVG_NAMESPACE
 from imbue.system_interface.avatar.designs import bundled_design
 from imbue.system_interface.avatar.designs import bundled_design_source
+from imbue.system_interface.avatar.designs import character_body_color
+from imbue.system_interface.avatar.designs import live_design_source
 from imbue.system_interface.avatar.designs import parse_design_svg
 from imbue.system_interface.avatar.designs import render_design_svg
 from imbue.system_interface.avatar.designs import validate_design_source
@@ -106,3 +109,25 @@ def test_every_bundled_design_renders_working() -> None:
 def test_a_preview_holds_the_pose_still() -> None:
     rendered = render_design_svg(MINIMAL_DESIGN_SVG, AvatarMood.WORKING, is_preview=True, design_id="my-design")
     assert _styles(rendered)[-1] == "*{animation:none!important}"
+
+
+@pytest.mark.parametrize(
+    ("kept_hex", "body_color"),
+    [
+        # No colour kept: Imbue's own primary, tokens.css's default --color-key-primary.
+        (None, "#492222"),
+        # A colour whose text reads on it is its own primary.
+        ("#0b292b", "#0b292b"),
+        # A mid grey's text reads on neither side, so its primary is moved darker, and the body follows the primary.
+        ("#888888", "#737373"),
+    ],
+)
+def test_the_character_body_is_drawn_in_the_workspace_colours_primary(kept_hex: str | None, body_color: str) -> None:
+    assert character_body_color(WorkspaceColorRecord(hex=kept_hex)) == body_color
+
+
+def test_the_characters_still_is_painted_in_the_colour_it_is_asked_for_and_stays_a_valid_design() -> None:
+    still = live_design_source("#0b292b")
+    body = parse_design_svg(still).find(f".//{{{SVG_NAMESPACE}}}path")
+    assert body is not None and body.get("fill") == "#0b292b"
+    assert "#F50D00" not in still.upper()

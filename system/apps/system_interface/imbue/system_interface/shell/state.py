@@ -1276,7 +1276,10 @@ def build_shell_state(
         share_identities=share_identities,
         agent_grants=agent_grants,
         broadcaster=broadcaster,
-        avatar_catalog=AvatarCatalogStore(directory=_under_repo_root(avatar_catalog_directory, repo_root)),
+        avatar_catalog=AvatarCatalogStore(
+            directory=_under_repo_root(avatar_catalog_directory, repo_root),
+            workspace_color_path=repo_root / WORKSPACE_COLOR_STATE_PATH,
+        ),
         avatar_selection=AvatarSelectionStore(state_directory=state_directory),
         tour=TourStore(state_directory=state_directory),
         resource_gauge=ResourceGaugeMonitor(
