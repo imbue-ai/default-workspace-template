@@ -53,6 +53,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum, auto
 from pathlib import Path
 from typing import Final, assert_never
@@ -83,6 +84,10 @@ _SET_TIMEOUT_SECONDS: Final[float] = 120.0
 _PRIMARY_LOOKUP_TIMEOUT_SECONDS: Final[float] = 30.0
 
 _WRITTEN_FILE_MODE: Final[int] = 0o644
+
+# The instants two zones are compared at, as Imbue Studio compares them: now, and daily for a year.
+_EQUIVALENCE_SAMPLE_COUNT: Final[int] = 367
+_EQUIVALENCE_SAMPLE_SPACING: Final[timedelta] = timedelta(days=1)
 
 EXIT_OK: Final[int] = 0
 EXIT_REFUSED: Final[int] = 1
@@ -246,6 +251,37 @@ def is_known_zone_name(zone_name: str, zoneinfo_dir: Path) -> bool:
     return (zoneinfo_dir / zone_name).is_file()
 
 
+def _zone_or_none(zone_name: str) -> ZoneInfo | None:
+    try:
+        return ZoneInfo(zone_name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return None
+
+
+def are_timezones_equivalent(
+    first_zone_name: str, second_zone_name: str, now: datetime
+) -> bool:
+    """Whether two zones keep the same clock time, now and through the coming year.
+
+    Two names for one place (``Asia/Kolkata`` and ``Asia/Calcutta``), or two places that share their
+    rules, are equivalent. A name the database does not know is equivalent only to itself.
+    """
+    if first_zone_name == second_zone_name:
+        return True
+    first_zone = _zone_or_none(first_zone_name)
+    second_zone = _zone_or_none(second_zone_name)
+    if first_zone is None or second_zone is None:
+        return False
+    for sample_idx in range(_EQUIVALENCE_SAMPLE_COUNT):
+        instant = now + sample_idx * _EQUIVALENCE_SAMPLE_SPACING
+        if (
+            instant.astimezone(first_zone).utcoffset()
+            != instant.astimezone(second_zone).utcoffset()
+        ):
+            return False
+    return True
+
+
 class ZoneComparison(StrEnum):
     SAME = auto()
     DIFFERENT = auto()
@@ -267,7 +303,9 @@ class TimezoneFacts:
             return ZoneComparison.WORKSPACE_UNKNOWN
         if not self.computer_timezone:
             return ZoneComparison.COMPUTER_UNKNOWN
-        if self.container_timezone == self.computer_timezone:
+        if are_timezones_equivalent(
+            self.container_timezone, self.computer_timezone, datetime.now(UTC)
+        ):
             return ZoneComparison.SAME
         return ZoneComparison.DIFFERENT
 

@@ -261,6 +261,19 @@ def test_show_reports_the_same_zone_chosen_by_the_user(
     assert facts.is_chosen_by_user
 
 
+def test_show_reads_two_names_for_one_clock_as_the_same_zone(
+    gateway: FakeGateway, paths: TimezonePaths
+) -> None:
+    gateway.answer("GET", _TIMEZONE_PATH, 200, {"timezone": "Asia/Kolkata"})
+    paths.timezone_name.write_text("Asia/Calcutta\n")
+
+    facts = workspace_timezone.read_timezone_facts(
+        paths, Gateway.from_environ(gateway.environ())
+    )
+
+    assert facts.comparison == workspace_timezone.ZoneComparison.SAME
+
+
 @pytest.mark.parametrize(
     ("status", "body", "expected_reason"),
     [
