@@ -3145,6 +3145,41 @@ def test_only_a_phone_sized_viewport_gets_the_phone_layout(e2e_server: E2EServer
 
 
 @pytest.mark.timeout(120, func_only=False)
+def test_a_soft_keyboard_on_a_desktop_sized_touchscreen_keeps_the_desktop_and_its_pages(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """An unfolded foldable in desktop-site mode: a touchscreen just under the phone's long side wide, whose browser
+    shrinks the page for the soft keyboard to under the phone's short side tall. The keyboard keeps the desktop and
+    the open window's page (the phone layout would unmount it, dropping the focus that raised the keyboard), and so
+    does its going away; turning the page phone-sized still makes it the phone."""
+    with _second_client(page, e2e_server, viewport={"width": 980, "height": 816}, has_touch=True) as tablet:
+        expect(tablet.locator("html")).to_have_attribute("data-touch", "")
+        # A touchscreen opens a shortcut on one tap, so a double click would open two.
+        tablet.locator(f'[data-shortcut="{_STUB_SHORTCUT_KEY}"]').tap()
+        expect(_shown_windows(tablet)).to_have_count(1, timeout=15000)
+        window_id = _shown_windows(tablet).get_attribute("data-window-id")
+        assert window_id is not None
+        live_page = tablet.locator(f'iframe[data-live-page="{window_id}"]')
+        expect(live_page).to_be_visible(timeout=15000)
+        live_page.evaluate("(frame) => { frame.dataset.keptAcrossKeyboard = 'yes'; }")
+        tablet.locator("[data-taskbar] [data-launcher-field]").focus()
+
+        tablet.set_viewport_size({"width": 980, "height": 440})
+        tablet.wait_for_function("() => window.innerHeight === 440")
+        tablet.set_viewport_size({"width": 980, "height": 816})
+        tablet.wait_for_function("() => window.innerHeight === 816")
+        tablet.set_viewport_size({"width": 980, "height": 400})
+        tablet.wait_for_function("() => window.innerHeight === 400")
+        expect(tablet.locator("html")).not_to_have_attribute("data-phone", "")
+        expect(tablet.locator("[data-phone-bar]")).to_have_count(0)
+        expect(live_page).to_have_attribute("data-kept-across-keyboard", "yes")
+
+        tablet.set_viewport_size({"width": 440, "height": 980})
+        expect(tablet.locator("html")).to_have_attribute("data-phone", "")
+        expect(tablet.locator("[data-phone-bar]")).to_be_visible(timeout=15000)
+
+
+@pytest.mark.timeout(120, func_only=False)
 @pytest.mark.parametrize("viewport", [{"width": 393, "height": 852}, {"width": 852, "height": 393}])
 def test_a_phone_in_either_orientation_lands_on_the_pinned_window(
     tmp_path: Path, page: Page, viewport: dict[str, int]

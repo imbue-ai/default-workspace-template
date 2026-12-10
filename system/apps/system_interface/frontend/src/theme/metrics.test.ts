@@ -2,7 +2,7 @@ import { PHONE_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { readFileSync } from "fs";
 import { describe, expect, it, vi } from "vitest";
 import { themeMetricsRecord } from "../testing/records";
-import type { MediaQueryLike } from "./metrics";
+import type { MediaQueryLike, ViewportSize, ViewportWatch } from "./metrics";
 import {
   PHONE_ATTRIBUTE,
   TOUCH_ATTRIBUTE,
@@ -10,6 +10,7 @@ import {
   applyRenderModes,
   currentRenderModes,
   followRenderModes,
+  isHeightOnlyShrink,
   parsePixelLength,
   readThemeMetrics,
 } from "./metrics";
@@ -112,7 +113,9 @@ describe("readThemeMetrics", () => {
 });
 
 /** A media query a test flips by hand. */
-function fakeQuery(matches: boolean): MediaQueryLike & { flip: (matches: boolean) => void } {
+function fakeQuery(
+  matches: boolean,
+): Omit<MediaQueryLike, "matches"> & { matches: boolean; flip: (matches: boolean) => void } {
   const listeners = new Set<() => void>();
   const query = {
     matches,
@@ -124,6 +127,32 @@ function fakeQuery(matches: boolean): MediaQueryLike & { flip: (matches: boolean
     },
   };
   return query;
+}
+
+/**
+ * A page a test resizes by hand, the way a browser does: the new size first, then the resize, then the media
+ * queries the size changed.
+ */
+function fakeViewport(size: ViewportSize): ViewportWatch & {
+  resize: (next: ViewportSize, ...flips: [ReturnType<typeof fakeQuery>, boolean][]) => void;
+  listenerCount: () => number;
+} {
+  const listeners = new Set<() => void>();
+  let current = size;
+  return {
+    read: () => current,
+    onResize: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    resize: (next, ...flips) => {
+      current = next;
+      for (const [query, matches] of flips) query.matches = matches;
+      for (const listener of listeners) listener();
+      for (const [query, matches] of flips) query.flip(matches);
+    },
+    listenerCount: () => listeners.size,
+  };
 }
 
 /** A root element stub: the attributes stamped on it, and a style whose tokens follow them. */
@@ -178,6 +207,112 @@ describe("followRenderModes", () => {
     stop();
     phone.flip(false);
     expect(onChange).toHaveBeenCalledTimes(3);
+  });
+
+  /** Follow a fake page that starts at ``size``, on a touchscreen unless ``isTouch`` is false. */
+  function followPage(size: ViewportSize, isTouch = true) {
+    const phone = fakeQuery(false);
+    const touch = fakeQuery(isTouch);
+    const root = fakeRoot();
+    const onChange = vi.fn();
+    const viewport = fakeViewport(size);
+    const stop = followRenderModes(
+      root.element,
+      (query) => (query === PHONE_MEDIA_QUERY ? phone : touch),
+      root.style,
+      onChange,
+      viewport,
+    );
+    const isPhone = (): boolean => root.element.hasAttribute(PHONE_ATTRIBUTE);
+    return { phone, touch, onChange, viewport, stop, isPhone };
+  }
+
+  it("keeps the desktop when a touchscreen's soft keyboard shortens a desktop-sized page", () => {
+    // An unfolded foldable in desktop-site mode: just under the phone's long side wide, and the keyboard takes the
+    // page under the phone's short side tall, so the phone query matches for exactly as long as the keyboard is up.
+    const page = followPage({ width: 980, height: 816 });
+    expect(page.onChange).toHaveBeenCalledTimes(1);
+
+    page.viewport.resize({ width: 980, height: 440 }, [page.phone, true]);
+    expect(page.isPhone()).toBe(false);
+    // The keyboard's suggestion strip coming and going moves the height again, under and over the keyboard's.
+    page.viewport.resize({ width: 980, height: 400 });
+    page.viewport.resize({ width: 980, height: 470 });
+    expect(page.isPhone()).toBe(false);
+
+    page.viewport.resize({ width: 980, height: 816 }, [page.phone, false]);
+    expect(page.isPhone()).toBe(false);
+    expect(page.onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the desktop for a keyboard that opens in steps", () => {
+    const page = followPage({ width: 980, height: 816 });
+    page.viewport.resize({ width: 980, height: 640 });
+    page.viewport.resize({ width: 980, height: 440 }, [page.phone, true]);
+    expect(page.isPhone()).toBe(false);
+    expect(page.onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("measures the keyboard from the page's size after a turn that stayed desktop-sized", () => {
+    // A foldable turned while desktop-sized: no query changes, but the width does, and the keyboard that follows
+    // shrinks the new size, not the one the page loaded at.
+    const page = followPage({ width: 884, height: 1000 });
+    page.viewport.resize({ width: 1000, height: 830 });
+    page.viewport.resize({ width: 1000, height: 420 }, [page.phone, true]);
+    expect(page.isPhone()).toBe(false);
+    expect(page.onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("becomes the phone when the page turns phone-sized, keyboard up or not", () => {
+    const page = followPage({ width: 980, height: 816 });
+    page.viewport.resize({ width: 980, height: 440 }, [page.phone, true]);
+    expect(page.isPhone()).toBe(false);
+
+    // Turned with the keyboard up: the query keeps matching, so only the resize can tell.
+    page.viewport.resize({ width: 440, height: 900 });
+    expect(page.isPhone()).toBe(true);
+    expect(page.onChange).toHaveBeenLastCalledWith({ isPhone: true, isTouch: true }, expect.any(Object));
+
+    const turned = followPage({ width: 980, height: 816 });
+    turned.viewport.resize({ width: 816, height: 440 }, [turned.phone, true]);
+    expect(turned.isPhone()).toBe(true);
+  });
+
+  it("still makes a phone of a mouse-driven window shrunk to phone height", () => {
+    const page = followPage({ width: 980, height: 816 }, false);
+    page.viewport.resize({ width: 980, height: 440 }, [page.phone, true]);
+    expect(page.isPhone()).toBe(true);
+    expect(page.onChange).toHaveBeenLastCalledWith({ isPhone: true, isTouch: false }, expect.any(Object));
+  });
+
+  it("a page that loads phone-sized is the phone, and leaves it when it grows", () => {
+    const phone = fakeQuery(true);
+    const root = fakeRoot();
+    const viewport = fakeViewport({ width: 980, height: 440 });
+    followRenderModes(
+      root.element,
+      (query) => (query === PHONE_MEDIA_QUERY ? phone : fakeQuery(true)),
+      root.style,
+      vi.fn(),
+      viewport,
+    );
+    expect(root.element.hasAttribute(PHONE_ATTRIBUTE)).toBe(true);
+    viewport.resize({ width: 980, height: 816 }, [phone, false]);
+    expect(root.element.hasAttribute(PHONE_ATTRIBUTE)).toBe(false);
+  });
+
+  it("stops following resizes when told to", () => {
+    const page = followPage({ width: 980, height: 816 });
+    expect(page.viewport.listenerCount()).toBe(1);
+    page.stop();
+    expect(page.viewport.listenerCount()).toBe(0);
+  });
+
+  it("isHeightOnlyShrink is a shorter page at the same width, scrollbar or not", () => {
+    expect(isHeightOnlyShrink({ width: 980, height: 816 }, { width: 980, height: 440 })).toBe(true);
+    expect(isHeightOnlyShrink({ width: 980, height: 816 }, { width: 981, height: 440 })).toBe(true);
+    expect(isHeightOnlyShrink({ width: 980, height: 816 }, { width: 816, height: 440 })).toBe(false);
+    expect(isHeightOnlyShrink({ width: 980, height: 440 }, { width: 980, height: 816 })).toBe(false);
   });
 
   it("applyRenderModes removes what no longer matches", () => {
