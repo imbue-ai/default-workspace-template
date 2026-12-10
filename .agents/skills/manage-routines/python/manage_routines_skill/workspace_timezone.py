@@ -573,19 +573,20 @@ def main(
     resolved_paths = paths or TimezonePaths.of_workspace(_REPO_ROOT)
     resolved_environ = os.environ if environ is None else environ
     gateway = Gateway.from_environ(resolved_environ)
-    if args.command == "show":
-        print(describe_timezone_facts(read_timezone_facts(resolved_paths, gateway)))
-        return EXIT_OK
-    elif args.command == "set":
-        return set_timezone(
-            args.zone,
-            paths=resolved_paths,
-            gateway=gateway,
-            primary_agent_finder=primary_agent_finder or MngrPrimaryAgentFinder(),
-            environ=resolved_environ,
-        )
-    else:
-        raise WorkspaceTimezoneError(f"unknown command {args.command!r}")
+    match args.command:
+        case "show":
+            print(describe_timezone_facts(read_timezone_facts(resolved_paths, gateway)))
+            return EXIT_OK
+        case "set":
+            return set_timezone(
+                args.zone,
+                paths=resolved_paths,
+                gateway=gateway,
+                primary_agent_finder=primary_agent_finder or MngrPrimaryAgentFinder(),
+                environ=resolved_environ,
+            )
+        case _:
+            raise WorkspaceTimezoneError(f"unknown command {args.command!r}")
 
 
 if __name__ == "__main__":
