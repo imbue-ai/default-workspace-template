@@ -198,19 +198,18 @@ do with them. Each key is optional and stands on its own:
   maximize` and `place --state` are refused for such a window (`place --frame`
   still applies).
 - `fits_content_height = true` (default `false`): the page sets its window's
-  height. Once the page says how tall its content is and the width it measured
-  that at (`contentHeight(height, width)` from the app contract, sent again
-  whenever either changes), the shell makes the page that tall, the title bar
-  added on top, keeping the window's bottom edge where it is: report the
-  content's own height, never one with the title bar counted in. Measure the
-  content itself (an element around it, watched with a `ResizeObserver`), never
-  a height that follows the window's, such as the document's `scrollHeight`,
-  which never falls below the window: the window would grow but never shrink.
-  The user may still resize the window: a height they set is kept until the
-  page says a new height at the same width, so pass the width the content was
-  actually measured at. `workspace-layout place --frame` still moves such a
-  window, but the height it gives lasts only until the shell next fits the
-  window to its page.
+  height. Once the page has rendered, call
+  `connection.reportContentHeight(element)` (the app contract), naming the
+  element that holds all of the page's content: the shell draws the window as
+  tall as that element, the title bar added on top and the window's bottom edge
+  kept where it is, and follows the element as it grows or shrinks. Name an
+  element whose height is its content's, never one sized to the window (a
+  `height: 100%` body, a full-height flex column): its height would follow the
+  window's, so the window would grow but never shrink. Margins around the
+  element are not counted. The user may still resize the window: a height they
+  set is kept until the content changes. `workspace-layout place --frame` still
+  moves such a window, but it is drawn at its page's height, the frame's bottom
+  edge kept, unless the user has resized it.
 
 The three together suit a compact companion that sits beside the user's work (a
 checklist, a status panel); declare them only when the user asked for one, and
