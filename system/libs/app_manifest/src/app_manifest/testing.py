@@ -14,6 +14,7 @@ from flask.testing import FlaskClient
 from loguru import logger
 from werkzeug.test import TestResponse
 
+from app_manifest.failure_pages import PAGE_KIT_STYLESHEET_ROUTE
 from app_manifest.failure_pages import WORKSPACE_FRONTEND_BUILD
 from app_manifest.failure_pages import not_built_page_html
 from app_manifest.failure_pages import not_built_sentence
@@ -394,3 +395,5 @@ def assert_serves_the_not_built_page(client: FlaskClient, page_path: str, displa
     assert response.headers["Cache-Control"] == "no-store"
     health = client.get(health_path).get_json()
     assert health is not None and health["is_frontend_built"] is False, health
+    # The page wears the page kit, which the app routes (to the shell's build, a 404 while there is none).
+    client.application.url_map.bind("localhost").match(PAGE_KIT_STYLESHEET_ROUTE)

@@ -29,8 +29,10 @@ from werkzeug.serving import run_simple
 
 from app_manifest.built_assets import send_built_asset
 from app_manifest.content_security_policy import attach_document_policy
+from app_manifest.failure_pages import PAGE_KIT_STYLESHEET_ROUTE
 from app_manifest.failure_pages import WORKSPACE_FRONTEND_BUILD
 from app_manifest.failure_pages import not_built_page_response
+from app_manifest.failure_pages import page_kit_stylesheet_response
 from app_manifest.registry import APP_CONTRACT_ROUTE
 from app_manifest.registry import SHELL_APP_CONTRACT_PATH
 from app_manifest.registry_location import registry_path
@@ -71,6 +73,7 @@ ROUTE_TABLE: RouteTable = {
     ("GET", HEALTH_PATH): RouteModels(response_model=HealthResponse),
     ("GET", ITEMS_PATH): RouteModels(response_model=ItemsResponse),
     ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(reason="the app contract module, a JavaScript file"),
+    ("GET", PAGE_KIT_STYLESHEET_ROUTE): SchemalessRoute(reason="the page kit's stylesheet, a CSS file"),
     **THEME_STATIC_ROUTE_TABLE,
 }
 
@@ -119,6 +122,8 @@ def create_app(
     def items() -> ResponseReturnValue:
         """The four onboarding items in order, each with whether the workspace's owner has done it."""
         return model_response(ItemsResponse(items=tuple(read_items())))
+
+    app.add_url_rule(PAGE_KIT_STYLESHEET_ROUTE, view_func=page_kit_stylesheet_response, methods=["GET"])
 
     @app.get(APP_CONTRACT_ROUTE)
     def app_contract() -> ResponseReturnValue:

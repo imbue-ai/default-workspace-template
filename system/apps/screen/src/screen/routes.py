@@ -19,8 +19,10 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from workspace_themes.fonts import FONT_ROUTE_TABLE
 from workspace_themes.fonts import register_design_fonts_route
 
+from app_manifest.failure_pages import PAGE_KIT_STYLESHEET_ROUTE
 from app_manifest.failure_pages import WORKSPACE_FRONTEND_BUILD
 from app_manifest.failure_pages import not_built_page_response
+from app_manifest.failure_pages import page_kit_stylesheet_response
 from app_manifest.registry import APP_CONTRACT_ROUTE
 from app_manifest.registry import CONTEXT_MENU_ROUTE
 from app_manifest.registry import SHELL_APP_CONTRACT_PATH
@@ -151,6 +153,7 @@ ROUTE_TABLE: Final[RouteTable] = {
     ("GET", "/assets/{filename}"): SchemalessRoute(reason="a file of the viewer's built bundle"),
     **FONT_ROUTE_TABLE,
     ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(reason="the shell's app contract module, a script"),
+    ("GET", PAGE_KIT_STYLESHEET_ROUTE): SchemalessRoute(reason="the page kit's stylesheet, a CSS file"),
     ("GET", CONTEXT_MENU_ROUTE): SchemalessRoute(reason="the shell's context menu module, a script"),
     ("GET", HEALTH_PATH): RouteModels(response_model=HealthAnswer),
     ("GET", "/api/state"): RouteModels(response_model=StateDocument),
@@ -275,6 +278,8 @@ def build_app(service: ScreenService, static_directory: Path, proxy: NekoProxy, 
         if not path.is_file():
             return _error(f"the workspace shell's frontend is not built: {path} is missing", HTTP_NOT_FOUND)
         return send_file(path.absolute(), mimetype="text/javascript")
+
+    app.add_url_rule(PAGE_KIT_STYLESHEET_ROUTE, view_func=page_kit_stylesheet_response, methods=["GET"])
 
     @app.get(APP_CONTRACT_ROUTE)
     def app_contract() -> ResponseReturnValue:

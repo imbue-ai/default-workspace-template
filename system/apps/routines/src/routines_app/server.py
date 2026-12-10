@@ -33,8 +33,10 @@ from workspace_themes.fonts import register_design_fonts_route
 
 from app_manifest.built_assets import send_built_asset
 from app_manifest.content_security_policy import attach_document_policy
+from app_manifest.failure_pages import PAGE_KIT_STYLESHEET_ROUTE
 from app_manifest.failure_pages import WORKSPACE_FRONTEND_BUILD
 from app_manifest.failure_pages import not_built_page_response
+from app_manifest.failure_pages import page_kit_stylesheet_response
 from app_manifest.primitives import AppName
 from app_manifest.registry import APP_CONTRACT_ROUTE
 from app_manifest.registry import SHELL_APP_CONTRACT_PATH
@@ -117,6 +119,7 @@ ROUTE_TABLE: RouteTable = {
     ("GET", "/assets/{filename}"): SchemalessRoute(reason="one file of the pages' built bundle"),
     ("GET", HEALTH_PATH): RouteModels(response_model=HealthResponse),
     ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(reason="the app contract module, a JavaScript file"),
+    ("GET", PAGE_KIT_STYLESHEET_ROUTE): SchemalessRoute(reason="the page kit's stylesheet, a CSS file"),
     ("GET", "/api/routines"): RouteModels(response_model=RoutineListing),
     ("GET", "/api/routines/{routine_id}"): RouteModels(response_model=RoutineDetail),
     ("GET", "/api/routines/{routine_id}/runs/{run_id}"): RouteModels(response_model=RunDetail),
@@ -208,6 +211,8 @@ def create_app(
         return model_response(
             HealthResponse(status="ok", is_frontend_built=(static_directory / PAGE_DOCUMENT_FILENAME).is_file())
         )
+
+    app.add_url_rule(PAGE_KIT_STYLESHEET_ROUTE, view_func=page_kit_stylesheet_response, methods=["GET"])
 
     @app.get(APP_CONTRACT_ROUTE)
     def app_contract() -> ResponseReturnValue:
