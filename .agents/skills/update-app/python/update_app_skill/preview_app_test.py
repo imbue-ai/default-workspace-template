@@ -110,6 +110,7 @@ class _RecordingInstances(mod.Instances):
         self.next_port = next_port
         self.failing_names = set(failing_names)
         self.rebuilds: list[tuple[str, str | None]] = []
+        self.ended_rebuilds: list[str] = []
 
     def _state_path(self, name: str) -> Path:
         return self.repo_root / mod.INSTANCES_ROOT / name / mod.INSTANCE_STATE_FILENAME
@@ -153,6 +154,10 @@ class _RecordingInstances(mod.Instances):
     def mark_rebuilding(self, name: str, repo_root: Path, chat_id: str | None) -> int:
         self.rebuilds.append((name, chat_id))
         return 0
+
+    def end_rebuilding(self, name: str, repo_root: Path) -> bool:
+        self.ended_rebuilds.append(name)
+        return any(rebuilt == name for rebuilt, _ in self.rebuilds)
 
     def ups(self) -> list[str]:
         return [spec.name for spec in self.specs]
@@ -773,7 +778,9 @@ def test_a_rebuild_is_shown_in_the_previews_own_frame_as_the_chat_doing_it(
     assert mod.rebuilding("notes", tmp_path, chat_id="chat-a", instances=instances) == 0
 
     assert instances.rebuilds == [("notes-preview", "chat-a")]
-    # With no preview up there is no window to show the rebuild in.
+    assert mod.rebuilt("notes", tmp_path, instances=instances) == 0
+    assert instances.ended_rebuilds == ["notes-preview"]
+    # With no preview up there is no frame to show the rebuild in.
     assert mod.main(["rebuilding", "--app", "notes", "--repo-root", str(tmp_path)]) == 1
     assert mod.main(["rebuilt", "--app", "notes", "--repo-root", str(tmp_path)]) == 0
 

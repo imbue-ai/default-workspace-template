@@ -161,6 +161,9 @@ class Instances:
     def mark_rebuilding(self, name: str, repo_root: Path, chat_id: str | None) -> int:
         return serve_isolated_instance.mark_rebuilding(name, repo_root, chat_id)
 
+    def end_rebuilding(self, name: str, repo_root: Path) -> bool:
+        return serve_isolated_instance.end_rebuilding(name, repo_root)
+
     def down(self, name: str, repo_root: Path, *, close_windows: bool) -> int:
         return serve_isolated_instance.down(
             name,
@@ -332,9 +335,9 @@ def rebuilding(
     return instances.mark_rebuilding(instance_name(app_name), repo_root, chat_id)
 
 
-def rebuilt(app_name: str, repo_root: Path) -> int:
+def rebuilt(app_name: str, repo_root: Path, *, instances: Instances) -> int:
     """End the preview's rebuild, so its window loads the rebuilt preview in place."""
-    if not serve_isolated_instance.end_rebuilding(instance_name(app_name), repo_root):
+    if not instances.end_rebuilding(instance_name(app_name), repo_root):
         sys.stderr.write(f"preview: no rebuild of {app_name!r} was in progress.\n")
     return 0
 
@@ -516,7 +519,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "refresh":
             return refresh(args.app, repo_root, instances=Instances())
         if args.command == "rebuilt":
-            return rebuilt(args.app, repo_root)
+            return rebuilt(args.app, repo_root, instances=Instances())
         if args.command == "down":
             return down(
                 args.app,
