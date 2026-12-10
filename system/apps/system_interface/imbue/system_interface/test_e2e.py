@@ -3624,7 +3624,7 @@ def test_the_wallpaper_choosers_add_wallpaper_drafts_the_request_into_the_pinned
             error_message="this client's view of the pinned window was never pointed at the draft's page",
         )
         (draft,) = urllib.parse.parse_qs(urllib.parse.urlsplit(_drafted_path()).query)[_PINNED_TEXT_PARAM]
-        assert "add a wallpaper" in draft
+        assert draft == "Add the attached picture to my wallpapers."
         assert _desktop(server.base_url)["wallpaper"] is None
 
 

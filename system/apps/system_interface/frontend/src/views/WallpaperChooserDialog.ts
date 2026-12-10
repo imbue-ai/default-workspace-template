@@ -35,9 +35,7 @@ export interface WallpaperChooserDialogAttrs {
 const PICKER_GRID_CLASS = "-m-2 grid max-h-[calc(87.5cqw+var(--spacing)*6.5)] grid-cols-3 gap-2 overflow-y-auto p-2";
 
 /** The prompt "Add wallpaper" drafts, unsent, into the chat, for the picture to be attached to. */
-export const ADD_WALLPAPER_PROMPT =
-  "I'd like to add a wallpaper. Add the picture I attach to this message to my wallpapers, " +
-  "so I can pick it in the wallpaper chooser.";
+export const ADD_WALLPAPER_PROMPT = "Add the attached picture to my wallpapers.";
 
 export function isSameWallpaper(first: Wallpaper | null, second: Wallpaper | null): boolean {
   if (first === null || second === null) return first === second;
