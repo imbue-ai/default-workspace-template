@@ -205,8 +205,8 @@ def compact_stale_agents_if_enabled(
 ) -> list[str]:
     """Compact whichever of the named agents are stale, when the workspace's mngr config has proactive compaction on.
 
-    Returns the names compacted. mngr caches provider instances per context, and each call gets a
-    context of its own, so the context's instances are closed before it is dropped.
+    Returns the names compacted. mngr caches provider instances per context, and no other call uses
+    this call's context, so its instances are closed when the call ends.
     """
     cg = ConcurrencyGroup(name="chat-app")
     cg.__enter__()
