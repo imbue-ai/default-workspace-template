@@ -1,0 +1,1 @@
+When `message_chat.py` rejects the update chat's create arguments (an argparse usage error), the dispatcher still falls back to the bare create, and now also writes a line to `dispatcher.log` naming the script and its error, as Imbue Studio's own copy of the dispatcher does.

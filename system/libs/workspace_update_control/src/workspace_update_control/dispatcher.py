@@ -173,6 +173,9 @@ _HELD_AGENT_ID_KEY: Final[str] = "agent_id_held_by_update_dispatcher"
 # (python's own status for a missing script, argparse's for an argument the script lacks).
 _MESSAGE_CHAT_DELIVERED: Final[int] = 0
 _MESSAGE_CHAT_NO_VERDICT: Final[int] = 2
+# In argparse's last stderr line when it rejects an argument, which sets that apart from python's
+# own "can't open file" at the same status.
+_ARGPARSE_USAGE_ERROR_MARKER: Final[str] = ": error: "
 # ``mngr message`` delivered the message, but the agent is left on a dialog it could not resolve.
 _MNGR_MESSAGE_DELIVERED_BUT_BLOCKED: Final[int] = 7
 _SIGN_IN_REFUSALS: Final[tuple[str, ...]] = (
@@ -949,6 +952,13 @@ def _messenger_create_result(
             OUTCOME_CREATED, "", agent_name, str(line.get("chat_id") or "")
         )
     if created.returncode == _MESSAGE_CHAT_NO_VERDICT:
+        last_stderr_line = detail.rpartition("\n")[2]
+        if _ARGPARSE_USAGE_ERROR_MARKER in last_stderr_line:
+            write_log_line(
+                "%s rejected the update chat's create arguments, so the bare create runs; "
+                "the script was edited or predates them: %s"
+                % (_MESSAGE_CHAT_SCRIPT, last_stderr_line)
+            )
         return None
     if _is_sign_in_refusal(stderr):
         return create_result(OUTCOME_NEEDS_SIGN_IN, detail)

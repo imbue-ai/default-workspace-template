@@ -745,6 +745,35 @@ def test_a_failed_create_that_made_no_chat_is_tried_again_at_the_next_tick(
     assert schedule is not None and schedule["marked_chat"] == _LEAD
 
 
+def test_a_messenger_that_rejects_the_create_arguments_is_logged_and_the_bare_create_runs(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    staged.write_state("schedule.json", _schedule())
+    staged.script_tool(
+        "system/scripts/message_chat.py",
+        [
+            ScriptedToolAnswer(
+                exit_code=2,
+                stderr="usage: message_chat.py [-h]\n"
+                "message_chat.py: error: unrecognized arguments: --message-file\n",
+            )
+        ],
+    )
+
+    staged.tick(_IN_WINDOW)
+
+    assert (
+        len([call for call in staged.recorded_calls() if call[:1] == ["create"]]) == 1
+    )
+    rejections = [
+        line
+        for line in staged.dispatcher_log_lines()
+        if "rejected the update chat's create arguments" in line
+    ]
+    assert len(rejections) == 1
+    assert rejections[0].endswith("unrecognized arguments: --message-file")
+
+
 def test_a_chat_a_failed_create_left_behind_is_adopted_rather_than_made_again(
     staged: StagedUpdateWorkspace,
 ) -> None:
