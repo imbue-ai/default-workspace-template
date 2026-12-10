@@ -496,7 +496,7 @@ export interface ConversationView {
 }
 
 /** ``buildConversationRows`` for a chat that streams a reply draft (see models/ReplyDrafts). ``stager`` stages a
- *  stretch while something introduces it (the main chat's first-run welcome). */
+ *  stretch while something introduces it (the welcome chat's first-run welcome). */
 export function buildConversationView(
   chatId: string,
   events: TranscriptEvent[],
