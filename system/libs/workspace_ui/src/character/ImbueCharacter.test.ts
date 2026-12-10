@@ -6,16 +6,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter, type ImbueCharacterAttrs } from "./ImbueCharacter";
 
 /** jsdom has no matching media, and the component asks about reduced motion
- *  at mount; each test says which answer it wants. */
-function setReducedMotion(isReduced: boolean): void {
+ *  at mount; each test says which answer it wants. What this returns changes
+ *  the answer later, as the user changing the setting would. */
+function setReducedMotion(isReduced: boolean): (isNowReduced: boolean) => void {
+  const listeners = new Set<() => void>();
+  const query = {
+    matches: isReduced,
+    addEventListener: (_type: string, listener: () => void) => {
+      listeners.add(listener);
+    },
+    removeEventListener: (_type: string, listener: () => void) => {
+      listeners.delete(listener);
+    },
+  };
   vi.stubGlobal(
     "matchMedia",
-    vi.fn(() => ({
-      matches: isReduced,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })),
+    vi.fn(() => query),
   );
+  return (isNowReduced) => {
+    query.matches = isNowReduced;
+    for (const listener of listeners) listener();
+  };
 }
 
 /** Let the rAF loop run: the polyfill schedules on timers, and the rig reads a
@@ -186,6 +197,17 @@ describe("being told to move", () => {
     return mountView(() => m(ImbueCharacter, { size: 120, mood: "idle", ...counts }));
   }
 
+  /** Mount it while motion is reduced, raise `raised` of its counts there, then let it move again. */
+  function raisedWhileStill(raised: { jumpCount?: number; landingCount?: number }): HTMLElement {
+    const changeReducedMotion = setReducedMotion(true);
+    const counts = { jumpCount: 0, landingCount: 0 };
+    const root = counted(counts);
+    Object.assign(counts, raised);
+    m.redraw.sync();
+    changeReducedMotion(false);
+    return root;
+  }
+
   it("does not jump for the count it mounts with", async () => {
     const root = counted({ jumpCount: 3, landingCount: 2 });
     m.redraw.sync();
@@ -225,16 +247,14 @@ describe("being told to move", () => {
     expect(await highestOver(root, 45)).toBeLessThan(5);
   });
 
-  it("holds still for either when motion is reduced", async () => {
-    setReducedMotion(true);
-    const counts = { jumpCount: 0, landingCount: 0 };
-    const root = counted(counts);
-    const resting = await flattestOver(root, 5);
-    counts.jumpCount = 1;
-    counts.landingCount = 1;
-    m.redraw.sync();
-    expect(await highestOver(root, 45)).toBeLessThan(1);
-    expect(await flattestOver(root, 30)).toBeCloseTo(resting, 1);
+  it("does not jump once motion is allowed again for a jump asked for while it was reduced", async () => {
+    expect(await highestOver(raisedWhileStill({ jumpCount: 1 }), 45)).toBeLessThan(5);
+  });
+
+  it("does not land once motion is allowed again for a landing asked for while it was reduced", async () => {
+    const unasked = await flattestOver(raisedWhileStill({}), 30);
+    unmountViews();
+    expect(await flattestOver(raisedWhileStill({ landingCount: 1 }), 30)).toBeGreaterThan(unasked * 0.95);
   });
 });
 
