@@ -86,6 +86,14 @@ describe("withDeclaredWindowsPlaced", () => {
     );
     expect(placed.placements[0]).toMatchObject({ window_id: "win-2", frame: openFrame(narrow, backdrop, 1) });
   });
+
+  it("leaves a pinned window to the shell, which reads it at the pinned frame", () => {
+    const withPinned = desktopRecord("home", {
+      windows: [windowRecord("win-p", "notes", "/", { is_pinned: true }), ...desktop.windows],
+    });
+    const placed = withDeclaredWindowsPlaced(layoutOf("win-1"), withPinned, backdrop, settingsOf);
+    expect(placed.placements.map((placement) => placement.window_id)).toEqual(["win-2", "win-1"]);
+  });
 });
 
 describe("focus", () => {

@@ -29,9 +29,10 @@ export function openedPlacement(windowId: string, frame: Frame): Placement {
 }
 
 /** The layout with a placement for each window the client has never placed whose app declares where or at what
- *  size its windows first show: at its ``openFrame`` for ``backdrop``, normal, minimized, at the bottom of the stack
- *  in opening order. What the shell's read of a client's layout gives, so the first restore of such a window lands
- *  where its app says rather than at the cascade; the same object when there is none. */
+ *  size its windows first show, but a pinned one, whose first frame is the shell's: at its ``openFrame`` for
+ *  ``backdrop``, normal, minimized, at the bottom of the stack in opening order. What the shell's read of a client's
+ *  layout gives, so the first restore of such a window lands where its app says rather than at the cascade; the
+ *  same object when there is none. */
 export function withDeclaredWindowsPlaced(
   layout: Layout,
   desktop: Desktop,
@@ -43,7 +44,7 @@ export function withDeclaredWindowsPlaced(
   const missing: Placement[] = [];
   for (const window of desktop.windows) {
     const settings = settingsOf(window.app);
-    if (placed.has(window.id) || settings === null || !isOpenFrameDeclared(settings)) continue;
+    if (window.is_pinned || placed.has(window.id) || settings === null || !isOpenFrameDeclared(settings)) continue;
     missing.push({
       window_id: window.id,
       frame: openFrame(settings, backdrop, placedCount),
