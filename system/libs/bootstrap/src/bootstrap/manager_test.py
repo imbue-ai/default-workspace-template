@@ -1596,9 +1596,6 @@ def test_routines_tick_cron_entry_runs_through_the_env_wrapper_and_logs_to_the_s
     entry = (target / ROUTINES_TICK_CRON_NAME).read_text()
     assert entry.count("\n") == 2
     assert ">> /var/log/supervisor/routines-tick.log 2>&1" in entry
-    # cron's own PATH is bare /usr/bin:/bin, which misses the image's python3: the entry states its own ahead of
-    # the job, and names the gate and the wrapper by their absolute paths. The gate runs first, and the tick
-    # unless the gate answered that it has nothing to do.
     assert entry.startswith("PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:")
     gate_in_entry = str(WORKSPACE_ROOT_DIR / ROUTINES_TICK_GATE)
     wrapper_in_entry = str(WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER)
