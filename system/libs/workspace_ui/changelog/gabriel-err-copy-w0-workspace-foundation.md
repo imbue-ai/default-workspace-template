@@ -8,7 +8,7 @@ A failed request inside a workspace is now told the same way everywhere: a sente
 
 - A screen not yet worded this way keeps showing the server's own reason: a failed request's error message, and `describeRequestError`, are still the route's `detail`, with our sentence only where the route gave none.
 
-- A new piece for the screens that adopt it: `SeeDetails`, a disclosure (a quiet caption trigger with its chevron, the text in literal type on the sunken surface, or in the inverse colours on a toast with `onInverse`), also drawn by `NoticeDialog` from its new `details`.
+- A new piece for the screens that adopt it: `SeeDetails`, a disclosure (a quiet caption trigger with its chevron, which follows its container's alignment and stays put when opened, and the text left-aligned in literal type on the sunken surface, or in the inverse colours on a toast with `onInverse`), also drawn by `NoticeDialog` from its new `details`.
 
 - The toast stack (`components/toasts.ts`) draws lasting toasts on the floating `neutral-bold` banner every toast is: a toast that stays until dismissed, with a close control, a collapsed "See details", and its buttons ("Try again", ...), which the queue (`models/toasts.ts`) holds at most three of. A button dismisses its toast once pressed. `ToastQueue.show` answers the toast's id, so a caller can take its note down once the failure is over. The queue replaces a toast that says the same as one already up (message and details) rather than stacking it. A plain toast takes no press unless the page sets `closesPlainToasts`, which gives it a close button, or it carries details: it then shows "See details" and a close button, and stays once the details are opened (`ToastQueue.hold`, through `Toasts`' `onHold`).
 
