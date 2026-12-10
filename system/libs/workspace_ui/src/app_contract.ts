@@ -862,6 +862,9 @@ export interface PageFailureState {
   /** Inside a section, a sidebar, a column or a dialog body: left-aligned, at caption size. Otherwise the state is
    *  centred in the space it fills, as an empty page's is. */
   readonly inline?: boolean;
+  /** The state is the whole page (a page its server writes only to say what failed): as tall as the window, centred
+   *  in it. Not for a state inside a section or a sized container. */
+  readonly fillsWindow?: boolean;
   /** Offer no agent: the ask would go through what failed (the chat app's own server not answering). */
   readonly isAgentWithheld?: boolean;
   /** Drawn on the inverse surface (a dark cover): the inverse content colours, and the remedies as controls of a dark
@@ -902,14 +905,21 @@ export function mountFailureState(
   state: PageFailureState,
 ): MountedFailureState {
   const document = root.ownerDocument;
-  const { failure, action = null, inline = false, isAgentWithheld = false, onInverse = false } = state;
+  const {
+    failure,
+    action = null,
+    inline = false,
+    fillsWindow = false,
+    isAgentWithheld = false,
+    onInverse = false,
+  } = state;
   const request = state.request ?? { whatFailed: failure.message, details: failure.details };
   const askLabel = state.askLabel ?? ASK_AGENT_TO_FIX_LABEL;
 
   const container = document.createElement("div");
   container.className = [
     "failure-state",
-    inline ? "failure-state--inline" : "",
+    inline ? "failure-state--inline" : fillsWindow ? "failure-state--window" : "",
     onInverse ? "failure-state--inverse" : "",
   ]
     .filter((name) => name !== "")

@@ -972,6 +972,13 @@ function overlaysSection(demos: ComponentDemos): CatalogSection {
           "Open a delete confirmation",
         ),
       ]),
+      // Before the dialogs, as the shell mounts its toasts: a toast must still paint over an open dialog.
+      m(Toasts, {
+        toasts: demos.toasts.current(),
+        placementClass: "fixed bottom-6",
+        onDismiss: (id) => demos.toasts.dismiss(id),
+        closesPlainToasts: true,
+      }),
       demos.openDialog === "modal"
         ? m(
             Modal,
@@ -1010,12 +1017,6 @@ function overlaysSection(demos: ComponentDemos): CatalogSection {
             onCancel: () => (demos.openDialog = null),
           })
         : null,
-      m(Toasts, {
-        toasts: demos.toasts.current(),
-        placementClass: "fixed bottom-6",
-        onDismiss: (id) => demos.toasts.dismiss(id),
-        closesPlainToasts: true,
-      }),
     ],
   };
 }
@@ -1057,7 +1058,7 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
       code("FailureState"),
       ": one sentence, See details, the way out, and the remedies; ",
       code("inline"),
-      " inside a section, ",
+      " inside a section, wrapping its buttons in a narrow sidebar, ",
       code("onInverse"),
       " on a dark cover). This frame is one such page.",
     ],
@@ -1125,6 +1126,24 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
               extra: "pattern-failure-inline",
             }),
           ]),
+          m(
+            "aside",
+            { class: "pattern-failure-sidebar flex w-[208px] flex-col gap-2 border-r border-border-subtle pr-3" },
+            [
+              m("h2", { class: SECTION_HEADING_CLASS }, "Shares"),
+              m(FailureState, {
+                connection: demoShell(demos),
+                failure: {
+                  message: "The shares couldn't load. Try again.",
+                  details: "HTTP 500\nshares.json: unexpected end of input",
+                  isHelpOwed: true,
+                },
+                inline: true,
+                action: { label: "Try again", onclick: () => demos.toasts.show("The failure state's way out ran") },
+                extra: "pattern-failure-narrow",
+              }),
+            ],
+          ),
           emptyState(
             "pattern-empty-state rounded-xl bg-surface-sunken py-10",
             "No runs yet",
