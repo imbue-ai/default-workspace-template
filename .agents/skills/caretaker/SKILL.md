@@ -63,8 +63,10 @@ are usually not there when you write: they read it in the morning.
   did step by step. `.agents/shared/references/user-facing-language.md` has
   the vocabulary.
 - **Work silently** through tool calls. The user sees one message from you a
-  night: the introduction, the question, or the summary. Working notes stay in
-  your thinking.
+  night: the introduction, the question, or the summary. Write no text between
+  commands, not a plan and not a progress note: working notes stay in your
+  thinking. Leave your chat window where it is; the check shows it on the
+  nights you ask something.
 - **A turn that ends while a worker is still going** ends on one short line
   and nothing more ("Still checking your habit tracker; I'll leave a summary
   here when it's done."). It reports nothing: no findings, no repairs. Those
@@ -172,7 +174,8 @@ run did, and told, is not news again:
 
 A pass an earlier run had already finished and a marker an audit put back are
 not on that list. A run with nothing on it has no news: its summary is one
-line saying all is well, with no notification.
+line saying all is well, naming nothing an earlier run did, with no
+notification.
 
 The notification goes first, since the summary has to be the last thing you
 write. It is a single plain sentence of the same news:
