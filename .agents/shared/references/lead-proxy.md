@@ -72,9 +72,9 @@ one-line summary. Read the exit code first:
   pending. Diagnose it the same way, at once rather than after the timeout.
 - **75** -- the worker's own agent was **shed by the OOM daemon** to relieve
   memory pressure: it will not report until revived. This is not a worker bug.
-  Free memory with the user per `freeing-memory.md` first, since a revival
-  into the same pressure is shed again, then revive the
-  worker by nudging it to continue with `create_worker.py reply --task-file
+  Free memory with the user per the `free-workspace-memory` skill first, since
+  a revival into the same pressure is shed again, then revive the worker by
+  nudging it to continue with `create_worker.py reply --task-file
   <TASK_FILE> -m continue`, whose send relaunches a shed agent. You do not need
   to resend the task: it survives in the worker's conversation history, and a
   SessionStart hook already tells the revived worker it was paused, so it
