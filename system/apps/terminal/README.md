@@ -25,7 +25,7 @@ running one of this package's entry points from the workspace venv
   a key, at most once per 20 seconds) and the wrapper hands it up to the shell as
   the app contract's own input report, which is how the presence heartbeat reads a
   person typing in a terminal as active. The
-  page fills `100dvh` and nudges the frame a pixel after it loads and whenever the
+  page fills `100svh` and nudges the frame a pixel after it loads and whenever the
   visual viewport resizes, so ttyd refits its grid; `POST /new` (the manifest's
   `new` launch path, posted by the shell with an optional `workdir`) allocates the
   lowest free `terminal-N`, creates its tmux session, and answers `{"path"}`, the

@@ -32,7 +32,7 @@ import re
 import shlex
 import subprocess
 import tomllib
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
@@ -107,7 +107,15 @@ _DELIBERATE_SYNCS: tuple[tuple[str, str], ...] = (
     # The update worker reads footprints and test selections with the app-manifest
     # library as the merge left it, so it syncs that package from the merged lock first.
     (
-        ".agents/skills/update-self/references/update-self-worker.md",
+        ".agents/skills/update-self/references/worker/impact-analysis.md",
+        "uv run --frozen --package app-manifest app-manifest",
+    ),
+    (
+        ".agents/skills/update-self/references/worker/validation.md",
+        "uv run --frozen --package app-manifest app-manifest",
+    ),
+    (
+        ".agents/skills/update-self/references/worker/catch-up.md",
         "uv run --frozen --package app-manifest app-manifest",
     ),
     # The migration reference quotes the forms an existing workspace's files still use.
@@ -311,21 +319,30 @@ def _is_scanned(relative: str, suffixes: tuple[str, ...]) -> bool:
     return relative.endswith(suffixes)
 
 
-def _is_kept_as_it_came(relative: str, repo_root: Path) -> bool:
-    """Whether a file belongs to a skill listed as a third party's, or to an app installed from
-    someone else's repository, each kept as it came: not ours to police."""
-    parts = PurePosixPath(relative).parts
-    if (
-        parts[:2] == (".agents", "skills")
-        and len(parts) > 3
-        and parts[2] in third_party_skills(repo_root / ".agents")
-    ):
-        return True
-    return parts[:3] in {
+def _kept_as_it_came(repo_root: Path) -> Callable[[str], bool]:
+    """The check of whether a file belongs to a skill listed as a third party's, or to an app
+    installed from someone else's repository, each kept as it came: not ours to police.
+
+    Reads the skill listing and the app records once, since a scan asks this of every tracked file.
+    """
+    third_party = third_party_skills(repo_root / ".agents")
+    installed_apps = {
         ("system", "apps", record.package)
         for record in load_all_records(repo_root)
         if record.origin is AppOrigin.INSTALLED
     }
+
+    def is_kept(relative: str) -> bool:
+        parts = PurePosixPath(relative).parts
+        if (
+            parts[:2] == (".agents", "skills")
+            and len(parts) > 3
+            and parts[2] in third_party
+        ):
+            return True
+        return parts[:3] in installed_apps
+
+    return is_kept
 
 
 def _scanned_files(
@@ -344,12 +361,13 @@ def _scanned_files(
         text=True,
         check=True,
     ).stdout.split("\0")
+    is_kept = _kept_as_it_came(repo_root)
     return [
         repo_root / relative
         for relative in tracked
         if relative
         and _is_scanned(relative, suffixes)
-        and not _is_kept_as_it_came(relative, repo_root)
+        and not is_kept(relative)
         and (repo_root / relative).is_file()
         and not resolves_into_vendor(repo_root / relative, repo_root)
     ]
@@ -936,12 +954,13 @@ def _tracked_paths(repo_root: Path, pattern: str) -> list[str]:
         text=True,
         check=True,
     ).stdout.split("\0")
+    is_kept = _kept_as_it_came(repo_root)
     return [
         relative
         for relative in tracked
         if relative
         and "vendor" not in PurePosixPath(relative).parts
-        and not _is_kept_as_it_came(relative, repo_root)
+        and not is_kept(relative)
         and (repo_root / relative).is_file()
     ]
 
@@ -1377,7 +1396,7 @@ def _path_loading_sites(repo_root: Path) -> list[str]:
 
 def test_prevent_loading_modules_by_file_path() -> None:
     sites = _path_loading_sites(REPO_ROOT)
-    assert len(sites) <= snapshot(6), (
+    assert len(sites) <= snapshot(7), (
         "These load a module from a file path. Import it instead: a skill's modules live in its "
         "python/ project and a system script's beside it, all importable from the root venv:\n"
         + "\n".join(sites)

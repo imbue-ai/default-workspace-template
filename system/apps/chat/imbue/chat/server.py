@@ -31,6 +31,7 @@ from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppName
 from app_manifest.registry import read_origin_label
 from app_manifest.registry_location import registry_path
+from disk_headroom.full import is_disk_full_error
 from flask import Flask
 from flask import Response
 from flask import current_app
@@ -68,6 +69,7 @@ from imbue.app_sdk.routes import error_response
 from imbue.app_sdk.routes import model_response
 from imbue.app_sdk.routes import parse_request_body
 from imbue.chat import accounts_endpoints
+from imbue.chat import cloud_connections_endpoints
 from imbue.chat import focus_chat
 from imbue.chat import keybindings_endpoints
 from imbue.chat import latchkey_endpoints
@@ -89,6 +91,7 @@ from imbue.chat.agent_discovery import SendFailure
 from imbue.chat.agent_discovery import agent_tmux_session_name
 from imbue.chat.agent_discovery import discover_agents
 from imbue.chat.agent_discovery import start_agent
+from imbue.chat.agent_discovery import start_agent_for_send
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.agent_manager import CHAT_CREATION_WAIT_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import HandoffCapabilities
@@ -122,6 +125,8 @@ from imbue.chat.chat_transcript import ChatTranscript
 from imbue.chat.chat_transcript import TranscriptSegment
 from imbue.chat.client_activity import is_client_activity_reportable
 from imbue.chat.client_activity import record_client_message_activity
+from imbue.chat.cloud_connections_bridge import ChatSendRefusedError
+from imbue.chat.cloud_connections_bridge import CloudConnectionsChatBridge
 from imbue.chat.compaction_status import compact_command_instructions
 from imbue.chat.compaction_status import is_compact_command
 from imbue.chat.compaction_status import is_context_compacted_event
@@ -227,6 +232,7 @@ from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatPhase
 from imbue.chat.models import RenameChatRequest
 from imbue.chat.models import RenameChatResponse
+from imbue.chat.models import RenameRefusalResponse
 from imbue.chat.models import ScreenCaptureResponse
 from imbue.chat.models import SendFailureResponse
 from imbue.chat.models import SendMessageRequest
@@ -254,6 +260,7 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import parse_chat_ref
 from imbue.chat.request_helpers import answer_chat_app_error
+from imbue.chat.request_helpers import answer_disk_full
 from imbue.chat.request_helpers import handle_unhandled_exception
 from imbue.chat.request_helpers import json_response
 from imbue.chat.request_helpers import require_loopback
@@ -492,10 +499,13 @@ def _get_events(chat_id: str) -> Response:
     # first returned event. Together they place the loaded window in the whole
     # conversation, so the client sizes the scrollbar for the full length and
     # derives whether more history exists above (offset > 0) and below
-    # (offset + len < total) -- no separate has_more flag needed.
+    # (offset + len < total) -- no separate has_more flag needed. `history_missing` says part of
+    # the chat's history was deleted, so the page can say so rather than show less without a word.
     total = transcript.get_total_event_count()
     offset = transcript.get_event_offset(events[0]["event_id"]) if events else total
-    return json_response({"events": events, "offset": offset, "total": total})
+    return json_response(
+        {"events": events, "offset": offset, "total": total, "history_missing": transcript.is_history_missing()}
+    )
 
 
 def _stream_filtered_events(
@@ -613,9 +623,9 @@ def _stream_events(chat_id: str) -> Response:
     return _sse_response(state, chat_id, event_queue, state.is_main_session_event)
 
 
-# A NOT_READY send's revive budget. ``start_agent`` returns once mngr has launched the
-# session WITHOUT awaiting the daemon handshake (codex readiness is only awaited on
-# create), so the daemon needs a few more seconds before the session can connect.
+# A NOT_READY send's revive retries. ``start_agent_for_send`` waits for codex's daemon only when it
+# starts the agent; for one that already reads as running it returns at once, so the daemon may
+# still be coming up when the retries begin.
 _REVIVE_RETRY_INTERVAL_SECONDS: Final[float] = 0.5
 
 
@@ -636,15 +646,15 @@ def _revive_and_retry_send(
     The file-session harnesses auto-start a STOPPED agent inside mngr's own send
     (``is_start_desired``) -- "sending the agent a message revives it". A live-connection
     harness (codex) instead reports NOT_READY when its daemon is unreachable, so this
-    supplies the same behavior at the endpoint: start the agent through the exact path the
-    start endpoint and terminal-open use (a no-op when it is already running), then retry
-    while the daemon comes up. Returns the final outcome -- a daemon still unreachable at
-    the deadline keeps the honest NOT_READY -> 503, a send Stop took back meanwhile is
-    WITHDRAWN, and a ``SendFailedError`` from a retry propagates to the caller's handler like
-    a first-attempt one.
+    supplies the same behavior at the endpoint: start the agent the way ``mngr message`` does
+    before it delivers (``start_agent_for_send``: a relaunch for an agent whose process exited
+    in its session, a no-op when it is already running), then retry while the agent comes up.
+    Returns the final outcome -- a daemon still unreachable at the deadline keeps the honest
+    NOT_READY -> 503, a send Stop took back meanwhile is WITHDRAWN, and a ``SendFailedError``
+    from a retry propagates to the caller's handler like a first-attempt one.
     """
     try:
-        start_agent(agent_info.name)
+        start_agent_for_send(agent_info.name)
     except MngrError as e:
         logger.warning("Could not revive agent {} for a send: {}", agent_info.name, e)
         return SendOutcome.NOT_READY
@@ -678,13 +688,14 @@ def _wait_until_agent_accepts_input(
 
     Waiting here rather than inside mngr's send is what lets Stop withdraw the message: until the
     harness accepts input nothing has reached the agent. Only a harness with a ready marker is
-    waited for; one without (codex) reports NOT_READY from its send at once, and its revive retries
-    are where Stop reaches it. A start that fails is left to the send, which reports the failure
-    the way it always has.
+    waited for here. One without (codex) is waited for by its start, which returns once its daemon
+    takes connections; a codex send that still finds the daemon unreachable reports NOT_READY at
+    once, and its revive retries are where Stop reaches it. A start that fails is left to the send,
+    which reports the failure the way it always has.
     """
     if is_lifecycle_dead(agent_info.state):
         try:
-            start_agent(agent_info.name)
+            start_agent_for_send(agent_info.name)
         except MngrError as e:
             logger.warning("Could not start agent {} ahead of a send: {}", agent_info.name, e)
             return
@@ -806,19 +817,20 @@ def _deliver_message(
     requested_at = time.monotonic()
     sent_after = agent_manager.note_send_begun(agent_info.id)
     # A send that has to wait for the agent to come up -- a stopped agent the send starts, or a
-    # harness still starting -- reads as Connecting on the chat until it resolves. A room's send
-    # starts nothing (it appends to the room's transcript), so a stopped room stays stopped and
-    # reads so (the multiplayer spec, section 11).
+    # harness still starting -- reads as Connecting on the chat until it resolves (as waking up,
+    # for the stopped agent). A room's send starts nothing (it appends to the room's transcript),
+    # so a stopped room stays stopped and reads so (the multiplayer spec, section 11).
     is_revived_by_send = get_harness_spec(agent_info.harness).is_revived_by_send
     with agent_manager.track_connecting_send(agent_info.id, message_id, text) as mark_connecting:
-        if (is_revived_by_send and is_lifecycle_dead(agent_info.state)) or session.is_starting_up():
-            mark_connecting()
+        is_waking_up = is_revived_by_send and is_lifecycle_dead(agent_info.state)
+        if is_waking_up or session.is_starting_up():
+            mark_connecting(is_waking_up)
             _wait_until_agent_accepts_input(agent_info, agent_manager, session, message_id)
         if not agent_manager.claim_send_for_delivery(agent_info.id, message_id):
             return SendOutcome.WITHDRAWN
         outcome = session.send(text, message_id, is_resent_when_unsure)
         if outcome is SendOutcome.NOT_READY:
-            mark_connecting()
+            mark_connecting(False)
             outcome = _revive_and_retry_send(
                 agent_info,
                 agent_manager,
@@ -837,6 +849,8 @@ def _deliver_message(
         # which would let the stopped-chat release drop the watcher of the chat it revived.
         if outcome.is_delivered and is_revived_by_send:
             agent_manager.note_agent_alive(agent_info.id)
+        if outcome.is_delivered:
+            agent_manager.clear_interrupted(agent_info.id)
     if outcome.is_delivered and compact_handling is ComposerCompactHandling.FORWARDED_TO_HARNESS:
         agent_manager.note_compaction_requested(agent_info.id, CompactionCause.MANUAL, requested_at)
     return outcome
@@ -866,6 +880,38 @@ class _ServerSecretRequestBridge(SecretRequestChatBridge):
         )
         if isinstance(accepted, _SendRefused):
             raise NoticeDeliveryError(accepted.answer.detail)
+
+
+class _ServerCloudConnectionsBridge(CloudConnectionsChatBridge):
+    """The router's side of the cloud-connection routes: the chat's agent, its restart, and sends through the ordinary send path."""
+
+    def find_agent(self, chat_id: str) -> AgentInfo | None:
+        return _find_active_agent(chat_id)
+
+    def refuse_restart(self, chat_id: str, agent_info: AgentInfo) -> Response | None:
+        converging = _refuse_while_converging(chat_id)
+        if converging is not None:
+            return converging
+        return _refuse_queue_action_on_primary(agent_info, "restart")
+
+    def restart(self, chat_id: str, agent_info: AgentInfo) -> str:
+        watcher, restart_process, settle_activity = _interrupt_capabilities(agent_info)
+        with get_state().agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
+            return restart_drain(agent_info, watcher, restart_process, settle_activity)
+
+    def send(self, chat_id: str, text: str) -> None:
+        message_id = uuid4().hex
+        accepted = _send_to_chat(
+            get_state(),
+            ChatId(chat_id),
+            SendMessageRequest(message=text, message_id=message_id),
+            message_id,
+            # What is sent answers the agent's own permission request, or was already queued for it.
+            is_refused_on_signed_out_account=False,
+            delivered_text=text,
+        )
+        if isinstance(accepted, _SendRefused):
+            raise ChatSendRefusedError(accepted.answer.detail)
 
 
 def _build_handoff_capabilities(state: ChatAppState) -> HandoffCapabilities:
@@ -925,6 +971,8 @@ ACCOUNT_SIGNED_OUT_SEND_FAILURE_KIND: Final[str] = "account_signed_out"
 # page asks for a provider, rather than showing the refusal. A create naming a signed-out account answers
 # ``ACCOUNT_SIGNED_OUT_SEND_FAILURE_KIND``, like a send to a chat on one.
 NO_PROVIDER_ACCOUNT_CREATE_REFUSAL_KIND: Final[str] = "no_provider_account"
+# A rename refused because another chat has the name (or one that differs only in case or punctuation).
+NAME_TAKEN_RENAME_REFUSAL_KIND: Final[str] = "name_taken"
 
 
 def _is_account_signed_out(agent_info: AgentInfo) -> bool:
@@ -1704,6 +1752,8 @@ def _store_upload(uploads_directory: Path) -> Response:
     try:
         stored_path = store_uploaded_file(uploads_directory, file_storage.filename, file_storage)
     except AttachmentError as e:
+        if is_disk_full_error(e):
+            return answer_disk_full(e)
         return error_response(str(e), 500)
     size_bytes = stored_path.stat().st_size
     return model_response(AttachmentUploadResponse(path=str(stored_path), size=size_bytes), 201)
@@ -3079,7 +3129,9 @@ def _rename_chat(chat_id: str) -> Response:
     rename_request = parse_request_body(RenameChatRequest)
     try:
         agent_manager.rename_chat(chat_id, rename_request.title)
-    except (ChatConvergingError, AgentNameConflictError) as e:
+    except AgentNameConflictError as e:
+        return model_response(RenameRefusalResponse(detail=str(e), kind=NAME_TAKEN_RENAME_REFUSAL_KIND), 409)
+    except ChatConvergingError as e:
         return error_response(str(e), 409)
     except AgentRenameError as e:
         return error_response(str(e), 400)
@@ -3119,10 +3171,11 @@ def _stop_chat(chat_id: str) -> Response:
 
 
 def _start_chat(chat_id: str) -> Response:
-    """Ensure a chat's agent is running so its terminal session is attachable (the chat's terminal back face calls this).
+    """Ensure a chat's agent is running, for the terminal back face and the composer's warm-up of a stopped chat.
 
-    The same in-process mngr start path a send uses, so opening the terminal and messaging the
-    agent succeed or fail together; a no-op for an already-running agent.
+    mngr's additive start: a no-op for an already-running agent, and one that leaves a DONE agent's
+    lingering session as it is, so the terminal can still show it. A send relaunches a DONE agent instead,
+    which means the warm-up starts nothing for one.
     """
     agent_info = _find_active_agent(chat_id)
     if agent_info is None:
@@ -3500,7 +3553,9 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("GET", "/api/suggestions/new-chat"): RouteModels(response_model=NewChatSuggestionsResponse),
     ("POST", "/api/chats/{chat_id}/destroy"): RouteModels(response_model=DestroyAgentResponse),
     ("POST", "/api/chats/{chat_id}/rename"): RouteModels(
-        request_model=RenameChatRequest, response_model=RenameChatResponse
+        request_model=RenameChatRequest,
+        response_model=RenameChatResponse,
+        alternate_responses=(AlternateResponse(status=409, model=RenameRefusalResponse),),
     ),
     ("POST", "/api/chats/{chat_id}/launch-choice"): RouteModels(
         request_model=SetLaunchChoiceRequest, response_model=OkResponse
@@ -3595,6 +3650,7 @@ ROUTE_TABLE: Final[RouteTable] = merge_route_tables(
     new_chat_pointer.ROUTE_TABLE,
     keybindings_endpoints.ROUTE_TABLE,
     secret_requests_endpoints.ROUTE_TABLE,
+    cloud_connections_endpoints.ROUTE_TABLE,
     mentions_endpoints.ROUTE_TABLE,
     THEME_STATIC_ROUTE_TABLE,
 )
@@ -3740,6 +3796,8 @@ def create_application(state: ChatAppState) -> Flask:
     keybindings_endpoints.register_routes(application)
     state.secret_request_bridge = _ServerSecretRequestBridge()
     secret_requests_endpoints.register_routes(application)
+    state.cloud_connections_bridge = _ServerCloudConnectionsBridge()
+    cloud_connections_endpoints.register_routes(application)
     state.mention_handler = MentionHandler(
         agent_manager=state.agent_manager,
         roster=state.roster,

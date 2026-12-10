@@ -43,14 +43,13 @@ export interface ToolCall {
   action_verb?: string;
   action_target?: string;
   // The agent's OWN words for why it made this call, present only where the tool
-  // records them (claude's shell and delegation tools ask for a description; no
-  // other tool takes one). Never inferred, so an absent note means the chip says
-  // what the call did instead of why.
+  // records them. Never inferred, so an absent note means the chip says what the
+  // call did instead of why.
   action_note?: string;
-  // For Agent tool calls: the description and subagent_type from the tool input, present
-  // as soon as the call appears so the rich card can render before the subagent session is
-  // linked. subagent_metadata (with the session_id for the click-through) is filled in once
-  // the linkage is resolved.
+  // For a call that delegates to a sub-agent, and no other: the description and subagent_type
+  // from the tool input, present as soon as the call appears so the rich card can render before
+  // the subagent session is linked. subagent_metadata (with the session_id for the click-through)
+  // is filled in once the linkage is resolved.
   description?: string;
   subagent_type?: string;
   subagent_metadata?: SubagentMetadata;
@@ -119,9 +118,9 @@ export interface UserMessageEvent extends BaseTranscriptEvent {
   // secret_resolution, the notice without the reports a harness flushed with it.
   display_body?: string;
   // permission_resolution / secret_resolution only: the verdict written onto the
-  // earlier card (granted / denied / error for a permission card; stored / declined /
-  // superseded for a secret card).
-  resolution?: "granted" | "denied" | "error" | "stored" | "declined" | "superseded";
+  // earlier card (granted / denied / error / cloud_connections for a permission card;
+  // stored / declined / superseded for a secret card).
+  resolution?: "granted" | "denied" | "error" | "cloud_connections" | "stored" | "declined" | "superseded";
   // permission_resolution / secret_resolution only: the resolved request's own id,
   // when the notice carries one (absent for a permission notice recorded before
   // request-id embedding shipped, which the walk instead correlates by arrival
@@ -219,6 +218,12 @@ export interface ToolResultEvent extends BaseTranscriptEvent {
   output?: string;
 }
 
+/** Whether a result says its call never ran: it failed with neither tk output nor an error snippet, and the
+ *  backend gives a hook's or a guard's refusal neither. */
+export function isRefusedResult(toolResult: ToolResultEvent | null | undefined): boolean {
+  return toolResult?.is_error === true && !toolResult.tk_stamp && !toolResult.error_snippet;
+}
+
 /**
  * Every non-message marker a harness may emit. Mirrors the backend's
  * `SpecialEventKind` (harnesses/events.py); the two must be kept in step, which is what
@@ -306,6 +311,9 @@ export interface EventsResponse {
   // more history exists above (offset > 0) and below (offset + events < total).
   offset?: number;
   total?: number;
+  // Part of the chat's history existed and is gone (claude deleted a session file mngr's raw copy
+  // still holds), so the page says so rather than showing less without a word.
+  history_missing?: boolean;
 }
 
 // Hard cap on every transcript fetch. A request that never settles (e.g. a
@@ -583,6 +591,8 @@ const notFoundChatIds = new Set<string>();
 // things -- an empty transcript, or one that has not loaded (or whose load failed) -- and a caller
 // that acts on "this chat has no user turn" must be able to tell them apart.
 const loadedChatIds = new Set<string>();
+// Chats whose latest transcript read reported deleted history (`EventsResponse.history_missing`).
+const historyMissingChatIds = new Set<string>();
 
 /** Where a chat's transcript snapshot stands: in flight, failed, or settled. */
 export interface TranscriptLoadState {
@@ -654,6 +664,11 @@ export function hasMoreAfter(chatId: string): boolean {
 
 export function isConversationNotFound(chatId: string): boolean {
   return notFoundChatIds.has(chatId);
+}
+
+/** Whether this chat's latest transcript read said part of its history was deleted. */
+export function isHistoryMissing(chatId: string): boolean {
+  return historyMissingChatIds.has(chatId);
 }
 
 /** Whether a transcript snapshot for this chat has landed, so an empty window means an empty
@@ -865,6 +880,17 @@ export function evictEvents(chatId: string, side: "older" | "newer", count: numb
   return removed;
 }
 
+/** Record what a read said about deleted history. Any read counts, not just the snapshot: the server
+ *  reports on every segment loaded so far, and an earlier agent's segment is first loaded by a page
+ *  that reaches it. */
+export function noteHistoryMissing(chatId: string, result: EventsResponse): void {
+  if (result.history_missing === true) {
+    historyMissingChatIds.add(chatId);
+  } else {
+    historyMissingChatIds.delete(chatId);
+  }
+}
+
 function placeWindow(chatId: string, result: EventsResponse): void {
   const offset = result.offset ?? 0;
   const total = result.total ?? offset + result.events.length;
@@ -947,6 +973,7 @@ async function loadSnapshot(chatId: string): Promise<TranscriptEvent[]> {
       return result.events;
     }
     placeWindow(chatId, result);
+    noteHistoryMissing(chatId, result);
     loadStateByChat.set(chatId, IDLE_LOAD_STATE);
     loadedChatIds.add(chatId);
     // A read the root made resolves in the root's window, which redraws the root rather than this page.
@@ -979,6 +1006,7 @@ export async function fetchWindowAtOffset(chatId: string, offset: number, limit:
       config: applyEventsRequestTimeout,
     });
     placeWindow(chatId, result);
+    noteHistoryMissing(chatId, result);
   } catch (error) {
     console.warn(`Failed to load events at offset ${offset} for chat ${chatId}`, error);
   }
@@ -1009,6 +1037,7 @@ export async function fetchBackfillEvents(chatId: string, limit: number): Promis
       console.warn(`[si-transcript] discarding stale backfill page for chat ${chatId} (window changed)`);
       return;
     }
+    noteHistoryMissing(chatId, result);
     if (result.events.length > 0) {
       prependEvents(chatId, result.events, result.offset, result.total);
     } else {
@@ -1046,6 +1075,7 @@ export async function fetchForwardEvents(chatId: string, limit: number): Promise
       console.warn(`[si-transcript] discarding stale forward page for chat ${chatId} (window changed)`);
       return;
     }
+    noteHistoryMissing(chatId, result);
     if (result.events.length > 0) {
       appendForwardEvents(chatId, result.events, result.total);
     } else if (result.total !== undefined) {

@@ -11,6 +11,13 @@ import type { ConnectInfo } from "./state";
 export const CONNECT_DEADLINE_MS = 4000;
 /** How long the screencast waits before each WebRTC retry: the first, then doubling to the last, which repeats. */
 export const SCREENCAST_RETRY_DELAYS_MS = [15000, 30000, 60000];
+/** The same in a sign-in frame, where a fall to the screencast is most often a page that was hidden for a moment
+ *  and the next try connects at once, so it is not made to wait. */
+export const SIGN_IN_SCREENCAST_RETRY_DELAYS_MS = [3000, 10000, 30000];
+/** The deadline of an attempt a sign-in frame makes on its return from the background (``webrtc.ts``): a transport
+ *  the phone suspended is set up again over one TCP tunnel, which a first attempt's four seconds has not always
+ *  covered. */
+export const RESUME_CONNECT_DEADLINE_MS = 10000;
 
 export type IcePhase = "idle" | "direct" | "relay" | "fetching-relay" | "connected" | "screencast";
 
@@ -43,13 +50,14 @@ export class IcePolicy {
     private readonly retryDelaysMs: readonly number[] = SCREENCAST_RETRY_DELAYS_MS,
   ) {}
 
-  /** A peer connection was requested; ``isRelay`` says whether it already carries relay servers. An attempt the
-   *  stream started on its own (the server dropped a peer and a fresh one was asked for) makes a pending screencast
-   *  retry stale, so it is dropped here rather than restarting ICE on the peer that connects. */
-  attemptStarted(isRelay: boolean): void {
+  /** A peer connection was requested; ``isRelay`` says whether it already carries relay servers, and ``deadlineMs``
+   *  how long it gets to connect when not the policy's own. An attempt the stream started on its own (the server
+   *  dropped a peer and a fresh one was asked for) makes a pending screencast retry stale, so it is dropped here
+   *  rather than restarting ICE on the peer that connects. */
+  attemptStarted(isRelay: boolean, deadlineMs: number = this.deadlineMs): void {
     this.clearRetry();
     this.phase = isRelay ? "relay" : "direct";
-    this.arm();
+    this.arm(deadlineMs);
   }
 
   /** A peer connected. A late one (its provide arrived after the deadline had already fallen the policy back to the
@@ -85,12 +93,12 @@ export class IcePolicy {
     this.phase = "idle";
   }
 
-  private arm(): void {
+  private arm(deadlineMs: number): void {
     this.disarm();
     this.deadline = this.timers.setTimeout(() => {
       this.deadline = 0;
       this.escalate();
-    }, this.deadlineMs);
+    }, deadlineMs);
   }
 
   private disarm(): void {

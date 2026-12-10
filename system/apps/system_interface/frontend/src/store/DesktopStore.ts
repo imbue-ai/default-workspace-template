@@ -26,7 +26,7 @@ import {
   externalLinkMessageType,
   isCustomSchemeLink,
 } from "@imbue/workspace-ui/src/links";
-import { StalePlacementsSaveError } from "../model/api";
+import { LaunchNotTakenError, StalePlacementsSaveError } from "../model/api";
 import { refreshShellKeybindings } from "../model/keybindings";
 import {
   NO_DRAFT_APP_REASON,
@@ -201,6 +201,19 @@ const SOLO_HEAL_GRACE_MS = 1000;
 /** How many times the layout is read for a window the shell just showed before the wait for a read of its own is
  *  given up: each further read is one a broadcast's read displaced. */
 const HELD_LAYOUT_READ_ATTEMPTS = 3;
+/** How long the launcher's field keeps asking for a launch no app has taken yet: a workspace that was just started
+ *  draws its desktop before every app can take one. */
+export const LAUNCHER_SEND_BUDGET_MS = 60_000;
+/** The wait before the launcher's field asks again: this at first, doubled each time, up to the longest. */
+const LAUNCHER_SEND_FIRST_WAIT_MS = 1_000;
+const LAUNCHER_SEND_LONGEST_WAIT_MS = 5_000;
+
+/** What one ask of the shell's launch route came to: a window showing the page, a failure of the ask, or a launch
+ *  that stood down before the shell was asked (the user already told why, when there is a why). */
+type LaunchAttempt =
+  | { readonly kind: "launched"; readonly windowId: string }
+  | { readonly kind: "stood-down" }
+  | { readonly kind: "failed"; readonly error: Error };
 
 /** The routes the store calls, injectable so the store is tested against a fake shell. */
 export interface DesktopApi {
@@ -223,7 +236,8 @@ export interface DesktopApi {
   moveDesktopShortcut(desktopId: string, app: string, launch: string, cell: GridCell): Promise<Desktop>;
   removeDesktopShortcut(desktopId: string, app: string, launch: string): Promise<Desktop>;
   openWindow(desktopId: string, request: WindowOpenRequest): Promise<WindowOpenOutcome>;
-  /** Run a launch path (post-launch-paths plan section 5.3): the shell resolves the page and opens or navigates. */
+  /** Run a launch path (post-launch-paths plan section 5.3): the shell resolves the page and opens or navigates.
+   *  Throws ``LaunchNotTakenError`` when the launch failed before any app took it. */
   launch(desktopId: string, request: LaunchRequest): Promise<LaunchOutcome>;
   /** The ``show`` op for this client (contracts.md section 5.3): the shell chooses the window. */
   showPage(clientId: string, request: PageShowRequest): Promise<PageShowOutcome>;
@@ -240,7 +254,8 @@ export interface DesktopApi {
    *  the backdrop size their client arranged it in. */
   fetchOwnerPlacements(desktopId: string): Promise<OwnerLayout>;
   savePlacements(desktopId: string, request: PlacementsSaveRequest): Promise<string | null>;
-  arriveClient(clientId: string): Promise<ClientArrival>;
+  /** This page's arrival at the shell: where its client lands, with a desktop seeded for a visitor who has none. */
+  arrive(): Promise<ClientArrival>;
   fetchClients(): Promise<ClientRecord[]>;
   /** Record what this client's phone layout shows: a window, or the home grid for null. */
   recordShown(clientId: string, windowId: string | null): Promise<ClientRecord>;
@@ -517,7 +532,7 @@ interface ReleasedWatchedDrag {
 
 type Listener = () => void;
 
-/** The theme this client wears, and whether it is a choice Desktop settings shows without having saved it. */
+/** The theme this client wears, and whether it is a choice the theme chooser shows without having saved it. */
 export interface ShownTheme {
   readonly record: ThemeRecord;
   readonly isPreview: boolean;
@@ -532,9 +547,10 @@ export class DesktopStore {
   private gesture: ActiveGesture | null = null;
   private releasedWatchedDrag: ReleasedWatchedDrag | null = null;
   private isLauncherOpenNow = false;
+  private isLauncherSendingNow = false;
   // Set when the shell had to seed a fresh desktop for this user at arrival; the notice shows once.
   private replacedDesktop: ReplacedDesktop | null = null;
-  /** A theme picked in a desktop's settings and not yet saved: shown while that desktop is on screen. */
+  /** A theme picked in the theme chooser and not yet saved: shown while that desktop is on screen. */
   private themePreview: { readonly desktopId: string; readonly choice: string | null } | null = null;
   /** The workspace's themes as the shell last answered or pushed them. */
   private themeCatalog: ThemeCatalog = EMPTY_THEME_CATALOG;
@@ -927,6 +943,11 @@ export class DesktopStore {
     return this.isLauncherOpenNow;
   }
 
+  /** Whether a text sent from the launcher's field is still on its way to its app (``sendLauncherText``). */
+  isLauncherSending(): boolean {
+    return this.isLauncherSendingNow;
+  }
+
   /** How many times the shell has said what the desktops are; changes only with a ``desktops_updated``. */
   getDesktopsRevision(): number {
     return this.desktopsRevision;
@@ -1315,7 +1336,7 @@ export class DesktopStore {
     // The arrival comes first: it may seed a desktop for this user, which the inventory read then includes.
     let arrival: ClientArrival | null;
     try {
-      arrival = await this.deps.api.arriveClient(this.deps.clientId);
+      arrival = await this.deps.api.arrive();
     } catch (error) {
       console.warn("[si] the shell could not settle where this client lands", error);
       arrival = null;
@@ -1781,7 +1802,12 @@ export class DesktopStore {
       this.toast(NO_MENTION_APP_REASON);
       return false;
     }
-    return this.launchPinnedFirst(row.app.name, row.launchPath.id, mentionParams(row.launchPath, `@${handle} `));
+    return this.launchPinnedFirst(
+      row.app.name,
+      row.launchPath.id,
+      mentionParams(row.launchPath, `@${handle} `),
+      false,
+    );
   }
 
   /** A click on the agent's tray entry (the multiplayer spec, section 6.2): the avatar's pinned window on the
@@ -1936,7 +1962,7 @@ export class DesktopStore {
   private async arriveAgain(): Promise<string | null> {
     let arrival: ClientArrival;
     try {
-      arrival = await this.deps.api.arriveClient(this.deps.clientId);
+      arrival = await this.deps.api.arrive();
     } catch (error) {
       console.warn("[si] the shell could not settle where this client lands", error);
       return null;
@@ -2778,7 +2804,32 @@ export class DesktopStore {
    *  of it (the page the launch answers is pure, so a linked window is safe too) and the window is restored and
    *  raised; otherwise the launch opens a new window. False when the text cannot go (a GET launch path over the
    *  path bound) or the shell refused, each told to the user. */
-  async runFreeText(appName: string, launchId: string, text: string): Promise<boolean> {
+  runFreeText(appName: string, launchId: string, text: string): Promise<boolean> {
+    return this.runFreeTextRow(appName, launchId, text, false);
+  }
+
+  /** ``runFreeText`` for the launcher's field, whose text stays in the field until this answers true: a launch
+   *  that fails before any app took it is asked again for up to ``LAUNCHER_SEND_BUDGET_MS``, and the user is told
+   *  only of the failure it ends on. One text is on its way at a time: false, with nothing sent, while another
+   *  is. */
+  async sendLauncherText(appName: string, launchId: string, text: string): Promise<boolean> {
+    if (this.isLauncherSendingNow) return false;
+    this.isLauncherSendingNow = true;
+    this.notifyListeners();
+    try {
+      return await this.runFreeTextRow(appName, launchId, text, true);
+    } finally {
+      this.isLauncherSendingNow = false;
+      this.notifyListeners();
+    }
+  }
+
+  private async runFreeTextRow(
+    appName: string,
+    launchId: string,
+    text: string,
+    isAskedUntilTaken: boolean,
+  ): Promise<boolean> {
     const found = this.launchOf(appName, launchId);
     if (found === null) return false;
     const disabledReason = textRowDisabledReason(found.launchPath, text);
@@ -2786,23 +2837,26 @@ export class DesktopStore {
       this.toast(disabledReason);
       return false;
     }
-    return this.launchPinnedFirst(found.app.name, found.launchPath.id, freeTextParams(found.launchPath, text));
+    const params = freeTextParams(found.launchPath, text);
+    return this.launchPinnedFirst(found.app.name, found.launchPath.id, params, isAskedUntilTaken);
   }
 
   /** Run a launch path with ``params`` into the app's pinned window on the active desktop when there is one (the
-   *  window restored and raised), else into a new window. Whether the shell accepted the launch. */
+   *  window restored and raised), else into a new window; asked again while no app has taken it when
+   *  ``isAskedUntilTaken`` (``launchAtUntilTaken``). Whether the shell accepted the launch. */
   private async launchPinnedFirst(
     appName: string,
     launchId: string,
     params: Record<string, string>,
+    isAskedUntilTaken: boolean,
   ): Promise<boolean> {
     const pinned = pinnedWindowOf(this.state, appName);
-    if (pinned !== null) {
-      const launched = await this.launchAt(appName, launchId, params, { kind: "window", windowId: pinned.id });
-      this.restoreWindow(pinned.id);
-      return launched !== null;
-    }
-    return (await this.launchAt(appName, launchId, params, { kind: "new" })) !== null;
+    const target: LaunchTarget = pinned === null ? { kind: "new" } : { kind: "window", windowId: pinned.id };
+    const launched = isAskedUntilTaken
+      ? await this.launchAtUntilTaken(appName, launchId, params, target)
+      : await this.launchAt(appName, launchId, params, target);
+    if (pinned !== null) this.restoreWindow(pinned.id);
+    return launched !== null;
   }
 
   /** A page's ``shell:draft-text`` (element-reference-menu plan section 6): the text is drafted into the pinned
@@ -2882,7 +2936,42 @@ export class DesktopStore {
     params: Readonly<Record<string, string>>,
     target: LaunchTarget,
   ): Promise<string | null> {
-    if (this.refuseWhileViewing(`open ${app}`)) return null;
+    return this.settleLaunch(app, await this.attemptLaunch(app, launchId, params, target));
+  }
+
+  /** ``launchAt``, asked again while the launch fails before any app took it (``LaunchNotTakenError``), further
+   *  apart each time, until ``LAUNCHER_SEND_BUDGET_MS`` after the first ask; the user is told only of the failure
+   *  it ends on. */
+  private async launchAtUntilTaken(
+    app: string,
+    launchId: string,
+    params: Readonly<Record<string, string>>,
+    target: LaunchTarget,
+  ): Promise<string | null> {
+    const deadline = Date.now() + LAUNCHER_SEND_BUDGET_MS;
+    for (let asked = 0; ; asked += 1) {
+      const attempt = await this.attemptLaunch(app, launchId, params, target);
+      const remaining = deadline - Date.now();
+      const isAskedAgain = attempt.kind === "failed" && attempt.error instanceof LaunchNotTakenError && remaining > 0;
+      if (!isAskedAgain) return this.settleLaunch(app, attempt);
+      const wait = Math.min(LAUNCHER_SEND_FIRST_WAIT_MS * 2 ** asked, LAUNCHER_SEND_LONGEST_WAIT_MS, remaining);
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+
+  /** The window a launch attempt came to, or null with the user told of a failure. */
+  private settleLaunch(app: string, attempt: LaunchAttempt): string | null {
+    if (attempt.kind === "failed") this.toast(`Could not open ${app}: ${attempt.error.message}`);
+    return attempt.kind === "launched" ? attempt.windowId : null;
+  }
+
+  private async attemptLaunch(
+    app: string,
+    launchId: string,
+    params: Readonly<Record<string, string>>,
+    target: LaunchTarget,
+  ): Promise<LaunchAttempt> {
+    if (this.refuseWhileViewing(`open ${app}`)) return { kind: "stood-down" };
     // A launch into a named window runs on that window's desktop, a show beside one on that window's; any other on
     // the desktop an open goes to.
     const named =
@@ -2892,7 +2981,7 @@ export class DesktopStore {
           ? findWindow(this.state, target.besideWindowId)
           : null;
     const desktopId = named?.desktop.id ?? this.openingDesktopId();
-    if (desktopId === null) return null;
+    if (desktopId === null) return { kind: "stood-down" };
     const isMinimized = this.isPhoneLayout();
     await this.flushPendingSave();
     let outcome: LaunchOutcome;
@@ -2906,19 +2995,18 @@ export class DesktopStore {
         isMinimized,
       });
     } catch (error) {
-      this.toast(`Could not open ${app}: ${(error as Error).message}`);
-      return null;
+      return { kind: "failed", error: error as Error };
     }
     if (target.kind === "window") {
       if (named !== null) this.applyOwnNavigation(named, outcome.window);
-      return outcome.window.id;
+      return { kind: "launched", windowId: outcome.window.id };
     }
     if (target.kind === "show") {
       const shown = findWindow(this.state, outcome.window.id);
       if (shown !== null && shown.window.path !== outcome.window.path) this.applyOwnNavigation(shown, outcome.window);
     }
     this.takeOpened(desktopId, outcome.window, outcome.isNew, isMinimized);
-    return outcome.window.id;
+    return { kind: "launched", windowId: outcome.window.id };
   }
 
   /** ``shell:open {path, ifPresent}`` from a page: a window of the posting window's own app, on its desktop. */
@@ -3169,8 +3257,9 @@ export class DesktopStore {
     }
   }
 
+  /** Open the launcher's menu; not while a text sent from its field is on its way, when no row can run. */
   openLauncher(): void {
-    if (this.isLauncherOpenNow) return;
+    if (this.isLauncherOpenNow || this.isLauncherSendingNow) return;
     this.isLauncherOpenNow = true;
     this.notifyListeners();
   }

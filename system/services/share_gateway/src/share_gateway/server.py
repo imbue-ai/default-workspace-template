@@ -85,6 +85,7 @@ from share_gateway.session_cookie import strip_session_cookie
 from share_gateway.session_cookie import verify_session_from_cookies
 from share_gateway.web_client import MACHINE_ORIGIN_APP_NAME
 from share_gateway.web_client import is_web_client_route_request
+from share_gateway.web_client import split_expected_user_id
 
 _PENDING_LOGIN_TTL_SECONDS = 600.0
 
@@ -379,6 +380,15 @@ def _requested_url(host: str, forwarded_uri: str) -> str:
     return f"https://{host}{uri}"
 
 
+def _requester_of(identity: RequesterIdentity | None) -> tuple[str, str]:
+    """The requester kind and id a request holding ``identity``'s session is counted under."""
+    if identity is None:
+        return REQUESTER_KIND_NONE, ""
+    if identity.is_owner:
+        return REQUESTER_KIND_OWNER, ""
+    return REQUESTER_KIND_USER, identity.user_id
+
+
 def build_gateway_app(
     materials: ShareMaterials,
     grants_path: Path,
@@ -535,12 +545,15 @@ def build_gateway_app(
             "gateway": "ok",
             "backend": "ok" if is_backend_registered else "starting",
             "owner": identity.is_owner,
+            # Whose session this browser holds, which the web client compares with the account its page shows
+            # before it signs a frame in again as that account (web_client.py).
+            "user_id": identity.user_id,
         }
         if identity.is_owner:
             # The owner's chrome needs the service origins (unguessable labels)
             # to reach individual services -- most importantly the shell, which
             # serves the workspace routes. Only the owner gets the map; a
-            # visitor sees just liveness + backend.
+            # visitor sees just liveness, backend and whose session it is.
             detail["services"] = {name: label for label, name in label_to_name.items()}
             # The gateway's own agent routes answer only at its auth address, which the owner's
             # page of another origin has no other way to learn.
@@ -592,7 +605,9 @@ def build_gateway_app(
         ):
             _log_denied("switch-account posted without one of this workspace's origins", auth_host)
             return _origin_refused(_post_login_redirect_target(safe_next))
-        response = _redirect_to_broker(safe_next, is_confirmed=False, is_retry=False, is_account_choice=True)
+        response = _redirect_to_broker(
+            safe_next, is_confirmed=False, is_retry=False, is_account_choice=True, expected_user_id=None
+        )
         response.status_code = 303
         clear_session_cookie(response, workspace_domain)
         return response
@@ -701,15 +716,44 @@ def build_gateway_app(
             )
 
         identity = verify_session_from_cookies(signing_secret, request.cookies, workspace_domain)
+        accept_header = request.headers.get("Accept", "")
+        is_html_navigation = _is_html_navigation(method, accept_header, is_websocket_upgrade)
+        requester_kind, requester_id = _requester_of(identity)
+
+        # A page load the web client named its account on is signed in again as that account when the session is
+        # anyone else's (web_client.py says why), and is otherwise sent on without the name.
+        expected_user_id, uri_without_expected_user_id = split_expected_user_id(forwarded_uri)
+        if expected_user_id is not None and is_html_navigation:
+            requested_url = _requested_url(host, uri_without_expected_user_id)
+            if identity is not None and identity.user_id == expected_user_id:
+                return _counted(
+                    Response(status=302, headers={"Location": requested_url}),
+                    requester_kind,
+                    requester_id,
+                    OUTCOME_ALLOWED,
+                )
+            return _counted(
+                _redirect_to_broker(
+                    requested_url,
+                    is_confirmed=False,
+                    is_retry=False,
+                    is_account_choice=False,
+                    expected_user_id=expected_user_id,
+                ),
+                requester_kind,
+                requester_id,
+                DENIED_NO_SESSION,
+            )
+
         if identity is None:
-            accept_header = request.headers.get("Accept", "")
-            if _is_html_navigation(method, accept_header, is_websocket_upgrade):
+            if is_html_navigation:
                 return _counted(
                     _redirect_to_broker(
                         _requested_url(host, forwarded_uri),
                         is_confirmed=False,
                         is_retry=False,
                         is_account_choice=False,
+                        expected_user_id=None,
                     ),
                     REQUESTER_KIND_NONE,
                     "",
@@ -723,8 +767,6 @@ def build_gateway_app(
                 DENIED_NO_SESSION,
             )
 
-        requester_kind = REQUESTER_KIND_OWNER if identity.is_owner else REQUESTER_KIND_USER
-        requester_id = "" if identity.is_owner else identity.user_id
         # The owner reaches every origin of their own workspace regardless of
         # the grants file (the broker vouched for ownership by user id). A
         # non-owner is re-checked against the grants file on every request so
@@ -836,7 +878,11 @@ def build_gateway_app(
         if is_retry:
             return _expired_login()
         return _redirect_to_broker(
-            next_url if _is_workspace_url(next_url) else "", is_confirmed=True, is_retry=True, is_account_choice=False
+            next_url if _is_workspace_url(next_url) else "",
+            is_confirmed=True,
+            is_retry=True,
+            is_account_choice=False,
+            expected_user_id=None,
         )
 
     def _post_login_redirect_target(next_url: str) -> str:
@@ -850,7 +896,15 @@ def build_gateway_app(
         shell_url = _shell_url(_registered_apps())
         return shell_url if shell_url is not None else auth_origin
 
-    def _redirect_to_broker(next_url: str, is_confirmed: bool, is_retry: bool, is_account_choice: bool) -> Response:
+    def _redirect_to_broker(
+        next_url: str,
+        is_confirmed: bool,
+        is_retry: bool,
+        is_account_choice: bool,
+        # The account the web client's page shows, which the broker signs in without asking which account to go on
+        # as when it is the one its session holds.
+        expected_user_id: str | None,
+    ) -> Response:
         nonce = pending_logins.mint(is_retry=is_retry)
         # The broker delivers its post-login callback to the dedicated auth
         # origin (the only label serving /_auth/callback), then bounces to
@@ -867,6 +921,8 @@ def build_gateway_app(
         # the visitor straight back in as the account they are leaving.
         if is_account_choice:
             query["prompt"] = "select_account"
+        if expected_user_id is not None:
+            query["expected_user_id"] = expected_user_id
         return Response(status=302, headers={"Location": f"{materials.broker_url}/share/authorize?{urlencode(query)}"})
 
     def _is_workspace_url(url: str) -> bool:

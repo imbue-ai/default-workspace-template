@@ -21,6 +21,7 @@ no slots at all.
 """
 
 import json
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,7 @@ from imbue.chat.harnesses.model import ModelOption
 from imbue.chat.harnesses.model import PickerMode
 from imbue.chat.harnesses.model import SwitchMode
 from imbue.chat.harnesses.model import SwitchResult
+from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.mngr.utils.file_utils import atomic_write
 from imbue.mngr.utils.file_utils import read_json_dict
 from imbue.mngr_codex.app_server_client import CodexAppServerClient
@@ -277,7 +279,23 @@ def open_bound_codex_client(agent_state_dir: Path) -> CodexAppServerClient:
     return client
 
 
-def open_subscribed_codex_client(agent_state_dir: Path) -> CodexAppServerClient:
+class SubscribedCodexClient(FrozenModel):
+    """A client from :func:`open_subscribed_codex_client`, with how long each step of opening it took.
+
+    The step durations are monotonic-clock seconds; the live connection reports them when it is
+    built, so a slow (re)connect can be attributed to the step that was slow.
+    """
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    client: CodexAppServerClient
+    connect_seconds: float
+    initialize_seconds: float
+    # Includes the ``thread/loaded/list`` lookup when no root thread id is persisted.
+    thread_resume_seconds: float
+
+
+def open_subscribed_codex_client(agent_state_dir: Path) -> SubscribedCodexClient:
     """Open a handshaken client whose root thread is RESUMED, so it is subscribed to the event stream.
 
     The live-connection opener (:class:`~imbue.chat.harnesses.codex.live_connection.CodexLiveConnection`).
@@ -285,19 +303,28 @@ def open_subscribed_codex_client(agent_state_dir: Path) -> CodexAppServerClient:
     via ``thread/resume`` (:func:`_subscribe_root_thread`) instead of ``bind_thread``, so the ledger
     reading this connection actually hears the thread's ``turn/*`` / ``item/*`` notifications
     (``item/completed`` = delivery, ``turn/completed`` = reconcile) rather than only
-    ``thread/status/changed``. The caller ``close()``s it. Raises :class:`CodexAppServerError` (or a
-    transport ``OSError``) when the daemon is unreachable or no root thread can be resolved.
+    ``thread/status/changed``. The caller ``close()``s the client. Raises :class:`CodexAppServerError`
+    (or a transport ``OSError``) when the daemon is unreachable or no root thread can be resolved.
     """
+    started_at = time.monotonic()
     socket_path = get_codex_app_server_socket_path(get_codex_home(agent_state_dir))
     transport = connect_app_server_transport(socket_path)
     client = CodexAppServerClient(transport=transport)
+    connected_at = time.monotonic()
     try:
         client.initialize(_SWITCH_CLIENT_NAME, _SWITCH_CLIENT_VERSION)
+        initialized_at = time.monotonic()
         _subscribe_root_thread(client, agent_state_dir)
+        resumed_at = time.monotonic()
     except (CodexAppServerError, OSError):
         client.close()
         raise
-    return client
+    return SubscribedCodexClient(
+        client=client,
+        connect_seconds=connected_at - started_at,
+        initialize_seconds=initialized_at - connected_at,
+        thread_resume_seconds=resumed_at - initialized_at,
+    )
 
 
 class CodexModelResolver(HarnessModelResolver):
