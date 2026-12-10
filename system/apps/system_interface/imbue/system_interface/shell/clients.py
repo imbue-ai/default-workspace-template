@@ -26,6 +26,7 @@ from workspace_layout.primitives import WindowId
 from workspace_layout.records import ClientRecord
 from workspace_layout.records import EntryPresentation
 from workspace_layout.records import Viewport
+from workspace_layout.state_names import CLIENTS_FILENAME
 
 from imbue.app_sdk.identity import RequestIdentity
 from imbue.app_sdk.identity import is_owner_participant
@@ -44,7 +45,6 @@ from imbue.system_interface.shell.state_files import parse_versioned_document
 from imbue.system_interface.shell.state_files import read_json_object
 from imbue.system_interface.shell.state_files import write_json_atomic
 
-CLIENTS_FILENAME: Final[str] = "clients.json"
 CLIENTS_FILE_VERSION: Final[int] = 3
 # The tabbed shell's file: each client carried ``device_kind`` and ``active_view`` beside ``active_desktop``.
 # CLEANUP: drop ``_LEGACY_CLIENTS_FILE_VERSION``, ``_fold_legacy_client``, ``_folded_if_legacy`` (reading the

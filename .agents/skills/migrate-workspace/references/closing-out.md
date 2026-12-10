@@ -7,22 +7,23 @@ conversation, and tell the user the same thing in plain language. It names
 four things:
 
 - **What came over**, including which account was the old workspace's
-  default (the worker's report names it).
+  default (the worker's report names it), and the desktops: the browser the
+  user is on now has their old arrangement, and their other devices start
+  with the same desktops but windows unarranged, as on any new device.
 - **What's new** to the user's work in the release it moved to: the update
   checks' "what's new" digest, and each app setting a conversion dropped,
   such as an app that was switched off and now runs while its window is
   open.
 - **What needs attention and why**: each app the checks left a follow-up,
-  each rebuild-only setting, each unmerged branch, each window the desktops
-  could not bring, if the user had them laid out again, whether this
+  each rebuild-only setting, each unmerged branch, each window or icon the
+  desktops left behind, the terminals that came back fresh, whether this
   workspace's backups are on, and what sharing needs (below).
 - **What was deliberately excluded by design**, each with its one-line
   reason: the backup and tunnel secrets, the old workspace's published share
   and its grantees (this workspace is shared, and admits people, from its own
   Share panel), the old workspace's services agent, the template machinery,
   and what the old workspace's programs kept about that machine (its app
-  registry, its desktops and window layouts unless the user had them laid
-  out again, its screen and terminal records, its update runs). Never let an
+  registry, its screen and terminal records, its update runs). Never let an
   exclusion read as an oversight.
   `references/data-left-behind.md` has the reason for each file the data
   copy left behind.

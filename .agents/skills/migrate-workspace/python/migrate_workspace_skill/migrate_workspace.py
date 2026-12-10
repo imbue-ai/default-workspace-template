@@ -71,6 +71,14 @@ Local (no SSH):
     a tab and a message revives it. Idempotent: already-recreated agents are
     skipped.
 
+``restore-desktops``
+    Read the source's desktops off it (the shell's own state files, staged under
+    the checkpoint dir) and import them into this workspace's shell: every
+    desktop with its shortcuts and windows, each visitor's own desktop, and each
+    person's arrangement, which the first browser of theirs here takes up. A chat's window follows the chat recreated from it (the
+    recreate-agents ledger); a window or shortcut of something not here is left
+    behind and named.
+
 Deliberately NOT scripted: judging whether a migrated skill still means what it
 meant, semantic porting of template-file edits, and the verification
 checklist. Those need open-ended reading, and a
@@ -102,6 +110,7 @@ from migrate_workspace_skill.machine_state import cmd_state_entries
 from migrate_workspace_skill.package_conversion import cmd_convert_packages
 from migrate_workspace_skill.scheduled_jobs import cmd_list_jobs
 from migrate_workspace_skill.source_agents import DEFAULT_ACCOUNTS_DIR, cmd_list_agents
+from migrate_workspace_skill.source_desktops import cmd_restore_desktops
 from migrate_workspace_skill.source_git import cmd_baseline_diff, cmd_classify_branches
 from migrate_workspace_skill.source_layout import cmd_detect_layout
 from migrate_workspace_skill.source_ssh import EXIT_SSH_UNREACHABLE, SshError
@@ -298,6 +307,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--mngr-binary", default="mngr", help="The mngr binary to call."
     )
     recreate_parser.set_defaults(func=cmd_recreate_agents)
+
+    desktops_parser = sub.add_parser(
+        "restore-desktops",
+        help="Bring the source's desktops, their visitors, and each person's arrangement of them into this workspace's shell.",
+        parents=[common],
+    )
+    _add_ssh_options(desktops_parser, required=True)
+    desktops_parser.add_argument(
+        "--repo-root",
+        required=True,
+        help="The source's repo checkout (from detect-layout).",
+    )
+    desktops_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print the import and what it leaves behind; change nothing.",
+    )
+    desktops_parser.set_defaults(func=cmd_restore_desktops)
 
     convert_parser = sub.add_parser(
         "convert-packages",

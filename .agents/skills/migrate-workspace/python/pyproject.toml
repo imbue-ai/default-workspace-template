@@ -11,8 +11,11 @@ dependencies = [
     # copy-data closes the run in flight of each routine state it brings, through the routines library's own
     # state store (routines_contract.py).
     "routines",
+    # restore-desktops reads the source's desktops through the shell's own stores and imports them through its route.
+    "system-interface",
     # convert-packages runs update-self's user-package migration.
     "update-self-skill",
+    "workspace-layout",
 ]
 
 [build-system]

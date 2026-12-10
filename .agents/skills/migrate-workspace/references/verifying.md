@@ -37,24 +37,40 @@ Each item is a check, not an assumption:
   workspace is stopped, since until then the old one's backups are the only
   copy.
 
-## Open the apps, and offer the old desktops
+## Bring the desktops across
 
-Once the checklist is done, open the migrated **apps** as windows in default
-positions (`uv run --no-sync workspace-layout open <name>`), and do **not**
-open the recreated chats: there can be many, and a wall of windows is worse
-than none.
+Do this once the checklist is done. It rearranges the user's screen at once,
+so tell them first that their old desktops are about to replace this one's.
 
-The old workspace's desktops and window layouts stay behind
-(`references/data-left-behind.md`), so offer to lay them out here again. On a
-yes, tell the user it will rearrange their screen, then read the old desktops
-over SSH (`data/.state/system_interface/desktops.json`, and the newest layout
-file of each desktop under `placements/<desktop id>/`) and rebuild them with
-the `manage-desktop` skill: create each desktop, open each window that was
-open there, and place it as it was. A chat's window opens the chat recreated
-from it (the worker's recreate ledger maps old chat ids to new ones); a window
-of an app or chat that did not come over is named in the summary. Never copy
-the old desktop files into this workspace: its desktop reads them live, and
-they name browsers and chats that do not exist here.
+```bash
+uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py restore-desktops \
+    --ssh-host <host> --ssh-port <port> --ssh-user <user> \
+    --repo-root <repo_root>
+```
+
+It replaces this workspace's desktops with the old one's: each desktop with
+its name, colour, icons, wallpaper and windows, and the desktop made for each
+visitor, still theirs. Where each person had their windows comes too, to one
+browser per person: the browser the user is on now switches to it straight
+away, and someone with no browser here yet gets it on the first one they open
+this workspace with in the next 90 days. Every later browser starts as a new
+one does, so layouts do not look synced between devices. `--dry-run` prints
+the plan without changing anything.
+
+- **A chat's window** shows the chat recreated from it, so this runs after
+  the chats are recreated. With chat windows to follow and no chat recreated
+  yet, it stops with `chats_not_recreated` and changes nothing.
+- **A terminal's window** opens a fresh terminal, since its session did not
+  come over.
+- **`left_behind`** goes in the summary: a window of an app not installed
+  here, or of a chat that was not brought over, an icon for something not
+  here, a visitor whose desktop was gone, a theme not installed here (worn as
+  the standard one).
+- **`not_carried`** means there was nothing to bring: an old workspace with
+  no desktops. Then open the migrated **apps** as windows in default
+  positions instead (`uv run --no-sync workspace-layout open <name>`), and do
+  **not** open the recreated chats: there can be many, and a wall of windows
+  is worse than none.
 
 ## The AI-integration review
 

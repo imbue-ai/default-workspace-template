@@ -29,6 +29,7 @@ from workspace_layout.answers import OpenAnswer
 from workspace_layout.answers import PoppedOutWindow
 from workspace_layout.answers import ShowAnswer
 from workspace_layout.answers import TransientOpAnswer
+from workspace_layout.desktop_import import DesktopImportBody
 from workspace_layout.ops import ContextBody
 from workspace_layout.ops import InventoryBody
 from workspace_layout.ops import LoadBody
@@ -80,6 +81,7 @@ from workspace_layout.records import ShortcutTarget
 from workspace_layout.records import Viewport
 from workspace_layout.records import Wallpaper
 from workspace_layout.records import Window
+from workspace_layout.shell_url import DESKTOPS_IMPORT_ROUTE
 from workspace_layout.shell_url import DESKTOPS_ROUTE
 
 from imbue.app_sdk.routes import model_response
@@ -135,11 +137,13 @@ from imbue.system_interface.shell.errors import WindowPoppedOutError
 from imbue.system_interface.shell.ownership import owners_clients_newest_first
 from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.route_helpers import HTTP_CREATED
+from imbue.system_interface.shell.route_helpers import HTTP_FORBIDDEN
 from imbue.system_interface.shell.route_helpers import HTTP_NOT_FOUND
 from imbue.system_interface.shell.route_helpers import HTTP_NO_CONTENT
 from imbue.system_interface.shell.route_helpers import detail_response
 from imbue.system_interface.shell.route_helpers import request_identity
 from imbue.system_interface.shell.route_helpers import require_client
+from imbue.system_interface.shell.route_helpers import require_loopback
 from imbue.system_interface.shell.route_helpers import resolve_client
 from imbue.system_interface.shell.state import ShellState
 from imbue.system_interface.shell.theme_routes import ThemeChoiceRequest
@@ -264,6 +268,17 @@ def reorder_desktops() -> ResponseReturnValue:
     shell = _shell()
     reordered = shell.reorder_desktops(body.desktop_ids, request_identity())
     return model_response(DesktopsListing(desktops=tuple(shell.desktop_views(reordered))))
+
+
+def import_desktops() -> ResponseReturnValue:
+    """Replace every desktop with another workspace's, and carry each person's arrangement of them
+    (``workspace_layout.desktop_import``); the owner's alone, from loopback only, since it replaces every desktop."""
+    refusal = require_loopback()
+    if refusal is not None:
+        return refusal
+    if not request_identity().owner:
+        return detail_response("only the workspace's owner imports desktops", HTTP_FORBIDDEN)
+    return model_response(_shell().import_desktops(parse_request_body(DesktopImportBody)))
 
 
 def set_desktop_wallpaper(desktop_id: str) -> ResponseReturnValue:
@@ -541,6 +556,9 @@ def register_desktop_routes(application: Flask) -> None:
     application.add_url_rule(DESKTOPS_ROUTE, view_func=create_desktop, methods=["POST"], endpoint="create_desktop")
     application.add_url_rule(
         f"{DESKTOPS_ROUTE}/order", view_func=reorder_desktops, methods=["POST"], endpoint="reorder_desktops"
+    )
+    application.add_url_rule(
+        DESKTOPS_IMPORT_ROUTE, view_func=import_desktops, methods=["POST"], endpoint="import_desktops"
     )
     application.add_url_rule(
         "/api/desktops/<desktop_id>/settings",

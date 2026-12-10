@@ -29,6 +29,10 @@ from workspace_layout.records import GridCell
 from workspace_layout.records import ShortcutTarget
 from workspace_layout.records import Wallpaper
 from workspace_layout.records import Window
+from workspace_layout.state_names import DEFAULT_SHORTCUTS_OFFERED_FILENAME
+from workspace_layout.state_names import DESKTOPS_FILENAME
+from workspace_layout.state_names import DESKTOP_THEMES_FILENAME
+from workspace_layout.state_names import VISITOR_DESKTOPS_ADOPTED_FILENAME
 from workspace_themes.primitives import ThemeId
 
 from imbue.app_sdk.identity import RequestIdentity
@@ -70,18 +74,10 @@ from imbue.system_interface.shell.state_files import parse_versioned_document
 from imbue.system_interface.shell.state_files import read_json_object
 from imbue.system_interface.shell.state_files import write_json_atomic
 
-DESKTOPS_FILENAME: Final[str] = "desktops.json"
-# The workspace's default theme and each desktop's own (workspace-themes plan section 5.2).
-DESKTOP_THEMES_FILENAME: Final[str] = "desktop_themes.json"
 DESKTOP_THEMES_FILE_VERSION: Final[int] = 1
-# The default shortcuts the shell has offered (desktop plan section 3.2).
-DEFAULT_SHORTCUTS_OFFERED_FILENAME: Final[str] = "default_shortcuts_offered.json"
 DEFAULT_SHORTCUTS_OFFERED_FILE_VERSION: Final[int] = 2
 # The record's version while it named apps (``AppsOfferedDocument``).
 _APPS_OFFERED_FILE_VERSION: Final[int] = 1
-# Written once the visitors' desktops from before desktop owners have been given their visitors, so the fill-in
-# runs on one start only: a visitor's record still names a desktop the owner deleted, whose id the owner may reuse.
-VISITOR_DESKTOPS_ADOPTED_FILENAME: Final[str] = "visitor_desktops_adopted"
 
 # The one desktop a fresh workspace starts with (desktop plan section 3.2).
 DEFAULT_DESKTOP_NAME: Final[str] = "Home"
@@ -535,6 +531,33 @@ class DesktopStore(MutableModel):
                 DesktopsDocument(version=DESKTOPS_FILE_VERSION, desktops=(*existing_desktops, desktop))
             )
         return desktop
+
+    def read_offered_targets(self) -> frozenset[ShortcutTarget] | None:
+        """The default shortcut targets recorded as offered; None when there is no record, or only one of apps."""
+        with STATE_FILES_LOCK:
+            return self._read_offered_unlocked(())
+
+    def replace_desktops(
+        self,
+        desktops: Sequence[Desktop],
+        themes: ThemeChoices,
+        offered_targets: AbstractSet[ShortcutTarget] | None,
+        rows: Sequence[RegistryRow],
+    ) -> tuple[Desktop, ...]:
+        """Put ``desktops`` in place of every desktop and ``themes`` in place of every theme choice, answering the
+        desktops replaced. The offered record becomes ``offered_targets`` (where the desktops came from, what had
+        been offered there) with the targets of their shortcuts; with none given, those targets join the record as
+        it stands."""
+        with STATE_FILES_LOCK:
+            document = self._read_unlocked()
+            replaced = document.desktops if document is not None else ()
+            if offered_targets is not None:
+                self._write_offered_unlocked(offered_targets | shortcut_targets_on(desktops))
+            else:
+                self._record_offered_unlocked(shortcut_targets_on(desktops), replaced, rows)
+            self._write_themes_unlocked(themes)
+            self._write_unlocked(DesktopsDocument(version=DESKTOPS_FILE_VERSION, desktops=tuple(desktops)))
+        return replaced
 
     def update_settings(self, desktop_id: str, name: str, color: str | None, glyph: int | None) -> Desktop:
         """Rename one desktop, and replace its colour and glyph when given (the desktops phase shows neither; a

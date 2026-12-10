@@ -51,7 +51,9 @@ questions, merge, verify, and write the summary.
   a restart. Run the same steps: re-inventory with `--refresh`, skip what is
   already present (`recreate-agents` skips agents already in its ledger; the
   transfer skips files already in place), and bring over only what is new or
-  missing. Say
+  missing. `restore-desktops` serves its first result rather than importing
+  again; `--refresh` re-reads the old desktops and imports them again, which
+  replaces any arrangement made here since, so ask before passing it. Say
   what the second pass actually added.
 
 ## Steps
@@ -254,8 +256,7 @@ back here.
 Then read `references/verifying.md` and work through it: the checklist (each
 app opens on the user's own data, each skill is stamped and loads, the data
 is present, each chat renders its history, nothing shifted on the source,
-this workspace is backed up), opening the apps and offering to lay out the old
-workspace's desktops,
+this workspace is backed up), bringing the old workspace's desktops across,
 the AI-integration review, the latchkey grants, and the old GitHub sync.
 
 ## 9. Close out

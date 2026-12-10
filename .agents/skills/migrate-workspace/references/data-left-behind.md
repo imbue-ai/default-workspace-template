@@ -50,8 +50,8 @@ leaves those behind too, and the worker brings the ones the user chose.
 
 The shell's desktop files (`system_interface/`) are among what stays: this
 workspace's desktop reads those files live, and they name browsers and chats
-that do not exist here, so the lead offers to lay the desktops out again
-through the desktop itself, once the branch is merged.
+that do not exist here, so the lead brings the desktops across through the
+desktop itself, once the branch is merged.
 
 **What the old workspace's agents kept of their own runs.**
 
