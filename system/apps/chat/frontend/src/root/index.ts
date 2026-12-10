@@ -603,6 +603,17 @@ function onceListedAndAccountsLoaded(accountsLoaded: Promise<void>, take: () => 
   addChatsUpdatedListener(onceListed);
 }
 
+/** Whether the person is in a text field of the root, or (while this window holds the keyboard) of the shown chat's
+ *  page. The shell's focus request comes again a beat later, when they may already be typing a chat's new name, in
+ *  the send picker's search, or in a field of the chat itself. A page's own active element outlives the window losing
+ *  the keyboard, hence ``hasFocus``. ``matches`` because the page's elements belong to another realm. */
+function isTypingInTextField(): boolean {
+  const focused = document.activeElement;
+  if (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) return true;
+  if (!(focused instanceof HTMLIFrameElement) || !document.hasFocus()) return false;
+  return focused.contentDocument?.activeElement?.matches("input, textarea") ?? false;
+}
+
 function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
   const shell = connectToShell({
     capabilities: { navigation: true, closeChord: false },
@@ -635,10 +646,7 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
       m.redraw();
     },
     onFocusRequest: () => {
-      // The request comes again a beat later, when the person may already be typing a chat's new name or in the
-      // send picker's search.
-      const focused = document.activeElement;
-      if (!(focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement)) pool?.focusShown();
+      if (!isTypingInTextField()) pool?.focusShown();
     },
     onNavigate: (path) => {
       const target = new URL(path, window.location.origin);
