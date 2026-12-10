@@ -1,0 +1,1 @@
+`verify_app.py --restart` restarts the app through the `supervisord_client` library instead of its own copy of the socket transport, with the same messages and timeouts. The two new libraries are workspace members, and `supervisord_client` joins the bare search paths.

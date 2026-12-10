@@ -1,0 +1,30 @@
+[project]
+name = "app-error-scan"
+version = "0.1.0"
+description = "Surveys the supervised programs, their logs and the routines for what needs attention, as typed results: what the check-app-errors skill's scan reports and the Caretaker's check builds on."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "imbue-common",
+    "pydantic>=2.0",
+    # The routines that need attention, read as the `routines` command reads them.
+    "routines",
+    # The programs that are not running, asked over supervisord's control socket.
+    "supervisord-client",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/app_error_scan"]
+
+[dependency-groups]
+dev = [
+    # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
+    "ty==0.0.87",
+]
+
+# Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
+[tool.ty]

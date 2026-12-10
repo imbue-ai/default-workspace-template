@@ -624,8 +624,9 @@ and a `cpu_stretch` event (`events/cpu_stretches/events.jsonl`) whenever usage
 stayed at or above 90% of the available cores for at least two minutes,
 crediting the CPU to the registered agents and supervised programs whose
 descendants used it (`resource_sampler.StretchTracker`). The supervised
-programs come from `supervisor_rpc`, the reader of supervisord's control
-socket (`supervised_pids`). The memory figure beside each reading is the
+programs come from supervisord's control socket, through the stdlib-only
+`supervisord_client` library (`system/libs/supervisord_client`,
+`supervised_pids`), which the sampler puts on `sys.path` beside this package. The memory figure beside each reading is the
 guard's own (`meminfo`, the headroom file while it is fresh, else
 `/proc/meminfo`). The design is `docs/system/specs/system-monitor.md`.
 
