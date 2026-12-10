@@ -1,8 +1,6 @@
 """Tests for the reactor that surfaces an app-launched chat's window: once, to the clients connected when it can."""
 
 import json
-import time
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -21,6 +19,7 @@ from imbue.chat.auto_open import FLUSH_INTERVAL_SECONDS
 from imbue.chat.auto_open import is_auto_open_labeled
 from imbue.chat.primitives import ChatId
 from imbue.chat.shell_client import chat_show_args
+from imbue.chat.testing import wait_until_true
 
 _LABELED = {"assist": "true"}
 
@@ -287,23 +286,16 @@ def test_a_ledger_of_the_wrong_shape_starts_empty_and_says_its_history_is_gone(
     assert any("wrong shape" in record for record in loguru_records)
 
 
-def _wait_until(condition: Callable[[], bool], timeout_seconds: float) -> bool:
-    deadline = time.monotonic() + timeout_seconds
-    while not condition():
-        if time.monotonic() >= deadline:
-            return False
-        time.sleep(0.02)
-    return True
-
-
 def test_the_flush_thread_delivers_a_chat_owed_while_it_idled_with_nothing_owed() -> None:
     shell = FakeShell(clients=[connected_client("c1")])
     reactor = _reactor(shell)
     reactor.start()
     try:
         reactor.note_appeared(ChatId("chat-1"), _LABELED)
-        assert _wait_until(
-            lambda: reactor.ledger.is_delivered(ChatId("chat-1")), timeout_seconds=FLUSH_INTERVAL_SECONDS
+        wait_until_true(
+            lambda: reactor.ledger.is_delivered(ChatId("chat-1")),
+            timeout_seconds=FLUSH_INTERVAL_SECONDS,
+            what="the owed chat's delivery",
         )
     finally:
         reactor.stop()
@@ -320,8 +312,10 @@ def test_the_flush_thread_keeps_retrying_a_chat_owed_from_a_previous_run_until_a
     reactor.start()
     try:
         shell.clients = [connected_client("c1")]
-        assert _wait_until(
-            lambda: reactor.ledger.is_delivered(ChatId("chat-1")), timeout_seconds=FLUSH_INTERVAL_SECONDS * 3
+        wait_until_true(
+            lambda: reactor.ledger.is_delivered(ChatId("chat-1")),
+            timeout_seconds=FLUSH_INTERVAL_SECONDS * 3,
+            what="the owed chat's delivery",
         )
     finally:
         reactor.stop()

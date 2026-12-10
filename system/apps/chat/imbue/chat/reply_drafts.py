@@ -159,7 +159,7 @@ class ReplyDraftPublisher(MutableModel):
 
     def _run(self) -> None:
         is_looking = False
-        while True:
+        while not self._stop_event.is_set():
             if is_looking:
                 self._stop_event.wait(timeout=REPLY_DRAFT_POLL_INTERVAL_SECONDS)
             else:

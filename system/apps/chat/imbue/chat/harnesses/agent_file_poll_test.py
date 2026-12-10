@@ -1,10 +1,10 @@
 import os
 import threading
-import time
 from pathlib import Path
 
 from imbue.chat.harnesses.agent_file_poll import AgentFilePoller
 from imbue.chat.harnesses.agent_file_poll import AgentFilePollerGroup
+from imbue.chat.testing import wait_until_true
 
 _THREAD_NAME = "agent-file-poll-test-4417"
 
@@ -260,9 +260,7 @@ def test_a_group_runs_every_pollers_first_pass_before_start_returns_and_polls_on
         assert [thread.name for thread in new_threads] == [_THREAD_NAME]
 
         paths[3].write_text('{"model": "opus"}')
-        deadline = time.monotonic() + 5.0
-        while len(changed_by_poller[3]) < 2 and time.monotonic() < deadline:
-            time.sleep(0.01)
+        wait_until_true(lambda: len(changed_by_poller[3]) == 2, timeout_seconds=5.0, what="the rewrite's callback")
         assert changed_by_poller == [["agent-0"], ["agent-1"], ["agent-2"], ["agent-3", "agent-3"]]
     finally:
         group.stop()
