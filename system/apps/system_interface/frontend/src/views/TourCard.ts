@@ -373,8 +373,9 @@ export interface TourRingAttrs {
 }
 
 /** The ring around what the card on screen points at, when the shell rings that target (``isTargetRinged``): an
- *  element at that target's box, whose band the stylesheet draws just outside it (``.tour-ring``), under the card,
- *  taking no clicks. It follows the target on the redraws the card asks for. */
+ *  element at that target's box, whose band the stylesheet draws just outside it (``.tour-ring``), taking no
+ *  clicks. It is drawn on the layer just above the windows, so menus, notices and the card stay over it. It follows
+ *  the target on the redraws the card asks for. */
 export function TourRing(): m.Component<TourRingAttrs> {
   return {
     view(vnode) {
@@ -388,7 +389,7 @@ export function TourRing(): m.Component<TourRingAttrs> {
       return m("div", {
         "aria-hidden": "true",
         "data-tour-ring": target,
-        class: "tour-ring pointer-events-none fixed z-popover",
+        class: "tour-ring pointer-events-none fixed z-floating",
         style: { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` },
       });
     },
