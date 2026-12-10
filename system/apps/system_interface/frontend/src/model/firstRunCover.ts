@@ -79,6 +79,9 @@ export interface FirstRunChrome {
 let isExitWashed = false;
 // Whether the page is waiting out the chrome's color to come down, so a repeated end is not reported twice.
 let isTakingDown = false;
+// Whether the step has ended on this page. The app finishes it for good, so a window of the app that says it is
+// owed after that read its state before the end: one still loading under the cover as the owner left it.
+let hasEnded = false;
 
 /** The chrome said what it does with the step's end; one listening only now hears of a page already up, unless it
  * is already coming down. */
@@ -87,7 +90,8 @@ export function noteChromeWashesExit(isWashed: boolean, chrome: FirstRunChrome):
   if (pendingOrigin !== null && !isTakingDown) chrome.report(true);
 }
 
-/** Take the chat app's word for the step (`origin` is that app's own), tell the chrome, and redraw on a change. */
+/** Take the chat app's word for the step (`origin` is that app's own), tell the chrome, and redraw on a change.
+ *  Once the step has ended here, the cover stays down whatever is said after. */
 export function applyFirstRunProviderStep(
   isPending: boolean,
   origin: string,
@@ -95,13 +99,14 @@ export function applyFirstRunProviderStep(
   redraw: () => void,
 ): void {
   if (isPending) {
-    if (setFirstRunProviderStep(true, origin)) {
+    if (!hasEnded && setFirstRunProviderStep(true, origin)) {
       chrome.report(true);
       redraw();
     }
     return;
   }
   if (pendingOrigin === null || isTakingDown) return;
+  hasEnded = true;
   chrome.report(false);
   const takeDown = (): void => {
     isTakingDown = false;
@@ -113,4 +118,12 @@ export function applyFirstRunProviderStep(
   } else {
     takeDown();
   }
+}
+
+/** Forget everything heard of the step, as on a page that has only just loaded. Test-only. */
+export function resetFirstRunCoverForTesting(): void {
+  pendingOrigin = null;
+  isExitWashed = false;
+  isTakingDown = false;
+  hasEnded = false;
 }

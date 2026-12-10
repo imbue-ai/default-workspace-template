@@ -5,6 +5,7 @@ import {
   firstRunProvidersUrl,
   isFirstRunProviderStepPending,
   noteChromeWashesExit,
+  resetFirstRunCoverForTesting,
   setFirstRunProviderStep,
 } from "./firstRunCover";
 import type { FirstRunChrome } from "./firstRunCover";
@@ -26,8 +27,7 @@ function recordingChrome(): { chrome: FirstRunChrome; reports: boolean[]; schedu
 
 describe("the first run's cover", () => {
   afterEach(() => {
-    setFirstRunProviderStep(false, "");
-    noteChromeWashesExit(false, recordingChrome().chrome);
+    resetFirstRunCoverForTesting();
   });
 
   it("frames the reporting app's own page while the step is owed, and nothing once it is not", () => {
@@ -94,5 +94,36 @@ describe("the first run's cover", () => {
     noteChromeWashesExit(true, chrome);
     expect(reports).toEqual([true, false]);
     scheduled[0][0]();
+  });
+
+  it.each([
+    ["at once", false],
+    ["under a washing chrome's color", true],
+  ])(
+    "stays down once the step has ended %s, though a window that read it before the end says it is owed",
+    (_how, isWashed) => {
+      const { chrome, reports, scheduled } = recordingChrome();
+      noteChromeWashesExit(isWashed, chrome);
+      let redraws = 0;
+      applyFirstRunProviderStep(true, "https://chat.example", chrome, () => redraws++);
+      applyFirstRunProviderStep(false, "https://chat.example", chrome, () => redraws++);
+      for (const [run] of scheduled) run();
+
+      applyFirstRunProviderStep(true, "https://chat.example", chrome, () => redraws++);
+
+      expect(isFirstRunProviderStepPending()).toBe(false);
+      expect(reports).toEqual([true, false]);
+      expect(redraws).toBe(2);
+    },
+  );
+
+  it("goes up for a step that comes to be owed after a window said it was not", () => {
+    const { chrome, reports } = recordingChrome();
+    applyFirstRunProviderStep(false, "https://chat.example", chrome, () => undefined);
+
+    applyFirstRunProviderStep(true, "https://chat.example", chrome, () => undefined);
+
+    expect(firstRunProvidersUrl()).toBe("https://chat.example/?view=first-run");
+    expect(reports).toEqual([true]);
   });
 });
