@@ -750,8 +750,40 @@ def test_a_reload_shuts_down_the_retired_contexts_suspension_watchdog(
     assert not second.suspension_watchdog._shutdown_event.is_set()
 
 
-def test_a_settings_edit_takes_effect_at_the_next_sweep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The kill switch included: the local layer turns compaction off, and removing it turns it back on."""
+def _local_settings_path(tmp_path: Path) -> Path:
+    return tmp_path / ".mngr" / "settings.local.toml"
+
+
+def _disable_in_local_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _local_settings_path(tmp_path).write_text('is_allowed_in_pytest = true\n[plugins.autocompact]\nmode = "disabled"\n')
+
+
+def _remove_local_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _local_settings_path(tmp_path).unlink()
+
+
+def _disable_in_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MNGR__PLUGINS__AUTOCOMPACT__MODE", "disabled")
+
+
+def _remove_from_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MNGR__PLUGINS__AUTOCOMPACT__MODE")
+
+
+@pytest.mark.parametrize(
+    ("turn_off", "turn_back_on"),
+    [
+        pytest.param(_disable_in_local_settings, _remove_local_settings, id="local-settings-file"),
+        pytest.param(_disable_in_environment, _remove_from_environment, id="environment"),
+    ],
+)
+def test_a_settings_edit_takes_effect_at_the_next_sweep(
+    turn_off: Callable[[Path, pytest.MonkeyPatch], None],
+    turn_back_on: Callable[[Path, pytest.MonkeyPatch], None],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The kill switch included: a higher layer turns compaction off, and removing it turns it back on."""
     use_mngr_settings('[plugins.autocompact]\nmode = "proactive_timer"\n', tmp_path, monkeypatch)
     sweep_config = SweepMngrConfig()
     recorded_batches: list[list[str]] = []
@@ -765,10 +797,9 @@ def test_a_settings_edit_takes_effect_at_the_next_sweep(tmp_path: Path, monkeypa
 
     sweep()
     sweep()
-    local_settings = tmp_path / ".mngr" / "settings.local.toml"
-    local_settings.write_text('is_allowed_in_pytest = true\n[plugins.autocompact]\nmode = "disabled"\n')
+    turn_off(tmp_path, monkeypatch)
     sweep()
-    local_settings.unlink()
+    turn_back_on(tmp_path, monkeypatch)
     sweep()
 
     assert recorded_batches == [["chat-alpha"], ["chat-alpha"], ["chat-alpha"]]
