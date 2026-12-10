@@ -5,6 +5,7 @@
 // (`minds:first-run-provider-step`), which stays in the first run's cream meanwhile and, when the page ends, grows
 // the workspace's color over the window; the page comes down under that color.
 
+import { appOrigin } from "./pageUrl";
 import type { AppRecord } from "./records";
 
 /** Where the app that owes the page serves it, under its own origin. */
@@ -31,6 +32,13 @@ export function firstRunProviderAppInDocument(): Pick<AppRecord, "name" | "label
   return typeof name === "string" && typeof label === "string" && typeof url === "string"
     ? { name, label, url }
     : null;
+}
+
+/** The origin of the app `firstRunProviderAppInDocument` finds, for a shell at `host`, or null when it finds none.
+ *  It is the origin a frame of that app reports the step under, so the app's own report changes nothing. */
+export function firstRunProviderOriginInDocument(host: string, protocol: string): string | null {
+  const app = firstRunProviderAppInDocument();
+  return app === null ? null : new URL(appOrigin(app, host, protocol)).origin;
 }
 
 // The origin of the app that said the page is owed, or null while none is.

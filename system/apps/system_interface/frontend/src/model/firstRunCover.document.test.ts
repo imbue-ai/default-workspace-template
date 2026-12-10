@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 
-import { FIRST_RUN_PROVIDER_APP_META_TAG, firstRunProviderAppInDocument } from "./firstRunCover";
+import {
+  FIRST_RUN_PROVIDER_APP_META_TAG,
+  firstRunProviderAppInDocument,
+  firstRunProviderOriginInDocument,
+} from "./firstRunCover";
+import { windowPageUrl } from "./pageUrl";
 
 function nameInDocument(content: string): void {
   const tag = document.createElement("meta");
@@ -38,5 +43,25 @@ describe("the app the shell's page names as owing the first run's provider page"
     nameInDocument(content);
 
     expect(firstRunProviderAppInDocument()).toBeNull();
+  });
+
+  it("has no origin on a page that names none", () => {
+    expect(firstRunProviderOriginInDocument("127.0.0.1:8000", "http:")).toBeNull();
+  });
+
+  it.each([
+    ["a host with no workspace coordinate, from its registered URL", "127.0.0.1:8000", "http://localhost:8010"],
+    [
+      "a workspace host, from its label",
+      "shell-ab12.host-0123abcd.localhost:8421",
+      "http://chat-8aznofir.host-0123abcd.localhost:8421",
+    ],
+  ])("has the origin a window of it loads under on %s", (_what, host, origin) => {
+    const app = { name: "chat", label: "chat-8aznofir", url: "http://localhost:8010/" };
+    nameInDocument(JSON.stringify(app));
+
+    expect(firstRunProviderOriginInDocument(host, "http:")).toBe(origin);
+    // What a frame of the app reports the step under: were the two to differ, that report would reload the cover.
+    expect(new URL(windowPageUrl(app, "/?chat=1", host, "http:")).origin).toBe(origin);
   });
 });
