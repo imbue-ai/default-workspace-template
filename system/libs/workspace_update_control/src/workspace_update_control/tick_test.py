@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from workspace_update_control import control, tick
+from workspace_update_control.protocol import TICK_GATE_STAMP_PATH
 from workspace_update_control.testing import (
     STAGED_CREATED_CHAT,
     StagedUpdateWorkspace,
@@ -261,6 +262,23 @@ def test_a_tick_that_cannot_read_what_the_gate_watches_still_works_and_leaves_no
     assert staged.read_tick_gate_stamp() is None
     assert any(
         "could not read what the tick gate watches" in line
+        for line in staged.dispatcher_log_lines()
+    )
+
+
+def test_a_tick_that_cannot_remove_the_gates_stamp_still_works_and_writes_no_stamp(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    lead_id = _stage_a_run_whose_lead_stopped(staged)
+    stamp_path = staged.root / TICK_GATE_STAMP_PATH
+    stamp_path.mkdir(parents=True)
+
+    tick.main()
+
+    assert [revival[:2] for revival in _revivals(staged)] == [[lead_id, "-m"]]
+    assert stamp_path.is_dir()
+    assert any(
+        "could not remove the tick gate's stamp" in line
         for line in staged.dispatcher_log_lines()
     )
 

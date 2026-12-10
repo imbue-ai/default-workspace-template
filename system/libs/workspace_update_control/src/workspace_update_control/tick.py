@@ -31,6 +31,7 @@ from workspace_update_control.protocol import (
     TICK_GATE_STAMP_PATH,
 )
 from workspace_update_control.tick_gate import (
+    WatchedEntry,
     is_settled,
     render_stamp,
     snapshot_watched,
@@ -41,20 +42,32 @@ from workspace_update_control.tick_gate import (
 MAX_GATED_SECONDS: Final[float] = 60 * 60
 
 
-def main() -> None:
-    now = time.time()
+def _remove_stamp_and_snapshot_watched() -> list[WatchedEntry] | None:
+    """Take the last minute's stamp away and read what the gate watches; None when this minute is to leave no
+    stamp, because either could not be done.
+
+    Each failure is logged, which writes to a directory the gate watches, so the gate runs every minute
+    while it lasts, whatever stamp is left; the minute's own work goes on regardless.
+    """
     # Only a minute that finishes says what the next one needs: until then the gate runs every minute.
     try:
         os.remove(TICK_GATE_STAMP_PATH)
     except FileNotFoundError:
         pass
+    except OSError as exc:
+        write_log_line("could not remove the tick gate's stamp: %s" % exc)
+        return None
     # Before anything is read, so that whatever is written while this minute works reads as changed.
     try:
-        watched = snapshot_watched()
+        return snapshot_watched()
     except OSError as exc:
-        # Left with no stamp, the gate runs every minute, and this minute's work goes on.
         write_log_line("could not read what the tick gate watches: %s" % exc)
-        watched = None
+        return None
+
+
+def main() -> None:
+    now = time.time()
+    watched = _remove_stamp_and_snapshot_watched()
     agent_environment = AgentEnvironment()
     # Before the dispatcher's minute, which starts whatever schedule stands inside its window.
     cancel_schedule_armed_for_a_channel_left(now)
