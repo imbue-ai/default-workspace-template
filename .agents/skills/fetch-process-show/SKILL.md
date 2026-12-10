@@ -175,10 +175,10 @@ the user about it, before you end that turn**, so they are reading and
 looking at the sketch while the launch runs, which takes minutes. Words
 written after the launch reach them only when it is over. So write the
 message that presents the sketch, with everything `build-app` step 4 puts in
-it, as the last thing in the step that showed it; close that step, launch in
-a step of its own, and end the turn with one line. Hold the worker back only
-while you can name a doubt about the data's shape, and start it once that is
-settled.
+it, as the last thing in the progress step that showed it; close that
+progress step, launch in one of its own, and end the turn with one line. Hold
+the worker back only while you can name a doubt about the data's shape, and
+start it once that is settled.
 
 Say what the worker is for in one line of that message, in the terms of the
 ask ("While you look at this, I'm setting up the part that pulls the live
