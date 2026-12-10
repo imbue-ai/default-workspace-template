@@ -117,12 +117,14 @@ describe("ShortcutIcon", () => {
   it("marks selection, and slides between cells only while a drag is making room and it is not in the hand", () => {
     const selected = render({ isSelected: true });
     expect(selected.getAttribute("aria-pressed")).toBe("true");
-    // Selected is a band of the primary colour around the tile in place of its shadow, and the same colour
+    // Selected is a veil of the name's ink around the tile in place of its shadow, and the same veil
     // behind the name, which casts nothing.
-    expect(selected.querySelector(".shortcut-icon")?.className).toContain("ring-surface-primary-bold");
+    expect(selected.querySelector(".shortcut-icon")?.className).toContain("ring-(--desk-shortcut-label-color)/20");
     expect(selected.querySelector(".shortcut-icon")?.className).not.toContain("shadow-(--desk-icon-shadow)");
     expect(selected.querySelector(".shortcut-label")?.className).not.toContain("--desk-shortcut-label-shadow");
-    expect(selected.querySelector(".shortcut-label > span")?.className).toContain("bg-surface-primary-bold");
+    expect(selected.querySelector(".shortcut-label > span")?.className).toContain(
+      "bg-(--desk-shortcut-label-color)/20",
+    );
     unmountViews();
     // No drag: a cell change is the grid being re-fitted, which the icons take without sliding.
     expect(render().className).not.toContain("motion-safe:transition-[left,top]");

@@ -87,16 +87,17 @@ function shortcutContent(
         // paints nothing and pads nothing -- it is the shadow's shape and the hover's handle, and
         // the drawing fills it edge to edge.
         //
-        // The hover is the tile growing, which moves nothing around it. Selected is a band of the
-        // primary colour around the tile, drawn where the shadow would be: the two are one
-        // box-shadow, and a tile wearing the band casts nothing. The primary and not the selected
-        // fill, which is a tint made to sit on a surface and can vanish into a wallpaper.
+        // The hover is the tile growing, which moves nothing around it. Selected is a see-through
+        // band around the tile, drawn where the shadow would be: the two are one box-shadow, and a
+        // tile wearing the band casts nothing. The band is a veil of the name's own ink, which the
+        // wallpaper chose (dark on a light one, light on a dark one), so it shows on any wallpaper
+        // where a fixed fill can vanish into one.
         class:
           "shortcut-icon relative flex h-(--desk-icon-size) w-(--desk-icon-size) items-center justify-center " +
           "rounded-(--desk-icon-radius) [&>svg]:size-full " +
           (isLifted
             ? "shadow-(--desk-icon-shadow-lifted)"
-            : (isSelected ? "ring-4 ring-surface-primary-bold" : "shadow-(--desk-icon-shadow)") +
+            : (isSelected ? "ring-4 ring-(--desk-shortcut-label-color)/20" : "shadow-(--desk-icon-shadow)") +
               " transition-transform group-hover:scale-110"),
       },
       m.trust(appGlyph(app, ICON_MARKUP_SIZE)),
@@ -104,9 +105,9 @@ function shortcutContent(
     // The shadow is the wrapper's filter rather than the text's own: clamping the name to two
     // lines makes its box clip what overflows, and a text-shadow inside that box is cut off at
     // its edges. A filter paints the same silhouette from outside the clip. A selected name sits
-    // on a patch of the primary colour that hugs it, in the ink that colour is read in, and casts
-    // nothing: the patch is what sets it off the wallpaper. The patch's sides reach past the box
-    // by their own padding, so a name wraps where it did without one.
+    // on a patch of the same veil, in its usual ink, and casts nothing: the patch is what sets it
+    // off the wallpaper. The patch's sides reach past the box by their own padding, so a name
+    // wraps where it did without one, and `hugWrappedLines` narrows it to a name that wraps.
     m(
       "span",
       {
@@ -119,13 +120,33 @@ function shortcutContent(
         "span",
         {
           class:
-            "line-clamp-2 max-w-full rounded-md px-2 py-0.5 type-control " +
-            (isSelected ? "bg-surface-primary-bold text-content-on-primary" : "text-(--desk-shortcut-label-color)"),
+            "line-clamp-2 max-w-full rounded-md px-2 py-0.5 type-control text-(--desk-shortcut-label-color) " +
+            (isSelected ? "bg-(--desk-shortcut-label-color)/20" : ""),
+          oncreate: (vnode: m.VnodeDOM) => hugWrappedLines(vnode.dom as HTMLElement, isSelected),
+          onupdate: (vnode: m.VnodeDOM) => hugWrappedLines(vnode.dom as HTMLElement, isSelected),
         },
         label,
       ),
     ),
   ];
+}
+
+/** Narrow a selected name's box to its widest line. A box whose text wraps is as wide as the room it was
+ *  given, whatever the lines came to, so its patch would stand out past a short pair of lines ("Style" over
+ *  "Guide"); no style asks for the width of the lines themselves, so they are measured. The lines are read on
+ *  screen, where a lifted icon is drawn larger, and taken back to the box's own scale. */
+export function hugWrappedLines(box: HTMLElement, isSelected: boolean): void {
+  box.style.width = "";
+  if (!isSelected || box.offsetWidth === 0) return;
+  const text = document.createRange();
+  text.selectNodeContents(box);
+  const lines = typeof text.getClientRects === "function" ? [...text.getClientRects()] : [];
+  if (lines.length < 2) return;
+  const scale = box.getBoundingClientRect().width / box.offsetWidth;
+  const widest = Math.max(...lines.map((line) => line.width)) / scale;
+  const style = getComputedStyle(box);
+  const sides = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  box.style.width = `${Math.ceil(widest + sides)}px`;
 }
 
 /** The hover text a shortcut owes: why it is faint, or nothing when it is ready. */
