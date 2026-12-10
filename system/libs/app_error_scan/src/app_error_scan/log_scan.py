@@ -234,13 +234,12 @@ def scan_log_for_errors(path: Path) -> LogErrors | None:
     return scan_log_from(path, None)[0]
 
 
-def resume_offset(path: Path, earlier: LogPosition | None) -> int:
-    """Where a scan of the log picks up from an earlier one: where it stopped, when the file at the path is
-    still the one it read and has not shrunk below that point; otherwise the start (the log was rotated or
-    truncated, or there was no earlier scan). Raises OSError when the log cannot be read."""
+def resume_offset(stat: os.stat_result, earlier: LogPosition | None) -> int:
+    """Where a scan of an open log (``stat`` is the open file's) picks up from an earlier one: where it
+    stopped, when the file is still the one it read and has not shrunk below that point; otherwise the start
+    (the log was rotated or truncated, or there was no earlier scan)."""
     if earlier is None:
         return 0
-    stat = path.stat()
     if (stat.st_dev, stat.st_ino) != (
         earlier.device,
         earlier.inode,
@@ -253,19 +252,23 @@ def scan_log_from(
     path: Path, earlier: LogPosition | None
 ) -> tuple[LogErrors | None, LogPosition]:
     """The log's matching lines grouped, from where ``earlier`` stopped (``resume_offset``), or None when it
-    has none; and how far this scan read, for the next one. Raises OSError when the log cannot be read."""
-    start_offset = resume_offset(path, earlier)
+    has none; and how far this scan read, for the next one. A last line still being written is left for the
+    next scan, which reads it whole. Raises OSError when the log cannot be read."""
     tally = _LogTally(tally_by_key={})
     open_traceback: _OpenTraceback | None = None
     line_count = 0
     with path.open("rb") as log:
+        # The open file's identity, so a rotation between a look at the path and the open cannot pair one
+        # file's offset with another.
         stat = os.fstat(log.fileno())
+        start_offset = resume_offset(stat, earlier)
         log.seek(start_offset)
-        # Up to the end of the last whole line: a line still being written is read whole next time.
         end_offset = start_offset
-        for line_count, raw_line in enumerate(log, start=1):
-            if raw_line.endswith(b"\n"):
-                end_offset += len(raw_line)
+        for line_number, raw_line in enumerate(log, start=1):
+            if not raw_line.endswith(b"\n"):
+                break
+            line_count = line_number
+            end_offset += len(raw_line)
             line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
             if open_traceback is not None:
                 if open_traceback.is_body(line):
