@@ -5,20 +5,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   showsCoachMarks: false,
   openShareSettingsWithCoachMark: vi.fn(),
-  showCoachCard: vi.fn(),
   focusComposer: vi.fn(() => true),
+  submitSuggestion: vi.fn(),
 }));
 
 vi.mock("../shell", () => ({
   showsCoachMarks: () => mocks.showsCoachMarks,
   openShareSettingsWithCoachMark: mocks.openShareSettingsWithCoachMark,
-  showCoachCard: mocks.showCoachCard,
 }));
-vi.mock("./MessageInput", () => ({ focusComposer: mocks.focusComposer }));
+vi.mock("./MessageInput", () => ({ focusComposer: mocks.focusComposer, submitSuggestion: mocks.submitSuggestion }));
 
 import type { ChatRootEmbedApi } from "../embedApi";
-import { BUILD_APP_COACH_TEXT, CONNECT_DATA_COACH_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
+import { BUILD_APP_COACH_TEXT, CONNECT_DATA_REQUEST_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
 import { canRunSuggestionAction, runSuggestionAction } from "./suggestion-actions";
+
+const CHAT_ID = "chat-1";
 
 /** Frame this page under ``parent`` for the length of a test: a chat root, or the shell, which exposes nothing. */
 function framedBy(parent: { chatRootEmbed?: Partial<ChatRootEmbedApi> }): void {
@@ -39,8 +40,8 @@ function bubbleText(): string | null {
 beforeEach(() => {
   mocks.showsCoachMarks = false;
   mocks.openShareSettingsWithCoachMark.mockClear();
-  mocks.showCoachCard.mockClear();
   mocks.focusComposer.mockClear();
+  mocks.submitSuggestion.mockClear();
 });
 
 afterEach(() => {
@@ -67,17 +68,16 @@ describe("whether this page can do what a suggestion's click asks for", () => {
     expect(canRunSuggestionAction("new_chat_coach")).toBe(true);
   });
 
-  it("reaches the chrome's share panel and permissions button only where a chrome says it draws coach marks", () => {
+  it("reaches the chrome's share panel only where a chrome says it draws coach marks", () => {
     expect(canRunSuggestionAction("phone_access")).toBe(false);
-    expect(canRunSuggestionAction("connect_data_coach")).toBe(false);
 
     mocks.showsCoachMarks = true;
     expect(canRunSuggestionAction("phone_access")).toBe(true);
-    expect(canRunSuggestionAction("connect_data_coach")).toBe(true);
   });
 
-  it("can always point at its own composer", () => {
+  it("can always point at its own composer, and always send its agent a request", () => {
     expect(canRunSuggestionAction("build_app_coach")).toBe(true);
+    expect(canRunSuggestionAction("connect_data_request")).toBe(true);
   });
 });
 
@@ -86,7 +86,7 @@ describe("a click on an action suggestion", () => {
     const showNewChatCoachMark = vi.fn();
     framedBy({ chatRootEmbed: { showNewChatCoachMark } });
 
-    runSuggestionAction("new_chat_coach");
+    runSuggestionAction("new_chat_coach", CHAT_ID);
 
     expect(showNewChatCoachMark).toHaveBeenCalledTimes(1);
     // The mark is the chat list's to draw: this page draws none.
@@ -94,7 +94,7 @@ describe("a click on an action suggestion", () => {
   });
 
   it("asks the chrome for its share panel with a coach mark at its phone-access control", () => {
-    runSuggestionAction("phone_access");
+    runSuggestionAction("phone_access", CHAT_ID);
 
     expect(mocks.openShareSettingsWithCoachMark).toHaveBeenCalledTimes(1);
     expect(mocks.openShareSettingsWithCoachMark).toHaveBeenCalledWith("mobile-access");
@@ -103,7 +103,7 @@ describe("a click on an action suggestion", () => {
   it("points a coach mark at the composer's text area, and puts the keyboard in it", () => {
     const textbox = composerTextbox();
 
-    runSuggestionAction("build_app_coach");
+    runSuggestionAction("build_app_coach", CHAT_ID);
 
     expect(bubbleText()).toBe(BUILD_APP_COACH_TEXT);
     expect(BUILD_APP_COACH_TEXT).toBe(
@@ -118,19 +118,19 @@ describe("a click on an action suggestion", () => {
   });
 
   it("draws nothing on a page with no composer", () => {
-    runSuggestionAction("build_app_coach");
+    runSuggestionAction("build_app_coach", CHAT_ID);
 
     expect(bubbleText()).toBeNull();
     expect(mocks.focusComposer).not.toHaveBeenCalled();
   });
 
-  it("asks the shell for a card under the chrome's permissions button, with the words to show", () => {
-    runSuggestionAction("connect_data_coach");
+  it("sends the chat's agent a request for help connecting the user's data, and draws nothing", () => {
+    runSuggestionAction("connect_data_request", CHAT_ID);
 
-    expect(mocks.showCoachCard).toHaveBeenCalledTimes(1);
-    expect(mocks.showCoachCard).toHaveBeenCalledWith(CONNECT_DATA_COACH_TEXT, "permissions");
-    expect(CONNECT_DATA_COACH_TEXT).toBe(
-      "**Just ask your agent to connect anything!**\n\nYou can always see your connections here as well.",
-    );
+    expect(mocks.submitSuggestion).toHaveBeenCalledTimes(1);
+    expect(mocks.submitSuggestion).toHaveBeenCalledWith(CHAT_ID, CONNECT_DATA_REQUEST_TEXT);
+    expect(CONNECT_DATA_REQUEST_TEXT).toBe("Can you help me connect my data?");
+    expect(bubbleText()).toBeNull();
+    expect(mocks.openShareSettingsWithCoachMark).not.toHaveBeenCalled();
   });
 });

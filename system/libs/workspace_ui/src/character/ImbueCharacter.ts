@@ -13,11 +13,11 @@
  */
 
 import m from "mithril";
+import { CHARACTER_COLOR } from "./appearance";
 import { type CharacterElements, driveCharacter, paintAtRest } from "./characterView";
 import { applyMood, type CharacterMood, hover, jump, posture, press, releasePress, unhover } from "./poses";
 import { type BlobRig, createBlobRig } from "./rig";
-import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
-import { CHARACTER_COLOR } from "./stillFrame";
+import { partAttrs } from "../themes/parts";
 
 /** The catalog id the workspace answers with this component instead of an image.
  *  Matches `LIVE_DESIGN_ID` in the shell's avatar package. */
