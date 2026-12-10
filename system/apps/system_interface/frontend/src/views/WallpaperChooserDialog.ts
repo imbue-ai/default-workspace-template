@@ -11,6 +11,7 @@ import { tileClass } from "@imbue/workspace-ui/src/components/Card";
 import { FIELD_ERROR_CLASS } from "@imbue/workspace-ui/src/components/Input";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
 import type { Desktop, Wallpaper, WallpaperListing } from "../model/records";
 
@@ -109,13 +110,16 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
     });
   }
 
-  /** "Add wallpaper": drafts the request into the chat, where the picture is attached and the agent adds it. */
+  /** "Add...": drafts the request into the chat, where the picture is attached and the agent adds it. */
   function addWallpaperTile(onAddWallpaper: () => void): m.Vnode {
     return m(
       "button",
       {
         type: "button",
         "data-add-wallpaper": "",
+        // The tile says "Add..." to fit; its full name is said to a screen reader and shown on hover.
+        "aria-label": "Add wallpaper",
+        ...hoverTooltipAttrs("Add wallpaper", "above"),
         class: tileClass({
           dashed: true,
           extra: "flex aspect-4/3 w-full flex-col items-center justify-center gap-1",
@@ -123,8 +127,8 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
         onclick: onAddWallpaper,
       },
       [
-        m("span", { "aria-hidden": "true", class: "type-display text-content-subtle" }, "+"),
-        m("span", { class: "type-caption text-center text-content" }, "Add wallpaper..."),
+        m("span", { "aria-hidden": "true", class: "flex text-content-subtle" }, m.trust(icon("plus", { size: 20 }))),
+        m("span", { class: "type-caption text-center text-content" }, "Add..."),
       ],
     );
   }

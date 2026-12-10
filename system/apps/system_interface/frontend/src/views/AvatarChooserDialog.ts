@@ -12,6 +12,7 @@ import m from "mithril";
 import { tileClass } from "@imbue/workspace-ui/src/components/Card";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { startDownload } from "@imbue/workspace-ui/src/download";
 import { TILE_PART, partAttrs } from "@imbue/workspace-ui/src/themes/parts";
@@ -116,7 +117,7 @@ function designOwnTile(attrs: AvatarChooserDialogAttrs): m.Vnode {
       onclick: () => attrs.onDesignOwn?.(),
     },
     [
-      m("span", { "aria-hidden": "true", class: "type-display text-content-subtle" }, "+"),
+      m("span", { "aria-hidden": "true", class: "flex text-content-subtle" }, m.trust(icon("plus", { size: 20 }))),
       m("span", { class: "type-caption text-center text-content" }, "Design your own..."),
     ],
   );

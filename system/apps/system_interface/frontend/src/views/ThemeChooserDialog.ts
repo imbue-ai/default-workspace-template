@@ -12,6 +12,7 @@ import { FIELD_ERROR_CLASS } from "@imbue/workspace-ui/src/components/Input";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
 import type { AppRecord, Desktop } from "../model/records";
 import { availableTheme, resolveDesktopTheme, type ThemeCatalog, type ThemeRecord } from "../model/themes";
@@ -164,11 +165,8 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
       [
         m(
           "span",
-          {
-            "aria-hidden": "true",
-            class: "flex size-8 items-center justify-center type-display text-content-subtle",
-          },
-          "+",
+          { "aria-hidden": "true", class: "flex size-8 items-center justify-center text-content-subtle" },
+          m.trust(icon("plus", { size: 20 })),
         ),
         m("span", { class: "type-caption text-center text-content" }, "Make your own..."),
       ],
