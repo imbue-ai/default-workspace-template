@@ -654,7 +654,7 @@ out the maximize control, and any way to maximize, snap, or go fullscreen;
 `opens_at`, `open_width` and `open_height` say where (along the cascade, or in
 the backdrop's bottom-left corner) and at what size in pixels a window first
 opens for a client that has not placed it (`open_frame` in
-`shell/desktop_document.py`). The onboarding checklist declares the first three.
+`shell/desktop_document.py`). The onboarding checklist declares them all.
 The taskbar shows the launcher field, the overview button, one entry per window
 of the active desktop, and the tray. A pinned window's entry is a plain entry
 like any other window's, except that its Close closes the window for this client

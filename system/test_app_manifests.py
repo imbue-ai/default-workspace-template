@@ -21,6 +21,7 @@ from app_manifest.manifest import (
     AppManifest,
     ManifestReadMode,
     TitleBarStyle,
+    WindowOpensAt,
     WindowSettings,
     load_manifest,
 )
@@ -852,12 +853,17 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     # listens, so the chat's frames alone are handed the microphone.
     assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {"chat"}
     # The onboarding checklist is the one built-in drawn as a small panel: the compact title bar, never maximized,
-    # and as tall as its list.
-    assert {
-        name: (manifest.window.title_bar, manifest.window.can_maximize, manifest.window.fits_content_height)
-        for name, manifest in by_name.items()
-        if manifest.window != WindowSettings()
-    } == {"onboarding-checklist": (TitleBarStyle.COMPACT, False, True)}
+    # as tall as its list, and first shown in the desktop's bottom-left corner.
+    assert {name: manifest.window for name, manifest in by_name.items() if manifest.window != WindowSettings()} == {
+        "onboarding-checklist": WindowSettings(
+            title_bar=TitleBarStyle.COMPACT,
+            can_maximize=False,
+            fits_content_height=True,
+            opens_at=WindowOpensAt.BOTTOM_LEFT,
+            open_width=260,
+            open_height=220,
+        )
+    }
     # Where the minds Share tab lists each built-in: never for an internal one, under its System group for the
     # interfaces the workspace is built out of, and up front for the rest.
     assert {
