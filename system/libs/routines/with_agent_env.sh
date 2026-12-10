@@ -64,7 +64,7 @@ set +a
 
 # cron hands its jobs a bare PATH (typically /usr/bin:/bin), so anything installed
 # under /usr/local/bin -- latchkey included -- is invisible to a scheduled job
-# unless the wrapper names it. The same list bootstrap gives the recovery cron entry.
+# unless the wrapper names it. The same list bootstrap gives its cron entries.
 export PATH="/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin${PATH:+:$PATH}"
 cd /home/user/workspace
 exec "$@"
