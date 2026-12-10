@@ -45,7 +45,7 @@ import {
   VIEWPORT_REPORT_DEBOUNCE_MS,
   chooseInitialDesktopId,
 } from "./DesktopStore";
-import type { ImmersiveBridge, PopOutBridge, StoreDependencies } from "./DesktopStore";
+import type { ImmersiveBridge, PageDriver, PopOutBridge, StoreDependencies } from "./DesktopStore";
 import type { ClientStateReport } from "./socket";
 
 const METRICS = themeMetricsRecord();
@@ -143,6 +143,20 @@ function makePopOutStore(
     reportDetachedWindows: (windows) => reports.push(windows),
   };
   return { store: makeStore(() => undefined, { popOut, soloWindowId, isSoloReopened }), calls, reports };
+}
+
+/** A page layer that does nothing and has no window drawn, but for what ``overrides`` gives it. */
+function pageDriverWith(overrides: Partial<PageDriver> = {}): PageDriver {
+  return {
+    reload: () => undefined,
+    reloadApp: () => undefined,
+    resendTheme: () => undefined,
+    broadcastKeybindingsChanged: () => undefined,
+    requestClose: () => undefined,
+    ownsCloseChord: () => false,
+    chromeHeightOf: () => null,
+    ...overrides,
+  };
 }
 
 /** A started store; the apps come from the inventory (``api.apps``), no socket message needed. */
@@ -886,15 +900,7 @@ describe("windows", () => {
     ];
     const store = await startedStore();
     const requested: string[] = [];
-    store.setPageDriver({
-      reload: () => undefined,
-      reloadApp: () => undefined,
-      resendTheme: () => undefined,
-      broadcastKeybindingsChanged: () => undefined,
-      requestClose: (id) => void requested.push(id),
-      ownsCloseChord: () => false,
-      chromeHeightOf: () => null,
-    });
+    store.setPageDriver(pageDriverWith({ requestClose: (id) => void requested.push(id) }));
     await store.closeFocusedWindow();
     expect(requested).toEqual([]);
     expect(api.calls.filter((call) => call.startsWith("closeWindow"))).toEqual([]);
@@ -905,15 +911,7 @@ describe("windows", () => {
   it("the close chord tells the focused page first", async () => {
     const store = await startedStore();
     const requested: string[] = [];
-    store.setPageDriver({
-      reload: () => undefined,
-      reloadApp: () => undefined,
-      resendTheme: () => undefined,
-      broadcastKeybindingsChanged: () => undefined,
-      requestClose: (id) => void requested.push(id),
-      ownsCloseChord: () => false,
-      chromeHeightOf: () => null,
-    });
+    store.setPageDriver(pageDriverWith({ requestClose: (id) => void requested.push(id) }));
     await store.closeFocusedWindow();
     expect(requested).toEqual(["win-1"]);
     expect(api.calls).toContain("closeWindow:home:win-1");
@@ -922,15 +920,9 @@ describe("windows", () => {
   it("the close chord leaves the window of a page that owns the chord open", async () => {
     const store = await startedStore();
     const requested: string[] = [];
-    store.setPageDriver({
-      reload: () => undefined,
-      reloadApp: () => undefined,
-      resendTheme: () => undefined,
-      broadcastKeybindingsChanged: () => undefined,
-      requestClose: (id) => void requested.push(id),
-      ownsCloseChord: (id) => id === "win-1",
-      chromeHeightOf: () => null,
-    });
+    store.setPageDriver(
+      pageDriverWith({ requestClose: (id) => void requested.push(id), ownsCloseChord: (id) => id === "win-1" }),
+    );
     await store.closeFocusedWindow();
     expect(requested).toEqual(["win-1"]);
     expect(api.calls.filter((call) => call.startsWith("closeWindow"))).toEqual([]);
@@ -969,15 +961,12 @@ describe("windows", () => {
   it("routes the agent's refresh ops to the pages and the reload to the interface", async () => {
     const store = await startedStore();
     const reloaded: string[] = [];
-    store.setPageDriver({
-      reload: (id) => void reloaded.push(`window:${id}`),
-      reloadApp: (app) => void reloaded.push(`app:${app}`),
-      resendTheme: () => undefined,
-      broadcastKeybindingsChanged: () => undefined,
-      requestClose: () => undefined,
-      ownsCloseChord: () => false,
-      chromeHeightOf: () => null,
-    });
+    store.setPageDriver(
+      pageDriverWith({
+        reload: (id) => void reloaded.push(`window:${id}`),
+        reloadApp: (app) => void reloaded.push(`app:${app}`),
+      }),
+    );
     socket.deliver().onLayoutOp({ op: "refresh", args: { window: "win-1" }, requester: "" });
     socket.deliver().onLayoutOp({ op: "refresh", args: { app: "docs" }, requester: "" });
     socket.deliver().onLayoutOp({ op: "reload_system_interface", args: {}, requester: "" });
@@ -988,15 +977,7 @@ describe("windows", () => {
   it("sends an app's pages the theme again when its theming is turned on or off, and leaves other apps alone", async () => {
     const store = await startedStore();
     const resent: string[] = [];
-    store.setPageDriver({
-      reload: () => undefined,
-      reloadApp: () => undefined,
-      resendTheme: (app) => void resent.push(app),
-      broadcastKeybindingsChanged: () => undefined,
-      requestClose: () => undefined,
-      ownsCloseChord: () => false,
-      chromeHeightOf: () => null,
-    });
+    store.setPageDriver(pageDriverWith({ resendTheme: (app) => void resent.push(app) }));
     socket.deliver().onAppsUpdated([appRecord("docs", { theming: "on" }), appRecord("notes")]);
     resent.length = 0;
     socket.deliver().onAppsUpdated([appRecord("docs", { theming: "off" }), appRecord("notes")]);
@@ -2236,18 +2217,14 @@ describe("a window whose app fits it to its page's height", () => {
     });
     const store = make();
     await store.start(NO_LINK);
-    store.setPageDriver({
-      reload: () => undefined,
-      reloadApp: () => undefined,
-      resendTheme: () => undefined,
-      broadcastKeybindingsChanged: () => undefined,
-      requestClose: () => undefined,
-      ownsCloseChord: () => false,
-      chromeHeightOf: (windowId) => {
-        measured.push(windowId);
-        return chromeHeight;
-      },
-    });
+    store.setPageDriver(
+      pageDriverWith({
+        chromeHeightOf: (windowId) => {
+          measured.push(windowId);
+          return chromeHeight;
+        },
+      }),
+    );
     return store;
   }
 
@@ -3940,15 +3917,7 @@ describe("the phone layout", () => {
   it("reloads the shown page when the socket comes back after the page was out of sight", async () => {
     const store = await phoneStore(["win-1"]);
     const reloaded: string[] = [];
-    store.setPageDriver({
-      reload: (id) => void reloaded.push(id),
-      reloadApp: () => undefined,
-      resendTheme: () => undefined,
-      broadcastKeybindingsChanged: () => undefined,
-      requestClose: () => undefined,
-      ownsCloseChord: () => false,
-      chromeHeightOf: () => null,
-    });
+    store.setPageDriver(pageDriverWith({ reload: (id) => void reloaded.push(id) }));
     socket.deliver().onConnected();
     socket.deliver().onConnected();
     expect(reloaded).toEqual([]);
@@ -3960,15 +3929,7 @@ describe("the phone layout", () => {
   it("does not reload the shown page on a later reconnect when the socket held while the page was away", async () => {
     const store = await phoneStore(["win-1"]);
     const reloaded: string[] = [];
-    store.setPageDriver({
-      reload: (id) => void reloaded.push(id),
-      reloadApp: () => undefined,
-      resendTheme: () => undefined,
-      broadcastKeybindingsChanged: () => undefined,
-      requestClose: () => undefined,
-      ownsCloseChord: () => false,
-      chromeHeightOf: () => null,
-    });
+    store.setPageDriver(pageDriverWith({ reload: (id) => void reloaded.push(id) }));
     socket.deliver().onConnected();
     store.onVisibilityChange(false);
     store.onVisibilityChange(true);
