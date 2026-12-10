@@ -135,7 +135,7 @@ def test_each_window_setting_is_declared_on_its_own(window: dict[str, object], e
 
 
 _NOT_A_TITLE_BAR = r"window\.title_bar\n +Input should be 'standard' or 'compact'"
-_NOT_A_BOOLEAN = r"window\.can_maximize\n +Input should be a valid boolean"
+_MAXIMIZE_NOT_A_BOOLEAN = r"window\.can_maximize\n +Input should be a valid boolean"
 _FIT_NOT_A_BOOLEAN = r"window\.fits_content_height\n +Input should be a valid boolean"
 
 
@@ -146,8 +146,8 @@ _FIT_NOT_A_BOOLEAN = r"window\.fits_content_height\n +Input should be a valid bo
         ({"title_bar": "COMPACT"}, _NOT_A_TITLE_BAR),
         ({"title_bar": ""}, _NOT_A_TITLE_BAR),
         ({"title_bar": True}, _NOT_A_TITLE_BAR),
-        ({"can_maximize": "sometimes"}, _NOT_A_BOOLEAN),
-        ({"can_maximize": 0.5}, _NOT_A_BOOLEAN),
+        ({"can_maximize": "sometimes"}, _MAXIMIZE_NOT_A_BOOLEAN),
+        ({"can_maximize": 0.5}, _MAXIMIZE_NOT_A_BOOLEAN),
         ({"fits_content_height": "sometimes"}, _FIT_NOT_A_BOOLEAN),
         ({"fits_content_height": 2}, _FIT_NOT_A_BOOLEAN),
         ({"shape": "round"}, r"window\.shape\n +Extra inputs are not permitted"),
