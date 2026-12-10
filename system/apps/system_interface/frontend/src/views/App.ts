@@ -90,7 +90,7 @@ import type { TourController } from "../model/tour";
 import { AVATAR_DESIGN_PROMPT, AvatarChooserDialog } from "./AvatarChooserDialog";
 import { Backdrop } from "./Backdrop";
 import type { BackdropLetterbox } from "./Backdrop";
-import { THEME_DESIGN_PROMPT, THEME_LOGO_APP, ThemeChooserDialog } from "./ThemeChooserDialog";
+import { THEME_DESIGN_PROMPT, ThemeChooserDialog } from "./ThemeChooserDialog";
 import { KeyboardShortcutsDialog } from "./KeyboardShortcutsDialog";
 import { ResourceGaugeDialog } from "./ResourceGaugeDialog";
 import { resourceCardRows } from "./tray/ResourceCard";
@@ -1306,7 +1306,6 @@ export function App(): m.Component<AppAttrs> {
     if (desktop === null) return null;
     return m(ThemeChooserDialog, {
       desktop,
-      logoApp: appByName(current.getState(), THEME_LOGO_APP) ?? null,
       onSave: async (themeChoice) => {
         // A theme made the workspace's default is worn by this desktop as the default, not as its own.
         if (themeChoice.isWorkspaceDefault) await current.setDefaultTheme(themeChoice.theme);

@@ -9,4 +9,4 @@ The theme chooser no longer carries a "Theme of <desktop>" heading over its tile
 The wallpaper, avatar and theme choosers no longer dim the desktop behind them, where each pick shows.
 The dashed tile that adds another in the wallpaper, avatar and theme choosers wears the standard plus icon at 20px, in place of a typed plus sign, with its label in the icon's colour.
 A selected desktop icon wears a band of the selected fill around its tile, in place of its shadow, and its name sits on a patch of the same fill with no shadow; the tinted box around the icon and name together is gone.
-In the theme chooser, a theme that draws no icons of its own is no longer pictured by the Files icon: a built-in one shows the chat's icon, the workspace's own mark, and one added to the workspace shows a pair of upright paintbrushes, a wide one and a thin one.
+In the theme chooser, a theme that draws no icons of its own is no longer pictured by the Files icon: a built-in one shows the workspace's own mark (the figure that was the chat's icon), and one added to the workspace shows a pair of upright paintbrushes, a wide one and a thin one.
