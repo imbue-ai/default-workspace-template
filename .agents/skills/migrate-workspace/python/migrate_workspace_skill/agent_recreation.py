@@ -32,12 +32,6 @@ _CARRIED_LABELS = (_USER_CREATED_LABEL, _AGENT_CREATED_LABEL, "project")
 DISPLAY_NAME_LABEL = "display_name"
 
 
-# Where the chat app keeps one folder per signed-in provider account; a chat's
-# transcripts sit under its account's folder, and a recreated chat is bound to
-# the same folder here.
-DEFAULT_ACCOUNTS_DIR = "/home/user/.minds/accounts"
-
-
 def plan_agent_names(
     existing: Sequence[str], desired: Sequence[tuple[str, str]]
 ) -> dict[str, str]:
