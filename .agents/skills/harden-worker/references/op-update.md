@@ -164,9 +164,11 @@ If the change introduces a new persisted store or enlarges an existing one --
 newly fetching and storing data, adding a log/cache/archive, or widening what an
 existing store retains -- read "Bound disk growth" in `data-and-storage.md` and
 apply its contract to that store: give it an explicit retention bound, evict as
-part of the run that writes, and cover the bound with a test. An update that
-turns a stateless creation into one that accretes is exactly where an unbounded
-store slips in, since the harden attention is otherwise on the changed path.
+part of the run that writes, and cover the bound with a test, unless the store
+is the user's only copy of something, which that section leaves whole. An
+update that turns a stateless creation into one that accretes is exactly where
+an unbounded store slips in, since the harden attention is otherwise on the
+changed path.
 
 ### Review gates
 
