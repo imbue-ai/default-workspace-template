@@ -1,10 +1,10 @@
 """The version a workspace's release channel is on: the newest version the workspace may take.
 
-The release feed publishes one file for each channel, ``<feed>/<channel>-web.json``, that names a template
-version (``templateRef``). A new workspace on that channel is created at it, and a workspace on that channel
-updates to it. The workspace reads the file itself, at most once an hour, and keeps the last answer in
-``channel-version.json`` with how the last read went, so a client shows what is available without reading the
-feed, and a read that fails leaves the last version on display.
+The release feed publishes one file for each channel, ``<feed>/<channel>-workspace.json``, that names the template
+version (``templateRef``) a workspace on that channel updates to. The release a new workspace is created at from
+the web is a pin of its own, which this does not read. The workspace reads the file itself, at most once an hour,
+and keeps the last answer in ``channel-version.json`` with how the last read went, so a client shows what is
+available without reading the feed, and a read that fails leaves the last version on display.
 
 A client from before the workspace read the feed names the newest version it knows (``ceiling``) when it arms,
 starts, or refreshes an armed schedule. While such a client keeps asking, its version bounds the channel's: that
@@ -45,7 +45,7 @@ CHANNEL_READ_INTERVAL_SECONDS: Final[float] = 60 * 60
 CLIENT_CEILING_HOLD_SECONDS: Final[float] = 15 * 60
 
 # The key the channel's file names the version under, as the release feed's publisher writes it
-# (``TEMPLATE_REF_KEY`` in the mngr repository's ``scripts/release_channel/web_channels.py``).
+# (``TEMPLATE_REF_KEY`` in the mngr repository's ``scripts/release_channel/template_pins.py``).
 _TEMPLATE_REF_KEY: Final[str] = "templateRef"
 _TEMPLATE_TAG_PATTERN: Final[re.Pattern[str]] = re.compile(r"^minds-v\d+\.\d+\.\d+$")
 _FETCH_TIMEOUT_SECONDS: Final[float] = 10.0
@@ -60,7 +60,7 @@ class ChannelFileUnreadableError(Exception):
 
 
 def channel_file_url(feed_base_url: str, channel: str) -> str:
-    return "%s/%s-web.json" % (feed_base_url.rstrip("/"), channel)
+    return "%s/%s-workspace.json" % (feed_base_url.rstrip("/"), channel)
 
 
 def parse_channel_file(text: str) -> str:
