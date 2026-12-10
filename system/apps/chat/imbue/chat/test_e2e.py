@@ -1128,7 +1128,12 @@ def _assert_the_welcome_is_drawn_whole(chat: Frame | FrameLocator) -> None:
     face = chat.locator(".machine-face")
     expect(face).to_be_visible()
     expect(face).to_have_css("opacity", "1")
-    assert abs(_box(face)["top"] - _box(messages.first)["top"]) <= 1, "the face sits beside the first message"
+    # Both read in one go: the transcript scrolls as the suggestions rise in under it.
+    face_offset = messages.first.evaluate(
+        "(message) => document.querySelector('.machine-face').getBoundingClientRect().top"
+        " - message.getBoundingClientRect().top"
+    )
+    assert abs(face_offset) <= 1, "the face sits beside the first message"
     expect(chat.locator("[data-welcome-character]")).to_have_count(0)
 
 
