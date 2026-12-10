@@ -678,8 +678,8 @@ class ShellState(MutableModel):
     def read_desktop_layout(self, desktop: Desktop, client_id: ClientId) -> DesktopLayout:
         """The client's layout of the desktop as it reads: its own file with stale placements dropped, else empty,
         every pinned window it has never placed at the pinned frame for its backdrop (pinned-taskbar-entries plan
-        section 4.3), and every other window it has never placed whose app declares where its windows first show at
-        that frame."""
+        section 4.3), and every other window it has never placed at its ``open_frame`` for its backdrop, when its
+        app declares one."""
         stored = self.placements.read_layout(str(desktop.id), client_id, {window.id for window in desktop.windows})
         return self._with_unplaced_windows_placed(stored, desktop, self._reported_backdrop(client_id))
 
@@ -725,8 +725,8 @@ class ShellState(MutableModel):
     def _edit_placements(
         self, desktop: Desktop, client_id: ClientId, transform: Callable[[DesktopLayout], DesktopLayout]
     ) -> PlacementsEditOutcome:
-        # The edit starts from the layout as the client reads it, pinned windows and those whose app declares where
-        # they first show placed, so an op's first restore of such a window lands where a click's would.
+        # The edit starts from the layout as the client reads it, so an op's first restore of a window the client
+        # never placed lands where a click's would.
         backdrop = self._reported_backdrop(client_id)
         return self.placements.edit_layout(
             desktop.id,

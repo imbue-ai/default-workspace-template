@@ -1071,8 +1071,7 @@ export class DesktopStore {
 
   /** Place each window of the active desktop this client has never placed whose app declares where its windows
    *  first show, as the shell's read of the layout does, so a restore from the taskbar lands it there. Only where
-   *  this window arranges its own desktop on a measured backdrop: not on a phone, in a solo shell, or while viewing
-   *  somebody else's desktop. */
+   *  this window arranges its own desktop on a measured backdrop. */
   private placeDeclaredWindows(): void {
     const backdrop = this.knownBackdrop();
     if (backdrop === null || this.isPhoneLayout() || this.soloWindowId !== null || this.viewedDesktop() !== null) {

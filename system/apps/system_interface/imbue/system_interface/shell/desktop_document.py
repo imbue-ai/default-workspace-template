@@ -887,7 +887,6 @@ def with_pinned_windows_placed(
 
 @pure
 def is_open_frame_declared(settings: WindowSettings) -> bool:
-    """Whether an app says where or at what size its windows first show, rather than leaving both to the cascade."""
     return (
         settings.opens_at is not WindowOpensAt.CASCADE
         or settings.open_width is not None

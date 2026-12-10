@@ -163,8 +163,8 @@ export class FakeDesktopApi implements DesktopApi {
 
   /** The client's stored layout of the desktop, with its paths for the desktop's independent windows, and, as the
    *  shell answers it, every pinned window the client never placed at the pinned frame, minimized, below the stack,
-   *  and every other window it never placed whose app declares where its windows first show at that frame, for the
-   *  backdrop size the client last reported. */
+   *  and every other window it never placed at its ``openFrame`` when its app declares one, for the backdrop size
+   *  the client last reported. */
   layoutOf(desktopId: string, clientId: string): Layout {
     const stored = this.layouts.get(`${desktopId}/${clientId}`) ?? { updated_at: null, placements: [] };
     const desktop = this.desktops.find((candidate) => candidate.id === desktopId);

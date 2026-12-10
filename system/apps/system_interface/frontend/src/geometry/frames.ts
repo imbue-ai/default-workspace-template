@@ -100,7 +100,6 @@ export function cascadeFrame(placedCount: number): Frame {
   );
 }
 
-/** Whether an app says where or at what size its windows first show, rather than leaving both to the cascade. */
 export function isOpenFrameDeclared(settings: WindowSettings): boolean {
   return settings.opens_at !== "cascade" || settings.open_width !== null || settings.open_height !== null;
 }

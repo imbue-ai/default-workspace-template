@@ -180,7 +180,6 @@ describe("the window verbs", () => {
   });
 });
 
-/** A small panel's window settings: 260 by 220 pixels in the backdrop's bottom-left corner. */
 const CORNER_PANEL: WindowSettings = {
   ...STANDARD_WINDOW_SETTINGS,
   opens_at: "bottom_left",

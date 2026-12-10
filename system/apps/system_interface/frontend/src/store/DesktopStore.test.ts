@@ -2201,7 +2201,6 @@ describe("a page the shell asks for by a message's type, and places", () => {
 });
 
 describe("a window whose app declares where its windows first show", () => {
-  /** A small panel's window settings: 260 by 220 pixels in the backdrop's bottom-left corner. */
   const CORNER_PANEL: WindowSettings = {
     ...STANDARD_WINDOW_SETTINGS,
     opens_at: "bottom_left",

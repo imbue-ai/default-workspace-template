@@ -469,7 +469,6 @@ def test_the_pinned_frame_stands_unchanged_where_it_fits_and_while_the_backdrop_
     assert pinned_window_frame(None) == PINNED_WINDOW_FRAME
 
 
-# A small panel's open frame: 260 by 220 pixels in the backdrop's bottom-left corner.
 _CORNER_PANEL = WindowSettings(opens_at=WindowOpensAt.BOTTOM_LEFT, open_width=260, open_height=220)
 _LAPTOP_BACKDROP = BackdropSize(width=1280, height=672)
 
