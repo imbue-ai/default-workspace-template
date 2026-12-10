@@ -11,15 +11,8 @@ import sys
 from typing import Sequence
 
 from migrate_workspace_skill.checkpoints import emit, local_repo_root_value
-from migrate_workspace_skill.machine_state import (
-    STATE_DIR_BY_LAYOUT,
-    state_rsync_filter_args,
-)
-from migrate_workspace_skill.source_layout import (
-    DATA_DIR_BY_LAYOUT,
-    LAYOUT_CURRENT,
-    LAYOUT_PRE_DECLUTTER,
-)
+from migrate_workspace_skill.machine_state import STATE_DIR, state_rsync_filter_args
+from migrate_workspace_skill.source_layout import SOURCE_DATA_DIR
 from migrate_workspace_skill.source_ssh import (
     SshError,
     shell_quote,
@@ -51,9 +44,8 @@ DATA_SECRETS_EXCLUDED_FROM_COPY = (
     "agent_access/",
 )
 
-# The secrets directory under each layout's data root (``data/`` here,
-# ``runtime/`` on a pre-declutter source).
-SECRETS_DIR_BY_LAYOUT = {LAYOUT_CURRENT: ".secrets", LAYOUT_PRE_DECLUTTER: "secrets"}
+# The secrets directory under the data root.
+_SECRETS_DIR = ".secrets"
 
 
 # What the source's agents kept of their own runs, relative to its data root: the scratch of
@@ -65,20 +57,18 @@ SECRETS_DIR_BY_LAYOUT = {LAYOUT_CURRENT: ".secrets", LAYOUT_PRE_DECLUTTER: "secr
 # step record -- the progress markers private to the chat turn that made them, which a
 # recreated chat would be reminded of as its own open work. The owner's regular tickets come
 # over.
-_RUN_STATE_EXCLUDED_BY_LAYOUT = {
-    LAYOUT_CURRENT: (
-        ".tasks/update-self/",
-        ".tasks/migrate-workspace/",
-        ".tasks/launch-task/",
-        ".tasks/harden/",
-        ".tasks/critical-live/",
-        ".tasks/run-in-background/",
-        ".tickets/*-step-*",
-    )
-}
+_RUN_STATE_EXCLUDED = (
+    ".tasks/update-self/",
+    ".tasks/migrate-workspace/",
+    ".tasks/launch-task/",
+    ".tasks/harden/",
+    ".tasks/critical-live/",
+    ".tasks/run-in-background/",
+    ".tickets/*-step-*",
+)
 
 
-def data_rsync_filter_args(layout: str) -> list[str]:
+def data_rsync_filter_args() -> list[str]:
     """The filter flags an rsync of the source's data root takes: one per excluded secret, one
     per piece of its agents' run state, and the ones that bring only ``STATE_CARRIED`` of its
     machine state.
@@ -86,21 +76,13 @@ def data_rsync_filter_args(layout: str) -> list[str]:
     Anchored at the data root (the leading ``/``), so a user file that happens
     to share a name elsewhere in the tree still comes over.
     """
-    secrets_dir = SECRETS_DIR_BY_LAYOUT[layout]
     return [
         *(
-            f"--exclude=/{secrets_dir}/{name}"
+            f"--exclude=/{_SECRETS_DIR}/{name}"
             for name in DATA_SECRETS_EXCLUDED_FROM_COPY
         ),
-        *(
-            f"--exclude=/{path}"
-            for path in _RUN_STATE_EXCLUDED_BY_LAYOUT.get(layout, ())
-        ),
-        *(
-            state_rsync_filter_args(STATE_DIR_BY_LAYOUT[layout])
-            if layout in STATE_DIR_BY_LAYOUT
-            else []
-        ),
+        *(f"--exclude=/{path}" for path in _RUN_STATE_EXCLUDED),
+        *state_rsync_filter_args(STATE_DIR),
     ]
 
 
@@ -161,8 +143,7 @@ def cmd_copy_data(args: argparse.Namespace) -> int:
     )
 
     target = ssh_target(args)
-    data_dir = DATA_DIR_BY_LAYOUT[args.layout]
-    source_data_root = f"{args.repo_root.rstrip('/')}/{data_dir}"
+    source_data_root = f"{args.repo_root.rstrip('/')}/{SOURCE_DATA_DIR}"
     source = f"{target.user}@{target.host}:{source_data_root}/"
     local_repo_root = local_repo_root_value(args)
     destination = local_repo_root / "data"
@@ -174,7 +155,7 @@ def cmd_copy_data(args: argparse.Namespace) -> int:
             shell_quote(part)
             for part in ssh_command_prefix(target.port, target.key_path)
         ),
-        *data_rsync_filter_args(args.layout),
+        *data_rsync_filter_args(),
         # The names a run prints are read back, so rsync must print them
         # unescaped in any locale.
         "--itemize-changes",

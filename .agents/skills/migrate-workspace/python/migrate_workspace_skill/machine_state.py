@@ -9,12 +9,11 @@ import argparse
 from typing import NamedTuple, Sequence
 
 from migrate_workspace_skill.checkpoints import cached, emit
-from migrate_workspace_skill.source_layout import DATA_DIR_BY_LAYOUT, LAYOUT_CURRENT
+from migrate_workspace_skill.source_layout import SOURCE_DATA_DIR
 from migrate_workspace_skill.source_ssh import run_remote, shell_quote, ssh_target
 
-# The machine state under each layout's data root (``data/.state/`` here; a
-# pre-declutter source has none).
-STATE_DIR_BY_LAYOUT = {LAYOUT_CURRENT: ".state"}
+# The machine state under the data root.
+STATE_DIR = ".state"
 
 # What comes over of the source's machine state, relative to that directory; a
 # trailing slash names a directory brought whole. The directory holds what a
@@ -145,18 +144,11 @@ def classify_state_entries(names: Sequence[str]) -> StateEntries:
 def cmd_state_entries(args: argparse.Namespace) -> int:
     if cached(args, "state-entries.json"):
         return 0
-    state_dir = STATE_DIR_BY_LAYOUT.get(args.layout)
-    listing = (
-        run_remote(
-            ssh_target(args),
-            "ls -1A "
-            + shell_quote(
-                f"{args.repo_root.rstrip('/')}/{DATA_DIR_BY_LAYOUT[args.layout]}/{state_dir}"
-            )
-            + " 2>/dev/null",
-        )
-        if state_dir is not None
-        else ""
+    listing = run_remote(
+        ssh_target(args),
+        "ls -1A "
+        + shell_quote(f"{args.repo_root.rstrip('/')}/{SOURCE_DATA_DIR}/{STATE_DIR}")
+        + " 2>/dev/null",
     )
     entries = classify_state_entries(listing.splitlines())
     return emit(
