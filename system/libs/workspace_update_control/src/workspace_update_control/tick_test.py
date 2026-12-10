@@ -1,6 +1,5 @@
 """The dispatcher's minute as a program: run in this process, by its entry file, and as the cron line runs it."""
 
-import shlex
 import shutil
 import subprocess
 import sys
@@ -25,6 +24,7 @@ _ENTRY_FILE = (
     / "update_dispatcher_tick.py"
 )
 _CRON_ENTRY_FILE = _ENTRY_FILE.with_name("install_update_dispatcher_cron.py")
+_GATE_ENTRY_FILE = _ENTRY_FILE.with_name("update_dispatcher_tick_gate.py")
 _LEAD = STAGED_CREATED_CHAT["name"]
 _ALL_DAY = {"window_start_minute_utc": 0, "window_length_minutes": 24 * 60}
 
@@ -138,37 +138,42 @@ def test_the_entry_file_runs_the_tick_with_no_venv_in_the_workspace_it_is_run_fr
     assert "Restarts so far: 1." in revivals[0][2]
 
 
-def test_the_cron_line_runs_the_tick_from_the_workspace_root_and_keeps_its_output_in_the_log(
-    staged: StagedUpdateWorkspace, tmp_path: Path
-) -> None:
-    """Cron runs the line's command with no working directory of the workspace's: the line changes to its root."""
-    shutil.copy(_ENTRY_FILE, staged.root / "system" / "scripts" / _ENTRY_FILE.name)
+def _cron_command(staged: StagedUpdateWorkspace) -> str:
+    """The command of the dispatcher's cron line, for a workspace that holds the gate, the tick and its library."""
+    for entry_file in (_ENTRY_FILE, _GATE_ENTRY_FILE):
+        shutil.copy(entry_file, staged.root / "system" / "scripts" / entry_file.name)
     library = staged.root / "system" / "libs" / "workspace_update_control"
     library.mkdir(parents=True)
     (library / "src").symlink_to(_LIBRARY_SOURCE, target_is_directory=True)
-    lead_id = _stage_a_run_whose_lead_stopped(staged)
     assert control.install_cron_entry(str(staged.live_cron_dir)) is True
     schedule_line = (
         (staged.live_cron_dir / "update-self-dispatch").read_text().splitlines()[1]
     )
-    command = shlex.split(schedule_line)[-1]
-    assert shlex.split(schedule_line)[:10] == [
-        *["*"] * 5,
-        "root",
-        "flock",
-        "-n",
-        "/run/update-self-dispatch.lock",
-        "-c",
-    ]
+    fields = schedule_line.split(maxsplit=6)
+    assert fields[:6] == [*["*"] * 5, "root"]
+    return fields[6]
 
-    completed = subprocess.run(
+
+def _run_as_cron(command: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+    # cron hands the command to /bin/sh, from a working directory of its own.
+    return subprocess.run(
         ["sh", "-c", command],
         capture_output=True,
         text=True,
         check=False,
         timeout=60,
-        cwd=tmp_path,
+        cwd=cwd,
     )
+
+
+def test_the_cron_line_runs_the_tick_from_the_workspace_root_and_keeps_its_output_in_the_log(
+    staged: StagedUpdateWorkspace, tmp_path: Path
+) -> None:
+    """Cron runs the line's command with no working directory of the workspace's: the line changes to its root."""
+    command = _cron_command(staged)
+    lead_id = _stage_a_run_whose_lead_stopped(staged)
+
+    completed = _run_as_cron(command, tmp_path)
 
     log_lines = staged.dispatcher_log_lines()
     assert completed.returncode == 0, log_lines
@@ -177,6 +182,70 @@ def test_the_cron_line_runs_the_tick_from_the_workspace_root_and_keeps_its_outpu
         line.endswith(f"restarted stopped lead {_LEAD} (restart 1)")
         for line in log_lines
     )
+
+
+def test_the_cron_line_skips_the_tick_the_gate_finds_nothing_for_and_runs_it_once_a_client_writes(
+    staged: StagedUpdateWorkspace, tmp_path: Path
+) -> None:
+    """The stamp claims a quiet workspace although a run's lead has stopped, so only the tick's starting would
+    bring the lead back."""
+    command = _cron_command(staged)
+    lead_id = _stage_a_run_whose_lead_stopped(staged)
+    # Made by the first tick's output; the line's appends to it change nothing the gate reads.
+    staged.state_path("dispatcher.log").touch()
+    now = time.time()
+    staged.stamp_tick_gate(ticked_at=now, due_at=now + 60 * 60)
+
+    assert _run_as_cron(command, tmp_path).returncode == 0
+    assert _revivals(staged) == []
+
+    staged.write_state("dismissals.json", {"note_run_started_at": 1.0})
+    assert _run_as_cron(command, tmp_path).returncode == 0
+
+    assert [revival[:2] for revival in _revivals(staged)] == [[lead_id, "-m"]]
+
+
+def test_the_tick_stamps_the_next_minute_for_a_run_it_watches(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    _stage_a_run_whose_lead_stopped(staged)
+    before = time.time()
+
+    tick.main()
+
+    stamp = staged.read_tick_gate_stamp()
+    assert stamp is not None
+    ticked_at, due_at, _ = stamp
+    assert before <= ticked_at == due_at <= time.time()
+
+
+def test_a_tick_in_a_workspace_with_no_update_state_stamps_the_gates_longest_hold(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    before = time.time()
+
+    tick.main()
+
+    stamp = staged.read_tick_gate_stamp()
+    assert stamp is not None
+    ticked_at, due_at, snapshot_lines = stamp
+    assert snapshot_lines == ""
+    assert due_at == ticked_at + tick.MAX_GATED_SECONDS
+    assert before <= ticked_at <= time.time()
+
+
+def test_a_tick_that_finds_update_state_written_moments_before_stamps_the_next_minute(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """File times may not show a write in the same few milliseconds as the snapshot, so the next minute looks."""
+    staged.write_state("dismissals.json", {})
+
+    tick.main()
+
+    stamp = staged.read_tick_gate_stamp()
+    assert stamp is not None
+    ticked_at, due_at, _ = stamp
+    assert due_at == ticked_at
 
 
 def test_the_boots_entry_file_writes_the_one_cron_line_the_update_routes_write(

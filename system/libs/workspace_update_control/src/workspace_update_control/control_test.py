@@ -95,7 +95,9 @@ def _flag(argv: list[str], flag: str) -> str | None:
 def _expected_cron_line(staged: StagedUpdateWorkspace) -> str:
     return (
         "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
-        "* * * * * root flock -n /run/update-self-dispatch.lock -c "
+        f"* * * * * root cd {staged.root.resolve()} && python3 system/scripts/update_dispatcher_tick_gate.py "
+        ">> data/.state/update-apply/dispatcher.log 2>&1; "
+        "[ $? -eq 3 ] || flock -n /run/update-self-dispatch.lock -c "
         f"'cd {staged.root.resolve()} && python3 system/scripts/update_dispatcher_tick.py "
         ">> data/.state/update-apply/dispatcher.log 2>&1'\n"
     )

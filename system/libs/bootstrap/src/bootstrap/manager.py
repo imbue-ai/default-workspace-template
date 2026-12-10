@@ -456,7 +456,9 @@ def _set_container_timezone(
     )
 
 
-def _write_update_recovery_cron_entry(target_dir: Path = Path("/etc/cron.d")) -> None:
+def _write_update_recovery_cron_entry(
+    target_dir: Path = Path("/etc/cron.d"), workspace_root: Path = WORKSPACE_ROOT_DIR
+) -> None:
     """Install the permanent update-apply recovery guard into /etc/cron.d.
 
     Written here, at every boot, rather than once by ``setup_system.sh``:
@@ -494,13 +496,16 @@ def _write_update_recovery_cron_entry(target_dir: Path = Path("/etc/cron.d")) ->
     (which is ``/home/user`` for root here, so mngr finds its host dir), so it
     carries its own two lines instead and keeps working when the wrapper would
     not.
+
+    With no marker ``recover --if-stale`` returns at once and says nothing, so
+    the line tests for the marker first and starts no Python every five minutes
+    on a workspace with no apply in flight.
     """
-    command = (
-        f"cd {WORKSPACE_ROOT_DIR} && python3 {UPDATE_APPLY_SCRIPT} recover --if-stale"
-    )
+    command = f"cd {workspace_root} && python3 {UPDATE_APPLY_SCRIPT} recover --if-stale"
     entry = (
         "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
-        f"*/5 * * * * root flock -n {_UPDATE_RECOVER_LOCK_PATH} "
+        f"*/5 * * * * root [ ! -e {workspace_root / UPDATE_APPLY_MARKER} ] || "
+        f"flock -n {_UPDATE_RECOVER_LOCK_PATH} "
         f"-c '{command}' "
         f">> {SUPERVISOR_LOG_DIR}/{UPDATE_RECOVER_CRON_NAME}.log 2>&1\n"
     )

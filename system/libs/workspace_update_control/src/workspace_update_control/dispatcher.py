@@ -157,8 +157,6 @@ _DETAIL_MAX_CHARS: Final[int] = 1000
 _SECONDS_PER_DAY: Final[int] = 24 * 60 * 60
 
 PROC_ROOT: Final[str] = "/proc"
-# The template's agent-pid registry: one ``<pid>.json`` per agent main process, naming its agent.
-AGENT_PIDS_DIR: Final[str] = "data/.state/oom_priority/agent_pids"
 # A run's lead and worker are held above every band the template gives its own services and below user
 # services and terminals, so the memory guard sheds them only after everything a user can lose and rebuild.
 _UPDATE_AGENT_OOM_SCORE_ADJ: Final[int] = 90
@@ -1903,10 +1901,18 @@ def _tick_update_agent_hold(proc_root: str, agent_pids_dir: str) -> None:
 
 def run_tick(
     now: float, proc_root: str, agent_pids_dir: str, agent_environment: AgentEnvironment
-) -> None:
-    """The dispatcher's minute, run by cron."""
+) -> bool:
+    """The dispatcher's minute, run by cron; whether its next minute has a run to watch or a schedule to start,
+    which turn on the agents' states and the clock rather than on the workspace's files alone."""
     _bound_dispatcher_log()
     # Ahead of the agents listing, which can take minutes on a workspace short of memory.
     _tick_update_agent_hold(proc_root, agent_pids_dir)
     _tick_watchdog(now, agent_environment)
     _tick_schedule(now, agent_environment)
+    run = read_json_object(RUN_RECORD_PATH)
+    is_run_watched = (
+        run is not None
+        and _run_verdict(run) is None
+        and bool(run.get("chat_agent_name"))
+    )
+    return is_run_watched or os.path.exists(SCHEDULE_FILE_PATH)

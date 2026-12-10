@@ -21,19 +21,25 @@ from workspace_update_control.channel import (
     ChannelFileUnreadableError,
 )
 from workspace_update_control.dispatcher import (
-    AGENT_PIDS_DIR,
     AgentEnvironment,
     list_agents,
     run_tick,
 )
 from workspace_update_control.protocol import (
+    AGENT_PIDS_DIR,
     BACKUP_CREDENTIALS_FILE_PATH,
+    TICK_GATE_STAMP_PATH,
     UPDATE_STATE_DIR,
 )
 from workspace_update_control.settings import OWN_SETTING_NAMES
 from workspace_update_control.stub_programs_testing import (
     STUB_MNGR_SOURCE,
     STUB_TOOL_SOURCE,
+)
+from workspace_update_control.tick_gate import (
+    parse_stamp,
+    render_stamp,
+    snapshot_watched,
 )
 
 SERVICES_AGENT_ID: Final[str] = f"agent-{uuid4().hex}"
@@ -277,6 +283,18 @@ class StagedUpdateWorkspace(NamedTuple):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(dict(content)))
 
+    def stamp_tick_gate(self, ticked_at: float, due_at: float) -> None:
+        """Leave the stamp a tick that began at ``ticked_at`` with the workspace as it stands now writes, naming
+        ``due_at`` as its next minute's due time."""
+        path = self.root / TICK_GATE_STAMP_PATH
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(render_stamp(ticked_at, due_at, snapshot_watched()))
+
+    def read_tick_gate_stamp(self) -> tuple[float, float, str] | None:
+        """``(ticked_at, due_at, the snapshot's lines)`` of the stamp; None when there is none."""
+        path = self.root / TICK_GATE_STAMP_PATH
+        return parse_stamp(path.read_text()) if path.exists() else None
+
     def read_state(self, name: str) -> dict[str, Any] | None:
         path = self.state_path(name)
         return json.loads(path.read_text()) if path.exists() else None
@@ -487,7 +505,14 @@ def stage_template_upstream(
     checkout's history whose head carries ``release_tags``, which the checkout's ``parent.toml`` names. The
     checkout itself holds none of the tags, as one made from a published copy of the template does not."""
     subprocess.run(
-        ["git", "clone", "--quiet", "--no-tags", str(checkout_root), str(upstream_root)],
+        [
+            "git",
+            "clone",
+            "--quiet",
+            "--no-tags",
+            str(checkout_root),
+            str(upstream_root),
+        ],
         check=True,
         capture_output=True,
     )

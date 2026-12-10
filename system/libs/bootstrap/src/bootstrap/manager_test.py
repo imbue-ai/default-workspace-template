@@ -30,6 +30,7 @@ from bootstrap.manager import (
     ROUTINES_TICK_CRON_NAME,
     RUNTIME_CRON_DIR,
     STATE_DIR,
+    SUPERVISOR_LOG_DIR,
     UPDATE_APPLY_MARKER,
     UPDATE_APPLY_SCRIPT,
     UPDATE_DISPATCHER_CRON_SCRIPT,
@@ -418,6 +419,53 @@ def test_update_recovery_cron_entry_can_run_from_cron(tmp_path: Path) -> None:
     flock_match = re.search(r"flock -n (\S+)", entry)
     assert flock_match is not None
     assert Path(flock_match.group(1)).parent == Path("/run")
+
+
+def test_update_recovery_cron_entry_starts_recover_only_while_a_marker_is_there(
+    tmp_path: Path,
+) -> None:
+    # `recover --if-stale` with no marker returns at once, so the line leaves Python unstarted then.
+    workspace_root = tmp_path / "workspace"
+    workspace_root.mkdir()
+    target = tmp_path / "etc-cron-d"
+    target.mkdir()
+    _write_update_recovery_cron_entry(target_dir=target, workspace_root=workspace_root)
+    schedule_line = (target / UPDATE_RECOVER_CRON_NAME).read_text().splitlines()[1]
+    fields = schedule_line.split(maxsplit=6)
+    assert fields[:6] == ["*/5", "*", "*", "*", "*", "root"]
+    log_dir = tmp_path / "log"
+    log_dir.mkdir()
+    command = fields[6].replace(str(SUPERVISOR_LOG_DIR), str(log_dir))
+    # Stand-ins: flock runs its command, and python3 records where it ran and what it was asked.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "python3-calls"
+    (bin_dir / "flock").write_text('#!/bin/sh\nshift 3\nexec sh -c "$1"\n')
+    (bin_dir / "python3").write_text(f'#!/bin/sh\necho "$PWD $*" >> {calls}\n')
+    for stub in bin_dir.iterdir():
+        stub.chmod(0o755)
+
+    def run_as_cron() -> int:
+        return subprocess.run(
+            ["sh", "-c", command],
+            env={"PATH": f"{bin_dir}{os.pathsep}/usr/bin:/bin"},
+            cwd=tmp_path,
+            capture_output=True,
+            check=False,
+            timeout=60,
+        ).returncode
+
+    assert run_as_cron() == 0
+    assert not calls.exists()
+
+    marker = workspace_root / UPDATE_APPLY_MARKER
+    marker.parent.mkdir(parents=True)
+    marker.write_text("{}")
+
+    assert run_as_cron() == 0
+    assert calls.read_text().splitlines() == [
+        f"{workspace_root} {UPDATE_APPLY_SCRIPT} recover --if-stale"
+    ]
 
 
 def test_update_recovery_cron_entry_tolerates_an_unwritable_target(
