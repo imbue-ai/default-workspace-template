@@ -31,7 +31,7 @@ export function plural(count: number, one: string, many: string = `${one}s`): st
   return `${count} ${count === 1 ? one : many}`;
 }
 
-/** Descriptions arrive as sentence fragments ("a code checker"); shown on their own line, they start capitalized. */
+/** Descriptions arrive as sentence fragments ("a code helper a chat started"); shown on their own line, they start capitalized. */
 export function capitalized(text: string): string {
   return text ? text[0].toUpperCase() + text.slice(1) : text;
 }
@@ -57,21 +57,25 @@ export function ago(seconds: number): string {
 export function usageTag(row: UsageRow): string {
   if (row.id === "scratch") return `of ${size(row.limit ?? 0)} limit`;
   if (row.hint) return row.hint;
-  if (!["chats", "checkers", "apps"].includes(row.id)) return "";
+  if (!["chats", "code_helpers", "checks", "apps"].includes(row.id)) return "";
   return row.items.length ? `${row.items.length} running` : "none running";
 }
 
-/** A row that lists nothing and holds nothing says nothing worth a line: Code checkers and Your apps are left out
- * until something runs under them. */
+/** A row that lists nothing and holds nothing says nothing worth a line: Code helpers, Tests and checks, and Your
+ * apps are left out until something runs under them. */
 export function shownRows(usage: readonly UsageRow[]): UsageRow[] {
-  return usage.filter((row) => !(["checkers", "apps"].includes(row.id) && !row.items.length && !row.bytes));
+  return usage.filter(
+    (row) => !(["code_helpers", "checks", "apps"].includes(row.id) && !row.items.length && !row.bytes),
+  );
 }
 
 /** The CPU view's rows: by share, and their items by share too; without a reading, the rows that have processes
  * keep their order (and show dashes). */
 export function cpuRows(stats: StatsResponse): UsageRow[] {
   if (stats.cpu.sampled_at === null) {
-    return shownRows(stats.usage).filter((row) => ["chats", "checkers", "workspace", "apps"].includes(row.id));
+    return shownRows(stats.usage).filter((row) =>
+      ["chats", "code_helpers", "checks", "workspace", "apps"].includes(row.id),
+    );
   }
   return shownRows(stats.usage)
     .filter((row) => row.cpu !== null && row.cpu !== undefined)
@@ -85,10 +89,10 @@ export const STOP_WORDS: Record<
   { verb: string; busy: string; ask: (name: string) => string; then: string }
 > = {
   chat: { verb: "Stop", busy: "Stopping…", ask: (name) => `Stop ${name}?`, then: "Its next message starts it again." },
-  checkers: {
+  "code-helpers": {
     verb: "Stop",
     busy: "Stopping…",
-    ask: (name) => `Stop the code checkers of ${name}?`,
+    ask: (name) => `Stop the code helpers of ${name}?`,
     then: "The chat starts them again when it needs them.",
   },
   app: { verb: "Quit", busy: "Quitting…", ask: (name) => `Quit ${name}?`, then: "Opening it starts it again." },
@@ -98,7 +102,7 @@ const ADVICE_MIN_BYTES = 100 * 2 ** 20;
 
 /** What the user can do about the largest kind of memory they can free (the memory view's note), or "". */
 export function freeingAdvice(usage: readonly UsageRow[]): string {
-  const freeable = usage.filter((row) => ["chats", "apps", "checkers", "scratch"].includes(row.id));
+  const freeable = usage.filter((row) => ["chats", "apps", "code_helpers", "checks", "scratch"].includes(row.id));
   if (!freeable.length) return "";
   const top = freeable.reduce((a, b) => (b.bytes > a.bytes ? b : a));
   if (top.bytes < ADVICE_MIN_BYTES) return "";
@@ -106,8 +110,9 @@ export function freeingAdvice(usage: readonly UsageRow[]): string {
     {
       chats: "Chats are using the most memory. Stopping chats you aren't using frees memory.",
       apps: "Your apps are using the most memory. Quitting apps you aren't using frees memory.",
-      checkers:
-        "Code checkers are using the most memory. Asking an agent to stop its code checkers, or stopping its chat, frees memory.",
+      code_helpers:
+        "Code helpers are using the most memory. Stopping a chat's code helpers, or the chat, frees memory.",
+      checks: "Tests and checks are using the most memory. They end on their own when they finish.",
       scratch: `Temporary files are using ${size(top.bytes)}. They're cleared when the workspace restarts.`,
     }[top.id] ?? ""
   );
