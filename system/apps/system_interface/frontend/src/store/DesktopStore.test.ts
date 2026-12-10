@@ -24,7 +24,7 @@ import {
   themeRecord,
   windowRecord,
 } from "../testing/records";
-import type { BubbleWire, GridCell, WindowSettings } from "../model/records";
+import type { BubbleWire, Frame, GridCell, WindowSettings } from "../model/records";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { LaunchNotTakenError } from "../model/api";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
@@ -2238,6 +2238,19 @@ describe("a window whose app fits it to its page's height", () => {
     vi.advanceTimersByTime(FIT_MIN_INTERVAL_MS);
   }
 
+  /** ``storeWithFittedWindow``'s store with win-2 fitted to a page whose content is ``contentHeight`` high, and the
+   *  least time between two fits passed since. */
+  async function storeFittedTo(
+    contentHeight: number,
+    frame?: Frame,
+    notesWindow?: WindowSettings,
+  ): Promise<DesktopStore> {
+    const store = await storeWithFittedWindow(frame, notesWindow);
+    store.noteContentHeight("win-2", contentHeight, CONTENT_WIDTH);
+    passFitInterval();
+    return store;
+  }
+
   /** The shell shows win-2's page at the bottom-left of the backdrop (``showRegisteredPageAt``), as the tour's end
    *  shows the checklist; answers where win-2 renders then. */
   async function showAtBottomLeft(
@@ -2325,9 +2338,7 @@ describe("a window whose app fits it to its page's height", () => {
   });
 
   it("fits a window the shell opens and places after its page said its height", async () => {
-    const store = await storeWithFittedWindow();
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    passFitInterval();
+    const store = await storeFittedTo(250);
 
     const placed = await showAtBottomLeft(store);
 
@@ -2336,9 +2347,7 @@ describe("a window whose app fits it to its page's height", () => {
   });
 
   it("keeps its height in pixels when the backdrop changes size, its bottom edge where the frame has it", async () => {
-    const store = await storeWithFittedWindow();
-    store.noteContentHeight("win-2", 370, CONTENT_WIDTH);
-    passFitInterval();
+    const store = await storeFittedTo(370);
 
     store.setBackdropSize({ width: 1000, height: 600 });
     expect(fittedRect(store).height).toBeCloseTo(370 + CHROME);
@@ -2353,9 +2362,7 @@ describe("a window whose app fits it to its page's height", () => {
   });
 
   it("fits its page's height again when a theme draws its chrome at another height, its bottom edge kept", async () => {
-    const store = await storeWithFittedWindow();
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    passFitInterval();
+    const store = await storeFittedTo(250);
     const bottom = fittedRect(store).y + fittedRect(store).height;
 
     // A theme with a shorter title bar is worn, and the shell takes its metrics: nothing is measured until the
@@ -2396,9 +2403,7 @@ describe("a window whose app fits it to its page's height", () => {
   /** A store whose win-2 was fitted to a page 250 high, then resized by a person by ``delta`` from its
    *  bottom-right corner, with the least time between two fits passed since. */
   async function storeWithHeightSetByHand(delta: { x: number; y: number }): Promise<DesktopStore> {
-    const store = await storeWithFittedWindow({ x: 0.1, y: 0.4, width: 0.5, height: 0.4 });
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    passFitInterval();
+    const store = await storeFittedTo(250, { x: 0.1, y: 0.4, width: 0.5, height: 0.4 });
     store.beginWindowResize("win-2", "se");
     store.endWindowResize(delta);
     passFitInterval();
@@ -2409,9 +2414,7 @@ describe("a window whose app fits it to its page's height", () => {
     ["taller", 120],
     ["shorter", -100],
   ])("keeps the height a person resizes it to, %s than its page's content, and the width", async (_, dy) => {
-    const store = await storeWithFittedWindow({ x: 0.1, y: 0.4, width: 0.5, height: 0.4 }, COMPACT_FITTED_WINDOW);
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    passFitInterval();
+    const store = await storeFittedTo(250, { x: 0.1, y: 0.4, width: 0.5, height: 0.4 }, COMPACT_FITTED_WINDOW);
     const fitted = fittedRect(store);
 
     store.beginWindowResize("win-2", "se");
@@ -2489,9 +2492,7 @@ describe("a window whose app fits it to its page's height", () => {
   });
 
   it("takes the height its page said while its width alone was being resized, as the resize ends", async () => {
-    const store = await storeWithFittedWindow({ x: 0.1, y: 0.5, width: 0.5, height: 0.4 });
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    passFitInterval();
+    const store = await storeFittedTo(250, { x: 0.1, y: 0.5, width: 0.5, height: 0.4 });
 
     store.beginWindowResize("win-2", "e");
     store.updateWindowResize({ x: -120, y: 0 });
@@ -2503,9 +2504,7 @@ describe("a window whose app fits it to its page's height", () => {
   });
 
   it("goes back to its page's height when a move of it ends", async () => {
-    const store = await storeWithFittedWindow();
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    passFitInterval();
+    const store = await storeFittedTo(250);
     // The frame as something other than the fit left it: an agent's place, another of this client's windows.
     store.setWindowFrame("win-2", { x: 0.1, y: 0.3, width: 0.3, height: 0.5 });
 
@@ -2529,9 +2528,7 @@ describe("a window whose app fits it to its page's height", () => {
   }
 
   it("fits its page's height again when a layout read from the shell throws away a fit not yet saved", async () => {
-    const store = await storeWithFittedWindow();
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    passFitInterval();
+    const store = await storeFittedTo(250);
     expect(isLayoutDirty(store.getState())).toBe(true);
 
     // An agent's op moves the layout before the debounce saves the fit: the shell still has win-2 where it was.
@@ -2605,10 +2602,8 @@ describe("a window whose app fits it to its page's height", () => {
   });
 
   it.each(["here", "elsewhere"] as const)("forgets the height when the window is closed %s", async (closedWhere) => {
-    const store = await storeWithFittedWindow();
+    const store = await storeFittedTo(250);
     const desktops = [...store.getState().desktops];
-    store.noteContentHeight("win-2", 250, CONTENT_WIDTH);
-    passFitInterval();
 
     if (closedWhere === "here") await store.closeWindow("win-2");
     else socket.deliver().onDesktopsUpdated(desktops.map((desktop) => ({ ...desktop, windows: [] })));
