@@ -34,6 +34,20 @@ from check_app_errors_skill.testing import (
 )
 
 
+def _survey_with_no_routines(
+    socket_path: Path, conf_dir: Path, log_dir: Path
+) -> Survey:
+    return run_survey(
+        socket_path=socket_path,
+        supervisor_conf_dir=conf_dir,
+        log_dir=log_dir,
+        read_routines=lambda: RoutineSurvey(routine_count=0, problems=()),
+        now_epoch=time.time(),
+        is_rotated_included=False,
+        program_name=None,
+    )
+
+
 def test_programs_not_running_are_listed_and_only_unexpected_states_are_findings(
     workspace_root: Path,
 ) -> None:
@@ -132,14 +146,8 @@ def test_an_unreachable_supervisord_leaves_the_survey_incomplete_and_the_rest_st
 ) -> None:
     write_log(log_dir, "budget-stderr.log", TRACEBACK_LINES, age_seconds=60)
 
-    survey = run_survey(
-        socket_path=refused_supervisor_socket,
-        supervisor_conf_dir=workspace_root / SUPERVISOR_CONF_DIR,
-        log_dir=log_dir,
-        read_routines=lambda: RoutineSurvey(routine_count=0, problems=()),
-        now_epoch=time.time(),
-        is_rotated_included=False,
-        program_name=None,
+    survey = _survey_with_no_routines(
+        refused_supervisor_socket, workspace_root / SUPERVISOR_CONF_DIR, log_dir
     )
     report = format_report(survey, log_dir, is_rotated_included=False)
 
@@ -173,15 +181,7 @@ def test_a_program_file_it_cannot_understand_is_reported_and_the_programs_still_
     ]
 
     with fake_supervisord(getAllProcessInfo=lambda: programs) as sock:
-        survey = run_survey(
-            socket_path=sock,
-            supervisor_conf_dir=conf_dir,
-            log_dir=log_dir,
-            read_routines=lambda: RoutineSurvey(routine_count=0, problems=()),
-            now_epoch=time.time(),
-            is_rotated_included=False,
-            program_name=None,
-        )
+        survey = _survey_with_no_routines(sock, conf_dir, log_dir)
 
     assert exit_code_of(survey) == EXIT_INCOMPLETE
     assert survey.failures == (
