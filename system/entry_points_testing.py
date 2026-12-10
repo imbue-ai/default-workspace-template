@@ -80,6 +80,7 @@ STANDALONE_BARE_DIRS = (REPO_ROOT / "system" / "services" / "oom_priority" / "bi
 STANDALONE_BARE_SCRIPTS = (
     REPO_ROOT / "catalog" / "build_catalog_from_export.py",
     REPO_ROOT / "system" / "apps" / "datalib" / "launch_datalib_http.py",
+    REPO_ROOT / "system" / "libs" / "routines" / "tick_gate.py",
     SYSTEM_SCRIPTS / "forward_port.py",
     SYSTEM_SCRIPTS / "update_dispatcher_tick.py",
     SYSTEM_SCRIPTS / "install_update_dispatcher_cron.py",
