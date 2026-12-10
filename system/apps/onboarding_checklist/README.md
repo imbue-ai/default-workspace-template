@@ -23,9 +23,9 @@ done as the tour ends, where the person has placed it, or at the bottom-left
 on a device that had not placed it. The page that loads then pops that item's
 check in: the page keeps the items it has shown not done for the tab's session
 (`sessionStorage`, `frontend/src/models/checkPops.ts`) until their pop has
-played to its end. Once the items are read, the page tells the shell how tall
-its list is (`shell:content-height`), and the shell fits the window's height to
-it, its bottom edge kept.
+played to its end. Once the items are read, the page keeps the shell told how
+tall its list is (the contract's `reportContentHeight`, `shell:content-height`),
+and the shell draws the window that tall, its bottom edge kept.
 
 The items, their order, their words and the rule for done come from the
 `onboarding_activity` library (`system/libs/onboarding_activity`), which the

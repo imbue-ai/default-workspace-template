@@ -253,7 +253,7 @@ describe("connectToShell", () => {
     expect(onNavigate.mock.calls).toEqual([["/?chat=agent-2"]]);
   });
 
-  it("posts focused, location, openPath, draftText, showCoachCard, agentWorking, firstConversationStep, startTour, contentHeight, sendMessage, and openLink to the parent with the contract shapes", () => {
+  it("posts focused, location, openPath, draftText, showCoachCard, agentWorking, firstConversationStep, startTour, sendMessage, and openLink to the parent with the contract shapes", () => {
     const parent = framed();
     connection = connectToShell({});
 
@@ -269,7 +269,6 @@ describe("connectToShell", () => {
     connection.firstConversationStep(true, false);
     connection.firstConversationStep(false, true);
     connection.startTour();
-    connection.contentHeight(164, 280);
     connection.sendMessage("open:file", { path: "/home/user/plan.md", type: "ignored" });
     connection.openLink("http://files-ab12cd34.host-0123.localhost:8421/");
 
@@ -286,7 +285,6 @@ describe("connectToShell", () => {
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: true, isTourAsked: false }, "*"],
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: false, isTourAsked: true }, "*"],
       [{ type: SHELL_START_TOUR }, "*"],
-      [{ type: SHELL_CONTENT_HEIGHT, height: 164, width: 280 }, "*"],
       [{ type: SHELL_MESSAGE, message: { type: "open:file", path: "/home/user/plan.md" } }, "*"],
       [{ type: SHELL_OPEN_LINK, url: "http://files-ab12cd34.host-0123.localhost:8421/" }, "*"],
     ]);

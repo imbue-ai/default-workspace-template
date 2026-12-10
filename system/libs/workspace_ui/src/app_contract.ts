@@ -305,9 +305,6 @@ export interface ShellConnection {
   firstConversationStep(isPending: boolean, isTourAsked: boolean): void;
   /** Ask the shell to run its show-around tour from the first card. */
   startTour(): void;
-  /** Say how tall the page's content is at ``width``, the width it was measured at, so a window whose app declares
-   *  ``fits_content_height`` fits it. */
-  contentHeight(height: number, width: number): void;
   /** Keep the shell told how tall ``content`` is (``SHELL_CONTENT_HEIGHT``) until the page disconnects, so a window
    *  whose app declares ``fits_content_height`` is drawn as tall as its page's content. ``content`` holds all of the
    *  page's content at its own height: never an element sized to the window, whose height would follow the
@@ -648,7 +645,6 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     firstConversationStep: (isPending: boolean, isTourAsked: boolean) =>
       send(SHELL_FIRST_CONVERSATION_STEP, { isPending, isTourAsked }),
     startTour: () => send(SHELL_START_TOUR, {}),
-    contentHeight: (height: number, width: number) => send(SHELL_CONTENT_HEIGHT, { height, width }),
     reportContentHeight,
     sendMessage: (type: string, fields: Readonly<Record<string, unknown>>) =>
       send(SHELL_MESSAGE, { message: { ...fields, type } }),
