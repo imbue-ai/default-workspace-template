@@ -274,8 +274,10 @@ def test_a_terminal_whose_folder_is_gone_says_so_and_starts_a_new_one_in_the_sam
 
     ending = _ending(wrapper)
     expect(ending.locator(".failure-state-message")).to_have_text(
-        "This terminal closed. This terminal's folder no longer exists, so it can't open."
+        "This terminal couldn't open because its folder no longer exists."
     )
+    ending.get_by_text("See details").click()
+    expect(ending.locator(".see-details-text")).to_have_text("/data/gone")
     # Start a new terminal is the whole remedy: no agent and no bug report.
     expect(ending.locator("button")).to_have_text(["Start a new terminal"])
 

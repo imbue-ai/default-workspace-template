@@ -254,7 +254,7 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
       whatFailed: () => `The terminal ${current} closed with an error`,
     },
     "__ENDED_MISSING_FOLDER__": {
-      message: "This terminal closed. This terminal's folder no longer exists, so it can't open.",
+      message: "This terminal couldn't open because its folder no longer exists.",
       action: "new",
       isHelpOwed: false,
     },
