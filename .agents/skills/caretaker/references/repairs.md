@@ -83,10 +83,11 @@ fuller.
 ## The weekly note
 
 The briefing's `weekly_note` holds what the check gathered over the week
-without waking you for it: service logs with fresh error output, and processes
-the memory guard had to stop. There is nothing to record for these.
+without waking you for it: hard errors in the service logs, and processes the
+memory guard had to stop. There is nothing to record for these.
 
-- Fresh error output: scan the named logs with the `check-app-errors` skill.
+- Errors in the logs: the finding names the logs and quotes their newest
+  errors; scan those logs with the `check-app-errors` skill for the rest.
   Errors that show a service is failing now are repaired as a service is,
   above. The rest goes in the note as one line per service that says what
   kept going wrong, in plain terms.
