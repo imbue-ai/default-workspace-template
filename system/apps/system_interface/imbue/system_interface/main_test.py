@@ -25,3 +25,10 @@ def test_a_plain_boot_is_the_live_shell_and_preview_is_a_flag_of_its_own(tmp_pat
     assert state_of(build_application(Config(), _parse_args([]))).is_preview is False
     args = _parse_args(["--preview", "--state-dir", str(tmp_path / "copy")])
     assert state_of(build_application(Config(), args)).is_preview is True
+
+
+def test_the_roster_is_announced_again_when_the_kept_workspace_colour_changes(tmp_path: Path) -> None:
+    state = state_of(build_application(Config(), _parse_args(["--state-dir", str(tmp_path / "state")])))
+    kept_color_path = state.shell.workspace_color.state_path
+    assert state.roster.workspace_color_path == kept_color_path
+    assert kept_color_path in state.roster_watch.watched_paths
