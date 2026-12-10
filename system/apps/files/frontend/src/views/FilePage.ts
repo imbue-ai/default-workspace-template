@@ -10,7 +10,7 @@ import { Button, buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu, type Menu } from "@imbue/workspace-ui/src/components/menu";
-import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { Toasts, askAgentFromToasts } from "@imbue/workspace-ui/src/components/toasts";
 import { ToastQueue } from "@imbue/workspace-ui/src/models/toasts";
 import { startDownload } from "@imbue/workspace-ui/src/download";
@@ -33,7 +33,6 @@ import { childPath, nameOf, parentOf } from "../models/paths";
 import { LazyMarkdownViewer } from "../markdown/LazyMarkdownViewer";
 import { LazyPdfViewer } from "../pdf/LazyPdfViewer";
 import { Dialogs } from "./dialogs";
-import { FailureActions } from "./FailureActions";
 import { FileIcon } from "./FileIcon";
 import { iconButton } from "./iconButton";
 import { emptyState, TOOLBAR_CLASS } from "@imbue/workspace-ui/src/components/page";
@@ -228,7 +227,18 @@ function body(page: FilePageModel): m.Children {
 function textBody(page: FilePageModel, centred: string, ready: (saved: string) => m.Children): m.Children {
   const text = page.text;
   if (text.status === "loading") return m("div", { class: centred }, m("div.spinner"));
-  if (text.status === "error") return loadFailureView(page, text.failure, centred);
+  if (text.status === "error") {
+    return m(
+      "div",
+      { class: centred },
+      m(FailureState, {
+        connection: page.reporter,
+        failure: text.failure,
+        action: { label: "Try again", onclick: () => void page.loadText() },
+        extra: "files-load-failure",
+      }),
+    );
+  }
   return ready(text.saved);
 }
 
@@ -247,21 +257,6 @@ function textEditor(page: FilePageModel): m.Children {
       page.draft = (event.target as HTMLTextAreaElement).value;
     },
   });
-}
-
-/** A file whose text could not be loaded, in place of the editor: the sentence, what the server said behind "See
- *  details", Try again, and, where the failure owes help, "Ask an agent to fix this". */
-function loadFailureView(page: FilePageModel, failure: FilesFailure, centred: string): m.Children {
-  return m("div.files-load-failure", { class: `${centred} flex-col gap-3 text-center` }, [
-    m("div.files-load-failure-message", { class: "type-body text-content-danger" }, failure.message),
-    m(SeeDetails, { details: failure.details }),
-    m(FailureActions, {
-      host: page.reporter,
-      failure,
-      leading: m(Button, { sm: true, "data-action": "retry-load", onclick: () => void page.loadText() }, "Try again"),
-      isCentred: true,
-    }),
-  ]);
 }
 
 /** Download the file; a download that did not start says so in its own words, which cannot say whether the file is

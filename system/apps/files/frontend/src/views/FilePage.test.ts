@@ -39,9 +39,10 @@ function reporter(canReport: boolean, hasShell: boolean): Reporter {
 async function openedPage(
   canReport: boolean,
   hasShell = true,
+  kind: "view" | "edit" = "edit",
 ): Promise<{ page: FilePageModel; root: HTMLElement; host: Reporter }> {
   const host = reporter(canReport, hasShell);
-  const page = new FilePageModel({ path: PATH, page: "edit", isText: true, size: null }, host);
+  const page = new FilePageModel({ path: PATH, page: kind, isText: true, size: null }, host);
   await page.loadText();
   const root = mountView(() => m(FilePage, { page }));
   m.redraw.sync();
@@ -49,7 +50,7 @@ async function openedPage(
 }
 
 function failureText(root: HTMLElement): string | null {
-  return root.querySelector(".files-load-failure-message")?.textContent ?? null;
+  return root.querySelector(".files-load-failure .failure-state-message")?.textContent ?? null;
 }
 
 beforeEach(() => {
@@ -89,7 +90,7 @@ describe("a file whose text could not be loaded", () => {
     );
 
     vi.mocked(server.readText).mockResolvedValueOnce("# Notes");
-    (root.querySelector('[data-action="retry-load"]') as HTMLButtonElement).click();
+    (root.querySelector(".files-load-failure .failure-state-action") as HTMLButtonElement).click();
     await vi.waitFor(() => expect(page.text.status).toBe("ready"));
     m.redraw.sync();
     expect(failureText(root)).toBeNull();
@@ -102,7 +103,7 @@ describe("a file whose text could not be loaded", () => {
 
     expect(failureText(root)).toBe("This file couldn't be opened. Try again.");
     expect(root.querySelector(".report-bug")).toBeNull();
-    expect(root.querySelector('[data-action="retry-load"]')).not.toBeNull();
+    expect(root.querySelector(".files-load-failure .failure-state-action")?.textContent).toBe("Try again");
   });
 
   it("asks an agent to fix a file nothing explained", async () => {
@@ -121,6 +122,15 @@ describe("a file whose text could not be loaded", () => {
     const [task] = host.askAgent.mock.calls[0];
     expect(task).toMatch(/^Imbue Studio showed the user this failure: This file couldn't be opened\./);
     expect(task).toContain(`Tried to open the file ${PATH}\nHTTP 500\nInput/output error`);
+  });
+
+  it("says the same in place of a markdown file's formatted view", async () => {
+    vi.mocked(server.readText).mockRejectedValueOnce(httpFailure(500, { detail: "Input/output error" }, "read"));
+    const { root } = await openedPage(true, true, "view");
+
+    expect(failureText(root)).toBe("This file couldn't be opened. Try again.");
+    const buttons = Array.from(root.querySelectorAll(".files-load-failure button"), (button) => button.textContent);
+    expect(buttons).toEqual(["Try again", "Ask an agent to fix this"]);
   });
 
   it("offers no agent on a page no shell frames", async () => {

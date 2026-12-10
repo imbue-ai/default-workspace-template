@@ -237,14 +237,13 @@ in a note that goes, and the folder it was in is read again.
 
 A rename says a refusal in the name field, which has no room for a button, and
 reads the folder again; one nothing explained, or of an item that is gone, ends
-the rename and leaves a toast instead. A folder that cannot be listed says it in
-place of the listing, with Try again and what `workspace_ui`'s `FailureRemedies`
-draws for a failure that owes help (`views/FailureActions.ts`): "Ask an agent to
-fix this", under which an ask the shell refused is said with "Draft it in a
-chat", and then one "Report a bug" that files the refused ask with the failure.
-A file whose text cannot be loaded says so in place of the editor, and a failed
-read of what your computers share says so in the sidebar, each with the same
-buttons; an upload that failed says why in its row (interrupted, no
+the rename and leaves a toast instead. What could not be loaded is said in its
+place with `workspace_ui`'s `FailureState`, its lead action Try again and, for
+a failure that owes help, "Ask an agent to fix this" ("Report a bug" where no
+agent can be asked): a folder that cannot be listed and a file whose text
+cannot be loaded (formatted markdown included) fill the page with it, and a
+column of the column view and the sidebar's list of what your computers share
+show it inline; an upload that failed says why in its row (interrupted, no
 permission, a read-only folder, shared to read only, out of disk space, or
 failed), with the details on hover; and a file
 whose location is too long for a window of its own is told rather than asked of

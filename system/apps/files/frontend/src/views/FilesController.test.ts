@@ -148,7 +148,7 @@ describe("a folder that cannot be listed", () => {
   async function failedListing(): Promise<{ connection: ShellConnection; root: HTMLElement }> {
     const connection = { ...framedConnection(), canReportBug: () => true };
     const root = await openedOn({ status: 500, body: { detail: LISTING_REASON } }, connection);
-    await vi.waitFor(() => expect(root.querySelector(".files-empty")?.textContent).toContain(LISTING_FAILED));
+    await vi.waitFor(() => expect(root.querySelector(".files-listing-failed")?.textContent).toContain(LISTING_FAILED));
     return { connection, root };
   }
 
@@ -159,18 +159,20 @@ describe("a folder that cannot be listed", () => {
   it("offers Try again and an agent, with no Report a bug beside it, and names the folder behind See details", async () => {
     const { root } = await failedListing();
 
-    expect(buttonsIn(root, ".files-empty")).toEqual(["Try again", "Ask an agent to fix this"]);
+    expect(buttonsIn(root, ".files-listing-failed")).toEqual(["Try again", "Ask an agent to fix this"]);
     // The window shows the folder rather than says it in its sentence.
-    expect(root.querySelector(".files-empty .see-details pre")?.textContent).toBe(LISTING_DETAILS);
+    expect(root.querySelector(".files-listing-failed .see-details pre")?.textContent).toBe(LISTING_DETAILS);
   });
 
   it("asks an agent to fix it through the shell", async () => {
     const askAgent = vi.fn((_text: string) => new Promise<StartOutcome>(() => undefined));
     const connection = { ...framedConnection(), canReportBug: () => true, askAgent };
     const root = await openedOn({ status: 500, body: { detail: LISTING_REASON } }, connection);
-    await vi.waitFor(() => expect(buttonsIn(root, ".files-empty")).toEqual(["Try again", "Ask an agent to fix this"]));
+    await vi.waitFor(() =>
+      expect(buttonsIn(root, ".files-listing-failed")).toEqual(["Try again", "Ask an agent to fix this"]),
+    );
 
-    const ask = root.querySelector(".files-empty .ask-agent-to-fix") as HTMLButtonElement;
+    const ask = root.querySelector(".files-listing-failed .ask-agent-to-fix") as HTMLButtonElement;
     ask.click();
     m.redraw.sync();
 
@@ -179,15 +181,15 @@ describe("a folder that cannot be listed", () => {
     const [task] = askAgent.mock.calls[0];
     expect(task).toMatch(/^Imbue Studio showed the user this failure: Couldn't open this folder\./);
     expect(task).toContain(LISTING_DETAILS);
-    expect(root.querySelector(".files-empty .report-bug")).toBeNull();
+    expect(root.querySelector(".files-listing-failed .report-bug")).toBeNull();
   });
 
   it("keeps a pending ask while the folder is listed again and fails the same way", async () => {
     const askAgent = vi.fn((_text: string) => new Promise<StartOutcome>(() => undefined));
     const connection = { ...framedConnection(), askAgent };
     const root = await openedOn({ status: 500, body: { detail: LISTING_REASON } }, connection);
-    await vi.waitFor(() => expect(root.querySelector(".files-empty .ask-agent-to-fix")).not.toBeNull());
-    root.querySelector<HTMLButtonElement>(".files-empty .ask-agent-to-fix")?.click();
+    await vi.waitFor(() => expect(root.querySelector(".files-listing-failed .ask-agent-to-fix")).not.toBeNull());
+    root.querySelector<HTMLButtonElement>(".files-listing-failed .ask-agent-to-fix")?.click();
     m.redraw.sync();
     const listings = (): number => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("?json")).length;
     const listedBefore = listings();
@@ -195,24 +197,30 @@ describe("a folder that cannot be listed", () => {
     // A window coming back to the front lists its folder again.
     window.dispatchEvent(new Event("focus"));
     await vi.waitFor(() => expect(listings()).toBeGreaterThan(listedBefore));
-    await vi.waitFor(() => expect(root.querySelector(".files-empty")?.textContent).toContain(LISTING_FAILED));
+    await vi.waitFor(() => expect(root.querySelector(".files-listing-failed")?.textContent).toContain(LISTING_FAILED));
     m.redraw.sync();
 
-    const ask = root.querySelector(".files-empty .ask-agent-to-fix") as HTMLButtonElement;
+    const ask = root.querySelector(".files-listing-failed .ask-agent-to-fix") as HTMLButtonElement;
     expect([ask.textContent, ask.disabled]).toEqual(["Asking an agent…", true]);
     expect(askAgent).toHaveBeenCalledTimes(1);
   });
 
-  it("offers an agent for a column whose folder cannot be listed", async () => {
+  it("offers Try again and an agent for a column whose folder cannot be listed, and lists it again", async () => {
     // jsdom lays nothing out, so it scrolls nothing; the column view scrolls its last column into view.
     Element.prototype.scrollTo = vi.fn();
     const connection = { ...framedConnection(), canReportBug: () => true, askAgent: vi.fn() };
     const root = await openedOn({ status: 500, body: { detail: LISTING_REASON } }, connection, "columns");
+    const lastColumn = ".files-column:last-child .files-column-failure";
 
     // Every column's folder fails to list here; each says so with its own buttons.
-    await vi.waitFor(() =>
-      expect(buttonsIn(root, ".files-column:last-child .files-column-failure")).toEqual(["Ask an agent to fix this"]),
-    );
+    await vi.waitFor(() => expect(buttonsIn(root, lastColumn)).toEqual(["Try again", "Ask an agent to fix this"]));
+    expect(root.querySelector(`${lastColumn} .failure-state-message`)?.textContent).toBe(LISTING_FAILED);
+    const listings = (): number => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("?json")).length;
+    const listedBefore = listings();
+
+    root.querySelector<HTMLButtonElement>(`${lastColumn} .failure-state-action`)?.click();
+
+    await vi.waitFor(() => expect(listings()).toBeGreaterThan(listedBefore));
   });
 
   it("offers an agent for a folder it has no permission to open", async () => {
@@ -230,11 +238,11 @@ describe("a folder that cannot be listed", () => {
     );
 
     await vi.waitFor(() =>
-      expect(root.querySelector(".files-empty")?.textContent).toContain(
+      expect(root.querySelector(".files-listing-failed")?.textContent).toContain(
         "Couldn't open this folder. You don't have permission to open this.",
       ),
     );
-    expect(buttonsIn(root, ".files-empty")).toEqual(["Try again", "Ask an agent to fix this"]);
+    expect(buttonsIn(root, ".files-listing-failed")).toEqual(["Try again", "Ask an agent to fix this"]);
   });
 
   it("offers only Try again for a computer that isn't answering, which the server calls routine", async () => {
@@ -245,13 +253,13 @@ describe("a folder that cannot be listed", () => {
       connection,
     );
 
-    await vi.waitFor(() => expect(root.querySelector(".files-empty")?.textContent).toContain(said));
-    expect(buttonsIn(root, ".files-empty")).toEqual(["Try again"]);
+    await vi.waitFor(() => expect(root.querySelector(".files-listing-failed")?.textContent).toContain(said));
+    expect(buttonsIn(root, ".files-listing-failed")).toEqual(["Try again"]);
   });
 });
 
 describe("what your computers share, when it cannot be read", () => {
-  it("offers an agent under a failure that owes help", async () => {
+  it("says so in the sidebar with Try again and an agent, and reads the shares again", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>
@@ -271,14 +279,23 @@ describe("what your computers share, when it cannot be read", () => {
 
     await vi.waitFor(() => {
       m.redraw.sync();
-      expect(root.querySelector(".files-connected-empty")?.textContent).toContain(said);
+      expect(root.querySelector(".files-connected-failure .failure-state-message")?.textContent).toBe(said);
     });
-    const buttons = Array.from(root.querySelectorAll(".files-connected-empty button"), (button) => button.textContent);
-    expect(buttons).toEqual(["Ask an agent to fix this"]);
+    const buttons = Array.from(
+      root.querySelectorAll(".files-connected-failure button"),
+      (button) => button.textContent,
+    );
+    expect(buttons).toEqual(["Try again", "Ask an agent to fix this"]);
 
-    root.querySelector<HTMLButtonElement>(".files-connected-empty .ask-agent-to-fix")?.click();
+    root.querySelector<HTMLButtonElement>(".files-connected-failure .ask-agent-to-fix")?.click();
     const [task] = askAgent.mock.calls[0];
     expect(task).toMatch(/^Imbue Studio showed the user this failure: Couldn't read what your computers share\./);
     expect(task).toContain("HTTP 500\ngateway: [Errno 5] Input/output error");
+
+    const reads = (): number =>
+      vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("/__files/api/connections")).length;
+    const readBefore = reads();
+    root.querySelector<HTMLButtonElement>(".files-connected-failure .failure-state-action")?.click();
+    await vi.waitFor(() => expect(reads()).toBeGreaterThan(readBefore));
   });
 });
