@@ -12,6 +12,7 @@ import pytest
 from imbue.chat.auto_open import LEDGER_FILENAME
 from imbue.chat.config import DEFAULT_CHAT_DATA_DIR
 from imbue.chat.main_chat import MAIN_CHAT_FILENAME
+from imbue.chat.mentions import MENTIONS_DIRNAME
 from imbue.chat.message_stamps import REPLY_STAMPS_FILENAME, STAMPS_FILENAME
 from imbue.imbue_common.model_update import to_update
 
@@ -319,6 +320,7 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".apps/chat/auto_opened_chats.json",
         ".apps/chat/last_messaged.json",
         ".apps/chat/last_replied.json",
+        ".apps/chat/mentions/owner.jsonl",
         # The rest of the machine state stays with its machine, whatever wrote it.
         ".state/apps.toml",
         ".state/backup_setup/state.json",
@@ -371,5 +373,6 @@ def test_the_chat_files_left_behind_are_the_ones_the_chat_app_keeps_ids_in() -> 
             LEDGER_FILENAME,
             STAMPS_FILENAME,
             REPLY_STAMPS_FILENAME,
+            MENTIONS_DIRNAME,
         )
     }

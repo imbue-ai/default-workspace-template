@@ -72,14 +72,15 @@ _RUN_STATE_EXCLUDED = (
 )
 
 # The chat app's files that point at chats or their agents by id, relative to the
-# data root: the main chat, the chats it opened on the user's screen, and when each
-# was last messaged and replied to. Every recreated agent gets a fresh id, so the
-# source's copies name nothing here.
+# data root: the main chat, the chats it opened on the user's screen, when each
+# was last messaged and replied to, and each person's unseen mentions in rooms. Every
+# recreated agent gets a fresh id, so the source's copies name nothing here.
 CHAT_FILES_NAMING_IDS = (
     ".apps/chat/main_chat.json",
     ".apps/chat/auto_opened_chats.json",
     ".apps/chat/last_messaged.json",
     ".apps/chat/last_replied.json",
+    ".apps/chat/mentions",
 )
 
 
