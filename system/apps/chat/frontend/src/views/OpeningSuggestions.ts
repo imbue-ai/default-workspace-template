@@ -16,7 +16,7 @@ export interface OpeningSuggestionsAttrs {
   strip: PlacementStrip;
 }
 
-// The 30px sets a pill's label where the composer's text starts: past the composer's edge, padding and leading
+// The inset sets a pill's label where the composer's text starts: past the composer's edge, padding and leading
 // button, less the pill's own padding and border.
 const GROUP_CLASS = "opening-suggestions pl-7.5";
 

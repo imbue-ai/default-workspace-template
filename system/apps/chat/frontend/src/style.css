@@ -913,7 +913,7 @@
  * The first conversation's opening suggestions, docked above the composer (views/OpeningSuggestions.ts). Their look
  * is set here because it overrides the shared pill's unlayered rules, which no utility can. The first time they are
  * drawn they rise from the bottom one at a time, after a beat; reduced motion shows them in place. The one the arrow
- * keys reached wears the composer's focus ring: the 2px ring in the selection colour takes its edge, so nothing moves.
+ * keys reached wears the composer's focus ring: the ring in the selection colour takes its edge, so nothing moves.
  */
 .suggestion-pill--opening {
   padding: --spacing(1) --spacing(2.5);
