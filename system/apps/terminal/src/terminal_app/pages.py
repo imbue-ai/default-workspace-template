@@ -600,6 +600,7 @@ _FAILURE_PAGE_TEMPLATE: Final[str] = """<!doctype html>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Terminal</title>
+<link rel="stylesheet" href="__PAGE_KIT_PATH__" />
 <style>
   /* The shared failure state, centred in the window. */
   #failed { display: flex; box-sizing: border-box; min-height: 100svh; align-items: center; justify-content: center; padding: 24px; }
@@ -627,7 +628,7 @@ _FAILURE_PAGE_TEMPLATE: Final[str] = """<!doctype html>
 </body>
 </html>
 """
-_FAILURE_PLACEHOLDER: Final[re.Pattern[str]] = re.compile(r"__(MESSAGE|CONFIG|CONTRACT_PATH)__")
+_FAILURE_PLACEHOLDER: Final[re.Pattern[str]] = re.compile(r"__(MESSAGE|CONFIG|CONTRACT_PATH|PAGE_KIT_PATH)__")
 
 
 class AgentFix(FrozenModel):
@@ -727,6 +728,7 @@ def render_failure_page(failure: PageFailure) -> str:
         "MESSAGE": html.escape(failure.message),
         "CONFIG": encoded,
         "CONTRACT_PATH": APP_CONTRACT_ROUTE,
+        "PAGE_KIT_PATH": PAGE_KIT_STYLESHEET_ROUTE,
     }
     return _FAILURE_PLACEHOLDER.sub(lambda match: values[match.group(1)], _FAILURE_PAGE_TEMPLATE)
 
