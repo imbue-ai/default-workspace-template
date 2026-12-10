@@ -2370,20 +2370,6 @@ describe("a window whose app fits it to its page's height", () => {
     },
   );
 
-  it("is carried at its page's height when a drag un-snaps it, and lands where the drag drops it", async () => {
-    const store = await storeFittedTo(250);
-    store.setWindowState("win-2", "MAXIMIZED");
-    store.beginWindowMove("win-2", { x: 500, y: 18 });
-    store.updateWindowMove({ x: 500, y: 300 });
-    const carried = drawnRect(store);
-    expect(carried.height).toBeCloseTo(250 + CHROME);
-
-    store.endWindowMove({ x: 500, y: 300 });
-
-    const dropped = drawnRect(store);
-    for (const side of ["x", "y", "width", "height"] as const) expect(dropped[side]).toBeCloseTo(carried[side]);
-  });
-
   it("keeps the height a resize that un-snaps it starts from, its width alone changed, until its content changes", async () => {
     const store = await storeFittedTo(250);
     store.setWindowState("win-2", "SNAPPED_LEFT");
@@ -2524,18 +2510,25 @@ describe("a window whose app fits it to its page's height", () => {
     expect(drawnRect(store).height).toBeCloseTo(frameHeight * 600);
   });
 
-  it("carries a height a person set through a drag that un-snaps it, and keeps it where the drag drops it", async () => {
-    const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
-    const setByHand = drawnRect(store).height;
-    store.setWindowState("win-2", "MAXIMIZED");
+  it.each<[string, () => Promise<DesktopStore>, number]>([
+    ["its page's height", () => storeFittedTo(250), 250 + CHROME],
+    ["a height a person set", () => storeWithHeightSetByHand({ x: 0, y: 120 }), 250 + CHROME + 120],
+  ])(
+    "is carried at %s when a drag un-snaps it, and lands where the drag drops it",
+    async (_, storeDrawnAt, height) => {
+      const store = await storeDrawnAt();
+      store.setWindowState("win-2", "MAXIMIZED");
+      store.beginWindowMove("win-2", { x: 500, y: 18 });
+      store.updateWindowMove({ x: 500, y: 300 });
+      const carried = drawnRect(store);
+      expect(carried.height).toBeCloseTo(height);
 
-    store.beginWindowMove("win-2", { x: 500, y: 18 });
-    store.updateWindowMove({ x: 500, y: 300 });
-    expect(drawnRect(store).height).toBeCloseTo(setByHand);
+      store.endWindowMove({ x: 500, y: 300 });
 
-    store.endWindowMove({ x: 500, y: 300 });
-    expect(drawnRect(store).height).toBeCloseTo(setByHand);
-  });
+      const dropped = drawnRect(store);
+      for (const side of ["x", "y", "width", "height"] as const) expect(dropped[side]).toBeCloseTo(carried[side]);
+    },
+  );
 
   it("is drawn as a frame a layout read from the shell gives it once a person has set its height", async () => {
     const store = await storeWithHeightSetByHand({ x: 0, y: 120 });
