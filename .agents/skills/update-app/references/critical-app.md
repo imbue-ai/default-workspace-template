@@ -151,12 +151,12 @@ worker's job at harden time. In the live loop you need a clean build, not the
 full gate.
 
 SKILL.md's standing instruction, *verify before the user can see it*, holds
-per round, not just for the first: the preview's window is closed while you
-edit and check, and re-opened when the round is ready. The preview reads real
-state (the chat preview follows
+per round, not just for the first: the preview's window shows the rebuild in
+place of the app while you edit and check, and loads the round when it is ready.
+The preview reads real state (the chat preview follows
 the real agents, the shell preview lists the real apps), so driving it while the
-user is looking at it is driving their workspace under them; with the window
-closed you can drive it freely on its own port.
+user is looking at it is driving their workspace under them; with the rebuild
+showing you can drive it freely on its own port.
 
 **First round: boot the preview, confirm it came up, then hand it over.** Boot
 it first, on its own:
@@ -193,8 +193,8 @@ preview rather than the live app; one booted on its own is not what it
 reaches. The chat's preview reads the live registry, so anything it reaches
 through the registry is still the live app: try that seam from the ordinary
 app's own preview window, and say so when you hand the preview over. Every
-preview step below -- close, refresh, re-open, tear down -- applies to it as
-well.
+preview step below -- rebuilding, refresh, rebuilt, tear down -- applies to it
+as well.
 
 Only once it is up, open its window:
 
